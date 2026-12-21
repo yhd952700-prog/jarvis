@@ -146,6 +146,7 @@ import { dispatchUtf16Slice } from "./utf16-slice.ts";
 import { dispatchAssignmentSelect } from "./assignment-select.ts";
 import { dispatchAggregateResult } from "./aggregate-result.ts";
 import { dispatchSkillUsage } from "./skill-usage.ts";
+import { dispatchSkillManifest } from "./skill-manifest.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -525,7 +526,8 @@ async function dispatch(
     case "utf16.slice":
     case "assignment.select":
     case "orchestration.aggregate":
-    case "skill.usage": {
+    case "skill.usage":
+    case "skill.manifest": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1133,6 +1135,12 @@ async function dispatch(
                                               })
                                           : method === "skill.usage"
                                             ? dispatchSkillUsage({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "skill.manifest"
+                                            ? dispatchSkillManifest({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

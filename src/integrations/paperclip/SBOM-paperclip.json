@@ -2041,6 +2041,29 @@
         "src/gateway/skill_library.py"
       ],
       "wiring_status": "wired default on: skill usage aggregation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/skill_manifest.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_manifest.py",
+        "sidecar/src/skill-manifest.ts",
+        "src/gateway/skill_manifest.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 103rd batch A (2026-12-21): skill permission-manifest judgement (canonical vocabulary check, files/accounts/network access-alias mapping, file-path and network-host rejection order, dedupe + sort, high-risk requires_approval subset, stored declared legacy ordering, install-time approval gate) true-ported to TypeScript sole authority sidecar/src/skill-manifest.ts (IPC skill.manifest, global_legacy envelope guard, fail-closed no fallback); Python src/gateway/skill_manifest.py judgement deleted, adapter only over src/dual_engine/skill_manifest.py (declaration document, file paths, account providers and network hosts stay Python; only typed facts -- declared permission vocabulary strings, access categories, path absolute/dotdot facts, host scheme/slash/at/space facts, declared-row identity indices and sort ranks, requires count and confirmed boolean -- cross IPC; jsonschema structural validation stays with the mature library in the adapter; permission vocabulary mirrors permission_center CATEGORIES in the TS core, pinned equal by tests). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-manifest.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_manifest.py"
+      ],
+      "wiring_status": "wired default on: skill permission-manifest judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

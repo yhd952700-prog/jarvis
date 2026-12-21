@@ -1949,20 +1949,46 @@ class SidecarSupervisor:
             self._stop_generation += 1
             stop_generation = self._stop_generation
             self._queued_stop_generation = stop_generation
-        try:
-            self._stop_queued(stop_generation)
-        finally:
-            with self._lock:
-                # Clear only our own intent: a later stop
-                # queued behind this one owns the field now
-                # and its intent must stay standing until
-                # its own body lands or stands down (70B).
-                if (self._queued_stop_generation
-                        == stop_generation):
-                    self._queued_stop_generation = None
+        # _stop_queued owns clearing the queued intent: on a
+        # queued interruption it transfers the kill (and the
+        # intent) to a deferred owner instead (103B).
+        self._stop_queued(stop_generation)
 
-    def _stop_queued(self, stop_generation: int) -> None:
-        with self._lifecycle_lock:
+    def _defer_interrupted_queued_kill(
+            self, name: str,
+            target: Callable[[], None]) -> None:
+        """Hand an interrupted queued kill to a tracked owner.
+
+        A stop / emergency stop interrupted while still
+        queued behind the lifecycle lock (103B) had already
+        landed its intent/latch -- callers refused -- yet
+        nobody ever performed the kill once the holder
+        released: the child stood RUNNING (emergency:
+        RUNNING under the latch) indefinitely. The deferred
+        owner re-runs the same queued body under the
+        original generation, so the 67B/68B stand-down
+        fences still decide against a recovery restart
+        entered after the intent; tracked as an aux thread
+        (94B), so is_fully_stopped never reads clean while
+        the kill is still pending. A failed thread start
+        leaves the intent standing for the manual surface,
+        exactly the pre-103B truth, never a silent clear.
+        """
+        try:
+            self._start_aux_thread(name, target)
+        except Exception:
+            logger.exception(
+                "dual-engine sidecar deferred queued kill "
+                "failed to start; intent stays standing")
+
+    def _stop_queued(self, stop_generation: int, *,
+                     deferred: bool = False) -> None:
+        kill_started = False
+        acquired = False
+        transferred = False
+        try:
+            self._lifecycle_lock.acquire()
+            acquired = True
             with self._lock:
                 # >=, not ==: a second stop queued behind
                 # this one bumps the generation again before
@@ -1991,7 +2017,34 @@ class SidecarSupervisor:
                 # reported ok. A fresh stop bumps a new
                 # generation and still stops.
                 return
+            kill_started = True
             self._stop_locked()
+        except BaseException:
+            if not kill_started and not deferred:
+                # Interrupted while queued (103B): transfer
+                # the kill and the queued intent to the
+                # deferred owner, then re-raise untouched.
+                # An interruption inside the kill itself is
+                # 101B's FAILED landing, never a retry here.
+                transferred = True
+                self._defer_interrupted_queued_kill(
+                    "dual-engine-sidecar-deferred-stop",
+                    lambda: self._stop_queued(
+                        stop_generation, deferred=True))
+            raise
+        finally:
+            if acquired:
+                self._lifecycle_lock.release()
+            if not transferred:
+                with self._lock:
+                    # Clear only our own intent: a later stop
+                    # queued behind this one owns the field
+                    # now and its intent must stay standing
+                    # until its own body lands or stands
+                    # down (70B).
+                    if (self._queued_stop_generation
+                            == stop_generation):
+                        self._queued_stop_generation = None
 
     def _stop_locked(self, *, preserve_failed: bool = True,
                      force: bool = False) -> None:
@@ -2800,7 +2853,16 @@ class SidecarSupervisor:
         # fail closed immediately even while a concurrent restart is
         # still spawning; the stop below then kills whatever came up.
         latch_generation = self._latch_emergency_stop()
-        with self._lifecycle_lock:
+        return self._emergency_stop_queued(latch_generation)
+
+    def _emergency_stop_queued(
+            self, latch_generation: int, *,
+            deferred: bool = False) -> bool:
+        kill_started = False
+        acquired = False
+        try:
+            self._lifecycle_lock.acquire()
+            acquired = True
             with self._lock:
                 # >=, not ==: a second emergency stop queued
                 # behind this one bumps the generation again
@@ -2847,8 +2909,27 @@ class SidecarSupervisor:
                 if (self._state is not SupervisorState.FAILED
                         or not self._last_error):
                     self._last_error = "emergency stop latched"
+            kill_started = True
             self._stop_locked(force=True)
             return True
+        except BaseException:
+            if not kill_started and not deferred:
+                # Interrupted while queued (103B plain-stop
+                # twin): transfer the kill to the deferred
+                # owner under the ORIGINAL latch generation
+                # -- bumping a fresh latch there would kill
+                # a recovery restart entered after this
+                # stop instead of standing down to it (68B)
+                # -- then re-raise untouched. An interruption
+                # inside the kill itself is 101B's landing.
+                self._defer_interrupted_queued_kill(
+                    "dual-engine-sidecar-deferred-emergency-stop",
+                    lambda: self._emergency_stop_queued(
+                        latch_generation, deferred=True))
+            raise
+        finally:
+            if acquired:
+                self._lifecycle_lock.release()
 
     def _refuse_restart_under_global_estop(self) -> None:
         """Restart's global-estop fence (51B entry, 53B queued).

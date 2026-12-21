@@ -9589,3 +9589,91 @@ def test_interrupted_verify_contains_runtime_never_spawns_beside(
         if verify_pid is not None and _pid_alive(verify_pid):
             os.kill(verify_pid, signal.SIGKILL)
         sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGINT queue probe is POSIX")
+def test_interrupted_queued_stop_and_estop_still_kill_child():
+    # 103B: 101B landed a stop interrupted in its drain and
+    # 102B contained an interrupted verify, but a stop /
+    # emergency stop interrupted while still queued behind
+    # the lifecycle lock (Ctrl-C during a concurrent spawn /
+    # restart) lost its kill outright: the intent/latch
+    # landed, callers refused, yet after the holder released
+    # nobody ever killed the child -- it stood RUNNING
+    # (emergency: RUNNING under the latch) indefinitely,
+    # desktop actions outliving the emergency stop. The
+    # queued kill must transfer to a tracked deferred owner
+    # that lands or stands down under the same generation
+    # fences (67B/68B), then re-raise the interruption.
+    import threading
+
+    def run_mode(mode: str) -> None:
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        sup.start()
+        old_pid = sup.pid
+        assert old_pid is not None
+        held = threading.Event()
+        release = threading.Event()
+
+        def hold() -> None:
+            sup._lifecycle_lock.acquire()
+            held.set()
+            release.wait(timeout=15.0)
+            sup._lifecycle_lock.release()
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        assert held.wait(timeout=5.0)
+        timer = threading.Timer(
+            0.5, lambda: os.kill(os.getpid(), signal.SIGINT))
+        try:
+            timer.start()
+            action = (
+                sup.stop if mode == "stop"
+                else sup.emergency_stop)
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            timer.cancel()
+            # Intent/latch landed before the interruption.
+            if mode == "emergency":
+                assert sup.emergency_stopped is True
+            assert _pid_alive(old_pid), "model broken: child died"
+            release.set()
+            holder.join(timeout=5.0)
+            assert not holder.is_alive()
+            # The deferred owner performs the queued kill once
+            # the holder releases: no live child beside the
+            # stopped/latched truth, manual surface standing.
+            assert wait_until(
+                lambda: not _pid_alive(old_pid)
+                and sup.state is SupervisorState.STOPPED,
+                timeout_s=10.0), (mode, sup.status())
+            status = sup.status()
+            assert status["pid"] is None, (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            assert status["emergency_stopped"] is (
+                mode == "emergency"), (mode, status)
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+                mode, sup.status())
+            # Manual restart is the recovery either way.
+            assert sup.restart()["status"] == "ok"
+            assert sup.health()["status"] == "ok"
+            assert sup.pid not in (None, old_pid), sup.status()
+            assert sup.emergency_stopped is False
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            timer.cancel()
+            release.set()
+            holder.join(timeout=5.0)
+            if _pid_alive(old_pid):
+                os.kill(old_pid, signal.SIGKILL)
+            sup.stop()
+
+    for mode in ("stop", "emergency"):
+        run_mode(mode)

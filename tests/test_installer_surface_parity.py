@@ -4,7 +4,7 @@ NSI 与 zip PS1 面必须同口径，否则换安装面升级即残留混跑、�
 * 覆盖升级静态清根集：ISS [InstallDelete] = NSI 清根 = PS1 清根
   （console/assets 旧哈希、ui2-workbench 旧件、config 旧配置、
   双引擎三根）；只清双引擎三根时旧前端/config 残留与新版混跑。
-* 覆盖残留清理脚本 purge_upgrade_residue：ISS [Run] 调用，PS1
+* 覆盖残留清理脚本 purge_upgrade_residue：ISS ssPostInstall 调用，PS1
   （zip 复制面 + NSI -SkipCopy 收尾面）必须同样调用，清 pruned 旧件。
 * NSI 卸载：停服后关自启、移除自有测试证书、删 HKCU 升级环境值、
   删 ISS 开始菜单组已知快捷方式（同 ISS [UninstallRun]/[Registry]），
@@ -71,7 +71,7 @@ def test_ps1_overlay_clears_same_set_before_copy() -> None:
 
 
 def test_ps1_runs_purge_upgrade_residue() -> None:
-    # ISS [Run] 同脚本；PS1 两面（zip / NSI -SkipCopy）共用收尾段调用，
+    # ISS ssPostInstall 同脚本；PS1 两面（zip / NSI -SkipCopy）共用收尾段调用，
     # 须在文件核对通过后、写 data-dir/启动前，失败显性警告不静默。
     assert "purge_upgrade_residue.py" in ISS
     assert "purge_upgrade_residue.py" in PS1, "PS1 未调用覆盖残留清理"
@@ -4140,3 +4140,69 @@ def test_uninstall_known_link_delete_failure_surfaced_all_faces() -> None:
             f"zip 手动卸载指引第 4 步未写 {needle}")
     assert header.index(
         "确认快捷方式已完全删除") < header.index("auto-login.bin")
+
+
+def test_purge_upgrade_residue_failure_surfaced_all_faces() -> None:
+    """103rd C: overlay-residue purge failure must surface on
+    every face.
+
+    purge_upgrade_residue deletes pruned old files plus the
+    excluded old config (config/production.yaml, docker.env)
+    that an overlay upgrade would otherwise keep running
+    beside the new tree.  The zip PS1 warns explicitly on a
+    nonzero exit and on a missing script/python (the NSI
+    face inherits that warning through its -SkipCopy PS1
+    finishing step), and the install continues.  The ISS
+    face instead ran the purge as a bare [Run] entry:
+    Inno ignores the exit code there, so a locked residue
+    file or a half-deleted old config survived a
+    "successful" upgrade with no warning at all (the PS1
+    comment itself records ISS ignoring the exit code).
+    Like the PS1, ISS must run the purge after the
+    required-file verification, check both the Exec result
+    and the exit code (missing script/python included),
+    warn explicitly (silent install logs only), and still
+    not block the install.
+    """
+    # PS1 (zip + NSI -SkipCopy finishing): purge after the
+    # hash verification, nonzero/missing both warn, install
+    # continues.
+    purge = PS1.index("purge_upgrade_residue.py")
+    assert PS1.index("文件核对通过") < purge
+    ps1_purge = PS1[purge:PS1.index("# 登记本副本位置到 HKCU")]
+    assert "$LASTEXITCODE -ne 0" in ps1_purge
+    assert ps1_purge.count("覆盖残留清理未完全成功") >= 2, (
+        "PS1 purge 非零与缺脚本两路都须显性警告")
+    # NSI: no own purge; the -SkipCopy PS1 finishing step is
+    # the single authority and its output reaches the log.
+    assert "purge_upgrade_residue.py" not in NSI
+    assert "-SkipCopy -SetupMutexHeld" in NSI
+    # ISS: no bare [Run] purge entry (exit code ignored
+    # there); ssPostInstall Execs it after CheckRequiredFiles
+    # only when verification passed (same order as PS1,
+    # which throws before purging a damaged tree).
+    run_section = ISS.split("\n[Run]\n", 1)[1].split("\n[UninstallDelete]\n", 1)[0]
+    assert "purge_upgrade_residue.py" not in run_section, (
+        "ISS purge 仍在 [Run] 裸跑，退出码被忽略、失败静默")
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("procedure CurUninstallStepChanged")]
+    assert post.index("CheckRequiredFiles;") < post.index(
+        "purge_upgrade_residue.py"), (
+        "ISS purge 须在装后核对之后（同 PS1 顺序）")
+    iss_purge = post[post.index("CheckRequiredFiles;"):]
+    iss_purge = iss_purge[:iss_purge.index("跨面登记")]
+    assert "if not InstallVerifyFailed then" in iss_purge, (
+        "ISS 核对失败的损坏树不得再跑 purge（同 PS1 先 throw）")
+    assert "FileExists(ExpandConstant(" in iss_purge
+    assert "scripts\\purge_upgrade_residue.py" in iss_purge
+    assert "runtime\\python.exe" in iss_purge
+    assert "ewWaitUntilTerminated" in iss_purge
+    assert "PurgeCode <> 0" in iss_purge, (
+        "ISS purge 退出码未校验，失败静默")
+    assert "覆盖残留清理未完全成功" in iss_purge, (
+        "ISS purge 失败未显性警告（同 PS1 文案口径）")
+    assert "Log(" in iss_purge, "ISS purge 失败须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in iss_purge, (
+        "ISS 静默安装 purge 警告不得弹框、只记日志")
+    assert "InstallVerifyFailed := True" not in iss_purge, (
+        "ISS purge 失败不阻断安装（同 PS1 警告继续），不得置核对失败")

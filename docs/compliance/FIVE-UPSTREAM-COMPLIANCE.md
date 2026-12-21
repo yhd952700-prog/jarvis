@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0ac4c633709249e4fe2009eeca551b53`, 97908 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `dec8dece8792d7de0b2364ae6e3cacbd`, 98485 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3537,9 +3537,21 @@ SOFTWARE.
   refused); JARVIS skill-usage criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 103rd batch A: skill manifest core (2026-12-21)
+- sidecar/src/skill-manifest.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC skill.manifest with
+  global_legacy envelope guard (payload
+  space_id/skill_manifest_space_id cross-space claim
+  refused); JARVIS skill-manifest criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0903e86f24654208b300d6ca59308cec`, 178098 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `9bc3dcf8355755cdf510ae12b9a70b1f`, 180311 bytes, verbatim)
 
 ````json
 {
@@ -5585,6 +5597,29 @@ SOFTWARE.
         "src/gateway/skill_library.py"
       ],
       "wiring_status": "wired default on: skill usage aggregation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/skill_manifest.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_manifest.py",
+        "sidecar/src/skill-manifest.ts",
+        "src/gateway/skill_manifest.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 103rd batch A (2026-12-21): skill permission-manifest judgement (canonical vocabulary check, files/accounts/network access-alias mapping, file-path and network-host rejection order, dedupe + sort, high-risk requires_approval subset, stored declared legacy ordering, install-time approval gate) true-ported to TypeScript sole authority sidecar/src/skill-manifest.ts (IPC skill.manifest, global_legacy envelope guard, fail-closed no fallback); Python src/gateway/skill_manifest.py judgement deleted, adapter only over src/dual_engine/skill_manifest.py (declaration document, file paths, account providers and network hosts stay Python; only typed facts -- declared permission vocabulary strings, access categories, path absolute/dotdot facts, host scheme/slash/at/space facts, declared-row identity indices and sort ranks, requires count and confirmed boolean -- cross IPC; jsonschema structural validation stays with the mature library in the adapter; permission vocabulary mirrors permission_center CATEGORIES in the TS core, pinned equal by tests). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-manifest.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_manifest.py"
+      ],
+      "wiring_status": "wired default on: skill permission-manifest judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

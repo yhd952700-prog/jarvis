@@ -1,11 +1,25 @@
 """技能权限清单：声明格式与装前门的唯一权威。
 
 成熟核心（均为已声明依赖，不新增下载、不造第二权限系统）：
-- ``jsonschema``（MIT）：清单结构校验（Draft 2020-12）。
+- ``jsonschema``（MIT）：清单结构校验（Draft 2020-12），结构面
+  留在本适配层（成熟库权威，schema 错误文案不变）。
 - ``permission_center`` 八大类词表：权限名唯一真相，技能声明只能引用
-  ``类别.动作``（如 ``filesystem.read``），未知类别/动作一律拒绝。
+  ``类别.动作``（如 ``filesystem.read``），未知类别/动作一律拒绝；
+  词表镜像进 TS 核心并以测试钉等（contract mirror）。
 - 签名仍归 ``skill_share`` 的 Ed25519（cryptography），本模块只产出
   被签名的规范化清单，不另造签名。
+
+判定唯一权威是 TS 核心 ``skill.manifest``
+（sidecar/src/skill-manifest.ts，双引擎 103 批 A）：canonical
+词表核对、files/accounts/network access 别名映射、路径/host
+拒绝序、去重排序、高风险 requires_approval 子集、存量
+declared legacy 回落排序、装前 approval 门全归 TS；本模块只做
+声明形状转换与 jsonschema 结构校验、编码 typed facts
+（声明权限词表串、access 类别、路径绝对/.. 事实、host
+协议/斜杠/@/空格事实、declared 行身份索引与排序 rank、
+requires 计数与 confirmed），paths/host/provider 原文不进
+IPC、本地回填明细/标签/错误文案。核心不可用抛 RuntimeError
+fail-closed，绝不编造清单、绝不回落 unverified-legacy。
 
 声明形态（SKILL.md frontmatter 与 skill.json 同口径）::
 
@@ -31,54 +45,19 @@ from typing import Any, Dict, Iterable, List
 
 from jsonschema import Draft202012Validator
 
-from src.permission_center.service import CATEGORIES, CATEGORY_LABELS
+from src.permission_center.service import CATEGORY_LABELS
 
-#: 高风险动作：声明即须装前显式确认（与 permission_center 的
-#: RISKY/SENSITIVE 口径对齐，另含账号使用与全工作区文件面）。
-_HIGH_RISK = {
-    ("filesystem", "delete"),
-    ("filesystem", "workspace_wide"),
-    ("computer_terminal", "exec_command"),
-    ("computer_terminal", "run_script"),
-    ("computer_terminal", "install_software"),
-    ("computer_terminal", "computer_control"),
-    ("browser_network", "upload"),
-    ("browser_network", "login_authorized"),
-    ("development", "publish"),
-    ("development", "deploy"),
-    ("external_mcp", "use_authorized_account"),
-    ("external_mcp", "manage_tool_config"),
-    ("communication", "send_email"),
-    ("communication", "send_message"),
-    ("data_management", "delete"),
-    ("data_management", "export"),
-}
-
-_FILE_ACCESS = {
-    "read": "filesystem.read",
-    "create": "filesystem.create",
-    "edit": "filesystem.edit",
-    "write": "filesystem.edit",
-    "move": "filesystem.move",
-    "delete": "filesystem.delete",
-}
-_ACCOUNT_ACCESS = {
-    "connect_tool": "external_mcp.connect_tool",
-    "call_tool": "external_mcp.call_tool",
-    "manage_tool_config": "external_mcp.manage_tool_config",
-    "use_authorized_account": "external_mcp.use_authorized_account",
-    "use_account": "external_mcp.use_authorized_account",
-}
-_NETWORK_ACCESS = {
-    "browse": "browser_network.browse",
-    "search": "browser_network.search",
-    "download": "browser_network.download",
-    "upload": "browser_network.upload",
-    "login_authorized": "browser_network.login_authorized",
-    "interact": "browser_network.interact",
-    "scoped_network": "browser_network.scoped_network",
-    "network": "browser_network.scoped_network",
-}
+#: access 词表（schema enum 面；别名映射判定在 TS 核心，
+#: 两面以差分与单测钉等）。
+_FILE_ACCESS_KEYS = ("create", "delete", "edit", "move", "read", "write")
+_ACCOUNT_ACCESS_KEYS = (
+    "call_tool", "connect_tool", "manage_tool_config",
+    "use_account", "use_authorized_account",
+)
+_NETWORK_ACCESS_KEYS = (
+    "browse", "download", "interact", "login_authorized",
+    "network", "scoped_network", "search", "upload",
+)
 
 _SCHEMA: Dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -95,7 +74,7 @@ _SCHEMA: Dict[str, Any] = {
                 "type": "object", "additionalProperties": False,
                 "required": ["access"],
                 "properties": {
-                    "access": {"enum": sorted(_FILE_ACCESS)},
+                    "access": {"enum": sorted(_FILE_ACCESS_KEYS)},
                     "paths": {
                         "type": "array", "maxItems": 32, "uniqueItems": True,
                         "items": {"type": "string", "minLength": 1, "maxLength": 240},
@@ -110,7 +89,7 @@ _SCHEMA: Dict[str, Any] = {
                 "required": ["provider"],
                 "properties": {
                     "provider": {"type": "string", "minLength": 1, "maxLength": 80},
-                    "access": {"enum": sorted(_ACCOUNT_ACCESS)},
+                    "access": {"enum": sorted(_ACCOUNT_ACCESS_KEYS)},
                 },
             },
         },
@@ -121,7 +100,7 @@ _SCHEMA: Dict[str, Any] = {
                 "required": ["host"],
                 "properties": {
                     "host": {"type": "string", "minLength": 1, "maxLength": 253},
-                    "access": {"enum": sorted(_NETWORK_ACCESS)},
+                    "access": {"enum": sorted(_NETWORK_ACCESS_KEYS)},
                 },
             },
         },
@@ -134,15 +113,18 @@ class SkillManifestError(ValueError):
     """权限清单声明不合法。消息面向用户，必须能直接展示。"""
 
 
-def _canonical(action: str) -> str:
-    text = str(action or "").strip().lower()
-    category, _, act = text.partition(".")
-    if category not in CATEGORIES or act not in CATEGORIES.get(category, []):
-        raise SkillManifestError(
-            f"权限声明「{action}」不在权限中心词表内，拒绝安装。"
-            "写法如 filesystem.read / browser_network.scoped_network。"
-        )
-    return f"{category}.{act}"
+def _call(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    from src.dual_engine import skill_manifest as _core
+
+    try:
+        verdict = _core.default_client().call(
+            method, _core.GLOBAL_SPACE, params)
+    except Exception as exc:  # noqa: BLE001 - fail closed, never fabricate
+        raise RuntimeError(
+            f"skill manifest core unavailable: {exc}") from exc
+    if not isinstance(verdict, dict):
+        raise RuntimeError("skill manifest core unavailable: bad verdict")
+    return verdict
 
 
 def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
@@ -161,46 +143,70 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
         where = ".".join(str(p) for p in first.path) or "permissions"
         raise SkillManifestError(f"权限清单 {where} 不合法：{first.message}。")
 
-    permissions = {_canonical(a) for a in declaration.get("actions") or []}
-    files: List[Dict[str, Any]] = []
-    for row in declaration.get("files") or []:
-        access = str(row["access"])
-        permissions.add(_FILE_ACCESS[access])
-        paths = [str(p).strip() for p in row.get("paths") or []]
-        if any(p.startswith("/") or ".." in p.split("/") for p in paths):
+    actions = list(declaration.get("actions") or [])
+    file_rows = list(declaration.get("files") or [])
+    account_rows = list(declaration.get("accounts") or [])
+    network_rows = list(declaration.get("network") or [])
+    verdict = _call("normalize", {
+        "actions": actions,
+        "files": [{
+            "access": str(row["access"]),
+            "paths": [{
+                "absolute": path.startswith("/"),
+                "dotdot": ".." in path.split("/"),
+            } for path in
+                (str(p).strip() for p in row.get("paths") or [])],
+        } for row in file_rows],
+        "accounts": [{
+            "access": str(row.get("access") or ""),
+        } for row in account_rows],
+        "network": [{
+            "access": str(row.get("access") or ""),
+            "host_scheme": "://" in str(row["host"]).strip().lower(),
+            "host_slash": "/" in str(row["host"]).strip().lower(),
+            "host_at": "@" in str(row["host"]).strip().lower(),
+            "host_space": " " in str(row["host"]).strip().lower(),
+        } for row in network_rows],
+    })
+    error = verdict.get("error")
+    if error:
+        code = error.get("code")
+        index = int(error.get("index") or 0)
+        if code == "unknown_permission":
+            raise SkillManifestError(
+                f"权限声明「{actions[index]}」不在权限中心词表内，拒绝安装。"
+                "写法如 filesystem.read / browser_network.scoped_network。"
+            )
+        if code == "file_path":
             raise SkillManifestError(
                 "permissions.files.paths 只能是工作区相对路径，拒绝绝对路径与 ..。"
             )
-        files.append({"access": access, "paths": paths})
-    accounts: List[Dict[str, Any]] = []
-    for row in declaration.get("accounts") or []:
-        access = str(row.get("access") or "use_authorized_account")
-        permissions.add(_ACCOUNT_ACCESS[access])
-        accounts.append({"provider": str(row["provider"]).strip(), "access": access})
-    network: List[Dict[str, Any]] = []
-    for row in declaration.get("network") or []:
-        access = str(row.get("access") or "scoped_network")
-        host = str(row["host"]).strip().lower()
-        if "://" in host or "/" in host or "@" in host or " " in host:
+        if code == "network_host":
             raise SkillManifestError(
-                f"permissions.network.host「{row['host']}」只能是主机名，不带协议/路径/账号。"
+                f"permissions.network.host「{network_rows[index]['host']}」"
+                "只能是主机名，不带协议/路径/账号。"
             )
-        permissions.add(_NETWORK_ACCESS[access])
-        network.append({"host": host, "access": access})
-
-    ordered = sorted(permissions)
-    requires = [
-        p for p in ordered
-        if tuple(p.split(".", 1)) in _HIGH_RISK  # type: ignore[arg-type]
-    ]
+        raise RuntimeError(
+            f"skill manifest core unavailable: bad error {code!r}")
+    ordered = [str(p) for p in verdict.get("permissions") or []]
     return {
         "format": "jarvis-skill-permissions",
         "format_version": 1,
         "permissions": ordered,
-        "files": files,
-        "accounts": accounts,
-        "network": network,
-        "requires_approval": requires,
+        "files": [{
+            "access": str(row["access"]),
+            "paths": [str(p).strip() for p in row.get("paths") or []],
+        } for row in file_rows],
+        "accounts": [{
+            "provider": str(row["provider"]).strip(),
+            "access": str(row.get("access") or "use_authorized_account"),
+        } for row in account_rows],
+        "network": [{
+            "host": str(row["host"]).strip().lower(),
+            "access": str(row.get("access") or "scoped_network"),
+        } for row in network_rows],
+        "requires_approval": [
+            str(p) for p in verdict.get("requires_approval") or []],
         "labels": [
             f"{CATEGORY_LABELS.get(p.split('.', 1)[0], p.split('.', 1)[0])}·{p.split('.', 1)[1]}"
             for p in ordered
@@ -214,13 +220,26 @@ def manifest_from_declared(declared: Iterable[str]) -> Dict[str, Any]:
     try:
         return normalize_permission_manifest(rows)
     except SkillManifestError:
+        identity: Dict[str, int] = {}
+        ranks = {
+            row: rank for rank, row in enumerate(sorted(set(rows)))}
+        facts = []
+        for row in rows:
+            if row not in identity:
+                identity[row] = len(identity)
+            facts.append({"identity": identity[row], "rank": ranks[row]})
+        verdict = _call("declared", {"rows": facts})
+        by_identity = {index: row for row, index in identity.items()}
+        ordered = [
+            by_identity[int(index)]
+            for index in verdict.get("ordered") or []]
         return {
             "format": "jarvis-skill-permissions",
             "format_version": 1,
-            "permissions": sorted(set(rows)),
+            "permissions": ordered,
             "files": [], "accounts": [], "network": [],
-            "requires_approval": sorted(set(rows)),
-            "labels": sorted(set(rows)),
+            "requires_approval": list(ordered),
+            "labels": list(ordered),
             "unverified_legacy": True,
         }
 
@@ -228,7 +247,11 @@ def manifest_from_declared(declared: Iterable[str]) -> Dict[str, Any]:
 def approval_problems(manifest: Dict[str, Any], *, confirmed: bool) -> List[str]:
     """装前门：高风险声明未显式确认 → 问题列表（调用方拒绝安装）。"""
     requires = list((manifest or {}).get("requires_approval") or [])
-    if requires and not confirmed:
+    verdict = _call("approval", {
+        "requires_count": len(requires),
+        "confirmed": bool(confirmed),
+    })
+    if verdict.get("problem"):
         return [
             "该技能声明了高风险权限（"
             + "、".join(requires)

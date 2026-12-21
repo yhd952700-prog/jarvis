@@ -870,10 +870,10 @@ if ($mismatchedFiles.Count -gt 0) {
 }
 Write-Host "文件核对通过：$($RequiredFiles.Count) 项齐全，哈希逐项比对通过。"
 
-# 覆盖残留清理（第二十四批 C，同 ISS [Run]）：按新包 prune-manifest.json
+# 覆盖残留清理（第二十四批 C，同 ISS ssPostInstall）：按新包 prune-manifest.json
 # 删已剪枝旧件 + config 旧配置。zip 复制面与 NSI -SkipCopy 收尾面共用
 # 本段，两面都清；静态清根集已在复制/解压前清过，这里失败不阻断安装
-# （同 ISS 忽略退出码），但显性警告不静默，可重跑脚本补清。
+# （同 ISS 第一百零三批 C 校验退出码），显性警告不静默，可重跑脚本补清。
 $purgeScript = Join-Path $InstallDir "scripts\purge_upgrade_residue.py"
 $purgePython = Join-Path $InstallDir "runtime\python.exe"
 if ((Test-Path -LiteralPath $purgeScript) -and (Test-Path -LiteralPath $purgePython)) {
