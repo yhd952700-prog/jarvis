@@ -2148,10 +2148,16 @@ class SidecarSupervisor:
             raise SidecarCancelled()
         return result
 
-    def emergency_stop(self) -> None:
+    def emergency_stop(self) -> bool:
         """Kill the child and latch stopped: every later call fails
         closed until :meth:`restart`. Desktop actions must not
-        outlive the global emergency stop."""
+        outlive the global emergency stop.
+
+        Returns True when this stop's latch is the standing
+        truth, False when it stood down (68B) because a manual
+        restart entered after its latch already recovered --
+        callers reporting the outcome must not claim a latch
+        that never landed (69B)."""
         # Latch first, before waiting on the lifecycle lock: callers
         # fail closed immediately even while a concurrent restart is
         # still spawning; the stop below then kills whatever came up.
@@ -2185,7 +2191,7 @@ class SidecarSupervisor:
                 # already reported ok. A fresh emergency
                 # stop bumps a new generation and still
                 # latches and stops.
-                return
+                return False
             # Re-assert inside the lock: a restart queued ahead of
             # this stop may have cleared the latch while spawning;
             # this stop is the later lifecycle action and its latch
@@ -2204,6 +2210,7 @@ class SidecarSupervisor:
                         or not self._last_error):
                     self._last_error = "emergency stop latched"
             self._stop_locked(force=True)
+            return True
 
     def _refuse_restart_under_global_estop(self) -> None:
         """Restart's global-estop fence (51B entry, 53B queued).
