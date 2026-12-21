@@ -31,6 +31,7 @@
 // No session / flag off is shown honestly; nothing is fabricated.
 // No HTML-string channel, no component-local style.
 import React, { useEffect, useRef, useState } from "react";
+import { lazyImport } from "./lazy-chunk";
 
 import type {
   TerminalBridge,
@@ -91,8 +92,7 @@ let xtermModule: Promise<{ mount: (
 ) => XtermHandle }> | null = null;
 function loadXterm() {
   if (!xtermModule) {
-    const url = new URL("assets/xterm-terminal.js", document.baseURI).href;
-    xtermModule = import(/* @vite-ignore */ url);
+    xtermModule = lazyImport("xterm-terminal.js");
   }
   return xtermModule;
 }

@@ -1,3 +1,4 @@
+import { lazyImport } from "./lazy-chunk";
 // Shared loader for the assist lazy chunk (pairing QR + fuzzy/
 // pinyin mention ranking + selfmod diff parsing). One cached
 // dynamic import for all consumers; failure resets the cache so a
@@ -30,10 +31,7 @@ let pinyinModule: Promise<PinyinModule> | null = null;
 
 export function loadPinyin(): Promise<PinyinModule> {
   if (!pinyinModule) {
-    let base = window.location.pathname.replace(/\/index\.html$/, "/");
-    if (!base.endsWith("/")) base += "/";
-    const url = base + "assets/pinyin.js";
-    pinyinModule = import(/* @vite-ignore */ url) as Promise<PinyinModule>;
+    pinyinModule = lazyImport<PinyinModule>("pinyin.js");
     pinyinModule.catch(() => { pinyinModule = null; });
   }
   return pinyinModule;
@@ -43,10 +41,7 @@ let assistModule: Promise<AssistModule> | null = null;
 
 export function loadAssist(): Promise<AssistModule> {
   if (!assistModule) {
-    let base = window.location.pathname.replace(/\/index\.html$/, "/");
-    if (!base.endsWith("/")) base += "/";
-    const url = base + "assets/assist.js";
-    assistModule = import(/* @vite-ignore */ url) as Promise<AssistModule>;
+    assistModule = lazyImport<AssistModule>("assist.js");
     assistModule.catch(() => { assistModule = null; });
   }
   return assistModule;

@@ -1,3 +1,4 @@
+import { lazyImport } from "./lazy-chunk";
 // First-screen shell proxies for the secondary islands chunk
 // (settings/profile/org/skills/apps/connect/usage/calendar/files/
 // task). Host contract is unchanged: JarvisIslandsBoot exposes the
@@ -16,10 +17,7 @@ const pending = new Map<string, any[]>();
 
 function loadSecondary(): Promise<SecondaryModule> {
   if (!modulePromise) {
-    let base = window.location.pathname.replace(/\/index\.html$/, "/");
-    if (!base.endsWith("/")) base += "/";
-    const url = base + "assets/secondary-islands.js";
-    modulePromise = (import(/* @vite-ignore */ url) as Promise<SecondaryModule>)
+    modulePromise = lazyImport<SecondaryModule>("secondary-islands.js")
       .then((mod) => {
         loaded = mod;
         const queued = [...pending.entries()];
@@ -74,9 +72,7 @@ export function renderCalendarIsland(...args: any[]): void {
   if (calendarLoaded) { calendarLoaded.renderCalendarIsland(...args); return; }
   calendarPending = args;
   if (!calendarModule) {
-    let base = window.location.pathname.replace(/\/index\.html$/, "/");
-    if (!base.endsWith("/")) base += "/";
-    calendarModule = (import(/* @vite-ignore */ base + "assets/calendar-island.js") as Promise<SecondaryModule>).then((mod) => {
+    calendarModule = lazyImport<SecondaryModule>("calendar-island.js").then((mod) => {
         calendarLoaded = mod;
         if (calendarPending) {
           const queued = calendarPending;

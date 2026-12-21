@@ -45,6 +45,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { lazyImport } from "./lazy-chunk";
 
 export type ArtifactKind =
   | "image"
@@ -212,8 +213,7 @@ let filePreviewModule: Promise<{
 }> | null = null;
 function loadFilePreview() {
   if (!filePreviewModule) {
-    const url = new URL("assets/file-preview.js", document.baseURI).href;
-    filePreviewModule = import(/* @vite-ignore */ url).catch((err) => {
+    filePreviewModule = lazyImport("file-preview.js").catch((err) => {
       filePreviewModule = null;
       throw err;
     });

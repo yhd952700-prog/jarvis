@@ -8,6 +8,7 @@
 // raw strings ever enter a line: audit lines carry time, action
 // enum, category and detail key count only.
 import type { LogLine, LogViewerProps } from "./log-viewer";
+import { lazyImport } from "./lazy-chunk";
 
 export type { LogLine };
 
@@ -75,9 +76,7 @@ let logViewerModule: Promise<LogViewerModule> | null = null;
 
 export function loadLogViewer(): Promise<LogViewerModule> {
   if (!logViewerModule) {
-    const url = new URL("assets/log-viewer.js", document.baseURI).href;
-    logViewerModule = import(/* @vite-ignore */ url) as
-      Promise<LogViewerModule>;
+    logViewerModule = lazyImport<LogViewerModule>("log-viewer.js");
   }
   return logViewerModule;
 }
