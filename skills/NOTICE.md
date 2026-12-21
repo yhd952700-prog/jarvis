@@ -29,6 +29,9 @@
 | accessibility | affaan-m/ECC | 58749dcbb288910eafe63fe521fe4180beb05596 | skills/accessibility/SKILL.md | MIT © Affaan Mustafa | 剔 Related Skills（ECC 邻居技能未随包） |
 | agent-security-hardening | affaan-m/ECC | 58749dcbb288910eafe63fe521fe4180beb05596 | skills/agent-security-hardening/SKILL.md | MIT © Affaan Mustafa | 三段校验器代码移 references/validators.md、步骤 4/5 与 Common Issues 移 references/temp-and-tool-output.md（预算）；剔 Related Skills |
 | change-impact | affaan-m/ECC | 58749dcbb288910eafe63fe521fe4180beb05596 | skills/change-impact/SKILL.md | MIT © Affaan Mustafa | Routing Rules 改指现有技能面（domain-modeling/verification-loop）；剔 Related Skills |
+| dispatching-parallel-agents | obra/superpowers | 522986dabe61efd8bee711a6ffe30df679cf6195 | skills/dispatching-parallel-agents/SKILL.md | MIT © Jesse Vincent | dot 决策图改文字决策；派单示例改 Jarvis 任务/委派面；加无并行代理时顺序隔离兜底 |
+| receiving-code-review | obra/superpowers | 522986dabe61efd8bee711a6ffe30df679cf6195 | skills/receiving-code-review/SKILL.md | MIT © Jesse Vincent | human partner 改 the user；GitHub 线程回复改通用 forge/Jarvis 审查面；加与 code-review/verification-loop 分工 |
+| finishing-a-development-branch | obra/superpowers | 522986dabe61efd8bee711a6ffe30df679cf6195 | skills/finishing-a-development-branch/SKILL.md | MIT © Jesse Vincent | Common Rationalizations 与 discard/清理细节移 references/cleanup-and-rationalizations.md 守 8000 预算；剔上游 scratch 目录检查与宿主 workspace-exit 工具；加合并纪律优先边界 |
 
 ## 去重与分工（唯一权威）
 
@@ -45,10 +48,18 @@
 - `change-impact` 管变更前影响面与变更后对齐，`code-review` 管双轴评审，`verification-loop` 管验证门。
 - `research` 管一手源调研落盘，与自有 `general-search`（日常检索）分工；`taste-copywriting` 管界面文案，与 trade-* 贸易文案分工。
 
-## MIT License（ponytail / mattpocock / ECC / taste-skill 件适用）
+- Superpowers 三件（2026-12-21 提取，v7.1.0 钉版）：`dispatching-parallel-agents`
+  只决定是否/如何拆分并行域，实际派单、权限与审批走 Jarvis 既有任务/委派面，
+  不建第二路由（上游 using-superpowers 元路由不取）；`receiving-code-review`
+  管作者接收评审反馈，`code-review` 管产出双轴评审，`verification-loop`
+  管改后验证门，三者不重叠；`finishing-a-development-branch` 管分支完成
+  决策与工作区清理，实际合并服从仓库合并纪律（串行集成、integration CAS、
+  合并结果重跑测试、禁 force），冲突时合并纪律优先，审批门不因本技能绕过。
+
+## MIT License（ponytail / mattpocock / ECC / taste-skill / superpowers 件适用）
 
 Copyright (c) 2026 DietrichGebert; Copyright (c) 2026 Matt Pocock;
-Copyright (c) 2026 Affaan Mustafa; Copyright (c) 2026 Leonxlnx. Each work is licensed under the MIT License:
+Copyright (c) 2026 Affaan Mustafa; Copyright (c) 2026 Leonxlnx; Copyright (c) 2025 Jesse Vincent. Each work is licensed under the MIT License:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in
