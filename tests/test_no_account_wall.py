@@ -140,17 +140,20 @@ def test_remote_gets_no_local_session_and_no_pending_registration(env):
             "/v1/accounts/self-register",
             json={"principal": "mallory", "password": "Mallory12345"},
         )
-        assert registered.status_code in (400, 403), registered.text
+        # 注册路由已于遗留清理批2删除（远程可能先被 Host 守卫 400）。
+        assert registered.status_code in (400, 404, 405), registered.text
         # 待批准链整条去掉：不产生待批准账号。
         assert get_identity_manager().get_account("mallory") is None
 
-        config = client.get("/v1/auth/config")
-        assert config.status_code in (200, 400), config.text
-        if config.status_code != 200:
-            config = _local_client(app).get("/v1/auth/config")
-            assert config.status_code == 200, config.text
-        assert config.json()["account_wall"] is False
-        assert config.json()["registration_open"] is False
+    # 本机同样没有注册/登录配置面：self-register 被 GET /{principal}
+    # 模式吞成 405，config 404——都不是可用的注册面。
+    with _local_client(app) as client:
+        assert client.post(
+            "/v1/accounts/self-register",
+            json={"principal": "mallory", "password": "Mallory12345"},
+        ).status_code in (404, 405)
+        assert client.get("/v1/auth/config").status_code == 404
+        assert get_identity_manager().get_account("mallory") is None
 
 
 def test_existing_data_reused_and_pending_migrated(env):

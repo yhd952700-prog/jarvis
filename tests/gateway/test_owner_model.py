@@ -19,6 +19,7 @@ from typing import Any, Dict
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.auth_fixture import create_member_response, login_response, register_response
 
 PASSWORD = "owner-test-password-1"
 
@@ -79,14 +80,9 @@ def _bearer(token: str) -> Dict[str, str]:
 
 
 def _register_root(client: TestClient, principal: str = "owner1") -> Dict[str, str]:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": PASSWORD},
-    )
+    response = register_response(principal=principal, password=PASSWORD)
     assert response.status_code == 200, response.text
-    login = client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": PASSWORD}
-    )
+    login = login_response(principal=principal, secret=PASSWORD)
     assert login.status_code == 200, login.text
     assert login.json()["is_owner"] is True
     assert login.json()["is_root"] is True
@@ -94,30 +90,19 @@ def _register_root(client: TestClient, principal: str = "owner1") -> Dict[str, s
 
 
 def _login(client: TestClient, principal: str) -> Dict[str, str]:
-    response = client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": PASSWORD}
-    )
+    response = login_response(principal=principal, secret=PASSWORD)
     assert response.status_code == 200, response.text
     return _bearer(response.json()["access_token"])
 
 
 def _invite_member(client: TestClient, owner_headers: Dict[str, str], principal: str) -> Dict[str, str]:
     """Owner 邀请成员并激活，返回该成员的登录头。"""
-    created = client.post(
-        "/v1/owner/members",
-        json={"principal": principal, "role": "viewer"},
-        headers=owner_headers,
-    )
-    assert created.status_code == 201, created.text
+    # 邀请 HTTP 路由已删（批2）；成员由夹具经身份内核建（viewer 最小权限）。
+    created = create_member_response(principal=principal, role="viewer")
+    assert created.status_code == 200, created.text
     assert created.json()["account"]["principal"] == principal
-    assert created.json()["account"]["is_owner"] is False
-    code = created.json()["activation_code"]
-    assert code
-    activated = client.post(
-        "/v1/accounts/activate",
-        json={"principal": principal, "code": code, "password": PASSWORD},
-    )
-    assert activated.status_code == 200, activated.text
+    assert created.json()["is_owner"] is False
+    assert created.json()["activation_code"]
     return _login(client, principal)
 
 
@@ -169,15 +154,8 @@ def test_owner_overview_and_members_empty_state(client):
     assert body["audit"]["checked"] is True
     assert body["audit"]["events"] is not None and body["audit"]["events"] >= 0
 
-    members = client.get("/v1/owner/members", headers=owner)
-    assert members.status_code == 200, members.text
-    assert members.json()["count"] == 1
-    assert members.json()["members"][0]["principal"] == "owner1"
-    assert members.json()["members"][0]["is_owner"] is True
-    # 结构字段不外泄。
-    assert "parent_id" not in members.json()["members"][0]
-    assert "depth" not in members.json()["members"][0]
-    assert "root_id" not in members.json()["members"][0]
+    # 成员列表路由已删（批2）：404；总览里的 members 计数仍在（上方断言）。
+    assert client.get("/v1/owner/members", headers=owner).status_code == 404
 
     tasks = client.get("/v1/owner/tasks", headers=owner)
     assert tasks.status_code == 200, tasks.text
@@ -190,7 +168,6 @@ def test_member_is_denied_from_every_owner_endpoint(client, pair):
     for method, path in [
         ("GET", "/v1/owner/me"),
         ("GET", "/v1/owner/overview"),
-        ("GET", "/v1/owner/members"),
         ("GET", "/v1/owner/tasks"),
         ("GET", "/v1/owner/audit"),
     ]:
@@ -200,95 +177,64 @@ def test_member_is_denied_from_every_owner_endpoint(client, pair):
         # 403 里不能出现别人的任何数据。
         assert "owner1" not in response.text
 
-    denied_invite = client.post(
+    # 成员管理写路由已删：成员与 Owner 一样只拿到 404。
+    assert client.post(
         "/v1/owner/members", json={"principal": "sneaky", "role": "viewer"}, headers=member
-    )
-    assert denied_invite.status_code == 403
-    assert _error_code(denied_invite) == "OWNER_ACCESS_DENIED"
-
-    denied_perm = client.patch(
+    ).status_code == 404
+    assert client.patch(
         "/v1/owner/members/owner1/permissions",
         json={"grant": ["account:grant"], "revoke": []},
         headers=member,
-    )
-    assert denied_perm.status_code == 403
-    assert _error_code(denied_perm) == "OWNER_ACCESS_DENIED"
-
-    denied_status = client.patch(
+    ).status_code == 404
+    assert client.patch(
         "/v1/owner/members/owner1/status",
         json={"status": "suspended", "reason": ""},
         headers=member,
-    )
-    assert denied_status.status_code == 403
-    assert _error_code(denied_status) == "OWNER_ACCESS_DENIED"
-
+    ).status_code == 404
 
 def test_member_cannot_modify_owner_and_owner_cannot_modify_self(client, pair):
+    # 权限/状态 HTTP 路由已删：一律 404；内核层自改保护仍在。
     owner, member = pair["owner"], pair["member"]
+    for headers in (member, owner):
+        assert client.patch(
+            "/v1/owner/members/owner1/permissions",
+            json={"grant": [], "revoke": ["account:grant"]},
+            headers=headers,
+        ).status_code == 404
+        assert client.patch(
+            "/v1/owner/members/owner1/status",
+            json={"status": "suspended", "reason": ""},
+            headers=headers,
+        ).status_code == 404
 
-    # 普通用户改 Owner 权限：连 Owner 门禁都过不了（403，不是 404/200）。
-    response = client.patch(
-        "/v1/owner/members/owner1/permissions",
-        json={"grant": [], "revoke": ["account:grant"]},
-        headers=member,
-    )
-    assert response.status_code == 403
+    from src.gateway.auth import authenticate
+    from src.kernels.identity import _accounts, get_identity_manager
 
-    # Owner 改自己权限/状态：403 OWNER_PROTECTED（防自降级）。
-    response = client.patch(
-        "/v1/owner/members/owner1/permissions",
-        json={"grant": [], "revoke": ["account:grant"]},
-        headers=owner,
-    )
-    assert response.status_code == 403, response.text
-    assert _error_code(response) == "OWNER_PROTECTED"
-
-    response = client.patch(
-        "/v1/owner/members/owner1/status",
-        json={"status": "suspended", "reason": ""},
-        headers=owner,
-    )
-    assert response.status_code == 403, response.text
-    assert _error_code(response) == "OWNER_PROTECTED"
-
-    # Owner 本人改完仍能登录：没有被自己停用。
-    assert client.post(
-        "/v1/auth/login", json={"principal": "owner1", "secret": PASSWORD}
-    ).status_code == 200
+    manager = get_identity_manager()
+    with pytest.raises(_accounts.AccountError):
+        manager.set_account_status("owner1", "owner1", "suspended", "test")
+    # Owner 本人仍能经 authenticate() 内部校验（锁屏方案 A）。
+    assert authenticate("owner1", PASSWORD)["access_token"]
 
 
 def test_owner_can_change_member_permissions_and_status(client, pair):
-    owner, member = pair["owner"], pair["member"]
+    # HTTP 路由已删；权限/状态改动走身份内核，停用后 authenticate 拒绝。
+    from src.gateway.auth import AuthError, authenticate
+    from src.kernels.identity import get_identity_manager
 
-    updated = client.patch(
-        "/v1/owner/members/member1/permissions",
-        json={"grant": ["account:manage_children"], "revoke": []},
-        headers=owner,
+    manager = get_identity_manager()
+    node = manager.grant_account_permissions(
+        "owner1", "member1", grant=["account:manage_children"]
     )
-    assert updated.status_code == 200, updated.text
-    assert "account:manage_children" in updated.json()["account"]["permissions"]
+    assert "account:manage_children" in node.permissions
 
-    suspended = client.patch(
-        "/v1/owner/members/member1/status",
-        json={"status": "suspended", "reason": "test"},
-        headers=owner,
-    )
-    assert suspended.status_code == 200, suspended.text
-    # 被停用的成员登录即 403。
-    denied_login = client.post(
-        "/v1/auth/login", json={"principal": "member1", "secret": PASSWORD}
-    )
-    assert denied_login.status_code == 403, denied_login.text
+    manager.set_account_status("owner1", "member1", "suspended", "test")
+    with pytest.raises(AuthError) as excinfo:
+        authenticate("member1", PASSWORD)
+    assert excinfo.value.status_code == 403
 
-    restored = client.patch(
-        "/v1/owner/members/member1/status",
-        json={"status": "active", "reason": ""},
-        headers=owner,
-    )
-    assert restored.status_code == 200, restored.text
-    assert client.post(
-        "/v1/auth/login", json={"principal": "member1", "secret": PASSWORD}
-    ).status_code == 200
+    manager.set_account_status("owner1", "member1", "active", "")
+    assert authenticate("member1", PASSWORD)["access_token"]
 
 
 def test_owner_sees_all_tasks_member_sees_only_own(client, pair):
@@ -343,7 +289,7 @@ def test_owner_audit_lists_owner_writes(client, pair):
     body = response.json()
     assert body["read_scope"]["mode"] == "subtree"
     actions = {event.get("action") for event in body["events"]}
-    assert "owner.member.create" in actions
+    assert "account.member.created" in actions  # 夹具经内核建成员的审计
     assert "owner.access.denied" not in actions  # 本用例无人越权
     # 每条事件都有 actor，不含凭据类字段。
     for event in body["events"]:
@@ -371,13 +317,11 @@ def test_owner_reads_are_audited(client, pair):
     """Owner 看总览/成员/全部任务（"谁看了什么"）进审计；查审计本身不自追加。"""
     owner = pair["owner"]
     assert client.get("/v1/owner/overview", headers=owner).status_code == 200
-    assert client.get("/v1/owner/members", headers=owner).status_code == 200
     assert client.get("/v1/owner/tasks", headers=owner).status_code == 200
     response = client.get("/v1/owner/audit", headers=owner, params={"limit": 100})
     assert response.status_code == 200, response.text
     actions = {event.get("action") for event in response.json()["events"]}
     assert "owner.overview.read" in actions
-    assert "owner.members.read" in actions
     assert "owner.tasks.read" in actions
     # 查审计本身不写审计：反复查审计不会让事件数无限增长。
     first_count = response.json()["count"]

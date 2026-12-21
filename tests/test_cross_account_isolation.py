@@ -454,17 +454,10 @@ class TestKnowledgeAccountIsolation:
             client.get("/v1/knowledge/documents/no-such/chunks", headers=bob),
         )
 
-        # 老前缀（无 /v1）是同一条路由的历史别名：同样只认主账号，
-        # 成员拿到的 404 与 /v1 版逐字一致，内容也相同。
-        legacy_view = client.get("/knowledge/maintenance/unassigned", headers=boss)
-        assert legacy_view.status_code == 200, legacy_view.text
-        assert legacy_view.json() == body
-        legacy_member = client.get("/knowledge/maintenance/unassigned", headers=bob)
-        _assert_neutral_404(
-            legacy_member,
-            client.get("/v1/knowledge/documents/no-such/chunks", headers=bob),
-        )
-        assert legacy_member.content == member_view.content
+        # 老前缀别名已于 2026-12-21 遗留清理批1删除：404。
+        assert client.get(
+            "/knowledge/maintenance/unassigned", headers=boss
+        ).status_code == 404
 
         # 主账号能处置：删除后视图归零，普通成员始终看不到它。
         assert client.delete(

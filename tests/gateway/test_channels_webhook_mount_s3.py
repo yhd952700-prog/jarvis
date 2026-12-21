@@ -32,6 +32,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_account_backup_endpoint_stream_r1 import PASSWORD
 from test_account_backup_exportfix_r1 import _seed_full
+from tests.auth_fixture import login_response
 
 _FAKE_TWILIO_AUTH_TOKEN = "fake-twilio-auth-token"
 _FAKE_TWILIO_SID = "AC00000000000000000000000000000000"
@@ -243,9 +244,7 @@ def test_channels_management_root_bearer_still_works(_env):
     _seed_full(_env)
     assert rotate_credential("root1", PASSWORD) is True
     with TestClient(get_app()) as client:
-        login = client.post(
-            "/v1/auth/login", json={"principal": "root1", "secret": PASSWORD}
-        )
+        login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
         resp = client.get("/v1/channels", headers=headers)

@@ -357,6 +357,10 @@ Type: dirifempty; Name: "{app}\plugins"
 ; 安装时由 [Code] 写下的数据目录 marker（不在安装清单里，卸载器不会自动删）。
 Type: files; Name: "{app}\data-dir.txt"
 Type: files; Name: "{app}\install-info.json"
+; 卸载器本体写失败三面告知（第一百一十三批 C）：本面卸载器由
+; Inno 原生写、失败不静默报成功；NSI 面 WriteUninstaller 写后
+; 查错误标志+复核在位警告继续，zip PS1 只在卸载器实存时建
+; 卸载链/写静默串，三面同口径。
 ; NSI 面卸载器本体（第六十批 C）：NSI 装后 ISS 同目录覆盖再卸载，
 ; [Code] 已按同目录守卫删 NSI 卸载注册表入口，但 Uninstall-Jarvis.exe
 ; 不在 ISS 安装清单内，不在此显式删就会留孤儿卸载器指向已删程序树

@@ -924,6 +924,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-usage-spend', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-usage-spend'),
     ('paperclip-evaluation-aggregate', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-evaluation-aggregate'),
     ('paperclip-memory-sleep', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-memory-sleep'),
+    ('paperclip-death-diagnosis', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-death-diagnosis'),
     ('paperclip-aggregate-result', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-aggregate-result'),
     ('openclaw-utf16-slice', '66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b', 'MIT', 'upstream_core_port', 'append', 'openclaw/dual-engine-utf16-slice'),
     ('jarvis-go-engine', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-go-engine'),

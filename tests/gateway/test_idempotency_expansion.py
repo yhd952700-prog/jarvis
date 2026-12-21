@@ -16,6 +16,7 @@ from src.gateway.idempotency import (
     IdempotencyConflict, IdempotencyStore, _reset_idempotency_store,
     redact_secret_fields, request_fingerprint)
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import create_member_response, login_response, register_response
 
 PASSWORD = "idem-expansion-pass-1"
 
@@ -171,11 +172,9 @@ def client(env):
 
 
 def _auth(client):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": "boss", "secret": PASSWORD})
+    r = login_response(principal="boss", secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -217,8 +216,7 @@ def test_company_member_and_workbench_creations_replay(client):
     sid = comp["space_id"]
     # 建第二个账号作被加成员（加成员验 principal 存在，P1 收敛；
     # register 在已有根时 409 不建号，须走成员创建入口）
-    r = client.post("/v1/accounts", json={"principal": "member1"},
-                    headers=h)
+    r = create_member_response(principal="member1")
     assert r.status_code == 200, r.text
     r, _ = _replay(client, f"/v1/company-spaces/{sid}/members",
                    {"principal_id": "member1", "role": "member"},

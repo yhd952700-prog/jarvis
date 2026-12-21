@@ -107,7 +107,6 @@ class TestReservedPrefixes:
     @pytest.mark.parametrize("path", [
         "v1", "v1/health", "/v1/does-not-exist",
         "api", "api/anything", "/api/anything",
-        "knowledge", "/knowledge/search",
         "docs", "redoc", "openapi.json",
     ])
     def test_api_paths_are_reserved(self, path):
@@ -143,7 +142,7 @@ class TestReservedPrefixesCoverTheWholeApi:
         # Without this, an empty schema would make the test above pass for the
         # wrong reason.
         detected = _api_first_segments()
-        assert {"v1", "knowledge"} <= detected, detected
+        assert {"v1"} <= detected, detected
 
 
 class TestApiIsNotShadowed:
@@ -170,7 +169,7 @@ class TestApiIsNotShadowed:
     def test_unknown_api_path_is_404_json(self, client):
         """The regression: this returned 200 text/html with a root mount."""
         for path in ("/v1/does-not-exist", "/api/does-not-exist",
-                     "/knowledge/does-not-exist"):
+                     "/api/does-not-exist-2"):
             response = client.get(path)
             assert response.status_code == 404, path
             assert response.headers["content-type"].startswith("application/json"), path

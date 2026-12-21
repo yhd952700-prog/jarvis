@@ -382,7 +382,7 @@ def test_data_store_path_sites_converted():
     sites = [
         "src/brand.py", "src/ai/key_limits.py", "src/ai/vendor_presets.py",
         "src/gateway/a2a.py", "src/gateway/account_memory.py",
-        "src/gateway/org.py", "src/gateway/pet.py",
+        "src/gateway/org.py",
         "src/support/tickets.py", "src/tasks/reminders.py",
         "src/model_hub/store.py",
     ]

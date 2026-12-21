@@ -122,29 +122,6 @@ components:
       - action
       title: ActionRequestBody
       type: object
-    ActivateRequest:
-      properties:
-        code:
-          maxLength: 64
-          minLength: 4
-          title: Code
-          type: string
-        password:
-          maxLength: 256
-          minLength: 8
-          title: Password
-          type: string
-        principal:
-          maxLength: 64
-          minLength: 1
-          title: Principal
-          type: string
-      required:
-      - principal
-      - code
-      - password
-      title: ActivateRequest
-      type: object
     ActivepiecesConnectIn:
       properties:
         company_id:
@@ -401,6 +378,45 @@ components:
       required:
       - version
       title: AllowlistRollbackIn
+      type: object
+    ApiDebugIn:
+      properties:
+        expect:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Expect
+        headers:
+          additionalProperties:
+            type: string
+          title: Headers
+          type: object
+        json_body:
+          anyOf:
+          - {}
+          - type: 'null'
+          title: Json Body
+        method:
+          default: GET
+          title: Method
+          type: string
+        params:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Params
+        space_id:
+          title: Space Id
+          type: string
+        url:
+          title: Url
+          type: string
+      required:
+      - space_id
+      - url
+      title: ApiDebugIn
       type: object
     ApiKeyConnectIn:
       properties:
@@ -1153,25 +1169,6 @@ components:
       - file
       title: Body_inspect_skill_v1_skills_inspect_post
       type: object
-    Body_knowledge_submit_upload_job_knowledge_documents_upload_jobs_post:
-      properties:
-        allow_low_quality:
-          default: false
-          title: Allow Low Quality
-          type: boolean
-        doc_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Doc Id
-        file:
-          contentMediaType: application/octet-stream
-          title: File
-          type: string
-      required:
-      - file
-      title: Body_knowledge_submit_upload_job_knowledge_documents_upload_jobs_post
-      type: object
     Body_knowledge_submit_upload_job_v1_knowledge_documents_upload_jobs_post:
       properties:
         allow_low_quality:
@@ -1190,25 +1187,6 @@ components:
       required:
       - file
       title: Body_knowledge_submit_upload_job_v1_knowledge_documents_upload_jobs_post
-      type: object
-    Body_knowledge_upload_document_knowledge_documents_upload_post:
-      properties:
-        allow_low_quality:
-          default: false
-          title: Allow Low Quality
-          type: boolean
-        doc_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Doc Id
-        file:
-          contentMediaType: application/octet-stream
-          title: File
-          type: string
-      required:
-      - file
-      title: Body_knowledge_upload_document_knowledge_documents_upload_post
       type: object
     Body_knowledge_upload_document_v1_knowledge_documents_upload_post:
       properties:
@@ -1347,6 +1325,11 @@ components:
           default: ''
           title: Source Ref
           type: string
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
         tags:
           default: ''
           title: Tags
@@ -2160,6 +2143,12 @@ components:
           default: ''
           title: Parent Id
           type: string
+        space_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
         visibility:
           default: team
           title: Visibility
@@ -2592,36 +2581,6 @@ components:
           type: string
       title: CorrectionRuleRevokeRequest
       type: object
-    CreateMemberRequest:
-      properties:
-        display_name:
-          anyOf:
-          - maxLength: 80
-            type: string
-          - type: 'null'
-          title: Display Name
-        permissions:
-          anyOf:
-          - items:
-              type: string
-            type: array
-          - type: 'null'
-          title: Permissions
-        principal:
-          maxLength: 64
-          minLength: 1
-          title: Principal
-          type: string
-        role:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: 角色预设：viewer / operator / manager
-          title: Role
-      required:
-      - principal
-      title: CreateMemberRequest
-      type: object
     CreateReminderRequest:
       description: 两种创建方式二选一：自然语言 text，或表单 title + run_at_local。
       properties:
@@ -2793,6 +2752,27 @@ components:
       - base_url
       - model
       title: CustomPresetPayload
+      type: object
+    DbQueryIn:
+      properties:
+        db:
+          title: Db
+          type: string
+        max_rows:
+          default: 200
+          title: Max Rows
+          type: integer
+        space_id:
+          title: Space Id
+          type: string
+        sql:
+          title: Sql
+          type: string
+      required:
+      - space_id
+      - db
+      - sql
+      title: DbQueryIn
       type: object
     DecidePost:
       properties:
@@ -4166,44 +4146,19 @@ components:
           title: Reason
       title: LockRequest
       type: object
-    LoginRequest:
+    LogAnalyzeIn:
       properties:
-        client:
-          default: web
-          description: desktop | web | mobile
-          maxLength: 16
-          title: Client
-          type: string
-        principal:
-          description: 登录主体
-          maxLength: 128
-          minLength: 1
-          title: Principal
-          type: string
-        secret:
-          description: 凭据
-          maxLength: 512
-          minLength: 1
-          title: Secret
-          type: string
+        lines:
+          items:
+            type: string
+          title: Lines
+          type: array
         space_id:
-          anyOf:
-          - maxLength: 200
-            type: string
-          - type: 'null'
-          description: Space 上下文：给定时他 Space 绑定的口令不可用
           title: Space Id
-        totp_code:
-          anyOf:
-          - maxLength: 64
-            type: string
-          - type: 'null'
-          description: 双重验证第二步：验证器 6 位验证码或一张备用码；未开启双重验证的账号忽略
-          title: Totp Code
+          type: string
       required:
-      - principal
-      - secret
-      title: LoginRequest
+      - space_id
+      title: LogAnalyzeIn
       type: object
     MCPCallRequest:
       properties:
@@ -4632,23 +4587,6 @@ components:
       - principal_id
       title: MemberCreate
       type: object
-    MemberEmailCheck:
-      properties:
-        allowed_domains:
-          items:
-            type: string
-          maxItems: 100
-          title: Allowed Domains
-          type: array
-        email:
-          maxLength: 254
-          minLength: 1
-          title: Email
-          type: string
-      required:
-      - email
-      title: MemberEmailCheck
-      type: object
     MemberPatch:
       properties:
         role:
@@ -4711,6 +4649,12 @@ components:
           default: ''
           title: Source Ref
           type: string
+        space_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
         tags:
           items:
             type: string
@@ -4953,32 +4897,6 @@ components:
       required:
       - path
       title: MkdirRequest
-      type: object
-    MockUsageIn:
-      properties:
-        bot_id:
-          maxLength: 128
-          minLength: 1
-          title: Bot Id
-          type: string
-        model:
-          default: mock-provider
-          maxLength: 128
-          title: Model
-          type: string
-        tokens_in:
-          default: 0
-          minimum: 0.0
-          title: Tokens In
-          type: integer
-        tokens_out:
-          default: 0
-          minimum: 0.0
-          title: Tokens Out
-          type: integer
-      required:
-      - bot_id
-      title: MockUsageIn
       type: object
     ModelCreate:
       properties:
@@ -5634,36 +5552,6 @@ components:
       - unit_cost
       title: OptionBody
       type: object
-    OwnerInviteRequest:
-      properties:
-        display_name:
-          anyOf:
-          - maxLength: 80
-            type: string
-          - type: 'null'
-          title: Display Name
-        permissions:
-          anyOf:
-          - items:
-              type: string
-            type: array
-          - type: 'null'
-          title: Permissions
-        principal:
-          maxLength: 64
-          minLength: 1
-          title: Principal
-          type: string
-        role:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: 角色预设：viewer / operator / manager
-          title: Role
-      required:
-      - principal
-      title: OwnerInviteRequest
-      type: object
     OwnershipIn:
       properties:
         agent_id:
@@ -5796,44 +5684,6 @@ components:
       - base_url
       - token
       title: PeerIn
-      type: object
-    PermissionsRequest:
-      properties:
-        grant:
-          items:
-            type: string
-          title: Grant
-          type: array
-        revoke:
-          items:
-            type: string
-          title: Revoke
-          type: array
-      title: PermissionsRequest
-      type: object
-    PetSettingsBody:
-      properties:
-        pet_enabled:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          title: Pet Enabled
-        proactive_speech_enabled:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          title: Proactive Speech Enabled
-        reduced_motion:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          title: Reduced Motion
-        roam_enabled:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          title: Roam Enabled
-      title: PetSettingsBody
       type: object
     PlanAmendRequest:
       properties:
@@ -6374,23 +6224,6 @@ components:
           type: string
       title: RecordingStopRequest
       type: object
-    RecoveryResetRequest:
-      properties:
-        password:
-          maxLength: 256
-          minLength: 8
-          title: Password
-          type: string
-        recovery_code:
-          maxLength: 64
-          minLength: 4
-          title: Recovery Code
-          type: string
-      required:
-      - recovery_code
-      - password
-      title: RecoveryResetRequest
-      type: object
     RefreshRequest:
       properties:
         refresh_token:
@@ -6431,29 +6264,6 @@ components:
       required:
       - card_url
       title: RegisterPeerBody
-      type: object
-    RegisterRootRequest:
-      properties:
-        display_name:
-          anyOf:
-          - maxLength: 80
-            type: string
-          - type: 'null'
-          title: Display Name
-        password:
-          maxLength: 256
-          minLength: 8
-          title: Password
-          type: string
-        principal:
-          maxLength: 64
-          minLength: 1
-          title: Principal
-          type: string
-      required:
-      - principal
-      - password
-      title: RegisterRootRequest
       type: object
     RehearseBody:
       properties:
@@ -7018,39 +6828,6 @@ components:
       - actual_model
       - baseline_model
       title: SavingsIn
-      type: object
-    SelfRegisterRequest:
-      description: 自助注册只接受"我是谁"与密码；父子/深度/权限字段一律丢弃。
-      properties:
-        display_name:
-          anyOf:
-          - maxLength: 80
-            type: string
-          - type: 'null'
-          title: Display Name
-        password:
-          maxLength: 256
-          minLength: 8
-          title: Password
-          type: string
-        principal:
-          maxLength: 64
-          minLength: 1
-          title: Principal
-          type: string
-      required:
-      - principal
-      - password
-      title: SelfRegisterRequest
-      type: object
-    SelfRegistrationSettingsRequest:
-      properties:
-        allow:
-          title: Allow
-          type: boolean
-      required:
-      - allow
-      title: SelfRegistrationSettingsRequest
       type: object
     SendBody:
       properties:
@@ -7689,21 +7466,6 @@ components:
       - status
       title: StatusIn
       type: object
-    StatusRequest:
-      properties:
-        reason:
-          default: ''
-          maxLength: 200
-          title: Reason
-          type: string
-        status:
-          description: active / suspended / deleted
-          title: Status
-          type: string
-      required:
-      - status
-      title: StatusRequest
-      type: object
     StepStatusRequest:
       properties:
         note:
@@ -8198,6 +7960,12 @@ components:
           default: ''
           title: Source Ref
           type: string
+        space_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
         tags:
           items:
             type: string
@@ -14307,1031 +14075,6 @@ paths:
       summary: Patch Profile
       tags:
       - permission-center
-  /knowledge/documents:
-    get:
-      deprecated: true
-      description: Paged document ledger (chunk count, ingest time, source, content hash).
-      operationId: knowledge_list_documents_knowledge_documents_get
-      parameters:
-      - in: query
-        name: limit
-        required: false
-        schema:
-          default: 50
-          maximum: 200
-          minimum: 1
-          title: Limit
-          type: integer
-      - in: query
-        name: offset
-        required: false
-        schema:
-          default: 0
-          minimum: 0
-          title: Offset
-          type: integer
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge List Documents Knowledge Documents Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge List Documents
-      tags:
-      - knowledge
-      - knowledge
-    post:
-      deprecated: true
-      operationId: knowledge_ingest_knowledge_documents_post
-      parameters:
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/IngestRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Ingest Knowledge Documents Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Ingest
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/documents/upload:
-    post:
-      deprecated: true
-      description: "Multipart upload for PDF / DOCX / HTML / plain text (synchronous).\n\nEvery format\
-        \ is reduced to extracted text **before** it reaches the index,\nso the content hash (and therefore\
-        \ dedup) is computed on what the library\nactually says, not on the file name or bytes. PDF chunks\
-        \ carry ``page``\nmetadata and search hits expose ``page`` / ``location``.\n\nErrors are the extractor's\
-        \ own readable messages:\n  * 413 -- file size / PDF page count / extracted length over the cap;\n\
-        \  * 415 -- unsupported suffix;\n  * 422 -- scanned PDF (no text layer), encrypted PDF, corrupt\
-        \ file, empty\n    document, or a text layer full of broken glyphs. A scanned PDF never\n    returns\
-        \ an empty string as \"success\", and a garbled text layer is never\n    stored silently: the\
-        \ caller must retry with ``allow_low_quality=true``.\n\nLarge files belong on ``POST /documents/upload/jobs``:\
-        \ this handler blocks\nuntil extraction + embedding finish.\n\nThe body is streamed to a temporary\
-        \ file first, so peak memory stays flat\nregardless of file size; the temp file is removed on\
-        \ success and on every\nfailure path."
-      operationId: knowledge_upload_document_knowledge_documents_upload_post
-      parameters:
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/Body_knowledge_upload_document_knowledge_documents_upload_post'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Upload Document Knowledge Documents Upload Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Upload Document
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/documents/upload/jobs:
-    post:
-      deprecated: true
-      description: 'Queue a **file** ingest job and return immediately with a job id.
-
-
-        This is the async twin of ``POST /documents/upload``: the body is streamed
-
-        to a temporary file here, then extraction and embedding happen in the
-
-        worker **from that path** (no full bytes copy held by the job). A 300-page
-
-        PDF therefore answers 202 instantly and reports real page progress via
-
-        ``GET /ingest/jobs/{job_id}`` (``total_pages`` / ``extracted_pages`` /
-
-        ``embedded_pages`` / ``progress_percent``). Cancel with
-
-        ``POST /ingest/jobs/{job_id}/cancel``: nothing is written until the whole
-
-        document is embedded, so a cancel is a full rollback (全回滚). The worker
-
-        removes the temp file on success, failure and cancellation alike.
-
-
-        Extraction failures (scanned PDF, encrypted/corrupt file, garbled text layer)
-
-        do not fail the *request* -- they are reported on the job as
-
-        ``status=failed`` with ``error_code`` and the extractor''s message. For a
-
-        garbled text layer the job keeps the measured ``quality`` and the caller
-
-        can resubmit with ``allow_low_quality=true`` after inspecting it.'
-      operationId: knowledge_submit_upload_job_knowledge_documents_upload_jobs_post
-      parameters:
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          multipart/form-data:
-            schema:
-              $ref: '#/components/schemas/Body_knowledge_submit_upload_job_knowledge_documents_upload_jobs_post'
-        required: true
-      responses:
-        '202':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Submit Upload Job Knowledge Documents Upload Jobs Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Submit Upload Job
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/documents/{document_id}:
-    delete:
-      deprecated: true
-      description: 'Delete a document: chunks, vectors, FTS rows and content hash at once.
-
-
-        Authorisation is the account scope, not an admin claim: every account (the
-
-        root included) may delete only its own document, and anything outside that
-
-        range is a neutral 404 -- byte-identical to "this document does not exist",
-
-        so the endpoint cannot be used to probe another account''s library.'
-      operationId: knowledge_delete_document_knowledge_documents__document_id__delete
-      parameters:
-      - in: path
-        name: document_id
-        required: true
-        schema:
-          title: Document Id
-          type: string
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Delete Document Knowledge Documents  Document Id  Delete
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Delete Document
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/documents/{document_id}/chunks:
-    get:
-      deprecated: true
-      description: Every chunk of one document (ordered), not just the top-k search hits.
-      operationId: knowledge_document_chunks_knowledge_documents__document_id__chunks_get
-      parameters:
-      - in: path
-        name: document_id
-        required: true
-        schema:
-          title: Document Id
-          type: string
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Document Chunks Knowledge Documents  Document Id  Chunks Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Document Chunks
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/ingest/jobs:
-    post:
-      deprecated: true
-      description: Queue a raw-text ingest job; cancellation lands at chunk boundaries.
-      operationId: knowledge_submit_ingest_job_knowledge_ingest_jobs_post
-      parameters:
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/IngestJobRequest'
-        required: true
-      responses:
-        '202':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Submit Ingest Job Knowledge Ingest Jobs Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Submit Ingest Job
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/ingest/jobs/{job_id}:
-    get:
-      deprecated: true
-      operationId: knowledge_get_ingest_job_knowledge_ingest_jobs__job_id__get
-      parameters:
-      - in: path
-        name: job_id
-        required: true
-        schema:
-          title: Job Id
-          type: string
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Get Ingest Job Knowledge Ingest Jobs  Job Id  Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Get Ingest Job
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/ingest/jobs/{job_id}/cancel:
-    post:
-      deprecated: true
-      description: Request cancellation; it lands at the next chunk boundary.
-      operationId: knowledge_cancel_ingest_job_knowledge_ingest_jobs__job_id__cancel_post
-      parameters:
-      - in: path
-        name: job_id
-        required: true
-        schema:
-          title: Job Id
-          type: string
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Cancel Ingest Job Knowledge Ingest Jobs  Job Id  Cancel Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Cancel Ingest Job
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/maintenance/migrate-document-ids:
-    post:
-      deprecated: true
-      description: 迁移旧版 CJK 坍缩 id；默认 dry-run，返回完整计划与条数守恒结论。
-      operationId: knowledge_migrate_document_ids_knowledge_maintenance_migrate_document_ids_post
-      parameters:
-      - in: query
-        name: dry_run
-        required: false
-        schema:
-          default: true
-          title: Dry Run
-          type: boolean
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Migrate Document Ids Knowledge Maintenance Migrate Document
-                  Ids Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Migrate Document Ids
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/maintenance/reindex:
-    post:
-      deprecated: true
-      description: 按当前 embedding 模型重建可见文档向量（换模型/维度漂移后的恢复入口）。
-      operationId: knowledge_reindex_knowledge_maintenance_reindex_post
-      parameters:
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Reindex Knowledge Maintenance Reindex Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Reindex
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/maintenance/unassigned:
-    get:
-      deprecated: true
-      description: '无归属历史文档的只读视图（主账号/老部署专用；成员中性 404）。
-
-
-        只返回 ``owner_account_id`` 为空的文档，不读取任何账号的私有文档；
-
-        成员访问与"不存在"同形，隔离边界不放宽。'
-      operationId: knowledge_unassigned_documents_knowledge_maintenance_unassigned_get
-      parameters:
-      - in: query
-        name: limit
-        required: false
-        schema:
-          default: 50
-          maximum: 200
-          minimum: 1
-          title: Limit
-          type: integer
-      - in: query
-        name: offset
-        required: false
-        schema:
-          default: 0
-          minimum: 0
-          title: Offset
-          type: integer
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UnassignedKnowledgeResponse'
-          description: Successful Response
-        '404':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/KnowledgeNeutralNotFound'
-          description: 非主账号一律中性 404：与「这篇文档不存在」逐字一致，不泄露无归属文档的存在。
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: 无归属历史文档只读视图（仅主账号）
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/query:
-    post:
-      deprecated: true
-      description: 'Retrieval-only RAG contract. Generation stays on ``/v1/chat``.
-
-
-        The old handler answered with a mock-written ``answer``; returning that from
-
-        a production endpoint is exactly the "pretend it works" failure this pass
-
-        removes. ``answer`` is therefore empty and the hits are real.'
-      operationId: knowledge_query_knowledge_query_post
-      parameters:
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/src__api__routes__knowledge__SearchRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Query Knowledge Query Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Query
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/search:
-    post:
-      deprecated: true
-      operationId: knowledge_search_knowledge_search_post
-      parameters:
-      - in: query
-        name: space_id
-        required: false
-        schema:
-          anyOf:
-          - maxLength: 128
-            type: string
-          - type: 'null'
-          title: Space Id
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/src__api__routes__knowledge__SearchRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Search Knowledge Search Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Search
-      tags:
-      - knowledge
-      - knowledge
-  /knowledge/status:
-    get:
-      deprecated: true
-      description: 'Always 200: lets the console show "未启用" instead of hiding the feature.'
-      operationId: knowledge_status_knowledge_status_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Knowledge Status Knowledge Status Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Knowledge Status
-      tags:
-      - knowledge
-      - knowledge
   /v1/a2a/backup/drill:
     post:
       deprecated: true
@@ -16562,88 +15305,6 @@ paths:
       summary: About
       tags:
       - diagnostics
-  /v1/accounts:
-    post:
-      deprecated: true
-      operationId: create_member_v1_accounts_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateMemberRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Create Member V1 Accounts Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Create Member
-      tags:
-      - accounts
-  /v1/accounts/activate:
-    post:
-      deprecated: true
-      description: 用一次性激活码设置密码并登录（一次性 + 限时 + 限次）。
-      operationId: activate_v1_accounts_activate_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ActivateRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Activate V1 Accounts Activate Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Activate
-      tags:
-      - accounts
   /v1/accounts/backup/export:
     post:
       deprecated: true
@@ -16722,7 +15383,13 @@ paths:
 
         导入等同于"建立账号树"，因此与首次注册同一来源契约：未初始化状态只接受
 
-        本机来源，远程请求给中性拒绝。'
+        本机来源，远程请求给中性拒绝。已有账号树时远程无令牌同样拒绝
+
+        （2026-12-21 审计收紧：不靠导入包口令单门、不给远程探重放状态）；
+
+        带有效令牌进入判定后，已有树仍由导入层 409 拒绝覆盖，合并导入
+
+        走已登录的 ``/backup/import-existing``。本机恢复流程不变。'
       operationId: backup_import_v1_accounts_backup_import_post
       requestBody:
         content:
@@ -16981,301 +15648,6 @@ paths:
       summary: Recovery Local Handoff
       tags:
       - accounts
-  /v1/accounts/recovery/reset:
-    post:
-      deprecated: true
-      description: '用恢复码重置**码所属账号**的密码（根或登录页自助注册账号）；改密**成功之后**才消费恢复码。
-
-
-        顺序契约（P1-6）：先改密、后作废。反序（先消费再改密）在改密失败时会把
-
-        恢复码一起作废且不能重发，用户彻底锁死。这里与激活流程
-
-        （``verify_activation_code`` → 改密 → ``consume_activation_code``）同序。
-
-
-        来源契约：默认只接受本机回环请求（本机浏览器直接重置即可，不再强制
-
-        桌面端一次性令牌）；可信启动下仍校验调用者与网关是同一个 Windows 账户。
-
-        远程重置必须显式开启 ``JARVIS_ALLOW_REMOTE_RECOVERY``（默认关闭；开启后
-
-        任何能访问服务端口、且持有恢复码的来源都可重置根密码，风险自担）。'
-      operationId: recovery_reset_v1_accounts_recovery_reset_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RecoveryResetRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Recovery Reset V1 Accounts Recovery Reset Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Recovery Reset
-      tags:
-      - accounts
-  /v1/accounts/recovery/rotate:
-    post:
-      deprecated: true
-      description: '生成/重发**本账号**的恢复码（旧码立即失效）。
-
-
-        可签发对象：根账号，以及登录页自助注册的账号（``source`` 为
-
-        ``self_service``）—— 后者没有管理员可代发激活码，不给恢复码就等于
-
-        "换机或忘记密码后永久进不去"。管理员创建的成员仍由管理员重置密码，
-
-        这里保持中性拒绝。
-
-
-        这是"老根账号（0.1.0 时代创建、``recovery_hash`` 为空串）"的正规补发
-
-        入口：只要还能登录，就能在这里拿到一枚**立刻可用**的新码。响应里没有
-
-        ``expires_at`` —— 恢复码没有 TTL，返回一个生成时刻会被界面读成"有效期至"，
-
-        让用户以为它会过期。'
-      operationId: recovery_rotate_v1_accounts_recovery_rotate_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Recovery Rotate V1 Accounts Recovery Rotate Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Recovery Rotate
-      tags:
-      - accounts
-  /v1/accounts/register:
-    post:
-      deprecated: true
-      description: '首个注册者成为唯一根；已完成初始化时 409（并写审计）。
-
-
-        顺序契约（P0-1）：**先凭据、后身份**。凭据写失败时账号树一个字节都没写，
-
-        接口 500 之后同一个请求可以原样重试；反过来（先身份后凭据）一旦凭据写
-
-        失败，根已经落盘 → ``/v1/auth/config`` 认为已初始化、再注册 409、登录
-
-        401，用户既进不去也重开不了。
-
-
-        来源契约：**未初始化**（无根 / 根有但无凭据）时只接受本机来源，否则
-
-        任何能连上网关的人都能抢注成根。已完成初始化的 409 保持中性文案，不向
-
-        远程透露根账号名。'
-      operationId: register_root_v1_accounts_register_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RegisterRootRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Register Root V1 Accounts Register Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Register Root
-      tags:
-      - accounts
-  /v1/accounts/self-register:
-    post:
-      deprecated: true
-      description: '自助注册（仅本机）：无账号墙后远程注册整条关闭，待批准链已去掉。
-
-
-        Hughes 2026-12-15 并入 V1.0.0：主人打开直达控制台，不需要注册；
-
-        远程没有注册入口、不产生待批准账号，只能用已有账号登录。本机
-
-        保留此端点供成员管理/排障建号，直接 ``active`` 开通；上级恒为
-
-        根账号第 1 层、作用域恒为最小集合。恢复码当场签发、只显示一次。'
-      operationId: self_register_v1_accounts_self_register_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SelfRegisterRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Self Register V1 Accounts Self Register Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Self Register
-      tags:
-      - accounts
-  /v1/accounts/self-registration:
-    get:
-      deprecated: true
-      description: 查询"是否允许自助注册"（仅主账号）。
-      operationId: get_self_registration_v1_accounts_self_registration_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Self Registration V1 Accounts Self Registration Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Self Registration
-      tags:
-      - accounts
-    patch:
-      deprecated: true
-      description: 开关自助注册（仅主账号；持久化，默认开启）。
-      operationId: set_self_registration_v1_accounts_self_registration_patch
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SelfRegistrationSettingsRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Set Self Registration V1 Accounts Self Registration Patch
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Set Self Registration
-      tags:
-      - accounts
   /v1/accounts/{principal}:
     get:
       deprecated: true
@@ -17327,118 +15699,6 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Get Account
-      tags:
-      - accounts
-  /v1/accounts/{principal}/activation-code:
-    post:
-      deprecated: true
-      operationId: reissue_activation_v1_accounts__principal__activation_code_post
-      parameters:
-      - in: path
-        name: principal
-        required: true
-        schema:
-          title: Principal
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Reissue Activation V1 Accounts  Principal  Activation Code Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Reissue Activation
-      tags:
-      - accounts
-  /v1/accounts/{principal}/status:
-    patch:
-      deprecated: true
-      operationId: update_status_v1_accounts__principal__status_patch
-      parameters:
-      - in: path
-        name: principal
-        required: true
-        schema:
-          title: Principal
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StatusRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Update Status V1 Accounts  Principal  Status Patch
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Update Status
       tags:
       - accounts
   /v1/accounts/{principal}/usage:
@@ -19187,30 +17447,6 @@ paths:
       summary: Verify Chain Post
       tags:
       - audit
-  /v1/auth/config:
-    get:
-      deprecated: true
-      description: 'What the login page needs to describe the current auth state.
-
-
-        Public by necessity. It therefore reports *counts and booleans* about the
-
-        credential store -- never principals, salts or hashes, and never anything
-
-        echoed back from the caller''s own request headers.'
-      operationId: auth_config_v1_auth_config_get
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Auth Config V1 Auth Config Get
-                type: object
-          description: Successful Response
-      summary: Auth Config
-      tags:
-      - auth
   /v1/auth/device:
     post:
       deprecated: true
@@ -19438,46 +17674,6 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Idle Lock Now
-      tags:
-      - auth
-  /v1/auth/login:
-    post:
-      deprecated: true
-      description: 'Exchange ``principal`` + ``secret`` for a bearer <redacted>
-
-
-        ``authenticate()`` 是同步阻塞调用（PBKDF2 + SQLite + 审计写），这里用
-
-        ``asyncio.to_thread`` 把它移出事件循环，并用请求级预算
-
-        （``login_timeout_seconds()``，默认 30 秒）包住等待：满载时线程池排队
-
-        再久也不会无限挂起，超时回 504「登录超时，请重试」（可重试的错误，
-
-        不是让用户重启）。``AuthError`` 原样转 HTTPException。'
-      operationId: auth_login_v1_auth_login_post
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LoginRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Auth Login V1 Auth Login Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Auth Login
       tags:
       - auth
   /v1/auth/logout:
@@ -22896,67 +21092,6 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Validate Company Allowed Domains
-      tags:
-      - company-space
-  /v1/companies/{company_id}/member-email/check:
-    post:
-      description: '成员邮箱检查（Rakazo email_typo + organization_domains 真接线）。
-
-
-        typo 只给 suggestion、域名不匹配只回报 matches=False，均 200
-
-        不阻断；端口关闭/故障时 suggestion=None、matches=None。'
-      operationId: check_company_member_email_v1_companies__company_id__member_email_check_post
-      parameters:
-      - in: path
-        name: company_id
-        required: true
-        schema:
-          title: Company Id
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MemberEmailCheck'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema: {}
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Check Company Member Email
       tags:
       - company-space
   /v1/companies/{company_id}/office:
@@ -27020,58 +25155,6 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Get Cap
-      tags:
-      - cost-metering
-  /v1/cost/metering/mock-usage:
-    post:
-      operationId: post_mock_usage_v1_cost_metering_mock_usage_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MockUsageIn'
-        required: true
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Post Mock Usage V1 Cost Metering Mock Usage Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Post Mock Usage
       tags:
       - cost-metering
   /v1/cost/metering/savings:
@@ -35190,6 +33273,244 @@ paths:
       summary: Restore Deleted File
       tags:
       - files
+  /v1/files/tus:
+    options:
+      operationId: tus_options_v1_files_tus_options
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Tus Options
+      tags:
+      - files-tus
+    post:
+      operationId: tus_create_v1_files_tus_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Tus Create
+      tags:
+      - files-tus
+  /v1/files/tus/{upload_id}:
+    delete:
+      operationId: tus_delete_v1_files_tus__upload_id__delete
+      parameters:
+      - in: path
+        name: upload_id
+        required: true
+        schema:
+          title: Upload Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Tus Delete
+      tags:
+      - files-tus
+    head:
+      operationId: tus_head_v1_files_tus__upload_id__head
+      parameters:
+      - in: path
+        name: upload_id
+        required: true
+        schema:
+          title: Upload Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Tus Head
+      tags:
+      - files-tus
+    patch:
+      operationId: tus_patch_v1_files_tus__upload_id__patch
+      parameters:
+      - in: path
+        name: upload_id
+        required: true
+        schema:
+          title: Upload Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              contentMediaType: application/octet-stream
+              default: ''
+              title: Body
+              type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Tus Patch
+      tags:
+      - files-tus
   /v1/files/upload:
     post:
       description: "上传一个文件到自己的账号空间（0.4.6，5-5）。\n\n* 只写自己的空间：成员恒为自己的 ``accounts/<自己>``；根默认写工作区\n  公共区。根想往某成员空间写时请用\
@@ -47748,228 +46069,6 @@ paths:
       summary: Owner Me
       tags:
       - owner
-  /v1/owner/members:
-    get:
-      description: 全部成员（整棵子树扁平列表，含 Owner 本人）；没有其他成员时为空列表。
-      operationId: owner_members_v1_owner_members_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Owner Members V1 Owner Members Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Owner Members
-      tags:
-      - owner
-    post:
-      description: 'Owner 邀请/创建普通用户：默认只有自己的最小权限，激活码一次性返回。
-
-
-        复用账号树的成员创建（``create_member_account``）：重名 409、越级授
-
-        权 403、防提权判定都在内核里，不在这里另写一份。'
-      operationId: owner_invite_v1_owner_members_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/OwnerInviteRequest'
-        required: true
-      responses:
-        '201':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Owner Invite V1 Owner Members Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Owner Invite
-      tags:
-      - owner
-  /v1/owner/members/{principal}/permissions:
-    patch:
-      description: Owner 改别人权限。目标是 Owner 本人时 403（防自降级/被改）。
-      operationId: owner_update_permissions_v1_owner_members__principal__permissions_patch
-      parameters:
-      - in: path
-        name: principal
-        required: true
-        schema:
-          title: Principal
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PermissionsRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Owner Update Permissions V1 Owner Members  Principal  Permissions Patch
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Owner Update Permissions
-      tags:
-      - owner
-  /v1/owner/members/{principal}/status:
-    patch:
-      description: Owner 停用/恢复/删除别人。目标是 Owner 本人时 403（删 Owner 内核也拒）。
-      operationId: owner_update_status_v1_owner_members__principal__status_patch
-      parameters:
-      - in: path
-        name: principal
-        required: true
-        schema:
-          title: Principal
-          type: string
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StatusRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Owner Update Status V1 Owner Members  Principal  Status Patch
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Owner Update Status
-      tags:
-      - owner
   /v1/owner/net-guard/allowlist:
     get:
       description: Owner 读白名单：条目 + 内置厂商列表（前端展示用）。
@@ -48410,105 +46509,6 @@ paths:
       summary: Pdf Render
       tags:
       - media-tools
-  /v1/pet/settings:
-    get:
-      deprecated: true
-      operationId: get_settings_v1_pet_settings_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Settings V1 Pet Settings Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Settings
-      tags:
-      - pet
-    put:
-      deprecated: true
-      operationId: put_settings_v1_pet_settings_put
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PetSettingsBody'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Put Settings V1 Pet Settings Put
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Put Settings
-      tags:
-      - pet
   /v1/plans:
     get:
       operationId: list_plans_v1_plans_get
@@ -61551,6 +59551,162 @@ paths:
       summary: Get Task Events
       tags:
       - team
+  /v1/tech-ops/api-debug/execute:
+    post:
+      operationId: api_debug_execute_v1_tech_ops_api_debug_execute_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApiDebugIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Api Debug Execute V1 Tech Ops Api Debug Execute Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Api Debug Execute
+      tags:
+      - tech-ops
+  /v1/tech-ops/db/query:
+    post:
+      operationId: db_query_v1_tech_ops_db_query_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DbQueryIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Db Query V1 Tech Ops Db Query Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Db Query
+      tags:
+      - tech-ops
+  /v1/tech-ops/logs/analyze:
+    post:
+      operationId: logs_analyze_v1_tech_ops_logs_analyze_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogAnalyzeIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Logs Analyze V1 Tech Ops Logs Analyze Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Logs Analyze
+      tags:
+      - tech-ops
   /v1/threads/shared:
     get:
       description: '列出调用方可见的共享话题（按创建时间倒序；只含条数，不含消息

@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c024a7e019ba5a3839e59499706382f3`, 103879 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `90f65fd58cddb0f6fa252c8c90bc8810`, 104461 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3658,9 +3658,21 @@ SOFTWARE.
   refused); JARVIS memory-sleep criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 113th batch A: death diagnosis core (2026-12-21)
+- sidecar/src/death-diagnosis.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC death.diagnosis
+  with global_legacy envelope guard (payload
+  space_id/death_diagnosis_space_id cross-space claim
+  refused); JARVIS death-diagnosis criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0e17f3ebdf062d1aede96899963857fa`, 198202 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `47dbc4a9757ddf118e545eb123627d25`, 200238 bytes, verbatim)
 
 ````json
 {
@@ -5936,6 +5948,29 @@ SOFTWARE.
         "src/kernels/memory/sleep.py"
       ],
       "wiring_status": "wired default on: memory sleep clustering judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/death_diagnosis.py",
+      "jarvis_paths": [
+        "src/dual_engine/death_diagnosis.py",
+        "sidecar/src/death-diagnosis.ts",
+        "src/observability/death_report.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 113th batch A (2026-12-21): death-diagnosis judgement (spawn/planned/clean-exit/signal SIGKILL-known/probable-OOM/unknown, SIGBUS, SIGTERM, other-signal and nonzero-exit log-evidence branches, vanished probable-OOM/unlocated, located/confidence and evidence/follow-up selection, death-kind derivation priority) true-ported to TypeScript sole authority sidecar/src/death-diagnosis.ts (IPC death.diagnosis, global_legacy envelope guard, fail-closed no fallback); Python src/observability/death_report.py diagnose/_derive_death_kind judgement deleted, adapters only over src/dual_engine/death_diagnosis.py (log error-line text extraction stays Python; only typed facts -- death-kind category, presence booleans, exit/signal/RSS numeric facts, base-evidence codes, error-line presence state -- cross IPC; reason/killed_by/spawn_error/log text never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/death-diagnosis.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/observability/death_report.py"
+      ],
+      "wiring_status": "wired default on: death diagnosis judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

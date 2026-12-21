@@ -359,13 +359,9 @@ class TestTtl:
 
 class TestAuthEndpoints:
     def test_login_then_me(self, client, auth_env):
+        # 登录 HTTP 路由已删（批2）；锁屏方案 A：authenticate() 内部保留。
         _register_human("xin.hongda", display_name="张三")
-        response = client.post(
-            "/v1/auth/login",
-            json={"principal": "xin.hongda", "secret": PASSWORD, "client": "desktop"},
-        )
-        assert response.status_code == 200, response.text
-        token = response.json()["access_token"]
+        token = authenticate("xin.hongda", PASSWORD, client="desktop")["access_token"]
 
         me = client.get("/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
         assert me.status_code == 200
@@ -375,53 +371,14 @@ class TestAuthEndpoints:
         assert body["still_human"] is True
         assert body["client"] == "desktop"
 
-    def test_login_failure_is_json_401(self, client, auth_env):
+    def test_login_route_is_gone(self, client, auth_env):
+        # 错密码 401 由 TestAuthenticate 覆盖 authenticate() 内部；
+        # HTTP 登录面已删，一律 404。
         _register_human("xin.hongda")
         response = client.post(
-            "/v1/auth/login", json={"principal": "xin.hongda", "secret": "wrong"}
+            "/v1/auth/login", json={"principal": "xin.hongda", "secret": PASSWORD}
         )
-        assert response.status_code == 401
-        assert "application/json" in response.headers["content-type"]
-
-    def test_login_times_out_instead_of_hanging(self, client, auth_env, monkeypatch):
-        """P0 满载：凭据校验被拖住时登录必须在预算内回 504，而不是无限挂起。
-
-        用一个睡 3 秒的 ``authenticate`` 模拟满载下线程池排队/磁盘争用，
-        预算压到 1 秒：响应必须在远小于 3 秒时回来，且文案是可重试的
-        「登录超时，请重试」（不是让用户重启）。
-        """
-        import time
-
-        monkeypatch.setenv("JARVIS_LOGIN_TIMEOUT_SECONDS", "1")
-        monkeypatch.setattr(
-            auth, "authenticate", lambda *args, **kwargs: time.sleep(3)
-        )
-        # 预热：冷应用首个登录请求会堵事件循环约 8-27s（路由依赖懒构建，
-        # pydantic TypeAdapter + 插件扫描），1 秒 wait_for 定时器在此期间
-        # 无法触发，墙钟会被冷启动成本污染。先发一次真实登录（错密码，
-        # 不计入断言）把该路由的依赖构建完成，计时只量超时路径本身。
-        client.post(
-            "/v1/auth/login",
-            json={"principal": "xin.hongda", "secret": "wrong"},
-        )
-        started = time.monotonic()
-        response = client.post(
-            "/v1/auth/login",
-            json={"principal": "xin.hongda", "secret": PASSWORD},
-        )
-        elapsed = time.monotonic() - started
-        assert response.status_code == 504, response.text
-        body = response.json()
-        # 网关把 {"code","message"} 的 detail 摊平成顶层错误体（见
-        # structured_error_body），前端 readError 读的也是顶层字段。
-        assert body.get("code") == "LOGIN_TIMEOUT"
-        assert body.get("message") == "登录超时，请重试"
-        # 墙钟口径：504 在预算点（1s）由 wait_for 准时产生（日志
-        # evt=auth.login.timeout 可证）；但 TestClient 同步门户要等底层
-        # 3s sleep 的工作线程收尾才返回（wait_for 取消的是等待不是线程，
-        # auth.py 注释明示），故端到端墙钟放宽到 3.5s——断言的是「不无限
-        # 挂起 + 504/码/文案正确」，不是把线程收尾时间算作网关时延。
-        assert elapsed < 3.5, f"login took {elapsed:.2f}s, budget was 1s"
+        assert response.status_code == 404, response.text
 
     def test_me_without_a_token_is_401(self, client, auth_env):
         assert client.get("/v1/auth/me").status_code == 401
@@ -432,15 +389,13 @@ class TestAuthEndpoints:
         )
         assert response.status_code == 401
 
-    def test_login_requires_both_fields(self, client, auth_env):
-        assert client.post("/v1/auth/login", json={"principal": "x"}).status_code == 422
-        assert client.post("/v1/auth/login", json={}).status_code == 422
+    def test_login_route_gone_regardless_of_fields(self, client, auth_env):
+        assert client.post("/v1/auth/login", json={"principal": "x"}).status_code == 404
+        assert client.post("/v1/auth/login", json={}).status_code == 404
 
     def test_logout_revokes_the_token(self, client, auth_env):
         _register_human("xin.hongda")
-        token = client.post(
-            "/v1/auth/login", json={"principal": "xin.hongda", "secret": PASSWORD}
-        ).json()["access_token"]
+        token = authenticate("xin.hongda", PASSWORD)["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
 
         assert client.get("/v1/auth/me", headers=headers).status_code == 200
@@ -455,39 +410,11 @@ class TestAuthEndpoints:
 
 
 class TestAuthConfigEndpoint:
-    def test_shape_and_honesty_when_unconfigured(self, client, auth_env):
-        body = client.get("/v1/auth/config").json()
-        # 无账号墙：本机回环直达（local），远程仍须密码（password）。
-        assert body["auth_required"] is False
-        assert body["account_wall"] is False
-        assert body["methods"] == ["local", "password"]
-        # Not wired up -- reporting otherwise would make the login page lie.
-        assert body["oauth"] == {"wechat": False, "sms": False}
-        assert body["secret_store"]["configured"] is False
-        assert body["login_eligible_humans"] == 0
-        assert set(body["client_modes"]) == {"desktop", "web", "mobile"}
+    """GET /v1/auth/config 已随登录面删除（批2）：一律 404，不再报形状。"""
 
-    def test_counts_eligible_humans(self, client, auth_env):
+    def test_config_route_is_gone(self, client, auth_env):
         _register_human("xin.hongda")
-        body = client.get("/v1/auth/config").json()
-        assert body["secret_store"]["configured"] is True
-        assert body["registered_humans"] == 1
-        assert body["login_eligible_humans"] == 1
-
-    def test_a_human_without_a_credential_is_not_eligible(self, client, auth_env):
-        from src.kernels.identity import get_identity_manager
-
-        get_identity_manager().create_human_identity("no.password")
-        body = client.get("/v1/auth/config").json()
-        assert body["registered_humans"] == 1
-        assert body["login_eligible_humans"] == 0
-
-    def test_it_never_leaks_principals_hashes_or_salts(self, client, auth_env):
-        _register_human("xin.hongda")
-        raw = client.get("/v1/auth/config").text
-        assert "xin.hongda" not in raw
-        assert "salt" not in raw and "hash" not in raw
-        assert auth.PBKDF2_ALGO not in raw
+        assert client.get("/v1/auth/config").status_code == 404
 
 
 class TestTokenIsReal:
@@ -495,9 +422,7 @@ class TestTokenIsReal:
 
     def test_the_token_unlocks_the_policy_endpoints(self, client, auth_env):
         _register_human("xin.hongda", display_name="张三")
-        token = client.post(
-            "/v1/auth/login", json={"principal": "xin.hongda", "secret": PASSWORD}
-        ).json()["access_token"]
+        token = authenticate("xin.hongda", PASSWORD)["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
 
         # 401 without a token: the guard is genuinely in force.
@@ -546,9 +471,7 @@ class TestTokenIsReal:
         # would prove nothing. Granting approver status is an explicit owner
         # act -- new humans default to the lowest scope (L7), not L0.
         _register_human("xin.hongda", permissions={"owner"})
-        token = client.post(
-            "/v1/auth/login", json={"principal": "xin.hongda", "secret": PASSWORD}
-        ).json()["access_token"]
+        token = authenticate("xin.hongda", PASSWORD)["access_token"]
         response = client.post(
             "/v1/policy/approvals",
             headers={"Authorization": f"Bearer {token}"},
@@ -594,9 +517,9 @@ class TestProtectedRouters:
     "open" by omission.
     """
 
-    #: Reachable without a token, on purpose: the login page needs the config,
-    #: and the platform needs the probes. Adding to this list is a decision.
-    PUBLIC = ("/v1/health", "/v1/ready", "/v1/auth/config")
+    #: Reachable without a token, on purpose: the platform probes.
+    #: (登录页 config 已随登录面删除。) Adding to this list is a decision.
+    PUBLIC = ("/v1/health", "/v1/ready")
 
     #: Every router the console calls after signing in.
     PROTECTED = (
@@ -632,7 +555,7 @@ class TestProtectedRouters:
         assert client.post("/v1/chat", json={"message": "hi"}).status_code == 401
 
     def test_knowledge_endpoints_are_gated(self, client):
-        assert client.post("/knowledge/search", json={"query": "hi"}).status_code == 401
+        assert client.post("/v1/knowledge/search", json={"query": "hi"}).status_code == 401
 
     def test_a_malformed_token_is_401(self, client):
         headers = {"Authorization": "Bearer not-a-jwt"}
@@ -645,12 +568,8 @@ class TestProtectedRouters:
         simply broken.
         """
         _register_human("gate-human")
-        login = client.post(
-            "/v1/auth/login",
-            json={"principal": "gate-human", "secret": PASSWORD, "client": "web"},
-        )
-        assert login.status_code == 200, login.text
-        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        token = authenticate("gate-human", PASSWORD, client="web")["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
 
         for path in self.PROTECTED:
             assert client.get(path, headers=headers).status_code == 200, path

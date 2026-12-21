@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_account_backup_endpoint_stream_r1 import _env  # noqa: F401  (fixture)
 from test_account_backup_endpoint_stream_r1 import PASSWORD
 from test_account_backup_exportfix_r1 import PASSPHRASE, _seed_full
+from tests.auth_fixture import login_response
 
 
 def test_export_without_passphrase_is_422(_env):
@@ -32,9 +33,7 @@ def test_export_without_passphrase_is_422(_env):
     _seed_full(_env)
     assert rotate_credential("root1", PASSWORD) is True
     with TestClient(get_app()) as client:
-        login = client.post(
-            "/v1/auth/login", json={"principal": "root1", "secret": PASSWORD}
-        )
+        login = login_response(principal="root1", secret=PASSWORD)
         assert login.status_code == 200, login.text
         headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
         resp = client.post(

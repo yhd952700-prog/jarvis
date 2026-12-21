@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from src.ai.conversation_store import ConversationStore
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "bot-preview-test-password"
 
@@ -54,18 +55,13 @@ def client(env):
 
 
 def _login(client: TestClient, principal: str) -> dict[str, str]:
-    response = client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": PASSWORD}
-    )
+    response = login_response(principal=principal, secret=PASSWORD)
     assert response.status_code == 200, response.text
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 def _register_root(client: TestClient, principal: str = "boss") -> dict[str, str]:
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": PASSWORD},
-    )
+    response = register_response(principal=principal, password=PASSWORD)
     assert response.status_code == 200, response.text
     return _login(client, principal)
 

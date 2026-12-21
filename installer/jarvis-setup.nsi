@@ -93,6 +93,9 @@ Var JarvisUninstallRegDeleteFailed
 ; 覆盖清根残留清单（第一百一十二批 C）：清根删后逐项复核，
 ; 残留名收集于此，解压前汇总警告（见安装段清根处）。
 Var JarvisOverlayClearResidue
+; 卸载器本体写失败（第一百一十三批 C）：WriteUninstaller 写后
+; 查错误标志+复核在位，失败警告继续（见安装段写卸载器处）。
+Var JarvisUninstallerWriteFailed
 
 !macro JarvisRejectDirExact DIR MSG
   ${If} $JarvisGuardDir == "${DIR}"
@@ -725,7 +728,31 @@ Section "Jarvis 程序文件" SecMain
   ; 卸载入口与跨面登记在收尾 PS1 之前写（第二十七批 C）：收尾失败
   ; 半装时用户仍有卸载入口清理残树，其它安装面也能检测到这份副本；
   ; 此前登记在收尾之后，半装无卸载入口且对第二份检测不可见。
+  ; 卸载器本体写失败显性化（第一百一十三批 C）：此前 WriteUninstaller
+  ; 写后从不查错误标志、也不复核在位，旧卸载器被锁/杀毒隔离/无权限
+  ; 写不进时覆盖升级留旧版卸载器（旧卸载逻辑清不掉新版残留）、新装
+  ; 则下面 UninstallString/QuietUninstallString 与开始菜单卸载链指向
+  ; 缺失 exe；必备+哈希核对查不到（卸载器安装时生成、不在随包清单），
+  ; 安装仍报成功。ISS 面卸载器 Inno 原生写失败不静默、zip PS1 只在
+  ; 卸载器实存时建卸载链/写静默串，唯本面静默。写前清标志、写后查
+  ; 标志（旧件在位但覆写失败时只查存在看不出）并复核在位，失败警告
+  ; 点名后果、静默只记日志、警告继续不阻断（同 112C 口径：登记与
+  ; 收尾照常，用户仍可手动删目录或重装修复卸载入口）。
+  StrCpy $JarvisUninstallerWriteFailed 0
+  ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall-Jarvis.exe"
+  IfErrors 0 +2
+    StrCpy $JarvisUninstallerWriteFailed 1
+  ClearErrors
+  ${IfNot} ${FileExists} "$INSTDIR\Uninstall-Jarvis.exe"
+    StrCpy $JarvisUninstallerWriteFailed 1
+  ${EndIf}
+  ${If} $JarvisUninstallerWriteFailed == 1
+    DetailPrint "警告：卸载器写入失败（Uninstall-Jarvis.exe 未能写入或更新），安装继续；应用和功能的卸载入口可能指向缺失文件或旧版卸载器（旧卸载逻辑可能清不掉新版残留），请检查杀毒软件隔离区与程序目录权限后重新安装，或手动删除程序目录。"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONEXCLAMATION "警告：卸载器写入失败（Uninstall-Jarvis.exe 未能写入或更新）。$\r$\n$\r$\n安装继续，但应用和功能的卸载入口可能指向缺失文件或旧版卸载器（旧卸载逻辑可能清不掉新版残留）。请检查杀毒软件隔离区与程序目录权限后重新安装，或手动删除程序目录。"
+    ${EndIf}
+  ${EndIf}
   ; 核心登记写失败显性化（第一百零四批 C，同 zip PS1 警告继续
   ; 口径）：HKLM InstallDir/Version 是其它安装面第二份检测与
   ; 降级守卫 fallback 所读，此前写后从不查错误标志，注册表

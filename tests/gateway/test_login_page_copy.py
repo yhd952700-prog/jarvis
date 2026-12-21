@@ -148,76 +148,15 @@ def _assert_neutral(text: str) -> None:
         assert word not in text, f"登录页文案含内部措辞「{word}」：{text!r}"
 
 
-def _config(client: TestClient) -> dict:
-    response = client.get("/v1/auth/config")
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    visible = _visible_strings(payload)
-    assert visible, "配置响应里应当存在给用户看的说明文案"
-    for text in visible:
-        _assert_neutral(text)
-    return payload
-
-
-def test_empty_instance_message_is_neutral(env):
-    """空实例：用户第一次打开就看到的文案，全部是中性中文。"""
+def test_auth_config_route_is_gone(env):
+    """GET /v1/auth/config 已随登录面删除（批2）：不再下发登录页文案。"""
     from src.gateway.main import get_app
 
     with TestClient(get_app()) as client:
-        payload = _config(client)
-
-    message = payload["message"]
-    assert "账号" in message and "密码" in message
-    # 机器字段照旧保留（界面据此决定展示哪个入口，但它自己不渲染）。
-    assert payload["secret_store"]["configured"] is False
-    assert payload["initialization"]["state"] == "pending"
-    # 无账号墙（Hughes 2026-12-15）：注册入口关闭，本机直达不设墙。
-    assert payload["registration_open"] is False
-    assert payload["account_wall"] is False
-
-
-def test_incomplete_initialization_message_is_neutral(env):
-    """根已创建、密码没落盘：补全初始化的提示同样不得出现内部术语。"""
-    from src.gateway.main import get_app
-    from src.kernels.identity import get_identity_manager
-
-    get_identity_manager().register_root_account("alice")
-
-    with TestClient(get_app()) as client:
-        payload = _config(client)
-
-    assert payload["initialization"]["state"] == "incomplete"
-    assert "初始化未完成" in payload["message"]
-
-
-def test_message_when_no_account_can_log_in_is_neutral(env):
-    """有凭据但没有可登录的账号：文案不得再去数"人类身份"。"""
-    from src.gateway import auth
-    from src.gateway.main import get_app
-    from src.kernels.identity import IdentityScope, get_identity_manager
-
-    get_identity_manager().create_identity("svc.batch", scope=IdentityScope.L4)
-    assert auth.resolve_secret_store().set_credential("svc.batch", "svcpass123")
-
-    with TestClient(get_app()) as client:
-        payload = _config(client)
-
-    assert payload["login_eligible_humans"] == 0
-
-
-def test_message_when_an_account_can_log_in_is_neutral(env):
-    from src.gateway import auth
-    from src.gateway.main import get_app
-    from src.kernels.identity import get_identity_manager
-
-    get_identity_manager().create_human_identity("alice")
-    assert auth.resolve_secret_store().set_credential("alice", "alicepass123")
-
-    with TestClient(get_app()) as client:
-        payload = _config(client)
-
-    assert payload["login_eligible_humans"] == 1
-    assert "已登记" in payload["message"]
+        response = client.get("/v1/auth/config")
+        assert response.status_code == 404, response.text
+        for text in _visible_strings(response.json()):
+            _assert_neutral(text)
 
 
 def test_login_and_logout_error_copy_is_neutral(env):

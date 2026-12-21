@@ -14,6 +14,7 @@ from src.gateway.idempotency import (
     IdempotencyConflict, IdempotencyStore, _reset_idempotency_store,
     request_fingerprint)
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "TestPass123!"
 
@@ -124,11 +125,9 @@ def client(env):
 
 
 def _auth(client):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": "boss", "secret": PASSWORD})
+    r = login_response(principal="boss", secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

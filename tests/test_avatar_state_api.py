@@ -32,6 +32,7 @@ from src.avatar_state_adapters import (
     validate_avatar_id,
 )
 from src.workbench.store import WorkbenchStore, _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "Avatar-State-Test-Password-123!"
 
@@ -233,18 +234,13 @@ def client(env):
 
 
 def _login_token(client, principal):
-    response = client.post(
-        "/v1/auth/login", json={"principal": principal, "secret": PASSWORD}
-    )
+    response = login_response(principal=principal, secret=PASSWORD)
     assert response.status_code == 200, response.text
     return response.json()["access_token"]
 
 
 def _register_root(client, principal="boss"):
-    response = client.post(
-        "/v1/accounts/register",
-        json={"principal": principal, "password": PASSWORD},
-    )
+    response = register_response(principal=principal, password=PASSWORD)
     assert response.status_code == 200, response.text
     token = _login_token(client, principal)
     return token, {"Authorization": "Bearer %s" % token}

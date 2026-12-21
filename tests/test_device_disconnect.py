@@ -25,6 +25,7 @@ from src.gateway.device_connection import (
     reset_device_connection_stats,
 )
 from src.workbench.store import _reset_workbench_store
+from tests.auth_fixture import login_response, register_response
 
 PASSWORD = "device-disconnect-test-pass-1"
 
@@ -66,11 +67,9 @@ def client(env):
 
 
 def _auth(client):
-    r = client.post("/v1/accounts/register",
-                    json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code in (200, 409), r.text
-    r = client.post("/v1/auth/login",
-                    json={"principal": "boss", "secret": PASSWORD})
+    r = login_response(principal="boss", secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": "Bearer " + r.json()["access_token"]}
 

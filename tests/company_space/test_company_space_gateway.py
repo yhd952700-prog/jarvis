@@ -3,6 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 from src.workbench.store import _reset_workbench_store
 from src.company_space import _reset_company_space_store
+from tests.auth_fixture import create_member_response, login_response, register_response
 
 PASSWORD = "test-password-123"
 
@@ -29,9 +30,9 @@ def client(env):
     with TestClient(get_app()) as c: yield c
 
 def _auth(client):
-    r = client.post("/v1/accounts/register", json={"principal": "boss", "password": PASSWORD})
+    r = register_response(principal="boss", password=PASSWORD)
     assert r.status_code == 200, r.text
-    r = client.post("/v1/auth/login", json={"principal": "boss", "secret": PASSWORD})
+    r = login_response(principal="boss", secret=PASSWORD)
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -156,7 +157,7 @@ def test_space_members_api_and_cross_space_denied(client):
     assert [(m["principal_id"], m["role"]) for m in r.json()["members"]] == [("boss", "owner")]
     assert r.json()["my_role"] == "owner"
     # 增/改/删成员（加成员须 principal 真实存在：先建 alice 账号）
-    r = client.post("/v1/accounts", json={"principal": "alice"}, headers=h)
+    r = create_member_response(principal="alice")
     assert r.status_code == 200, r.text
     r = client.post(f"/v1/company-spaces/{a['space_id']}/members",
                     json={"principal_id": "alice", "role": "viewer"}, headers=h)

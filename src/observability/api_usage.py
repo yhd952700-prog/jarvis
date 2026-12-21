@@ -55,7 +55,7 @@ from ..common.dual_engine_registry import (  # noqa: E402
 CANDIDATE_PREFIXES: Tuple[str, ...] = (
     "/v1/a2a", "/v1/a2b", "/v1/a3m", "/v1/a3s", "/v1/accounts",
     "/v1/auth", "/v1/distill",
-    "/v1/pet", "/v1/slack",
+    "/v1/slack",
 )
 
 #: legacy 面登记：前缀 -> (治理 ID, 唯一权威, 清除条件)。
