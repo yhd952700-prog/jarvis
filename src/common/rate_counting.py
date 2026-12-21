@@ -76,7 +76,8 @@ class RateCounter:
                 MovingWindowRateLimiter,
             )
         except Exception as exc:  # fail-closed，不回落手写计数
-            raise RateCountingError("limits unavailable for rate counting") from exc
+            raise RateCountingError(
+                f"limits unavailable for rate counting: {exc!r}") from exc
 
         class _PerCentisecond(RateLimitItem):
             GRANULARITY = Granularity(0.01, "centisecond")  # type: ignore[arg-type]
