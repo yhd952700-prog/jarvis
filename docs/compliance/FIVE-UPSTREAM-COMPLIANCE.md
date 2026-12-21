@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `fb98d0f26d39541ae0f20853a1a25e8d`, 71687 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `3011fa37b888edf42d6213d354dedf7c`, 73387 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3028,9 +3028,39 @@ SOFTWARE.
   验证 not-ok、状态上抛）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine eighty-fifth batch A: breach window core (2026-12-20)
+- sidecar/src/breach-window.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC breach.window with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/breach_window_space_id cross-space claim
+  refused); JARVIS breach window criteria preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
++ Paperclip dual-engine breach window — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/breach-window.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  breach 通知判定（期限推导：未设期限 0.0 哨兵含
+  False/-0.0 按 detected_at + 法规窗口计算，GDPR
+  72 小时 / HIPAA 60 天，显式期限原样保留；窗口
+  成员：未知 breach 在窗外、已知 breach 仅当
+  now < notification_deadline 严格小于才在窗内）
+  自 Python compliance/breach.py 移入本核
+  （Python 适配 src/dual_engine/breach_window.py，
+  breach 记录与 manager 表留 Python，仅 typed facts
+  进 IPC，breach id/描述/数据与 PHI 类别/主体数/
+  官员文本不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（记录构造与
+  窗口查询上抛）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `068b4173ce028cc0a260beb5f71b58c1`, 143114 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `19b357e6b60dc6bdd49ae7f443d8edd3`, 145188 bytes, verbatim)
 
 ````json
 {
@@ -4685,6 +4715,29 @@ SOFTWARE.
         "src/reliability/deletion_proof.py"
       ],
       "wiring_status": "wired default on: deletion proof"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, record construction and window queries raise, no fabricated deadline or all-clear)",
+      "jarvis_path": "src/dual_engine/breach_window.py",
+      "jarvis_paths": [
+        "src/dual_engine/breach_window.py",
+        "sidecar/src/breach-window.ts",
+        "src/compliance/breach.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-fifth batch A (2026-12-20): breach notification judgement: deadline derivation (unset 0.0 sentinel including False and -0.0 computes detected_at plus the framework window, GDPR 72 hours / HIPAA 60 days; explicit deadline kept untouched), window membership (unknown breach outside, known breach inside only while now < notification_deadline strictly) true-ported to TypeScript sole authority sidecar/src/breach-window.ts (IPC breach.window, global_legacy Space envelope guard, fail-closed no fallback); Python src/compliance/breach.py judgement deleted, adapter only over src/dual_engine/breach_window.py (breach records and manager tables stay Python single truth; only typed facts -- detected_at / notification_deadline / window_seconds / now numeric facts and a found boolean -- cross IPC, never a breach id, description, data/PHI category, subject count or officer text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/breach-window.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/compliance/breach.py"
+      ],
+      "wiring_status": "wired default on: breach window"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

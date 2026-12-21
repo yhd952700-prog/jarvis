@@ -1429,6 +1429,21 @@
       "sbom_component_name": "paperclip/dual-engine-deletion-proof",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/compliance/breach.py Python judgement deleted (breach notification judgement: deadline derivation (unset 0.0 sentinel including False and -0.0 computes detected_at plus the framework window, GDPR 72 hours / HIPAA 60 days; explicit deadline kept untouched), window membership (unknown breach outside, known breach inside only while now < notification_deadline strictly)); module is now an adapter over src/dual_engine/breach_window.py (breach records and manager tables with ids, descriptions, data/PHI categories, subject counts, officer text and notification state stay Python single truth; only typed facts -- detected_at / notification_deadline / window_seconds / now numeric facts and a found boolean -- cross IPC, never a breach id, description, data/PHI category, subject count or officer text), sidecar unavailable fails closed (record construction and window queries raise)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-breach-window",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS breach-window criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/breach-window.ts (IPC breach.window; Python adapter src/dual_engine/breach_window.py + src/compliance/breach.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-breach-window",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

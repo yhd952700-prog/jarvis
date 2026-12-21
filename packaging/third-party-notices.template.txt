@@ -1713,3 +1713,23 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   验证 not-ok、状态上抛）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine breach window — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/breach-window.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  breach 通知判定（期限推导：未设期限 0.0 哨兵含
+  False/-0.0 按 detected_at + 法规窗口计算，GDPR
+  72 小时 / HIPAA 60 天，显式期限原样保留；窗口
+  成员：未知 breach 在窗外、已知 breach 仅当
+  now < notification_deadline 严格小于才在窗内）
+  自 Python compliance/breach.py 移入本核
+  （Python 适配 src/dual_engine/breach_window.py，
+  breach 记录与 manager 表留 Python，仅 typed facts
+  进 IPC，breach id/描述/数据与 PHI 类别/主体数/
+  官员文本不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（记录构造与
+  窗口查询上抛）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
