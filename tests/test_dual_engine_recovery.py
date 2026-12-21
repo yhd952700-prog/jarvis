@@ -8948,6 +8948,17 @@ def test_pipe_holding_grandchild_pump_threads_not_fully_stopped(
         shutdown_grace_s=2.0, request_timeout_s=5.0,
         backoff_base_s=0.1, backoff_max_s=1.0,
         health_probe_interval_s=60.0, health_probe_timeout_s=2.0))
+    # Capture-miss model, disabled before start (E2): the
+    # monitor recaptures descendants every 0.25s, so the old
+    # clear-then-disable sequence raced a monitor tick that
+    # re-recorded the grandchild between the two statements;
+    # stop() then truthfully killed it and the model broke
+    # ("grandchild died", Dual-Engine CI 50828269549). With
+    # capture off from birth the grandchild is in no snapshot
+    # and no scan ever records it.
+    monkeypatch.setattr(
+        SidecarSupervisor, "_capture_descendants",
+        classmethod(lambda cls, proc: None))
     gc_pid = None
     try:
         sup.start()
@@ -8955,19 +8966,10 @@ def test_pipe_holding_grandchild_pump_threads_not_fully_stopped(
         gc_pid = int((entry_dir / "gc.pid").read_text(
             encoding="utf-8"))
         assert _pid_alive(gc_pid)
-        # Capture-miss model: the grandchild is in no snapshot
-        # and no later scan records it, so the shutdown sweep
-        # (group + captured descendants) cannot see it. Its
-        # inherited pipe write ends are the only trace.
-        with sup._lock:
-            child = sup._child
-        assert child is not None
-        captured = getattr(child.proc, "_descendants", None)
-        if captured is not None:
-            captured.clear()
-        monkeypatch.setattr(
-            SidecarSupervisor, "_capture_descendants",
-            classmethod(lambda cls, proc: None))
+        # Capture-miss model (disabled before start, above):
+        # the shutdown sweep (group + captured descendants)
+        # cannot see the grandchild; its inherited pipe write
+        # ends are the only trace.
         sup.stop()
         assert sup.pid is None
         assert _pid_alive(gc_pid), "model broken: grandchild died"
@@ -9110,6 +9112,17 @@ def test_crash_respawn_not_beside_pipe_holding_grandchild(
         shutdown_grace_s=2.0, request_timeout_s=5.0,
         backoff_base_s=0.1, backoff_max_s=1.0,
         health_probe_interval_s=60.0, health_probe_timeout_s=2.0))
+    # Capture-miss model, disabled before start (E2): the
+    # monitor recaptures descendants every 0.25s, so the old
+    # clear-then-disable sequence raced a monitor tick that
+    # re-recorded the grandchild between the two statements;
+    # stop() then truthfully killed it and the model broke
+    # ("grandchild died", Dual-Engine CI 50828269549). With
+    # capture off from birth the grandchild is in no snapshot
+    # and no scan ever records it.
+    monkeypatch.setattr(
+        SidecarSupervisor, "_capture_descendants",
+        classmethod(lambda cls, proc: None))
     gc_pid = None
     try:
         sup.start()
@@ -9118,18 +9131,9 @@ def test_crash_respawn_not_beside_pipe_holding_grandchild(
         gc_pid = int((entry_dir / "gc.pid").read_text(
             encoding="utf-8"))
         assert _pid_alive(gc_pid)
-        # Capture-miss model (95B): the grandchild is in no
-        # snapshot and no later scan records it; its inherited
-        # pipe write ends are the only trace.
-        with sup._lock:
-            child = sup._child
-        assert child is not None
-        captured = getattr(child.proc, "_descendants", None)
-        if captured is not None:
-            captured.clear()
-        monkeypatch.setattr(
-            SidecarSupervisor, "_capture_descendants",
-            classmethod(lambda cls, proc: None))
+        # Capture-miss model (95B, disabled before start
+        # above): its inherited pipe write ends are the only
+        # trace.
         # Crash the child only; the setsid grandchild (own
         # group) survives holding both pipes.
         sup.kill_child_for_test()

@@ -494,6 +494,43 @@ def oss_registry_frontend() -> dict:
     return oss_registry_category("frontend")
 
 
+#: requirements 组件许可证钉表（E2 跨环境一致）：cyclonedx-py 的
+#: requirements 模式会从生成环境已装包的元数据给部分组件补
+#: licenses——OpenTelemetry 族在装有 otel 的环境（Windows CI venv /
+#: 本地集成 venv）生成带 Apache-2.0，在没装 otel 的环境再生即整族
+#: 丢失，同一提交两处字节不一致。许可证以 oss-registry.yaml
+#: observability 登记为准钉死，生成后确定性写入（已有同键覆盖保
+#: 键序、缺失追加于末尾，与 cyclonedx 补入位置一致），verify
+#: 逐项核对钉表与登记、SBOM 三方一致。
+REQUIREMENTS_LICENSE_PINS = {
+    "opentelemetry-api": "Apache-2.0",
+    "opentelemetry-exporter-http-transport": "Apache-2.0",
+    "opentelemetry-exporter-otlp": "Apache-2.0",
+    "opentelemetry-exporter-otlp-common": "Apache-2.0",
+    "opentelemetry-exporter-otlp-proto-common": "Apache-2.0",
+    "opentelemetry-exporter-otlp-proto-grpc": "Apache-2.0",
+    "opentelemetry-exporter-otlp-proto-http": "Apache-2.0",
+    "opentelemetry-instrumentation": "Apache-2.0",
+    "opentelemetry-instrumentation-asgi": "Apache-2.0",
+    "opentelemetry-instrumentation-fastapi": "Apache-2.0",
+    "opentelemetry-proto": "Apache-2.0",
+    "opentelemetry-sdk": "Apache-2.0",
+    "opentelemetry-semantic-conventions": "Apache-2.0",
+    "opentelemetry-util-http": "Apache-2.0",
+}
+
+
+def pin_requirements_licenses(path: Path) -> None:
+    """Deterministically write pinned licenses (see table above)."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for component in data.get("components") or []:
+        license_id = REQUIREMENTS_LICENSE_PINS.get(
+            str(component.get("name") or ""))
+        if license_id:
+            component["licenses"] = [{"license": {"id": license_id}}]
+    _write_sbom(path, data)
+
+
 def dual_engine_components() -> list:
     """CycloneDX components from the dual-engine registration.
 
@@ -776,6 +813,7 @@ def generate(output: Path) -> None:
     append_dual_engine_components(output)
     append_frontend_components(output)
     append_dev_gate_components(output)
+    pin_requirements_licenses(output)
 
 
 def verify(sbom_path: Path) -> int:
@@ -895,6 +933,37 @@ def verify(sbom_path: Path) -> int:
     if ported_diff:
         errors.append(
             f"ported upstream component commit mismatch: {ported_diff}")
+    # Full-component compare for ported entries (E2): name/version
+    # alone let a stale SBOM pass verify-only while the Windows
+    # byte-compare job failed -- rakazo/openmausbot gained
+    # NOTICE.txt, so fresh generation carries liuhao:notice-file
+    # on their 16 modules and the committed SBOM did not. Any
+    # property drift (notice/license file, wiring, paths) is fatal
+    # here too, on every platform.
+    raw_by_name = {str(c.get("name") or ""): c
+                   for c in raw.get("components") or []}
+    ported_full_diff = sorted(
+        c["name"] for c in ported_components()
+        if _canonicalize(raw_by_name.get(c["name"]))
+        != _canonicalize(c))
+    if ported_full_diff:
+        errors.append(
+            "ported upstream components differ from registration "
+            f"(full compare): {ported_full_diff}")
+    # Pinned requirements licenses (E2): SBOM, pin table, and the
+    # oss-registry observability registration must agree, so an
+    # ambient-environment regeneration cannot silently drop them.
+    registry_observability = oss_registry_category("observability")
+    license_pin_diff = sorted(
+        name for name, license_id in REQUIREMENTS_LICENSE_PINS.items()
+        if (raw_by_name.get(name) or {}).get("licenses")
+        != [{"license": {"id": license_id}}]
+        or registry_observability.get(name, ("", ""))[1] != license_id
+        or _norm(name) not in req)
+    if license_pin_diff:
+        errors.append(
+            "pinned requirements licenses drift (SBOM / pin table / "
+            f"oss-registry / requirements.txt): {license_pin_diff}")
     native_missing = sorted(set(native) - set(sbom))
     native_diff = sorted(
         (name, native[name], sbom[name])
