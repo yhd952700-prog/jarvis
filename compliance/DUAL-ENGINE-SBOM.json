@@ -1909,6 +1909,21 @@
       "sbom_component_name": "paperclip/dual-engine-contract-expiry",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/inbox_triage.py Python judgement deleted (rule category weights with title/sender hits outweighing text hits, tie order spam/system/supplier/inquiry, other fallback, reason needle selection, priority, points plan, draft/todo variant and subject truncation plan); module is now an adapter over src/dual_engine/inbox_triage.py (injection inspection/credential scrub/sentence splitting stays Python; only typed facts -- per-needle hit location codes, high-hint hit booleans, instruction-like outcome, sentence count, title presence -- cross IPC; sender/title/text/channel and needle text never cross), sidecar unavailable fails closed (no fabricated verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-inbox-triage",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS inbox-triage criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/inbox-triage.ts (IPC inbox.triage; Python adapter src/dual_engine/inbox_triage.py + src/ai/inbox_triage.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-inbox-triage",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

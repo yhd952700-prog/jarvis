@@ -1495,7 +1495,10 @@ if ((Test-Path -LiteralPath $commonGroupDir) -and
   Remove-Item -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue
   # 公共空组目录删失败入残留集（第一百一十四批 C，同 109C
   # 删链残留收集）：删后仍在且仍空即无权限残留，不静默；
-  # 已被用户放入文件则非空、不误报。
+  # 已被用户放入文件则非空、不误报。用户空组目录同口径
+  # （第一百一十六批 C）；ISS 四处空组目录删改走跟踪
+  # helper 汇总警告（第一百一十七批 C），三面同口径：
+  # 空组目录删不掉只警告点名残留、不判整装失败。
   if ((Test-Path -LiteralPath $commonGroupDir) -and
       -not (Get-ChildItem -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue)) {
     $staleLinkResidue += $commonGroupDir

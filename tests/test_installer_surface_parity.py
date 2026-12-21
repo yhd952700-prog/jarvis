@@ -3508,7 +3508,7 @@ def test_start_menu_single_location_cross_face_overlay() -> None:
             assert (f"TrackStaleLinkDelete(ExpandConstant("
                     f"'{const}\\Jarvis\\{name}'))") in normal, (
                 const, name)
-        assert (f"RemoveDir(ExpandConstant('{const}\\Jarvis'))"
+        assert (f"TrackStaleGroupDirDelete(ExpandConstant('{const}\\Jarvis'))"
                 in normal), const
     # ISS opt-out: /NOICONS clears both locations, including
     # the per-user group set the all-users {group} clear misses.
@@ -3518,7 +3518,7 @@ def test_start_menu_single_location_cross_face_overlay() -> None:
     for name in group:
         assert (f"TrackStaleLinkDelete(ExpandConstant("
                 f"'{{userprograms}}\\Jarvis\\{name}'))") in optout, name
-    assert "RemoveDir(ExpandConstant('{userprograms}\\Jarvis'))" \
+    assert "TrackStaleGroupDirDelete(ExpandConstant('{userprograms}\\Jarvis'))" \
         in optout
     # PS1 normal path: the common set is foreign in both modes
     # (enabled builds the per-user set, opt-out builds none),
@@ -5092,4 +5092,68 @@ def test_group_link_preclear_delete_failure_surfaced_all_faces() -> None:
         'nsExec::ExecToLog \'powershell -NoProfile -ExecutionPolicy '
         'Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
     assert "第一百一十六批 C" in NSI[max(0, finish - 2000):finish]
+    assert "$JarvisStartMenuArg" in NSI[finish:finish + 300]
+
+
+def test_empty_group_dir_delete_failure_surfaced_all_faces() -> None:
+    """空组目录删除失败三面告知（第一百一十七批 C）。
+
+    ISS 安装期四处空组目录删（/NOICONS 双位置 + 单位置去重
+    双位置）此前裸 RemoveDir、返回值全丢弃：已知链删净但空
+    Jarvis 组目录被锁/公共位置无权限时，空组残留开始菜单而
+    安装报成功，用户明确取消开始菜单（或去重另一位置）后仍
+    见 Jarvis 空组。zip PS1 用户空组目录（第一百一十六批 C）
+    与公共空组目录（第一百一十四批 C）均已删后复核收集残留
+    汇总警告，NSI 经收尾 PS1 同口径，唯 ISS 漏网。ISS 须同
+    口径：空才删、删后仍在且仍空记 StaleLinkDeleteFailed
+    汇总警告继续不阻断；目录非空（用户自加件）不删不误报，
+    删后被放入文件亦不误报。
+    """
+    assert "第一百一十七批 C" in ISS, "ISS 空组目录删处未登记三面告知口径"
+    assert "procedure TrackStaleGroupDirDelete(const Path: String);" in ISS, (
+        "ISS 未抽空组目录删除跟踪 helper，四处裸 RemoveDir 失败静默")
+    helper = ISS[ISS.index("procedure TrackStaleGroupDirDelete"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "DirExists(Path)" in helper, (
+        "ISS 空组目录删前未查存在，缺目录返 False 会误报")
+    assert "not DataDirHasContent(Path)" in helper, (
+        "ISS 空组目录未查空，非空用户自加件会被误报残留")
+    assert "RemoveDir(Path)" in helper, "ISS helper 未真正删空组目录"
+    assert helper.count("DataDirHasContent(Path)") >= 2, (
+        "ISS 空组目录删后未复核仍空，删后被放入文件会误报")
+    assert "StaleLinkDeleteFailed := True;" in helper, (
+        "ISS 空组目录删失败未记汇总警告标志")
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("SaveStringsToUTF8File")]
+    assert post.count("TrackStaleGroupDirDelete(ExpandConstant(") == 4, (
+        "ISS 四处空组目录删未逐处跟踪（opt-out/去重双位置）")
+    for const in ("{userprograms}", "{commonprograms}"):
+        assert post.count(
+            f"TrackStaleGroupDirDelete(ExpandConstant('{const}\\Jarvis'))"
+        ) == 2, const
+    assert "RemoveDir(ExpandConstant(" not in post, (
+        "ISS ssPostInstall 仍有裸 RemoveDir 删空组目录，失败静默")
+    warn = ISS[ISS.index("if StaleLinkDeleteFailed then"):]
+    warn = warn[:warn.index("静默安装时用户看不到向导页")]
+    assert "空的 Jarvis 组目录" in warn, (
+        "ISS 汇总警告未点名空组目录残留，用户不知手动删什么")
+    assert "Log(" in warn and "if not WizardSilent then" in warn, (
+        "ISS 空组目录残留须记日志、静默只记日志不弹框")
+    # zip PS1: user (116C) and common (114C) empty group dirs
+    # already collect residue; contract registered for 117C.
+    assert "第一百一十七批 C" in PS1, "PS1 空组目录处未登记三面告知口径"
+    assert "$staleLinkResidue += $groupDir" in PS1, (
+        "PS1 用户空组目录删失败未收集残留汇总警告")
+    assert "$staleLinkResidue += $commonGroupDir" in PS1, (
+        "PS1 公共空组目录删失败未收集残留汇总警告")
+    warn_ps1 = PS1.index("警告：旧快捷方式未能删除")
+    assert warn_ps1 < PS1.index('Write-Host "安装完成。"'), (
+        "PS1 残留汇总警告须在报安装完成之前")
+    # NSI: empty-group-dir clearing delegated to the finish PS1,
+    # contract stated at that call; no second deleter.
+    assert "第一百一十七批 C" in NSI, "NSI 收尾处未登记三面告知口径"
+    finish = NSI.index(
+        'nsExec::ExecToLog \'powershell -NoProfile -ExecutionPolicy '
+        'Bypass -File "$INSTDIR\\Install-Jarvis.ps1"')
+    assert "第一百一十七批 C" in NSI[max(0, finish - 2500):finish]
     assert "$JarvisStartMenuArg" in NSI[finish:finish + 300]
