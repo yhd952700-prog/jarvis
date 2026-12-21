@@ -2139,23 +2139,23 @@ begin
         RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
           'DataDir', ResolvedDataDir);
     end;
-    { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。 }
-    if ProgramFallback or DataFallback then
-    begin
-      SetArrayLength(Notes, 5);
-      if ProgramFallback then
-        Notes[0] := '程序目录因 D 盘不可用已改到：'
-      else
-        Notes[0] := '本次安装的程序目录：';
-      Notes[1] := DirForDisplay(ResolvedAppDir);
-      Notes[2] := '数据目录：' + DirForDisplay(ResolvedDataDir);
-      if DataFallback and (DataDirProblem <> '') then
-        Notes[3] := '数据目录说明：' + DataDirProblem
-      else
-        Notes[3] := '数据目录已按上面的位置写入；安装器没有自动回退到 C 盘。';
-      Notes[4] := '数据目录还记录在程序目录下的 data-dir.txt。';
-      SaveStringsToUTF8File(ExpandConstant('{app}') + '\安装位置说明.txt', Notes, False);
-    end;
+    { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
+      说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json
+      32C 口径）：此前只在回退时写，回退装后 D 盘恢复再正常覆盖，
+      旧说明仍称程序/数据在回退位置；换面覆盖同理留陈旧说明。 }
+    SetArrayLength(Notes, 5);
+    if ProgramFallback then
+      Notes[0] := '程序目录因 D 盘不可用已改到：'
+    else
+      Notes[0] := '本次安装的程序目录：';
+    Notes[1] := DirForDisplay(ResolvedAppDir);
+    Notes[2] := '数据目录：' + DirForDisplay(ResolvedDataDir);
+    if DataFallback and (DataDirProblem <> '') then
+      Notes[3] := '数据目录说明：' + DataDirProblem
+    else
+      Notes[3] := '数据目录已按上面的位置写入；安装器没有自动回退到 C 盘。';
+    Notes[4] := '数据目录还记录在程序目录下的 data-dir.txt。';
+    SaveStringsToUTF8File(ExpandConstant('{app}') + '\安装位置说明.txt', Notes, False);
   end;
 end;
 
