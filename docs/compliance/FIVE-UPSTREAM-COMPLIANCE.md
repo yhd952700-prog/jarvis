@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `bfa259759cfba4fac0d64837c97cb359`, 103312 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c024a7e019ba5a3839e59499706382f3`, 103879 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3646,9 +3646,21 @@ SOFTWARE.
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches beyond 19 cases within 4 ulp from C pow vs
   correctly rounded JS power, registered deviation).
+
+## Dual-engine 112th batch A: memory sleep core (2026-12-21)
+- sidecar/src/memory-sleep.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC memory.sleep
+  with global_legacy envelope guard (payload
+  space_id/memory_sleep_space_id cross-space claim
+  refused); JARVIS memory-sleep criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2053384940d1b572e095c3d89a688a13`, 196303 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0e17f3ebdf062d1aede96899963857fa`, 198202 bytes, verbatim)
 
 ````json
 {
@@ -5901,6 +5913,29 @@ SOFTWARE.
         "src/evaluation/metrics.py"
       ],
       "wiring_status": "wired default on: evaluation aggregate judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/memory_sleep.py",
+      "jarvis_paths": [
+        "src/dual_engine/memory_sleep.py",
+        "sidecar/src/memory-sleep.ts",
+        "src/kernels/memory/sleep.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 112th batch A (2026-12-21): memory-sleep near-duplicate clustering judgement (threshold type/range fail-closed, empty texts never participate, cosine at or above threshold union-find, clusters of two or more ascending in first-seen group order) true-ported to TypeScript sole authority sidecar/src/memory-sleep.ts (IPC memory.sleep, global_legacy envelope guard, fail-closed no fallback); Python src/kernels/memory/sleep.py duplicate_clusters judgement deleted, adapter only over src/dual_engine/memory_sleep.py (tokenisation regex authority and cosine numpy authority stay Python fact extraction; only typed facts -- threshold kind/value, token presence, pairwise cosine outcomes -- cross IPC; memory text and tokens never cross). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/memory-sleep.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/kernels/memory/sleep.py"
+      ],
+      "wiring_status": "wired default on: memory sleep clustering judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

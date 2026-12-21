@@ -1834,6 +1834,21 @@
       "sbom_component_name": "paperclip/dual-engine-evaluation-aggregate",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/kernels/memory/sleep.py duplicate_clusters Python judgement deleted (threshold type/range fail-closed, empty texts never participate, cosine at or above threshold union-find, clusters of two or more ascending in first-seen group order); function is now an adapter over src/dual_engine/memory_sleep.py (tokenisation regex authority and cosine numpy authority stay Python fact extraction; only typed facts -- threshold kind/value, token presence, pairwise cosine outcomes -- cross IPC; memory text and tokens never cross), sidecar unavailable fails closed (no fabricated clusters)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-memory-sleep",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS memory-sleep criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/memory-sleep.ts (IPC memory.sleep; Python adapter src/dual_engine/memory_sleep.py + src/kernels/memory/sleep.py duplicate_clusters)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-memory-sleep",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",
