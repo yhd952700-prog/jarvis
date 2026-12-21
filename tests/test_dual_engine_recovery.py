@@ -6332,3 +6332,66 @@ def test_plain_stop_intent_status_and_start_entered_after_it():
         assert sup.health()["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_plain_stop_intent_pauses_monitor_respawn_after_crash():
+    """Regression (65B): 52B pauses the monitor respawn under
+    an emergency/global stop and 58B aborts an in-flight
+    manual spawn under a plain stop, but the monitor respawn
+    itself never consulted plain stop intent -- the monitor
+    thread captures no spawn-stop generation, so a child
+    crashing while a plain stop's kill still queued behind
+    a lifecycle holder was respawned and installed RUNNING
+    under the explicit stop (fresh pid beside status
+    stopping, restart budget burned), resurrecting the
+    sidecar the stop had condemned until the queued kill
+    finally landed. The respawn must pause under the intent
+    exactly as under an estop; the queued stop then lands
+    STOPPED and restart entered after it recovers."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    try:
+        sup.start()
+        assert sup.status()["state"] == "running"
+        pid_before = sup.pid
+        assert pid_before is not None
+        with sup._lock:
+            generation_before = sup._stop_generation
+        sup._lifecycle_lock.acquire()
+        stopper = threading.Thread(target=sup.stop)
+        try:
+            stopper.start()
+            assert wait_until(
+                lambda: sup._stop_generation
+                != generation_before), "stop intent never landed"
+            assert sup.status()["state"] == "stopping"
+            sup.kill_child_for_test()
+            # Bounded respawn would land well inside this
+            # window (backoff 0.1s): no fresh child may be
+            # installed under the pending stop.
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                assert sup.pid in (None, pid_before), (
+                    "monitor respawned a fresh child under "
+                    "a pending plain stop")
+                assert sup.status()["state"] == "stopping", (
+                    sup.status())
+                time.sleep(0.05)
+        finally:
+            sup._lifecycle_lock.release()
+            stopper.join(timeout=15.0)
+        assert not stopper.is_alive()
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.pid is None
+        assert sup.status()["state"] == "stopped"
+        assert sup.restart()["status"] == "ok"
+        assert sup.status()["state"] == "running"
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()

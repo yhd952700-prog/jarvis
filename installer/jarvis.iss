@@ -275,7 +275,7 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\pythonw.exe"; Paramet
 ; 需要信任内部测试证书时，用户主动运行开始菜单「测试证书工具（安装信任）」，
 ; 工具显示主体/用途/有效期/SHA-256 指纹并经明确确认后才导入当前用户存储。
 ; 首次双击 Setup 的 SmartScreen/未知发布者提示发生在安装前，属自签名预期行为。
-Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; Description: "立即启动贾维斯（首次启动会进入向导）"; Flags: postinstall nowait skipifsilent; Tasks: launchnow
+Filename: "{app}\runtime\pythonw.exe"; Parameters: """{app}\scripts\jarvis_desktop.py"" app"; WorkingDir: "{app}"; Description: "立即启动贾维斯（首次启动会进入向导）"; Flags: postinstall nowait skipifsilent; Tasks: launchnow; Check: InstallVerifyPassed
 ; 覆盖升级清理：按 packaging/stage_payload.py 的同一份排除清单，删除程序目录
 ; config/ 下“新版已不随包”的旧文件（production.yaml 等）。用 payload 自带运行时
 ; 执行，静默等待完成；失败不阻断安装（最坏情况只是残留一个已排除文件）。
@@ -426,6 +426,10 @@ var
   NoNonSystemDrive: Boolean;
   { 数据目录页的「沿用了旧账号」提示只弹一次，别每点一次下一步就弹。 }
   ReuseNoticeShown: Boolean;
+  { 装后必备文件/哈希核对失败（第六十五批 C）：置位后
+    GetCustomSetupExitCode 返回非零、postinstall 拉起被
+    Check: InstallVerifyPassed 挡住，静默部署不再报成功。 }
+  InstallVerifyFailed: Boolean;
 
 { 卸载键名。AppId 含花括号，而 Pascal 里花括号是注释，所以用 Chr 拼出来。
   花括号必须**左右成对**（123 与 125）：Inno 用 AppId 原样加 "_is1" 做键名。
@@ -1972,16 +1976,49 @@ begin
 end;
 
 
+{ postinstall 拉起门（第六十五批 C）：核对失败不拉起损坏的树。 }
+function InstallVerifyPassed: Boolean;
+begin
+  Result := not InstallVerifyFailed;
+end;
+
+{ 核对失败的非零退出码（第六十五批 C）：Inno 标准码 0-8 之外取 9；
+  只在安装跑完且本应返回 0 时被调用，静默部署据此判失败，
+  同 NSI Abort / zip PS1 throw 的显性失败口径。 }
+function GetCustomSetupExitCode: Integer;
+begin
+  if InstallVerifyFailed then
+    Result := 9
+  else
+    Result := 0;
+end;
+
 { 装后必备文件核对（第二十批 C）：与 diagnostics.py
   _INSTALL_REQUIRED_ENTRIES 单一清单逐项一致（NSI/PS1/stage 同口径，
   tests/test_installer_required_files.py 钉住五面）。杀毒软件隔离
   node.exe / Go 引擎二进制等文件时，Inno 复制本身不报错——装后逐项
-  核对并明确提示，避免用户装完才发现双引擎 fail-closed 不可用。 }
+  核对并明确提示，避免用户装完才发现双引擎 fail-closed 不可用。
+  第六十五批 C 补哈希与失败语义：此前只验存在、弹窗后仍退出 0
+  并可拉起损坏的树，静默部署报成功；NSI 面缺件 Abort、收尾 PS1
+  与 zip 面按 install-manifest.json 逐项 SHA256 比对后 throw。
+  本面同读随包清单（schema/算法/覆盖/重复/64 位十六进制同 PS1
+  Test-RequiredFileHashes 口径），用 Inno 原生 GetSHA256OfFile
+  逐项比对；任一问题置 InstallVerifyFailed（非零退出 + 不拉起）。
+  清单为打包生成的固定 JSON 形态（indent 2），按条目文本定位；
+  条目缺 sha256 时取到下一条目的值也只会比对不符，fail-closed。 }
 procedure CheckRequiredFiles;
 var
   RequiredFiles: TArrayOfString;
-  Missing: String;
-  I: Integer;
+  Problems: String;
+  Manifest: String;
+  ManifestOk: Boolean;
+  RelSlash: String;
+  RelPath: String;
+  Needle: String;
+  Rest: String;
+  Expected: String;
+  Actual: String;
+  I, J, P, Q: Integer;
 begin
   { ; REQUIRED-FILES-CHECK-BEGIN }
   SetArrayLength(RequiredFiles, 16);
@@ -2002,21 +2039,110 @@ begin
   RequiredFiles[14] := 'packaging\dual-engine-manifest.json';
   RequiredFiles[15] := 'compliance\DUAL-ENGINE-SBOM.json';
   { ; REQUIRED-FILES-CHECK-END }
-  Missing := '';
+  Problems := '';
+  Manifest := '';
+  ManifestOk := LoadStringFromFile(
+    ExpandConstant('{app}') + '\install-manifest.json', Manifest);
+  if not ManifestOk then
+  begin
+    Log('安装哈希清单缺失：install-manifest.json 不在安装目录');
+    Problems := 'install-manifest.json（安装哈希清单缺失）';
+  end
+  else if Pos('"schema": "jarvis.install-manifest/1"', Manifest) = 0 then
+  begin
+    Log('安装哈希清单损坏：schema 不是 jarvis.install-manifest/1');
+    Problems := 'install-manifest.json（schema 不符）';
+    ManifestOk := False;
+  end
+  else if Pos('"algorithm": "sha256"', Manifest) = 0 then
+  begin
+    Log('安装哈希清单损坏：算法不是 sha256');
+    Problems := 'install-manifest.json（算法不是 sha256）';
+    ManifestOk := False;
+  end;
   for I := 0 to GetArrayLength(RequiredFiles) - 1 do
   begin
     if not FileExists(ExpandConstant('{app}') + '\' + RequiredFiles[I]) then
     begin
       Log('安装不完整：缺少 ' + RequiredFiles[I]);
-      if Missing <> '' then
-        Missing := Missing + #13#10;
-      Missing := Missing + RequiredFiles[I];
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（缺失）';
+      Continue;
+    end;
+    if not ManifestOk then
+      Continue;
+    RelPath := RequiredFiles[I];
+    RelSlash := '';
+    for J := 1 to Length(RelPath) do
+      if RelPath[J] = '\' then
+        RelSlash := RelSlash + '/'
+      else
+        RelSlash := RelSlash + RelPath[J];
+    Needle := '"path": "' + RelSlash + '"';
+    P := Pos(Needle, Manifest);
+    if P = 0 then
+    begin
+      Log('安装哈希清单损坏：未覆盖必备文件 ' + RelSlash);
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（清单未覆盖）';
+      Continue;
+    end;
+    Rest := Copy(Manifest, P + Length(Needle), Length(Manifest));
+    if Pos(Needle, Rest) > 0 then
+    begin
+      Log('安装哈希清单损坏：存在重复路径 ' + RelSlash);
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（清单重复路径）';
+      Continue;
+    end;
+    Q := Pos('"sha256": "', Rest);
+    Expected := '';
+    if Q > 0 then
+      Expected := Lowercase(Copy(Rest, Q + 11, 64));
+    if (Length(Expected) <> 64) or
+       (Copy(Rest, Q + 11 + 64, 1) <> '"') then
+    begin
+      Log('安装哈希清单损坏：' + RelSlash + ' 的 sha256 非法');
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（清单哈希非法）';
+      Continue;
+    end;
+    for J := 1 to 64 do
+      if Pos(Expected[J], '0123456789abcdef') = 0 then
+        Expected := '';
+    if Expected = '' then
+    begin
+      Log('安装哈希清单损坏：' + RelSlash + ' 的 sha256 非十六进制');
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（清单哈希非法）';
+      Continue;
+    end;
+    Actual := Lowercase(GetSHA256OfFile(
+      ExpandConstant('{app}') + '\' + RequiredFiles[I]));
+    if Actual <> Expected then
+    begin
+      Log('安装后文件哈希不符：' + RequiredFiles[I] +
+        '（清单 ' + Copy(Expected, 1, 12) + '，实测 ' +
+        Copy(Actual, 1, 12) + '）');
+      if Problems <> '' then
+        Problems := Problems + #13#10;
+      Problems := Problems + RequiredFiles[I] + '（哈希不符）';
     end;
   end;
-  if Missing <> '' then
-    MsgBox('安装不完整：缺少以下文件：' + #13#10 + Missing + #13#10 +
-      '请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。',
-      mbError, MB_OK);
+  if Problems <> '' then
+  begin
+    InstallVerifyFailed := True;
+    if not WizardSilent then
+      MsgBox('安装不完整：以下必备文件缺失或哈希不符：' + #13#10 +
+        Problems + #13#10 +
+        '请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。',
+        mbError, MB_OK);
+  end;
 end;
 
 { JSON 字符串转义（第三十二批 C）：install-info.json 路径含反斜杠/
