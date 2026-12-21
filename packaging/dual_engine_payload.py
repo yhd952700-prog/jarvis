@@ -906,6 +906,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-golden-regression', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-golden-regression'),
     ('paperclip-model-discovery', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-model-discovery'),
     ('paperclip-separation-audit', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-separation-audit'),
+    ('paperclip-console-contract', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-console-contract'),
     ('jarvis-go-engine', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-go-engine'),
 }
 

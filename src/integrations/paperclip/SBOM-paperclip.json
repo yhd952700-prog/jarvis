@@ -1834,6 +1834,29 @@
         "src/upgrade/separation.py"
       ],
       "wiring_status": "wired default on: program/data separation audit"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with FrontendContractError)",
+      "jarvis_path": "src/dual_engine/console_contract.py",
+      "jarvis_paths": [
+        "src/dual_engine/console_contract.py",
+        "sidecar/src/console-contract.ts",
+        "src/upgrade/console_contract.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-third batch A (2026-12-21): frontend/backend contract stamp judgement: build_stamp signs each present surface and refuses when both empty, verify order index/mirror/stamp/schema/declared-vs-backend/console surface/declared-absent/ui2 surface/unsigned ui2/version-last, health running contract, installed applicability and entry selection true-ported to TypeScript sole authority sidecar/src/console-contract.ts (IPC upgrade.console_contract, global_legacy envelope guard, fail-closed no fallback); Python src/upgrade/console_contract.py judgement deleted, adapter only over src/dual_engine/console_contract.py (file/zip IO, SHA256 fingerprints, ast backend-contract extraction, stamp parsing and message texts stay Python single truth; only typed facts -- presence/equality/match booleans and entry-kind enums -- cross IPC, never a path, fingerprint, contract version, release version or stamp text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/console-contract.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/upgrade/console_contract.py"
+      ],
+      "wiring_status": "wired default on: frontend/backend contract stamp judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

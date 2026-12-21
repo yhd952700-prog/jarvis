@@ -326,6 +326,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "golden.regression": _op_method(1),
     "model.discovery": _op_method(1),
     "upgrade.separation": _op_method(1),
+    "upgrade.console_contract": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

@@ -3399,3 +3399,60 @@ def test_cert_tool_guidance_start_menu_optout_all_faces() -> None:
     assert "/NOICONS" in before, "BEFORE-INSTALL 未给 /NOICONS 证书工具回退入口"
     assert "signing 下的" in before
     assert "「信任签名证书.cmd」" in before
+
+
+def test_desktop_link_single_name_cross_face_overlay() -> None:
+    """Ninety-third C: a normal (non-opt-out) cross-face overlay
+    leaves two desktop icons for the same target.  The ISS face
+    creates {autodesktop}\\Jarvis · 贾维斯.lnk (AppName) while
+    the zip PS1 face (and NSI via its finisher) creates
+    Desktop\\Jarvis.lnk; each face only deletes the other name
+    on the opt-out path (59C/70C), so ISS-then-zip or
+    zip-then-ISS with the desktop shortcut enabled ends with
+    both links side by side.  The start-menu group already
+    dedupes this way (PS1 clears the stale known set incl. the
+    AppName variants before rebuild, ISS [InstallDelete] clears
+    the whole group) and the top-level link shares one name;
+    the desktop must do the same: whichever face installs with
+    the desktop link enabled removes the other face's name from
+    both the user and common desktop, keeping exactly one.
+    """
+    # Premise: the two faces create different desktop names.
+    assert 'Name: "{autodesktop}\\{#AppName}"' in ISS
+    assert '#define AppName "Jarvis · 贾维斯"' in ISS
+    assert '"Desktop")) "Jarvis.lnk"' in PS1
+    # ISS normal path: desktopicon selected deletes the PS1 name
+    # from both desktop locations (the opt-out branch already
+    # deletes both names; the selected branch must delete the
+    # foreign name only, never its own AppName link).
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert "if WizardIsTaskSelected('desktopicon') then" in post, (
+        "ISS 桌面链正常路径未清 PS1 名 Jarvis.lnk，换面覆盖留双图标")
+    selected = post[post.index(
+        "if WizardIsTaskSelected('desktopicon') then"):]
+    selected = selected[:selected.index("if WizardNoIcons then")]
+    assert ("DeleteFile(ExpandConstant('{userdesktop}\\Jarvis.lnk'))"
+            in selected), selected
+    assert ("DeleteFile(ExpandConstant('{commondesktop}\\Jarvis.lnk'))"
+            in selected), selected
+    assert "Jarvis · 贾维斯.lnk" not in selected, selected
+    # PS1 normal path: desktop link enabled deletes the ISS
+    # AppName link from both desktop locations before creating
+    # its own Jarvis.lnk (common location may need admin;
+    # failure must not block the install, same as opt-out).
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    normal = shortcuts[shortcuts.index("} else {",
+                                       shortcuts.index(
+                                           "if ($NoDesktopShortcut)")):]
+    normal = normal[:normal.index("foreach ($link in $topLinks)")]
+    assert "Jarvis · 贾维斯.lnk" in normal, (
+        "PS1 桌面链正常路径未清 ISS AppName 名，换面覆盖留双图标")
+    assert "CommonDesktopDirectory" in normal, normal
+    assert "Remove-Item" in normal, normal
+    assert "SilentlyContinue" in normal, normal
+    assert "$topLinks += $desktopLink" in normal, normal
+    # NSI face delegates shortcut creation to the same PS1
+    # finisher, so it inherits the dedupe (no own link code).
+    assert "CreateShortCut" not in NSI
+    assert "-SkipCopy -SetupMutexHeld" in NSI
