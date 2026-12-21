@@ -3336,6 +3336,37 @@ begin
         'Software\Microsoft\Windows\CurrentVersion\Run', 'JarvisAIOS');
       Log('卸载：已清理指向本安装目录的自启残留 JarvisAIOS。');
     end;
+    { 已知快捷方式删后复核（第一百零二批 C，同第一百/一百零一批 C
+      删后显性化）：已知链此前只靠 [UninstallDelete]/[Icons] 清单
+      删除，被锁/无权限（单用户卸载删公共位置）时 Inno 只记日志、
+      不进残留清单，死链指向已删程序树而卸载仍报成功。残留清单
+      报告前对双位置全集走 TryDeleteOwnedFile 复核：仍在的重试
+      删除，删不掉登记 UninstallResidue 点名告知（静默写日志）。
+      组目录空删失败属用户自加件保留口径，不在此列。 }
+    TryDeleteOwnedFile(ExpandConstant('{userdesktop}\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userdesktop}\Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commondesktop}\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commondesktop}\Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\使用说明.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+    TryDeleteOwnedFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
     { 应用自有残留清单：删不掉的文件已经跳过，其余内容照常清理完。
       静默卸载只写日志；交互模式额外告知，并说明重启后通常会自动清除。 }
     if UninstallResidue <> '' then

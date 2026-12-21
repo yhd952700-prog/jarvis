@@ -994,6 +994,29 @@ FunctionEnd
   Delete "$SMPROGRAMS\Jarvis\Jarvis · 贾维斯.lnk"
   Delete "$SMPROGRAMS\Jarvis\卸载 Jarvis · 贾维斯.lnk"
   RMDir "$SMPROGRAMS\Jarvis"
+  ; 删后复核（第一百零二批 C，同 ISS 残留清单与 zip 指引复核门）：
+  ; 此前十二处 Delete 后不复核，已知链被锁/无权限（all 上下文
+  ; 公共位置）残留时卸载仍报成功、退出码 0，死链指向已删程序
+  ; 树。任一残留即显性警告+非零退出；静默卸载不弹框、只记日志。
+  ; 宏在 current/all 双上下文各执行一遍，双位置同覆盖。
+  ${If} ${FileExists} "$DESKTOP\Jarvis.lnk"
+  ${OrIf} ${FileExists} "$DESKTOP\Jarvis · 贾维斯.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\Jarvis.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\使用说明.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\许可证与合规材料（离线）.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\收集诊断信息（离线）.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\测试证书工具（安装信任）.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\测试证书工具（移除信任）.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\卸载 Jarvis.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\Jarvis · 贾维斯.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\Jarvis\卸载 Jarvis · 贾维斯.lnk"
+    DetailPrint "警告：快捷方式未能完全删除，仍有残留：$DESKTOP / $SMPROGRAMS（Jarvis.lnk / Jarvis · 贾维斯.lnk / Jarvis 组已知链）"
+    ${IfNot} ${Silent}
+      MessageBox MB_ICONSTOP "快捷方式未能完全删除，仍有残留：$\r$\n$DESKTOP$\r$\n$SMPROGRAMS$\r$\n（Jarvis.lnk / Jarvis · 贾维斯.lnk / Jarvis 组已知链）$\r$\n$\r$\n死链仍指向已删程序目录，切勿以为已清除。请重启电脑后手动删除以上快捷方式。"
+    ${EndIf}
+    SetErrorLevel 1
+  ${EndIf}
 !macroend
 
 ; 卸载删数据询问（第九十五批 C，同 ISS usPostUninstall 与

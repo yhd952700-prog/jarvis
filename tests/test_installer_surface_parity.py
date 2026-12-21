@@ -4037,3 +4037,106 @@ def test_uninstall_runtime_trace_delete_failure_surfaced_all_faces() -> None:
     assert header.index("auto-login.bin") < header.index(
         "确认运行痕迹已完全删除") < header.index(
         "是否同时删除数据目录")
+
+
+def test_uninstall_known_link_delete_failure_surfaced_all_faces() -> None:
+    """102nd C: known-shortcut deletion failure must surface on
+    every face.
+
+    The known-link set (desktop two names + start-menu top
+    level + Jarvis group, user and common locations) is
+    deleted on uninstall so no dead shortcut keeps pointing
+    at the removed program tree.  But no face checked the
+    result: ISS deletes only via [UninstallDelete]/[Icons]
+    manifest (its own comment admits a per-user uninstall
+    hitting the common location only logs), usPostUninstall
+    never rechecks, so residue never reaches
+    UninstallResidue; the NSI macro bare-Deletes without
+    rechecking; and the zip manual guidance step 4 is the
+    only one of the six steps without a confirm-deleted
+    gate (steps 2/3/5/6 got theirs in 99/98/100+101/97C).
+    A locked or permission-denied shortcut therefore
+    survived a "successful" uninstall as a dead entry.
+    Like the auto-login (100C) and runtime-trace (101C)
+    families, every face must delete-then-verify and
+    surface any residue explicitly (silent uninstall logs /
+    nonzero exit only, no dialog).
+    """
+    group_names = (
+        "Jarvis.lnk",
+        "使用说明.lnk",
+        "许可证与合规材料（离线）.lnk",
+        "收集诊断信息（离线）.lnk",
+        "测试证书工具（安装信任）.lnk",
+        "测试证书工具（移除信任）.lnk",
+        "卸载 Jarvis.lnk",
+        "Jarvis · 贾维斯.lnk",
+        "卸载 Jarvis · 贾维斯.lnk",
+    )
+    # ISS: usPostUninstall rechecks the whole known-link set
+    # (both locations) through TryDeleteOwnedFile before the
+    # residue report, so a locked/denied link is retried and
+    # lands in UninstallResidue instead of surviving silently.
+    post = ISS[ISS.index("if CurUninstallStep = usPostUninstall then"):]
+    residue_report = post.index("if UninstallResidue <> '' then")
+    recheck = post[:residue_report]
+    for const in ("{userdesktop}", "{commondesktop}"):
+        for name in ("Jarvis.lnk", "Jarvis · 贾维斯.lnk"):
+            needle = (
+                f"TryDeleteOwnedFile(ExpandConstant("
+                f"'{const}\\{name}'));"
+            )
+            assert needle in recheck, (
+                f"ISS 已知链 {const}\\{name} 卸载后未复核，失败静默")
+    for const in ("{userprograms}", "{commonprograms}"):
+        needle = (
+            f"TryDeleteOwnedFile(ExpandConstant("
+            f"'{const}\\Jarvis.lnk'));"
+        )
+        assert needle in recheck, (
+            f"ISS 已知链 {const}\\Jarvis.lnk 卸载后未复核，失败静默")
+        for name in group_names:
+            needle = (
+                f"TryDeleteOwnedFile(ExpandConstant("
+                f"'{const}\\Jarvis\\{name}'));"
+            )
+            assert needle in recheck, (
+                f"ISS 已知链 {const}\\Jarvis\\{name} 卸载后未复核，失败静默")
+    # NSI: the known-links macro rechecks every deleted link
+    # and surfaces residue with warning + nonzero exit;
+    # silent uninstall logs only.  The macro runs in both
+    # shell contexts, so both locations are covered.
+    macro = NSI.split("!macro JarvisDeleteKnownLinks", 1)[1].split(
+        "!macroend", 1)[0]
+    last_delete = macro.rindex('RMDir "$SMPROGRAMS\\Jarvis"')
+    nsi_recheck = macro[last_delete:]
+    for name in ("Jarvis.lnk", "Jarvis · 贾维斯.lnk"):
+        assert f'${{FileExists}} "$DESKTOP\\{name}"' in nsi_recheck, (
+            f"NSI 已知链 $DESKTOP\\{name} 删后未复核")
+    assert '${FileExists} "$SMPROGRAMS\\Jarvis.lnk"' in nsi_recheck, (
+        "NSI 已知链 $SMPROGRAMS\\Jarvis.lnk 删后未复核")
+    for name in group_names:
+        assert (
+            f'${{FileExists}} "$SMPROGRAMS\\Jarvis\\{name}"'
+            in nsi_recheck
+        ), f"NSI 已知链 $SMPROGRAMS\\Jarvis\\{name} 删后未复核"
+    assert "快捷方式未能完全删除" in nsi_recheck, (
+        "NSI 已知链残留未显性警告")
+    assert "${IfNot} ${Silent}" in nsi_recheck, (
+        "NSI 静默卸载已知链残留不得弹框、只记日志")
+    assert "SetErrorLevel 1" in nsi_recheck, (
+        "NSI 已知链残留须非零退出，不得报卸载成功")
+    # Zip face: manual guidance step 4 names both desktop
+    # names and both locations, with a confirm-deleted gate
+    # before the auto-login step 5.
+    header = PS1.split("[CmdletBinding()]")[0]
+    for needle in (
+        "Jarvis · 贾维斯.lnk",
+        "公共桌面",
+        "公共开始菜单",
+        "确认快捷方式已完全删除",
+    ):
+        assert needle in header, (
+            f"zip 手动卸载指引第 4 步未写 {needle}")
+    assert header.index(
+        "确认快捷方式已完全删除") < header.index("auto-login.bin")
