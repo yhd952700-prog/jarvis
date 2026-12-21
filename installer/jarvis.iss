@@ -2394,8 +2394,8 @@ begin
       desktopicon 后上次 ISS 自己建的桌面链原样留着。 }
     if not WizardIsTaskSelected('desktopicon') then
     begin
-      DeleteFile(ExpandConstant('[autodesktop]\Jarvis.lnk'));
-      DeleteFile(ExpandConstant('[autodesktop]\Jarvis · 贾维斯.lnk'));
+      DeleteFile(ExpandConstant('{autodesktop}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{autodesktop}\Jarvis · 贾维斯.lnk'));
       { 双位置同删（第七十批 C，同 [UninstallDelete]）：上次全机
         装的链在公共桌面、PS1/单用户装的在用户桌面，只删
         [autodesktop] 随本次模式解析的那一处，另一处 opt-out
@@ -2420,22 +2420,22 @@ begin
     end;
     if WizardNoIcons then
     begin
-      DeleteFile(ExpandConstant('[userprograms]\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{userprograms}\Jarvis.lnk'));
       { 公共开始菜单同集删（第七十批 C）：全机装的组链在
         [commonprograms]，本次单用户 /NOICONS 时 [group] 解析
         到用户组、InstallDelete 清不到公共组，已知链名逐个删、
         组目录空才删（RemoveDir 非空自动失败），不递归。 }
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis.lnk'));
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis\Jarvis.lnk'));
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis\使用说明.lnk'));
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis\许可证与合规材料（离线）.lnk'));
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis\收集诊断信息（离线）.lnk'));
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis\测试证书工具（安装信任）.lnk'));
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis\测试证书工具（移除信任）.lnk'));
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis\卸载 Jarvis.lnk'));
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis\Jarvis · 贾维斯.lnk'));
-      DeleteFile(ExpandConstant('[commonprograms]\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
-      RemoveDir(ExpandConstant('[commonprograms]\Jarvis'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\使用说明.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\许可证与合规材料（离线）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\收集诊断信息（离线）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（安装信任）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\测试证书工具（移除信任）.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
+      RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
       { 用户组同集删（第九十四批 C）：全机 /NOICONS 时
         InstallDelete 段 [group] 解析到公共组，用户组已知集
         此前无人删，取消开始菜单后用户组原样留着；单用户
