@@ -382,6 +382,16 @@ class SidecarSupervisor:
         # past the stop; the pending-intent fence below
         # refuses them like the emergency latch does.
         self._child_stop_generation: int | None = None
+        # Emergency generation the installed child was
+        # blessed under (68B): same manual-install-only
+        # rule as the stop blessing above. A restart
+        # entered after an emergency latch is the one
+        # caller allowed to clear it; if it wins the
+        # lifecycle lock ahead of that stop's queued kill
+        # and recovers, the queued emergency_stop must
+        # stand down (67B plain-stop twin) instead of
+        # re-asserting the latch over the recovery.
+        self._child_emergency_generation: int | None = None
         self._spawn_stop_local = threading.local()
         self._call_slots = threading.BoundedSemaphore(
             _MAX_CONCURRENT_CALLS)
@@ -1013,7 +1023,7 @@ class SidecarSupervisor:
                 and self._child_stop_generation
                 != self._stop_generation)
 
-    def _latch_emergency_stop(self) -> None:
+    def _latch_emergency_stop(self) -> int:
         """Set the emergency latch (no kill): callers fail closed
         immediately; the kill itself is emergency_stop()'s queued
         stop, the lifecycle holder's completion fence, or the
@@ -1028,6 +1038,7 @@ class SidecarSupervisor:
             if (self._state is not SupervisorState.FAILED
                     or not self._last_error):
                 self._last_error = "emergency stop latched"
+            return self._emergency_generation
 
     def _acquire_lifecycle_queued(
             self, cancel_event: threading.Event | None, *,
@@ -1468,6 +1479,13 @@ class SidecarSupervisor:
             # refuses later callers at entry; a manual
             # restart entered after that stop re-blesses.
             self._child_stop_generation = self._stop_generation
+            # Emergency twin (68B): only a manual install
+            # blesses; a monitor respawn inherits, so a
+            # queued emergency kill predating the manual
+            # recovery stands down while a fresher latch
+            # (higher generation) still stops.
+            self._child_emergency_generation = (
+                self._emergency_generation)
         self._set_state(SupervisorState.RUNNING)
         self._monitor = threading.Thread(
             target=self._monitor_loop,
@@ -2137,8 +2155,37 @@ class SidecarSupervisor:
         # Latch first, before waiting on the lifecycle lock: callers
         # fail closed immediately even while a concurrent restart is
         # still spawning; the stop below then kills whatever came up.
-        self._latch_emergency_stop()
+        latch_generation = self._latch_emergency_stop()
         with self._lifecycle_lock:
+            with self._lock:
+                # >=, not ==: a second emergency stop queued
+                # behind this one bumps the generation again
+                # before the recovery install, which then
+                # blesses under that later value -- still
+                # entered after this stop, so this stop
+                # stands down and the later stop's own fence
+                # decides (67B plain-stop twin).
+                superseded = (
+                    self._child_emergency_generation is not None
+                    and self._child_emergency_generation
+                    >= latch_generation)
+            if superseded:
+                # A manual restart entered after this latch
+                # won the lock ahead of the queued kill and
+                # already recovered (68B): its install is
+                # blessed at or after this latch generation,
+                # which no earlier install can carry (a
+                # restart entered before the latch refuses
+                # or aborts before blessing, start/ensure
+                # never install under the latch, monitor
+                # respawns never re-bless). The restart is
+                # the later lifecycle action and wins;
+                # re-asserting the latch and killing the
+                # recovered child here undid a restart that
+                # already reported ok. A fresh emergency
+                # stop bumps a new generation and still
+                # latches and stops.
+                return
             # Re-assert inside the lock: a restart queued ahead of
             # this stop may have cleared the latch while spawning;
             # this stop is the later lifecycle action and its latch

@@ -334,6 +334,14 @@ Type: dirifempty; Name: "{userprograms}\Jarvis"
 ; 数据在哪」写在磁盘上，卸载后照原样点两下就能连回账号。
 Type: files; Name: "{app}\run\instance.json"
 Type: files; Name: "{app}\bootstrap.log"
+; bootstrap.log 轮转族同删（第六十八批 C）：兜底日志由
+; RotatingTextWriter(backupCount=2) 写，轮转留 .1/.2、写锁留
+; .lock、轮转中强杀留 .rolltmp-*，只删本体等于把含堆栈/路径的
+; 轮转件留盘、程序目录也删不空。NSI 整树删、zip 删整目录无此漏。
+Type: files; Name: "{app}\bootstrap.log.1"
+Type: files; Name: "{app}\bootstrap.log.2"
+Type: files; Name: "{app}\bootstrap.log.lock"
+Type: files; Name: "{app}\bootstrap.log.rolltmp-*"
 Type: files; Name: "{app}\安装位置说明.txt"
 Type: files; Name: "{app}\.jarvis-startup-probe-*"
 ; ── 应用目录里的自有内容：合规材料与运行锁 ──────────────────────────────
@@ -2430,6 +2438,29 @@ begin
   FindClose(FindRec);
 end;
 
+{ bootstrap.log 轮转族删除（第六十八批 C）：本体 + .1/.2 轮转件 +
+  .lock 写锁 + .rolltmp-* 强杀残件，同 [UninstallDelete] 程序目录
+  口径。只删文件不动同名目录。 }
+procedure DeleteBootstrapLogFamily(const LogsDir: String);
+var
+  FindRec: TFindRec;
+begin
+  if (LogsDir = '') or (not DirExists(LogsDir)) then
+    Exit;
+  DeleteFile(LogsDir + '\bootstrap.log');
+  DeleteFile(LogsDir + '\bootstrap.log.1');
+  DeleteFile(LogsDir + '\bootstrap.log.2');
+  DeleteFile(LogsDir + '\bootstrap.log.lock');
+  if FindFirst(LogsDir + '\bootstrap.log.rolltmp-*', FindRec) then
+  begin
+    repeat
+      if (FindRec.Attributes and 16) = 0 then
+        DeleteFile(LogsDir + '\' + FindRec.Name);
+    until not FindNext(FindRec);
+    FindClose(FindRec);
+  end;
+end;
+
 { _is1 卸载键双 hive 同目录清理（第四十五批 C，同 NSI 卸载
   42C 口径）：Inno 只删本 hive 的卸载键，_is1 双 hive 同指本
   目录（单用户+全机两装同目录）时另一 hive 留孤儿入口指向已
@@ -2560,7 +2591,7 @@ begin
         只有本实例的数据目录**就是**旧默认位置时才清，否则属于别的副本。 }
       if SameDir(UninstallDataDir, ExpandConstant('{#LegacyDataDir}')) then
       begin
-        DeleteFile(ExpandConstant('{localappdata}\Jarvis\logs\bootstrap.log'));
+        DeleteBootstrapLogFamily(ExpandConstant('{localappdata}\Jarvis\logs'));
         DeleteFile(ExpandConstant('{localappdata}\Jarvis\desktop.json'));
       end;
     end;
