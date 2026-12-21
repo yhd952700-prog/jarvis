@@ -1564,4 +1564,21 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   判定已删、核心不可用 fail-closed（健康调用抛错）
   不编造健康结论
   （80000 例差分对拍 0 不一致）。
+- Paperclip dual-engine benchmark judgement — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/benchmark-judgement.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；CLI 基准判定（list 类型/状态过滤、
+  started_at 降序稳定序与分页切片、compare 缺失序/空集错误/
+  best/fastest/winner、report 类型过滤与 avg/by_type 聚合、
+  baseline 在位）自 Python cli/benchmark_commands.py 移入本核
+  （Python 适配 src/dual_engine/benchmark_judgement.py，
+  运行注册表、baseline 变更、时间戳与渲染留 Python，
+  仅 typed facts 进 IPC，run id、名称、metrics、描述、
+  用户文本、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（基准调用抛错）
+  不编造基准结论
+  （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
