@@ -493,8 +493,26 @@ class SidecarSupervisor:
         # to a later recovery (67B) never sets it.
         self._stopped_before_first_start = False
         self._spawn_stop_local = threading.local()
-        self._call_slots = threading.BoundedSemaphore(
-            _MAX_CONCURRENT_CALLS)
+        # Call-slot ledger (116B): a BoundedSemaphore grant
+        # is invisible to the caller until acquire() returns,
+        # so an interruption after the grant (inside acquire
+        # after it decremented the value, or between its
+        # return and the slot_held flag landing) leaked the
+        # slot forever -- built only here, never reset by
+        # stop()/restart(), 48 leaks wedge every decision
+        # call beside a healthy child (105B's recheck fix
+        # starts one segment later). The caller also cannot
+        # tell that from an interruption while still queued,
+        # where releasing blindly would steal another
+        # caller's slot and over-admit past the connection
+        # cap. Grant and ledger record therefore land in
+        # the one condition segment under a per-call token:
+        # the interruption path releases by token, which
+        # returns exactly the granted slot and is a no-op
+        # for a caller that never got one.
+        self._call_slot_cond = threading.Condition()
+        self._call_slots_in_use = 0
+        self._call_slot_grants: set[object] = set()
         # Lifecycle entries in flight (115B): a start blocked
         # in its STARTING observer notify has no child, no
         # spawning child and no monitor yet, and a restart
@@ -2479,6 +2497,39 @@ class SidecarSupervisor:
 
     # -- calls ----------------------------------------------------------------
 
+    def _acquire_call_slot(
+            self, token: object, timeout_s: float) -> bool:
+        """One bounded call-slot attempt under ``token``.
+
+        True only with the grant already recorded in the
+        ledger (116B): an interruption anywhere after that
+        record -- still inside this method or before the
+        caller's held flag lands -- is released by token
+        on the caller's interruption path, and an
+        interruption while waiting records nothing, so the
+        same release cannot steal another caller's slot."""
+        deadline = time.monotonic() + timeout_s
+        with self._call_slot_cond:
+            while token not in self._call_slot_grants:
+                if (self._call_slots_in_use
+                        < _MAX_CONCURRENT_CALLS):
+                    self._call_slots_in_use += 1
+                    self._call_slot_grants.add(token)
+                    return True
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._call_slot_cond.wait(remaining)
+            return True
+
+    def _release_call_slot(self, token: object) -> None:
+        """Return ``token``'s slot if it was ever granted."""
+        with self._call_slot_cond:
+            if token in self._call_slot_grants:
+                self._call_slot_grants.discard(token)
+                self._call_slots_in_use -= 1
+                self._call_slot_cond.notify(1)
+
     def call(
         self,
         method: str,
@@ -2578,40 +2629,53 @@ class SidecarSupervisor:
         # bypass the queue on the headroom below the server cap.
         queue_deadline = None
         slot_held = False
+        slot_token = object()
         if not _control:
             queue_deadline = time.monotonic() + timeout
-            while not self._call_slots.acquire(timeout=0.05):
-                # A stop landing while queued (53B): fail fast
-                # with its true reason instead of waiting out
-                # the whole deadline behind wedged slots and
-                # then being sent under the stop when one frees
-                # (only delivery was fenced). Estop before
-                # cancel, as at the delivery fence.
-                self._raise_if_global_estop()
-                if self.emergency_stopped:
-                    raise SidecarError(
-                        ErrorCode.SIDECAR_UNAVAILABLE,
-                        "sidecar_emergency_stopped: restart "
-                        "required",
-                        retryable=True,
-                    )
-                # Plain stop twin (60B): estop first, then the
-                # stop intent, then cancel, as at delivery.
-                self._raise_if_call_stop(
-                    stop_generation_at_entry)
-                if cancel_event is not None \
-                        and cancel_event.is_set():
-                    raise SidecarCancelled()
-                if time.monotonic() >= queue_deadline:
-                    raise SidecarTimeout(
-                        f"sidecar method {method!r} exceeded "
-                        f"{timeout:.3f}s waiting for a call slot")
+            try:
+                while not self._acquire_call_slot(
+                        slot_token, 0.05):
+                    # A stop landing while queued (53B): fail fast
+                    # with its true reason instead of waiting out
+                    # the whole deadline behind wedged slots and
+                    # then being sent under the stop when one frees
+                    # (only delivery was fenced). Estop before
+                    # cancel, as at the delivery fence.
+                    self._raise_if_global_estop()
+                    if self.emergency_stopped:
+                        raise SidecarError(
+                            ErrorCode.SIDECAR_UNAVAILABLE,
+                            "sidecar_emergency_stopped: restart "
+                            "required",
+                            retryable=True,
+                        )
+                    # Plain stop twin (60B): estop first, then the
+                    # stop intent, then cancel, as at delivery.
+                    self._raise_if_call_stop(
+                        stop_generation_at_entry)
+                    if cancel_event is not None \
+                            and cancel_event.is_set():
+                        raise SidecarCancelled()
+                    if time.monotonic() >= queue_deadline:
+                        raise SidecarTimeout(
+                            f"sidecar method {method!r} exceeded "
+                            f"{timeout:.3f}s waiting for a call slot")
+            except BaseException:
+                # Grant-to-flag segment (116B): the ledger
+                # recorded this token's grant before the
+                # interruption landed, so releasing by
+                # token returns exactly that slot; a queued
+                # refusal / interruption granted nothing
+                # and the same release is a no-op, never a
+                # stolen slot. Re-raised untouched.
+                self._release_call_slot(slot_token)
+                raise
             # Slot in hand from here (105B): the recheck
             # segment below calls the user-supplied
             # global-estop probe before the try/finally
             # that releases the slot, so a probe error
             # or a Ctrl-C landing there leaked the slot
-            # forever -- the semaphore is built only in
+            # forever -- the ledger is built only in
             # __init__ and neither stop() nor restart()
             # resets it, wedging every later decision
             # call behind the queue timeout beside a
@@ -2659,7 +2723,7 @@ class SidecarSupervisor:
                 timeout = max(
                     0.001, queue_deadline - time.monotonic())
             except BaseException:
-                self._call_slots.release()
+                self._release_call_slot(slot_token)
                 raise
         try:
             # Control-plane calls are already hard-bounded with
@@ -2688,7 +2752,7 @@ class SidecarSupervisor:
             raise
         finally:
             if slot_held:
-                self._call_slots.release()
+                self._release_call_slot(slot_token)
         self._raise_if_call_superseded(child)
         if cancel_event is not None and cancel_event.is_set():
             # Delivery fence (42B): the superseded fence above

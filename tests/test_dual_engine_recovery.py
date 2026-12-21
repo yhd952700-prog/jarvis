@@ -5243,9 +5243,13 @@ def test_queued_call_and_restart_global_estop_fence(monkeypatch):
                 return real_client.health(timeout_s=timeout_s)
 
         sup._child.client = CountingClient()  # type: ignore[assignment]
-        acquired = 0
-        while sup._call_slots.acquire(blocking=False):
-            acquired += 1
+        slot_tokens = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            slot_tokens.append(token)
+        acquired = len(slot_tokens)
         assert acquired > 0
         box = {}
 
@@ -5274,8 +5278,8 @@ def test_queued_call_and_restart_global_estop_fence(monkeypatch):
             assert sup.pid == old_pid
         finally:
             active[0] = False
-            for _ in range(acquired):
-                sup._call_slots.release()
+            for token in slot_tokens:
+                sup._release_call_slot(token)
             thread.join(timeout=5.0)
             sup._child.client = real_client
         assert sup.health()["status"] == "ok"
@@ -5909,9 +5913,13 @@ def test_plain_stop_refuses_queued_and_inflight_calls_promptly():
                 return real_client.health(timeout_s=timeout_s)
 
         sup._child.client = CountingClient()  # type: ignore[assignment]
-        acquired = 0
-        while sup._call_slots.acquire(blocking=False):
-            acquired += 1
+        slot_tokens = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            slot_tokens.append(token)
+        acquired = len(slot_tokens)
         assert acquired > 0
         box = {}
 
@@ -5940,8 +5948,8 @@ def test_plain_stop_refuses_queued_and_inflight_calls_promptly():
             assert sends == ["shutdown"]
             assert sup.state is SupervisorState.STOPPED
         finally:
-            for _ in range(acquired):
-                sup._call_slots.release()
+            for token in slot_tokens:
+                sup._release_call_slot(token)
             thread.join(timeout=12.0)
         assert sup.restart()["status"] == "ok"
         # In-flight segment: wedged client, plain stop lands
@@ -9808,12 +9816,15 @@ def test_interrupted_call_slot_recheck_releases_slot(monkeypatch):
     from src.dual_engine.supervisor import _MAX_CONCURRENT_CALLS
 
     def available_slots(sup) -> int:
-        acquired = 0
-        while sup._call_slots.acquire(blocking=False):
-            acquired += 1
-        for _ in range(acquired):
-            sup._call_slots.release()
-        return acquired
+        tokens = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            tokens.append(token)
+        for token in tokens:
+            sup._release_call_slot(token)
+        return len(tokens)
 
     for mode in ("interrupt", "probe-error"):
         sup = SidecarSupervisor(SidecarConfig(
@@ -10846,4 +10857,99 @@ def test_is_fully_stopped_false_while_lifecycle_entry_in_flight():
             sup.status())
     finally:
         release.set()
+        sup.stop()
+
+
+def test_interrupted_call_slot_grant_releases_only_granted_slot(
+        monkeypatch):
+    # 116B: 105B released the call slot on every exit from
+    # the post-acquire recheck segment and 112B closed the
+    # lifecycle lock's grant-to-flag segment, but call()'s
+    # slot itself still leaked when the interruption landed
+    # after BoundedSemaphore.acquire() granted the slot and
+    # before slot_held=True landed (or inside acquire after
+    # it decremented the value): the semaphore is built only
+    # in __init__, neither stop() nor restart() resets it,
+    # and 48 such interruptions wedged every decision call
+    # behind the queue timeout beside a healthy RUNNING
+    # child. The caller also cannot distinguish that from
+    # an interruption while still queued (nothing granted):
+    # releasing blindly there steals another caller's slot
+    # and over-admits past the sidecar connection cap. The
+    # grant must be recorded in a ledger the interruption
+    # path can consult, releasing exactly the granted slot.
+    from src.dual_engine.supervisor import _MAX_CONCURRENT_CALLS
+
+    def available_slots(sup) -> int:
+        tokens = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            tokens.append(token)
+        for token in tokens:
+            sup._release_call_slot(token)
+        return len(tokens)
+
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0))
+    sup.start()
+    try:
+        assert available_slots(sup) == _MAX_CONCURRENT_CALLS
+        real_acquire = sup._acquire_call_slot
+        armed = [True]
+
+        def grant_then_interrupt(token, timeout_s):
+            granted = real_acquire(token, timeout_s)
+            if granted and armed:
+                armed.clear()
+                raise KeyboardInterrupt()
+            return granted
+
+        monkeypatch.setattr(
+            sup, "_acquire_call_slot", grant_then_interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            sup.call("probe.echo", {"message": "x"})
+        monkeypatch.undo()
+        # The granted slot came back, the healthy child
+        # still serves, and restart keeps the full bound.
+        assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+            sup.status())
+        assert sup.call(
+            "probe.echo", {"message": "y"})["message"] == "y"
+        assert sup.restart()["status"] == "ok"
+        assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+            sup.status())
+        # Queued twin: an interruption before any grant
+        # must not release (steal) another caller's slot.
+        held = []
+        while True:
+            token = object()
+            if not sup._acquire_call_slot(token, 0):
+                break
+            held.append(token)
+        assert len(held) == _MAX_CONCURRENT_CALLS
+
+        def interrupt_while_queued(token, timeout_s):
+            raise KeyboardInterrupt()
+
+        monkeypatch.setattr(
+            sup, "_acquire_call_slot", interrupt_while_queued)
+        with pytest.raises(KeyboardInterrupt):
+            sup.call("probe.echo", {"message": "x"})
+        monkeypatch.undo()
+        assert available_slots(sup) == 0, sup.status()
+        for token in held:
+            sup._release_call_slot(token)
+        assert available_slots(sup) == _MAX_CONCURRENT_CALLS, (
+            sup.status())
+        assert sup.call(
+            "probe.echo", {"message": "z"})["message"] == "z"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        monkeypatch.undo()
         sup.stop()
