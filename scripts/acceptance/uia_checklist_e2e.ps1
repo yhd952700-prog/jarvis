@@ -74,7 +74,11 @@ if (-not $window) {
         if (-not $hasVp) {
             Record "chinese_text_roundtrip" $false "editable element exposes no ValuePattern"
         } else {
-            $probe = "Jarvis UIA 中文输入探针 123"
+            # Chinese probe built from code points: Windows PowerShell
+            # 5.1 mis-decodes BOM-less UTF-8 literals and breaks parsing.
+            $probe = "Jarvis UIA " + [string]::Concat(
+                [char]0x4E2D, [char]0x6587, [char]0x8F93,
+                [char]0x5165, [char]0x63A2, [char]0x9488) + " 123"
             $vp.SetValue($probe)
             Start-Sleep -Milliseconds 300
             $back = $vp.Current.Value

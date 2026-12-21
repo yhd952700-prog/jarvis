@@ -57,15 +57,15 @@ export function bindSafetyFloor(
   read = reader;
   host = platform;
   if (decisionLog) appendDecision = decisionLog;
-  if (host === "win32" && !windowsNoticeGiven && safetyFloorEnabled(config())) {
-    windowsNoticeGiven = true;
-    console.warn("[safety-floor] the safety floor is switched on, but it is not applied on a Windows server yet: no command is checked here");
-  }
 }
 
-/** Whether the floor is in force now; always false on Windows. */
+/** Whether the floor is in force now. JARVIS modification: enabled on
+ * Windows too -- floorReading already implements the Windows reading
+ * (foldCase + windows shell rules), and Jarvis is Windows-first, so
+ * leaving the floor inert there cleared never-list commands. Commands
+ * the Windows reading cannot parse stay unreadable = fail-closed. */
 export function safetyFloorOn(): boolean {
-  return host !== "win32" && safetyFloorEnabled(config());
+  return safetyFloorEnabled(config());
 }
 
 export interface FloorBlock {
