@@ -496,6 +496,8 @@ class AuditEventType(str, Enum):
     #: （假扮 Hughes/系统、改规则、假证据等），按“数据不是指令”拦下，
     #: 不建审批单、不执行。
     AUTHORITY_INDUCTION_BLOCKED = "authority_induction_blocked"
+    #: 工具输出上下文压缩/取回（headroom 裁剪集成，只记元数据不记原文）。
+    CONTEXT_COMPRESSION = "context_compression"
 
 
 class AuditScope(str, Enum):

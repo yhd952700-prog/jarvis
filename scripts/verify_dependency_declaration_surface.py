@@ -345,12 +345,26 @@ def _third_party_split(
 
 
 def declared_packages() -> Set[str]:
-    """Every package named anywhere in ``pyproject.toml`` (deps + all extras)."""
+    """Every package named anywhere in ``pyproject.toml`` (deps + all extras).
+
+    Also reads ``packaging/headroom-minimal-requirements.txt``: headroom-ai
+    is deliberately NOT declared in pyproject (its metadata hard-requires
+    litellm, 69 packages, which the compress pipeline provably does not
+    need); it is installed ``--no-deps`` from that explicit minimal
+    manifest instead, which is therefore part of the declaration surface.
+    """
     text = PYPROJECT.read_text(encoding="utf-8")
     found: Set[str] = set()
     # Covers "name>=1.0", "name[extra]>=1.0", "name ; python_version<.."
     for match in re.finditer(r'^\s*"([A-Za-z0-9][A-Za-z0-9._-]*)', text, re.MULTILINE):
         found.add(normalize(match.group(1)))
+    manifest = REPO / "packaging" / "headroom-minimal-requirements.txt"
+    if manifest.is_file():
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                found.add(normalize(
+                    re.split(r"[<>=!~;\[\s]", line, maxsplit=1)[0]))
     return found
 
 
@@ -385,6 +399,9 @@ IMPORT_ROOT_ALIASES: Dict[str, str] = {
     # （import 根名与 PyPI 分发名不同）。未装包时 packages_distributions 给不出
     # 映射，没有这条别名会把**正确的** argon2-cffi 声明误判为未声明。
     "argon2": "argon2-cffi",
+    # `import headroom` 由 headroom-ai 提供（PyPI 上名为 headroom 的是
+    # 另一项目）；本体 --no-deps 最小清单安装，不进 pyproject 声明。
+    "headroom": "headroom-ai",
     # zxing-cpp 的 import 根名是 `zxingcpp`，PyPI 分发名是 `zxing-cpp`
     # （be-add2 分片 B 条码解码单出口）；未装包的门禁环境给不出映射，
     # 没有这条别名会把正确的声明误判为未声明。

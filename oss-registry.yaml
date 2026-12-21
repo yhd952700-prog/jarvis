@@ -3620,3 +3620,18 @@ non_python_components:
     used: "yes"
     risk: low
     action: "代码知识图谱唯一权威（2026-12-20 热门审查 POC 通过真集成；实测 0.9.131，CLI 子进程单出口 src/ai/code_graph.py，Space 分目录隔离，不写文档知识库。核心依赖 25 个 tree-sitter 语言包不可拆，裁剪为 pyproject codegraph optional extra 不进默认安装；未装诚实不可用。锁/SBOM 再生归合并协调员）。"
+  - name: headroom-ai
+    import_name: headroom
+    license: Apache-2.0
+    category: context-compression
+    used: "guarded"
+    risk: review
+    acknowledged: "本体 53M/600 文件含 proxy/providers/telemetry/copilot 凭证面/dashboard/tray，声明硬依赖 litellm（69 包）；裁剪式集成：--no-deps 锁版 0.46.0 + 9 最小依赖清单（packaging/headroom-minimal-requirements.txt），import 前 stub finder 封死 proxy/providers/telemetry/dashboard/tray/cli/memory/copilot 真代码，HEADROOM_OFFLINE/BEACON/TELEMETRY/STATELESS 写死，零外连负测，原文 JARVIS 按 Space 隔离自存。proxy/wrap/MCP 位否决，不作第二模型网关。升级须重跑裁剪审 docs/compliance/headroom-trim-audit-20261220.md（依赖面变化负测）。"
+    action: "工具输出上下文压缩唯一引擎（2026-12-20 POC 真跑通过正式集成；单出口 src/ai/context_compression.py，只压结构化 JSON 无损版与日志 Space 隔离版，散文/代码不压；未装诚实不可用回退截断。NOTICE 随 wheel 保留，见 NOTICE.md。锁/SBOM 再生归合并协调员）。"
+  - name: tomlkit
+    import_name: tomlkit
+    license: MIT
+    category: context-compression
+    used: "no"
+    risk: low
+    action: "headroom 最小依赖之一（>=0.15.2,<1.0，实装 0.15.3）；src 无直接 import，随 context-compression extra/最小清单声明。"

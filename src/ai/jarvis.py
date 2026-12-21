@@ -546,9 +546,25 @@ def _persist_tool_output(text: str, tool_name: str) -> Optional[str]:
         return None
 
 
-def _limit_tool_output(text: str, tool_name: str) -> str:
-    """统一结果大小上限：超限截断并落盘，给模型一个可读引用。"""
+def _limit_tool_output(text: str, tool_name: str, space_id: str = "",
+                       principal_id: str = "") -> str:
+    """工具结果进上下文单出口：先压缩（单一权威 context_compression，
+    只压结构化 JSON 无损版与日志 Space 隔离版），压后仍超限或引擎
+    不可用才走原截断+落盘兜底。截断是最终上限，不是第二套压缩判定。
+    """
     limit = _tool_output_limit()
+    try:
+        from .context_compression import compress_tool_output
+
+        outcome = compress_tool_output(
+            text, space_id=space_id, principal_id=principal_id,
+            tool_name=tool_name)
+        if outcome.compressed:
+            if len(outcome.text) <= limit:
+                return outcome.text
+            text = outcome.text
+    except Exception as exc:  # noqa: BLE001 - 压缩面故障回退原截断路径
+        _log.warning("工具结果压缩失败（tool=%s）：%s", tool_name, exc)
     if len(text) <= limit:
         return text
     reference = _persist_tool_output(text, tool_name)
@@ -689,7 +705,8 @@ def _plain_text_question(reply: Any) -> str:
     return sentence
 
 
-def _tool_feedback_text(tool_name: str, value: Any) -> str:
+def _tool_feedback_text(tool_name: str, value: Any, space_id: str = "",
+                        principal_id: str = "") -> str:
     """把工具结果回喂模型时，失败/需澄清必须是"人话指令"，不是 JSON 原文。
 
     直接把 ``{"status":"error","error":"请提供 text…"}`` 回喂给模型，模型会
@@ -718,7 +735,9 @@ def _tool_feedback_text(tool_name: str, value: Any) -> str:
     empty_hint = _empty_tool_output_hint(tool_name, empty_target)
     if empty_hint is not None:
         return empty_hint
-    return _limit_tool_output(_tool_output_text(value), tool_name)
+    return _limit_tool_output(_tool_output_text(value), tool_name,
+                              space_id=space_id,
+                              principal_id=principal_id)
 
 
 def _history_token_count(history: Any) -> int:
@@ -835,6 +854,13 @@ class JarvisAssistant:
         # 模型配置中心优先：界面上保存的默认模型即时生效；未配置时回退 .env。
         self.provider = provider or resolve_provider()
         self.capabilities = list(capabilities or ["chat"])
+        # 工具输出压缩引擎冷启动约 3.7s：后台预热，未装静默跳过。
+        try:
+            from .context_compression import prewarm as _compression_prewarm
+
+            _compression_prewarm()
+        except Exception:  # noqa: BLE001 - 预热绝不阻断助手构造
+            pass
         # 能力层可观测性：结构化日志 + trace/correlation 透传（第 12 轮审计增强）。
         self._log = get_logger("jarvis")
         # 本轮被成本护栏评估出来的预估花费（无定价时为 None）——记账时复用同
@@ -1651,13 +1677,14 @@ class JarvisAssistant:
                             "raw": round_reply,
                         }
                     messages.append({"role": "assistant", "content": round_reply})
+                    feedback = _tool_feedback_text(
+                        tool_name, tool_output,
+                        space_id=self._session_space_id() or "",
+                        principal_id=self._avatar_agent_id())
                     messages.append(
                         {
                             "role": "user",
-                            "content": (
-                                f"[工具 {tool_name} 结果]\n"
-                                f"{_tool_feedback_text(tool_name, tool_output)}"
-                            ),
+                            "content": f"[工具 {tool_name} 结果]\n{feedback}",
                         }
                     )
         except ProviderTruncatedError as exc:

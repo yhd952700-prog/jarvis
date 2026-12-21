@@ -766,6 +766,28 @@ security = [
 codegraph = [
     "graphifyy>=0.9.0,<1.0.0",
 ]
+# 工具输出上下文压缩 headroom（2026-12-20 POC 真跑通过裁剪式集成）：
+# headroom-ai==0.46.0（Apache-2.0）声明硬依赖 litellm，全量解析
+# 69 包，compress 管线实测不需要 litellm/ast-grep-cli/hf-xet。
+# 故本体绝不进本 extra（声明即拉 litellm 全家桶，与 model_hub
+# 冲突），改走 packaging/headroom-minimal-requirements.txt 显式
+# 最小依赖清单锁版 + scripts/install_context_compression.py
+# （本体 --no-deps + 下列 9 项，与清单同步；约束抄 0.46.0
+# METADATA 实查）。src.ai.context_compression 单出口，离线写死、
+# 禁止子包 stub 裁剪、Space 隔离原文存储；未装诚实 available=False
+# 回退原文截断。升级须重跑裁剪审
+# docs/compliance/headroom-trim-audit-20261220.md。
+context-compression = [
+    "opentelemetry-api>=1.45.2,<1.46",
+    "tiktoken>=0.5.0",
+    "pydantic>=2.0.0",
+    "click>=8.5.0",
+    "rich>=13.0.0",
+    "pyyaml>=6.0",
+    "tomlkit>=0.15.2,<1.0",
+    "truststore>=0.10.0",
+    "filelock>=4.2.1",
+]
 # src/ai/providers.py `GoogleProvider.generate()` 惰性导入 `google.genai`
 # （google-genai 新 SDK）。旧版 `google-generativeai` 已从依赖面移除：它把
 # `protobuf<6` 钉死，与随包实装的 protobuf 6.x（googleapis-common-protos 要求）

@@ -1,0 +1,654 @@
+"""工具输出上下文压缩单一权威（headroom 裁剪式 library 集成，2026-12-20）。
+
+背景与实测（headroom-poc-20261220/REPORT.md，headroom-ai==0.46.0，
+Apache-2.0）：headroom 只对两类内容真有效——结构化工具输出 JSON
+（agent-lossless 省 66.9% 且可证无损）与日志（default/no-ml 省
+99.5%，但带 Retrieve hash 取回标记、原文靠缓存）；散文/代码默认
+管线 0% 不压。本模块据此只压这两类，其余原样直通：
+
+* JSON → ``mode="agent"`` 无损模式；``lossless`` 不为 True、膨胀或
+  引擎任何失败一律回退原文，绝不把有损版冒充无损。
+* 日志 → ``kompress_model="disabled"`` 普通模式（无 ML）；原文由
+  JARVIS 自己按 (space_id, token) 存（TTL + 容量上限），压缩文本里
+  headroom 的 Retrieve hash 标记一律替换为 JARVIS 自己的取回标记，
+  取回按 Space 成员门校验、非成员中立失败（与不存在同形），跨
+  Space 绝不串数据。无 Space 上下文时不做有损日志压缩（fail-closed，
+  回到调用方原截断兜底）。
+* 散文/代码/普通聊天不压；小于阈值直通。
+
+裁剪审（实测 0.46.0）：``import headroom`` 的 compress 管线会连带
+import proxy/providers/telemetry 子包（observability.metrics 直接
+import proxy.savings_attribution），整包 600 文件含 copilot 凭证面/
+dashboard/tray。集成时在 import 前装 stub finder：proxy/providers/
+telemetry/dashboard/tray/cli/memory 及任何 copilot 模块只得到空
+stub，真代码永不执行（压缩结果与未裁剪逐字一致，见
+docs/compliance/headroom-trim-audit-20261220.md）。proxy/wrap/MCP
+位否决，不作第二模型网关。
+
+离线写死：import 前强制 HEADROOM_OFFLINE=1、HEADROOM_BEACON=off、
+HEADROOM_TELEMETRY=off、DO_NOT_TRACK=1（beacon 默认开，必须写死
+关），另 HEADROOM_STATELESS=1 + workspace/config 目录指向 JARVIS
+自有隔离目录——headroom 自身 CCR 全局缓存（默认 ~/.headroom/
+ccr_store.db，跨 Space 泄漏面）实测在 stateless 下零落盘，原文只
+进本模块的 Space 隔离存储。
+
+依赖裁剪：headroom-ai 声明硬依赖 litellm（全量解析 69 包），故不
+进默认依赖、也不进 optional extra（extra 声明同样会拉 litellm）；
+走显式最小依赖清单锁版：本体 ``--no-deps`` + 9 个最小依赖
+（packaging/headroom-minimal-requirements.txt +
+scripts/install_context_compression.py）。未装/装坏时 ``available``
+诚实为 False、压缩回退原文不抛、不假装压缩。
+
+冷启动实测约 3.7s：懒加载（首次真压缩才 import）+ ``prewarm()``
+后台线程预热，不阻塞启动。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import importlib.abc
+import importlib.machinery
+import importlib.util
+import json
+import logging
+import os
+import re
+import sys
+import threading
+import time
+import types
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+from src.common.env_parse import env_int
+
+logger = logging.getLogger("jarvis.ai.context_compression")
+
+#: 锁版：升级须重跑裁剪审（import 图/依赖面/零外连负测）再改此常量。
+HEADROOM_VERSION = "0.46.0"
+ENGINE_NAME = "headroom"
+
+#: 小于此字符数直通不压（env 可调）。工具输出上限默认 32000 字符，
+#: 阈值取 4096：小结果不值得冷启动/压缩开销，中大结果才压。
+DEFAULT_MIN_COMPRESS_CHARS = 4096
+#: 日志原文 Space 存储 TTL（秒，默认 24h）与每 Space 容量上限。
+DEFAULT_STORE_TTL_SECONDS = 24 * 3600
+DEFAULT_STORE_MAX_ENTRIES = 64
+DEFAULT_STORE_MAX_BYTES = 32 * 1024 * 1024
+
+KIND_JSON = "json"
+KIND_LOG = "log"
+KIND_OTHER = "other"
+
+#: JARVIS 自己的取回标记（替换 headroom Retrieve hash 标记）。
+RETRIEVE_MARKER_PREFIX = "jarvis-retrieve:"
+
+#: 永不执行真代码的 headroom 子包（裁剪审名单）。
+FORBIDDEN_SUBPACKAGES = (
+    "headroom.proxy",
+    "headroom.providers",
+    "headroom.telemetry",
+    "headroom.dashboard",
+    "headroom.tray",
+    "headroom.cli",
+    "headroom.memory",
+)
+
+#: headroom 日志压缩尾部标记实测形：
+#: ``[3000 lines compressed to 7. Retrieve more: hash=e26e...]``
+_HEADROOM_RETRIEVE_RE = re.compile(
+    r"\[?\s*Retrieve more:\s*hash=[0-9a-fA-F]+\s*\]?", re.IGNORECASE)
+_HEADROOM_MARKER_RES = (
+    _HEADROOM_RETRIEVE_RE,
+    re.compile(r"headroom_retrieve[^\s\]]*", re.IGNORECASE),
+    re.compile(r"\[CCR[^\]]*\]", re.IGNORECASE),
+)
+
+_LOG_LEVEL_RE = re.compile(
+    r"\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL)\b")
+_LOG_TIMESTAMP_RE = re.compile(
+    r"^\s*\[?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}")
+
+
+def min_compress_chars() -> int:
+    return env_int("JARVIS_CONTEXT_COMPRESSION_MIN_CHARS",
+                   DEFAULT_MIN_COMPRESS_CHARS, minimum=256,
+                   maximum=1_000_000, clamp_default=True)
+
+
+def classify(text: Any) -> str:
+    """工具输出分类唯一判定：json / log / other。
+
+    JSON 须整串可解析为 dict/list（结构化工具输出）；日志须多行且
+    日志级别/时间戳行占显著比例。散文、代码、聊天一律 other 不压
+    ——headroom 默认管线对它们实测 0%，压了只添风险。
+    """
+    if not isinstance(text, str) or not text.strip():
+        return KIND_OTHER
+    stripped = text.lstrip()
+    if stripped[:1] in "[{":
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, (dict, list)) and parsed:
+            return KIND_JSON
+    lines = text.splitlines()
+    if len(lines) >= 20:
+        sample = lines[:200]
+        hits = sum(
+            1 for line in sample
+            if _LOG_LEVEL_RE.search(line) or _LOG_TIMESTAMP_RE.search(line))
+        if hits >= max(10, len(sample) // 4):
+            return KIND_LOG
+    return KIND_OTHER
+
+
+# ---------------------------------------------------------------- 引擎层
+
+@dataclass(frozen=True)
+class EngineResult:
+    text: str
+    lossless: Optional[bool]
+    tokens_before: Optional[int]
+    tokens_after: Optional[int]
+    reverted_messages: int = 0
+
+
+class _StubModule(types.ModuleType):
+    """裁剪 stub：属性访问返回无害 dummy，真代码永不执行。"""
+
+    __jarvis_stub__ = True
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        dummy = _StubDummy(name)
+        setattr(self, name, dummy)
+        return dummy
+
+
+class _StubDummy:
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def __call__(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    def __getattr__(self, name: str) -> "_StubDummy":
+        return _StubDummy(name)
+
+
+class _TrimFinder(importlib.abc.MetaPathFinder):
+    """禁止子包只给 stub spec，import 图里永不出现真模块。"""
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.startswith(tuple(s + "." for s in FORBIDDEN_SUBPACKAGES)) \
+                or "copilot" in fullname:
+            return importlib.machinery.ModuleSpec(
+                fullname, _TrimLoader(), is_package=True)
+        return None
+
+
+class _TrimLoader(importlib.abc.Loader):
+    def create_module(self, spec):
+        module = _StubModule(spec.name)
+        module.__path__ = []
+        return module
+
+    def exec_module(self, module) -> None:
+        pass
+
+
+def _install_trim() -> None:
+    for name in FORBIDDEN_SUBPACKAGES:
+        if name not in sys.modules:
+            stub = _StubModule(name)
+            stub.__path__ = []
+            sys.modules[name] = stub
+    if not any(isinstance(f, _TrimFinder) for f in sys.meta_path):
+        sys.meta_path.insert(0, _TrimFinder())
+
+
+def forbidden_real_modules() -> List[str]:
+    """已加载的禁止面真模块（stub 不算）；裁剪审/状态面用。"""
+    bad = []
+    for name, module in list(sys.modules.items()):
+        if name.startswith(FORBIDDEN_SUBPACKAGES) or "copilot" in name:
+            if not getattr(module, "__jarvis_stub__", False):
+                bad.append(name)
+    return sorted(bad)
+
+
+def _isolated_state_dir() -> Path:
+    env = os.environ.get("JARVIS_CONTEXT_COMPRESSION_DIR")
+    if env:
+        return Path(env)
+    from src.common.data_paths import workspace_store_path
+    return (Path(workspace_store_path("context-compression.json")).parent
+            / "context-compression" / "headroom-state")
+
+
+def _force_offline_env() -> None:
+    """import headroom 前写死离线/无遥测/无状态（强制覆盖，不 setdefault）。"""
+    os.environ["HEADROOM_OFFLINE"] = "1"
+    os.environ["HEADROOM_BEACON"] = "off"
+    os.environ["HEADROOM_TELEMETRY"] = "off"
+    os.environ["DO_NOT_TRACK"] = "1"
+    # headroom 自身 CCR 全局缓存隔离/禁用：stateless 实测零落盘，
+    # workspace/config 再指向 JARVIS 自有目录双保险，绝不落 ~/.headroom。
+    os.environ["HEADROOM_STATELESS"] = "1"
+    state = _isolated_state_dir()
+    os.environ["HEADROOM_WORKSPACE_DIR"] = str(state)
+    os.environ["HEADROOM_CONFIG_DIR"] = str(state / "config")
+
+
+class HeadroomEngine:
+    """headroom compress 管线适配（唯一引擎出口，懒加载）。"""
+
+    def __init__(self) -> None:
+        self._compress = None
+        self._config_cls = None
+        self._load_error: Optional[str] = None
+        self._lock = threading.Lock()
+
+    def _load(self) -> bool:
+        if self._compress is not None:
+            return True
+        with self._lock:
+            if self._compress is not None:
+                return True
+            if self._load_error is not None:
+                return False
+            try:
+                _force_offline_env()
+                _install_trim()
+                import headroom as module  # 受保护导入：未装诚实不可用
+                self._compress = module.compress
+                self._config_cls = module.CompressConfig
+                return True
+            except Exception as exc:  # noqa: BLE001 - 未装/装坏诚实不可用
+                self._load_error = f"{type(exc).__name__}: {exc}"
+                logger.warning(
+                    "evt=context_compression.engine.unavailable error=%s",
+                    self._load_error)
+                return False
+
+    def available(self) -> bool:
+        if self._compress is not None:
+            return True
+        if self._load_error is not None:
+            return False
+        return importlib.util.find_spec("headroom") is not None
+
+    def status(self) -> Dict[str, Any]:
+        version = None
+        try:
+            from importlib import metadata
+            version = metadata.version("headroom-ai")
+        except Exception:  # noqa: BLE001 - 未装即 None
+            version = None
+        return {
+            "engine": ENGINE_NAME,
+            "available": self.available(),
+            "loaded": self._compress is not None,
+            "version": version,
+            "pinned_version": HEADROOM_VERSION,
+            "load_error": self._load_error,
+            "forbidden_real_modules": forbidden_real_modules(),
+        }
+
+    def compress_text(self, text: str, kind: str) -> EngineResult:
+        if not self._load():
+            raise RuntimeError(self._load_error or "headroom unavailable")
+        if kind == KIND_JSON:
+            config = self._config_cls(mode="agent")
+        else:
+            config = self._config_cls(kompress_model="disabled")
+        messages = [
+            {"role": "user", "content": "Summarize the tool result."},
+            {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "tool", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": text},
+        ]
+        result = self._compress(messages, model="gpt-4o", config=config)
+        out = result.messages[-1].get("content")
+        if not isinstance(out, str):
+            raise RuntimeError("headroom returned non-text tool content")
+        return EngineResult(
+            text=out,
+            lossless=getattr(result, "lossless", None),
+            tokens_before=getattr(result, "tokens_before", None),
+            tokens_after=getattr(result, "tokens_after", None),
+            reverted_messages=int(
+                getattr(result, "reverted_messages", 0) or 0),
+        )
+
+
+_engine = HeadroomEngine()
+_prewarm_lock = threading.Lock()
+_prewarmed = False
+
+
+def engine_status() -> Dict[str, Any]:
+    return _engine.status()
+
+
+def prewarm() -> None:
+    """后台预热冷启动（约 3.7s），不阻塞启动；未装时静默跳过。"""
+    global _prewarmed
+    with _prewarm_lock:
+        if _prewarmed:
+            return
+        _prewarmed = True
+    if importlib.util.find_spec("headroom") is None:
+        return
+
+    def _run() -> None:
+        try:
+            _engine._load()
+        except Exception:  # noqa: BLE001 - 预热失败不影响主路径
+            pass
+
+    threading.Thread(target=_run, name="headroom-prewarm",
+                     daemon=True).start()
+
+
+# ------------------------------------------------------- Space 隔离原文存储
+
+def _store_base(base: Optional[Path] = None) -> Path:
+    if base is not None:
+        return Path(base)
+    env = os.environ.get("JARVIS_CONTEXT_COMPRESSION_DIR")
+    if env:
+        return Path(env) / "originals"
+    from src.common.data_paths import workspace_store_path
+    return (Path(workspace_store_path("context-compression.json")).parent
+            / "context-compression" / "originals")
+
+
+def _space_dir(space_id: str, base: Optional[Path] = None) -> Path:
+    digest = hashlib.sha256(str(space_id).encode()).hexdigest()[:32]
+    return _store_base(base) / digest
+
+
+def retrieve_token(space_id: str, text: str) -> str:
+    """(space_id, 原文) 确定性 token：同文异 Space 必异 token。"""
+    return hashlib.sha256(
+        f"{space_id}\0{text}".encode()).hexdigest()[:32]
+
+
+class SpaceOriginalStore:
+    """日志原文 Space 隔离存储：TTL + 每 Space 条数/字节容量上限。"""
+
+    def __init__(self, base: Optional[Path] = None,
+                 ttl_seconds: Optional[int] = None,
+                 max_entries: Optional[int] = None,
+                 max_bytes: Optional[int] = None) -> None:
+        self._base = base
+        self._ttl = ttl_seconds if ttl_seconds is not None else env_int(
+            "JARVIS_CONTEXT_COMPRESSION_TTL_SECONDS",
+            DEFAULT_STORE_TTL_SECONDS, minimum=60,
+            maximum=30 * 24 * 3600, clamp_default=True)
+        self._max_entries = max_entries if max_entries is not None else env_int(
+            "JARVIS_CONTEXT_COMPRESSION_MAX_ENTRIES",
+            DEFAULT_STORE_MAX_ENTRIES, minimum=1, maximum=10000,
+            clamp_default=True)
+        self._max_bytes = max_bytes if max_bytes is not None else env_int(
+            "JARVIS_CONTEXT_COMPRESSION_MAX_BYTES",
+            DEFAULT_STORE_MAX_BYTES, minimum=1024,
+            maximum=1024 * 1024 * 1024, clamp_default=True)
+        self._lock = threading.Lock()
+
+    def _path(self, space_id: str, token: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{32}", token or ""):
+            raise ValueError("invalid retrieve token")
+        return _space_dir(space_id, self._base) / f"{token}.json"
+
+    def put(self, space_id: str, text: str) -> str:
+        token = retrieve_token(space_id, text)
+        now = time.time()
+        with self._lock:
+            path = self._path(space_id, token)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({
+                "space_id": space_id,
+                "token": token,
+                "created_at": now,
+                "expires_at": now + self._ttl,
+                "chars": len(text),
+                "text": text,
+            }, ensure_ascii=False), encoding="utf-8")
+            self._evict(space_id)
+        return token
+
+    def _evict(self, space_id: str) -> None:
+        directory = _space_dir(space_id, self._base)
+        entries = []
+        total = 0
+        now = time.time()
+        for path in directory.glob("*.json"):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                size = path.stat().st_size
+            except Exception:  # noqa: BLE001 - 坏条目直接清
+                path.unlink(missing_ok=True)
+                continue
+            if float(data.get("expires_at") or 0) <= now:
+                path.unlink(missing_ok=True)
+                continue
+            entries.append((float(data.get("created_at") or 0), path, size))
+            total += size
+        entries.sort(key=lambda item: item[0])
+        while entries and (len(entries) > self._max_entries
+                           or total > self._max_bytes):
+            _, path, size = entries.pop(0)
+            path.unlink(missing_ok=True)
+            total -= size
+
+    def get(self, space_id: str, token: str) -> Optional[str]:
+        """只按 (space_id, token) 取；过期/不存在/串 Space 一律 None。"""
+        try:
+            path = self._path(space_id, token)
+        except ValueError:
+            return None
+        with self._lock:
+            if not path.is_file():
+                return None
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001 - 坏条目中立失败
+                return None
+            if data.get("space_id") != space_id:
+                return None
+            if float(data.get("expires_at") or 0) <= time.time():
+                path.unlink(missing_ok=True)
+                return None
+            text = data.get("text")
+            return text if isinstance(text, str) else None
+
+
+_default_store = SpaceOriginalStore()
+
+
+def _default_membership_checker(space_id: str, principal_id: str) -> bool:
+    try:
+        from src.company_space.store import is_space_member
+        return bool(is_space_member(space_id, principal_id))
+    except Exception:  # noqa: BLE001 - 成员门故障 fail-closed
+        return False
+
+
+def _default_audit(event: str, details: Dict[str, Any]) -> None:
+    """审计压缩/取回事件（只记元数据，绝不记原文内容）。"""
+    try:
+        from src.kernels.audit import (
+            AuditEventType, AuditScope, log_event)
+        log_event(
+            AuditEventType.CONTEXT_COMPRESSION,
+            str(details.get("principal_id") or "jarvis"),
+            AuditScope.L2,
+            "allow" if event != "retrieve_denied" else "deny",
+            {"event": event, **{
+                k: v for k, v in details.items() if k != "principal_id"}},
+        )
+    except Exception:  # noqa: BLE001 - 审计故障不阻断压缩主路径
+        logger.warning("evt=context_compression.audit.failed event=%s",
+                       event)
+
+
+# ------------------------------------------------------------------ 主入口
+
+@dataclass(frozen=True)
+class CompressionOutcome:
+    text: str
+    kind: str
+    compressed: bool
+    reason: str
+    chars_before: int
+    chars_after: int
+    tokens_before: Optional[int] = None
+    tokens_after: Optional[int] = None
+    lossless: Optional[bool] = None
+    retrieve_token: Optional[str] = None
+
+    @property
+    def tokens_saved(self) -> Optional[int]:
+        if self.tokens_before is None or self.tokens_after is None:
+            return None
+        return self.tokens_before - self.tokens_after
+
+
+def _strip_headroom_markers(text: str) -> str:
+    for pattern in _HEADROOM_MARKER_RES:
+        text = pattern.sub("", text)
+    return text.rstrip()
+
+
+def compress_tool_output(
+    text: str,
+    *,
+    space_id: str = "",
+    principal_id: str = "",
+    tool_name: str = "",
+    engine: Any = None,
+    store: Optional[SpaceOriginalStore] = None,
+    audit: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+    min_chars: Optional[int] = None,
+) -> CompressionOutcome:
+    """压缩一条工具输出（唯一入口）。任何失败回退原文，绝不抛。
+
+    ``engine``/``store``/``audit`` 可注入（测试 fake）；生产默认
+    headroom 引擎 + Space 隔离存储 + 审计内核。
+    """
+    audit = audit or _default_audit
+    if not isinstance(text, str):
+        return CompressionOutcome(str(text), KIND_OTHER, False,
+                                  "non_text", 0, 0)
+    kind = classify(text)
+    threshold = min_chars if min_chars is not None else min_compress_chars()
+    if kind == KIND_OTHER:
+        return CompressionOutcome(text, kind, False, "not_compressible",
+                                  len(text), len(text))
+    if len(text) < threshold:
+        return CompressionOutcome(text, kind, False, "below_threshold",
+                                  len(text), len(text))
+    if kind == KIND_LOG and not str(space_id or "").strip():
+        # 有损日志压缩必须有 Space 归属存原文；无 Space 不压。
+        return CompressionOutcome(text, kind, False, "no_space_context",
+                                  len(text), len(text))
+    engine = engine if engine is not None else _engine
+    try:
+        if hasattr(engine, "available") and not engine.available():
+            return CompressionOutcome(text, kind, False,
+                                      "engine_unavailable",
+                                      len(text), len(text))
+        result = engine.compress_text(text, kind)
+    except Exception as exc:  # noqa: BLE001 - 引擎失败回退原文
+        logger.warning(
+            "evt=context_compression.failed kind=%s tool=%s error=%s",
+            kind, tool_name, exc)
+        return CompressionOutcome(text, kind, False, "engine_failed",
+                                  len(text), len(text))
+    if kind == KIND_JSON and result.lossless is not True:
+        return CompressionOutcome(text, kind, False, "not_lossless",
+                                  len(text), len(text),
+                                  result.tokens_before,
+                                  result.tokens_after, result.lossless)
+    if result.reverted_messages:
+        return CompressionOutcome(text, kind, False, "engine_reverted",
+                                  len(text), len(text),
+                                  result.tokens_before,
+                                  result.tokens_after, result.lossless)
+    compressed = _strip_headroom_markers(result.text)
+    if not compressed or len(compressed) >= len(text):
+        return CompressionOutcome(text, kind, False, "no_saving",
+                                  len(text), len(text),
+                                  result.tokens_before,
+                                  result.tokens_after, result.lossless)
+    token = None
+    if kind == KIND_LOG:
+        try:
+            token = (store or _default_store).put(space_id, text)
+        except Exception as exc:  # noqa: BLE001 - 原文存不下就不有损压
+            logger.warning(
+                "evt=context_compression.store.failed tool=%s error=%s",
+                tool_name, exc)
+            return CompressionOutcome(text, kind, False, "store_failed",
+                                      len(text), len(text))
+        compressed = (
+            f"{compressed}\n[JARVIS 已压缩日志：原文 {len(text)} 字符已按 "
+            f"Space 隔离保存，取回标记 {RETRIEVE_MARKER_PREFIX}{token}]")
+        if len(compressed) >= len(text):
+            return CompressionOutcome(text, kind, False, "no_saving",
+                                      len(text), len(text))
+    outcome = CompressionOutcome(
+        compressed, kind, True, "compressed", len(text), len(compressed),
+        result.tokens_before, result.tokens_after, result.lossless, token)
+    audit("compressed", {
+        "kind": kind,
+        "tool_name": tool_name,
+        "space_id": space_id,
+        "principal_id": principal_id,
+        "chars_before": outcome.chars_before,
+        "chars_after": outcome.chars_after,
+        "tokens_before": outcome.tokens_before,
+        "tokens_after": outcome.tokens_after,
+        "lossless": outcome.lossless,
+        "retrieve_token": token,
+    })
+    return outcome
+
+
+def retrieve_original(
+    space_id: str,
+    principal_id: str,
+    token: str,
+    *,
+    store: Optional[SpaceOriginalStore] = None,
+    membership_checker: Optional[Callable[[str, str], bool]] = None,
+    audit: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+) -> Optional[str]:
+    """按 Space 成员门取回日志原文；非成员/不存在/过期中立失败 None。"""
+    audit = audit or _default_audit
+    checker = membership_checker or _default_membership_checker
+    allowed = False
+    try:
+        allowed = bool(space_id and principal_id
+                       and checker(space_id, principal_id))
+    except Exception:  # noqa: BLE001 - 成员门故障 fail-closed
+        allowed = False
+    if not allowed:
+        audit("retrieve_denied", {
+            "space_id": space_id, "principal_id": principal_id,
+            "retrieve_token": token})
+        return None
+    text = (store or _default_store).get(space_id, token)
+    audit("retrieved" if text is not None else "retrieve_miss", {
+        "space_id": space_id, "principal_id": principal_id,
+        "retrieve_token": token,
+        "chars": len(text) if text is not None else 0})
+    return text
