@@ -86,6 +86,7 @@ REQUIRED_LICENSE_FILES: Tuple[str, ...] = (
     "fastmcp-slim-Apache-2.0.txt",
     "opentelemetry-util-http-Apache-2.0.txt",
     "proxy_tools-BSD.txt",
+    "rouge-score-Apache-2.0.txt",
 )
 REQUIRED_LICENSE_MIN_BYTES = 500
 

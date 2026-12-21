@@ -31,9 +31,11 @@ Record "desktop_tree" ($children.Count -gt 0) "desktop children=$($children.Coun
 # Launch a real GUI app and snapshot its window through UIA.
 $proc = $null
 $window = $null
-foreach ($candidate in @("notepad.exe")) {
+foreach ($candidate in @("uia_target.ps1")) {
     try {
-        $proc = Start-Process $candidate -PassThru
+        $targetScript = Join-Path $PSScriptRoot $candidate
+        $proc = Start-Process powershell -ArgumentList @(
+            "-sta", "-ExecutionPolicy", "Bypass", "-File", $targetScript) -PassThru
         for ($i = 0; $i -lt 50 -and -not $window; $i++) {
             Start-Sleep -Milliseconds 200
             $cond = New-Object System.Windows.Automation.PropertyCondition(

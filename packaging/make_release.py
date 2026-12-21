@@ -125,6 +125,7 @@ APP_TREE_LICENSE_FILES = (
     "licenses/Microsoft-VC-Runtime.txt",
     "licenses/opentelemetry-util-http-Apache-2.0.txt",
     "licenses/proxy_tools-BSD.txt",
+    "licenses/rouge-score-Apache-2.0.txt",
     "licenses/pywin32-BSD-3-Clause.txt",
     "licenses/React-MIT.txt",
     "licenses/SQLite-Public-Domain.txt",

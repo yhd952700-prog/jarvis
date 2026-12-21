@@ -93,6 +93,12 @@ DIST_INFO_LICENSE_SOURCES: Dict[str, Tuple[str, str]] = {
         "proxy_tools-BSD.txt",
         "https://github.com/jtushman/proxy_tools/blob/master/LICENSE.txt",
     ),
+    # rouge-score 0.1.2 wheel 不带许可证文本（METADATA 声明 Apache-2.0，
+    # 2026-12-21 windows runner 实测 payload 组装因此中止）。
+    "rouge-score": (
+        "rouge-score-Apache-2.0.txt",
+        "https://github.com/google-research/google-research/blob/master/LICENSE",
+    ),
 }
 
 #: 产品自身的许可证（仓库根，按顺序取第一个存在的，统一落成 ``{app}\LICENSE``）。
