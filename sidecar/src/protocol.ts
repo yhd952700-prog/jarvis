@@ -303,6 +303,7 @@ export const METHOD_SCHEMAS: Record<
   "usage.report": opMethod(1),
   "forecast.presentation": opMethod(1),
   "metrics.scenario_defaults": opMethod(1),
+  "metrics.anomaly_thresholds": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,
