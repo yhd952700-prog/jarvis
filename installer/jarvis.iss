@@ -521,6 +521,13 @@ var
     GetCustomSetupExitCode 返回非零、postinstall 拉起被
     Check: InstallVerifyPassed 挡住，静默部署不再报成功。 }
   InstallVerifyFailed: Boolean;
+  { 跨面卸载项回填写失败（第一百零五批 C，同 zip PS1 catch 警告
+    继续口径）：63C 回填（NSI 卸载项 + 两蜂巢 _is1，含降级守卫
+    fallback 所读 DisplayVersion）此前 58 写返回值全丢弃，注册表
+    ACL/策略拒绝时应用和功能显旧版、降级守卫读陈旧版号而安装报
+    成功。TrackBackfillRegWrite 逐写跟踪，ssPostInstall 汇总警告
+    一次不阻断。 }
+  BackfillRegWriteFailed: Boolean;
 
 { 卸载键名。AppId 含花括号，而 Pascal 里花括号是注释，所以用 Chr 拼出来。
   花括号必须**左右成对**（123 与 125）：Inno 用 AppId 原样加 "_is1" 做键名。
@@ -2346,6 +2353,14 @@ begin
   end;
 end;
 
+{ 回填单写跟踪（第一百零五批 C）：只记失败不中断其余回填，
+  同 PS1 catch 前已写部分保留、警告继续口径。 }
+procedure TrackBackfillRegWrite(const Ok: Boolean);
+begin
+  if not Ok then
+    BackfillRegWriteFailed := True;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Marker: TArrayOfString;
@@ -2578,6 +2593,7 @@ begin
       副本对其它面不可见或 Version/DataDir 陈旧而安装报成功。
       核心七写逐个查返回值汇总，警告一次不阻断（下方汇总处）。 }
     RegWriteFailed := False;
+    BackfillRegWriteFailed := False;
     if not IsAdminInstallMode then
       if not RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',
            ResolvedDataDir) then
@@ -2652,113 +2668,113 @@ begin
            'InstallLocation', HklmDir)
          and SameDir(HklmDir, ExpandConstant('{app}')) then
       begin
-        RegWriteStringValue(HKLM,
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'DisplayVersion', '{#AppVersion}');
-        RegWriteStringValue(HKLM,
+          'DisplayVersion', '{#AppVersion}'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}');
+          'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}'));
         { 发布者回填（第七十四批 C，同 AppPublisher 与 NSI 登记）：
           三面发布者统一 LIUHAO GLOBAL（同签名证书 CN），旧登记
           陈旧 Publisher 换面覆盖时一并刷正；同目录守卫同上。 }
-        RegWriteStringValue(HKLM,
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'Publisher', 'LIUHAO GLOBAL');
+          'Publisher', 'LIUHAO GLOBAL'));
         { 大小/日期回填（第七十五批 C）：旧 NSI 登记两值皆无，
           同目录一并补齐；同目录守卫同上。 }
-        RegWriteStringValue(HKLM,
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'InstallDate', InstallDateStr);
+          'InstallDate', InstallDateStr));
         if HasEstimatedSize then
-          RegWriteDWordValue(HKLM,
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-            'EstimatedSize', EstimatedSizeKb);
+            'EstimatedSize', EstimatedSizeKb));
         { 无修改/修复入口回填（第七十六批 C，同 NSI 面新登记与
           PS1 同段）：三面都没有 ModifyPath 修改程序，旧 NSI 登记
           不写 NoModify/NoRepair，应用和功能留一个无处可去的
           「修改」按钮（回退到 UninstallString 可能拉起卸载器）；
           同目录守卫同上。 }
-        RegWriteDWordValue(HKLM,
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'NoModify', 1);
-        RegWriteDWordValue(HKLM,
+          'NoModify', 1));
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'NoRepair', 1);
+          'NoRepair', 1));
         { 静默卸载登记回填（第七十三批 C，同 NSI 面新登记与 PS1
           同段）：旧 NSI 登记只有 UninstallString，本面 _is1 入口
           的 QuietUninstallString 由 Inno 自动写、NSI 入口却没有，
           winget/Intune 对该入口找不到静默命令。卸载器本体还在
           才写，绝不指向缺失 exe；同目录守卫同上。 }
         if FileExists(ExpandConstant('{app}\Uninstall-Jarvis.exe')) then
-          RegWriteStringValue(HKLM,
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM,
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
             'QuietUninstallString',
             '"' + ExpandConstant('{app}') +
-            '\Uninstall-Jarvis.exe" /S');
+            '\Uninstall-Jarvis.exe" /S'));
         { 使用说明登记回填（第七十八批 C，同 NSI 面新登记与 PS1
           同段）：三面卸载登记此前都不写 Readme，应用和功能详情
           里使用说明无入口。START-HERE.txt 是三面必需文件，在位
           才写、绝不指向缺失文件；同目录守卫同上。 }
         if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
-          RegWriteStringValue(HKLM,
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM,
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-            'Readme', ExpandConstant('{app}\START-HERE.txt'));
+            'Readme', ExpandConstant('{app}\START-HERE.txt')));
         { 发布者/更新链接回填（第七十九批 C，同 NSI 面新登记与
           PS1 同段）：三面卸载登记此前都不写 URLInfoAbout/
           URLUpdateInfo，应用和功能详情里发布者网站与更新信息
           无链接；公网发布页是 README 声明的获取与安装唯一入口。
           同目录守卫同上。 }
-        RegWriteStringValue(HKLM,
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'URLInfoAbout', 'https://yhd952700-prog.github.io/liuhao-release/');
-        RegWriteStringValue(HKLM,
+          'URLInfoAbout', 'https://yhd952700-prog.github.io/liuhao-release/'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'URLUpdateInfo', 'https://yhd952700-prog.github.io/liuhao-release/');
+          'URLUpdateInfo', 'https://yhd952700-prog.github.io/liuhao-release/'));
         { 支持链接回填（第八十批 C，同 NSI 面新登记与 PS1 同段）：
           三面卸载登记此前都不写 HelpLink，应用和功能详情里
           支持/帮助无链接；指向公网发布页。同目录守卫同上。 }
-        RegWriteStringValue(HKLM,
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'HelpLink', 'https://yhd952700-prog.github.io/liuhao-release/');
+          'HelpLink', 'https://yhd952700-prog.github.io/liuhao-release/'));
         { 产品说明回填（第八十二批 C）：三面卸载登记此前都不写
           Comments，应用和功能详情里无产品说明；三面同一产品
           一句话。同目录守卫同上。 }
-        RegWriteStringValue(HKLM,
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'Comments', 'Jarvis · 贾维斯 AI 员工平台');
+          'Comments', 'Jarvis · 贾维斯 AI 员工平台'));
         { 联系方式回填（第八十三批 C）：三面卸载登记此前都不写
           Contact，应用和功能详情里无联系方式；三面同一联系
           方式（公司邮箱 + WhatsApp）。同目录守卫同上。 }
-        RegWriteStringValue(HKLM,
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421');
+          'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421'));
         { 支持电话回填（第八十四批 C）：三面卸载登记此前都不写
           HelpTelephone，应用和功能支持信息里支持电话一栏空白；
           三面同一支持电话（明示 WhatsApp）。同目录守卫同上。 }
-        RegWriteStringValue(HKLM,
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'HelpTelephone', 'WhatsApp +852 9871 8421');
+          'HelpTelephone', 'WhatsApp +852 9871 8421'));
         { 卸载图标回填（第八十五批 C）：DisplayIcon 是 NSI 自写、
           本面以 UninstallDisplayIcon 自写、63C 同步却从不回填
           的唯一字段，换面覆盖后旧 NSI 登记图标缺失/陈旧、应用
           和功能显默认空白图标。随包图标在位才写、绝不指向缺失
           文件；同目录守卫同上，绝不新建别面入口。 }
         if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
-          RegWriteStringValue(HKLM,
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM,
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-            'DisplayIcon', ExpandConstant('{app}\assets\jarvis.ico'));
+            'DisplayIcon', ExpandConstant('{app}\assets\jarvis.ico')));
         { 数字版号回填（第八十六批 C）：旧 NSI 登记无
           VersionMajor/VersionMinor 或换面覆盖后陈旧，与
           DisplayVersion 同步刷正；同目录守卫同上，绝不
           新建别面入口。 }
         if HasVersionMajorMinor then
         begin
-          RegWriteDWordValue(HKLM,
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-            'VersionMajor', VersionMajorValue);
-          RegWriteDWordValue(HKLM,
+            'VersionMajor', VersionMajorValue));
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
             'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-            'VersionMinor', VersionMinorValue);
+            'VersionMinor', VersionMinorValue));
         end;
         { 产品语言回填（第八十七批 C，同 NSI 面新登记与 PS1
           同段）：产品界面中文（本面默认 chinesesimplified、
@@ -2766,171 +2782,171 @@ begin
           Language DWORD，旧 NSI 登记缺失、清单语言检测读不
           到；写 zh-CN 2052，绝不把英文文案回退登记为产品
           语言。同目录守卫同上，绝不新建别面入口。 }
-        RegWriteDWordValue(HKLM,
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'Language', 2052);
+          'Language', 2052));
         { 安装来源回填（第八十八批 C，同 NSI 面新登记与 PS1
           同段）：三面卸载登记此前都不写 InstallSource，清
           单/支持工具读不到这份副本从哪装的；写本安装器源
           目录 {src}。同目录守卫同上，绝不新建别面入口。 }
-        RegWriteStringValue(HKLM,
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
-          'InstallSource', ExpandConstant('{src}'));
+          'InstallSource', ExpandConstant('{src}')));
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,
            'InstallLocation', HklmDir)
          and SameDir(HklmDir, ExpandConstant('{app}')) then
       begin
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}');
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}'));
         { 显示名回填（第八十一批 C）：旧 _is1 登记显示名无版本号，
           与 NSI 面「Jarvis 版本号」又不一致；统一 AppVerName 式，
           未被 Inno 本次写入的蜂巢亦经此同目录同步补齐。 }
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}');
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}'));
         { 发布者回填（第七十四批 C）：未被 Inno 本次写入的蜂巢
           可能仍留旧 "Jarvis" Publisher，同目录一并刷正。 }
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL');
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL'));
         { 大小/日期刷新（第七十五批 C）：未被 Inno 本次写入的
           蜂巢两值陈旧，同目录一并刷正。 }
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'InstallDate', InstallDateStr);
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'InstallDate', InstallDateStr));
         if HasEstimatedSize then
-          RegWriteDWordValue(HKCU, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb);
+          TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb));
         { 无修改/修复入口回填（第七十六批 C）：未被 Inno 本次
           写入的蜂巢 _is1 同理不留死「修改」按钮。 }
-        RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoModify', 1);
-        RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoRepair', 1);
+        TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoModify', 1));
+        TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoRepair', 1));
         { 使用说明登记回填（第七十八批 C）：_is1 登记同理补
           Readme 指向随包 START-HERE.txt，在位才写；本面自有
           蜂巢登记亦经此同目录同步补齐，Inno 本身不写 Readme。 }
         if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
-          RegWriteStringValue(HKCU, UninstallKeyPath, 'Readme',
-            ExpandConstant('{app}\START-HERE.txt'));
+          TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'Readme',
+            ExpandConstant('{app}\START-HERE.txt')));
         { 发布者/更新链接回填（第七十九批 C）：_is1 登记同理补
           URLInfoAbout/URLUpdateInfo 指向公网发布页；未被 Inno
           本次写入的蜂巢亦经此同目录同步补齐。 }
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'URLInfoAbout',
-          'https://yhd952700-prog.github.io/liuhao-release/');
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'URLUpdateInfo',
-          'https://yhd952700-prog.github.io/liuhao-release/');
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'URLInfoAbout',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'URLUpdateInfo',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
         { 支持链接回填（第八十批 C）：_is1 登记同理补 HelpLink
           指向公网发布页；未被 Inno 本次写入的蜂巢亦经此同目录
           同步补齐。 }
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'HelpLink',
-          'https://yhd952700-prog.github.io/liuhao-release/');
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'HelpLink',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
         { 产品说明回填（第八十二批 C）：_is1 登记同理补 Comments
           产品一句话；未被 Inno 本次写入的蜂巢亦经此同目录
           同步补齐。 }
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'Comments', 'Jarvis · 贾维斯 AI 员工平台');
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'Comments', 'Jarvis · 贾维斯 AI 员工平台'));
         { 联系方式回填（第八十三批 C）：_is1 登记同理补 Contact
           联系方式；未被 Inno 本次写入的蜂巢亦经此同目录
           同步补齐。 }
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421');
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421'));
         { 支持电话回填（第八十四批 C）：_is1 登记同理补
           HelpTelephone 支持电话；未被 Inno 本次写入的蜂巢亦经
           此同目录同步补齐。 }
-        RegWriteStringValue(HKCU, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421');
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421'));
         { 卸载图标回填（第八十五批 C）：_is1 登记同理补
           DisplayIcon 指向随包图标，在位才写；未被 Inno 本次
           写入的蜂巢亦经此同目录同步补齐。 }
         if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
-          RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayIcon',
-            ExpandConstant('{app}\assets\jarvis.ico'));
+          TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath, 'DisplayIcon',
+            ExpandConstant('{app}\assets\jarvis.ico')));
         { 数字版号回填（第八十六批 C）：_is1 登记同理补
           VersionMajor/VersionMinor，与 DisplayVersion 同步；
           未被 Inno 本次写入的蜂巢亦经此同目录同步补齐。 }
         if HasVersionMajorMinor then
         begin
-          RegWriteDWordValue(HKCU, UninstallKeyPath, 'VersionMajor',
-            VersionMajorValue);
-          RegWriteDWordValue(HKCU, UninstallKeyPath, 'VersionMinor',
-            VersionMinorValue);
+          TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'VersionMajor',
+            VersionMajorValue));
+          TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'VersionMinor',
+            VersionMinorValue));
         end;
         { 产品语言回填（第八十七批 C）：_is1 登记同理补
           Language zh-CN 2052；本面自有蜂巢亦经此同目录同步
           补齐，不依赖 Inno 本身是否写该值，未被 Inno 本次
           写入的蜂巢亦同。 }
-        RegWriteDWordValue(HKCU, UninstallKeyPath, 'Language', 2052);
+        TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'Language', 2052));
         { 安装来源回填（第八十八批 C）：_is1 登记同理补
           InstallSource 为本安装器源目录 {src}；本面自有蜂
           巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
           值，未被 Inno 本次写入的蜂巢亦同。 }
-        RegWriteStringValue(HKCU, UninstallKeyPath,
-          'InstallSource', ExpandConstant('{src}'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath,
+          'InstallSource', ExpandConstant('{src}')));
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
            'InstallLocation', HklmDir)
          and SameDir(HklmDir, ExpandConstant('{app}')) then
       begin
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}');
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayVersion', '{#AppVersion}'));
         { 显示名回填（第八十一批 C）：_is1 登记同理统一为
           AppVerName 式「Jarvis · 贾维斯 版本号」。 }
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}');
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL');
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'InstallDate', InstallDateStr);
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayName', 'Jarvis · 贾维斯 {#AppVersion}'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'Publisher', 'LIUHAO GLOBAL'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'InstallDate', InstallDateStr));
         if HasEstimatedSize then
-          RegWriteDWordValue(HKLM, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb);
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'EstimatedSize', EstimatedSizeKb));
         { 无修改/修复入口回填（第七十六批 C）：未被 Inno 本次
           写入的蜂巢 _is1 同理不留死「修改」按钮。 }
-        RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoModify', 1);
-        RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoRepair', 1);
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoModify', 1));
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoRepair', 1));
         { 使用说明登记回填（第七十八批 C）：_is1 登记同理补
           Readme 指向随包 START-HERE.txt，在位才写；本面自有
           蜂巢登记亦经此同目录同步补齐，Inno 本身不写 Readme。 }
         if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
-          RegWriteStringValue(HKLM, UninstallKeyPath, 'Readme',
-            ExpandConstant('{app}\START-HERE.txt'));
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'Readme',
+            ExpandConstant('{app}\START-HERE.txt')));
         { 发布者/更新链接回填（第七十九批 C）：_is1 登记同理补
           URLInfoAbout/URLUpdateInfo 指向公网发布页；未被 Inno
           本次写入的蜂巢亦经此同目录同步补齐。 }
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'URLInfoAbout',
-          'https://yhd952700-prog.github.io/liuhao-release/');
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'URLUpdateInfo',
-          'https://yhd952700-prog.github.io/liuhao-release/');
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'URLInfoAbout',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'URLUpdateInfo',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
         { 支持链接回填（第八十批 C）：_is1 登记同理补 HelpLink
           指向公网发布页；未被 Inno 本次写入的蜂巢亦经此同目录
           同步补齐。 }
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'HelpLink',
-          'https://yhd952700-prog.github.io/liuhao-release/');
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'HelpLink',
+          'https://yhd952700-prog.github.io/liuhao-release/'));
         { 产品说明回填（第八十二批 C）：_is1 登记同理补 Comments
           产品一句话；未被 Inno 本次写入的蜂巢亦经此同目录
           同步补齐。 }
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'Comments', 'Jarvis · 贾维斯 AI 员工平台');
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'Comments', 'Jarvis · 贾维斯 AI 员工平台'));
         { 联系方式回填（第八十三批 C）：_is1 登记同理补 Contact
           联系方式；未被 Inno 本次写入的蜂巢亦经此同目录
           同步补齐。 }
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421');
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'Contact', 'info@liuhaoglobal.com · WhatsApp +852 9871 8421'));
         { 支持电话回填（第八十四批 C）：_is1 登记同理补
           HelpTelephone 支持电话；未被 Inno 本次写入的蜂巢亦经
           此同目录同步补齐。 }
-        RegWriteStringValue(HKLM, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421');
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'HelpTelephone', 'WhatsApp +852 9871 8421'));
         { 卸载图标回填（第八十五批 C）：_is1 登记同理补
           DisplayIcon 指向随包图标，在位才写；未被 Inno 本次
           写入的蜂巢亦经此同目录同步补齐。 }
         if FileExists(ExpandConstant('{app}\assets\jarvis.ico')) then
-          RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayIcon',
-            ExpandConstant('{app}\assets\jarvis.ico'));
+          TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath, 'DisplayIcon',
+            ExpandConstant('{app}\assets\jarvis.ico')));
         { 数字版号回填（第八十六批 C）：_is1 登记同理补
           VersionMajor/VersionMinor，与 DisplayVersion 同步；
           未被 Inno 本次写入的蜂巢亦经此同目录同步补齐。 }
         if HasVersionMajorMinor then
         begin
-          RegWriteDWordValue(HKLM, UninstallKeyPath, 'VersionMajor',
-            VersionMajorValue);
-          RegWriteDWordValue(HKLM, UninstallKeyPath, 'VersionMinor',
-            VersionMinorValue);
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'VersionMajor',
+            VersionMajorValue));
+          TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'VersionMinor',
+            VersionMinorValue));
         end;
         { 产品语言回填（第八十七批 C）：_is1 登记同理补
           Language zh-CN 2052；本面自有蜂巢亦经此同目录同步
           补齐，不依赖 Inno 本身是否写该值，未被 Inno 本次
           写入的蜂巢亦同。 }
-        RegWriteDWordValue(HKLM, UninstallKeyPath, 'Language', 2052);
+        TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'Language', 2052));
         { 安装来源回填（第八十八批 C）：_is1 登记同理补
           InstallSource 为本安装器源目录 {src}；本面自有蜂
           巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
           值，未被 Inno 本次写入的蜂巢亦同。 }
-        RegWriteStringValue(HKLM, UninstallKeyPath,
-          'InstallSource', ExpandConstant('{src}'));
+        TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath,
+          'InstallSource', ExpandConstant('{src}')));
       end;
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，
@@ -2966,6 +2982,16 @@ begin
         MsgBox('警告：写入安装登记失败，安装继续；其它安装包可能' +
           '检测不到这份副本，跨用户卸载可能清不到数据痕迹。',
           mbError, MB_OK);
+    end;
+    { 跨面回填写失败汇总警告（第一百零五批 C）：同 PS1 警告继续
+      不阻断，静默安装只记日志不弹框。 }
+    if BackfillRegWriteFailed then
+    begin
+      Log('警告：同步跨面卸载项版本登记失败，安装继续；应用和功能' +
+        '可能仍显示旧版本。');
+      if not WizardSilent then
+        MsgBox('警告：同步跨面卸载项版本登记失败，安装继续；应用和' +
+          '功能可能仍显示旧版本。', mbError, MB_OK);
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
       说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json

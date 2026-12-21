@@ -931,7 +931,9 @@ try {
 # 功能显旧版，version.py 缺失时降级守卫 fallback 先读 HKLM
 # Uninstall\Jarvis 陈旧值、先于 HKCU 新版，可放行降到中间版。只刷
 # 新已存在且 InstallLocation 指向本目录的登记，绝不新建别面的卸载
-# 入口、绝不劫持另一份副本；写失败显性警告，不阻断安装。
+# 入口、绝不劫持另一份副本；写失败显性警告，不阻断安装
+# （第一百零五批 C：ISS 回填 58 写逐个跟踪汇总警告、NSI 自有
+# 卸载入口写分段查错误标志警告，三面同口径）。
 try {
   # 大小/日期回填值（第七十五批 C，同 ISS 面 Inno 自动写的
   # EstimatedSize/InstallDate 与 NSI 面新登记）：旧 NSI 登记两值
