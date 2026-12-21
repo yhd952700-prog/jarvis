@@ -745,15 +745,9 @@ def workbench_layout_config(
     的解析结果（面板先 overlay、左栏后折叠、聊天不低于 320 地板）。
     """
     from ..integrations.rakazo.layout_ratios import (
-        CHAT_MIN_WIDTH,
         ENABLED_ENV,
-        MOBILE_BREAKPOINT,
-        PANEL_DEFAULT_WIDTH,
-        ROSTER_COLLAPSED_WIDTH,
-        ROSTER_DEFAULT_WIDTH,
-        ROSTER_MAX_WIDTH,
-        ROSTER_MIN_WIDTH,
         RakazoLayoutDisabled,
+        layout_config,
         layout_enabled,
         resolve_layout,
     )
@@ -801,15 +795,9 @@ def workbench_layout_config(
     return {
         "enabled": True,
         "feature_flag": ENABLED_ENV,
-        "config": {
-            "roster_default_width": ROSTER_DEFAULT_WIDTH,
-            "roster_min_width": ROSTER_MIN_WIDTH,
-            "roster_max_width": ROSTER_MAX_WIDTH,
-            "roster_collapsed_width": ROSTER_COLLAPSED_WIDTH,
-            "panel_default_width": PANEL_DEFAULT_WIDTH,
-            "chat_min_width": CHAT_MIN_WIDTH,
-            "mobile_breakpoint": MOBILE_BREAKPOINT,
-        },
+        # Contract constants are judged single-source in the TS
+        # layout-ratios core (dual-engine 78A), not mirrored here.
+        "config": layout_config(),
         "layout": layout,
     }
 

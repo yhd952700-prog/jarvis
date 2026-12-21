@@ -1321,6 +1321,23 @@
       "sbom_component_name": "paperclip/dual-engine-benchmark-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/integrations/rakazo/layout_ratios.py Python judgement deleted (three-zone layout judgement (feature-flag wordlist, roster-width clamp, mobile/desktop resolution with panel overlay before roster collapse before chat squeezed below its floor, contract constants)); module is now an adapter over src/dual_engine/layout_ratios.py (env reading, HTTP surface and rendering stay Python single truth; only typed facts -- flag value code points, decimal-string int width facts with kind tags, truthiness booleans -- cross IPC, never employee/session state, user text or credential), sidecar unavailable fails closed (layout calls raise), never a fabricated layout verdict",
+      "license": "Apache-2.0",
+      "license_file": "src/integrations/rakazo/LICENSE.txt",
+      "name": "rakazo-layout-ratios",
+      "notice_note": "Design/contract port after Rakazo apps/web/src/pages/Shell.tsx, shell/chat/chat-column.tsx, pages/shell/resizable-side-panel.tsx (paths as registered in src/integrations/rakazo/SBOM-rakazo.json; upstream source not checked out or copied), covered by repository root LICENSE/NOTICE (bundled src/integrations/rakazo/LICENSE.txt + NOTICE.txt); no enterprise/ee/AGPL/BSL/SSPL paths. JARVIS layout judgement rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "apps/web/src/pages/Shell.tsx",
+        "shell/chat/chat-column.tsx",
+        "pages/shell/resizable-side-panel.tsx"
+      ],
+      "ported_into": "sidecar/src/layout-ratios.ts (IPC layout.ratios; Python adapter src/dual_engine/layout_ratios.py + src/integrations/rakazo/layout_ratios.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "rakazo/dual-engine-layout-ratios",
+      "type": "upstream_core_port",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
     }
   ],
   "date": "2026-12-19",

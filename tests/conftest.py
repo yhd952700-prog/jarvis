@@ -2133,3 +2133,23 @@ def _benchmark_judgement_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _layout_ratios_ts_core(monkeypatch):
+    """Layout ratios sole authority is the TS core
+    (dual78 A): inject the explicit one-shot test transport so
+    layout tests judge through
+    sidecar/src/layout-ratios.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.layout_ratios as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

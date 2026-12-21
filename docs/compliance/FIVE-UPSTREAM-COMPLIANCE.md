@@ -4481,7 +4481,7 @@ SOFTWARE.
 ## Rakazo
 移植包：`src/integrations/rakazo/`
 
-#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `e37ca0bbb44154390faded6a76d9e081`, 13075 bytes, verbatim)
+#### `src/integrations/rakazo/THIRD_PARTY_NOTICES.md` (md5 `5420336f7d60fa47c201b4ea657e3491`, 14242 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Rakazo design ports (F line)
@@ -4731,9 +4731,30 @@ section 4(d) so it travels with any future redistribution.
   ambiguous text keeps NeedsClarification 422, core unavailable
   fails closed 503, never a fabricated run time.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine seventy-eighth batch A: layout ratios core (2026-12-20)
+- sidecar/src/layout-ratios.ts: three-zone layout judgement,
+  design/contract port after apps/web/src/pages/Shell.tsx,
+  shell/chat/chat-column.tsx, pages/shell/resizable-side-panel.tsx
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0; root
+  LICENSE/NOTICE; upstream source not checked out or copied; no
+  enterprise/ee paths). IPC layout.ratios with Space envelope
+  guard (unbound process-global judgement travels under
+  global_legacy, payload cross-space claim refused); flag
+  wordlist, roster clamp, mobile/desktop resolution and contract
+  constants judged in the core (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- src/integrations/rakazo/layout_ratios.py: Python judgement
+  deleted, now adapter over src/dual_engine/layout_ratios.py
+  (env reading, HTTP surface and rendering stay Python; only
+  flag code points, decimal-string int width facts and
+  truthiness booleans cross IPC); RakazoLayoutDisabled/ValueError
+  contracts preserved, core unavailable fails closed, never a
+  fabricated layout.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `53c7860b862a60eb2e8497bc381cd225`, 15715 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `19b66e143190b19e9cf92e7af1cc5e4a`, 16061 bytes, verbatim)
 
 ````json
 {
@@ -4744,9 +4765,9 @@ section 4(d) so it travels with any future redistribution.
       "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; wired into the backend read-only GET /v1/workbench/layout-config endpoint (flag default off); no employee/session state, no Runtime wiring, frontend untouched.",
+      "modifications": "Dual-engine seventy-eighth batch A: Python judgement deleted; adapter over sidecar/src/layout-ratios.ts (IPC layout.ratios, Rakazo Apache-2.0 @1cf4ae3 design/contract paths apps/web/src/pages/Shell.tsx, shell/chat/chat-column.tsx, pages/shell/resizable-side-panel.tsx) via src/dual_engine/layout_ratios.py. Flag value code points, decimal-string int width facts and truthiness booleans only cross IPC (no employee/session state, user text or credential); env reading/HTTP surface/rendering stay Python; core unavailable fails closed, never a fabricated layout.",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
+      "port_type": "dual-engine TS core port (design/contract semantics in sidecar; Python adapter only)",
       "upstream_paths": [
         "apps/web/src/pages/Shell.tsx",
         "shell/chat/chat-column.tsx",
@@ -4756,7 +4777,7 @@ section 4(d) so it travels with any future redistribution.
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend consumes layout in ui2-clean/index.html)"
+      "wiring_status": "wired: GET /v1/workbench/layout-config read-only via TS layout-ratios core (flag default on, fail-closed; frontend consumes layout in ui2-clean/index.html)"
     },
     {
       "dependencies_introduced": [],

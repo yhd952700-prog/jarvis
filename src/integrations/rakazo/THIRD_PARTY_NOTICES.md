@@ -245,3 +245,24 @@ section 4(d) so it travels with any future redistribution.
   ambiguous text keeps NeedsClarification 422, core unavailable
   fails closed 503, never a fabricated run time.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine seventy-eighth batch A: layout ratios core (2026-12-20)
+- sidecar/src/layout-ratios.ts: three-zone layout judgement,
+  design/contract port after apps/web/src/pages/Shell.tsx,
+  shell/chat/chat-column.tsx, pages/shell/resizable-side-panel.tsx
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0; root
+  LICENSE/NOTICE; upstream source not checked out or copied; no
+  enterprise/ee paths). IPC layout.ratios with Space envelope
+  guard (unbound process-global judgement travels under
+  global_legacy, payload cross-space claim refused); flag
+  wordlist, roster clamp, mobile/desktop resolution and contract
+  constants judged in the core (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- src/integrations/rakazo/layout_ratios.py: Python judgement
+  deleted, now adapter over src/dual_engine/layout_ratios.py
+  (env reading, HTTP surface and rendering stay Python; only
+  flag code points, decimal-string int width facts and
+  truthiness booleans cross IPC); RakazoLayoutDisabled/ValueError
+  contracts preserved, core unavailable fails closed, never a
+  fabricated layout.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

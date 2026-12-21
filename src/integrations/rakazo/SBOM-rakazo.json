@@ -6,9 +6,9 @@
       "jarvis_path": "src/integrations/rakazo/layout_ratios.py",
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
-      "modifications": "Design/contract port only: three-zone ratio rules re-implemented as pure Python presentation arithmetic; wired into the backend read-only GET /v1/workbench/layout-config endpoint (flag default off); no employee/session state, no Runtime wiring, frontend untouched.",
+      "modifications": "Dual-engine seventy-eighth batch A: Python judgement deleted; adapter over sidecar/src/layout-ratios.ts (IPC layout.ratios, Rakazo Apache-2.0 @1cf4ae3 design/contract paths apps/web/src/pages/Shell.tsx, shell/chat/chat-column.tsx, pages/shell/resizable-side-panel.tsx) via src/dual_engine/layout_ratios.py. Flag value code points, decimal-string int width facts and truthiness booleans only cross IPC (no employee/session state, user text or credential); env reading/HTTP surface/rendering stay Python; core unavailable fails closed, never a fabricated layout.",
       "notice_file": "src/integrations/rakazo/NOTICE.txt (verbatim upstream NOTICE)",
-      "port_type": "design/contract port (re-implemented for Jarvis; no upstream code copied)",
+      "port_type": "dual-engine TS core port (design/contract semantics in sidecar; Python adapter only)",
       "upstream_paths": [
         "apps/web/src/pages/Shell.tsx",
         "shell/chat/chat-column.tsx",
@@ -18,7 +18,7 @@
       "wired_into": [
         "src/gateway/workbench.py"
       ],
-      "wiring_status": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend consumes layout in ui2-clean/index.html)"
+      "wiring_status": "wired: GET /v1/workbench/layout-config read-only via TS layout-ratios core (flag default on, fail-closed; frontend consumes layout in ui2-clean/index.html)"
     },
     {
       "dependencies_introduced": [],

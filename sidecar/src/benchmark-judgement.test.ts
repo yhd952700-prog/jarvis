@@ -90,7 +90,9 @@ test("report: filter, avg, by_type all five", () => {
   assert.equal(out.by_type.performance.count, 2);
   assert.equal(out.by_type.performance.avg_score, 15);
   assert.equal(out.by_type.cost.count, 0);
-  assert.equal(out.by_type.cost.avg_score, 0);
+  // Empty-set average is int 0 in Python, carried as the
+  // int-zero marker (the adapter decodes it back to int 0).
+  assert.deepEqual(out.by_type.cost.avg_score, { special: "int-zero" });
   const filtered = call("report", {
     runs: [run("performance", "completed", [], 10), run("quality", "completed", [], 7)],
     type_filter_truthy: true, type_filter: "quality",

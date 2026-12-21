@@ -11928,6 +11928,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-layout-ratios@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "name": "rakazo/dual-engine-layout-ratios",
+      "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-layout-ratios@1cf4ae3349e602973d8212eb30edb941a26698b3",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/layout-ratios.ts (IPC layout.ratios; Python adapter src/dual_engine/layout_ratios.py + src/integrations/rakazo/layout_ratios.py shapes)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-rakazo-dual-engine-member-policy@1cf4ae3349e602973d8212eb30edb941a26698b3",
       "name": "rakazo/dual-engine-member-policy",
       "version": "1cf4ae3349e602973d8212eb30edb941a26698b3",
@@ -12189,7 +12218,7 @@
         },
         {
           "name": "liuhao:wiring-status",
-          "value": "wired: GET /v1/workbench/layout-config read-only (flag default on; frontend consumes layout in ui2-clean/index.html)"
+          "value": "wired: GET /v1/workbench/layout-config read-only via TS layout-ratios core (flag default on, fail-closed; frontend consumes layout in ui2-clean/index.html)"
         },
         {
           "name": "liuhao:license-file",

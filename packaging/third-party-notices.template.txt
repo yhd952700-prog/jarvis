@@ -1581,4 +1581,23 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   判定已删、核心不可用 fail-closed（基准调用抛错）
   不编造基准结论
   （80000 例差分对拍 0 不一致）。
+- Rakazo dual-engine layout ratios — Apache License 2.0，commit
+  1cf4ae3349e602973d8212eb30edb941a26698b3，设计/契约移植于
+  sidecar/src/layout-ratios.ts（上游
+  apps/web/src/pages/Shell.tsx、shell/chat/chat-column.tsx、
+  pages/shell/resizable-side-panel.tsx，上游源码未检出未复制，
+  根 LICENSE/NOTICE Apache-2.0，无 enterprise/ee 路径）；
+  三区布局判定（功能开关词表、左栏宽夹取、移动/桌面解析：
+  面板先 overlay、左栏后折叠、聊天不低于地板、契约常量）自
+  Python integrations/rakazo/layout_ratios.py 移入本核
+  （Python 适配 src/dual_engine/layout_ratios.py，
+  env 读取、HTTP 面与渲染留 Python，
+  仅 typed facts 进 IPC，员工/会话状态、用户文本、
+  凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（布局调用抛错）
+  不编造布局结论
+  （80000 例差分对拍 0 不一致）。
+  许可证/NOTICE 文本：src/integrations/rakazo/LICENSE.txt、
+  src/integrations/rakazo/NOTICE.txt。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
