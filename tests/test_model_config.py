@@ -139,12 +139,16 @@ class TestSecretsAtRest:
     def test_key_is_ciphertext_in_the_database(self, store):
         secret = "sk-live-do-not-leak-1234567890"
         created = _create(store, name="cloud", provider="mock", api_key=secret)
+        # B23：表内只有 credential_ref，无凭证列；材料在 vault。
         conn = store._connect()
-        raw = conn.execute(
-            "SELECT api_key_enc FROM ai_model_configs WHERE id = ?", (created["id"],)
-        ).fetchone()["api_key_enc"]
-        assert raw.startswith("enc:v1:")
-        assert secret not in raw
+        cols = [r[1] for r in conn.execute(
+            "PRAGMA table_info(ai_model_configs)")]
+        assert "api_key_enc" not in cols
+        ref = conn.execute(
+            "SELECT credential_ref FROM ai_model_configs WHERE id = ?",
+            (created["id"],)).fetchone()["credential_ref"]
+        assert ref == f"model/{created['id']}"
+        assert secret not in ref
         # 公开投影只有脱敏串，且没有任何密文/明文。
         public = store.get_public(created["id"])
         assert public["api_key_set"] is True
@@ -162,10 +166,17 @@ class TestSecretsAtRest:
         created = _create(store, provider="mock")
         conn = store._connect()
         conn.execute(
-            "UPDATE ai_model_configs SET api_key_enc = 'raw-plaintext' WHERE id = ?",
+            "ALTER TABLE ai_model_configs ADD COLUMN api_key_enc TEXT")
+        conn.execute(
+            "UPDATE ai_model_configs SET api_key_enc = 'raw-plaintext',"
+            " credential_ref = NULL WHERE id = ?",
             (created["id"],),
         )
         conn.commit()
+        store._maybe_drop_legacy_column(conn)
+        cols = [r[1] for r in conn.execute(
+            "PRAGMA table_info(ai_model_configs)")]
+        assert "api_key_enc" in cols
         with pytest.raises(ModelConfigError) as exc:
             store.resolve(created["id"])
         assert "明文" in exc.value.detail
@@ -248,82 +259,34 @@ class TestUndecryptableCredential:
             lambda n: key if n == 32 else real(n),
         )
 
-    def test_key_with_whitespace_edges_survives_restart(
-        self, tmp_path, monkeypatch
-    ):
-        monkeypatch.delenv(model_config_module.MODEL_CONFIG_KEY_ENV, raising=False)
-        # 生成时密钥末尾恰为空格（随机密钥约 4-9% 概率命中），旧实现再次读取时
-        # strip() 裁成 31 字节 → 口令派生 → 与生成时的密钥不一致。
-        key = b"A" * 31 + b" "
-        self._pin_key_generation(monkeypatch, key)
-        key_path = tmp_path / "model_config.key"
-        first = self._new_store(tmp_path, key_path)
+    def test_credential_survives_reopen_via_vault(self, tmp_path, monkeypatch):
+        from src.security.secret_store import InMemorySecretStore
+        vault = InMemorySecretStore()
+        db = str(tmp_path / "registry.sqlite3")
+        first = ModelConfigStore(db_path=db, vault=vault)
         created = first.create(
-            {
-                "name": "whitespace-key",
-                "provider": "mock",
-                "model": "mock-model",
-                "api_key": "sk-abcdefghijklmnop",
-            },
-            "admin",
-        )
+            {"name": "vault-key", "provider": "mock",
+             "model": "mock-model", "api_key": "sk-abcdefghijklmnop"},
+            "admin")
         assert created["api_key_status"] == "ok"
         assert created["api_key_masked"] == "sk-a…mnop"
-        raw = key_path.read_bytes()
-        if os.name == "nt":
-            assert raw.startswith(b"JARVIS-DPAPI-1:"), "密钥必须以机器绑定形态落盘"
-        else:
-            # POSIX 无 DPAPI：按设计以 RAW 形态落盘，裸密钥仍不得残留。
-            assert raw.startswith(b"JARVIS-RAW-1:"), "POSIX 密钥按设计以 RAW 形态落盘"
-        assert key not in raw, "落盘不得残留裸密钥"
-
-        reopened = self._new_store(tmp_path, key_path)
+        reopened = ModelConfigStore(db_path=db, vault=vault)
         public = reopened.get_public(created["id"])
         assert public["api_key_status"] == "ok"
         assert public["api_key_masked"] == "sk-a…mnop"
 
-    def test_key_file_with_trailing_newline_still_decrypts(self, tmp_path, monkeypatch):
-        """文本方式保存的 32 字节密钥（多一个换行）保持兼容。"""
-        monkeypatch.delenv(model_config_module.MODEL_CONFIG_KEY_ENV, raising=False)
-        key_path = tmp_path / "model_config.key"
-        key_path.write_bytes(b"B" * 32 + b"\n")
-        store = self._new_store(tmp_path, key_path)
-        created = store.create(
-            {
-                "name": "newline-key",
-                "provider": "mock",
-                "model": "mock-model",
-                "api_key": "sk-abcdefghijklmnop",
-            },
-            "admin",
-        )
-        assert created["api_key_masked"] == "sk-a…mnop"
-        reopened = self._new_store(tmp_path, key_path)
-        assert reopened.get_public(created["id"])["api_key_status"] == "ok"
-
-    def test_mismatched_key_is_neutral_and_does_not_clear_config(
-        self, tmp_path, monkeypatch
-    ):
-        monkeypatch.delenv(model_config_module.MODEL_CONFIG_KEY_ENV, raising=False)
-        self._pin_key_generation(monkeypatch, b"K" * 32)
-        key_path = tmp_path / "model_config.key"
-        first = self._new_store(tmp_path, key_path)
+    def test_mismatched_vault_is_neutral_and_does_not_clear_config(
+            self, tmp_path, monkeypatch):
+        from src.security.secret_store import InMemorySecretStore
+        db = str(tmp_path / "registry.sqlite3")
+        first = ModelConfigStore(db_path=db, vault=InMemorySecretStore())
         created = first.create(
-            {
-                "name": "deepseek",
-                "provider": "mock",
-                "model": "mock-model",
-                "api_key": "sk-abcdefghijklmnop",
-            },
-            "admin",
-        )
-        # 模拟换机器/恢复旧数据：密文还在，密钥文件变成另一份。
-        self._pin_key_generation(monkeypatch, b"Z" * 32)
-        key_path.write_bytes(b"Z" * 32)
-        reopened = self._new_store(tmp_path, key_path)
-
+            {"name": "deepseek", "provider": "mock",
+             "model": "mock-model", "api_key": "sk-abcdefghijklmnop"},
+            "admin")
+        reopened = ModelConfigStore(db_path=db, vault=InMemorySecretStore())
         listed = reopened.list_models()
-        assert len(listed) == 1, "密钥不匹配不得清空用户模型配置"
+        assert len(listed) == 1, "vault 不匹配不得清空用户模型配置"
         item = listed[0]
         assert item["id"] == created["id"]
         assert item["api_key_set"] is True
@@ -332,7 +295,6 @@ class TestUndecryptableCredential:
         payload = json.dumps(listed, ensure_ascii=False)
         for internal in ("InvalidTag", "Traceback", "（密文无法解密）", "解密失败"):
             assert internal not in payload
-
         with pytest.raises(ModelConfigError) as excinfo:
             reopened.resolve(created["id"])
         assert excinfo.value.code == NEEDS_REENTRY_CODE
@@ -520,11 +482,14 @@ class TestLegacyEnvMigration:
         assert secret not in json.dumps(item)
         resolved = store.resolve(item["id"])
         assert resolved["api_key"] == secret
-        raw = store._connect().execute(
-            "SELECT api_key_enc FROM ai_model_configs WHERE id = ?", (item["id"],)
-        ).fetchone()["api_key_enc"]
-        assert raw.startswith("enc:v1:")
-        assert secret not in raw
+        conn = store._connect()
+        cols = [r[1] for r in conn.execute(
+            "PRAGMA table_info(ai_model_configs)")]
+        assert "api_key_enc" not in cols
+        ref = conn.execute(
+            "SELECT credential_ref FROM ai_model_configs WHERE id = ?",
+            (item["id"],)).fetchone()["credential_ref"]
+        assert ref == f"model/{item['id']}" and secret not in ref
 
     def test_existing_user_config_is_never_overwritten(self, store, monkeypatch):
         mine = _create(store, name="mine", provider="mock", model="kept")

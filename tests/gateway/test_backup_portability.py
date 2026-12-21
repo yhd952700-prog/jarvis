@@ -34,7 +34,8 @@ def test_model_key_portable_across_different_master_keys(monkeypatch, tmp_path):
         owner_principal="root1",
     )
     rows = _raw_model_rows(source_db)
-    assert rows and rows[0]["api_key_enc"]
+    assert rows and "api_key_enc" not in rows[0]
+    assert rows[0]["credential_ref"] == f"model/{created['id']}"
 
     secrets = source.export_plaintext_secrets(rows)
     assert secrets == {created["id"]: SOURCE_KEY}
@@ -44,9 +45,8 @@ def test_model_key_portable_across_different_master_keys(monkeypatch, tmp_path):
     monkeypatch.setenv("JARVIS_MODEL_CONFIG_DB", str(target_db))
     target = model_config.ModelConfigStore()
     target.import_encrypted_rows(rows)
-    # 主密钥不同：原密文在新机解不开，导入端会丢弃这段无效密文
-    # （missing）或保留并标 needs_reentry；关键是下面的重加密必须救回来。
-    assert target.get_public(created["id"])["api_key_status"] in ("missing", "needs_reentry")
+    # 行不带 Key 材料：新机先 missing，口令包重导入后救回来。
+    assert target.get_public(created["id"])["api_key_status"] == "missing"
 
     assert target.import_plaintext_secrets(secrets) == 1
     public = target.get_public(created["id"])

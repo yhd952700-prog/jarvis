@@ -72,3 +72,101 @@ def test_b23_no_env_fallback_parameter_surface():
     assert "allow_env_fallback" not in inspect.signature(
         model_router.provider_for_task).parameters
     assert not hasattr(providers, "detect_provider_type_from_env")
+
+
+def _legacy_model_db(tmp_path, monkeypatch, *, undecryptable=False):
+    """造旧版库：api_key_enc 列 + 一行密文（或解不开的密文）。"""
+    import sqlite3
+    import src.ai.model_config as mc
+    db = tmp_path / "legacy.sqlite3"
+    store = mc.ModelConfigStore(db_path=str(db),
+                                key_path=str(tmp_path / "k.key"))
+    # 用旧加密面造密文（迁移前形态）
+    enc = store._encrypt_secret("m1", "sk-legacy-1234")
+    if undecryptable:
+        enc = store._encrypt_secret("other-id", "sk-legacy-1234")
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        "CREATE TABLE ai_model_configs (id TEXT PRIMARY KEY,"
+        " name TEXT NOT NULL UNIQUE, provider TEXT NOT NULL,"
+        " model TEXT NOT NULL, base_url TEXT, api_key_enc TEXT,"
+        " owner_principal TEXT NOT NULL DEFAULT '',"
+        " timeout REAL NOT NULL DEFAULT 120.0,"
+        " is_default INTEGER NOT NULL DEFAULT 0,"
+        " enabled INTEGER NOT NULL DEFAULT 1,"
+        " last_verified_at TEXT, created_at TEXT NOT NULL,"
+        " updated_at TEXT NOT NULL);"
+        "CREATE TABLE ai_model_config_meta (key TEXT PRIMARY KEY,"
+        " value TEXT NOT NULL);")
+    conn.execute(
+        "INSERT INTO ai_model_configs VALUES ('m1','legacy','openai',"
+        "'gpt-x',NULL,?,'',120.0,1,1,NULL,'t','t')", (enc,))
+    conn.commit(); conn.close()
+    return mc, db
+
+
+def test_b23_credential_column_migrated_to_vault_and_dropped(
+        tmp_path, monkeypatch):
+    import sqlite3
+    from src.security.secret_store import InMemorySecretStore
+    mc, db = _legacy_model_db(tmp_path, monkeypatch)
+    vault = InMemorySecretStore()
+    store = mc.ModelConfigStore(db_path=str(db),
+                                key_path=str(tmp_path / "k.key"),
+                                vault=vault)
+    # 等价：凭证仍可解析，值不变
+    assert store.resolve("m1")["api_key"] == "sk-legacy-1234"
+    assert vault.get("model/m1") == "sk-legacy-1234"
+    cols = [r[1] for r in sqlite3.connect(db).execute(
+        "PRAGMA table_info(ai_model_configs)")]
+    assert "api_key_enc" not in cols and "credential_ref" in cols
+    pub = store.get_public("m1")
+    assert pub["api_key_status"] == "ok"
+    assert pub["api_key_masked"].endswith("1234")
+
+
+def test_b23_undecryptable_row_blocks_column_drop_keeps_credential(
+        tmp_path, monkeypatch):
+    import sqlite3
+    from src.security.secret_store import InMemorySecretStore
+    mc, db = _legacy_model_db(tmp_path, monkeypatch, undecryptable=True)
+    vault = InMemorySecretStore()
+    store = mc.ModelConfigStore(db_path=str(db),
+                                key_path=str(tmp_path / "k.key"),
+                                vault=vault)
+    cols = [r[1] for r in sqlite3.connect(db).execute(
+        "PRAGMA table_info(ai_model_configs)")]
+    # 删除门：解不开的行在，列不删、密文不丢、状态诚实 needs_reentry
+    assert "api_key_enc" in cols
+    row = sqlite3.connect(db).execute(
+        "SELECT api_key_enc FROM ai_model_configs WHERE id='m1'"
+    ).fetchone()
+    assert row[0]
+    assert store.get_public("m1")["api_key_status"] == "needs_reentry"
+    # 用户重填后迁移完成、列删除
+    store.update("m1", {"api_key": "sk-new-5678"}, "admin")
+    assert store.resolve("m1")["api_key"] == "sk-new-5678"
+    cols = [r[1] for r in sqlite3.connect(db).execute(
+        "PRAGMA table_info(ai_model_configs)")]
+    assert "api_key_enc" not in cols
+
+
+def test_b23_new_store_has_no_credential_column(tmp_path):
+    import sqlite3
+    import src.ai.model_config as mc
+    from src.security.secret_store import InMemorySecretStore
+    vault = InMemorySecretStore()
+    db = tmp_path / "new.sqlite3"
+    store = mc.ModelConfigStore(db_path=str(db),
+                                key_path=str(tmp_path / "k.key"),
+                                vault=vault)
+    created = store.create(
+        {"name": "n1", "provider": "openai", "model": "gpt-x",
+         "api_key": "sk-new-9999"}, "admin")
+    cols = [r[1] for r in sqlite3.connect(db).execute(
+        "PRAGMA table_info(ai_model_configs)")]
+    assert "api_key_enc" not in cols
+    assert store.resolve(created["id"])["api_key"] == "sk-new-9999"
+    assert vault.get(f"model/{created['id']}") == "sk-new-9999"
+    store.delete(created["id"], "admin")
+    assert vault.get(f"model/{created['id']}") is None

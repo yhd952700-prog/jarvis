@@ -198,7 +198,7 @@ CREATE TABLE IF NOT EXISTS ai_model_configs (
     provider      TEXT NOT NULL,
     model         TEXT NOT NULL,
     base_url      TEXT,
-    api_key_enc   TEXT,
+    credential_ref TEXT,
     owner_principal TEXT NOT NULL DEFAULT '',
     timeout       REAL NOT NULL DEFAULT 120.0,
     is_default    INTEGER NOT NULL DEFAULT 0,
@@ -365,7 +365,8 @@ def _usable(
 class ModelConfigStore:
     """模型配置的 SQLite 存储（单文件、线程安全、缺失时零配置）。"""
 
-    def __init__(self, db_path: Optional[str] = None, key_path: Optional[str] = None) -> None:
+    def __init__(self, db_path: Optional[str] = None, key_path: Optional[str] = None,
+                 vault: Any = None) -> None:
         self._db_path = str(
             db_path
             or resolve_store_path(
@@ -385,6 +386,9 @@ class ModelConfigStore:
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
         self._cipher: Any = None
+        # B23 凭证列删除门：凭证材料唯一存 vault（secret_store），
+        # 表内只留 credential_ref；旧 api_key_enc 列迁移验证后真删。
+        self._vault = vault
 
     # ------------------------------------------------------------------ #
     # 连接与加密
@@ -425,14 +429,18 @@ class ModelConfigStore:
             "已有配置保持不变。",
         )
 
-    @staticmethod
-    def _migrate_schema(conn: sqlite3.Connection) -> None:
+    def _migrate_schema(self, conn: sqlite3.Connection) -> None:
         """就地补列（幂等）：旧库没有 ``owner_principal`` 时加上，不重建表。
 
         用 ``ADD COLUMN ... DEFAULT ''`` 而不是回填：空归属表示"迁移前创建"，
         由可见性规则把它归给根账号，因此不会把历史模型划给错误的账号。
         """
         columns = {row[1] for row in conn.execute("PRAGMA table_info(ai_model_configs)")}
+        if "credential_ref" not in columns:
+            conn.execute(
+                "ALTER TABLE ai_model_configs ADD COLUMN credential_ref TEXT"
+            )
+            columns.add("credential_ref")
         if "owner_principal" not in columns:
             conn.execute(
                 "ALTER TABLE ai_model_configs "
@@ -466,6 +474,109 @@ class ModelConfigStore:
                     ("timeout_floor_120", "1"),
                 )
 
+        # B23 凭证列删除门：旧 api_key_enc 逐行解密 -> vault 落盘 ->
+        # 读回校验一致 -> 清列值；全部行迁完才 DROP COLUMN。任一行
+        # 解不开/vault 不可用：列与密文原样保留（护凭证不删数据），
+        # 状态面 needs_reentry，用户重填后下次打开再迁。
+        if "api_key_enc" in columns:
+            self._migrate_credential_column(conn)
+
+    # ------------------------------------------------------------------ #
+    # 凭证材料（vault 唯一存储，表内只留引用）
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _ref_for(model_id: str) -> str:
+        return f"model/{model_id}"
+
+    def _vault_store(self) -> Any:
+        if self._vault is None:
+            from src.security.secret_store import (
+                LocalEncryptedSecretStore, resolve_secret_store_dir)
+            self._vault = LocalEncryptedSecretStore(
+                resolve_secret_store_dir())
+        return self._vault
+
+    def _store_credential(self, model_id: str, plain: str) -> str:
+        ref = self._ref_for(model_id)
+        vault = self._vault_store()
+        vault.set(ref, plain)
+        if vault.get(ref) != plain:
+            raise ModelConfigError(
+                503, "凭证写入保险库后校验不一致，已拒绝保存。")
+        return ref
+
+    @staticmethod
+    def _col(row: Any, name: str) -> Any:
+        try:
+            return row[name]
+        except (IndexError, KeyError, TypeError):
+            return None
+
+    def _read_credential(self, row: Any) -> Optional[str]:
+        ref = self._col(row, "credential_ref")
+        if ref:
+            plain = self._vault_store().get(str(ref))
+            if not plain:
+                raise ModelConfigError(
+                    409,
+                    "该模型已保存的凭据在保险库中缺失（常见于更换机器、"
+                    "恢复旧数据后保险库不匹配）。请重新填写该模型的 "
+                    "API Key；模型配置本身会保留，不会被清空。",
+                    code=NEEDS_REENTRY_CODE,
+                )
+            return plain
+        legacy = self._col(row, "api_key_enc")
+        if legacy:
+            return self._decrypt_secret(str(row["id"]), legacy)
+        return None
+
+    def _has_credential(self, row: Any) -> bool:
+        return bool(self._col(row, "credential_ref")
+                    or self._col(row, "api_key_enc"))
+
+    def _migrate_credential_column(self, conn: sqlite3.Connection) -> None:
+        rows = conn.execute(
+            "SELECT id, api_key_enc, credential_ref FROM ai_model_configs "
+            "WHERE api_key_enc IS NOT NULL AND api_key_enc != ''"
+        ).fetchall()
+        blocked = 0
+        for row in rows:
+            model_id = str(row["id"])
+            try:
+                plain = self._decrypt_secret(model_id, row["api_key_enc"])
+                if not plain:
+                    raise ModelConfigError(409, "empty legacy credential")
+                ref = self._store_credential(model_id, plain)
+            except Exception as exc:  # noqa: BLE001 - 门：迁不了不删
+                blocked += 1
+                logger.warning(
+                    "model config %s credential migration blocked (%s); "
+                    "legacy column retained, credential preserved",
+                    model_id, type(exc).__name__)
+                continue
+            conn.execute(
+                "UPDATE ai_model_configs SET credential_ref = ?, "
+                "api_key_enc = NULL WHERE id = ?", (ref, model_id))
+        conn.commit()
+        if blocked:
+            return
+        remaining = conn.execute(
+            "SELECT COUNT(*) AS n FROM ai_model_configs "
+            "WHERE api_key_enc IS NOT NULL AND api_key_enc != ''"
+        ).fetchone()["n"]
+        if remaining == 0:
+            conn.execute(
+                "ALTER TABLE ai_model_configs DROP COLUMN api_key_enc")
+            conn.commit()
+            logger.info(
+                "legacy api_key_enc column dropped after vault migration")
+
+    def _maybe_drop_legacy_column(self, conn: sqlite3.Connection) -> None:
+        columns = {r[1] for r in conn.execute(
+            "PRAGMA table_info(ai_model_configs)")}
+        if "api_key_enc" in columns:
+            self._migrate_credential_column(conn)
+
     def _db_has_encrypted_rows(self) -> bool:
         """库里是否还有密文行（密钥文件缺失时据此给出"旧 Key 会失效"的告警）。
 
@@ -479,6 +590,10 @@ class ModelConfigStore:
             # 只读查询：库文件已存在时 connect 不会新建库；不执行任何 DDL/DML。
             conn = sqlite3.connect(str(db_path), timeout=2)
             try:
+                cols = {r[1] for r in conn.execute(
+                    "PRAGMA table_info(ai_model_configs)")}
+                if "api_key_enc" not in cols:
+                    return False
                 row = conn.execute(
                     "SELECT 1 FROM ai_model_configs "
                     "WHERE api_key_enc IS NOT NULL AND api_key_enc != '' LIMIT 1"
@@ -750,9 +865,9 @@ class ModelConfigStore:
             #: 是否通过过「测试连接」：只有 True 才允许显式设为默认。
             "verified": bool(_row_verified(row)),
             "last_verified_at": _row_verified(row),
-            "api_key_set": bool(row["api_key_enc"]),
-            # missing: 未填写；ok: 可解密；needs_reentry: 密文在但当前密钥解不开。
-            "api_key_status": "missing" if not row["api_key_enc"] else "ok",
+            "api_key_set": self._has_credential(row),
+            # missing: 未填写；ok: 可读；needs_reentry: 材料在但解不开。
+            "api_key_status": "missing" if not self._has_credential(row) else "ok",
             "api_key_masked": None,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
@@ -763,10 +878,10 @@ class ModelConfigStore:
         store: "ModelConfigStore", row: sqlite3.Row
     ) -> tuple[Optional[str], str]:
         """返回 ``(脱敏串, api_key_status)``；解密失败绝不暴露内部错误。"""
-        if not row["api_key_enc"]:
+        if not store._has_credential(row):
             return None, "missing"
         try:
-            plain = store._decrypt_secret(row["id"], row["api_key_enc"])
+            plain = store._read_credential(row)
         except Exception as exc:  # noqa: BLE001 - 用户可见面必须保持中性
             logger.warning(
                 "model config %s credential cannot be decrypted (%s: %s)",
@@ -935,14 +1050,15 @@ class ModelConfigStore:
             "base_url": row["base_url"],
             "owner_principal": owner,
             "timeout": row["timeout"],
-            "api_key": self._decrypt_secret(row["id"], row["api_key_enc"]),
+            "api_key": self._read_credential(row),
         }
 
     # ------------------------------------------------------------------ #
     # 备份导出 / 导入（密文原样搬运，不在备份里解密）
     # ------------------------------------------------------------------ #
+    # B23：备份行不再带凭证列（Key 不随包；材料在 vault）。
     _BACKUP_COLUMNS = (
-        "id", "name", "provider", "model", "base_url", "api_key_enc",
+        "id", "name", "provider", "model", "base_url",
         "owner_principal", "timeout", "is_default", "enabled",
         "created_at", "updated_at",
     )
@@ -950,7 +1066,7 @@ class ModelConfigStore:
     def export_encrypted_rows(
         self, owners: Optional[Sequence[str]] = None
     ) -> List[Dict[str, Any]]:
-        """导出模型配置行（``api_key_enc`` 保持密文）；``owners`` 限定归属。"""
+        """导出模型配置行（不带凭证材料）；``owners`` 限定归属。"""
         allowed = set(owners) if owners is not None else None
         with self._lock:
             rows = self._connect().execute(
@@ -973,21 +1089,26 @@ class ModelConfigStore:
                 if not isinstance(row, dict) or not row.get("id"):
                     continue
                 values = [row.get(key) for key in self._BACKUP_COLUMNS]
-                # 旧机的主密钥不在包里，密文在新机必然解不开。留下密文会让
-                # 员工页/目标页任何一次"取默认模型"直接 500；这里降级为
-                # "配置保留、Key 待重填"，既保住配置也不阻断其它功能。
+                # 旧包行可能带 api_key_enc：本机能解开才迁入 vault，
+                # 解不开降级为"配置保留、Key 待重填"，不阻断其它功能。
+                ref = None
                 encrypted_key = row.get("api_key_enc")
                 if encrypted_key:
                     try:
-                        self._decrypt_secret(str(row.get("id")), encrypted_key)
+                        plain = self._decrypt_secret(
+                            str(row.get("id")), encrypted_key)
+                        if plain:
+                            ref = self._store_credential(
+                                str(row.get("id")), plain)
                     except Exception:  # noqa: BLE001 - 解不开＝不是本机密钥
-                        values[self._BACKUP_COLUMNS.index("api_key_enc")] = None
+                        ref = None
+                columns = list(self._BACKUP_COLUMNS) + ["credential_ref"]
                 try:
                     connection.execute(
                         "INSERT OR REPLACE INTO ai_model_configs ("
-                        + ", ".join(self._BACKUP_COLUMNS) + ") VALUES ("
-                        + ", ".join(["?"] * len(self._BACKUP_COLUMNS)) + ")",
-                        values,
+                        + ", ".join(columns) + ") VALUES ("
+                        + ", ".join(["?"] * len(columns)) + ")",
+                        [*values, ref],
                     )
                     written += 1
                 except sqlite3.Error as exc:
@@ -996,8 +1117,10 @@ class ModelConfigStore:
         return written
 
     def export_key_material(self) -> Optional[bytes]:
-        """模型主密钥（用于让备份里的 ``api_key_enc`` 在目标机仍可解密）。"""
+        """旧主密钥（仅旧列未迁完时还有意义；凭证已入 vault 后无此材料）。"""
         try:
+            if not self._db_has_encrypted_rows():
+                return None
             return self._encryption_key()
         except Exception as exc:  # noqa: BLE001
             logger.warning("could not export model key material: %s", exc)
@@ -1017,11 +1140,13 @@ class ModelConfigStore:
             if not isinstance(row, dict):
                 continue
             model_id = str(row.get("id") or "")
-            stored = row.get("api_key_enc")
-            if not model_id or not stored:
+            if not model_id:
                 continue
             try:
-                plain = self._decrypt_secret(model_id, stored)
+                plain = self._vault_store().get(self._ref_for(model_id))
+                if not plain and row.get("api_key_enc"):
+                    plain = self._decrypt_secret(
+                        model_id, row.get("api_key_enc"))
             except Exception as exc:  # noqa: BLE001 - 单行失败不阻断整包
                 logger.warning("model config %s credential not portable: %s", model_id, exc)
                 continue
@@ -1040,15 +1165,20 @@ class ModelConfigStore:
                 if not model_id or not isinstance(secret, str) or not secret:
                     continue
                 try:
-                    cipher = self._encrypt_secret(str(model_id), secret)
+                    ref = self._store_credential(str(model_id), secret)
+                    cols = {r[1] for r in connection.execute(
+                        "PRAGMA table_info(ai_model_configs)")}
+                    clear = ", api_key_enc = NULL" if "api_key_enc" in cols else ""
                     cursor = connection.execute(
-                        "UPDATE ai_model_configs SET api_key_enc = ? WHERE id = ?",
-                        (cipher, str(model_id)),
+                        "UPDATE ai_model_configs SET credential_ref = ?"
+                        + clear + " WHERE id = ?",
+                        (ref, str(model_id)),
                     )
                     written += int(cursor.rowcount or 0)
                 except Exception as exc:  # noqa: BLE001 - 单行失败不阻断整包
                     logger.warning("could not re-encrypt model row %s: %s", model_id, exc)
             connection.commit()
+            self._maybe_drop_legacy_column(connection)
         return written
 
     def import_key_material(self, raw: bytes) -> bool:
@@ -1156,16 +1286,16 @@ class ModelConfigStore:
                 "SELECT 1 FROM ai_model_configs WHERE is_default = 1 AND enabled = 1 LIMIT 1"
             ).fetchone()
             is_default = 0 if has_default else 1
-            encrypted = None
+            credential_ref = None
             raw_key = normalize_api_key(payload.get("api_key"))
             if raw_key and not is_masked_placeholder(raw_key):
-                encrypted = self._encrypt_secret(model_id, raw_key)
+                credential_ref = self._store_credential(model_id, raw_key)
             if is_default:
                 conn.execute("UPDATE ai_model_configs SET is_default = 0")
             try:
                 conn.execute(
                     "INSERT INTO ai_model_configs (id, name, provider, model, base_url, "
-                    "api_key_enc, owner_principal, timeout, is_default, enabled, "
+                    "credential_ref, owner_principal, timeout, is_default, enabled, "
                     "created_at, updated_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
@@ -1174,7 +1304,7 @@ class ModelConfigStore:
                         str(payload["provider"]).strip().lower(),
                         str(payload["model"]).strip(),
                         payload.get("base_url") or None,
-                        encrypted,
+                        credential_ref,
                         owner,
                         float(payload.get("timeout", 120.0)),
                         is_default,
@@ -1254,8 +1384,12 @@ class ModelConfigStore:
                 sets.append("last_verified_at = NULL")
             # 只有"用户真的输入了新值"才更新；掩码/占位值一律视为未修改。
             if raw_key:
-                params.append(self._encrypt_secret(model_id, raw_key))
-                sets.append("api_key_enc = ?")
+                params.append(self._store_credential(model_id, raw_key))
+                sets.append("credential_ref = ?")
+                cols = {r[1] for r in conn.execute(
+                    "PRAGMA table_info(ai_model_configs)")}
+                if "api_key_enc" in cols:
+                    sets.append("api_key_enc = NULL")
             if "owner_principal" in payload and payload["owner_principal"] is not None:
                 params.append(str(payload["owner_principal"]))
                 sets.append("owner_principal = ?")
@@ -1283,6 +1417,8 @@ class ModelConfigStore:
             except sqlite3.OperationalError as exc:
                 conn.rollback()
                 raise self._storage_error(exc) from exc
+            if raw_key:
+                self._maybe_drop_legacy_column(conn)
         self._audit("ai.model_config.update", actor, model_id, merged)
         return self.get_public(model_id)
 
@@ -1315,6 +1451,12 @@ class ModelConfigStore:
             except sqlite3.OperationalError as exc:
                 conn.rollback()
                 raise self._storage_error(exc) from exc
+            try:
+                self._vault_store().delete(self._ref_for(model_id))
+            except Exception:  # noqa: BLE001 - 行已删，材料清理失败只告警
+                logger.warning(
+                    "model config %s vault credential cleanup failed",
+                    model_id)
             # DELETE journal（charter decision 2）没有 -wal 帧：旧 WAL 帧在开库
             # 时已由 apply_no_mmap checkpoint 并切走模式，secure_delete=ON 覆写
             # 本库释放页即够，无需再截断。
