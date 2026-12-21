@@ -45,6 +45,7 @@ param(
     [Parameter(Mandatory = $true)][string]$InstallerPath,
     [string]$UpgradeInstallerPath = '',
     [string]$ExpectedVersion = '',
+    [string]$ExpectedUpgradeVersion = '',
     [string]$ExpectedCommit = '',
     [string]$InstallDir = '',
     [string]$DataDir = '',
@@ -640,6 +641,7 @@ if ($problems.Count -eq 0) {
     $launcher = Start-ViaShortcut $script:Port
     $health = Wait-Health $script:Base $StartupTimeoutSec
     if (-not $health) { $problems += '升级后 health 未就绪'; Dump-BootLogs 'L07' }
+    elseif ($ExpectedUpgradeVersion -and [string]$health.version -ne $ExpectedUpgradeVersion) { $problems += "升级后版本 $($health.version) != 期望 $ExpectedUpgradeVersion" }
     elseif (-not (Test-Login $script:Base)) { $problems += "升级后原账号登录失败（$script:LastLoginDetail）" }
     Stop-Jarvis $launcher.Id; $launcher = $null
 }
@@ -846,7 +848,7 @@ if ($problems.Count -eq 0) {
 # L12 卸载重装：沿用保留数据，原账号可登录
 # ==========================================================================
 $problems = @()
-$reinstall = Invoke-Installer $InstallerPath
+$reinstall = Invoke-Installer $UpgradeInstallerPath
 if ($reinstall.timedOut) { $problems += "重装超时 >${InstallTimeoutSec}s" }
 elseif ($reinstall.exit -ne 0) { $problems += "重装退出码 $($reinstall.exit)" }
 $markerRe = ''
@@ -893,9 +895,18 @@ if ($CleanupData) {
 
 # ---- 报告 -----------------------------------------------------------------
 $failCount = @($script:Results | Where-Object { $_.status -eq 'FAIL' }).Count
+$osInfo = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
 $report = [ordered]@{
     installer = $InstallerPath
+    installer_sha256 = (Get-FileHash -LiteralPath $InstallerPath -Algorithm SHA256).Hash.ToLower()
     upgrade_installer = $UpgradeInstallerPath
+    upgrade_installer_sha256 = (Get-FileHash -LiteralPath $UpgradeInstallerPath -Algorithm SHA256).Hash.ToLower()
+    expected_upgrade_version = $ExpectedUpgradeVersion
+    os_caption = if ($osInfo) { $osInfo.Caption } else { '' }
+    os_version = if ($osInfo) { $osInfo.Version } else { '' }
+    os_build = if ($osInfo) { $osInfo.BuildNumber } else { '' }
+    arch = $env:PROCESSOR_ARCHITECTURE
+    finished_at = (Get-Date).ToUniversalTime().ToString('o')
     install_dir = $InstallDir
     data_dir = $DataDir
     expected_version = $ExpectedVersion
