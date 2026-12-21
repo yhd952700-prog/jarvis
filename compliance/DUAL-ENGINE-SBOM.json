@@ -1474,6 +1474,21 @@
       "sbom_component_name": "paperclip/dual-engine-backup-retention",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/decision_twin.py Python judgement deleted (decision-twin entry judgement: add gate order consent exactly True, then known kind set, then non-empty stripped entry, then 500-char cap; delete by id match with clear-key only when emptied; clear count; summary three-kind counts with unknown kinds in total only and unhashable stored kind refusing); module is now an adapter over src/dual_engine/decision_twin.py (memory-kernel ledger rows stay Python single truth; only typed facts -- consent-is-true boolean, kind enum fact, stripped entry length, per-row kind enum facts and id-match booleans -- cross IPC, never entry text, an entry id or relationship content; verdict returns reasons / kept row indices mapped back locally), sidecar unavailable fails closed (add/delete/clear/summary raise, nothing recorded or deleted)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-decision-twin",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS decision-twin criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/decision-twin.ts (IPC decision.twin; Python adapter src/dual_engine/decision_twin.py + src/ai/decision_twin.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-decision-twin",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

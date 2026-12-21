@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2e6ab82a43c955fcbca651e7d039ea48`, 76758 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `434ab3244a6ff037d0a360f01cb9e472`, 78398 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3118,9 +3118,39 @@ SOFTWARE.
   上抛、一份不删）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine eighty-eighth batch A: decision twin core (2026-12-20)
+- sidecar/src/decision-twin.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC decision.twin with
+  Space envelope guard (real Space or global_legacy bucket,
+  payload space_id/decision_twin_space_id cross-space claim
+  refused); JARVIS decision-twin criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine decision twin — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/decision-twin.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  决策孪生条目判定（add 同意门 consent is True→类别
+  合法集→非空→500字上限顺序、delete 按 id 匹配删与
+  删空清键、clear 计数、summary 三类计数未知类只入
+  total、不可哈希存储类拒绝）
+  自 Python ai/decision_twin.py 移入本核
+  （Python 适配 src/dual_engine/decision_twin.py，
+  记忆账本行留 Python，仅 typed facts 进 IPC，
+  条目文本/id/关系内容不进；真实 Space 或
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（记录/
+  删除/汇总上抛、不编造）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `91e7df1eea942a9a7621ecf4054ad887`, 149524 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e88731f04fe95aba9941d0d1dc446128`, 151513 bytes, verbatim)
 
 ````json
 {
@@ -4844,6 +4874,29 @@ SOFTWARE.
         "src/backup/backup_manager.py"
       ],
       "wiring_status": "wired default on: backup retention"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, add/delete/clear/summary raise)",
+      "jarvis_path": "src/dual_engine/decision_twin.py",
+      "jarvis_paths": [
+        "src/dual_engine/decision_twin.py",
+        "sidecar/src/decision-twin.ts",
+        "src/ai/decision_twin.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-eighth batch A (2026-12-20): decision-twin entry judgement: add gate order consent exactly True, then known kind set, then non-empty stripped entry, then 500-char cap; delete by id match with clear-key only when emptied; clear count; summary three-kind counts with unknown kinds in total only and unhashable stored kind refusing true-ported to TypeScript sole authority sidecar/src/decision-twin.ts (IPC decision.twin, real Space or global_legacy envelope guard, fail-closed no fallback); Python src/ai/decision_twin.py judgement deleted, adapter only over src/dual_engine/decision_twin.py (memory-kernel ledger rows stay Python single truth; only typed facts -- consent-is-true boolean, kind enum fact, stripped entry length, per-row kind enum facts and id-match booleans -- cross IPC, never entry text, an entry id or relationship content). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/decision-twin.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/decision_twin.py"
+      ],
+      "wiring_status": "wired default on: decision twin"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
