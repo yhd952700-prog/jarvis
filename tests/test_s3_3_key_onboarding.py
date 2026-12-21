@@ -205,7 +205,7 @@ def test_onboard_with_price_registers_pricing(client, admin_headers):
 
 def test_custom_preset_then_onboard(client, admin_headers):
     resp = client.post(
-        "/v1/models/presets/custom",
+        "/api/v2/model-hub/presets/custom",
         json={
             "id": "newvendor",
             "label": "NewVendor",
@@ -216,7 +216,7 @@ def test_custom_preset_then_onboard(client, admin_headers):
         headers=admin_headers,
     )
     assert resp.status_code == 200, resp.text
-    presets = client.get("/v1/models/presets", headers=admin_headers).json()["presets"]
+    presets = client.get("/api/v2/model-hub/presets", headers=admin_headers).json()["presets"]
     assert any(p["id"] == "newvendor" for p in presets)
     resp = _onboard(
         client, admin_headers, name="NewVendor Key", preset_id="newvendor", model=None
@@ -369,7 +369,7 @@ def test_zero_leak_across_endpoints_logs_and_backup(
                 headers=admin_headers,
             ),
             client.post(f"/v1/models/{config_id}/revoke", headers=admin_headers),
-            client.get("/v1/models/presets", headers=admin_headers),
+            client.get("/api/v2/model-hub/presets", headers=admin_headers),
             client.get("/v1/models/providers", headers=admin_headers),
         ]
         account_usage.record_usage(

@@ -490,66 +490,6 @@ def list_providers() -> Dict[str, Any]:
     }
 
 
-@router.get("/models/presets")
-def list_provider_presets() -> Dict[str, Any]:
-    """提供方预设：只填默认 ``base_url`` 与模型名，**不预填任何密钥**。
-
-    刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。
-    """
-    from ..ai.model_config import PROVIDERS_WITHOUT_KEY
-
-    presets = [
-        {
-            "id": name,
-            "provider": name,
-            **preset,
-            "requires_api_key": name not in PROVIDERS_WITHOUT_KEY,
-            "api_key": None,
-        }
-        for name, preset in _PROVIDER_PRESETS.items()
-    ]
-    # "任意模型"的通用入口：走 OpenAI 兼容协议，端点与模型名都由用户决定。
-    # 它不是新的协议适配器，只是把 provider=openai + 自定义 base_url 这条路径
-    # 在界面上显式化；内置 6 家同样只是预设，保存后都是可编辑/可删除的记录。
-    presets.append(
-        {
-            "id": "openai_compatible",
-            "provider": "openai",
-            "label": "OpenAI 兼容（自定义端点）",
-            "base_url": None,
-            "model": "",
-            "requires_api_key": True,
-            "api_key": None,
-            "custom": True,
-        }
-    )
-    # 国内 OpenAI 兼容厂商：端点已填好，用户基本只需要填 Key；方舟还要填接入点 ID。
-    # S3-3 起含运行时注册的新厂商预设（register_custom_preset 落的 overlay）。
-    from ..ai.vendor_presets import all_compat_presets
-
-    for item in all_compat_presets():
-        presets.append(
-            {
-                "id": item["id"],
-                "provider": "openai",
-                "label": item["label"],
-                "base_url": item["base_url"],
-                "model": item["model"],
-                "requires_api_key": True,
-                "api_key": None,
-                "custom": True,
-                "hint": item["hint"],
-            }
-        )
-    return {
-        "presets": presets,
-        "note": (
-            "预设仅用于填写端点与模型名，不是白名单；保存后均可编辑或删除。"
-            "API Key 必须由用户自行输入。"
-        ),
-    }
-
-
 @router.get("/models/local")
 def local_model_status() -> Dict[str, Any]:
     """本地模型可用性（C-1613 降级态 local_model_missing 的显式呈现面）。
@@ -582,53 +522,7 @@ def local_model_status() -> Dict[str, Any]:
     }
 
 
-# ── v1.0 302：自动选模型 ──────────────────────────────────────────
-# 注册顺序刻意放在 ``/models/{model_id}`` 之前，否则会被动态路由吞掉
-# （与 /models/local 同款）。
-
-class AutoPickRequest(BaseModel):
-    task_text: str = Field(min_length=1, max_length=2000)
-    context: str = Field(default="", max_length=2000)
-
-
-class AutoPickSettingsRequest(BaseModel):
-    enabled: bool
-
-
-@router.post("/models/auto-pick")
-def auto_pick(payload: AutoPickRequest,
-              _auth=Depends(require_bearer_payload)) -> Dict[str, Any]:
-    """按任务难度自动选模型，并估算相对默认/最强模型的节省。
-
-    只做「试算 + 选型」：不调用模型、不花钱；价格未知时节省为 null +
-    「未知价」，绝不报 0。开关状态不影响本端点（试算随时可用）。
-    """
-    from ..ai.auto_pick import pick_model
-
-    return pick_model(payload.task_text, context=payload.context or None)
-
-
-@router.get("/models/auto-pick/settings")
-def get_auto_pick_settings_endpoint(
-    _auth=Depends(require_bearer_payload),
-) -> Dict[str, Any]:
-    """自动选模型开关（聊天是否启用自动选模型；默认关）。"""
-    from ..ai.auto_pick import get_auto_pick_settings
-
-    return get_auto_pick_settings()
-
-
-@router.put("/models/auto-pick/settings")
-def put_auto_pick_settings_endpoint(
-    payload: AutoPickSettingsRequest,
-    _manager=Depends(require_model_manager),
-) -> Dict[str, Any]:
-    """开/关自动选模型（模型管理员）。开关开时聊天在用户未显式指定
-    模型时用自动选型；显式 model_id 永远优先。"""
-    from ..ai.auto_pick import set_auto_pick_settings
-
-    return set_auto_pick_settings(bool(payload.enabled))
-
+# 自动选模型面已迁 Model Hub（B23）：/api/v2/model-hub/auto-pick{,/settings}，旧 /v1/models/auto-pick* 已删。
 
 @router.get("/models/{model_id}")
 def get_model(model_id: str, payload=Depends(require_bearer_payload)) -> Dict[str, Any]:
@@ -1705,15 +1599,3 @@ def revoke_key(
     }
 
 
-@router.post("/models/presets/custom")
-def register_preset(
-    payload: CustomPresetPayload, manager=Depends(require_model_manager)
-) -> Dict[str, Any]:
-    """新厂商接入第一步：注册预设（校验与内置表同源，预设永不带 Key）。"""
-    from ..ai.vendor_presets import register_custom_preset
-
-    try:
-        preset = register_custom_preset(payload.model_dump())
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"preset": {**preset, "provider": "openai", "requires_api_key": True}}

@@ -321,7 +321,7 @@ class TestCrudAndMasking:
 
 class TestPresets:
     def test_presets_include_custom_openai_compatible_entry(self, client, reader_headers):
-        response = client.get("/v1/models/presets", headers=reader_headers)
+        response = client.get("/api/v2/model-hub/presets", headers=reader_headers)
         assert response.status_code == 200, response.text
         presets = {p["id"]: p for p in response.json()["presets"]}
         assert "openai_compatible" in presets
@@ -341,7 +341,7 @@ class TestPresets:
         方舟的模型名是推理接入点 ID（``ep-…``），预设里留空但必须带提示，
         不能让用户以为是模型显示名。MiniMax 路径形态尚未实测，宁可不给。
         """
-        response = client.get("/v1/models/presets", headers=reader_headers)
+        response = client.get("/api/v2/model-hub/presets", headers=reader_headers)
         assert response.status_code == 200, response.text
         presets = {p["id"]: p for p in response.json()["presets"]}
 

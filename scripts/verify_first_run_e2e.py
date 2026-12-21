@@ -453,7 +453,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         else:
             checks.fail("空模型状态可查询", f"HTTP {status}, models={count}")
 
-        status, presets = _request(base, "/v1/models/presets", token=token)
+        status, presets = _request(base, "/api/v2/model-hub/presets", token=token)
         preset = {}
         if status == 200 and isinstance(presets, dict):
             preset = next(

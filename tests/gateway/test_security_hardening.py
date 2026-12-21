@@ -343,7 +343,7 @@ class TestGatewayGuards:
             server.server_close()
 
     def test_presets_never_contain_keys(self, client):
-        resp = client.get("/v1/models/presets", headers=_token(roles=["admin"]))
+        resp = client.get("/api/v2/model-hub/presets", headers=_token(roles=["admin"]))
         assert resp.status_code == 200
         presets = resp.json()["presets"]
         providers = {p["provider"] for p in presets}

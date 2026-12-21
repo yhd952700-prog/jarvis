@@ -294,6 +294,80 @@ def _notify_provider_connection(svc: ModelHubService, provider_id: str,
     _apply_provider_connection(_provider_bound_agents(svc, provider_id), ok)
 
 
+class AutoPickRequest(BaseModel):
+    task_text: str = Field(min_length=1, max_length=2000)
+    context: str = Field(default="", max_length=2000)
+
+
+class AutoPickSettingsRequest(BaseModel):
+    enabled: bool
+
+
+@router.get("/api/v2/model-hub/presets")
+def provider_presets(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """厂商预设只读面（B23 等价面：旧 GET /v1/models/presets 已删，
+    预设表唯一源 src.ai.vendor_presets，永不带 Key）。"""
+    _ = context  # 读面：已登录人类可读（旧面同口径），写面才 owner。
+    from ..ai.vendor_presets import provider_presets_payload
+
+    return provider_presets_payload()
+
+
+class CustomPresetPayload(BaseModel):
+    id: str = Field(..., min_length=1, max_length=64)
+    label: str = Field(..., min_length=1, max_length=128)
+    base_url: str = Field(..., max_length=512)
+    model: str = Field(..., min_length=1, max_length=128)
+    hint: Optional[str] = Field("", max_length=512)
+
+
+@router.post("/api/v2/model-hub/presets/custom")
+def register_preset(body: CustomPresetPayload,
+                    context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """新厂商预设注册（B23 等价面：旧 POST /v1/models/presets/custom
+    已删；校验与内置表同源，预设永不带 Key）。"""
+    require_owner_admin(context)
+    from ..ai.vendor_presets import register_custom_preset
+
+    try:
+        preset = register_custom_preset(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"preset": {**preset, "provider": "openai", "requires_api_key": True}}
+
+
+@router.post("/api/v2/model-hub/auto-pick")
+def auto_pick(body: AutoPickRequest,
+              context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+    """自动选模型试算（B23 等价面：旧 POST /v1/models/auto-pick 已删；
+    选型判定仍 TS 核心 model.pick 唯一权威，只试算不调用模型）。"""
+    _ = context  # 试算读面：已登录人类可试算（旧面同口径）。
+    from ..ai.auto_pick import pick_model
+
+    return pick_model(body.task_text, context=body.context or None)
+
+
+@router.get("/api/v2/model-hub/auto-pick/settings")
+def get_auto_pick_settings_endpoint(
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    _ = context
+    from ..ai.auto_pick import get_auto_pick_settings
+
+    return get_auto_pick_settings()
+
+
+@router.put("/api/v2/model-hub/auto-pick/settings")
+def put_auto_pick_settings_endpoint(
+    body: AutoPickSettingsRequest,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    require_owner_admin(context)
+    from ..ai.auto_pick import set_auto_pick_settings
+
+    return set_auto_pick_settings(bool(body.enabled))
+
+
 @router.get("/api/v2/model-hub/subscription-presets")
 def subscription_presets(context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
     require_owner_admin(context)

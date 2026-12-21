@@ -10712,6 +10712,268 @@ paths:
       summary: List Bindings
       tags:
       - model-hub
+  /api/v2/model-hub/auto-pick:
+    post:
+      description: '按任务难度自动选模型，并估算相对默认/最强模型的节省。
+
+
+        只做「试算 + 选型」：不调用模型、不花钱；价格未知时节省为 null +
+
+        「未知价」，绝不报 0。开关状态不影响本端点（试算随时可用）。'
+      operationId: auto_pick_api_v2_model_hub_auto_pick_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutoPickRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Auto Pick V1 Models Auto Pick Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Auto Pick
+      tags:
+      - model-hub
+  /api/v2/model-hub/auto-pick/settings:
+    get:
+      description: 自动选模型开关（聊天是否启用自动选模型；默认关）。
+      operationId: get_auto_pick_settings_endpoint_api_v2_model_hub_auto_pick_settings_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Auto Pick Settings Endpoint V1 Models Auto Pick Settings Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Auto Pick Settings Endpoint
+      tags:
+      - model-hub
+    put:
+      description: '开/关自动选模型（模型管理员）。开关开时聊天在用户未显式指定
+
+        模型时用自动选型；显式 model_id 永远优先。'
+      operationId: put_auto_pick_settings_endpoint_api_v2_model_hub_auto_pick_settings_put
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutoPickSettingsRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Put Auto Pick Settings Endpoint V1 Models Auto Pick Settings Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Put Auto Pick Settings Endpoint
+      tags:
+      - model-hub
+  /api/v2/model-hub/presets:
+    get:
+      description: '提供方预设：只填默认 ``base_url`` 与模型名，**不预填任何密钥**。
+
+
+        刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。'
+      operationId: list_provider_presets_api_v2_model_hub_presets_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response List Provider Presets V1 Models Presets Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Provider Presets
+      tags:
+      - model-hub
+  /api/v2/model-hub/presets/custom:
+    post:
+      description: 新厂商接入第一步：注册预设（校验与内置表同源，预设永不带 Key）。
+      operationId: register_preset_api_v2_model_hub_presets_custom_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomPresetPayload'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Register Preset V1 Models Presets Custom Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Register Preset
+      tags:
+      - model-hub
   /api/v2/model-hub/discover-preview:
     post:
       description: '填 Key/Base URL 先真拉模型列表再决定保存：不建 provider、
@@ -41381,165 +41643,6 @@ paths:
       summary: Create Model
       tags:
       - models
-  /v1/models/auto-pick:
-    post:
-      description: '按任务难度自动选模型，并估算相对默认/最强模型的节省。
-
-
-        只做「试算 + 选型」：不调用模型、不花钱；价格未知时节省为 null +
-
-        「未知价」，绝不报 0。开关状态不影响本端点（试算随时可用）。'
-      operationId: auto_pick_v1_models_auto_pick_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AutoPickRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Auto Pick V1 Models Auto Pick Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Auto Pick
-      tags:
-      - models
-  /v1/models/auto-pick/settings:
-    get:
-      description: 自动选模型开关（聊天是否启用自动选模型；默认关）。
-      operationId: get_auto_pick_settings_endpoint_v1_models_auto_pick_settings_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Get Auto Pick Settings Endpoint V1 Models Auto Pick Settings Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Get Auto Pick Settings Endpoint
-      tags:
-      - models
-    put:
-      description: '开/关自动选模型（模型管理员）。开关开时聊天在用户未显式指定
-
-        模型时用自动选型；显式 model_id 永远优先。'
-      operationId: put_auto_pick_settings_endpoint_v1_models_auto_pick_settings_put
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AutoPickSettingsRequest'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Put Auto Pick Settings Endpoint V1 Models Auto Pick Settings Put
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Put Auto Pick Settings Endpoint
-      tags:
-      - models
   /v1/models/discover:
     post:
       description: '用当前端点与 Key 拉一次上游模型列表，让用户点选而不是手打模型名。
@@ -41710,109 +41813,6 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Onboard Model
-      tags:
-      - models
-  /v1/models/presets:
-    get:
-      description: '提供方预设：只填默认 ``base_url`` 与模型名，**不预填任何密钥**。
-
-
-        刻意放在 ``/models/{model_id}`` 之前注册，否则会被动态路由吞掉。'
-      operationId: list_provider_presets_v1_models_presets_get
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response List Provider Presets V1 Models Presets Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: List Provider Presets
-      tags:
-      - models
-  /v1/models/presets/custom:
-    post:
-      description: 新厂商接入第一步：注册预设（校验与内置表同源，预设永不带 Key）。
-      operationId: register_preset_v1_models_presets_custom_post
-      parameters:
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CustomPresetPayload'
-        required: true
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Register Preset V1 Models Presets Custom Post
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Register Preset
       tags:
       - models
   /v1/models/providers:

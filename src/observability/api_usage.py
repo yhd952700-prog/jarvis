@@ -71,8 +71,8 @@ LEGACY_SURFACES: Dict[str, Dict[str, str]] = {
     "/v1/models": {
         "id": "B-13",
         "authority": "model_hub",
-        "clear_condition": "前端仍调用（实测 15 处引用）；调用方迁 model-hub"
-                           "后观察归零，旧凭证列删除走删除门",
+        "clear_condition": "前端调用已迁 model-hub（presets/auto-pick 旧路由已删，B13 分片2）；"
+                           "剩旧 catalog 面观察归零后删，旧凭证列删除走删除门",
     },
     "/v1/connection-center": {
         "id": "B-14",
