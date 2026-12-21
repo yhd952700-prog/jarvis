@@ -2710,22 +2710,28 @@ class SidecarSupervisor:
         # (92B, 91B twin): checking abandoned alone and
         # registering only at abandon time let a concurrent
         # wave each pass under the standing count.
-        with self._lock:
-            standing = sum(
-                1 for entry_child, entry_thread
-                in self._abandoned_calls
-                if entry_child is child
-                and entry_thread.is_alive()) + sum(
-                1 for entry_child, _entry_thread
-                in self._inflight_calls
-                if entry_child is child)
-            if standing >= _MAX_CONCURRENT_CALLS:
-                raise SidecarTimeout(
-                    f"sidecar method {method!r} circuit breaker "
-                    f"open: {standing} abandoned/in-flight calls "
-                    "already at the bound")
-            self._inflight_calls.append(entry)
+        # Registration and start share the cleanup try
+        # (113B): the reservation landed under the lock and
+        # only then entered the start try, so a Ctrl-C in
+        # that segment left it standing ident-None forever
+        # exactly as an interrupted start did (106B).
         try:
+            with self._lock:
+                standing = sum(
+                    1 for entry_child, entry_thread
+                    in self._abandoned_calls
+                    if entry_child is child
+                    and entry_thread.is_alive()) + sum(
+                    1 for entry_child, _entry_thread
+                    in self._inflight_calls
+                    if entry_child is child)
+                if standing >= _MAX_CONCURRENT_CALLS:
+                    raise SidecarTimeout(
+                        f"sidecar method {method!r} circuit "
+                        f"breaker open: {standing} "
+                        "abandoned/in-flight calls already "
+                        "at the bound")
+                self._inflight_calls.append(entry)
             thread.start()
         except BaseException:
             # Interrupted start (106B): a Ctrl-C in
@@ -2735,7 +2741,9 @@ class SidecarSupervisor:
             # is_fully_stopped although the thread never
             # ran. Remove only when it truly never
             # started; a thread that did start self-removes
-            # on finish (89B) and stands until then.
+            # on finish (89B) and stands until then. A cap
+            # refusal never registered, so the removal is
+            # a no-op there.
             if thread.ident is None:
                 with self._lock:
                     self._inflight_calls = [
@@ -3929,9 +3937,13 @@ class SidecarSupervisor:
                         if candidate is not thread]
 
         thread = threading.Thread(target=run, name=name, daemon=True)
-        with self._lock:
-            self._aux_threads.append(thread)
+        # Registration and start share the cleanup try
+        # (113B): a Ctrl-C between the ledger append and
+        # the start try left the unstarted entry standing
+        # exactly as an interrupted start did (106B).
         try:
+            with self._lock:
+                self._aux_threads.append(thread)
             thread.start()
         except BaseException:
             # Interrupted start (106B): Exception-only
@@ -4846,30 +4858,36 @@ class SidecarSupervisor:
         # Breaker, concurrency cap and registration in the one
         # lock segment (91B): checking the cap and appending in
         # separate segments let a concurrent flood all pass the
-        # check before any of them registered.
-        with self._lock:
-            entries = [
-                candidate
-                for candidate in self._bounded_calls.get(slot, [])
-                if candidate[1].is_alive()
-                or candidate[1].ident is None]
-            self._bounded_calls[slot] = entries
-            if any(entry_child is child and now >= deadline
-                   for entry_child, _thread, deadline in entries):
-                raise SidecarTimeout(
-                    f"sidecar {label} call still hung past its "
-                    "hard deadline; circuit breaker open")
-            if slot in ("health", "handshake"):
-                in_flight = sum(
-                    1 for entry_child, _thread, _deadline
-                    in entries if entry_child is child)
-                if in_flight >= _MAX_CONCURRENT_CONTROL_CALLS:
-                    raise SidecarTimeout(
-                        f"sidecar {label} call circuit breaker "
-                        f"open: {in_flight} concurrent calls "
-                        "already in flight")
-            entries.append(entry)
+        # check before any of them registered. Registration
+        # and start share the cleanup try (113B): a Ctrl-C
+        # between the append and the start try left the
+        # unstarted entry standing exactly as an interrupted
+        # start did (106B).
         try:
+            with self._lock:
+                entries = [
+                    candidate
+                    for candidate in
+                    self._bounded_calls.get(slot, [])
+                    if candidate[1].is_alive()
+                    or candidate[1].ident is None]
+                self._bounded_calls[slot] = entries
+                if any(entry_child is child and now >= deadline
+                       for entry_child, _thread, deadline
+                       in entries):
+                    raise SidecarTimeout(
+                        f"sidecar {label} call still hung past "
+                        "its hard deadline; circuit breaker open")
+                if slot in ("health", "handshake"):
+                    in_flight = sum(
+                        1 for entry_child, _thread, _deadline
+                        in entries if entry_child is child)
+                    if in_flight >= _MAX_CONCURRENT_CONTROL_CALLS:
+                        raise SidecarTimeout(
+                            f"sidecar {label} call circuit "
+                            f"breaker open: {in_flight} "
+                            "concurrent calls already in flight")
+                entries.append(entry)
             thread.start()
         except BaseException:
             # Interrupted start (106B): Exception-only
@@ -4879,7 +4897,9 @@ class SidecarSupervisor:
             # slot's circuit breaker wedged every later
             # health/handshake/shutdown beside a healthy
             # child. Remove only when it truly never
-            # started; a started thread self-removes.
+            # started; a started thread self-removes. A
+            # breaker/cap refusal never registered, so the
+            # removal is a no-op there.
             if thread.ident is None:
                 with self._lock:
                     entries = self._bounded_calls.get(slot, [])
@@ -4942,21 +4962,30 @@ class SidecarSupervisor:
         if not any(self._survivor_alive(c)
                    for c in candidates):
             return False
-        with self._lock:
-            if generation != self._generation:
-                return False
-            if (self._monitor is not None
-                    and self._monitor.is_alive()):
-                return False
-            self._stop_event.clear()
-            self._cleanup_survivor_only = True
-            self._cleanup_preserve_failed = preserve_failed
-            self._recovery_blocked_by_survivor = False
-            monitor = threading.Thread(
-                target=self._monitor_loop, args=(generation,),
-                name="dual-engine-sidecar-monitor", daemon=True)
-            self._monitor = monitor
+        # Registration and start share the cleanup try
+        # (113B): the pointer/flags landed under the lock
+        # and only then entered the start try, so a Ctrl-C
+        # in that segment left them standing over a
+        # monitor that never started exactly as an
+        # interrupted start did (106B).
+        monitor: threading.Thread | None = None
         try:
+            with self._lock:
+                if generation != self._generation:
+                    return False
+                if (self._monitor is not None
+                        and self._monitor.is_alive()):
+                    return False
+                self._stop_event.clear()
+                self._cleanup_survivor_only = True
+                self._cleanup_preserve_failed = preserve_failed
+                self._recovery_blocked_by_survivor = False
+                monitor = threading.Thread(
+                    target=self._monitor_loop,
+                    args=(generation,),
+                    name="dual-engine-sidecar-monitor",
+                    daemon=True)
+                self._monitor = monitor
             monitor.start()
         except BaseException as exc:
             # Interrupted start (106B): Exception-only
@@ -4966,18 +4995,27 @@ class SidecarSupervisor:
             # never started (a started monitor owns the
             # reap); a plain failure keeps the logged
             # manual-restart truth, an interruption
-            # re-raises untouched after the cleanup.
-            if monitor.ident is None:
+            # re-raises untouched after the cleanup. An
+            # interruption inside the registration segment
+            # itself may leave the flags set with no
+            # monitor object yet: clear the flag too, but
+            # never a pointer another monitor owns.
+            if monitor is None or monitor.ident is None:
                 with self._lock:
-                    if self._monitor is monitor:
+                    if monitor is not None \
+                            and self._monitor is monitor:
                         self._monitor = None
-                    self._cleanup_survivor_only = False
+                    if monitor is not None \
+                            or self._monitor is None \
+                            or not self._monitor.is_alive():
+                        self._cleanup_survivor_only = False
             if isinstance(exc, Exception):
                 logger.exception(
                     "dual-engine sidecar cleanup monitor "
                     "failed to start; survivor stays "
                     "manual-restart")
-                return monitor.ident is not None
+                return monitor is not None \
+                    and monitor.ident is not None
             raise
         return True
 
