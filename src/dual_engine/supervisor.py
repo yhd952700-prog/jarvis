@@ -3438,7 +3438,9 @@ class SidecarSupervisor:
             time.sleep(0.02)
         return True
 
-    def _contain_verify_proc(self, proc: subprocess.Popen) -> bool:
+    def _contain_verify_proc(
+            self, proc: subprocess.Popen,
+            reader: threading.Thread | None = None) -> bool:
         """Kill a node-verify process; register any survivor.
 
         Every verify exit path used to signal the group, wait
@@ -3454,9 +3456,24 @@ class SidecarSupervisor:
         child stands, else as a tracked survivor, so the
         abort/failure branches land honest FAILED and the
         cleanup monitor owns the reap. False when a survivor
-        stands; the caller keeps its own error/abort truth."""
-        child = _Child(proc=proc, token="")
-        if self._kill_child(child, wait_s=2.0):
+        stands; the caller keeps its own error/abort truth.
+
+        The verify reader is that child's pump (99B): a
+        kill-clean sweep (empty group, empty snapshot) over an
+        uncaptured setsid descendant holding the verify stdout
+        pipe read as contained, the reader's bounded join
+        result was discarded, and a clean version line passed
+        verify into a spawn RUNNING beside the live orphan --
+        the 97B/98B pipe-holder truth on the one face that
+        never learned it. A reader still blocked after the
+        bound registers the dead verify child as the survivor
+        (pump_threads carrying the reader, so _survivor_alive
+        holds it until pipe EOF) and verify fails closed."""
+        child = _Child(
+            proc=proc, token="",
+            pump_threads=(reader,) if reader is not None else ())
+        if self._kill_child(child, wait_s=2.0) \
+                and self._join_pump_threads((child,)):
             return True
         with self._lock:
             if (self._child is None
@@ -3678,11 +3695,11 @@ class SidecarSupervisor:
                 # A survivor registers here (84B) so the abort
                 # branch lands FAILED + cleanup reap instead
                 # of STOPPED over the orphan.
-                self._contain_verify_proc(proc)
+                self._contain_verify_proc(proc, reader)
                 raise
             time.sleep(0.01)
         if overflow:
-            contained = self._contain_verify_proc(proc)
+            contained = self._contain_verify_proc(proc, reader)
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"Node runtime --version output exceeds {cap} "
@@ -3692,7 +3709,7 @@ class SidecarSupervisor:
                    "kill; manual restart required"),
             )
         if proc.poll() is None:
-            contained = self._contain_verify_proc(proc)
+            contained = self._contain_verify_proc(proc, reader)
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
                 f"cannot execute Node runtime ({source}) "
@@ -3708,8 +3725,7 @@ class SidecarSupervisor:
         # survivor fails verify closed (84B): passing here
         # spawned the real child beside the live orphan, which
         # no report or reaper owned.
-        contained = self._contain_verify_proc(proc)
-        reader.join(timeout=1.0)
+        contained = self._contain_verify_proc(proc, reader)
         if not contained:
             raise SidecarError(
                 ErrorCode.SIDECAR_STARTUP_FAILED,
