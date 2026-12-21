@@ -977,6 +977,25 @@ def _create_bot(context: AccountContext, body: BotCreateRequest) -> Dict[str, An
         bot = get_workbench_store().create_bot(context.principal, fields)
     except RegistryFieldError as exc:
         raise _registry_422(exc) from exc
+    except Exception as exc:
+        # sidecar 故障明示降级（2026-12-21 审计 P1-2）：建 Bot 要过
+        # TS 核试用期判定，sidecar 挂掉时此前 SidecarUnavailableError
+        # 未捕获直达 500。判定权威在 TS 核，绝不 Python 伪造放行；
+        # 转 503 可读错误，Bot 不落库，恢复 sidecar 后重试即可。
+        from ..dual_engine.computer import SidecarUnavailableError
+
+        if isinstance(exc, SidecarUnavailableError):
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "sidecar_unavailable",
+                    "message": (
+                        "双引擎判定服务暂时不可用，员工没有创建成功；"
+                        "请到设置 → 系统健康重启双引擎后重试。"
+                    ),
+                },
+            ) from exc
+        raise
     if resolved:
         try:
             _sync_bot_binding(bot)

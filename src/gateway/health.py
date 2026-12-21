@@ -256,7 +256,37 @@ async def liveness_probe(request: Request) -> JSONResponse:
     from ..common.dependency_probe import missing_dependencies
 
     missing_deps = missing_dependencies()
-    health_status = "degraded" if missing_deps else "ok"
+
+    # sidecar 故障明示降级（2026-12-21 审计 P1-2）：双引擎判定核
+    # 硬故障（failed/stopped/急停）时建 Bot/成员判定成片 fail-closed，
+    # health 此前仍报 ok，用户无从自查。只读内存态分类（不拉起
+    # sidecar）；懒启动 not_started/启动中不是故障，不降级。未鉴权
+    # 探针只投影状态字段，不泄漏 last_error 路径/pid 等部署细节。
+    try:
+        from ..dual_engine.computer import sidecar_health_check
+
+        _sidecar = sidecar_health_check()
+    except Exception:  # noqa: BLE001 - 健康面不能因读取 sidecar 态中断
+        _sidecar = {
+            "status": "degraded",
+            "state": "unknown",
+            "display_status": "双引擎状态未知",
+            "user_message": "无法读取双引擎状态，相关判定可能已暂停。",
+            "needs_manual_restart": False,
+        }
+    sidecar_hard_down = (
+        _sidecar.get("state") in ("failed", "stopped", "unknown")
+        or bool(_sidecar.get("emergency_stopped"))
+        or bool(_sidecar.get("global_emergency_stop"))
+    )
+    sidecar_view = {
+        "status": "degraded" if sidecar_hard_down else _sidecar.get("status"),
+        "state": _sidecar.get("state"),
+        "display_status": _sidecar.get("display_status"),
+        "user_message": _sidecar.get("user_message"),
+        "needs_manual_restart": bool(_sidecar.get("needs_manual_restart")),
+    }
+    health_status = "degraded" if (missing_deps or sidecar_hard_down) else "ok"
 
     return JSONResponse(
         content={
@@ -276,12 +306,16 @@ async def liveness_probe(request: Request) -> JSONResponse:
                 "status": "degraded" if missing_deps else "healthy",
                 "missing": missing_deps,
             },
+            "dual_engine_sidecar": sidecar_view,
             "status_label": status_label(health_status),
             "user_message": (
                 "服务正在运行，但缺少核心运行依赖（"
                 + "、".join(item["package"] for item in missing_deps)
                 + "），对应能力已降级"
                 if missing_deps
+                else "服务正在运行，但双引擎判定服务不可用，"
+                "建员工/成员判定等能力已暂停；到设置 → 系统健康重启双引擎"
+                if sidecar_hard_down
                 else "服务正在运行，可以接收请求"
             ),
         },
