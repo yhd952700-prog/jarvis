@@ -16,11 +16,16 @@ Design guarantees
   ``master.key`` file fallback when no usable OS backend, legacy file
   stores keep unlocking). All on-disk artefacts are ``chmod 0600``
   and survive reload; rotation/re-key is recoverable.
-* ``require_secret_backend()`` is the fail-closed gate. With no usable backend
-  configured it raises ``SecretBackendUnavailable`` -- it NEVER falls back to an
-  in-memory plaintext store in a production context. An explicit dev-only
-  ephemeral backend is available behind ``JARVIS_SECRET_DEV_EPHEMERAL`` and is
-  clearly marked non-production.
+* ``require_secret_backend()`` is the fail-closed gate. A fresh install with
+  nothing configured defaults to the local encrypted store with a generated
+  KEK (OS keyring first, ``master.key`` 0600 fallback) so the vault is usable
+  out of the box for the single owner (2026-12-21 audit P1-1: it used to
+  503 forever until an env passphrase was set). It NEVER falls back to an
+  in-memory plaintext store in a production context, and an existing
+  passphrase-protected store still refuses to unlock without its passphrase
+  (no fresh store is invented over it). An explicit dev-only ephemeral
+  backend is available behind ``JARVIS_SECRET_DEV_EPHEMERAL`` and is clearly
+  marked non-production.
 """
 
 from __future__ import annotations
@@ -957,11 +962,17 @@ def require_secret_backend() -> SecretStore:
       1. ``JARVIS_SECRET_MASTER_PASSPHRASE`` -> encrypted local store.
       2. ``JARVIS_SECRET_KEY_FILE`` (exists) -> encrypted local store.
       3. Vault configured & reachable -> Vault store.
-      4. ``JARVIS_SECRET_DEV_EPHEMERAL`` -> explicit dev-only in-memory store.
-      5. otherwise -> raise ``SecretBackendUnavailable`` (NEVER in-memory).
+      4. ``JARVIS_SECRET_DEV_EPHEMERAL`` -> explicit dev-only in-memory store
+         (rejected in production posture: explicit misconfiguration).
+      5. otherwise -> encrypted local store with a generated KEK (OS
+         keyring first, ``master.key`` 0600 fallback). Fresh installs are
+         usable by default; an existing passphrase-protected store still
+         raises ``SecretBackendUnavailable`` here rather than being
+         silently replaced (NEVER in-memory plaintext).
 
-    In production (``is_production()``) only (1)-(3) are acceptable; the dev
-    ephemeral store is rejected and the gate hard-denies.
+    In production (``is_production()``) (1)-(3) and (5) are acceptable --
+    (5) is a real AES-GCM store, not an ephemeral fallback; only the dev
+    ephemeral store is rejected.
     """
     passphrase = _env_secret_passphrase()
     if passphrase:
@@ -988,12 +999,18 @@ def require_secret_backend() -> SecretStore:
             )
         return InMemorySecretStore()
 
-    raise SecretBackendUnavailable(
-        "no usable secret backend configured: set JARVIS_SECRET_MASTER_PASSPHRASE "
-        "(or JARVIS_SECRET_KEY_FILE) for an encrypted local store, configure Vault, "
-        "or set JARVIS_SECRET_DEV_EPHEMERAL for an explicit dev-only ephemeral store. "
-        "Refusing to run without a real backend."
+    # 全新安装默认可用（审计 P1-1）：生成型 KEK 本地加密库，与 model_hub
+    # 默认面同一机制（OS 钥匙串优先、master.key 0600 回落）。已有口令
+    # 保护库在此仍由 _unwrap_existing 拒绝解锁，绝不另造新库覆盖；
+    # 加密库不可用（缺 cryptography/目录不可写）也如实抛
+    # SecretBackendUnavailable，不降级明文/内存。
+    store_dir = get_env(_STORE_DIR_ENV) or _default_store_dir()
+    logger.info(
+        "secret backend: local encrypted store with generated KEK at %s "
+        "(set JARVIS_SECRET_MASTER_PASSPHRASE for passphrase protection)",
+        store_dir,
     )
+    return LocalEncryptedSecretStore(store_dir)
 
 
 _store_singleton: Optional[SecretStore] = None
