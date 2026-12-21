@@ -951,6 +951,74 @@ FunctionEnd
   RMDir "$SMPROGRAMS\Jarvis"
 !macroend
 
+; 卸载删数据询问（第九十五批 C，同 ISS usPostUninstall 与
+; BEFORE-INSTALL 承诺）：此前只有 ISS 面问「是否同时删除数据」
+; （默认否、连续两次确认、静默保留），本面卸载静默保留且从不
+; 询问，想干净移除账号库/JWT 与模型主密钥/Key 密文的用户无
+; 受支持路径。数据目录复用 un.JarvisCleanDataTraces 已解析的
+; 本副本自有目录（注册表优先、marker 兜底，删程序树前读好）；
+; 归属未解析/静默/目录不存在一律不问、保留。护栏防篡改
+; marker 把递归删指向程序树、系统/用户根或程序树父目录。
+Function un.JarvisOfferDeleteData
+  ${If} ${Silent}
+    Return
+  ${EndIf}
+  ${If} $JarvisDataDir == ""
+    Return
+  ${EndIf}
+  StrLen $R0 $JarvisDataDir
+  ${If} $R0 <= 3
+    Return
+  ${EndIf}
+  ; 去尾随反斜杠再比护栏（登记值可能带尾斜杠，盘根已挡）。
+  StrCpy $R1 $JarvisDataDir 1 -1
+  ${If} $R1 == "\"
+    IntOp $R0 $R0 - 1
+    StrCpy $JarvisDataDir $JarvisDataDir $R0
+  ${EndIf}
+  ${IfNot} ${FileExists} "$JarvisDataDir\*.*"
+    Return
+  ${EndIf}
+  ${If} $JarvisDataDir == $INSTDIR
+  ${OrIf} $JarvisDataDir == "$INSTDIR\"
+  ${OrIf} $JarvisDataDir == $WINDIR
+  ${OrIf} $JarvisDataDir == $SYSDIR
+  ${OrIf} $JarvisDataDir == $PROGRAMFILES
+  ${OrIf} $JarvisDataDir == $PROGRAMFILES64
+  ${OrIf} $JarvisDataDir == $PROFILE
+  ${OrIf} $JarvisDataDir == $DOCUMENTS
+  ${OrIf} $JarvisDataDir == $DESKTOP
+  ${OrIf} $JarvisDataDir == $LOCALAPPDATA
+  ${OrIf} $JarvisDataDir == $APPDATA
+  ${OrIf} $JarvisDataDir == $TEMP
+    Return
+  ${EndIf}
+  ; 数据目录是程序树父目录（或反之嵌套）同样不问：安装护栏
+  ; 本就拒绝互为子目录，出现即登记/marker 已被篡改。
+  StrLen $R0 $JarvisDataDir
+  StrCpy $R1 $INSTDIR $R0
+  StrCpy $R2 $INSTDIR 1 $R0
+  ${If} $R1 == $JarvisDataDir
+  ${AndIf} $R2 == "\"
+    Return
+  ${EndIf}
+  StrLen $R0 $INSTDIR
+  StrCpy $R1 $JarvisDataDir $R0
+  StrCpy $R2 $JarvisDataDir 1 $R0
+  ${If} $R1 == $INSTDIR
+  ${AndIf} $R2 == "\"
+    Return
+  ${EndIf}
+  MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "是否同时删除数据目录？$\r$\n$\r$\n$JarvisDataDir$\r$\n$\r$\n里面可能有：账号库/会话库/模型库、JWT 签名密钥、模型主密钥、账号口令校验材料、模型 Key 密文、对话历史与审计记录。$\r$\n$\r$\n选择「否」= 全部保留，以后重装可直接继续使用（仍需重装后重新登录）。$\r$\n选择「是」= 进入二次确认，确认后永久删除，无法恢复。" IDYES jarvis_data_second_confirm
+  Return
+  jarvis_data_second_confirm:
+  MessageBox MB_YESNO|MB_ICONSTOP|MB_DEFBUTTON2 "二次确认：将永久删除数据目录，且无法恢复。$\r$\n$\r$\n$JarvisDataDir$\r$\n$\r$\n确定要删除吗？" IDYES jarvis_data_delete
+  Return
+  jarvis_data_delete:
+  RMDir /r "$JarvisDataDir"
+  DetailPrint "已按两次确认删除数据目录：$JarvisDataDir"
+FunctionEnd
+
 Section "Uninstall"
   ; 递归删目录前的最后护栏（AUDIT2 A2-04）：先过目录黑名单，再校验
   ; 目录内确有 Jarvis 标志文件；任一不满足即中止卸载、不删任何文件，
@@ -1111,5 +1179,7 @@ Section "Uninstall"
   ; 对称口径）：ISS 卸载删 NSI 面 Uninstall-Jarvis.exe 见其
   ; [UninstallDelete]，换面覆盖后卸载不留对方卸载器孤儿。
   RMDir /r "$INSTDIR"
-  ; 数据目录（默认 D:\JarvisData）有意保留，不删除。
+  ; 数据目录默认保留（第九十五批 C）：交互卸载在此询问是否
+  ; 同时删除（默认否、两次确认），静默卸载直接保留，同 ISS。
+  Call un.JarvisOfferDeleteData
 SectionEnd
