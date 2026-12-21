@@ -864,6 +864,9 @@ import psutil  # noqa: F401
 # HTTP 与 JS 桥。少任何一个，安装版双击后不是 ImportError 就是窗口起不来。
 # 这里显式导入整条栈，让实测 import 图把 5 个发行包及其传递依赖带进 payload。
 import webview  # noqa: F401
+# limits: src/common/rate_counting.py 函数体内惰性 import，启动图覆盖
+# 不到；缺它网关启动即 RateCountingError（Windows CI 2026-12-21 实测）。
+import limits  # noqa: F401
 import bottle  # noqa: F401
 import proxy_tools  # noqa: F401
 import clr_loader  # noqa: F401
