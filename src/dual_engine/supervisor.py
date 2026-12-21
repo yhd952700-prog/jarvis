@@ -3835,8 +3835,19 @@ class SidecarSupervisor:
         def _loop() -> None:
             while not stop.is_set():
                 cls._capture_descendants(proc)
-                if not until_stopped \
-                        and proc.poll() is not None:
+                if proc.poll() is not None and (
+                        not until_stopped
+                        or not cls._process_group_alive(proc)):
+                    # An until_stopped loop whose group and
+                    # captured tree are all dead has nothing
+                    # left to capture (119B): every root it
+                    # could walk is gone, so continuing only
+                    # rescans /proc forever. This is also the
+                    # lost-handle backstop below -- a loop
+                    # nobody can stop still ends once the
+                    # shutdown kill lands, instead of standing
+                    # in the aux ledger permanently and
+                    # wedging is_fully_stopped shut.
                     return
                 stop.wait(0.05)
 
@@ -3848,8 +3859,22 @@ class SidecarSupervisor:
         # clean. Self-removing on finish; a start failure
         # removes the registration and propagates exactly
         # as the untracked start did.
-        thread = self._start_aux_thread(
-            "dual-engine-descendant-capture", _loop)
+        try:
+            thread = self._start_aux_thread(
+                "dual-engine-descendant-capture", _loop)
+        except BaseException:
+            # Interrupted start over a started thread (119B,
+            # 106B pattern): the caller never receives the
+            # (stop, thread) handle -- _shutdown_child guards
+            # this start with except Exception only -- so an
+            # until_stopped loop nobody can stop rescanned
+            # /proc every 50ms forever, past the child's
+            # death, its aux entry standing permanently.
+            # Set the stop event here, the one place that
+            # still holds it, then re-raise untouched; a
+            # thread that never started has no loop to stop.
+            stop.set()
+            raise
         return stop, thread
 
     @staticmethod

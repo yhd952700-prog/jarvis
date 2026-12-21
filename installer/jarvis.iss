@@ -1840,7 +1840,7 @@ end;
   DisplayVersion，都不写 Windows Installer 登记标配的数字
   VersionMajor/VersionMinor，winget/Intune/SCCM 按数字版号
   做清单检测读不到；63C 同步只刷 DisplayVersion，换面覆盖
-  升级还会留数字版号陈旧。主/次号从 {#AppVersion} 经既有
+  升级还会留数字版号陈旧。主/次号从 (#AppVersion) 经既有
   溢出守卫段解析派生（绝不写死），解析不了返回 False、
   同步跳过不写假数字。本面 _is1 蜂巢由下方同目录同步一并
   写（同目录守卫内），不依赖 Inno 本体是否自写这两值。 }
@@ -2502,12 +2502,12 @@ begin
       -NoDesktopShortcut/-NoStartMenuShortcut 与 NSI
       /NODESKTOP//NOSTARTMENU 经收尾 PS1 的 55C/56C 口径）：
       取消 desktopicon（或 /TASKS=!desktopicon）此前只不建新
-      桌面链，上次装的 {autodesktop}\Jarvis.lnk 原样留着，取消
-      等于没取消；/NOICONS 同理只清 InstallDelete 的 {group}，
-      PS1 面建的顶层 {userprograms}\Jarvis.lnk 残留。只删与各面
-      卸载删除集一致的已知链名；{group} 仍归 InstallDelete 按
+      桌面链，上次装的 (autodesktop)\Jarvis.lnk 原样留着，取消
+      等于没取消；/NOICONS 同理只清 InstallDelete 的 (group)，
+      PS1 面建的顶层 (userprograms)\Jarvis.lnk 残留。只删与各面
+      卸载删除集一致的已知链名；(group) 仍归 InstallDelete 按
       解析组名清，不另删默认组，/GROUP= 验收隔离不受影响。
-      桌面链删除用与 Icons 建链同一 {autodesktop} 常量，
+      桌面链删除用与 Icons 建链同一 (autodesktop) 常量，
       lowest/allusers 两种模式都删到建链的那个位置。桌面已知
       链两名同删（第五十九批 C）：PS1 名 Jarvis.lnk 与 ISS 自有
       AppName 名「Jarvis · 贾维斯.lnk」——58C 只删前者，取消
@@ -2518,7 +2518,7 @@ begin
       TrackStaleLinkDelete(ExpandConstant('{autodesktop}\Jarvis · 贾维斯.lnk'));
       { 双位置同删（第七十批 C，同 UninstallDelete）：上次全机
         装的链在公共桌面、PS1/单用户装的在用户桌面，只删
-        {autodesktop} 随本次模式解析的那一处，另一处 opt-out
+        (autodesktop) 随本次模式解析的那一处，另一处 opt-out
         后原样留着。无权限删公共位置时 DeleteFile 只返回
         False，不阻断安装。 }
       TrackStaleLinkDelete(ExpandConstant('{userdesktop}\Jarvis.lnk'));
@@ -2542,7 +2542,7 @@ begin
     begin
       TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis.lnk'));
       { 公共开始菜单同集删（第七十批 C）：全机装的组链在
-        {commonprograms}，本次单用户 /NOICONS 时 {group} 解析
+        (commonprograms)，本次单用户 /NOICONS 时 (group) 解析
         到用户组、InstallDelete 清不到公共组，已知链名逐个删、
         组目录空才删（RemoveDir 非空自动失败），不递归。 }
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis.lnk'));
@@ -2557,9 +2557,9 @@ begin
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
       TrackStaleGroupDirDelete(ExpandConstant('{commonprograms}\Jarvis'));
       { 用户组同集删（第九十四批 C）：全机 /NOICONS 时
-        InstallDelete {group} 解析到公共组，用户组已知集
+        InstallDelete 段的 (group) 解析到公共组，用户组已知集
         此前无人删，取消开始菜单后用户组原样留着；单用户
-        时 {group} 已整组清过，此处逐个删为空操作。组名守卫
+        时 (group) 已整组清过，此处逐个删为空操作。组名守卫
         保 /GROUP= 验收隔离，不碰真实 Jarvis 组。 }
       if WizardGroupValue = 'Jarvis' then
       begin
@@ -2652,7 +2652,7 @@ begin
     { 覆盖残留清理失败显性化（第一百零三批 C，同 zip PS1 警告
       继续与 NSI 经收尾 PS1 同口径）：按新包 prune-manifest.json
       删剪枝旧件 + config 下新版已不随包的旧配置（production.yaml
-      /docker.env 等，清单由新包提供、已覆盖到 {app}，新版恢复
+      /docker.env 等，清单由新包提供、已覆盖到 (app)，新版恢复
       的文件不会被误删；关闭剪枝时 enabled=false 空转）。此前
       本面在 Run 裸跑、Inno 忽略退出码，残留被锁/半删时旧
       配置与新版混跑仍报安装成功，PS1 面却显性警告。改在此
@@ -2770,7 +2770,7 @@ begin
         HasEstimatedSize := RegQueryDWordValue(HKCU, UninstallKeyPath,
           'EstimatedSize', EstimatedSizeKb);
       { 数字版号回填值（第八十六批 C，同 NSI 面新登记与 PS1
-        同段）：主/次号从 {#AppVersion} 派生，解析不了下方
+        同段）：主/次号从 (#AppVersion) 派生，解析不了下方
         同步跳过、绝不写假数字。 }
       HasVersionMajorMinor := AppVersionMajorMinor(
         VersionMajorValue, VersionMinorValue);
@@ -2985,7 +2985,7 @@ begin
           写入的蜂巢亦同。 }
         TrackBackfillRegWrite(RegWriteDWordValue(HKCU, UninstallKeyPath, 'Language', 2052));
         { 安装来源回填（第八十八批 C）：_is1 登记同理补
-          InstallSource 为本安装器源目录 {src}；本面自有蜂
+          InstallSource 为本安装器源目录 (src)；本面自有蜂
           巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
           值，未被 Inno 本次写入的蜂巢亦同。 }
         TrackBackfillRegWrite(RegWriteStringValue(HKCU, UninstallKeyPath,
@@ -3060,7 +3060,7 @@ begin
           写入的蜂巢亦同。 }
         TrackBackfillRegWrite(RegWriteDWordValue(HKLM, UninstallKeyPath, 'Language', 2052));
         { 安装来源回填（第八十八批 C）：_is1 登记同理补
-          InstallSource 为本安装器源目录 {src}；本面自有蜂
+          InstallSource 为本安装器源目录 (src)；本面自有蜂
           巢亦经此同目录同步补齐，不依赖 Inno 本身是否写该
           值，未被 Inno 本次写入的蜂巢亦同。 }
         TrackBackfillRegWrite(RegWriteStringValue(HKLM, UninstallKeyPath,
@@ -3237,6 +3237,54 @@ begin
       UninstallResidue := UninstallResidue + Path +
         '（空的 Jarvis 组目录）';
     end;
+  end;
+end;
+
+{ 卸载后程序目录清单外残留扫描（第一百一十九批 C，同 NSI
+  整树删后复核与 zip 手动卸载指引确认程序目录已删口径；
+  98C 只闭 NSI/zip 两面）：Inno 只删安装清单文件与
+  UninstallDelete 列明集，清单外运行残留——purge_pycache
+  失败留下的 __pycache__ 树（[UninstallRun] 忽略退出码、
+  脚本自身吞 rmtree 错误）、非空的 logs/data/plugins
+  （dirifempty 只删空目录）、被锁的 bootstrap.log/
+  data-dir.txt——留在程序目录里无人告知，快捷方式与登记
+  已删、残留成无入口孤儿而卸载报成功。usPostUninstall
+  残留汇总前扫描程序目录顶层，只排除卸载器本体文件
+  unins000.exe/.dat（Inno 在本步之后自删，含之则每次
+  卸载必误报），其余仍在的顶层名登记 UninstallResidue
+  点名告知（静默写日志）；只告知不删除，清单外可能是
+  用户自加件，绝不替用户删。 }
+procedure RegisterAppTreeResidue;
+var
+  FindRec: TFindRec;
+  Names: String;
+begin
+  Names := '';
+  if FindFirst(ExpandConstant('{app}') + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') and
+           (FindRec.Name <> 'unins000.exe') and
+           (FindRec.Name <> 'unins000.dat') then
+        begin
+          if Names <> '' then
+            Names := Names + '、';
+          Names := Names + FindRec.Name;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+  if Names <> '' then
+  begin
+    Log('卸载：程序目录仍有残留：' + ExpandConstant('{app}') +
+        '（' + Names + '），继续清理其余项。');
+    if UninstallResidue <> '' then
+      UninstallResidue := UninstallResidue + #13#10;
+    UninstallResidue := UninstallResidue + ExpandConstant('{app}') +
+      '（程序目录仍有残留，请手动删除：' + Names + '）';
   end;
 end;
 
@@ -3723,6 +3771,10 @@ begin
       残留清单点名告知，非空（用户自加件）不删不误报。 }
     TryDeleteOwnedEmptyDir(ExpandConstant('{userprograms}\Jarvis'));
     TryDeleteOwnedEmptyDir(ExpandConstant('{commonprograms}\Jarvis'));
+    { 程序目录清单外残留扫描（第一百一十九批 C）：已知链与
+      空组目录复核后、残留汇总前扫程序目录顶层，清单外
+      运行残留仍在即登记残留清单点名告知，只告知不删除。 }
+    RegisterAppTreeResidue;
     { 应用自有残留清单：删不掉的文件已经跳过，其余内容照常清理完。
       静默卸载只写日志；交互模式额外告知，并说明重启后通常会自动清除。 }
     if UninstallResidue <> '' then
