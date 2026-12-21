@@ -1733,3 +1733,22 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   窗口查询上抛）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine selfupgrade state — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/selfupgrade-state.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  自升级状态机判定（十二合法状态/六瞬态、崩溃恢复
+  瞬态计一次失败、失败计数+1 达上限 LOCKED 否则
+  FAILED 且 journal 事件随判定、成功 DONE 清零、
+  解锁须理由回 IDLE 清零、enter 未知状态拒绝）
+  自 Python selfupgrade/state.py 移入本核
+  （Python 适配 src/dual_engine/selfupgrade_state.py，
+  快照落盘/历史/journal/known-good 留 Python，仅
+  typed facts 进 IPC，attempt_id/last_error/detail/
+  reason 文本/历史/路径不进；global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed（状态
+  转移与崩溃恢复上抛）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

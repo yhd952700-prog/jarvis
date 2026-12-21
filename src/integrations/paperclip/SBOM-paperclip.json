@@ -1673,6 +1673,29 @@
         "src/compliance/breach.py"
       ],
       "wiring_status": "wired default on: breach window"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, transitions and recovery raise, no fabricated state)",
+      "jarvis_path": "src/dual_engine/selfupgrade_state.py",
+      "jarvis_paths": [
+        "src/dual_engine/selfupgrade_state.py",
+        "sidecar/src/selfupgrade-state.ts",
+        "src/selfupgrade/state.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-sixth batch A (2026-12-20): self-upgrade state-machine judgement: twelve known states / six transient states, crash recovery counts one failure for a transient snapshot, failure increments the consecutive-failure counter and locks at the cap (LOCKED at or past it, FAILED below, journal event follows), success DONE cleared, unlock requires a reason and lands IDLE cleared, enter refuses unknown states true-ported to TypeScript sole authority sidecar/src/selfupgrade-state.ts (IPC selfupgrade.state, global_legacy Space envelope guard, fail-closed no fallback); Python src/selfupgrade/state.py judgement deleted, adapter only over src/dual_engine/selfupgrade_state.py (snapshot persistence, history, journal and known-good records stay Python single truth; only typed facts -- state enum string, consecutive-failure/cap numeric facts, detail/reason presence booleans -- cross IPC, never an attempt id, last-error/detail/reason text, history entry or path). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/selfupgrade-state.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/selfupgrade/state.py"
+      ],
+      "wiring_status": "wired default on: selfupgrade state"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
