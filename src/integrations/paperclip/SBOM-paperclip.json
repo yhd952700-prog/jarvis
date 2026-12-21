@@ -1535,6 +1535,29 @@
         "src/cli/benchmark_commands.py"
       ],
       "wiring_status": "wired default on: benchmark judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, no injection, no fabricated verdict)",
+      "jarvis_path": "src/dual_engine/knowledge_gate.py",
+      "jarvis_paths": [
+        "src/dual_engine/knowledge_gate.py",
+        "sidecar/src/knowledge-gate.ts",
+        "src/gateway/knowledge_context.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine seventy-ninth batch A (2026-12-20): gateway knowledge-injection gate judgement (authoritative verdict normalization, legacy union signals, score-anomaly veto, gateway score gate with Python sort/qualified filtering, env threshold parsing and zero-threshold escape) true-ported to TypeScript sole authority sidecar/src/knowledge-gate.ts (IPC knowledge.gate, global_legacy Space envelope guard, fail-closed no fallback); Python src/gateway/knowledge_context.py judgement deleted, adapter only over src/dual_engine/knowledge_gate.py (service search, Space scoping, env reading, text assembly, citation sources, logging and rendering stay Python single truth; only typed facts -- status/reason enum code points, score facts with kind tags, marker truthiness booleans, env code points and indices -- cross IPC, never the query, fragment text, a document id, user text or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/knowledge-gate.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/knowledge_context.py"
+      ],
+      "wiring_status": "wired default on: knowledge gate"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

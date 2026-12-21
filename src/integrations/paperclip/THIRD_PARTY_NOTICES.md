@@ -1167,3 +1167,13 @@ SOFTWARE.
   space_id/benchmark_judgement_space_id cross-space claim
   refused); JARVIS benchmark judgement rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine seventy-ninth batch A: knowledge gate core (2026-12-20)
+- sidecar/src/knowledge-gate.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC knowledge.gate with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/knowledge_gate_space_id cross-space claim
+  refused); JARVIS knowledge gate rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).

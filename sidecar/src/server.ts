@@ -122,6 +122,7 @@ import { dispatchStatusRender } from "./status-render.ts";
 import { dispatchHealthJudgement } from "./health-judgement.ts";
 import { dispatchBenchmarkJudgement } from "./benchmark-judgement.ts";
 import { dispatchLayoutRatios } from "./layout-ratios.ts";
+import { dispatchKnowledgeGate } from "./knowledge-gate.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -477,7 +478,8 @@ async function dispatch(
     case "status.render":
     case "health.judgement":
     case "benchmark.judgement":
-    case "layout.ratios": {
+    case "layout.ratios":
+    case "knowledge.gate": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -941,6 +943,12 @@ async function dispatch(
                                               })
                                           : method === "layout.ratios"
                                             ? dispatchLayoutRatios({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "knowledge.gate"
+                                            ? dispatchKnowledgeGate({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
