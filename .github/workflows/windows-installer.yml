@@ -302,6 +302,8 @@ jobs:
           Copy-Item installer\jarvis.iss "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Force
           Push-Location "$env:RUNNER_TEMP\old-tree"
           $env:JARVIS_BUILD_ALLOW_DIRTY = "1"
+          # Old payload import graph needs taskiq (removed from current deps)
+          & "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe" -m pip install -q taskiq==0.13.0 taskiq-dependencies==1.5.7
           powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1 `
             -PythonExe "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe" -SkipSigning -SkipSmoke
           Pop-Location
