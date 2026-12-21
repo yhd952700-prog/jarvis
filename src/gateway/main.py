@@ -3652,6 +3652,10 @@ def get_app() -> FastAPI:
     # Space 隔离分目录，唯一权威 src.ai.code_graph，未装 extra 诚实不可用。
     from .code_graph_api import router as code_graph_router
     app.include_router(code_graph_router)
+    # 技术组薄切片（候选入列 2026-12-21）：日志分析/API 调试/数据库
+    # 只读守卫，Space 成员门，唯一权威 src.tech_ops；外发审批门不自批。
+    from .tech_ops_api import router as tech_ops_router
+    app.include_router(tech_ops_router)
     # 通用企业邮箱 IMAP/SMTP（企业应用真操作线）：Space 门 +
     # 发信恒审批，密码只用于本次连接不存储。
     from .enterprise_mail_api import router as enterprise_mail_router
