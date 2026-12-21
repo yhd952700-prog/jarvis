@@ -673,6 +673,14 @@ Section "Jarvis 程序文件" SecMain
   ; 齐（27C 半装入口完整）；旧登记由 PS1/ISS 换面覆盖同目录
   ; 同步回填（63C 同段），zip 面无卸载器不新建入口。
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Language" 2052
+  ; 安装来源登记（第八十八批 C）：三面卸载登记此前都不写
+  ; 标准 InstallSource，清单/支持工具读不到这份副本从哪装
+  ; 的。写安装器所在目录 $EXEDIR，收尾 PS1 之前写齐（27C
+  ; 半装入口完整）；收尾 PS1 在 $INSTDIR 运行、其
+  ; $PSScriptRoot 是安装目录本身，-SkipCopy 面绝不回填此值
+  ; 覆盖真源。旧登记由 PS1（zip 源目录）/ISS（{src}）换面
+  ; 覆盖同目录同步回填，zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallSource" "$EXEDIR"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Publisher" "LIUHAO GLOBAL"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
   ; 静默卸载登记（第七十三批 C，同 ISS 面 Inno 自动写的

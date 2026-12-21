@@ -995,6 +995,16 @@ try {
     # 缺失、清单语言检测读不到；写 zh-CN 2052。同目录守卫同
     # 上，绝不新建别面入口。
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Language" -Value 2052
+    # 安装来源回填（第八十八批 C，同 NSI 面新登记）：三面
+    # 卸载登记此前都不写 InstallSource，清单/支持工具读不
+    # 到这份副本从哪装的。zip 面本脚本在解压源目录运行，
+    # $PSScriptRoot 即真源；-SkipCopy 是 NSI 收尾面、本脚本
+    # 在安装目录运行，$PSScriptRoot 是安装目录本身，回填会
+    # 覆盖 NSI 刚写的 $EXEDIR 真源，故该面绝不回填。同目录
+    # 守卫同上，绝不新建别面入口。
+    if (-not $SkipCopy -and $PSScriptRoot) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "InstallSource" -Value $PSScriptRoot
+    }
   }
   foreach ($is1Path in @(
       "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
@@ -1050,6 +1060,12 @@ try {
       # 产品语言回填（第八十七批 C）：_is1 登记同理补 Language
       # zh-CN 2052，未被 Inno 本次写入的蜂巢亦经此补齐。
       Set-ItemProperty -Path $is1Path -Name "Language" -Value 2052
+      # 安装来源回填（第八十八批 C）：_is1 登记同理补
+      # InstallSource 为 zip 源目录；-SkipCopy 收尾面同理
+      # 不回填（$PSScriptRoot 为安装目录本身，非真源）。
+      if (-not $SkipCopy -and $PSScriptRoot) {
+        Set-ItemProperty -Path $is1Path -Name "InstallSource" -Value $PSScriptRoot
+      }
     }
   }
   # 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与

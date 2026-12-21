@@ -3146,3 +3146,50 @@ def test_uninstall_entry_language_all_faces() -> None:
         "ISS 覆盖旧登记未回填 Language（NSI 项与两蜂巢 _is1 项）")
     assert "'Language', 1033" not in post, (
         "ISS 把安装器英文文案回退误登记为产品语言")
+
+
+def test_uninstall_entry_install_source_all_faces() -> None:
+    """Eighty-eighth C: no face writes the standard ARP
+    InstallSource value, so inventory/support tooling cannot
+    tell where the installed copy was installed from however
+    it was installed, and overlaying from another face leaves
+    a pre-existing entry missing or stale.  NSI must register
+    InstallSource=$EXEDIR on its own entry before the
+    finishing PS1 (27C half-install completeness); the ISS
+    same-dir sync must backfill ExpandConstant('{src}') on
+    the NSI entry and both _is1 hives; the zip PS1 backfills
+    $PSScriptRoot (the extracted source tree it runs from)
+    on both entries.  The PS1 must not backfill under
+    -SkipCopy: that is the NSI finishing run, which executes
+    from $INSTDIR, so $PSScriptRoot there is the install dir
+    itself and would clobber the true $EXEDIR source NSI just
+    wrote.  Same-dir guard as above, never create another
+    face's entry; the zip face owns no entry.
+    """
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # NSI registers its own source dir on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "InstallSource" "$EXEDIR"'
+    ) in NSI, "NSI 卸载登记未写 InstallSource，安装来源读不到"
+    # PS1 backfills the zip source tree on both entries, but
+    # never under -SkipCopy (NSI finishing run from $INSTDIR).
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "InstallSource"') == 2, (
+        "PS1 覆盖旧登记未回填 InstallSource（NSI 项与 _is1 项）")
+    assert sync.count('-Name "InstallSource" -Value $PSScriptRoot') == 2, (
+        "PS1 回填 InstallSource 不是 zip 源目录 $PSScriptRoot")
+    assert sync.count("-not $SkipCopy") >= 2, (
+        "PS1 -SkipCopy 收尾面会以安装目录冒充 InstallSource")
+    # ISS backfills its setup source dir in the same-dir sync:
+    # the NSI entry plus both _is1 hives.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count("'InstallSource',") >= 3, (
+        "ISS 覆盖旧登记未回填 InstallSource（NSI 项与两蜂巢 _is1 项）")
+    assert post.count("ExpandConstant('{src}')") >= 3, (
+        "ISS 回填 InstallSource 不是安装器源目录 {src}")
