@@ -649,6 +649,15 @@ Section "Jarvis 程序文件" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallDate" "$R4$R3$R2"
   ${GetSize} "$INSTDIR" "/S=0K" $R2 $R3 $R4
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "EstimatedSize" $R2
+  ; 无修改/修复入口登记（第七十六批 C）：三面都没有 ModifyPath
+  ; 修改程序，本面手写登记此前不写 NoModify/NoRepair，应用和
+  ; 功能给 NSI 入口留一个无修改程序可去的「修改」按钮（Windows
+  ; 回退到 UninstallString，点修改可能拉起卸载器），ISS 入口则
+  ; 只有卸载。两 DWORD 写 1 与产品实际形态一致；旧登记由
+  ; PS1/ISS 换面覆盖同目录同步回填（63C 同段），zip 面无卸载
+  ; 器不新建入口。
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "NoModify" 1
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "NoRepair" 1
   ; 跨面版本登记（第六十三批 C）：本面 HKLM Version/DisplayVersion 上面
   ; 已写新版；ISS _is1 两蜂巢 DisplayVersion 由收尾 PS1 同目录同步刷新，
   ; ISS/zip 覆盖本面时同理刷新本面 HKLM 版本登记，不留陈旧版号。
