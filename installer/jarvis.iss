@@ -2432,6 +2432,23 @@ begin
     StaleLinkDeleteFailed := True;
 end;
 
+{ 空组目录删除跟踪（第一百一十七批 C，同 zip PS1 用户空组
+  目录 116C/公共空组目录 114C 删后复核收集残留口径，NSI 经
+  收尾 PS1 同口径）：opt-out 与单位置去重四处此前裸
+  RemoveDir、返回值全丢弃，已知链删净但空 Jarvis 组目录被
+  锁/公共位置无权限时空组残留开始菜单而安装报成功。空才
+  删，删后仍在且仍空记失败汇总警告继续不阻断；目录非空
+  （用户自加件）不删不误报，删后被放入文件亦不误报。 }
+procedure TrackStaleGroupDirDelete(const Path: String);
+begin
+  if DirExists(Path) and (not DataDirHasContent(Path)) then
+  begin
+    RemoveDir(Path);
+    if DirExists(Path) and (not DataDirHasContent(Path)) then
+      StaleLinkDeleteFailed := True;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Marker: TArrayOfString;
@@ -2530,7 +2547,7 @@ begin
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
       TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
-      RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
+      TrackStaleGroupDirDelete(ExpandConstant('{commonprograms}\Jarvis'));
       { 用户组同集删（第九十四批 C）：全机 /NOICONS 时
         [InstallDelete] {group} 解析到公共组，用户组已知集
         此前无人删，取消开始菜单后用户组原样留着；单用户
@@ -2548,7 +2565,7 @@ begin
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
-        RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
+        TrackStaleGroupDirDelete(ExpandConstant('{userprograms}\Jarvis'));
       end;
     end;
     { 开始菜单单位置去重（第九十四批 C）：本面顶层链与组链
@@ -2574,7 +2591,7 @@ begin
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{userprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
-        RemoveDir(ExpandConstant('{userprograms}\Jarvis'));
+        TrackStaleGroupDirDelete(ExpandConstant('{userprograms}\Jarvis'));
       end
       else
       begin
@@ -2588,7 +2605,7 @@ begin
         TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\Jarvis · 贾维斯.lnk'));
         TrackStaleLinkDelete(ExpandConstant('{commonprograms}\Jarvis\卸载 Jarvis · 贾维斯.lnk'));
-        RemoveDir(ExpandConstant('{commonprograms}\Jarvis'));
+        TrackStaleGroupDirDelete(ExpandConstant('{commonprograms}\Jarvis'));
       end;
     end;
     { marker 必须 UTF-8（带 BOM）：安装路径可能含中文/非 ASCII 字符，用系统
@@ -3115,11 +3132,12 @@ begin
     if StaleLinkDeleteFailed then
     begin
       Log('警告：旧快捷方式未能删除，安装继续；已取消或去重的' +
-        '快捷方式仍残留，可能指向旧位置。');
+        '快捷方式或空的 Jarvis 组目录仍残留，可能指向旧位置。');
       if not WizardSilent then
         MsgBox('警告：旧快捷方式未能删除，安装继续；已取消或' +
-          '去重的快捷方式仍残留（文件被锁或公共位置无权限），' +
-          '请手动删除桌面/开始菜单里的 Jarvis 快捷方式。',
+          '去重的快捷方式或空的 Jarvis 组目录仍残留（文件被锁' +
+          '或公共位置无权限），请手动删除桌面/开始菜单里的 ' +
+          'Jarvis 快捷方式与空的 Jarvis 组目录。',
           mbError, MB_OK);
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
