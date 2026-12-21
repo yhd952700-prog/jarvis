@@ -621,9 +621,9 @@ dependencies = [
     # 分发，NOTICE/SBOM 再生归合并协调员）。此前在 voice extra 声明
     # （faster-whisper 解码路）但 src 零直 import；唤醒/声纹已是随包
     # 正式功能，其解码权威与 sherpa 同理必须随包，故升运行期依赖，
-    # voice extra 不再重复声明。钉 14.x：faster-whisper 1.2.1 + av 19
+    # voice extra 不再重复声明。钉 14.0-14.2：14.3/14.4 只有 sdist 无 Windows wheel，CI 实测源码构建缺 FFmpeg 头失败；faster-whisper 1.2.1 + av 19
     # 不兼容（metadata_errors 参数被删，见 src/voice/stt.py 兜底路）。
-    "av>=14,<15",
+    "av>=14,<14.3",
     # ---- Pillow / numpy：src/ 直接 import，此前只靠传递依赖"碰巧可 import" ----
     # Pillow（import PIL）：src/media/providers.py:32 顶层
     #   `from PIL import Image, ImageDraw, ImageFont`（程序化渲染 + 图片验盘），

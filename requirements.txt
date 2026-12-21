@@ -85,7 +85,7 @@ authlib==1.9.5
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   fastmcp-slim
-av==14.4.0
+av==14.2.0
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
