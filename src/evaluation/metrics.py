@@ -192,6 +192,14 @@ def meteor_score(
     This is a simplified implementation. Full METEOR includes stemming
     and synonym matching.
 
+    Judgement (unigram match, precision/recall F-mean,
+    greedy fragment-chunk penalty) is the TS sole
+    authority (evaluation-aggregate.ts, IPC
+    evaluation.aggregate); tokens identity-encode to
+    integer codes here and token text never crosses
+    IPC. ``alpha`` is accepted and never used, as
+    before. Core unavailable fails closed.
+
     Args:
         reference: Reference text
         hypothesis: Generated text
@@ -204,52 +212,9 @@ def meteor_score(
     """
     ref_tokens = _tokenize(reference)
     hyp_tokens = _tokenize(hypothesis)
+    from src.dual_engine.evaluation_aggregate import judge_meteor
 
-    if not ref_tokens or not hyp_tokens:
-        return 0.0
-
-    # Unigram matches
-    ref_counter = Counter(ref_tokens)
-    hyp_counter = Counter(hyp_tokens)
-    matches = 0
-    for token, count in hyp_counter.items():
-        matches += min(count, ref_counter.get(token, 0))
-
-    precision = matches / len(hyp_tokens)
-    recall = matches / len(ref_tokens)
-
-    if precision == 0 or recall == 0:
-        return 0.0
-
-    # F-score
-    fmean = (
-        (1 + beta**2) * precision * recall / (beta**2 * precision + recall)
-    )
-
-    # Fragment penalty (simplified)
-    # Count number of chunks (consecutive matches)
-    matched_indices_ref = set()
-    matched_indices_hyp = set()
-
-    for i, h_token in enumerate(hyp_tokens):
-        for j, r_token in enumerate(ref_tokens):
-            if h_token == r_token and j not in matched_indices_ref:
-                matched_indices_ref.add(j)
-                matched_indices_hyp.add(i)
-                break
-
-    sorted_hyp = sorted(matched_indices_hyp)
-    chunks = 1
-    for i in range(1, len(sorted_hyp)):
-        if sorted_hyp[i] != sorted_hyp[i - 1] + 1:
-            chunks += 1
-
-    if matches > 0:
-        fragment_penalty = gamma * (chunks / matches) ** 3
-    else:
-        fragment_penalty = 0.0
-
-    return fmean * (1 - fragment_penalty)
+    return judge_meteor(ref_tokens, hyp_tokens, alpha, beta, gamma)
 
 
 # ======================================================================
@@ -849,22 +814,25 @@ class CostMetrics:
         Returns:
             CostMetrics instance
         """
-        total = input_tokens + output_tokens
-        cost = (
-            input_tokens / 1000.0 * cost_per_1k_input
-            + output_tokens / 1000.0 * cost_per_1k_output
-        )
-        tps = (total / (latency_ms / 1000.0)) if latency_ms > 0 else 0.0
+        # Judgement (total, cost, tokens-per-second) is
+        # the TS sole authority (evaluation-aggregate.ts,
+        # IPC evaluation.aggregate); original operand
+        # fields refill locally. Core unavailable fails
+        # closed.
+        from src.dual_engine.evaluation_aggregate import judge_cost
 
+        verdict = judge_cost(
+            input_tokens, output_tokens,
+            cost_per_1k_input, cost_per_1k_output, latency_ms)
         return cls(
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            total_tokens=total,
-            cost=cost,
+            total_tokens=verdict["total_tokens"],
+            cost=verdict["cost"],
             latency_ms=latency_ms,
             cost_per_1k_input=cost_per_1k_input,
             cost_per_1k_output=cost_per_1k_output,
-            tokens_per_second=tps,
+            tokens_per_second=verdict["tokens_per_second"],
         )
 
 
@@ -900,19 +868,27 @@ class MetricAggregator:
     def mean(self, name: str) -> float:
         """Compute mean of a metric.
 
+        Judgement is the TS sole authority
+        (evaluation-aggregate.ts, IPC
+        evaluation.aggregate); aggregator state stays
+        here. Core unavailable fails closed.
+
         Args:
             name: Metric name
 
         Returns:
             Mean value
         """
-        values = self._results.get(name, [])
-        if not values:
-            return 0.0
-        return sum(values) / len(values)
+        from src.dual_engine.evaluation_aggregate import judge_mean
+
+        return judge_mean(self._results.get(name, []))
 
     def std_dev(self, name: str) -> float:
         """Compute standard deviation of a metric.
+
+        Sample std-dev judgement is the TS sole
+        authority (same core as mean); below two values
+        is 0.0. Core unavailable fails closed.
 
         Args:
             name: Metric name
@@ -920,18 +896,19 @@ class MetricAggregator:
         Returns:
             Standard deviation
         """
-        values = self._results.get(name, [])
-        if len(values) < 2:
-            return 0.0
+        from src.dual_engine.evaluation_aggregate import judge_std_dev
 
-        mean_val = self.mean(name)
-        variance = sum((v - mean_val) ** 2 for v in values) / (len(values) - 1)
-        return math.sqrt(variance)
+        return judge_std_dev(self._results.get(name, []))
 
     def confidence_interval(
         self, name: str, confidence: float = 0.95
     ) -> Tuple[float, float]:
         """Compute confidence interval using normal approximation.
+
+        Judgement (z table, margin) is the TS sole
+        authority (same core as mean); below two values
+        degenerates to the single value. Core
+        unavailable fails closed.
 
         Args:
             name: Metric name
@@ -940,21 +917,12 @@ class MetricAggregator:
         Returns:
             Tuple of (lower_bound, upper_bound)
         """
-        values = self._results.get(name, [])
-        if len(values) < 2:
-            val = values[0] if values else 0.0
-            return (val, val)
+        from src.dual_engine.evaluation_aggregate import (
+            judge_confidence_interval,
+        )
 
-        mean_val = self.mean(name)
-        std = self.std_dev(name)
-        n = len(values)
-
-        # Z-score approximation for confidence level
-        z_scores = {0.90: 1.645, 0.95: 1.96, 0.99: 2.576}
-        z = z_scores.get(confidence, 1.96)
-
-        margin = z * std / math.sqrt(n)
-        return (mean_val - margin, mean_val + margin)
+        return judge_confidence_interval(
+            self._results.get(name, []), confidence)
 
     def percentile(self, name: str, percentile: float) -> float:
         """Compute a percentile value.
@@ -975,43 +943,36 @@ class MetricAggregator:
     def summary(self, name: str) -> Dict[str, float]:
         """Get a full statistical summary for a metric.
 
+        Judgement is the TS sole authority (same core
+        as mean); percentile outcomes come from the
+        numpy percentile authority in deleted order.
+        Core unavailable fails closed.
+
         Args:
             name: Metric name
 
         Returns:
             Dictionary with statistical summary
         """
-        values = self._results.get(name, [])
-        if not values:
-            return {
-                "count": 0,
-                "mean": 0.0,
-                "std_dev": 0.0,
-                "min": 0.0,
-                "max": 0.0,
-                "p25": 0.0,
-                "p50": 0.0,
-                "p75": 0.0,
-            }
+        from src.dual_engine.evaluation_aggregate import judge_summary
 
-        return {
-            "count": len(values),
-            "mean": self.mean(name),
-            "std_dev": self.std_dev(name),
-            "min": min(values),
-            "max": max(values),
-            "p25": self.percentile(name, 25),
-            "p50": self.percentile(name, 50),
-            "p75": self.percentile(name, 75),
-        }
+        return judge_summary(self._results.get(name, []))
 
     def all_metrics(self) -> Dict[str, Dict[str, float]]:
         """Get summaries for all metrics.
 
+        Judgement is the TS sole authority (same core
+        as mean); metric names refill locally by index.
+        Core unavailable fails closed.
+
         Returns:
             Dictionary of metric_name -> summary
         """
-        return {name: self.summary(name) for name in self._results}
+        from src.dual_engine.evaluation_aggregate import (
+            judge_all_metrics,
+        )
+
+        return judge_all_metrics(list(self._results.items()))
 
     def __repr__(self) -> str:
         return f"MetricAggregator(metrics={len(self._results)})"
