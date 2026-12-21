@@ -2965,6 +2965,7 @@ var
   RegDir: String;
   RegInstall: String;
   StopCode: Integer;
+  CertCode: Integer;
 begin
   Result := True;
   { 卸载与安装/升级共用同一产品互斥（第二十八批 C）：删树时另一
@@ -2995,6 +2996,35 @@ begin
         MsgBox('卸载已中止：正在运行的贾维斯未能停干净，继续删树会留下被锁残骸。' +
                #13#10#13#10 +
                '未删除任何文件。请先退出托盘图标里的贾维斯，再重新运行卸载。',
+               mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+  end;
+  { 移除自有测试证书失败中止卸载（第九十九批 C，同 NSI 卸载证书
+    Abort 与停服失败中止口径）：此前本面只在 [UninstallRun] 跑
+    移除且忽略退出码，NSI 面只警告继续——移除失败时自签名证书
+    仍被本机信任，移除工具又随程序树被删，卸载仍报成功。工具
+    与 .cer 同在才校验（半删安装跳过，同 NSI）；无所有权记录时
+    工具本身退出 0 不删任何证书。失败在此中止、未删除任何
+    文件，请先手动移除确认成功再重试；静默卸载不弹框、同样
+    中止。[UninstallRun] 的移除为幂等复跑（记录已清退出 0）。 }
+  if FileExists(ExpandConstant('{app}\signing\trust-jarvis-signing.ps1')) and
+     FileExists(ExpandConstant('{app}\signing\Jarvis-CodeSigning.cer')) then
+  begin
+    if (not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+            '-NoProfile -ExecutionPolicy Bypass -File "' +
+            ExpandConstant('{app}\signing\trust-jarvis-signing.ps1') +
+            '" -Action Remove -Yes',
+            ExpandConstant('{app}\signing'), SW_HIDE,
+            ewWaitUntilTerminated, CertCode)) or
+       (CertCode <> 0) then
+    begin
+      if not UninstallSilent then
+        MsgBox('卸载已中止：移除自有测试证书失败，证书可能仍被本机信任。' +
+               #13#10#13#10 +
+               '未删除任何文件。请先运行程序目录 signing 下的' +
+               '「移除测试证书.cmd」确认移除成功，再重新运行卸载。',
                mbError, MB_OK);
       Result := False;
       Exit;

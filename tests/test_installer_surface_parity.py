@@ -3768,3 +3768,74 @@ def test_uninstall_program_tree_delete_failure_surfaced_all_faces() -> None:
     assert header.index("再直接删除程序目录") < header.index(
         "确认程序目录已完全删除") < header.index(
         "删除桌面与开始菜单")
+
+
+def test_uninstall_cert_remove_failure_aborts_all_faces() -> None:
+    """Ninety-ninth C: owned-cert removal failure must abort.
+
+    Every face removes the owned test certificate before
+    deleting the program tree (72C), because the removal
+    tool lives inside that tree.  But no face checked the
+    result: the ISS [UninstallRun] entry ignores its exit
+    code, the NSI section only DetailPrinted a warning and
+    kept deleting, and the zip manual guidance never told
+    the user to confirm.  A failed removal therefore left
+    the self-signed certificate trusted on the machine,
+    deleted the only clean removal tool, and still
+    reported uninstall success.  Like the stop failure
+    (96C), cert-removal failure must abort before anything
+    is deleted (missing tool/cert in a partial tree skips;
+    silent aborts without a dialog), and the zip guidance
+    must state the same gate.
+    """
+    # ISS: fail-closed cert check in InitializeUninstall,
+    # after the stop check, before any deletion.
+    init_un = ISS[ISS.index("function InitializeUninstall"):]
+    init_un = init_un[:init_un.index("function DeleteStartupProbes")]
+    assert "trust-jarvis-signing.ps1" in init_un, (
+        "ISS 卸载初始化未校验移除证书结果，失败仍继续删树")
+    assert init_un.index("-m src.desktop stop") < init_un.index(
+        "trust-jarvis-signing.ps1"), "证书校验须在停服校验之后"
+    assert "-Action Remove -Yes" in init_un
+    # Partial tree (tool or .cer missing) skips, like NSI.
+    assert "FileExists(ExpandConstant(" \
+        "'{app}\\signing\\trust-jarvis-signing.ps1'))" in init_un
+    assert "FileExists(ExpandConstant(" \
+        "'{app}\\signing\\Jarvis-CodeSigning.cer'))" in init_un
+    cert_block = init_un[init_un.index("trust-jarvis-signing.ps1"):]
+    assert "CertCode <> 0" in cert_block
+    assert "Result := False" in cert_block, (
+        "ISS 移除证书失败须中止卸载，不得警告继续")
+    assert "证书可能仍被本机信任" in cert_block
+    assert "未删除任何文件" in cert_block
+    assert "if not UninstallSilent then" in cert_block
+    # NSI: cert failure aborts before the tree delete; the
+    # old warn-and-continue wording is gone; silent logs
+    # only.  Partial tree (missing .cer) skips.
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    cert = uninst.index("trust-jarvis-signing.ps1")
+    cert_seg = uninst[cert:uninst.index(
+        "Call un.JarvisCleanAutostartOrphan")]
+    assert "Jarvis-CodeSigning.cer" in cert_seg, (
+        "NSI 证书移除须以工具与 .cer 同在为前提，半删树跳过")
+    assert cert_seg.index("Jarvis-CodeSigning.cer") < cert_seg.index(
+        "-Action Remove -Yes")
+    assert "卸载已中止：移除自有测试证书失败" in cert_seg, (
+        "NSI 移除证书失败未中止卸载")
+    assert "Abort" in cert_seg
+    assert "证书可能仍被本机信任" in cert_seg
+    assert "未删除任何文件" in cert_seg
+    assert "${IfNot} ${Silent}" in cert_seg, (
+        "NSI 静默卸载证书失败不得弹框、只记日志并中止")
+    assert "移除自有测试证书失败（trust-jarvis-signing.ps1 返回 $0），卸载继续" not in cert_seg, (
+        "NSI 移除证书失败仍有警告继续删树的旧路径")
+    assert cert < uninst.index('RMDir /r "$INSTDIR"')
+    # Zip face: manual guidance states the same gate --
+    # confirm removal succeeded before deleting the tree.
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert "确认测试证书已移除" in header, (
+        "zip 手动卸载指引未写确认证书已移除")
+    assert "移除失败时不要删除" in header
+    assert header.index("移除测试证书.cmd") < header.index(
+        "移除失败时不要删除") < header.index(
+        "再直接删除程序目录")
