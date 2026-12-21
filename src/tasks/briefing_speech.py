@@ -5,11 +5,18 @@
 轮询待播队列、逐段播放（浏览器负责出声）；说「停」→ 服务端状态置
 stopped、播放端段间检查即停。引擎没装时如实失败（带安装提示），
 绝不假装播报。
+
+朗读清洗/切段判定唯一权威在 TS 核心（双引擎 98A）：
+``sidecar/src/briefing-speech.ts``（IPC ``briefing.speech``）。
+本模块只提取 typed facts（逐码点类别、max 种类与数值；简报
+原文不进 IPC）并按回码本地回填；TTS 合成与播报状态留 Python。
+核心不可用抛 RuntimeError fail-closed，绝不本地编造播报文本。
+max_chars<1 旧 Python 无限循环，核心回码守卫改抛 ValueError。
 """
 
 from __future__ import annotations
 
-import re
+import math
 import threading
 import time
 import uuid
@@ -18,49 +25,97 @@ from typing import Any, Callable, Dict, List, Optional
 _MAX_CHUNK_CHARS = 120
 _TTL_SECONDS = 30 * 60
 
-_MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_MD_MARK_RE = re.compile(r"[#>*`_~]+")
-_LIST_MARK_RE = re.compile(r"^\s*(?:[-•·]|\d+[.、)])\s*", re.MULTILINE)
-_URL_RE = re.compile(r"https?://\S+")
-_WS_RE = re.compile(r"\s+")
+# Per-codepoint classes for the TS core; the briefing text
+# itself never crosses IPC, kept indices map back locally.
+_CLASS_OF = {
+    "\n": 2, "[": 3, "]": 4, "(": 5, ")": 6, "#": 7, ">": 8,
+    "*": 9, "`": 10, "_": 11, "~": 12, "-": 13, "•": 14, "·": 15,
+    ".": 17, "、": 18, "h": 19, "t": 20, "p": 21, "s": 22,
+    ":": 23, "/": 24,
+    "。": 25, "！": 25, "？": 25, "；": 25, "…": 25,
+}
+
+
+def _classes(value: str) -> list[int]:
+    out = []
+    for ch in value:
+        cls = _CLASS_OF.get(ch)
+        if cls is None:
+            if ch.isspace():
+                cls = 1
+            elif ch.isdecimal():
+                cls = 16
+            else:
+                cls = 0
+        out.append(cls)
+    return out
+
+
+def _max_facts(max_chars: Any) -> tuple[str, str, str]:
+    if isinstance(max_chars, bool):
+        return "int", str(int(max_chars)), "bool"
+    if isinstance(max_chars, int):
+        return "int", str(max_chars), "int"
+    if isinstance(max_chars, float):
+        if math.isnan(max_chars):
+            return "float", "nan", "float"
+        if math.isinf(max_chars):
+            return "float", "inf" if max_chars > 0 else "-inf", "float"
+        return "float", repr(max_chars), "float"
+    return "other", "", type(max_chars).__name__
+
+
+def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import briefing_speech as _core
+
+    try:
+        verdict = _core.default_client().call(
+            method, _core.GLOBAL_SPACE, params)
+    except Exception as exc:
+        raise RuntimeError(
+            f"briefing speech core unavailable: {exc}") from exc
+    if not isinstance(verdict, dict):
+        raise RuntimeError("briefing speech core unavailable: bad verdict")
+    return verdict
+
+
+def _refill(value: str, units: Any) -> str:
+    return "".join(" " if unit == -1 else value[unit] for unit in units)
 
 
 def speech_text(raw: str) -> str:
     """把简报的 Markdown 文本清洗成适合朗读的纯文本。"""
-    text = _MD_LINK_RE.sub(r"\1", str(raw or ""))
-    text = _URL_RE.sub("", text)
-    text = _LIST_MARK_RE.sub("", text)
-    text = _MD_MARK_RE.sub("", text)
-    return _WS_RE.sub(" ", text).strip()
+    value = str(raw or "")
+    verdict = _call("clean", {"classes": _classes(value)})
+    if "units" not in verdict:
+        raise RuntimeError("briefing speech core unavailable: bad verdict")
+    return _refill(value, verdict["units"])
 
 
-def split_speech_chunks(text: str, max_chars: int = _MAX_CHUNK_CHARS) -> List[str]:
+def split_speech_chunks(text: str, max_chars: int = _MAX_CHUNK_CHARS) -> list[str]:
     """按句末标点切段，每段不超过 max_chars（长句硬切）。"""
-    clean = speech_text(text)
-    if not clean:
-        return []
-    sentences = re.split(r"(?<=[。！？；…])", clean)
-    chunks: List[str] = []
-    buf = ""
-    for sentence in sentences:
-        sentence = sentence.strip()
-        if not sentence:
-            continue
-        while len(sentence) > max_chars:
-            if buf:
-                chunks.append(buf)
-                buf = ""
-            chunks.append(sentence[:max_chars])
-            sentence = sentence[max_chars:]
-        if len(buf) + len(sentence) <= max_chars:
-            buf += sentence
-        else:
-            if buf:
-                chunks.append(buf)
-            buf = sentence
-    if buf:
-        chunks.append(buf)
-    return [c for c in chunks if c.strip()]
+    value = str(text or "")
+    max_kind, max_text, max_type = _max_facts(max_chars)
+    verdict = _call("split", {
+        "classes": _classes(value),
+        "max_kind": max_kind,
+        "max_text": max_text,
+        "max_type": max_type,
+    })
+    if "chunks" not in verdict:
+        raise RuntimeError("briefing speech core unavailable: bad verdict")
+    error = verdict.get("error")
+    if error == "max_compare":
+        raise TypeError(
+            "'>' not supported between instances of "
+            f"'int' and '{max_type}'")
+    if error == "slice_type":
+        raise TypeError(
+            "slice indices must be integers or None or have "
+            "an __index__ method")
+    if error == "max_nonpositive":
+        raise ValueError("max_chars must be >= 1")
+    return [_refill(value, units) for units in verdict["chunks"]]
 
 
 class _Broadcast:

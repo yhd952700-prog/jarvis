@@ -331,6 +331,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "voice.subtitle_segments": _op_method(1),
     "export.safe_name": _op_method(1),
     "notify.shorten": _op_method(1),
+    "briefing.speech": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

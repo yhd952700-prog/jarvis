@@ -1654,3 +1654,33 @@ SOFTWARE.
   （RuntimeError，通知拒绝，不编造文案）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninety-eighth batch A: briefing speech core (2026-12-21)
+- sidecar/src/briefing-speech.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC briefing.speech with
+  global_legacy envelope guard (payload
+  space_id/briefing_speech_space_id cross-space claim
+  refused); JARVIS briefing-speech criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine briefing speech — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/briefing-speech.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  简报朗读清洗/切段判定（MD 链接只留文案、URL 删除、
+  行首列表标记删除、MD 标记删除、空白折叠 strip、
+  句末标点切句、max_chars 硬切/装箱、
+  float/str max 旧 TypeError 序，max<1 旧无限循环守卫）
+  自 Python tasks/briefing_speech.py 移入本核
+  （Python 适配 src/dual_engine/briefing_speech.py，
+  简报原文、TTS 合成与播报状态留
+  Python，仅 typed facts 进 IPC，原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造播报文本）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

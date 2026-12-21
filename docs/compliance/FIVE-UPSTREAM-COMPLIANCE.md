@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `be81c06c4068a6b13720ec481f729e14`, 93395 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `54bb7cb8ab0e9e3a2f114c01c009543f`, 95024 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3415,9 +3415,39 @@ SOFTWARE.
   （RuntimeError，通知拒绝，不编造文案）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine ninety-eighth batch A: briefing speech core (2026-12-21)
+- sidecar/src/briefing-speech.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC briefing.speech with
+  global_legacy envelope guard (payload
+  space_id/briefing_speech_space_id cross-space claim
+  refused); JARVIS briefing-speech criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine briefing speech — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/briefing-speech.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  简报朗读清洗/切段判定（MD 链接只留文案、URL 删除、
+  行首列表标记删除、MD 标记删除、空白折叠 strip、
+  句末标点切句、max_chars 硬切/装箱、
+  float/str max 旧 TypeError 序，max<1 旧无限循环守卫）
+  自 Python tasks/briefing_speech.py 移入本核
+  （Python 适配 src/dual_engine/briefing_speech.py，
+  简报原文、TTS 合成与播报状态留
+  Python，仅 typed facts 进 IPC，原文不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （RuntimeError，不编造播报文本）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `9269db894806439197f507c53cd56a7f`, 170159 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `c28023bc62a2df22e8ac50fff697f113`, 172108 bytes, verbatim)
 
 ````json
 {
@@ -5371,6 +5401,29 @@ SOFTWARE.
         "src/tasks/notify_text.py"
       ],
       "wiring_status": "wired default on: notification text shortening judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/briefing_speech.py",
+      "jarvis_paths": [
+        "src/dual_engine/briefing_speech.py",
+        "sidecar/src/briefing-speech.ts",
+        "src/tasks/briefing_speech.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-eighth batch A (2026-12-21): briefing read-aloud cleaning/chunking judgement (markdown link label kept, URL removal, line-start list-marker removal, markdown mark removal, whitespace collapse/strip, sentence punctuation split, max_chars hard-cut/packing, float/other max TypeError order; max<1 old infinite loop guarded fail-closed) true-ported to TypeScript sole authority sidecar/src/briefing-speech.ts (IPC briefing.speech, global_legacy envelope guard, fail-closed no fallback); Python src/tasks/briefing_speech.py judgement deleted, adapter only over src/dual_engine/briefing_speech.py (the briefing text itself, TTS synthesis and broadcast state stay Python single truth; only typed facts -- per-codepoint class, max kind/value -- cross IPC, never the text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/briefing-speech.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/briefing_speech.py"
+      ],
+      "wiring_status": "wired default on: briefing read-aloud cleaning/chunking judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
