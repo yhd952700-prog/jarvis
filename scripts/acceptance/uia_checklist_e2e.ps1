@@ -98,6 +98,10 @@ if (-not $window) {
                 $edit = $el
                 break
             }
+            if ($el.Current.ClassName -match "EDIT") {
+                $edit = $el
+                break
+            }
         }
         $notes += "descendant types: $($seen.Keys -join ',')"
         Write-Host "descendant types: $($seen.Keys -join ',')"
@@ -138,7 +142,23 @@ if (-not $window) {
         $hasVp = $edit.TryGetCurrentPattern(
             [System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp)
         if (-not $hasVp) {
-            Record "chinese_text_roundtrip" $false "editable element exposes no ValuePattern"
+            # WinForms EDIT surfaces as Pane with LegacyIAccessible.
+            $legacy = $null
+            $hasLegacy = $edit.TryGetCurrentPattern(
+                [System.Windows.Automation.LegacyIAccessiblePattern]::Pattern,
+                [ref]$legacy)
+            if ($hasLegacy) {
+                $probe = "Jarvis UIA " + [string]::Concat(
+                    [char]0x4E2D, [char]0x6587, [char]0x8F93,
+                    [char]0x5165, [char]0x63A2, [char]0x9488) + " 123"
+                $legacy.SetValue($probe)
+                Start-Sleep -Milliseconds 300
+                $back = $legacy.Current.Value
+                Record "chinese_text_roundtrip" ($back -eq $probe) `
+                    "legacy set/readback match=$($back -eq $probe)"
+            } else {
+                Record "chinese_text_roundtrip" $false "editable element exposes no ValuePattern/LegacyIAccessible"
+            }
         } else {
             # Chinese probe built from code points: Windows PowerShell
             # 5.1 mis-decodes BOM-less UTF-8 literals and breaks parsing.

@@ -10,6 +10,7 @@ $form.Height = 360
 $box = New-Object System.Windows.Forms.TextBox
 $box.Name = "JarvisUiaEdit"
 $box.AccessibleName = "JarvisUiaEdit"
+$box.AccessibleRole = [System.Windows.Forms.AccessibleRole]::Text
 $box.Multiline = $true
 $box.Dock = [System.Windows.Forms.DockStyle]::Fill
 $form.Controls.Add($box)
