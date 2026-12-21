@@ -73,7 +73,9 @@ def test_task_cap_inherits_employee_and_reconciles():
     view = budget.grant_task_budget_release("task-1", extra_calls=2)
     assert view["paused"] is False
     summary = budget.spend_gate_summary()
-    assert summary["suggested_limits"]["applied_automatically"] is False
+    assert summary["suggested_limits"]["applied_automatically"] is True
+    assert summary["default_limits"]["employee_cost_limit_per_day"] == 5.0
+    assert summary["default_limits"]["task_cost_limit"] == 1.0
 
 
 def test_summary_lists_paused():
@@ -82,3 +84,69 @@ def test_summary_lists_paused():
     summary = budget.spend_gate_summary()
     assert [e["employee"] for e in summary["employees"]] == ["小红"]
     assert summary["employees"][0]["state"] == "paused"
+
+
+def _priced(monkeypatch, per_1k=10.0):
+    monkeypatch.setattr(budget, "_price_table",
+                        lambda models: {m: per_1k for m in models})
+
+
+def _cost_usage(tokens):
+    return {"calls": 1, "total_tokens": tokens, "tokens_in": tokens,
+            "tokens_out": 0, "model": "priced-x"}
+
+
+def test_defaults_applied_without_configuration(monkeypatch):
+    """Hughes 批准：未配置员工每天 5 美元、单任务 1 美元自动生效。"""
+    _priced(monkeypatch)
+    view = budget.get_employee_budget("新人")
+    assert view["configured"] is False and view["enforced"] is True
+    assert view["policy"]["cost_limit"] == 5.0
+    assert view["policy"]["task_cost_limit"] == 1.0
+    assert view["policy"]["period"] == "day"
+    assert view["default_limits"]["applied_automatically"] is True
+    # 未配置也记账：一次 6 美元即到线暂停，下次派活被拦。
+    view = budget.record_goal_usage("新人", _cost_usage(600))
+    assert view is not None and view["paused"] is True
+    assert view["usage"]["cost"] == 6.0
+    with pytest.raises(budget.BudgetExceeded):
+        budget.require_employee_budget("新人")
+    # 放行后继续（默认账同样可放行）。
+    view = budget.grant_employee_budget_release("新人", extra_cost=5.0)
+    assert view["paused"] is False
+
+
+def test_task_default_cap_and_release(monkeypatch):
+    _priced(monkeypatch)
+    view = budget.get_task_budget("task-new")
+    assert view["configured"] is False and view["enforced"] is True
+    assert view["policy"]["cost_limit"] == 1.0
+    view = budget.record_task_usage("task-new", _cost_usage(150))
+    assert view["paused"] is True and view["usage"]["cost"] == 1.5
+    with pytest.raises(budget.BudgetExceeded):
+        budget.require_task_budget("task-new")
+    view = budget.grant_task_budget_release("task-new", extra_cost=1.0)
+    assert view["paused"] is False
+
+
+def test_explicit_unlimited_and_partial_config_respected(monkeypatch):
+    _priced(monkeypatch)
+    # 只设次数：费用默认 5/1 补齐。
+    view = budget.set_employee_budget("阿明", {"calls_limit": 10})
+    assert view["policy"]["cost_limit"] == 5.0
+    assert view["policy"]["task_cost_limit"] == 1.0
+    # 显式 null 不限：默认不覆盖用户已定值。
+    view = budget.set_employee_budget(
+        "阿明", {"cost_limit": None, "task_cost_limit": None})
+    assert view["policy"]["cost_limit"] is None
+    assert view["policy"]["task_cost_limit"] is None
+    view = budget.record_goal_usage("阿明", _cost_usage(600))
+    assert view["paused"] is False
+    # 员工显式不限单任务时，任务继承不限而非默认 1 美元。
+    task = budget.set_task_budget("task-free", {}, employee="阿明")
+    assert task["policy"]["cost_limit"] is None
+    # 删除显式预算回到默认，不是不限。
+    budget.delete_employee_budget("阿明")
+    view = budget.get_employee_budget("阿明")
+    assert view["configured"] is False
+    assert view["policy"]["cost_limit"] == 5.0

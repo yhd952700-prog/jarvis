@@ -955,8 +955,9 @@ class AIStateManager(SingletonMixin):
         """派活前的员工预算硬闸：超限直接 402，不进入任何模型调用。
 
         预算表读不出来时同样拦下（无法确认额度就不能放行）；未配置预算的员工
-        直接通过。这里只做判定，不写盘——用量在目标结束后由 ``record_goal_usage``
-        结算，避免"先扣费再干活"。
+        按 Hughes 批准的默认上限（每天 5 美元）判定。这里只做判定，
+        不写盘——用量在目标结束后由 ``record_goal_usage`` 结算，
+        避免"先扣费再干活"。
         """
         if employee is None:
             return
@@ -974,6 +975,41 @@ class AIStateManager(SingletonMixin):
         except BudgetStoreError as exc:
             logger.error("evt=employee_budget_store_error employee=%s error=%s", employee.name, exc)
             raise GoalWorkError(402, "employee_budget_exceeded", str(exc)) from exc
+
+    def _task_budget_gate(self, goal_id: str,
+                          employee: Optional["Employee"]) -> None:
+        """单任务花费硬闸（默认 1 美元，Hughes 2026-12-21 批准）。
+
+        派活/重试前把任务封顶落盘（继承员工 task_* 现行值，未配置
+        即默认 1 美元）并判定；同目标重试累计同一任务账，到线 402
+        暂停，调高员工单任务上限或放行后重试继续。用量在目标结束
+        后由 ``record_task_usage`` 与员工账同源结算。
+        """
+        if not goal_id:
+            return
+        from ..ai.budget import (
+            BudgetExceeded, BudgetStoreError, require_task_budget,
+            set_task_budget,
+        )
+
+        try:
+            set_task_budget(
+                goal_id, {},
+                employee=employee.name if employee is not None else "",
+                agent_id=str(getattr(employee, "employee_id", "") or "")
+                if employee is not None else "",
+            )
+            require_task_budget(goal_id)
+        except BudgetExceeded as exc:
+            logger.warning(
+                "evt=task_budget_blocked goal=%s violations=%s",
+                goal_id, [item.get("kind") for item in exc.violations],
+            )
+            raise GoalWorkError(402, "task_budget_exceeded", str(exc)) from exc
+        except BudgetStoreError as exc:
+            logger.error("evt=task_budget_store_error goal=%s error=%s",
+                         goal_id, exc)
+            raise GoalWorkError(402, "task_budget_exceeded", str(exc)) from exc
 
     def _employee_probation_gate(
         self, employee: Optional["Employee"], approval_id: Optional[str] = None
@@ -2162,6 +2198,8 @@ class AIStateManager(SingletonMixin):
         self._employee_takeover_gate(employee, pinned_agent=pinned_agent)
         # 员工预算硬闸：超限在这里就 402，绝不"先跑完再提示"。
         self._employee_budget_gate(employee)
+        # 单任务花费硬闸：默认 1 美元封顶，派活前落盘判定。
+        self._task_budget_gate(goal_id, employee)
         # 试用期硬闸：试用期员工无已批准凭单不接活（409，见闸门 docstring）。
         self._employee_probation_gate(employee, approval_id=probation_approval_id)
         # 同一员工的点名派活是独占的：第二个并发请求直接 409，不排队、不丢。
@@ -2444,12 +2482,15 @@ class AIStateManager(SingletonMixin):
                 key_owner=str(getattr(employee, "owner_account_id", "") or owner_account_id),
                 goal_id=goal_id,
             )
-            # 员工预算结算：只对已配置预算的员工累计；结算失败不改目标结果。
-            if employee is not None and usage:
+            # 预算结算：员工账（未配置按默认每天 5 美元建账）与单任务账
+            # （默认 1 美元）同源累计；结算失败不改目标结果。
+            if usage:
                 try:
-                    from ..ai.budget import record_goal_usage
+                    from ..ai.budget import record_goal_usage, record_task_usage
 
-                    record_goal_usage(employee.name, usage, agent_id=str(getattr(employee, "employee_id", "") or ""))
+                    if employee is not None:
+                        record_goal_usage(employee.name, usage, agent_id=str(getattr(employee, "employee_id", "") or ""))
+                    record_task_usage(goal_id, usage)
                 except Exception as exc:  # noqa: BLE001 - 结算异常不能吞掉目标结果
                     logger.error(
                         "evt=employee_budget_settle_failed employee=%s error=%s",
@@ -3069,6 +3110,8 @@ class AIStateManager(SingletonMixin):
             self._goal_employee(original_agent), pinned_agent=original_agent)
         # 单任务重试同样会调用模型：预算硬闸必须覆盖，否则失败任务可绕过上限。
         self._employee_budget_gate(self._goal_employee(original_agent))
+        # 单任务封顶同理：重试累计同一任务账，到线先放行/调高再重试。
+        self._task_budget_gate(goal_id, self._goal_employee(original_agent))
         # 试用期硬闸同理：重试也是一次任务执行，试用期员工照样先过审批。
         self._employee_probation_gate(self._goal_employee(original_agent))
         natural_language = str(entry.get("natural_language") or "")
@@ -3147,9 +3190,13 @@ class AIStateManager(SingletonMixin):
 
         result: Any = None
         error: Optional[str] = None
+        meter = None
         try:
             runtime = self._ensure_runtime()
-            with self._skill_scope_for(original_agent):
+            # 重试同样计量：员工账与单任务账累计同一目标，不绕上限。
+            with meter_scope() as active_meter, \
+                    self._skill_scope_for(original_agent):
+                meter = active_meter
                 result = runtime.run_goal(
                     goal_text=natural_language,
                     goal_id=goal_id,
@@ -3167,6 +3214,20 @@ class AIStateManager(SingletonMixin):
         except Exception as exc:  # noqa: BLE001 - 真实原因要回给调用方
             error = "重试没有完成，请稍后重试。"
             logger.error("retry_task failed (%s/%s): %s", goal_id, task_id, exc)
+        retry_usage = snapshot(meter)
+        if retry_usage:
+            try:
+                from ..ai.budget import record_goal_usage, record_task_usage
+
+                retry_employee = self._goal_employee(original_agent)
+                if retry_employee is not None:
+                    record_goal_usage(
+                        retry_employee.name, retry_usage,
+                        agent_id=str(getattr(retry_employee, "employee_id", "") or ""))
+                record_task_usage(goal_id, retry_usage)
+            except Exception as exc:  # noqa: BLE001 - 结算不改重试结果
+                logger.error("evt=retry_budget_settle_failed goal=%s error=%s",
+                             goal_id, exc)
 
         # 合并：只替换重试范围内的任务，其余任务取**旧**值。
         serialized: Optional[Dict[str, Any]] = None

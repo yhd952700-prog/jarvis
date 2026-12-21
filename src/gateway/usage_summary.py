@@ -384,7 +384,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.get("/spend-gate")
     def get_spend_gate(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        """花费硬闸总览：接近提醒/到线暂停清单 + 建议默认上限。"""
+        """花费硬闸总览：接近提醒/到线暂停清单 + 默认上限（每天 5 美元/单任务 1 美元，已自动生效）。"""
         _scope(viewer)
         return _spend_gate_view()
 

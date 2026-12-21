@@ -974,7 +974,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.delete("/{name}/budget")
     def clear_budget(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
-        """移除预算（回到不限）。"""
+        """移除显式预算（回到默认上限：每天 5 美元、单任务 1 美元）。"""
         from ..ai.budget import BudgetError, BudgetStoreError, delete_employee_budget
 
         _require(viewer)
@@ -986,7 +986,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise _http(400, "invalid_budget", str(exc)) from exc
         except BudgetStoreError as exc:
             raise _http(500, "employee_budget_store_write_failed", str(exc)) from exc
-        return {"employee": emp.name, "removed": removed, "configured": False}
+        return {"employee": emp.name, "removed": removed, "configured": False,
+                "default_limits_applied": True}
 
     @router.post("/{name}/budget/release")
     def release_budget(name: str, req: Dict[str, Any],
