@@ -6274,3 +6274,61 @@ def test_plain_stop_intent_refuses_calls_entered_after_it():
         assert sup.call("health", {})["status"] == "ok"
     finally:
         sup.stop()
+
+
+def test_plain_stop_intent_status_and_start_entered_after_it():
+    """Regression (64B): 63B refuses call/health/handshake/
+    ensure entered after a plain stop intent whose kill
+    still queues, but two surfaces still lied in that
+    window: status() reported running +
+    needs_manual_restart=False (so the health surface read
+    healthy while every caller was refused), and start()
+    entered after the intent was not refused -- queued
+    behind the stop it respawned a fresh child over the
+    completed stop, resurrecting a sidecar the explicit
+    stop had just shut down (or, winning the lock first,
+    returned ok over the condemned child). Status must
+    read stopping + manual-restart, start must refuse
+    promptly with sidecar_stopped; restart entered after
+    the stop remains the manual recovery."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    try:
+        sup.start()
+        assert sup.status()["state"] == "running"
+        with sup._lock:
+            generation_before = sup._stop_generation
+        sup._lifecycle_lock.acquire()
+        stopper = threading.Thread(target=sup.stop)
+        try:
+            stopper.start()
+            assert wait_until(
+                lambda: sup._stop_generation
+                != generation_before), "stop intent never landed"
+            status = sup.status()
+            assert status["state"] == "stopping", status
+            assert status["needs_manual_restart"] is True, status
+            started = time.monotonic()
+            with pytest.raises(SidecarError) as exc:
+                sup.start()
+            assert "sidecar_stopped" in exc.value.message
+            assert time.monotonic() - started < 4.0, (
+                "start entered after stop intent queued "
+                "instead of refusing promptly")
+        finally:
+            sup._lifecycle_lock.release()
+            stopper.join(timeout=10.0)
+        assert not stopper.is_alive()
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.status()["state"] == "stopped"
+        assert sup.restart()["status"] == "ok"
+        assert sup.status()["state"] == "running"
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
