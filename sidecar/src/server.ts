@@ -156,6 +156,7 @@ import { dispatchTaskDimensions } from "./task-dimensions.ts";
 import { dispatchUsageSpend } from "./usage-spend.ts";
 import { dispatchEvaluationAggregate } from "./evaluation-aggregate.ts";
 import { dispatchMemorySleep } from "./memory-sleep.ts";
+import { dispatchDeathDiagnosis } from "./death-diagnosis.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -545,7 +546,8 @@ async function dispatch(
     case "metrics.task_dimensions":
     case "metrics.usage_spend":
     case "evaluation.aggregate":
-    case "memory.sleep": {
+    case "memory.sleep":
+    case "death.diagnosis": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1213,6 +1215,12 @@ async function dispatch(
                                               })
                                           : method === "memory.sleep"
                                             ? dispatchMemorySleep({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "death.diagnosis"
+                                            ? dispatchDeathDiagnosis({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

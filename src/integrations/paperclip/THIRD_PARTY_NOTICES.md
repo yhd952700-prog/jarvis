@@ -1861,3 +1861,15 @@ SOFTWARE.
   refused); JARVIS memory-sleep criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 113th batch A: death diagnosis core (2026-12-21)
+- sidecar/src/death-diagnosis.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC death.diagnosis
+  with global_legacy envelope guard (payload
+  space_id/death_diagnosis_space_id cross-space claim
+  refused); JARVIS death-diagnosis criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
