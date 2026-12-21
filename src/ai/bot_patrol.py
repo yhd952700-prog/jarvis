@@ -356,6 +356,7 @@ async def run_patrol_once(
     radar_scan: Optional[Callable[..., Any]] = None,
     rss_poll: Optional[Callable[..., Any]] = None,
     external_poll: Optional[Callable[..., Any]] = None,
+    contract_poll: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
     """跑一轮巡检：判定每个泵 → 护栏内拉起 → 审计 + 通报 → 落盘。
 
@@ -610,6 +611,24 @@ async def run_patrol_once(
                        exc_info=True)
         ext_report["errors"] += 1
 
+    # ── 合同到期提醒（经营组候选 2026-12-21）：同巡检链一轮 ──
+    # 到期窗口内合同经既有 alert_push 呈现，同到期日只提醒一次；
+    # 只提醒不自动续约、不外发。best-effort 不拖垮巡检。
+    contract_report: Dict[str, Any] = {"due": 0, "notified": 0,
+                                       "errors": 0}
+    try:
+        if contract_poll is None:
+            from src.ai.contract_expiry import (
+                poll_expiries as contract_poll)
+        ctr_out = contract_poll()
+        if asyncio.iscoroutine(ctr_out):
+            ctr_out = await ctr_out
+        for key in contract_report:
+            contract_report[key] = int(ctr_out.get(key) or 0)
+    except Exception:  # noqa: BLE001 - 到期提醒失败不拖垮巡检
+        logger.warning("contract expiry poll failed", exc_info=True)
+        contract_report["errors"] += 1
+
     try:
         _save_state(state, state_path)
     except Exception:  # noqa: BLE001 - 落盘失败只记日志（护栏记忆丢失要在报告里如实标注）
@@ -625,6 +644,7 @@ async def run_patrol_once(
         "radar": radar_report,
         "rss": rss_report,
         "external_requests": ext_report,
+        "contract_expiry": contract_report,
     }
 
 
