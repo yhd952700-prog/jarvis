@@ -10181,3 +10181,58 @@ def test_interrupted_containment_registers_survivor_before_kill(
 
     for mode in ("verify", "spawn"):
         run_mode(mode)
+
+
+def test_interrupted_starting_notify_lands_failed_never_wedges():
+    # 109B: 102B/104B landed interruptions in the verify /
+    # spawn / install segments, but _start_locked set
+    # STARTING (and notified the state observer -- user
+    # code that can block) before its try began. A Ctrl-C
+    # in that notify propagated with no landing at all:
+    # the supervisor rested in STARTING with no child, no
+    # monitor and needs_manual_restart=False forever --
+    # ensure_running only timed out, plain start refused
+    # STARTING, and nothing owned recovery. The STARTING
+    # set belongs inside the same landing as every later
+    # segment: honest FAILED, interruption re-raised,
+    # manual restart recovers. Restart face twin: its
+    # stop-first already killed the old child and cleared
+    # the latch, so the wedge stood beside no child at all.
+    def run_mode(mode: str) -> None:
+        armed: list[bool] = []
+
+        def observer(state: SupervisorState) -> None:
+            if armed and state is SupervisorState.STARTING:
+                armed.clear()
+                raise KeyboardInterrupt()
+
+        sup = SidecarSupervisor(
+            SidecarConfig(
+                startup_timeout_s=10.0, shutdown_grace_s=2.0,
+                request_timeout_s=5.0, backoff_base_s=0.1,
+                backoff_max_s=1.0, health_probe_interval_s=0.2,
+                health_probe_timeout_s=2.0),
+            on_state_change=observer)
+        try:
+            if mode == "restart":
+                sup.start()
+                assert sup.health()["status"] == "ok"
+            armed.append(True)
+            action = sup.restart if mode == "restart" else sup.start
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            status = sup.status()
+            assert status["state"] == "failed", (mode, status)
+            assert status["pid"] is None, (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            assert sup.restart()["status"] == "ok", (
+                mode, sup.status())
+            assert sup.health()["status"] == "ok"
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            sup.stop()
+
+    for mode in ("start", "restart"):
+        run_mode(mode)

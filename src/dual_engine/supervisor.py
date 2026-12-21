@@ -1629,8 +1629,17 @@ class SidecarSupervisor:
             # must not keep reporting the previous child's value
             # beside FAILED/no child.
             self.cold_start_ms = None
-        self._set_state(SupervisorState.STARTING)
         try:
+            # Inside the landing (109B): STARTING was set --
+            # and the state observer notified, user code
+            # that can block -- before this try began, so a
+            # Ctrl-C in that notify rested in STARTING with
+            # no child, no monitor and
+            # needs_manual_restart=False forever (ensure
+            # only timed out, plain start refuses STARTING).
+            # The BaseException landing below owns it
+            # exactly as an interrupted verify/spawn.
+            self._set_state(SupervisorState.STARTING)
             # One startup deadline for verify + spawn: verifying
             # first with its own up-to-startup_timeout budget let
             # a single start take ~2x the configured bound.
