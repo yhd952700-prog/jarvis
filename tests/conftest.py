@@ -2628,3 +2628,23 @@ def _skill_usage_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _skill_manifest_ts_core(monkeypatch):
+    """Skill manifest sole authority is the TS core
+    (dual103 A): inject the explicit one-shot test transport so
+    manifest tests judge through
+    sidecar/src/skill-manifest.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.skill_manifest as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

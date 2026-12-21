@@ -1699,6 +1699,21 @@
       "sbom_component_name": "paperclip/dual-engine-skill-usage",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/skill_manifest.py Python judgement deleted (skill permission-manifest judgement (canonical vocabulary check, files/accounts/network access-alias mapping, file-path and network-host rejection order, dedupe + sort, high-risk requires_approval subset, stored declared legacy ordering, install-time approval gate)); module is now an adapter over src/dual_engine/skill_manifest.py (declaration document, file paths, account providers and network hosts stay Python single truth; only typed facts -- declared permission vocabulary strings, access categories, path absolute/dotdot facts, host scheme/slash/at/space facts, declared-row identity indices and sort ranks, requires count and confirmed boolean -- cross IPC; detail rows, labels and error messages refill locally; jsonschema structural validation stays with the mature library in the adapter), sidecar unavailable fails closed with RuntimeError (no fabricated manifest, no unverified-legacy fallback)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-skill-manifest",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS skill-manifest criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/skill-manifest.ts (IPC skill.manifest; Python adapter src/dual_engine/skill_manifest.py + src/gateway/skill_manifest.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-skill-manifest",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

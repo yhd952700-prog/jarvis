@@ -1740,3 +1740,15 @@ SOFTWARE.
   refused); JARVIS skill-usage criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 103rd batch A: skill manifest core (2026-12-21)
+- sidecar/src/skill-manifest.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC skill.manifest with
+  global_legacy envelope guard (payload
+  space_id/skill_manifest_space_id cross-space claim
+  refused); JARVIS skill-manifest criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
