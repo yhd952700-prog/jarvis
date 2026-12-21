@@ -3669,8 +3669,23 @@ class SidecarSupervisor:
                     return
                 total += len(chunk)
                 if total > cap:
-                    overflow.append(True)
-                    return
+                    # Keep draining/discarding to EOF (100B):
+                    # returning here stopped the one pump
+                    # whose blocked state is the survivor
+                    # truth (99B), so a fake runtime flooding
+                    # past the cap beside an uncaptured
+                    # setsid descendant holding this pipe was
+                    # contained kill-clean with the reader
+                    # already exited -- the live orphan stood
+                    # in no registry and manual restart
+                    # spawned beside it. Discarding keeps
+                    # memory bounded exactly as the cap did;
+                    # a pipe holder keeps this reader blocked
+                    # and the survivor stands until EOF, as
+                    # every spawn pump already does.
+                    if not overflow:
+                        overflow.append(True)
+                    continue
                 chunks.append(chunk)
 
         try:
