@@ -2594,7 +2594,7 @@ begin
     { 覆盖残留清理失败显性化（第一百零三批 C，同 zip PS1 警告
       继续与 NSI 经收尾 PS1 同口径）：按新包 prune-manifest.json
       删剪枝旧件 + config 下新版已不随包的旧配置（production.yaml
-      /docker.env 等，清单由新包提供、已覆盖到 {app}，新版恢复
+      /docker.env 等，清单由新包提供、已覆盖到 (app)，新版恢复
       的文件不会被误删；关闭剪枝时 enabled=false 空转）。此前
       本面在 [Run] 裸跑、Inno 忽略退出码，残留被锁/半删时旧
       配置与新版混跑仍报安装成功，PS1 面却显性警告。改在此
