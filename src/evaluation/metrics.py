@@ -19,10 +19,42 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from rouge_score import rouge_scorer
-from sacrebleu.metrics import BLEU
-
 from src.common.percentile import percentile as _percentile_value
+
+
+class MetricDependencyUnavailable(RuntimeError):
+    """重指标依赖缺失：诚实 blocked，绝不伪造分数。
+
+    rouge-score（-> nltk -> numpy）与 sacrebleu 只在首次调用对应
+    指标时才导入：网关启动链（golden_api -> golden_regression ->
+    evaluation 包）不得被重导入拖死（Windows Run 50841878226 L07
+    240s 无监听）。依赖装不上/缺失时抛本异常，调用方按 blocked
+    处理，不回落手写实现、不编分数。
+    """
+
+    blocked = True
+
+
+def _load_rouge_scorer():
+    try:
+        from rouge_score import rouge_scorer
+    except ImportError as exc:
+        raise MetricDependencyUnavailable(
+            f"blocked: rouge-score unavailable ({exc}); "
+            "ROUGE score not fabricated"
+        ) from exc
+    return rouge_scorer
+
+
+def _load_bleu():
+    try:
+        from sacrebleu.metrics import BLEU
+    except ImportError as exc:
+        raise MetricDependencyUnavailable(
+            f"blocked: sacrebleu unavailable ({exc}); "
+            "BLEU score not fabricated"
+        ) from exc
+    return BLEU
 
 
 class MetricCategory(str, Enum):
@@ -123,7 +155,7 @@ def bleu_score(
             raise ValueError("weights must sum to 1")
     if not reference.strip() or not hypothesis.strip():
         return 0.0
-    metric = BLEU(
+    metric = _load_bleu()(
         lowercase=True,
         smooth_method="exp",
         max_ngram_order=max_n,
@@ -151,7 +183,7 @@ def _rouge(reference: str, hypothesis: str, rouge_type: str) -> Dict[str, float]
     """
     if not reference.strip() or not hypothesis.strip():
         return {"precision": 0.0, "recall": 0.0, "f1": 0.0}
-    scorer = rouge_scorer.RougeScorer([rouge_type], use_stemmer=False)
+    scorer = _load_rouge_scorer().RougeScorer([rouge_type], use_stemmer=False)
     score = scorer.score(reference, hypothesis)[rouge_type]
     return {
         "precision": float(score.precision),
@@ -423,7 +455,7 @@ def code_bleu(
     hyp_tokens = re.findall(token_pattern, hypothesis)
     if not ref_tokens or not hyp_tokens:
         return 0.0
-    metric = BLEU(
+    metric = _load_bleu()(
         lowercase=False,
         tokenize="none",
         smooth_method="exp",

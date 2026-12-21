@@ -16,17 +16,16 @@ invalid binding => 409, never a silent model switch. Explicit
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..common.data_paths import workspace_store_path
-from ..evaluation.golden_regression import (
-    GoldenModelUnavailable,
-    GoldenRegression,
-)
 from .policy import require_admin_principal
+
+if TYPE_CHECKING:  # 启动路径不导入 evaluation（Windows 重导入 L07）
+    from ..evaluation.golden_regression import GoldenRegression
 
 router = APIRouter(prefix="/v1/golden", tags=["golden"],
                    dependencies=[Depends(require_admin_principal)])
@@ -37,6 +36,9 @@ _runner: Optional[GoldenRegression] = None
 def get_runner() -> GoldenRegression:
     global _runner
     if _runner is None:
+        # 首次请求才导入 evaluation 链；网关启动/监听不被其拖住。
+        from ..evaluation.golden_regression import GoldenRegression
+
         path = workspace_store_path(
             "golden-regression.json", env_var="JARVIS_GOLDEN_STORE")
         _runner = GoldenRegression(store_path=str(path))
@@ -60,6 +62,7 @@ def status() -> Dict[str, Any]:
 def run(body: RunBody) -> Dict[str, Any]:
     if body.outputs is not None:
         return get_runner().run(body.outputs)
+    from ..evaluation.golden_regression import GoldenModelUnavailable
     from ..model_hub.runtime import provider_for_agent
     from ..model_hub.service import BindingInvalidError
 

@@ -299,6 +299,14 @@ EXPLICIT_DISTS: Tuple[str, ...] = (
     "sqlalchemy",        # 记忆/知识库 ORM（方法体内延迟导入）
     "greenlet",          # SQLAlchemy 的协程运行时
     "pywin32",           # 系统托盘 win32api/win32gui（importlib 延迟导入）
+    # Run 50841878226 实证漏包三件：都在 requirements/pyproject 主依赖里，
+    # 但只在函数体内惰性导入（more_itertools/requests_toolbelt）或非启动链
+    # 模块顶层导入（portalocker），启动 import 图测不到。测量图已显式导入
+    # （见 _MEASURE_CODE 末段），这里再登记一层兜底，与 anthropic/sqlalchemy
+    # 双登记同式。防再漏回归：tests/test_stage_payload_lazy_deps.py。
+    "more-itertools",    # src/common/chunking.py、windowing.py 函数体内导入
+    "requests-toolbelt",  # src/common/multipart_form.py 顶层导入（非启动链）
+    "portalocker",       # src/common/atomic_write.py 等顶层导入（非启动链）
 )
 
 #: 不属于任何发行包的伪模块（Cython 注入、Windows 解释器垫片、本仓库根模块）。
@@ -871,6 +879,89 @@ import bottle  # noqa: F401
 import proxy_tools  # noqa: F401
 import clr_loader  # noqa: F401
 import clr  # noqa: F401
+# 主依赖惰性/非启动链导入全量补齐（2026-12-21 审计，Run 50841878226
+# payload 缺 more_itertools/requests_toolbelt 实证）：src 内全部第三方
+# 导入逐个核对 pyproject 主依赖——硬导入或「缺失即抛错」型（try/except
+# 后 raise 引擎不可用，limits 先例）一律显式导入测量图，带上发行包与
+# 传递依赖；降级型（except 后走 fallback）与 optional-extra 不进
+# payload，登记在 tests/test_stage_payload_lazy_deps.py 的 allowlist。
+# 新增惰性主依赖漏加这里，该回归测试会红。portalocker 在此列：
+# atomic_write 顶层导入它，但网关对 atomic_write 的导入在函数体内，
+# 启动图不保证带上，checkout venv 缺它时测量在此大声失败而非静默漏包。
+import PIL  # noqa: F401
+import a2a  # noqa: F401
+import apprise  # noqa: F401
+import apscheduler  # noqa: F401
+import authlib  # noqa: F401
+import av  # noqa: F401
+import bcrypt  # noqa: F401
+import bracex  # noqa: F401
+import cachetools  # noqa: F401
+import casbin  # noqa: F401
+import charset_normalizer  # noqa: F401
+import croniter  # noqa: F401
+import cryptography  # noqa: F401
+import dateutil  # noqa: F401
+import ddgs  # noqa: F401
+import email_validator  # noqa: F401
+import fastapi  # noqa: F401
+import feedparser  # noqa: F401
+import frontmatter  # noqa: F401
+import graphiti_core  # noqa: F401
+import http_ece  # noqa: F401
+import hypothesis  # noqa: F401
+import idna  # noqa: F401
+import json_repair  # noqa: F401
+import jsonpointer  # noqa: F401
+import jsonschema  # noqa: F401
+import jwt  # noqa: F401
+import markdown_it  # noqa: F401
+import more_itertools  # noqa: F401
+import multidict  # noqa: F401
+import nh3  # noqa: F401
+import numpy  # noqa: F401
+import odf  # noqa: F401
+import olefile  # noqa: F401
+import openpyxl  # noqa: F401
+import opentelemetry  # noqa: F401
+import opik  # noqa: F401
+import orjson  # noqa: F401
+import packaging  # noqa: F401
+import platformdirs  # noqa: F401
+import playwright  # noqa: F401
+import portalocker  # noqa: F401
+import pptx  # noqa: F401
+import py_vapid  # noqa: F401
+import pyasn1  # noqa: F401
+import pybreaker  # noqa: F401
+import pycrdt  # noqa: F401
+import pydantic  # noqa: F401
+import pydantic_core  # noqa: F401
+import pyotp  # noqa: F401
+import pypdfium2  # noqa: F401
+import pyrage  # noqa: F401
+import pysubs2  # noqa: F401
+import pywebpush  # noqa: F401
+import pywinauto  # noqa: F401
+import redis  # noqa: F401
+import regex  # noqa: F401
+import reportlab  # noqa: F401
+import requests_toolbelt  # noqa: F401
+import rich  # noqa: F401
+import rouge_score  # noqa: F401
+import sacrebleu  # noqa: F401
+import sherpa_onnx  # noqa: F401
+import simpleeval  # noqa: F401
+import sse_starlette  # noqa: F401
+import starlette  # noqa: F401
+import structlog  # noqa: F401
+import tantivy  # noqa: F401
+import tenacity  # noqa: F401
+import watchfiles  # noqa: F401
+import wcmatch  # noqa: F401
+import yaml  # noqa: F401
+import yarl  # noqa: F401
+import zxingcpp  # noqa: F401
 
 stdlib = set(sys.stdlib_module_names)
 pseudo = set(%(pseudo)r)

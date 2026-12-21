@@ -319,6 +319,8 @@ jobs:
           "OLD_VERSION=$oldVer" | Add-Content $env:GITHUB_ENV
           Write-Host "old installer $($oldExe.Name) version $oldVer sha256 $((Get-FileHash $oldExe.FullName -Algorithm SHA256).Hash.ToLower())"
 
+      # StartupTimeoutSec 360 = 桌面壳健康等待 DEFAULT_TIMEOUT 300s + 60s 余量；
+      # 240s 时壳还在等就被判死（Run 50841878226 L07/L09/L12）。
       - name: Install lifecycle E2E (real install/upgrade/uninstall)
         shell: pwsh
         run: |
@@ -329,14 +331,14 @@ jobs:
           $lcArgs = @("-InstallerPath", $exe.FullName, "-ExpectedVersion", $version,
                       "-ExpectedCommit", "${{ github.sha }}",
                       "-ReportPath", "$env:RUNNER_TEMP\lifecycle-report.json",
-                      "-StartupTimeoutSec", "240", "-CleanupData")
+                      "-StartupTimeoutSec", "360", "-CleanupData")
           if ($env:OLD_INSTALLER) {
             $lcArgs = @("-InstallerPath", $env:OLD_INSTALLER,
                         "-UpgradeInstallerPath", $exe.FullName,
                         "-ExpectedVersion", $env:OLD_VERSION,
                         "-ExpectedUpgradeVersion", $version,
                         "-ReportPath", "$env:RUNNER_TEMP\lifecycle-report.json",
-                        "-StartupTimeoutSec", "240", "-CleanupData")
+                        "-StartupTimeoutSec", "360", "-CleanupData")
           }
           powershell -ExecutionPolicy Bypass -File scripts\acceptance\install_lifecycle_e2e.ps1 @lcArgs
           if ($LASTEXITCODE -ne 0) { throw "Install lifecycle E2E failed (exit $LASTEXITCODE)" }

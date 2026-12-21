@@ -57,10 +57,19 @@ param(
     [switch]$CleanupData,
     [int]$InstallTimeoutSec = 600,
     [int]$UninstallTimeoutSec = 300,
-    [int]$StartupTimeoutSec = 180
+    # 必须 > 桌面壳健康等待 DEFAULT_TIMEOUT（src/desktop/service.py，300s）
+    # 并留余量：壳还在等网关就绪时生命周期先判死会误报 health 未就绪
+    # （Run 50841878226 L07/L09/L12，240s < 300s）。360 = 300 + 60 余量
+    # （快捷方式拉起/托盘初始化/health 轮询）。
+    [int]$StartupTimeoutSec = 360
 )
 
 $ErrorActionPreference = 'Stop'
+# 下限抬升：调用方传小了也自动抬到 360，不靠调用方自觉对齐桌面壳超时。
+if ($StartupTimeoutSec -lt 360) {
+    Write-Host "StartupTimeoutSec=$StartupTimeoutSec 小于桌面壳健康超时+余量，抬升为 360"
+    $StartupTimeoutSec = 360
+}
 $script:Results = New-Object System.Collections.ArrayList
 $script:AppIdGuid = '8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90'
 $script:UninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$script:AppIdGuid}_is1"
@@ -670,7 +679,10 @@ $launcher = $null
 try {
     $blocker.Start()
     $launcher = Start-ViaShortcut $script:Port
-    $deadline = (Get-Date).AddSeconds(90)
+    # 观察窗与 StartupTimeoutSec 对齐：桌面壳换端口后等 health 最长
+    # DEFAULT_TIMEOUT 300s，旧 90s 窗内看不到 instance.json/冲突标记
+    # 不等于挂死（Run 50841878226 L08）。
+    $deadline = (Get-Date).AddSeconds($StartupTimeoutSec)
     while ((Get-Date) -lt $deadline -and -not $outcome) {
         foreach ($metaPath in @((Join-Path $DataDir 'run\instance.json'),
                                 (Join-Path $InstallDir 'run\instance.json'))) {
@@ -700,7 +712,7 @@ try {
         }
         if (-not $outcome) { Start-Sleep -Seconds 2 }
     }
-    if (-not $outcome) { $problems += '端口被占 90s 内既未自动改端口也无显式冲突标记（挂死/半活）' }
+    if (-not $outcome) { $problems += "端口被占 ${StartupTimeoutSec}s 内既未自动改端口也无显式冲突标记（挂死/半活）" }
 } catch { $problems += $_.Exception.Message }
 finally {
     if ($launcher) { Stop-Jarvis $launcher.Id; $launcher = $null }
