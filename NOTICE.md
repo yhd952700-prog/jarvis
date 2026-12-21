@@ -417,3 +417,8 @@ the user opens the 3D office secondary view. Scene assets under
 rogue-dev-studio/virtual-3d-agents-office (MIT; upstream
 kantor-rpg MIT, PolyHaven CC0), licences in that directory.
 Full text: `docs/compliance/licenses/ThreeJs-MIT.txt`.
+
+agent-desktop (Apache License 2.0, optional computer-control engine):
+Copyright vercel-labs contributors. Used only as an external CLI
+subprocess for semantic desktop observation/actions; not bundled.
+See oss-registry.yaml entry agent-desktop.

@@ -3635,6 +3635,14 @@ non_python_components:
     risk: review
     acknowledged: "本体 53M/600 文件含 proxy/providers/telemetry/copilot 凭证面/dashboard/tray，声明硬依赖 litellm（69 包）；裁剪式集成：--no-deps 锁版 0.46.0 + 9 最小依赖清单（packaging/headroom-minimal-requirements.txt），import 前 stub finder 封死 proxy/providers/telemetry/dashboard/tray/cli/memory/copilot 真代码，HEADROOM_OFFLINE/BEACON/TELEMETRY/STATELESS 写死，零外连负测，原文 JARVIS 按 Space 隔离自存。proxy/wrap/MCP 位否决，不作第二模型网关。升级须重跑裁剪审 docs/compliance/headroom-trim-audit-20261220.md（依赖面变化负测）。"
     action: "工具输出上下文压缩唯一引擎（2026-12-20 POC 真跑通过正式集成；单出口 src/ai/context_compression.py，只压结构化 JSON 无损版与日志 Space 隔离版，散文/代码不压；未装诚实不可用回退截断。NOTICE 随 wheel 保留，见 NOTICE.md。锁/SBOM 再生归合并协调员）。"
+  - name: agent-desktop
+    import_name: agent_desktop
+    license: Apache-2.0
+    category: computer-control
+    used: "guarded"
+    risk: review
+    acknowledged: "vercel-labs/agent-desktop 1.4.1 HEAD 433a9ca3；无模型无 Agent 循环，只作观察+动作引擎 CLI 子进程（src/computer/backends/agent_desktop.py），guard/lease/Space/审批留 Jarvis 唯一权威；--headed/MCP 直露/clipboard/sandbox 默认禁，session 按 Space+员工哈希隔离，文本走 stdin 不进 argv。二进制不在位诚实不可用不降级 fake，不随包分发（用户自装或打包位另审签名）。core 测试 2419 过（2 败定性负载抖动+root 绕权限，非 root 复测过），传递依赖 177 包全宽松无 AGPL/SSPL/NC。旧 windows.py 坐标面真机等价验证后删旧。"
+    action: "语义桌面观察/动作唯一引擎候选（2026-12-21 C 轻量适配集成；工厂 native 在位优先、不在位回退 windows）。Windows 真机清单未验（UIA ref/UAC/混合 DPI/中文输入），不冒充真机通过。"
   - name: tomlkit
     import_name: tomlkit
     license: MIT

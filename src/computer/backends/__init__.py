@@ -13,6 +13,7 @@ from __future__ import annotations
 import sys
 from typing import Any, Tuple
 
+from .agent_desktop import AgentDesktopBackend, find_agent_desktop_binary
 from .browser import BrowserComputerBackend
 from .fake import FakeComputerBackend
 from .windows import ALLOWED_ACTIONS, ALLOWED_APPS, WindowsComputerBackend
@@ -27,7 +28,15 @@ def create_computer_backend(kind: Any = None, *,
     """按 kind 创建后端。fake 仅 allow_fake=True（测试注入）可达。"""
     raw = str(getattr(kind, "value", kind) or "").strip().lower()
     if raw == "native":
-        return WindowsComputerBackend()
+        # agent-desktop 在位优先（语义树引擎）；不在位回退旧 windows 面，
+        # 真机等价验证后删旧。非 win32 无引擎如实不可用，不降级 fake。
+        if find_agent_desktop_binary():
+            return AgentDesktopBackend()
+        if sys.platform == "win32":
+            return WindowsComputerBackend()
+        raise ComputerBackendUnavailable(
+            "native desktop engine unavailable: agent-desktop binary "
+            f"absent and host is {sys.platform} (no fake fallback)")
     if raw == "fake":
         if not allow_fake:
             raise ComputerBackendUnavailable(
@@ -41,15 +50,18 @@ def create_computer_backend(kind: Any = None, *,
 
 def default_desktop_backends() -> Tuple[Any, Any]:
     """DesktopSessionService 默认后端：win32 真机，其余 fail-closed。"""
+    if find_agent_desktop_binary():
+        return AgentDesktopBackend(), BrowserComputerBackend(headless=False)
     if sys.platform != "win32":
         raise ComputerBackendUnavailable(
-            "local desktop control requires the Windows backend; "
-            f"this host is {sys.platform} (no fake fallback)")
+            "local desktop control requires agent-desktop or the Windows "
+            f"backend; this host is {sys.platform} (no fake fallback)")
     return WindowsComputerBackend(), BrowserComputerBackend(headless=False)
 
 
 __all__ = [
-    "ALLOWED_ACTIONS", "ALLOWED_APPS", "BrowserComputerBackend",
+    "ALLOWED_ACTIONS", "ALLOWED_APPS", "AgentDesktopBackend",
+    "BrowserComputerBackend",
     "ComputerBackendUnavailable", "FakeComputerBackend",
     "WindowsComputerBackend", "create_computer_backend",
     "default_desktop_backends",
