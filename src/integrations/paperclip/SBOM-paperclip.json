@@ -1765,6 +1765,29 @@
         "src/ai/memory/working_memory.py"
       ],
       "wiring_status": "wired default on: working memory"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, judged operations raise)",
+      "jarvis_path": "src/dual_engine/golden_regression.py",
+      "jarvis_paths": [
+        "src/dual_engine/golden_regression.py",
+        "sidecar/src/golden-regression.ts",
+        "src/evaluation/golden_regression.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninetieth batch A (2026-12-20): golden-regression judgement: case-set validation order, status baseline-score typing with blocked/reasons recompute, run verdict (missing outputs, scorer unavailable/failed, invalid score, weighted score, must-pass failures, regression against baseline minus tolerance, no-baseline, blocked and baseline eligibility), generation-failure verdict, baseline-setting eligibility, provider presence/mock and empty-answer refusal true-ported to TypeScript sole authority sidecar/src/golden-regression.ts (IPC golden.regression, global_legacy envelope guard, fail-closed no fallback); Python src/evaluation/golden_regression.py judgement deleted, adapter only over src/dual_engine/golden_regression.py (case set, outputs, scorer and ledger stay Python single truth; only typed facts -- metric enum facts, id group indices, numeric facts, must-pass/presence/match booleans -- cross IPC, never a prompt, reference, regex, output, model name or ledger text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/golden-regression.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/evaluation/golden_regression.py"
+      ],
+      "wiring_status": "wired default on: golden regression"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
