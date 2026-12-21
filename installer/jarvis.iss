@@ -2359,6 +2359,7 @@ var
   VersionMinorValue: Integer;
   HasVersionMajorMinor: Boolean;
   PurgeCode: Integer;
+  RegWriteFailed: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -2570,24 +2571,38 @@ begin
       判定，两者皆无的 HKCU 残键读不到也删不掉。HKCU 只在单用户
       模式写（Inno 本体登记同 hive）；全机模式的 DataDir 由下方
       HKLM 同目录分支记录。 }
+    { 核心登记写失败显性化（第一百零四批 C，同 zip PS1 警告
+      继续口径）：LIUHAO 登记三值与卸载键 DataDir 是其它安装面
+      第二份检测、降级守卫 fallback 与跨用户卸载痕迹清理所读，
+      此前本面全部 RegWrite 返回值丢弃，注册表 ACL/策略拒绝时
+      副本对其它面不可见或 Version/DataDir 陈旧而安装报成功。
+      核心七写逐个查返回值汇总，警告一次不阻断（下方汇总处）。 }
+    RegWriteFailed := False;
     if not IsAdminInstallMode then
-      RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir', ResolvedDataDir);
+      if not RegWriteStringValue(HKCU, UninstallKeyPath, 'DataDir',
+           ResolvedDataDir) then
+        RegWriteFailed := True;
     { HKLM 卸载键 DataDir 只补指向本目录的登记（第三十七批 C，同
       PS1 36C 同目录守卫）：此前 HKLM InstallLocation 只要存在就写，
       装第二份会劫持第一份的登记数据目录。 }
     if RegQueryStringValue(HKLM, UninstallKeyPath, 'InstallLocation', HklmDir)
        and SameDir(HklmDir, ExpandConstant('{app}')) then
-      RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir', ResolvedDataDir);
+      if not RegWriteStringValue(HKLM, UninstallKeyPath, 'DataDir',
+           ResolvedDataDir) then
+        RegWriteFailed := True;
     { 跨面登记（第二十五批 C）：与 zip 面同写 HKCU InstallDir，
       NSIS/zip 面据此检测第二份；沙箱异 GUID 不写，不污染真实登记。 }
     if IsProductAppId then
     begin
-      RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
-        'InstallDir', ExpandConstant('{app}'));
-      RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
-        'Version', '{#AppVersion}');
-      RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
-        'DataDir', ResolvedDataDir);
+      if not RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', ExpandConstant('{app}')) then
+        RegWriteFailed := True;
+      if not RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+           'Version', '{#AppVersion}') then
+        RegWriteFailed := True;
+      if not RegWriteStringValue(HKCU, 'Software\LIUHAO GLOBAL\Jarvis',
+           'DataDir', ResolvedDataDir) then
+        RegWriteFailed := True;
       { NSI 面 HKLM 登记指向本目录时同步补 HKLM DataDir（第三十七批
         C，同 PS1 36C）：否则跨用户 NSI 卸载读到陈旧数据目录。
         HKLM Version 同目录同步刷新（第六十三批 C，同 PS1）：NSI 装
@@ -2598,10 +2613,12 @@ begin
            'InstallDir', HklmDir)
          and SameDir(HklmDir, ExpandConstant('{app}')) then
       begin
-        RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
-          'DataDir', ResolvedDataDir);
-        RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
-          'Version', '{#AppVersion}');
+        if not RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+             'DataDir', ResolvedDataDir) then
+          RegWriteFailed := True;
+        if not RegWriteStringValue(HKLM, 'Software\LIUHAO GLOBAL\Jarvis',
+             'Version', '{#AppVersion}') then
+          RegWriteFailed := True;
       end;
       { 大小/日期回填值（第七十五批 C，同 NSI 面新登记与 PS1
         同段）：Inno 自动给本面 _is1 登记写 EstimatedSize/
@@ -2938,6 +2955,17 @@ begin
         RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
           'DataDir');
       end;
+    end;
+    { 核心登记写失败汇总警告（第一百零四批 C）：同 PS1 警告
+      继续不阻断，静默安装只记日志不弹框。 }
+    if RegWriteFailed then
+    begin
+      Log('警告：写入安装登记失败，安装继续；其它安装包可能检测不到' +
+        '这份副本，跨用户卸载可能清不到数据痕迹。');
+      if not WizardSilent then
+        MsgBox('警告：写入安装登记失败，安装继续；其它安装包可能' +
+          '检测不到这份副本，跨用户卸载可能清不到数据痕迹。',
+          mbError, MB_OK);
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
       说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json
