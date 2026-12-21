@@ -1397,6 +1397,15 @@ foreach ($uninstaller in @("Uninstall-Jarvis.exe", "unins000.exe")) {
 # 同口径、与 NSI 卸载删除集一致）：新版不再随包的目标（如 zip 源无
 # signing/ 时跳过建的证书链）旧链不留坏孤儿；只删已知链名，不递归
 # 清组目录，用户自放文件不动。
+# 组链清旧失败三面告知（第一百一十六批 C，同 ISS [InstallDelete]
+# {group} 整组清原生失败显性、109C 删链残留收集口径）：此处与下方
+# opt-out 空组目录删此前裸 Remove-Item，ErrorActionPreference=Stop
+# 下已有组链被锁/只读、空组目录被占用时抛错中止整装——zip 面非零
+# 退出、NSI 面收尾非零报「安装收尾失败」，而程序文件/登记/marker
+# 已全部完成、重试同锁必再败，且中止在建链失败收集与残留汇总警告
+# 之前。改 SilentlyContinue+删后复核收集残留汇总警告继续不阻断；
+# 将重建的组链不入残留集（Save 失败由 114C 建链收集告知、重建成
+# 功不误报），opt-out/目标缺失/AppName 变体等不重建者才收集。
 $staleGroupLinks = @(
   "Jarvis.lnk", "使用说明.lnk", "许可证与合规材料（离线）.lnk",
   "收集诊断信息（离线）.lnk", "测试证书工具（安装信任）.lnk",
@@ -1409,7 +1418,20 @@ $staleGroupLinks = @(
 foreach ($staleName in $staleGroupLinks) {
   $staleLink = Join-Path $groupDir $staleName
   if (Test-Path -LiteralPath $staleLink) {
-    Remove-Item -LiteralPath $staleLink -Force
+    Remove-Item -LiteralPath $staleLink -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $staleLink) {
+      $willRecreate = $false
+      if (-not $NoStartMenuShortcut -and $groupDirReady) {
+        foreach ($entry in $groupLinks) {
+          if ($entry.Name -eq $staleName -and
+              (Test-Path -LiteralPath $entry.Target)) {
+            $willRecreate = $true
+            break
+          }
+        }
+      }
+      if (-not $willRecreate) { $staleLinkResidue += $staleLink }
+    }
   }
 }
 foreach ($entry in $groupLinks) {
@@ -1433,8 +1455,16 @@ foreach ($entry in $groupLinks) {
 }
 if ($NoStartMenuShortcut -and (Test-Path -LiteralPath $groupDir) -and
     -not (Get-ChildItem -LiteralPath $groupDir -Force)) {
-  Remove-Item -LiteralPath $groupDir -Force
-  Write-Host "已按 -NoStartMenuShortcut 移除空的开始菜单组：$groupDir"
+  # 空组目录删失败入残留集（第一百一十六批 C，同公共空组目录
+  # 114C 口径）：删后仍在且仍空即被占用残留，不静默、确已删
+  # 才报已移除；已被用户放入文件则非空、不误报。
+  Remove-Item -LiteralPath $groupDir -Force -ErrorAction SilentlyContinue
+  if ((Test-Path -LiteralPath $groupDir) -and
+      -not (Get-ChildItem -LiteralPath $groupDir -Force -ErrorAction SilentlyContinue)) {
+    $staleLinkResidue += $groupDir
+  } elseif (-not (Test-Path -LiteralPath $groupDir)) {
+    Write-Host "已按 -NoStartMenuShortcut 移除空的开始菜单组：$groupDir"
+  }
 }
 # 公共开始菜单同集删（第七十批 C opt-out、第九十四批 C 扩到
 # 正常路径，同 ISS 双位置口径）：ISS 全机装的顶层/组链在公共
