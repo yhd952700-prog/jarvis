@@ -670,7 +670,7 @@ class SidecarSupervisor:
             # scan only runs while survivors stand.
             orphaned_pids = [
                 survivor.proc.pid for survivor in self._survivors
-                if self._process_group_alive(survivor.proc)]
+                if self._survivor_alive(survivor)]
             # Automatic survivor recovery is actually owned by a
             # live monitor (not merely hoped for): a recovery-
             # blocked FAILED will respawn under the same restart
@@ -1644,8 +1644,7 @@ class SidecarSupervisor:
                               *self._survivors]
             survivor = next(
                 (c for c in candidates
-                 if c is not None
-                 and self._process_group_alive(c.proc)), None)
+                 if self._survivor_alive(c)), None)
             if survivor is not None:
                 with self._lock:
                     self._child = survivor
@@ -1684,8 +1683,7 @@ class SidecarSupervisor:
                               *self._survivors]
             survivor = next(
                 (c for c in candidates
-                 if c is not None
-                 and self._process_group_alive(c.proc)), None)
+                 if self._survivor_alive(c)), None)
             if survivor is not None:
                 with self._lock:
                     self._child = survivor
@@ -1748,22 +1746,29 @@ class SidecarSupervisor:
             # health-ok window under the stop — kill the fresh
             # child, land STOPPED, fail closed. Same stale check
             # the monitor respawn path already makes.
-            if not self._kill_child(child):
-                # Survivor under the latch: keep it as the reported
-                # child in honest FAILED so restart() retries the
-                # kill before spawning beside it — never STOPPED
-                # with a live process hidden from status.
+            killed = self._kill_child(child)
+            if not killed or not self._join_pump_threads(
+                    (child,)):
+                # Survivor under the latch (kill survivor, or
+                # pumps blocked on a pipe-holding descendant,
+                # 98B): keep it as the reported child in
+                # honest FAILED so restart() retries before
+                # spawning beside it -- never STOPPED with a
+                # live process hidden from status.
                 with self._lock:
                     self._child = child
                     self._last_error = (
                         f"sidecar child pid={child.proc.pid} did not "
                         "die after kill; manual restart required"
+                        if not killed else
+                        f"sidecar child pid={child.proc.pid} pipes "
+                        "still held after kill (pump threads "
+                        "alive); manual restart required"
                     )[:300]
                 self._set_state(SupervisorState.FAILED)
                 self._maybe_start_cleanup_monitor(
                     generation, preserve_failed=False)
             else:
-                self._join_pump_threads((child,))
                 self._set_state(SupervisorState.STOPPED)
             raise SidecarError(
                 ErrorCode.SIDECAR_UNAVAILABLE,
@@ -1776,19 +1781,24 @@ class SidecarSupervisor:
             # fence twin): never enter RUNNING under it --
             # kill the fresh child and land STOPPED exactly
             # as the mid-spawn abort does.
-            if not self._kill_child(child):
+            killed = self._kill_child(child)
+            if not killed or not self._join_pump_threads(
+                    (child,)):
                 with self._lock:
                     self._child = child
                     self._ever_started = True
                     self._last_error = (
                         f"sidecar child pid={child.proc.pid} did "
                         "not die after kill; manual restart "
-                        "required")[:300]
+                        "required"
+                        if not killed else
+                        f"sidecar child pid={child.proc.pid} pipes "
+                        "still held after kill (pump threads "
+                        "alive); manual restart required")[:300]
                 self._set_state(SupervisorState.FAILED)
                 self._maybe_start_cleanup_monitor(
                     generation, preserve_failed=False)
             else:
-                self._join_pump_threads((child,))
                 self.cold_start_ms = None
                 self._node_version = None
                 with self._lock:
@@ -1975,8 +1985,7 @@ class SidecarSupervisor:
             # without ever sweeping the orphan.
             live_candidates = [
                 c for c in (self._child, *self._survivors)
-                if c is not None
-                and self._process_group_alive(c.proc)]
+                if self._survivor_alive(c)]
             if (self._state is SupervisorState.STOPPED
                     and not live_candidates
                     and self._spawning_child is None):
@@ -2060,7 +2069,7 @@ class SidecarSupervisor:
             # orphan it never knew about.
             retained = [
                 c for c in self._survivors
-                if self._process_group_alive(c.proc)]
+                if self._survivor_alive(c)]
         if not (shutdown_ok and spawning_ok and survivors_ok
                 and pumps_ok) \
                 or retained:
@@ -2079,8 +2088,7 @@ class SidecarSupervisor:
                 # retries the sweep instead of StopIteration.
                 next(
                     (c for c in candidates
-                     if c is not None
-                     and self._process_group_alive(c.proc)),
+                     if self._survivor_alive(c)),
                     next(c for c in candidates if c is not None)))
             with self._lock:
                 self._child = survivor
@@ -2088,7 +2096,7 @@ class SidecarSupervisor:
                 self._survivors = [
                     c for c in self._survivors
                     if c is not survivor
-                    and self._process_group_alive(c.proc)]
+                    and self._survivor_alive(c)]
                 # Pump-only failure (95B): every process sweep
                 # read clean, so "did not die" would be the
                 # wrong cause -- the pipes are still held.
@@ -2121,7 +2129,7 @@ class SidecarSupervisor:
             self._node_version = None
             self._survivors = [
                 c for c in self._survivors
-                if self._process_group_alive(c.proc)]
+                if self._survivor_alive(c)]
         # A plain stop must not erase FAILED: stopped-after-failed-
         # first-start used to report needs_manual_restart=False and
         # let ensure silently retry, contradicting FAILED's
@@ -3508,6 +3516,24 @@ class SidecarSupervisor:
                 return True
         return False
 
+    @classmethod
+    def _survivor_alive(cls, child: _Child | None) -> bool:
+        """One survivor truth (98B): group/descendant-alive
+        (81B), or a dead child whose pumps still stand --
+        blocked on pipes an uncaptured descendant holds
+        (95B), the only surface that knows it lives. A live
+        child's pumps run normally, so pump-alive counts
+        only once the child itself is dead. Every retention,
+        landing, reap and spawn-beside verdict reads this,
+        never the group sweep alone: the manual spawn path
+        retained nothing over a pipe-holding orphan and
+        restart() spawned RUNNING beside it (97B held only
+        the automatic respawn)."""
+        return child is not None and (
+            cls._process_group_alive(child.proc)
+            or (child.proc.poll() is not None
+                and cls._pump_threads_alive((child,))))
+
     def _join_pump_threads(
             self, children: Iterable[_Child | None],
             timeout_s: float = 1.0) -> bool:
@@ -3932,27 +3958,27 @@ class SidecarSupervisor:
                 )
             return child
         except BaseException:
-            if self._kill_child(child):
+            killed = self._kill_child(child)
+            if killed and self._join_pump_threads((child,)):
                 # Pumps EOF-exit once the pipes close (95B):
                 # join boundedly so the FAILED landing that
                 # follows does not race a still-exiting pump
-                # in is_fully_stopped. A pump outliving the
-                # bound stands in the aux ledger, honest.
-                self._join_pump_threads((child,))
+                # in is_fully_stopped.
+                pass
             else:
-                # Spawn failed and the child survived the kill:
-                # keep it reported (installed when no live child
-                # stands, else a tracked survivor) so no later
-                # spawn runs beside it unnoticed. Group-aware,
-                # not poll-only (83B, 81B truth): a reported
-                # survivor whose own process died while its
-                # captured setsid grandchild still lives stands
-                # too -- installing over it dropped it from
-                # every report while its orphan lived.
+                # Spawn failed and a survivor stands -- the
+                # child survived the kill, or it died while
+                # an uncaptured descendant holds its pipes
+                # and the pumps stay blocked (98B): keep it
+                # reported (installed when no live child
+                # stands, else a tracked survivor) so no
+                # later spawn runs beside it unnoticed.
+                # Survivor-aware, not poll/group-only (83B,
+                # 81B truth): installing over a standing
+                # survivor dropped it from every report
+                # while its orphan lived.
                 with self._lock:
-                    if (self._child is None
-                            or not self._process_group_alive(
-                                self._child.proc)):
+                    if not self._survivor_alive(self._child):
                         self._child = child
                     elif child not in self._survivors:
                         self._survivors.append(child)
@@ -4360,8 +4386,7 @@ class SidecarSupervisor:
             if (self._monitor is not None
                     and self._monitor.is_alive()):
                 return False
-        if not any(c is not None
-                   and self._process_group_alive(c.proc)
+        if not any(self._survivor_alive(c)
                    for c in candidates):
             return False
         with self._lock:
@@ -4407,7 +4432,7 @@ class SidecarSupervisor:
                 return
             self._survivors = [
                 c for c in self._survivors
-                if self._process_group_alive(c.proc)]
+                if self._survivor_alive(c)]
             if (not self._survivors
                     and self._state is SupervisorState.RUNNING
                     and not self._health_probe_failures
@@ -4437,7 +4462,7 @@ class SidecarSupervisor:
         with self._lock:
             self._survivors = [
                 c for c in self._survivors
-                if self._process_group_alive(c.proc)]
+                if self._survivor_alive(c)]
         return self._survivors_all_dead(child)
 
     def _generation_current(self, generation: int) -> bool:
@@ -4998,14 +5023,26 @@ class SidecarSupervisor:
                 # overwrite the current one and orphan it. A
                 # survivor stays tracked/reported and the next
                 # stop/restart retries its kill.
-                if not self._kill_child(child):
+                killed = self._kill_child(child)
+                if not killed or not self._join_pump_threads(
+                        (child,)):
+                    # Kill survivor, or pumps blocked on a
+                    # pipe-holding descendant (98B): tracked
+                    # either way, never dropped beside the
+                    # manual truth that superseded this spawn.
                     with self._lock:
                         if child not in self._survivors:
                             self._survivors.append(child)
                         self._last_error = (
                             f"stale sidecar child pid={child.proc.pid} "
                             "did not die after kill; manual restart "
-                            "required")[:300]
+                            "required"
+                            if not killed else
+                            f"stale sidecar child "
+                            f"pid={child.proc.pid} pipes still "
+                            "held after kill (pump threads "
+                            "alive); manual restart required"
+                        )[:300]
                 return False
             if running_changed:
                 self._notify_state(SupervisorState.RUNNING)
@@ -5040,22 +5077,36 @@ class SidecarSupervisor:
                 if not current:
                     return False
                 killed = self._kill_child(child)
+                # Pump-blocked is a survivor too (98B):
+                # refunding and respawning beside a
+                # pipe-holding descendant is the 97B orphan
+                # on the global-stop face.
+                pumps_ok = killed and self._join_pump_threads(
+                    (child,))
                 with self._lock:
                     if (generation != self._generation
                             or self._child is not child):
+                        if not pumps_ok and child not in (
+                                self._survivors):
+                            self._survivors.append(child)
                         return False
                     self._child = dead
                     self.cold_start_ms = None
                     self._node_version = None
-                    if not killed:
+                    if not pumps_ok:
                         if child not in self._survivors:
                             self._survivors.append(child)
                         self._last_error = (
                             f"sidecar child pid={child.proc.pid} "
                             "did not die after kill; manual "
-                            "restart required")[:300]
+                            "restart required"
+                            if not killed else
+                            f"sidecar child pid={child.proc.pid} "
+                            "pipes still held after kill (pump "
+                            "threads alive); recovery held "
+                            "until pipe EOF")[:300]
                         self._recovery_blocked_by_survivor = True
-                if not killed:
+                if not pumps_ok:
                     self._set_state(SupervisorState.FAILED)
                     return False
                 with self._lock, contextlib.suppress(ValueError):

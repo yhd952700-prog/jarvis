@@ -9166,3 +9166,89 @@ def test_crash_respawn_not_beside_pipe_holding_grandchild(
             os.kill(gc_pid, signal.SIGKILL)
         sup.stop()
     assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_spawn_failure_pipe_holder_blocks_manual_restart(
+        tmp_path, monkeypatch):
+    # 98B: 97B held automatic crash respawn beside a
+    # pipe-holding orphan, but the manual spawn path never
+    # learned the same truth. A spawn that failed after its
+    # uncaptured setsid grandchild inherited the pipes was
+    # contained kill-clean (empty group, empty snapshot),
+    # so the dead child was retained nowhere, no cleanup
+    # reaper started, and restart()'s stop joined the pumps
+    # of children it still knew about -- not this one -- and
+    # spawned a fresh child RUNNING beside the live orphan
+    # (orphaned=[], needs_manual_restart=False). A blocked
+    # pump means something lives (95B): the failed spawn
+    # must stand as a survivor until pipe EOF, and manual
+    # restart must refuse beside it exactly as the monitor
+    # does.
+    import json as _json
+
+    from src.dual_engine.protocol import SidecarError as _SE
+
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        'const flag = new URL("./failed-once", import.meta.url);\n'
+        'if (!fs.existsSync(flag)) {\n'
+        '  const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "inherit", detached: true});\n'
+        '  gc.unref();\n'
+        '  fs.writeFileSync(new URL("./gc.pid", import.meta.url),'
+        ' String(gc.pid));\n'
+        '  fs.writeFileSync(flag, "1");\n'
+        '  process.exit(1);\n'
+        '}\n'
+        f'await import({_json.dumps(real_entry.as_uri())});\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        backoff_base_s=0.1, backoff_max_s=1.0,
+        health_probe_interval_s=60.0, health_probe_timeout_s=2.0))
+    # Capture-miss model (95B/97B): the grandchild is in no
+    # snapshot; its inherited pipe write ends are the only
+    # trace.
+    monkeypatch.setattr(
+        SidecarSupervisor, "_capture_descendants",
+        classmethod(lambda cls, proc: None))
+    gc_pid = None
+    try:
+        with pytest.raises(_SE):
+            sup.start()
+        gc_pid = int((entry_dir / "gc.pid").read_text(
+            encoding="utf-8"))
+        assert _pid_alive(gc_pid), "model broken: grandchild died"
+        status = sup.status()
+        assert status["state"] == "failed", status
+        assert status["pid"] is None, status
+        assert not sup.is_fully_stopped(), status
+        # Manual restart must not spawn beside the orphan.
+        with pytest.raises(_SE):
+            sup.restart()
+        assert sup.pid is None, (
+            "manual restart spawned beside a pipe-holding "
+            f"orphan: {sup.status()}")
+        assert _pid_alive(gc_pid)
+        # Once the pipe holder dies the pumps EOF and manual
+        # recovery works for real.
+        os.kill(gc_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: not _pid_alive(gc_pid), timeout_s=5.0)
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+        sup.stop()
