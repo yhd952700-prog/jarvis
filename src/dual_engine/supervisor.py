@@ -1441,16 +1441,31 @@ class SidecarSupervisor:
         # spawns; a cancel landing during the spawn itself
         # keeps the delivery-fence semantics (child stays up,
         # only delivery is abandoned).
-        self._acquire_lifecycle_queued(
-            cancel_event, latch_on_global_estop=False,
-            stop_generation_at_entry=stop_generation_at_entry,
-            emergency_generation_at_entry=(
-                emergency_generation_at_entry))
         previous = getattr(
             self._spawn_stop_local, "generation", None)
-        self._spawn_stop_local.generation = (
-            stop_generation_at_entry)
+        lifecycle_acquired = False
         try:
+            self._acquire_lifecycle_queued(
+                cancel_event, latch_on_global_estop=False,
+                stop_generation_at_entry=stop_generation_at_entry,
+                emergency_generation_at_entry=(
+                    emergency_generation_at_entry))
+            # Lock in hand from here (110B): the thread-local
+            # setup below ran before the try/finally that
+            # releases the lock, so a Ctrl-C landing there
+            # leaked this RLock level forever -- this thread
+            # could still operate re-entrantly, but every
+            # other thread's stop / emergency-stop kill
+            # queued behind the leaked level indefinitely,
+            # the child running on under the latch. Acquire
+            # inside the releasing try, exactly as 105B did
+            # for the call slot; the flag keeps a queued
+            # refusal (cancel/estop/stop, nothing acquired)
+            # from releasing an outer level this same thread
+            # may already hold.
+            lifecycle_acquired = True
+            self._spawn_stop_local.generation = (
+                stop_generation_at_entry)
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
             if self._spawn_stop_requested():
@@ -1542,7 +1557,8 @@ class SidecarSupervisor:
                 )
         finally:
             self._spawn_stop_local.generation = previous
-            self._lifecycle_lock.release()
+            if lifecycle_acquired:
+                self._lifecycle_lock.release()
 
     def _start_locked(self) -> None:
         with self._lock:
@@ -3088,16 +3104,25 @@ class SidecarSupervisor:
         self._refuse_restart_under_global_estop()
         with self._lock:
             latch_generation_at_entry = self._emergency_generation
-        self._acquire_lifecycle_queued(
-            cancel_event, latch_on_global_estop=True,
-            stop_generation_at_entry=stop_generation_at_entry,
-            emergency_generation_at_entry=(
-                latch_generation_at_entry))
         previous = getattr(
             self._spawn_stop_local, "generation", None)
-        self._spawn_stop_local.generation = (
-            stop_generation_at_entry)
+        lifecycle_acquired = False
         try:
+            self._acquire_lifecycle_queued(
+                cancel_event, latch_on_global_estop=True,
+                stop_generation_at_entry=stop_generation_at_entry,
+                emergency_generation_at_entry=(
+                    latch_generation_at_entry))
+            # Lock in hand from here (110B start twin): the
+            # thread-local setup below ran before the
+            # releasing try/finally, so an interruption
+            # there leaked this RLock level and every other
+            # thread's stop / emergency-stop kill queued
+            # behind it forever. The flag keeps a queued
+            # refusal from releasing an outer level.
+            lifecycle_acquired = True
+            self._spawn_stop_local.generation = (
+                stop_generation_at_entry)
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
             # Queued twin (53B): a global stop landing while
@@ -3258,7 +3283,8 @@ class SidecarSupervisor:
             return result
         finally:
             self._spawn_stop_local.generation = previous
-            self._lifecycle_lock.release()
+            if lifecycle_acquired:
+                self._lifecycle_lock.release()
 
     def kill_child_for_test(self) -> None:
         """Hard-kill the child without latching stop (crash drill);
