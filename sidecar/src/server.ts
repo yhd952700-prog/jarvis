@@ -117,6 +117,7 @@ import { dispatchModelPick } from "./model-pick.ts";
 import { dispatchRoutingQuality } from "./routing-quality.ts";
 import { dispatchVerificationVerdict } from "./verification-verdict.ts";
 import { dispatchRosterPayload } from "./roster-payload.ts";
+import { dispatchLocalModel } from "./local-model.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -467,7 +468,8 @@ async function dispatch(
     case "model.pick":
     case "routing.quality":
     case "verification.verdict":
-    case "roster.payload": {
+    case "roster.payload":
+    case "local.model": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -901,6 +903,12 @@ async function dispatch(
                                               })
                                           : method === "roster.payload"
                                             ? dispatchRosterPayload({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "local.model"
+                                            ? dispatchLocalModel({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

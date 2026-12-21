@@ -1261,6 +1261,21 @@
       "sbom_component_name": "paperclip/dual-engine-roster-payload",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/local_model.py Python judgement deleted (local small-model backend availability judgement (stub test-double always available; llama_cpp engine-missing/model-missing/available tiering; ollama probe-state to tier mapping with daemon-unreachable fallback; status total tier and ready flag; default-backend pick; generate routing empty-prompt/explicit/unknown/no-local-model verdicts)); module is now an adapter over src/dual_engine/local_model.py (package/model-file probes, ollama daemon probe, model path/name, prompt text, probe message text and all execution stay Python single truth; only typed facts -- presence booleans, probe-state enum string, requested backend name -- cross IPC, never a model path, a model name, prompt content or credential), sidecar unavailable fails closed (available_backends/status/generate raise), never a fabricated availability verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-local-model",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS local model rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/local-model.ts (IPC local.model; Python adapter src/dual_engine/local_model.py + src/ai/local_model.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-local-model",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2a6d2a7372e8b218236713df68a5f716`, 63443 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `e56e043516baecadeca84678db4d9c5b`, 64022 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2854,9 +2854,19 @@ SOFTWARE.
   space_id/roster_payload_space_id cross-space claim
   refused); JARVIS roster payload rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine seventy-fourth batch A: local model core (2026-12-20)
+- sidecar/src/local-model.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC local.model with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/local_model_space_id cross-space claim
+  refused); JARVIS local model rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `6393f040fa3fb774169cce55c7e472ba`, 124125 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e60b0578b8b056aa9f2c89aa6bbcabcf`, 126226 bytes, verbatim)
 
 ````json
 {
@@ -4304,6 +4314,29 @@ SOFTWARE.
         "src/ai/roster_payload.py"
       ],
       "wiring_status": "wired default on: roster payload"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, available_backends/status/generate raise, no fabricated availability verdict)",
+      "jarvis_path": "src/dual_engine/local_model.py",
+      "jarvis_paths": [
+        "src/dual_engine/local_model.py",
+        "sidecar/src/local-model.ts",
+        "src/ai/local_model.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine seventy-fourth batch A (2026-12-20): local small-model backend availability judgement (stub test-double always available; llama_cpp engine-missing/model-missing/available tiering; ollama probe-state to tier mapping with daemon-unreachable fallback; status total tier and ready flag; default-backend pick; generate routing empty-prompt/explicit/unknown/no-local-model verdicts) true-ported to TypeScript sole authority sidecar/src/local-model.ts (IPC local.model, global_legacy Space envelope guard, fail-closed no fallback); Python src/ai/local_model.py judgement deleted, adapter only over src/dual_engine/local_model.py (package/model-file probes, ollama daemon probe, model path/name, prompt text, probe message text and all execution stay Python single truth; only typed facts -- presence booleans, probe-state enum string, requested backend name -- cross IPC, never a model path, a model name, prompt content or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/local-model.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/local_model.py"
+      ],
+      "wiring_status": "wired default on: local model"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

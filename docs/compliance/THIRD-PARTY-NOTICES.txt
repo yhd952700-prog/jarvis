@@ -1609,3 +1609,23 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   不编造名册结论
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine local model — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/local-model.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；本地模型后端可用性判定（stub
+  test-double 恒可用；llama_cpp 引擎未装/模型缺失/可用分档；
+  ollama 探针状态到 tier 映射；status 总分档与 ready；
+  默认后端挑选；generate 路由空 prompt/显式/未知/无后端）
+  自 Python ai/local_model.py 移入本核
+  （Python 适配 src/dual_engine/local_model.py，
+  包/模型文件探针、ollama 探针、模型路径/名、prompt、
+  探针文案与执行留 Python，
+  仅 typed facts 进 IPC，模型路径、模型名、prompt 内容、
+  凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（available/status/generate 抛错）
+  不编造可用性结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
