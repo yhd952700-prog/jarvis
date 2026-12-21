@@ -2213,3 +2213,23 @@ def _delegation_registry_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _golden_gate_ts_core(monkeypatch):
+    """Golden gate sole authority is the TS core
+    (dual82 A): inject the explicit one-shot test transport so
+    golden gate tests judge through
+    sidecar/src/golden-gate.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.golden_gate as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

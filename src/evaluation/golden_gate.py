@@ -1,9 +1,14 @@
 """黄金任务回归门禁适配层（分片 C，Hughes 2026-12-19）。
 
-唯一判定权威是分片 A 的 ``src/evaluation/golden_regression.py``
-（考题集 + runner 评分走 llm_eval/Opik + 基线账本 + 回落阻断判定）。
-本模块只做接口映射：把 A 的 ``check_gate()`` / ``golden_status()``
-等契约名返回值归一化成门禁决策，绝不重写评分/回落判定、不造第二套。
+评分唯一权威是分片 A 的 ``src/evaluation/golden_regression.py``
+（考题集 + runner 评分走 llm_eval/Opik + 基线账本 + 回落阻断判定）；
+归一化门禁判定唯一权威是 TS 核心 ``sidecar/src/golden-gate.ts``
+（双引擎 82 批 A，Python 旧判定已删）。本模块只做适配：抽 A 的
+``check_gate()`` / ``golden_status()`` 返回值的类型化事实过 IPC
+（raw_kind/state 枚举串/三态标志/在位布尔，detail 自由文本、分数、
+时间戳绝不过 IPC），按 TS 回的 reason_code + use_detail 在本地渲染
+原文案，绝不重写评分/回落/归一化判定、不造第二套。核心不可用
+fail-closed 返回 unknown/blocked，绝不编 passed/no_baseline。
 
 口径（fail-closed）：
 - A 模块尚未合并（ImportError）或明确无基线：``state=no_baseline``，
@@ -32,13 +37,6 @@ _CANDIDATE_FUNCS = (
     "get_status",
     "status",
 )
-
-_NO_BASELINE_STATES = {"no_baseline", "no-baseline", "not_set", "unset",
-                       "none", "empty", "not_established"}
-_BLOCKED_STATES = {"blocked", "regressed", "regression", "failed", "fail",
-                   "below_baseline", "dropped"}
-_PASSED_STATES = {"passed", "pass", "ok", "green", "within_baseline"}
-
 
 @dataclass(frozen=True)
 class GoldenGateDecision:
@@ -119,101 +117,84 @@ def _truthy(value: Any) -> Optional[bool]:
     return bool(value)
 
 
-def normalize_status(raw: Any, context: str = "") -> GoldenGateDecision:
-    """把 A 的返回值归一化为门禁决策（纯映射，不重算分数）。"""
+# reason_code -> 本地原文案（判定在 TS 核心；use_detail 时以本地
+# detail 文本优先，与删除前 Python 判定逐字一致）。
+_REASON_TEXT = {
+    "bool_passed": "黄金回归门通过",
+    "bool_blocked": "黄金回归门阻断（check_gate=False）",
+    "unknown_shape": "黄金回归状态无法识别（空/未知形状），fail-closed 阻断，待接口对齐",
+    "no_baseline": "黄金回归基线未设：未验放行（如实登记，不假装已通过）",
+    "blocked": "黄金回归分数回落/最近运行 blocked，阻断",
+    "not_allowed": "黄金回归门判定不放行，阻断",
+    "last_blocked": "黄金回归最近运行 blocked/回落，阻断",
+    "passed": "黄金回归最近运行通过",
+    "baseline_no_pass": "黄金回归基线已设但无最近通过运行，fail-closed 阻断",
+    "gate_passed": "黄金回归门通过",
+    "unknown": "黄金回归状态无法判定基线/通过与否，fail-closed 阻断",
+}
+
+
+def _facts(raw: Any) -> tuple[dict[str, Any], str]:
+    """抽类型化事实（不判定）：detail 文本只留本地渲染。"""
     if isinstance(raw, bool):
-        if raw:
-            return GoldenGateDecision(True, "passed", "黄金回归门通过",
-                                      baseline_set=True, context=context)
-        return GoldenGateDecision(False, "blocked", "黄金回归门阻断（check_gate=False）",
-                                  baseline_set=True, blocked=True, context=context)
+        return {"raw_kind": "bool_true" if raw else "bool_false"}, ""
     data = _as_dict(raw)
     if not data:
-        return GoldenGateDecision(
-            False, "unknown",
-            "黄金回归状态无法识别（空/未知形状），fail-closed 阻断，待接口对齐",
-            context=context)
-
+        return {"raw_kind": "empty"}, ""
     detail = str(data.get("detail") or data.get("reason")
                  or data.get("message") or "").strip()
     if not detail and data.get("reasons"):
         detail = "; ".join(str(r) for r in data["reasons"])
-    state = str(data.get("state") or data.get("status") or "").strip().lower()
-    baseline_set = _truthy(data.get("baseline_set"))
-    if baseline_set is None:
-        baseline_set = _truthy(data.get("has_baseline"))
-    if baseline_set is None and data.get("baseline") is not None:
-        baseline_set = True
-    if baseline_set is None and "baseline_score" in data:
-        # A status() 形状：baseline_score=None 即无基线（A 自身 blocked=True
-        # 是 bootstrap 口径；C 门口径无基线登记放行、不阻断既有流程）。
-        baseline_set = data.get("baseline_score") is not None
-
-    if state in _NO_BASELINE_STATES or baseline_set is False:
-        return GoldenGateDecision(
-            True, "no_baseline",
-            detail or "黄金回归基线未设：未验放行（如实登记，不假装已通过）",
-            baseline_set=False, context=context)
-
-    blocked = _truthy(data.get("blocked"))
-    if blocked is None:
-        blocked = _truthy(data.get("is_blocked"))
-    if blocked or state in _BLOCKED_STATES:
-        return GoldenGateDecision(
-            False, "blocked",
-            detail or "黄金回归分数回落/最近运行 blocked，阻断",
-            baseline_set=True, blocked=True, context=context)
-
-    allowed = _truthy(data.get("allowed"))
-    if allowed is None:
-        allowed = _truthy(data.get("ok"))
-    if allowed is False:
-        return GoldenGateDecision(
-            False, "blocked", detail or "黄金回归门判定不放行，阻断",
-            baseline_set=bool(baseline_set), blocked=True, context=context)
-
-    # 最近运行是否通过（A 账本字段的映射，不重算）。
     last = data.get("last_run") or data.get("latest_run") or data.get("recent_run")
-    last_passed: Optional[bool] = None
-    if isinstance(last, dict):
-        last_passed = _truthy(last.get("passed"))
-        if last_passed is None and _truthy(last.get("blocked")):
-            last_passed = False
-        lstate = str(last.get("state") or last.get("status") or "").lower()
-        if lstate in _BLOCKED_STATES:
-            return GoldenGateDecision(
-                False, "blocked",
-                detail or "黄金回归最近运行 blocked/回落，阻断",
-                baseline_set=True, blocked=True, context=context)
-        if last_passed is None and lstate in _PASSED_STATES:
-            last_passed = True
-    passed = _truthy(data.get("passed"))
-    if passed is None:
-        passed = last_passed
-    if passed is None and state in _PASSED_STATES:
-        passed = True
-    if passed is None and blocked is False and baseline_set and (
-            data.get("last_score") is not None
-            or data.get("last_run_at") is not None):
-        # A status()：基线已设 + blocked=False + 有最近运行分数 = 通过。
-        passed = True
+    last_is_dict = isinstance(last, dict)
+    facts: dict[str, Any] = {
+        "raw_kind": "data",
+        "state": str(data.get("state") or data.get("status") or "").strip().lower(),
+        "baseline_set": _truthy(data.get("baseline_set")),
+        "has_baseline": _truthy(data.get("has_baseline")),
+        "baseline_present": data.get("baseline") is not None,
+        "baseline_score_key_present": "baseline_score" in data,
+        "baseline_score_nonnull": data.get("baseline_score") is not None,
+        "blocked": _truthy(data.get("blocked")),
+        "is_blocked": _truthy(data.get("is_blocked")),
+        "allowed": _truthy(data.get("allowed")),
+        "ok": _truthy(data.get("ok")),
+        "passed": _truthy(data.get("passed")),
+        "last_is_dict": last_is_dict,
+        "last_passed": _truthy(last.get("passed")) if last_is_dict else None,
+        "last_blocked_truthy": bool(_truthy(last.get("blocked"))) if last_is_dict else False,
+        "last_state": (str(last.get("state") or last.get("status") or "").lower()
+                       if last_is_dict else ""),
+        "last_score_nonnull": data.get("last_score") is not None,
+        "last_run_at_nonnull": data.get("last_run_at") is not None,
+    }
+    return facts, detail
 
-    if baseline_set:
-        if passed:
-            return GoldenGateDecision(
-                True, "passed", detail or "黄金回归最近运行通过",
-                baseline_set=True, context=context)
+
+def normalize_status(raw: Any, context: str = "") -> GoldenGateDecision:
+    """把 A 的返回值归一化为门禁决策（判定唯一权威 TS 核心）。"""
+    from src.dual_engine.golden_gate import GLOBAL_SPACE, default_client
+
+    facts, detail = _facts(raw)
+    try:
+        verdict = default_client().call("normalize", GLOBAL_SPACE, facts)
+    except Exception as exc:  # 核心不可用：fail-closed，不编判定
+        logger.warning("golden gate [%s]: core unavailable: %s",
+                       context or "-", exc)
         return GoldenGateDecision(
-            False, "blocked",
-            detail or "黄金回归基线已设但无最近通过运行，fail-closed 阻断",
-            baseline_set=True, blocked=True, context=context)
-    if passed or allowed:
-        return GoldenGateDecision(
-            True, "passed", detail or "黄金回归门通过",
-            baseline_set=bool(baseline_set), context=context)
+            False, "unknown",
+            "黄金回归判定核心不可用，fail-closed 阻断（不编 passed/no_baseline）",
+            context=context)
+    reason_code = str(verdict.get("reason_code") or "unknown")
+    reason = _REASON_TEXT.get(reason_code, _REASON_TEXT["unknown"])
+    if verdict.get("use_detail") and detail:
+        reason = detail
     return GoldenGateDecision(
-        False, "unknown",
-        detail or "黄金回归状态无法判定基线/通过与否，fail-closed 阻断",
+        bool(verdict.get("allowed")),
+        str(verdict.get("state") or "unknown"),
+        reason,
+        baseline_set=bool(verdict.get("baseline_set")),
+        blocked=bool(verdict.get("blocked")),
         context=context)
 
 

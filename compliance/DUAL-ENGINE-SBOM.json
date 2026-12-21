@@ -1384,6 +1384,21 @@
       "sbom_component_name": "hermes/dual-engine-delegation-registry",
       "type": "upstream_core_port",
       "version": "f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785"
+    },
+    {
+      "delete_old": "src/evaluation/golden_gate.py Python judgement deleted (golden gate normalisation: bool verdict, empty/unknown shape fail-closed, no-baseline registered-unverified allow even when blocked, blocked before allowed=False, last-run blocked before last-run passed, baseline derivation baseline_set -> has_baseline -> baseline presence -> baseline_score presence, baseline-set-without-a-pass fail-closed, passed/allowed fallthrough, unknown last); module is now an adapter over src/dual_engine/golden_gate.py (golden ledger, status provider, shape extraction, detail/reason text and context stay Python single truth; only typed facts -- raw-kind enum, state/status enum strings, tri-state flags and presence booleans -- cross IPC, never detail/reason free text, a score, a timestamp, a case name or credential; verdict carries reason_code + use_detail and Python renders the exact message locally), sidecar unavailable fails closed (gate returns unknown/blocked, no fabricated passed/no-baseline verdict)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-golden-gate",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS golden gate normalisation rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/golden-gate.ts (IPC golden.gate; Python adapter src/dual_engine/golden_gate.py + src/evaluation/golden_gate.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-golden-gate",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

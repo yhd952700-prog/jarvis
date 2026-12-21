@@ -1187,3 +1187,23 @@ SOFTWARE.
   space_id/verification_checklist_space_id cross-space claim
   refused); JARVIS verification checklist rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine eighty-second batch A: golden gate core (2026-12-20)
+- sidecar/src/golden-gate.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC golden.gate with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/golden_gate_space_id cross-space claim
+  refused); JARVIS golden gate rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
+  （Python 适配 src/dual_engine/golden_gate.py，
+  黄金账本、状态提供方、形状抽取、detail/reason 文案与
+  context 留 Python，
+  仅 typed facts 进 IPC，detail 自由文本、分数、时间戳、
+  考题名、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（门禁 unknown/blocked）
+  不编造 passed/no_baseline 判定
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

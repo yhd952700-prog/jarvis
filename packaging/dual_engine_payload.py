@@ -895,6 +895,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-health-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-health-judgement'),
     ('paperclip-release-record', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-release-record'),
     ('hermes-delegation-registry', 'f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785', 'MIT', 'upstream_core_port', 'append', 'hermes/dual-engine-delegation-registry'),
+    ('paperclip-golden-gate', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-golden-gate'),
     ('jarvis-go-engine', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-go-engine'),
 }
 

@@ -944,6 +944,11 @@ try {
     # 应用和功能详情里支持/帮助无链接；指向公网发布页。
     # 同目录守卫同上，绝不新建别面入口。
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "HelpLink" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+    # 产品说明回填（第八十二批 C，同 NSI 面新登记与 ISS 面
+    # AppComments 声明）：三面卸载登记此前都不写 Comments，
+    # 应用和功能详情里无产品说明；三面同一产品一句话。
+    # 同目录守卫同上，绝不新建别面入口。
+    Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Comments" -Value "Jarvis · 贾维斯 AI 员工平台"
   }
   foreach ($is1Path in @(
       "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
@@ -976,6 +981,9 @@ try {
       # 支持链接回填（第八十批 C）：_is1 登记同理补 HelpLink
       # 指向公网发布页。
       Set-ItemProperty -Path $is1Path -Name "HelpLink" -Value "https://yhd952700-prog.github.io/liuhao-release/"
+      # 产品说明回填（第八十二批 C）：_is1 登记同理补 Comments
+      # 产品一句话。
+      Set-ItemProperty -Path $is1Path -Name "Comments" -Value "Jarvis · 贾维斯 AI 员工平台"
     }
   }
   # 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与

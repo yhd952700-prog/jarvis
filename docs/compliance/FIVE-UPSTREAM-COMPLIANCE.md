@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c447efcd7add2e422c593ef2dc050c98`, 67055 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c25ad4c3778557ef33654ded6d811e79`, 68139 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2948,9 +2948,29 @@ SOFTWARE.
   space_id/verification_checklist_space_id cross-space claim
   refused); JARVIS verification checklist rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine eighty-second batch A: golden gate core (2026-12-20)
+- sidecar/src/golden-gate.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC golden.gate with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/golden_gate_space_id cross-space claim
+  refused); JARVIS golden gate rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
+  （Python 适配 src/dual_engine/golden_gate.py，
+  黄金账本、状态提供方、形状抽取、detail/reason 文案与
+  context 留 Python，
+  仅 typed facts 进 IPC，detail 自由文本、分数、时间戳、
+  考题名、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（门禁 unknown/blocked）
+  不编造 passed/no_baseline 判定
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e11ac022336ae9eecb283c29f80b6c64`, 136586 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b7bc9c4e2c1eeec83b950ec7292096ce`, 138669 bytes, verbatim)
 
 ````json
 {
@@ -4536,6 +4556,29 @@ SOFTWARE.
         "src/gateway/verification.py"
       ],
       "wiring_status": "wired default on: verification checklist"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, gate returns unknown/blocked, no fabricated verdict)",
+      "jarvis_path": "src/dual_engine/golden_gate.py",
+      "jarvis_paths": [
+        "src/dual_engine/golden_gate.py",
+        "sidecar/src/golden-gate.ts",
+        "src/evaluation/golden_gate.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-second batch A (2026-12-20): golden-regression gate normalisation judgement (bool verdict, empty/unknown shape fail-closed, no-baseline registered-unverified allow even when blocked, blocked before allowed=False, last-run blocked before last-run passed, baseline derivation, baseline-set-without-a-pass fail-closed, passed/allowed fallthrough, unknown last) true-ported to TypeScript sole authority sidecar/src/golden-gate.ts (IPC golden.gate, global_legacy Space envelope guard, fail-closed no fallback); Python src/evaluation/golden_gate.py judgement deleted, adapter only over src/dual_engine/golden_gate.py (golden ledger, status provider, shape extraction, detail/reason text and context stay Python single truth; only typed facts -- raw-kind enum, state/status enum strings, tri-state flags and presence booleans -- cross IPC, never detail/reason free text, a score, a timestamp, a case name or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/golden-gate.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/evaluation/golden_gate.py"
+      ],
+      "wiring_status": "wired default on: golden gate"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
