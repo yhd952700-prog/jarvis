@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a38841fc5d3c20871488bf82d3800c31`, 56335 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c8d9b81f1ce64d4b02881dcbc9ac537e`, 56956 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2733,9 +2733,20 @@ SOFTWARE.
   unavailable fails closed (call raises, no fabricated chart
   aggregation).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine sixty-second batch A: usage grouping core (2026-12-20)
+- sidecar/src/usage-grouping.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC usage.grouping with
+  Space envelope guard (explicit endpoint Space or
+  global_legacy bucket, payload
+  space_id/usage_grouping_space_id cross-space claim
+  refused); JARVIS usage-grouping rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `7f69205a4cc95eaf5033e9adc5593af6`, 98875 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `72277e16d4ff1b98732ef4ec0f832036`, 101157 bytes, verbatim)
 
 ````json
 {
@@ -3905,6 +3916,31 @@ SOFTWARE.
         "src/gateway/dashboard.py"
       ],
       "wiring_status": "wired default on: dashboard analytics"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated usage grouping)",
+      "jarvis_path": "src/dual_engine/usage_grouping.py",
+      "jarvis_paths": [
+        "src/dual_engine/usage_grouping.py",
+        "sidecar/src/usage-grouping.ts",
+        "src/gateway/usage_summary.py",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine sixty-second batch A (2026-12-20): usage grouping judgement (task-key derivation precedence correlation_task > goal_session > chat_session > correlation > unknown, cost rollup with unpriced-model collection and round(..., 6) half-even, per-task and per-bot grouping with dominant-model tie-break by name order, cost-descending order with unpriced groups sinking last, workbench-session bot attribution, per-model grouping and call counts) true-ported to TypeScript sole authority sidecar/src/usage-grouping.ts (IPC usage.grouping, Space envelope guard with explicit endpoint Space or global_legacy bucket, fail-closed no fallback); Python src/gateway/usage_summary.py + src/common/metrics_registry.py judgement deleted, adapter only over src/dual_engine/usage_grouping.py (usage rows stay Python single truth; only typed facts -- identity-encoded task/bot/model candidate codes with sort ranks, classification booleans and numeric value facts -- cross IPC, never a task id, bot id, model name, session/correlation id or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/usage-grouping.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/usage_summary.py",
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: usage grouping"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

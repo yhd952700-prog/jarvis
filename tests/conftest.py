@@ -1821,3 +1821,23 @@ def _dashboard_analytics_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _usage_grouping_ts_core(monkeypatch):
+    """Usage grouping judgement sole authority is the TS core
+    (dual62 A): inject the explicit one-shot test transport so
+    usage tests judge through
+    sidecar/src/usage-grouping.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.usage_grouping as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

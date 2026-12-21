@@ -837,6 +837,18 @@ try {
   Write-Host "警告：写入升级环境失败（$($_.Exception.Message)），安装继续；自动升级/备份根可能未配置，可重跑安装脚本补写。" -ForegroundColor Yellow
 }
 
+# 数据目录骨架（第六十二批 C，同 ISS [Dirs]）：数据目录本体 +
+# config/workspace/data/logs 四子目录每次安装建齐（已存在不动内容，
+# 卸载默认保留同 ISS uninsneveruninstall）。此前 zip/NSI 面只建备份
+# 根，数据目录本体从不建，data-dir.txt/install-info.json/安装位置
+# 说明.txt 指向不存在的目录，首启前与 ISS 装后形态不一致。本段在
+# -PreflightOnly 退出之后，预检零改动口径不变；建失败显性抛错，
+# 不带着不存在的数据目录报安装完成。
+New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+foreach ($dataSub in @("config", "workspace", "data", "logs")) {
+  New-Item -ItemType Directory -Path (Join-Path $DataDir $dataSub) -Force | Out-Null
+}
+
 # 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
 [System.IO.File]::WriteAllText((Join-Path $InstallDir "data-dir.txt"), $DataDir, (New-Object System.Text.UTF8Encoding($true)))
 # 构建溯源三项是打包时参数，由 packaging/inject_installer_version.py 在 staging

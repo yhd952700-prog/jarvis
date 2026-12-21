@@ -6119,3 +6119,99 @@ def test_plain_stop_refuses_queued_lifecycle_and_inflight_control(
     finally:
         release.set()
         sup.stop()
+
+
+def test_plain_stop_refuses_ensure_running_wait_and_delivery(
+        monkeypatch):
+    """Regression (62B): plain stop refuses queued/in-flight
+    calls (60B), queued lifecycle entries and in-flight
+    control waits (61B) promptly -- but ensure_running, the
+    shared recovery wait, still ignored the stop intent. A
+    caller waiting out STARTING/RESTARTING/STOPPING (or a
+    dead-child / survivor-recovery wait) held for its whole
+    wait_s and then reported a generic recovery timeout even
+    though the queued stop was the blocker; and a stop
+    landing in the RUNNING delivery segment was handed a
+    successful ensure over a sidecar already being stopped,
+    only for the following call to refuse. Plain stop is
+    the later action for both faces: refuse promptly with
+    the sidecar_stopped reason, manual restart recovers.
+    Estop keeps precedence, as at the other fences."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+
+    def run_async(fn):
+        box = {}
+
+        def caller():
+            try:
+                box["result"] = fn()
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+
+        worker = threading.Thread(target=caller)
+        worker.start()
+        return worker, box
+
+    try:
+        sup.start()
+
+        # Waiting face: recovery wait in flight, plain stop
+        # lands (its kill queues behind the lifecycle holder);
+        # ensure must refuse while the lock is still held.
+        with sup._lock:
+            sup._state = SupervisorState.RESTARTING
+        sup._lifecycle_lock.acquire()
+        worker, box = run_async(
+            lambda: sup.ensure_running(
+                allow_start=False, wait_s=30.0))
+        stopper = None
+        try:
+            time.sleep(0.5)  # waiting out recovery
+            started = time.monotonic()
+            stopper, _stop_box = run_async(sup.stop)
+            worker.join(timeout=5.0)
+            assert not worker.is_alive(), (
+                "ensure_running wait ignored plain stop")
+            assert time.monotonic() - started < 4.0
+        finally:
+            sup._lifecycle_lock.release()
+            worker.join(timeout=10.0)
+            if stopper is not None:
+                stopper.join(timeout=10.0)
+        assert isinstance(box.get("error"), SidecarError), box
+        assert "sidecar_stopped" in box["error"].message
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.restart()["status"] == "ok"
+
+        # Delivery face: stop intent lands during the RUNNING
+        # delivery segment (kill still queued, child alive);
+        # ensure must not report ok past it.
+        real_global = sup._global_estop_active
+        calls = []
+
+        def global_then_stop_intent():
+            calls.append(1)
+            if len(calls) == 2:
+                with sup._lock:
+                    sup._stop_generation += 1
+            return real_global()
+
+        monkeypatch.setattr(
+            sup, "_global_estop_active", global_then_stop_intent)
+        with pytest.raises(SidecarError) as exc:
+            sup.ensure_running(allow_start=False, wait_s=5.0)
+        assert "sidecar_stopped" in exc.value.message
+        monkeypatch.undo()
+        sup.stop()
+        assert sup.state is SupervisorState.STOPPED
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
