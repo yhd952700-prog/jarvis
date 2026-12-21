@@ -115,6 +115,14 @@ class _SpawnAbortedByStop(SidecarError):
     true stopped reason."""
 
 
+class _CallAbortedByStop(SidecarError):
+    """A queued / in-flight decision call aborted by a plain
+    stop (60B). Marker so call()'s failure fence does not
+    mask the true stopped reason with the generic
+    superseded one; callers outside see the one
+    SidecarError type."""
+
+
 def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
     """Bounded exponential backoff for restart attempt ``attempt`` (>=1)."""
     if isinstance(attempt, bool) or not isinstance(attempt, int) \
@@ -846,6 +854,32 @@ class SidecarSupervisor:
                 retryable=True,
             )
 
+    def _raise_if_call_stop(self, captured_generation: int) -> None:
+        """Prompt plain-stop fence for decision calls (60B).
+
+        The emergency stop refuses queued calls (53B) and
+        abandons in-flight bounded calls (56B) promptly, but
+        a plain stop() recorded intent only for spawn
+        callers (58B): a call queued behind the saturated
+        slots waited out its whole deadline after the stop
+        landed, and an in-flight call behind a wedged client
+        held its caller and slot for timeout + grace even
+        though the delivery fence would refuse its verdict
+        as superseded either way. The stop generation
+        captured at call entry is the later-action fence,
+        exactly as for spawn; restart()'s internal stop
+        does not bump it, so a call entered after a manual
+        restart is never refused by that restart itself."""
+        with self._lock:
+            requested = self._stop_generation != captured_generation
+        if requested:
+            raise _CallAbortedByStop(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                "sidecar_stopped: stop requested while call "
+                "in flight; manual restart required",
+                retryable=True,
+            )
+
     def _latch_emergency_stop(self) -> None:
         """Set the emergency latch (no kill): callers fail closed
         immediately; the kill itself is emergency_stop()'s queued
@@ -1498,6 +1532,7 @@ class SidecarSupervisor:
                 )
             child = self._child
             state = self._state
+            stop_generation_at_entry = self._stop_generation
         if child is None or child.client is None or state is not (
             SupervisorState.RUNNING
         ):
@@ -1541,6 +1576,10 @@ class SidecarSupervisor:
                         "required",
                         retryable=True,
                     )
+                # Plain stop twin (60B): estop first, then the
+                # stop intent, then cancel, as at delivery.
+                self._raise_if_call_stop(
+                    stop_generation_at_entry)
                 if cancel_event is not None \
                         and cancel_event.is_set():
                     raise SidecarCancelled()
@@ -1559,7 +1598,11 @@ class SidecarSupervisor:
                 current = self._child
                 state = self._state
             global_estop = self._global_estop_active()
-            if global_estop or emergency \
+            with self._lock:
+                stop_requested = (
+                    self._stop_generation
+                    != stop_generation_at_entry)
+            if global_estop or emergency or stop_requested \
                     or current is None \
                     or current.client is None \
                     or state is not SupervisorState.RUNNING:
@@ -1571,6 +1614,9 @@ class SidecarSupervisor:
                     if global_estop else
                     "sidecar_emergency_stopped: restart required"
                     if emergency else
+                    "sidecar_stopped: stop requested while call "
+                    "in flight; manual restart required"
+                    if stop_requested else
                     f"sidecar is not running (state={state.value})",
                     retryable=True,
                 )
@@ -1593,7 +1639,7 @@ class SidecarSupervisor:
                 if _control else
                 self._call_client_bounded(
                     child, method, params, timeout, cancel_event,
-                    space_id))
+                    space_id, stop_generation_at_entry))
         except SidecarError as exc:
             # The fence applies to failures too: an emergency
             # force-kill / stop / restart landing mid-call breaks
@@ -1601,7 +1647,8 @@ class SidecarSupervisor:
             # reason (emergency/superseded, retryable), not a bare
             # connection-closed error it cannot act on. A caller
             # cancellation stays a cancellation.
-            if not isinstance(exc, SidecarCancelled):
+            if not isinstance(
+                    exc, (SidecarCancelled, _CallAbortedByStop)):
                 self._raise_if_call_superseded(child)
             raise
         finally:
@@ -1619,7 +1666,8 @@ class SidecarSupervisor:
         return result
 
     def _call_client_bounded(self, child, method, params, timeout,
-                             cancel_event, space_id):
+                             cancel_event, space_id,
+                             stop_generation_at_entry):
         """Hard-bound one decision call past the client deadline.
 
         health()/handshake() already abandon a wedged client
@@ -1669,6 +1717,11 @@ class SidecarSupervisor:
             # thread's late result is discarded exactly as at
             # cancel; call()'s finally releases the slot.
             self._raise_if_emergency_inflight()
+            # Plain stop twin (60B), estop first as above:
+            # abandoning discards the late result exactly as
+            # at cancel, and call()'s finally releases the
+            # slot for the stop/restart that follows.
+            self._raise_if_call_stop(stop_generation_at_entry)
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
             remaining = deadline - time.monotonic()

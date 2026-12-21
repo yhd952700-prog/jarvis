@@ -860,6 +860,9 @@ Section "Uninstall"
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
   ${EndIf}
+  ; 整树删同时带走 ISS 面卸载器 unins000.exe/.dat（第六十批 C
+  ; 对称口径）：ISS 卸载删 NSI 面 Uninstall-Jarvis.exe 见其
+  ; [UninstallDelete]，换面覆盖后卸载不留对方卸载器孤儿。
   RMDir /r "$INSTDIR"
   ; 数据目录（默认 D:\JarvisData）有意保留，不删除。
 SectionEnd

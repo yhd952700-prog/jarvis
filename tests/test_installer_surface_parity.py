@@ -1704,3 +1704,34 @@ def test_known_link_set_includes_iss_appname_variants_all_faces() -> None:
     assert len(finish) == 1, finish
     assert "$JarvisDesktopArg" in finish[0], finish
     assert "$JarvisStartMenuArg" in finish[0], finish
+
+
+def test_cross_face_uninstaller_exe_removed_on_uninstall_all_faces() -> None:
+    """Cross-face overlay must not leave the other face's uninstaller
+    exe orphaned in the program dir after uninstall.
+
+    NSI install writes Uninstall-Jarvis.exe; an ISS overlay into the
+    same dir then ISS uninstall deletes the NSI registry entry
+    (same-dir guard in CurUninstallStepChanged) but the exe itself
+    is in neither the ISS file manifest nor [UninstallDelete], so
+    it stayed behind pointing at a deleted tree (its own guard
+    then aborts: marker files gone).  NSI uninstall removes the
+    whole tree (RMDir /r), taking ISS unins000.exe/.dat with it;
+    the zip PS1 face creates no uninstaller of its own and its
+    documented uninstall is deleting the program dir whole.
+    """
+    uninstall_delete = ISS.split("[UninstallDelete]", 1)[1].split(
+        "[UninstallRun]", 1)[0]
+    assert 'Type: files; Name: "{app}\\Uninstall-Jarvis.exe"' \
+        in uninstall_delete
+    # NSI side: whole-tree delete covers the ISS uninstaller pair.
+    nsi_uninstall = NSI[NSI.index('Section "Uninstall"'):]
+    assert 'RMDir /r "$INSTDIR"' in nsi_uninstall
+    assert "unins000.exe" in nsi_uninstall
+    # Zip PS1 face: no uninstaller of its own to orphan (the
+    # group uninstall link is only built when a cross-face
+    # uninstaller already exists in the dir); manual whole-dir
+    # delete is the documented uninstall.
+    assert 'foreach ($uninstaller in @("Uninstall-Jarvis.exe", ' \
+        '"unins000.exe"))' in PS1
+    assert "直接删除程序目录" in PS1

@@ -295,6 +295,12 @@ Type: dirifempty; Name: "{app}\plugins"
 ; 安装时由 [Code] 写下的数据目录 marker（不在安装清单里，卸载器不会自动删）。
 Type: files; Name: "{app}\data-dir.txt"
 Type: files; Name: "{app}\install-info.json"
+; NSI 面卸载器本体（第六十批 C）：NSI 装后 ISS 同目录覆盖再卸载，
+; [Code] 已按同目录守卫删 NSI 卸载注册表入口，但 Uninstall-Jarvis.exe
+; 不在 ISS 安装清单内，不在此显式删就会留孤儿卸载器指向已删程序树
+; （其自身护栏因标志文件已删只会中止）。NSI 卸载 RMDir /r 整树删，
+; ISS unins000.exe/.dat 同样不残留；zip 面无自有卸载器、删整目录。
+Type: files; Name: "{app}\Uninstall-Jarvis.exe"
 ; PS1 面建的顶层快捷方式（第三十三批 C）：桌面 + 开始菜单顶层
 ; Jarvis.lnk 不在 ISS [Icons] 清单内（桌面链仅 desktopicon 任务
 ; 勾选时由 ISS 建），PS1 装后 ISS 覆盖升级再卸载会留孤儿链指向
