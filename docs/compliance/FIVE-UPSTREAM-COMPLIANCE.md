@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0e15473b48b5b573d5810468082142a7`, 102041 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ffa092515d92bb0ae96aed49f4e308c5`, 102611 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3621,9 +3621,21 @@ SOFTWARE.
   refused); JARVIS task-dimensions criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 110th batch A: usage spend core (2026-12-21)
+- sidecar/src/usage-spend.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.usage_spend
+  with global_legacy envelope guard (payload
+  space_id/usage_spend_space_id cross-space claim
+  refused); JARVIS usage-spend criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5268f1c6f7786ea0bc882fcab8cd405a`, 191931 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1ebd430afc3d966f3750055695c79118`, 193970 bytes, verbatim)
 
 ````json
 {
@@ -5830,6 +5842,29 @@ SOFTWARE.
         "src/common/metrics_registry.py"
       ],
       "wiring_status": "wired default on: task dimensions judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)",
+      "jarvis_path": "src/dual_engine/usage_spend.py",
+      "jarvis_paths": [
+        "src/dual_engine/usage_spend.py",
+        "sidecar/src/usage-spend.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 110th batch A (2026-12-21): usage-spend judgement (spend bucket known-part with unpriced rows never zero-filled, daily/ISO-week/monthly buckets plus all-rows total, per-model cost share with unknown-price null share, per-employee load with usage rollup, half-even rounding, Python sum() Neumaier compensated total, CPython timsort model order) true-ported to TypeScript sole authority sidecar/src/usage-spend.ts (IPC metrics.usage_spend, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py _spend_bucket/_usage_spend/_model_share/_employee_load judgement deleted, adapters only over src/dual_engine/usage_spend.py (ledger rows stay Python; only typed facts -- per-row cost/token conversion outcomes, opaque day/week/month/model/assignee indices with sort ranks, task status category booleans -- cross IPC; strings refill locally by index). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/usage-spend.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: usage spend judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

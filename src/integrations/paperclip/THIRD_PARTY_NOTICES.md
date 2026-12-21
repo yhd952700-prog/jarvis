@@ -1824,3 +1824,15 @@ SOFTWARE.
   refused); JARVIS task-dimensions criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 110th batch A: usage spend core (2026-12-21)
+- sidecar/src/usage-spend.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.usage_spend
+  with global_legacy envelope guard (payload
+  space_id/usage_spend_space_id cross-space claim
+  refused); JARVIS usage-spend criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
