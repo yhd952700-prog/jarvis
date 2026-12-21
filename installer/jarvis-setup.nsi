@@ -206,6 +206,14 @@ Var JarvisTargetDir
   ; 登记已失而卸载键仍指向另一份现存副本时，第二份安装会覆盖其
   ; 卸载入口致孤儿。
   !insertmacro JarvisCheckRegistered HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  ; 旧 32 位视图登记同查（第七十七批 C）：本面此前未切
+  ; SetRegView 64，旧 NSI 装的 HKLM 登记全在 WOW6432Node；
+  ; 只查原生视图会漏掉那份现存副本、装出第二份。查完恢复
+  ; 64 位视图（Abort 时进程即退，无须恢复）。
+  SetRegView 32
+  !insertmacro JarvisCheckRegistered HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  !insertmacro JarvisCheckRegistered HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  SetRegView 64
 !macroend
 
 ; .onInit 沿用登记位置：登记目录三件齐全才沿用（防盲目沿用错装进
@@ -348,10 +356,18 @@ FunctionEnd
 !macroend
 
 Function un.onInit
+  ; 注册表视图（第七十七批 C）：NSIS 桩是 32 位，默认 HKLM
+  ; 读写落 WOW6432Node，与 ISS 面（64 位安装模式）/zip 面
+  ; （64 位 PowerShell）的原生登记互相看不见——第二份守卫、
+  ; 沿用、卸载清理全盲。产品 x64-only，本面全程原生 64 位
+  ; 视图；旧 32 位视图登记在守卫/沿用/清理处同目录守卫下
+  ; 显式查清（SetRegView 32 段），查清后恢复 64。
+  SetRegView 64
   !insertmacro JarvisAcquireSetupMutex
 FunctionEnd
 
 Function .onInit
+  SetRegView 64
   !insertmacro JarvisAcquireSetupMutex
   ; 显式数据/备份目录命令行（第五十三批 C，同 ISS /DATA= /BACKUPS=
   ; 与 zip PS1 -DataDir/-BackupRoot）：此前 NSI 面两者都不解析，静默
@@ -458,6 +474,14 @@ Function .onInit
   ; 已查此键，沿用面不查则 LIUHAO/_is1 登记已失时默认不沿用现存
   ; 副本、守卫又拒异目录，升级被卡死。
   !insertmacro JarvisAdoptIfValid HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  ; 旧 32 位视图登记同沿用（第七十七批 C）：旧 NSI 装的 HKLM
+  ; 登记只在 WOW6432Node，原生视图查不到即默认不沿用、守卫
+  ; 又拒异目录，升级被卡死。沿用命中时宏内 Return 跳过下方
+  ; 恢复行，.onVerifyInstDir 与 Section 段首再切 64 兜底。
+  SetRegView 32
+  !insertmacro JarvisAdoptIfValid HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  !insertmacro JarvisAdoptIfValid HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  SetRegView 64
   ; 无登记有效安装：无 D 盘时回退 %LOCALAPPDATA%\Programs\Jarvis
   ; （与 Install-Jarvis.ps1 同口径），否则默认 D:\Jarvis。
   System::Call 'kernel32::GetDriveType(t "D:\") i .r0'
@@ -469,6 +493,9 @@ Function .onInit
 FunctionEnd
 
 Function .onVerifyInstDir
+  ; 沿用旧 32 位登记命中时 .onInit 可能停在 32 位视图，目录页
+  ; 守卫前先恢复原生视图（第七十七批 C）。
+  SetRegView 64
   ; 程序目录绝不能是数据目录（与 Install-Jarvis.ps1 的同名保护同口径），
   ; 也不能是盘根/系统目录/用户目录根：在解压之前拦住，避免程序文件被
   ; 解进危险目录、卸载时 RMDir /r 递归删整树（AUDIT2 A2-04）。
@@ -480,6 +507,7 @@ Function .onVerifyInstDir
 FunctionEnd
 
 Section "Jarvis 程序文件" SecMain
+  SetRegView 64
   ; 双引擎三根覆盖升级前整根清空（第二十一批 C，同 ISS [InstallDelete]）：
   ; File /r 只覆盖新清单里的文件，新版已删除的旧 TS 核心/旧 Go 二进制/
   ; runtime-node 多余件不清就会残留与新版混跑，组装门精确集破功。
@@ -658,6 +686,24 @@ Section "Jarvis 程序文件" SecMain
   ; 器不新建入口。
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "NoModify" 1
   WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "NoRepair" 1
+  ; 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与
+  ; HKLM LIUHAO 登记在 WOW6432Node，本次原生登记写完后同目录
+  ; 的旧项不清，应用和功能留两个入口、旧项版本陈旧。只删指向
+  ; 本目录的，指向别处绝不动；清完恢复 64 位视图再跑收尾 PS1。
+  SetRegView 32
+  ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+  ${EndIf}
+  ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+  ${EndIf}
+  SetRegView 64
   ; 跨面版本登记（第六十三批 C）：本面 HKLM Version/DisplayVersion 上面
   ; 已写新版；ISS _is1 两蜂巢 DisplayVersion 由收尾 PS1 同目录同步刷新，
   ; ISS/zip 覆盖本面时同理刷新本面 HKLM 版本登记，不留陈旧版号。
@@ -952,6 +998,31 @@ Section "Uninstall"
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
     DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
   ${EndIf}
+  ; 旧 32 位视图登记同清（第七十七批 C）：旧 NSI 装的卸载项与
+  ; HKLM LIUHAO 登记在 WOW6432Node，只清原生视图会留孤儿入口
+  ; 指向已删目录。只删指向本目录的（空 InstallLocation 以
+  ; UninstallString 指向本目录卸载器为据，同 40C 口径），清完
+  ; 恢复 64 位视图。
+  SetRegView 32
+  ReadRegStr $R0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+  ${ElseIf} $R0 == ""
+    ReadRegStr $R1 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString"
+    ${If} $R1 == '"$INSTDIR\Uninstall-Jarvis.exe"'
+    ${OrIf} $R1 == "$INSTDIR\Uninstall-Jarvis.exe"
+      DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis"
+    ${EndIf}
+  ${EndIf}
+  ReadRegStr $R0 HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+  ${If} $R0 == $INSTDIR
+  ${OrIf} $R0 == "$INSTDIR\"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "InstallDir"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "Version"
+    DeleteRegValue HKLM "Software\LIUHAO GLOBAL\Jarvis" "DataDir"
+  ${EndIf}
+  SetRegView 64
   ; 整树删同时带走 ISS 面卸载器 unins000.exe/.dat（第六十批 C
   ; 对称口径）：ISS 卸载删 NSI 面 Uninstall-Jarvis.exe 见其
   ; [UninstallDelete]，换面覆盖后卸载不留对方卸载器孤儿。

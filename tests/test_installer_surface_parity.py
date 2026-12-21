@@ -955,7 +955,10 @@ def test_nsi_hklm_liuhao_uninstall_only_for_this_copy() -> None:
         'ReadRegStr $R0 HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
         '"InstallDir"', 1)[1]
     assert 'DeleteRegKey HKLM "Software\\LIUHAO GLOBAL\\Jarvis"' not in hklm
-    assert '$R0 == ""' not in hklm.split("RMDir /r", 1)[0]
+    # Scope to the native LIUHAO block: the 77C legacy 32-bit-view
+    # cleanup after it legitimately empty-checks the separate
+    # Uninstall\\Jarvis key (40C shape), not this LIUHAO key.
+    assert '$R0 == ""' not in hklm.split("SetRegView 32", 1)[0]
     for value in ("InstallDir", "Version", "DataDir"):
         assert (
             f'DeleteRegValue HKLM "Software\\LIUHAO GLOBAL\\Jarvis" '
@@ -2536,3 +2539,95 @@ def test_uninstall_entry_no_modify_no_repair_all_faces() -> None:
         assert post.count(f"'{name}', 1)") >= 3, (
             f"ISS 覆盖旧登记未回填 {name}=1（NSI 项与两蜂巢 _is1 项）")
     assert "RegWriteDWordValue" in post
+
+
+def test_registry_view_64bit_all_faces() -> None:
+    """Seventy-seventh C: the product is x64-only, and two faces
+    register in the native 64-bit registry view -- ISS via
+    ArchitecturesInstallIn64BitMode, zip PS1 via the 64-bit
+    PowerShell Explorer launches.  The NSIS stub is 32-bit and
+    never called SetRegView, so every NSI HKLM read/write landed
+    in WOW6432Node: NSI could not see the ISS all-users _is1
+    entry or the zip HKLM registration (second-copy guard,
+    adopt, uninstall cleanup all blind), and ISS/zip could not
+    see the NSI entry or HKLM LIUHAO registration.  Worse, the
+    PS1 the NSI face launches is the 32-bit PowerShell (System32
+    redirection), so its HKLM writes also landed in WOW6432Node.
+    NSI must SetRegView 64 in both onInit paths, PS1 must
+    relaunch itself 64-bit on a 64-bit OS, and every face must
+    still read/clean the legacy 32-bit-view entries an old NSI
+    install left behind -- same-dir guarded, never another
+    copy's entry.
+    """
+    bs = chr(92)
+    # ISS face already registers native 64-bit.
+    assert "ArchitecturesInstallIn64BitMode=x64compatible" in ISS
+    # NSI: native view from the first registry access, both
+    # installer and uninstaller.
+    oninit = NSI.split("Function .onInit", 1)[1].split(
+        "Function .onVerifyInstDir", 1)[0]
+    assert "SetRegView 64" in oninit, (
+        "NSI .onInit 未切 64 位注册表视图，HKLM 登记落 WOW6432Node")
+    unoninit = NSI.split("Function un.onInit", 1)[1].split(
+        "Function .onInit", 1)[0]
+    assert "SetRegView 64" in unoninit, (
+        "NSI un.onInit 未切 64 位视图，卸载清不到原生登记")
+    # Legacy 32-bit-view entries stay visible to the NSI
+    # second-copy guard and adopt path, view restored after.
+    reject = NSI.split("!macro JarvisRejectSecondCopy", 1)[1].split(
+        "!macroend", 1)[0]
+    assert "SetRegView 32" in reject, "NSI 第二份守卫未查旧 32 位视图登记"
+    assert "SetRegView 64" in reject, "NSI 第二份守卫查旧登记后未恢复 64 位视图"
+    assert oninit.count("SetRegView 32") >= 1, (
+        "NSI 沿用登记未查旧 32 位视图，旧 NSI 装默认不沿用")
+    # Install and uninstall clean the legacy same-dir entries
+    # (duplicate stale Apps & Features entry otherwise) and
+    # restore the native view.
+    section = NSI.split('Section "Jarvis', 1)[1].split(
+        "SectionEnd", 1)[0]
+    legacy_install = section.split('"NoRepair" 1', 1)[1]
+    assert "SetRegView 32" in legacy_install, (
+        "NSI 安装未清旧 32 位视图同目录登记")
+    assert "DeleteRegKey HKLM" in legacy_install
+    assert legacy_install.index("SetRegView 32") < (
+        legacy_install.index("SetRegView 64")), (
+        "NSI 安装清旧登记后未恢复 64 位视图")
+    uninstall = NSI.split('Section "Uninstall"', 1)[1]
+    assert "SetRegView 32" in uninstall, (
+        "NSI 卸载未清旧 32 位视图同目录登记，留孤儿入口")
+    assert uninstall.index("SetRegView 32") < (
+        uninstall.index("SetRegView 64", uninstall.index("SetRegView 32"))), (
+        "NSI 卸载清旧登记后未恢复 64 位视图")
+    # PS1: 32-bit PowerShell on a 64-bit OS (the NSI launch path)
+    # relaunches itself via Sysnative before any registry work,
+    # forwarding bound parameters and the exit code.
+    assert "Is64BitOperatingSystem" in PS1
+    assert "Is64BitProcess" in PS1
+    assert f"Sysnative{bs}WindowsPowerShell" in PS1, (
+        "PS1 未经 Sysnative 重拉 64 位 PowerShell")
+    assert PS1.index("Sysnative") < PS1.index("$VersionPy"), (
+        "PS1 64 位重拉须在任何登记读写之前")
+    # PS1 still reads the legacy 32-bit view for the second-copy
+    # guard and cleans same-dir legacy entries in the sync.
+    registered = PS1.split("function Get-RegisteredInstallDirs", 1)[1].split(
+        "function Get-RegisteredDataDir", 1)[0]
+    assert "Registry32" in registered, (
+        "PS1 第二份守卫未查旧 32 位视图登记")
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert "Registry32" in sync, (
+        "PS1 覆盖未清旧 32 位视图同目录登记")
+    assert "DeleteSubKeyTree" in sync
+    # ISS: legacy 32-bit view visible to adopt/conflict, and
+    # same-dir legacy entries cleaned on install and uninstall.
+    cross = ISS.split("function CrossFaceInstallDir", 1)[1].split(
+        "function CrossFaceDataDir", 1)[0]
+    assert "HKLM32" in cross, "ISS 沿用登记未查旧 32 位视图"
+    conflict = ISS.split("function ConflictingInstallDir", 1)[1].split(
+        "function VersionSegmentAt", 1)[0]
+    assert "HKLM32" in conflict, "ISS 第二份守卫未查旧 32 位视图登记"
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert "HKLM32" in post, "ISS 覆盖未清旧 32 位视图同目录登记"
+    unstep = ISS.split("procedure CurUninstallStepChanged", 1)[1]
+    assert "HKLM32" in unstep, "ISS 卸载未清旧 32 位视图同目录登记"

@@ -272,6 +272,7 @@ export const METHOD_SCHEMAS: Record<
   "local.model": opMethod(1),
   "status.render": opMethod(1),
   "health.judgement": opMethod(1),
+  "benchmark.judgement": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

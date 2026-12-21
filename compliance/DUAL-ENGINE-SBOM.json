@@ -1306,6 +1306,21 @@
       "sbom_component_name": "paperclip/dual-engine-health-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/cli/benchmark_commands.py Python judgement deleted (CLI benchmark judgement (list type/status filtering, started_at descending stable order and Python pagination slicing, compare missing order/empty error/best/fastest/winner, report type filtering with average and per-type aggregation, baseline presence)); module is now an adapter over src/dual_engine/benchmark_judgement.py (run registry, baseline mutation, timestamps and rendering stay Python single truth; only typed facts -- type/status enum strings, score/duration numbers, started_at code points, presence booleans and indices -- cross IPC, never a run id, a name, metrics, a description, user text or credential), sidecar unavailable fails closed (benchmark calls raise), never a fabricated benchmark verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-benchmark-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS benchmark judgement rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/benchmark-judgement.ts (IPC benchmark.judgement; Python adapter src/dual_engine/benchmark_judgement.py + src/cli/benchmark_commands.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-benchmark-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

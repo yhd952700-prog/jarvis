@@ -876,7 +876,28 @@ begin
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
            'InstallLocation', Dir) and (Dir <> '') and
          DirExists(Dir) then
-        Result := Dir;
+        Result := Dir
+      else
+      begin
+        { 旧 32 位视图登记同沿用（第七十七批 C）：旧 NSI 装的
+          HKLM 登记只在 WOW6432Node，本面 64 位安装模式读原生
+          视图查不到，默认不沿用现存副本、守卫又拒异目录。 }
+        Dir := '';
+        if RegQueryStringValue(HKLM32,
+             'Software\LIUHAO GLOBAL\Jarvis',
+             'InstallDir', Dir) and (Dir <> '') and
+           DirExists(Dir) then
+          Result := Dir
+        else
+        begin
+          Dir := '';
+          if RegQueryStringValue(HKLM32,
+               'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+               'InstallLocation', Dir) and (Dir <> '') and
+             DirExists(Dir) then
+            Result := Dir;
+        end;
+      end;
     end;
   end;
 end;
@@ -1582,6 +1603,24 @@ begin
       安装会覆盖其卸载入口致孤儿。 }
     Dir := '';
     if RegQueryStringValue(HKLM,
+         'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+         'InstallLocation', Dir) and IsConflictingDir(Dir, Target) then
+    begin
+      Result := Dir;
+      Exit;
+    end;
+    { 旧 32 位视图登记同查（第七十七批 C）：旧 NSI 装的 HKLM
+      登记只在 WOW6432Node，只查原生视图会漏掉那份现存副本、
+      装出第二份。 }
+    Dir := '';
+    if RegQueryStringValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+         'InstallDir', Dir) and IsConflictingDir(Dir, Target) then
+    begin
+      Result := Dir;
+      Exit;
+    end;
+    Dir := '';
+    if RegQueryStringValue(HKLM32,
          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
          'InstallLocation', Dir) and IsConflictingDir(Dir, Target) then
       Result := Dir;
@@ -2448,6 +2487,29 @@ begin
         RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoModify', 1);
         RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoRepair', 1);
       end;
+      { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
+        与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，
+        应用和功能留两个入口、旧项版本陈旧。只删指向本目录的，
+        指向别处绝不动。 }
+      HklmDir := '';
+      if RegQueryStringValue(HKLM32,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+        RegDeleteKeyIncludingSubkeys(HKLM32,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis');
+      HklmDir := '';
+      if RegQueryStringValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', HklmDir)
+         and SameDir(HklmDir, ExpandConstant('{app}')) then
+      begin
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'InstallDir');
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'Version');
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'DataDir');
+      end;
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
       说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json
@@ -2714,6 +2776,39 @@ begin
           目录卸载器为据才删，指向别处绝不动，不留孤儿入口。 }
         RegDeleteKeyIncludingSubkeys(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis');
+      { 旧 32 位视图登记同清（第七十七批 C）：旧 NSI 装的卸载项
+        与 HKLM LIUHAO 登记在 WOW6432Node，只清原生视图留孤儿
+        入口指向已删目录。只删指向本目录的，空 InstallLocation
+        以 UninstallString 指向本目录卸载器为据，同 40C 口径。 }
+      CrossRegDir := '';
+      if RegQueryStringValue(HKLM32,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'InstallLocation', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+        RegDeleteKeyIncludingSubkeys(HKLM32,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis')
+      else if (CrossRegDir = '') and
+         RegQueryStringValue(HKLM32,
+           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+           'UninstallString', CrossRegDir) and
+         ((CrossRegDir = '"' + ExpandConstant('{app}') +
+             '\Uninstall-Jarvis.exe"') or
+          (CrossRegDir = ExpandConstant('{app}') +
+             '\Uninstall-Jarvis.exe')) then
+        RegDeleteKeyIncludingSubkeys(HKLM32,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis');
+      CrossRegDir := '';
+      if RegQueryStringValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+           'InstallDir', CrossRegDir) and
+         SameDir(CrossRegDir, ExpandConstant('{app}')) then
+      begin
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'InstallDir');
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'Version');
+        RegDeleteValue(HKLM32, 'Software\LIUHAO GLOBAL\Jarvis',
+          'DataDir');
+      end;
     end;
     HadCompliance :=
       FileExists(ExpandConstant('{app}\THIRD-PARTY-NOTICES.txt')) or

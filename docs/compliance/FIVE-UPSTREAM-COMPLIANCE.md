@@ -1722,7 +1722,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `64ebced3182706f095b2baa42f39ff82`, 65213 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d02361d102086fae8e5f1ec526608c04`, 65833 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2884,9 +2884,19 @@ SOFTWARE.
   space_id/health_judgement_space_id cross-space claim
   refused); JARVIS health judgement rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine seventy-seventh batch A: benchmark judgement core (2026-12-20)
+- sidecar/src/benchmark-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC benchmark.judgement with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/benchmark_judgement_space_id cross-space claim
+  refused); JARVIS benchmark judgement rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `79901efff017f5965b0daa411b722303`, 130334 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `656a115446574ecc52a30f164694a24c`, 132455 bytes, verbatim)
 
 ````json
 {
@@ -4403,6 +4413,29 @@ SOFTWARE.
         "src/cli/health_commands.py"
       ],
       "wiring_status": "wired default on: health judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, benchmark calls raise, no fabricated benchmark verdict)",
+      "jarvis_path": "src/dual_engine/benchmark_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/benchmark_judgement.py",
+        "sidecar/src/benchmark-judgement.ts",
+        "src/cli/benchmark_commands.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine seventy-seventh batch A (2026-12-20): CLI benchmark judgement (list type/status filtering, started_at descending stable order and Python pagination slicing, compare missing order/empty error/best/fastest/winner with Python max/min nan quirk, report type filtering with average and per-type aggregation over all five types, baseline presence) true-ported to TypeScript sole authority sidecar/src/benchmark-judgement.ts (IPC benchmark.judgement, global_legacy Space envelope guard, fail-closed no fallback); Python src/cli/benchmark_commands.py judgement deleted, adapter only over src/dual_engine/benchmark_judgement.py (run registry, baseline mutation, timestamps and rendering stay Python single truth; only typed facts -- type/status enum strings, score/duration numbers, started_at code points, presence booleans and indices -- cross IPC, never a run id, a name, metrics, a description, user text or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/benchmark-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/cli/benchmark_commands.py"
+      ],
+      "wiring_status": "wired default on: benchmark judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

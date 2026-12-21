@@ -56,6 +56,29 @@ param(
   [switch]$PreflightOnly
 )
 $ErrorActionPreference = "Stop"
+# 注册表视图（第七十七批 C）：产品 x64-only，ISS 面以 64 位安装模式、
+# zip 面以 64 位 PowerShell 登记原生 64 位视图；NSI 面拉起的
+# powershell 经 System32 重定向是 32 位，其 HKLM 读写全落
+# WOW6432Node，与另两面互相看不见。64 位 OS 上本进程是 32 位时
+# 经 Sysnative 自重拉 64 位 PowerShell（转发已绑定参数与退出码），
+# 在任何登记读写之前；32 位 OS 不重拉，由环境预检显性拒绝。
+if ([Environment]::Is64BitOperatingSystem -and
+    -not [Environment]::Is64BitProcess) {
+  $sysnativePs = Join-Path $env:SystemRoot "Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  if (Test-Path -LiteralPath $sysnativePs) {
+    $forward = @()
+    foreach ($bound in $PSBoundParameters.GetEnumerator()) {
+      if ($bound.Value -is [System.Management.Automation.SwitchParameter]) {
+        if ($bound.Value.IsPresent) { $forward += "-$($bound.Key)" }
+      } else {
+        $forward += "-$($bound.Key)"
+        $forward += [string]$bound.Value
+      }
+    }
+    & $sysnativePs -NoProfile -ExecutionPolicy Bypass -File $MyInvocation.MyCommand.Path @forward
+    exit $LASTEXITCODE
+  }
+}
 $SourceDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 # 版本号唯一真源是随包 src/version.py 的 APP_VERSION；读不到就明确失败，
 # 绝不静默用旧值装机（此前这里写死 "0.8.0"，与真源 0.6.0 已漂移）。
@@ -290,6 +313,28 @@ function Get-RegisteredInstallDirs {
     $value = (Get-ItemProperty -Path $source[0] -Name $source[1] -ErrorAction SilentlyContinue).($source[1])
     if ($value) { $dirs += [string]$value }
   }
+  # 旧 32 位视图登记同查（第七十七批 C）：旧 NSI 装的 HKLM 登记
+  # 只在 WOW6432Node，本进程已重拉 64 位、HKLM: 读原生视图查不
+  # 到那份现存副本，第二份守卫会放行装出第二份。显式 Registry32
+  # 视图读 LIUHAO InstallDir 与 Uninstall\Jarvis InstallLocation。
+  try {
+    $legacyBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+      [Microsoft.Win32.RegistryHive]::LocalMachine,
+      [Microsoft.Win32.RegistryView]::Registry32)
+    try {
+      foreach ($legacy in @(
+          @("Software\LIUHAO GLOBAL\Jarvis", "InstallDir"),
+          @("Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis", "InstallLocation"))) {
+        $legacyKey = $legacyBase.OpenSubKey($legacy[0])
+        if ($legacyKey) {
+          try {
+            $legacyValue = $legacyKey.GetValue($legacy[1])
+            if ($legacyValue) { $dirs += [string]$legacyValue }
+          } finally { $legacyKey.Dispose() }
+        }
+      }
+    } finally { $legacyBase.Dispose() }
+  } catch { }
   return ,$dirs
 }
 
@@ -894,6 +939,43 @@ try {
       Set-ItemProperty -Path $is1Path -Name "NoRepair" -Value 1
     }
   }
+  # 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与
+  # HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，应用和
+  # 功能留两个入口、旧项版本陈旧。显式 Registry32 视图只删指向
+  # 本目录的，指向别处绝不动；无管理员权限删不掉时由外层 catch
+  # 显性警告，不阻断安装。
+  $legacyBase = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+    [Microsoft.Win32.RegistryHive]::LocalMachine,
+    [Microsoft.Win32.RegistryView]::Registry32)
+  try {
+    $legacyUninstall = $legacyBase.OpenSubKey(
+      "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis")
+    if ($legacyUninstall) {
+      try {
+        $legacyLoc = [string]$legacyUninstall.GetValue("InstallLocation")
+      } finally { $legacyUninstall.Dispose() }
+      if ($legacyLoc -eq $InstallDir -or $legacyLoc -eq "$InstallDir\") {
+        $legacyBase.DeleteSubKeyTree(
+          "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis", $false)
+      }
+    }
+    $legacyLiuhao = $legacyBase.OpenSubKey(
+      "Software\LIUHAO GLOBAL\Jarvis")
+    if ($legacyLiuhao) {
+      try {
+        $legacyDir = [string]$legacyLiuhao.GetValue("InstallDir")
+      } finally { $legacyLiuhao.Dispose() }
+      if ($legacyDir -eq $InstallDir -or $legacyDir -eq "$InstallDir\") {
+        $legacyLiuhao = $legacyBase.OpenSubKey(
+          "Software\LIUHAO GLOBAL\Jarvis", $true)
+        try {
+          $legacyLiuhao.DeleteValue("InstallDir", $false)
+          $legacyLiuhao.DeleteValue("Version", $false)
+          $legacyLiuhao.DeleteValue("DataDir", $false)
+        } finally { $legacyLiuhao.Dispose() }
+      }
+    }
+  } finally { $legacyBase.Dispose() }
 } catch {
   Write-Host "警告：同步跨面卸载项版本登记失败（$($_.Exception.Message)），安装继续；应用和功能可能仍显示旧版本。" -ForegroundColor Yellow
 }
