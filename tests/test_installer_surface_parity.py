@@ -2233,3 +2233,58 @@ def test_known_link_deletion_covers_user_and_common_locations() -> None:
         shortcuts.index('GetFolderPath("CommonPrograms")'):]
     assert "$staleGroupLinks" in common_group
     assert "SilentlyContinue" in common_group
+
+
+def test_uninstall_removes_auto_login_credential_family() -> None:
+    """Seventy-first C: the desktop shell's passwordless login
+    (src/desktop/auto_login.py) stores a DPAPI-encrypted password
+    at <DATA_DIR>/desktop/auto-login.bin plus the consent record
+    auto-login-consent.json; on startup bootstrap() logs in with
+    no password when consent is granted and the credential exists.
+    Uninstall's unconditional login-trace cleanup (instance.json,
+    current_url.txt, startup probes, desktop.json) never touched
+    this pair, so keeping the data directory (the default, and
+    the silent-uninstall default) and reinstalling silently
+    restored passwordless login -- contradicting the ISS prompt's
+    promise that reinstalling still requires logging in again.
+    Crash-mid-write .tmp siblings (auto-login.tmp holds the same
+    DPAPI ciphertext, auto-login-consent.tmp the consent) belong
+    to the same family. ISS/NSI must delete the family in the
+    owned data directory unconditionally (silent included, not
+    gated on the delete-data prompt); the zip face has no
+    uninstaller, so its manual-uninstall guidance must name the
+    same files. The rest of the data directory stays preserved.
+    """
+    auto_login = (ROOT / "src" / "desktop" / "auto_login.py").read_text(
+        encoding="utf-8")
+    assert 'CREDENTIAL_FILE = "auto-login.bin"' in auto_login
+    assert 'CONSENT_FILE = "auto-login-consent.json"' in auto_login
+    family = (
+        "auto-login.bin",
+        "auto-login.tmp",
+        "auto-login-consent.json",
+        "auto-login-consent.tmp",
+    )
+    # ISS: inside the owned-data trace block, before the
+    # usPostUninstall silent-exit / delete-data prompt, so silent
+    # uninstall and keep-data uninstall both clear it.
+    iss_uninstall = ISS[ISS.index("procedure CurUninstallStepChanged"):]
+    owned = iss_uninstall.index("if UninstallDataDirOwned")
+    post = iss_uninstall.index("if CurUninstallStep = usPostUninstall")
+    for name in family:
+        needle = f"DeleteFile(UninstallDataDir + '\\desktop\\{name}');"
+        assert needle in iss_uninstall, name
+        assert owned < iss_uninstall.index(needle) < post, name
+    # NSI: same family in the owned-data trace cleaner.
+    clean = NSI.split("Function un.JarvisCleanDataTraces", 1)[1].split(
+        "FunctionEnd", 1)[0]
+    for name in family:
+        assert f'Delete "$JarvisDataDir\\desktop\\{name}"' in clean, name
+    # Zip PS1: no uninstaller, manual guidance names the pair.
+    header = PS1[:PS1.index("[CmdletBinding()]")]
+    assert "desktop\\auto-login.bin" in header
+    assert "desktop\\auto-login-consent.json" in header
+    # Files only: never recursively delete the desktop subdir or
+    # the data directory itself on any face.
+    assert "DelTree(UninstallDataDir + '\\desktop'" not in ISS
+    assert 'RMDir /r "$JarvisDataDir\\desktop"' not in NSI

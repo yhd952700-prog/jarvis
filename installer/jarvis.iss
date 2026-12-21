@@ -2660,6 +2660,17 @@ begin
       DeleteFile(UninstallDataDir + '\run\instance.json');
       DeleteFile(UninstallDataDir + '\config\current_url.txt');
       DeleteStartupProbes(UninstallDataDir);
+      { 本机免密登录凭据族（第七十一批 C）：desktop\auto-login.bin 是
+        DPAPI 加密的登录口令、auto-login-consent.json 是免密同意记录，
+        启动时 bootstrap 凭此免密直登；.tmp 为写盘中途强杀残件（
+        auto-login.tmp 同为 DPAPI 密文）。此前卸载不删这一族，保留
+        数据目录（默认/静默默认）重装即静默恢复免密登录，与下方
+        「仍需重装后重新登录」承诺矛盾。无条件同删（静默卸载同样，
+        不挂删数据询问）；数据本体其余部分照常保留。 }
+      DeleteFile(UninstallDataDir + '\desktop\auto-login.bin');
+      DeleteFile(UninstallDataDir + '\desktop\auto-login.tmp');
+      DeleteFile(UninstallDataDir + '\desktop\auto-login-consent.json');
+      DeleteFile(UninstallDataDir + '\desktop\auto-login-consent.tmp');
       { bootstrap.log 与 desktop.json 在旧默认数据目录的上一级（%LOCALAPPDATA%\Jarvis）。
         只有本实例的数据目录**就是**旧默认位置时才清，否则属于别的副本。 }
       if SameDir(UninstallDataDir, ExpandConstant('{#LegacyDataDir}')) then
