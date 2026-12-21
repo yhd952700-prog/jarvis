@@ -176,3 +176,69 @@ def test_create_bot_sidecar_down_is_503_not_500(monkeypatch):
     assert isinstance(detail, dict)
     assert detail["code"] == "sidecar_unavailable"
     assert detail["message"]
+
+
+def test_liveness_sidecar_failed_is_degraded_not_ok(monkeypatch):
+    """sidecar 硬故障（failed）时 /v1/health 不得报 ok：status 降级
+    degraded 并明示双引擎状态（HTTP 仍 200，存活语义不变）。"""
+    import asyncio
+    import json
+
+    from src.dual_engine import computer
+    from src.gateway import health
+
+    monkeypatch.setattr(computer, "sidecar_health_check", lambda: {
+        "status": "degraded",
+        "state": "failed",
+        "display_status": "双引擎已失败",
+        "user_message": "双引擎启动失败，相关判定已暂停。",
+        "needs_manual_restart": True,
+        "emergency_stopped": False,
+        "global_emergency_stop": False,
+        "last_error": "sidecar entry not found: /secret/path/server.ts",
+        "pid": 4242,
+    })
+    request = SimpleNamespace(
+        headers={},
+        app=SimpleNamespace(state=SimpleNamespace(default_entry=None)),
+    )
+    response = asyncio.run(health.liveness_probe(request))
+    assert response.status_code == 200
+    payload = json.loads(response.body)
+    assert payload["status"] == "degraded"
+    assert payload["dual_engine_sidecar"]["state"] == "failed"
+    assert payload["dual_engine_sidecar"]["status"] == "degraded"
+    # 未鉴权探针不泄漏部署细节（路径/pid）。
+    assert "last_error" not in payload["dual_engine_sidecar"]
+    assert "pid" not in payload["dual_engine_sidecar"]
+    assert "/secret/path" not in response.body.decode()
+
+
+def test_liveness_sidecar_not_started_stays_ok(monkeypatch):
+    """sidecar 懒启动未首次使用（not_started）不是故障，health 不降级。"""
+    import asyncio
+    import json
+
+    from src.dual_engine import computer
+    from src.gateway import health
+
+    monkeypatch.setattr(computer, "sidecar_health_check", lambda: {
+        "status": "degraded",
+        "state": "not_started",
+        "display_status": "双引擎待首次启动",
+        "user_message": "双引擎尚未启动，首次使用时自动启动。",
+        "needs_manual_restart": False,
+        "emergency_stopped": False,
+        "global_emergency_stop": False,
+    })
+    request = SimpleNamespace(
+        headers={},
+        app=SimpleNamespace(state=SimpleNamespace(default_entry=None)),
+    )
+    response = asyncio.run(health.liveness_probe(request))
+    payload = json.loads(response.body)
+    # 依赖齐全时 ok；本机缺依赖时 degraded 也只许来自 dependencies，
+    # sidecar 字段本身如实报 not_started。
+    assert payload["dual_engine_sidecar"]["state"] == "not_started"
+    if not payload["dependencies"]["missing"]:
+        assert payload["status"] == "ok"
