@@ -5991,3 +5991,131 @@ def test_plain_stop_refuses_queued_and_inflight_calls_promptly():
     finally:
         release.set()
         sup.stop()
+
+
+def test_plain_stop_refuses_queued_lifecycle_and_inflight_control(
+        monkeypatch):
+    """Regression (61B): plain stop refuses queued calls and
+    abandons in-flight decision calls promptly (60B), and the
+    emergency stop refuses queued lifecycle entries (55B) and
+    abandons in-flight control waits (56B) -- but plain stop
+    still did neither twin. A start()/restart() queued behind
+    a concurrent lifecycle holder ignored the stop intent
+    until the holder finished (spawn/health/drain bounds),
+    only then refusing at the post-acquire fence; a health()/
+    handshake() in flight behind a wedged client held its
+    caller for request_timeout + grace even though the
+    delivery fence would refuse its verdict as superseded
+    once the queued stop landed. Plain stop is the later
+    action for both: refuse promptly with the sidecar_stopped
+    reason, never spawn, and leave manual restart as the
+    recovery path. The watchdog probe does not opt in, as
+    with the 56B estop abandon."""
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=30.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0)
+    sup = SidecarSupervisor(config)
+    spawns = []
+    real_spawn = sup._spawn_and_handshake
+
+    def counting_spawn():
+        spawns.append(1)
+        return real_spawn()
+
+    monkeypatch.setattr(sup, "_spawn_and_handshake", counting_spawn)
+    release = threading.Event()
+
+    def run_async(fn):
+        box = {}
+
+        def caller():
+            try:
+                box["result"] = fn()
+            except BaseException as exc:  # noqa: BLE001
+                box["error"] = exc
+
+        worker = threading.Thread(target=caller)
+        worker.start()
+        return worker, box
+
+    try:
+        sup.start()
+        assert len(spawns) == 1
+
+        # Queued lifecycle faces: holder keeps the lock, the
+        # entry queues, plain stop lands (its own kill queues
+        # behind the holder too); the queued entry must refuse
+        # while the lock is still held, never spawning.
+        for fn in (sup.start, sup.restart):
+            sup._lifecycle_lock.acquire()
+            worker, box = run_async(fn)
+            stopper = None
+            try:
+                time.sleep(0.5)  # queued behind the holder
+                started = time.monotonic()
+                stopper, _stop_box = run_async(sup.stop)
+                worker.join(timeout=5.0)
+                assert not worker.is_alive(), (
+                    "queued lifecycle entry ignored plain stop")
+                assert time.monotonic() - started < 4.0
+            finally:
+                sup._lifecycle_lock.release()
+                worker.join(timeout=10.0)
+                if stopper is not None:
+                    stopper.join(timeout=10.0)
+            assert isinstance(box.get("error"), SidecarError), box
+            assert "sidecar_stopped" in box["error"].message
+            assert sup.state is SupervisorState.STOPPED
+            spawns_before = len(spawns)
+            assert sup.restart()["status"] == "ok"
+            assert len(spawns) == spawns_before + 1
+
+        # In-flight control faces: wedged client, plain stop
+        # lands mid-health/handshake; the caller abandons
+        # promptly instead of holding for timeout + grace.
+        for fn in (sup.health, sup.handshake):
+            real_client = sup._child.client
+
+            class WedgedClient:
+                def call(self, method, params=None, timeout_s=None,
+                         cancel_event=None, space_id=None,
+                         real_client=real_client):
+                    if method == "shutdown":
+                        return real_client.call(
+                            method, params, timeout_s=timeout_s,
+                            cancel_event=cancel_event,
+                            space_id=space_id)
+                    release.wait(timeout=30.0)
+                    return {"status": "ok"}
+
+                def health(self, timeout_s=None,
+                           real_client=real_client):
+                    return real_client.health(timeout_s=timeout_s)
+
+            release.clear()
+            sup._child.client = WedgedClient()  # type: ignore[assignment]
+            worker, box = run_async(fn)
+            try:
+                time.sleep(0.5)  # in flight behind wedged client
+                started = time.monotonic()
+                sup.stop()
+                worker.join(timeout=5.0)
+                assert not worker.is_alive(), (
+                    "in-flight control call ignored plain stop")
+                assert time.monotonic() - started < 4.0
+            finally:
+                release.set()
+                worker.join(timeout=10.0)
+                time.sleep(0.3)  # abandoned inner thread drains
+            assert isinstance(box.get("error"), SidecarError), box
+            assert "sidecar_stopped" in box["error"].message
+            assert sup.state is SupervisorState.STOPPED
+            assert sup.restart()["status"] == "ok"
+            assert sup.health()["status"] == "ok"
+    finally:
+        release.set()
+        sup.stop()
