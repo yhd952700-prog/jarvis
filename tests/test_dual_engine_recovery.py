@@ -8905,3 +8905,102 @@ def test_abandoned_spawn_handshake_and_inflight_call_not_fully_stopped(
         sup.stop()
     assert outcomes == ["error"]
     assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_pipe_holding_grandchild_pump_threads_not_fully_stopped(
+        tmp_path, monkeypatch):
+    # 95B: 94B registered the abandoned spawn-handshake and
+    # node-verify reader threads in _aux_threads, but the
+    # stdout/stderr pump threads were tracked nowhere. A setsid
+    # grandchild that capture missed (modelled below by
+    # clearing the snapshot and disabling capture, the
+    # scan-failure / spawn-in-the-window case) inherits the
+    # child's pipe write ends: the child dies, the group sweep
+    # sees an empty group, stop() lands STOPPED and
+    # is_fully_stopped reported clean while both pumps stayed
+    # blocked in readline holding the dead child (token, pipe
+    # fds) and the grandchild itself stood in no registry --
+    # reset/forget could drop the supervisor and the orphan
+    # became invisible forever. The pumps are the only surface
+    # that still knows something lives; they must stand in the
+    # same ledger, and stop must not land clean over them.
+    import json as _json
+
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        'const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "inherit", detached: true});\n'
+        'gc.unref();\n'
+        'fs.writeFileSync(new URL("./gc.pid", import.meta.url),'
+        ' String(gc.pid));\n'
+        f'await import({_json.dumps(real_entry.as_uri())});\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        backoff_base_s=0.1, backoff_max_s=1.0,
+        health_probe_interval_s=60.0, health_probe_timeout_s=2.0))
+    gc_pid = None
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        gc_pid = int((entry_dir / "gc.pid").read_text(
+            encoding="utf-8"))
+        assert _pid_alive(gc_pid)
+        # Capture-miss model: the grandchild is in no snapshot
+        # and no later scan records it, so the shutdown sweep
+        # (group + captured descendants) cannot see it. Its
+        # inherited pipe write ends are the only trace.
+        with sup._lock:
+            child = sup._child
+        assert child is not None
+        captured = getattr(child.proc, "_descendants", None)
+        if captured is not None:
+            captured.clear()
+        monkeypatch.setattr(
+            SidecarSupervisor, "_capture_descendants",
+            classmethod(lambda cls, proc: None))
+        sup.stop()
+        assert sup.pid is None
+        assert _pid_alive(gc_pid), "model broken: grandchild died"
+        assert not sup.is_fully_stopped(), (
+            "is_fully_stopped reported clean over pump threads "
+            "blocked on pipes a live uncaptured grandchild "
+            f"holds: {sup.status()}")
+        status = sup.status()
+        assert status["state"] == "failed", status
+        assert status["needs_manual_restart"] is True, status
+        # Once the pipe holder dies the pumps see EOF, leave
+        # the ledger, and fully-stopped is honest again.
+        os.kill(gc_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: not _pid_alive(gc_pid), timeout_s=5.0)
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+            "pump registry never cleared after pipe EOF")
+    finally:
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+        sup.stop()
+    # Manual restart recovers for real once the pumps are gone
+    # (the wrapper spawns a fresh pipe-holding grandchild;
+    # capture is restored by monkeypatch teardown only after
+    # the test, so stop through the same honest path and kill
+    # the new grandchild by pid file).
+    assert sup.restart()["status"] == "ok"
+    gc_pid = int((entry_dir / "gc.pid").read_text(encoding="utf-8"))
+    try:
+        sup.stop()
+        assert not sup.is_fully_stopped(), sup.status()
+    finally:
+        if _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+        sup.stop()
+    assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
