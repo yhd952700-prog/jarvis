@@ -1149,12 +1149,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 </script>
 </head><body>
 <script>
-/* Boot animation host loader (Hughes approved v4 2026-12-20): cold
-   start only (sessionStorage), mode on/off/simple from settings
-   (jarvis-boot-mode), reduced-motion -> simple. Creates overlay
-   immediately, lazy-imports assets/boot-animation.js (anime.js +
-   tsParticles slim) after DOMContentLoaded when AVATARS is parsed.
-   Async, never blocks init; any failure removes overlay. */
+/* Boot animation host loader: cold start only (sessionStorage),
+   mode on/off/simple from settings (jarvis-boot-mode),
+   reduced-motion -> simple. Creates overlay immediately, then
+   lazy-imports assets/boot-animation.js (fallback mount K0) and
+   assets/jarvis-mascot-family-boot-override.js (Hughes 2026-12-21
+   mascot-family animation, replaces window.__JARVIS_BOOT_MOUNT__)
+   after DOMContentLoaded when AVATARS is parsed. Standalone builds
+   preset window.__JARVIS_BOOT_MOUNT__ inline instead. Async, never
+   blocks init; any failure removes overlay, workbench opens. */
 (function(){
  try{
   var mode=localStorage.getItem("jarvis-boot-mode")||"on";
@@ -1172,8 +1175,15 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     var mascots=(typeof AVATARS!=="undefined"?AVATARS:[]).map(function(a){return a.src});
     var base=location.pathname.replace(/\/index\.html$/,"/");
     if(base.slice(-1)!=="/")base+="/";
+    var mount=function(fn){
+     try{fn({mascots:mascots,mode:mode,overlay:ov})}catch(e){kill()}
+    };
+    if(window.__JARVIS_BOOT_MOUNT__){mount(window.__JARVIS_BOOT_MOUNT__);return}
     import(base+"assets/boot-animation.js").then(function(m){
-     m.mountBootAnimation({mascots:mascots,mode:mode,overlay:ov});
+     window.__JARVIS_BOOT_MOUNT__=m.mountBootAnimation;
+     return import(base+"assets/jarvis-mascot-family-boot-override.js")
+       .then(function(){mount(window.__JARVIS_BOOT_MOUNT__)})
+       .catch(function(){mount(m.mountBootAnimation)});
     }).catch(kill);
    }catch(e){kill()}
   };

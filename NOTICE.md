@@ -221,18 +221,6 @@ keys for Chinese employee-name @mention search. Full texts:
 `docs/compliance/licenses/Diff-BSD-3-Clause.txt`,
 `docs/compliance/licenses/PinyinPro-MIT.txt`.
 
-anime.js (MIT License, Copyright (c) 2025 Julian Garnier) and
-tsParticles (MIT License, Copyright (c) 2020 Matteo Bruni):
-`animejs` 4.5.0 and `@tsparticles/slim` 4.6.0 (npm dependencies of
-`frontend/`) build the lazy boot-animation chunk
-`ui2-clean/assets/boot-animation.js` (synced to
-`ui2-workbench/assets/`), dynamic-imported same-origin only on cold
-start when boot mode is on/simple. Choreography ported from Codrops
-ImageStackGrid (MIT License, Copyright Codrops) stack-to-grid intro,
-with GSAP replaced by anime.js. Full texts:
-`docs/compliance/licenses/AnimeJs-MIT.txt`,
-`docs/compliance/licenses/TsParticles-MIT.txt`.
-
 Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
 uses workbox-core / workbox-expiration / workbox-precaching /
 workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
