@@ -27,11 +27,21 @@ EXTRACTED = {
     "codebase-design": "MIT",
     "verification-loop": "MIT",
     "skill-security-audit": "CC0-1.0",
+    "ponytail-debt": "MIT",
+    "domain-modeling": "MIT",
+    "writing-for-agents": "MIT",
+    "handoff": "MIT",
+    "improve-codebase-architecture": "MIT",
+    "research": "MIT",
+    "taste-copywriting": "MIT",
+    "accessibility": "MIT",
+    "agent-security-hardening": "MIT",
+    "change-impact": "MIT",
 }
 
 HOST_REFS = re.compile(
     r"/setup-matt-pocock|scripts/[\w.-]+\.sh|PostToolUse|argument-hint|"
-    r"disable-model-invocation|~/\.claude|throng|mise --"
+    r"disable-model-invocation|~/\.claude|throng|mise --|cdn\.|Mermaid"
 )
 
 
@@ -65,5 +75,5 @@ def test_notice_registers_every_extracted_skill():
     notice = (SKILLS_DIR / "NOTICE.md").read_text(encoding="utf-8")
     for name in EXTRACTED:
         assert f"| {name} |" in notice, name
-    assert notice.count("MIT ©") >= 9
+    assert notice.count("MIT ©") >= 19
     assert "CC0-1.0" in notice
