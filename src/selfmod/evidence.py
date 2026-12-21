@@ -5,7 +5,11 @@
 通过多少、回滚点在哪、谁批的」，并且下一次启动能直接读回来做校验。
 
 ``validate_evidence`` 是 G10 的判定函数，也是 ``finalize`` 的准入条件；字段缺失、
-schema 不符、或 ``diff`` / 正文哈希对不上，一律判 FAIL。
+schema 不符、或 ``diff`` / 正文哈希对不上，一律判 FAIL。判定唯一权威在 TS 核心
+``sidecar/src/selfmod-evidence.ts``（双引擎 94A），本模块只提取 typed facts
+（缺失字段名枚举/枚举 kind/在位匹配布尔，diff 原文/proposal_id/approver/
+reason/路径/时间戳不过 IPC）、本地回填旧文案；核心不可用抛 RuntimeError
+fail-closed，绝不编造通过。哈希计算与 build/write/read 落盘留 Python。
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, Optional, Sequence
 
 from functools import partial
 from src.common.hash_chain import sha256_text
@@ -138,67 +142,155 @@ def read_evidence(state_dir: Path, proposal_id: str) -> Optional[Dict[str, Any]]
     return payload if isinstance(payload, dict) else None
 
 
+def _approval_fact(approvals: Any, stage_name: str) -> tuple[str, bool]:
+    """Typed fact for one approval entry; judgement is the TS core's."""
+    entry = approvals.get(stage_name)
+    if not entry:
+        return "missing", False
+    if not isinstance(entry, dict):
+        return "truthy_non_dict", False
+    return "dict", bool(entry.get("approver"))
+
+
 def validate_evidence(doc: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """返回 ``{"ok": bool, "problems": [...], "checked_fields": int}``。"""
-    problems: List[str] = []
+    """返回 ``{"ok": bool, "problems": [...], "checked_fields": int}``。
+
+    判定（问题顺序/checked_fields/畸形 approvals 崩溃点）唯一权威是
+    TS 核心；这里只提取事实、按回码渲染旧文案。
+    """
+    from src.dual_engine import selfmod_evidence as _core
+
     if not isinstance(doc, dict):
-        return {"ok": False, "problems": ["证据件缺失或不是对象"], "checked_fields": 0}
-
-    missing = [name for name in REQUIRED_FIELDS if name not in doc]
-    if missing:
-        problems.append("缺少必填字段：" + "、".join(missing))
-
-    if doc.get("schema") != SCHEMA:
-        problems.append(f"schema 不符：{doc.get('schema')!r}")
-    if doc.get("result") not in ("PASS", "FAIL"):
-        problems.append(f"result 非法：{doc.get('result')!r}")
-    if doc.get("stage") not in ("copy", "finalize", "post-apply"):
-        problems.append(f"stage 非法：{doc.get('stage')!r}")
-
-    edits = doc.get("edits")
-    if not isinstance(edits, list) or not edits:
-        problems.append("edits 为空：证据件必须记录改了什么文件")
+        facts: dict[str, Any] = {"is_dict": False}
     else:
-        for idx, edit in enumerate(edits):
-            if not isinstance(edit, dict) or not edit.get("path") or "content" not in edit:
-                problems.append(f"edits[{idx}] 缺少 path/content")
+        edits = doc.get("edits")
+        gates = doc.get("gates")
+        test = doc.get("test")
+        approvals = doc.get("approvals")
+        command = str(doc.get("rollback_command") or "")
+        diff = doc.get("diff")
+        if isinstance(approvals, dict):
+            test_kind, test_approver = _approval_fact(approvals, "test")
+            promote_kind, promote_approver = _approval_fact(
+                approvals, "promote")
+        else:
+            test_kind = promote_kind = "missing"
+            test_approver = promote_approver = False
+        facts = {
+            "is_dict": True,
+            "missing_fields": [n for n in REQUIRED_FIELDS if n not in doc],
+            "schema_ok": doc.get("schema") == SCHEMA,
+            "result_kind": "pass" if doc.get("result") == "PASS"
+            else "fail" if doc.get("result") == "FAIL" else "other",
+            "stage_kind": doc.get("stage") if doc.get("stage") in (
+                "copy", "finalize", "post-apply") else "other",
+            "edits_shape": "list" if isinstance(edits, list) and edits
+            else "empty",
+            "edit_ok": [
+                isinstance(e, dict) and bool(e.get("path"))
+                and "content" in e
+                for e in edits
+            ] if isinstance(edits, list) and edits else [],
+            "gates_shape": "list15" if isinstance(gates, list)
+            and len(gates) == len(GATE_IDS) else "bad",
+            "gate_ids_match": isinstance(gates, list)
+            and [str(g.get("id")) for g in gates
+                 if isinstance(g, dict)] == list(GATE_IDS),
+            "gate_rows": [
+                {
+                    "is_dict": isinstance(g, dict),
+                    "status_ok": isinstance(g, dict)
+                    and g.get("status") in ("pass", "fail", "skip"),
+                    "reason_present": isinstance(g, dict)
+                    and bool(str(g.get("reason") or "").strip()),
+                }
+                for g in gates
+            ] if isinstance(gates, list) and len(gates) == len(GATE_IDS)
+            else [],
+            "test_ok": isinstance(test, dict) and "exit_code" in test,
+            "approvals_shape": "dict" if isinstance(approvals, dict)
+            else "not_dict",
+            "approvals_test_kind": test_kind,
+            "approvals_test_approver": test_approver,
+            "approvals_promote_kind": promote_kind,
+            "approvals_promote_approver": promote_approver,
+            "rollback_ok": "rollback" in command
+            and str(doc.get("proposal_id") or "") in command,
+            "diff_hash": (
+                "match" if _sha256_text(diff) == doc["diff_sha256"]
+                else "mismatch"
+            ) if isinstance(diff, str) and doc.get("diff_sha256")
+            else "skip",
+            "content_hash": (
+                "match" if content_digest(doc) == doc["content_sha256"]
+                else "mismatch"
+            ) if doc.get("content_sha256") else "skip",
+        }
+    try:
+        verdict = _core.default_client().call(
+            "validate", _core.GLOBAL_SPACE, facts)
+    except Exception as exc:  # fail-closed，不编造通过
+        raise RuntimeError(
+            f"selfmod evidence core unavailable: {exc}") from exc
 
-    gates = doc.get("gates")
-    if not isinstance(gates, list) or len(gates) != len(GATE_IDS):
-        problems.append(f"gates 必须是 {len(GATE_IDS)} 条（G0–G14）")
-    else:
-        seen = [str(g.get("id")) for g in gates if isinstance(g, dict)]
-        if seen != list(GATE_IDS):
+    gates = doc.get("gates") if isinstance(doc, dict) else None
+    problems: list[str] = []
+    for problem in verdict["problems"]:
+        code = problem["code"]
+        index = problem.get("index")
+        if code == "not_object":
+            problems.append("证据件缺失或不是对象")
+        elif code == "missing_fields":
+            problems.append(
+                "缺少必填字段：" + "、".join(facts["missing_fields"]))
+        elif code == "schema":
+            problems.append(f"schema 不符：{doc.get('schema')!r}")
+        elif code == "result":
+            problems.append(f"result 非法：{doc.get('result')!r}")
+        elif code == "stage":
+            problems.append(f"stage 非法：{doc.get('stage')!r}")
+        elif code == "edits_empty":
+            problems.append("edits 为空：证据件必须记录改了什么文件")
+        elif code == "edit_bad":
+            problems.append(f"edits[{index}] 缺少 path/content")
+        elif code == "gates_shape":
+            problems.append(f"gates 必须是 {len(GATE_IDS)} 条（G0–G14）")
+        elif code == "gates_order":
+            seen = [str(g.get("id")) for g in gates
+                    if isinstance(g, dict)]
             problems.append(f"门禁顺序/编号不符：{seen}")
-        for gate in gates:
-            if not isinstance(gate, dict):
-                continue
-            if gate.get("status") not in ("pass", "fail", "skip"):
-                problems.append(f"{gate.get('id')} 状态非法：{gate.get('status')!r}")
-            if not str(gate.get("reason") or "").strip():
-                problems.append(f"{gate.get('id')} 缺少中文原因")
-
-    test = doc.get("test")
-    if not isinstance(test, dict) or "exit_code" not in test:
-        problems.append("test 缺少 exit_code（无法证明测试真实跑过）")
-
-    approvals = doc.get("approvals")
-    if not isinstance(approvals, dict) or not (approvals.get("test") or {}).get("approver"):
-        problems.append("缺少 test 阶段审批记录")
-    if doc.get("stage") == "finalize" and not (approvals.get("promote") or {}).get("approver"):
-        problems.append("finalize 阶段缺少 promote 审批记录")
-
-    command = str(doc.get("rollback_command") or "")
-    if "rollback" not in command or str(doc.get("proposal_id") or "") not in command:
-        problems.append("rollback_command 不可用（必须包含 rollback 与 proposal_id）")
-
-    diff = doc.get("diff")
-    if isinstance(diff, str) and doc.get("diff_sha256"):
-        if _sha256_text(diff) != doc["diff_sha256"]:
+        elif code == "gate_status":
+            gate = gates[index]
+            problems.append(
+                f"{gate.get('id')} 状态非法：{gate.get('status')!r}")
+        elif code == "gate_reason":
+            problems.append(f"{gates[index].get('id')} 缺少中文原因")
+        elif code == "test_exit":
+            problems.append("test 缺少 exit_code（无法证明测试真实跑过）")
+        elif code == "approvals_test":
+            problems.append("缺少 test 阶段审批记录")
+        elif code == "approvals_promote":
+            problems.append("finalize 阶段缺少 promote 审批记录")
+        elif code == "rollback":
+            problems.append(
+                "rollback_command 不可用（必须包含 rollback 与 proposal_id）")
+        elif code == "diff_hash":
             problems.append("diff 哈希不符：证据件被改动过")
-
-    if doc.get("content_sha256") and content_digest(doc) != doc["content_sha256"]:
-        problems.append("content_sha256 不符：证据件被改动过")
-
-    checked = len(REQUIRED_FIELDS) - len(missing)
-    return {"ok": not problems, "problems": problems, "checked_fields": checked}
+        elif code == "content_hash":
+            problems.append("content_sha256 不符：证据件被改动过")
+        elif code in ("crash_approvals_test", "crash_approvals_promote",
+                      "crash_approvals_not_dict"):
+            # 旧 Python 在此对畸形 approvals 抛 AttributeError，逐字复现。
+            approvals = doc.get("approvals")
+            bad = approvals if code == "crash_approvals_not_dict" else (
+                approvals.get(
+                    "test" if code == "crash_approvals_test" else "promote"))
+            raise AttributeError(
+                f"'{type(bad).__name__}' object has no attribute 'get'")
+        else:  # 未知回码 fail-closed，不静默吞
+            raise RuntimeError(f"unknown evidence problem code: {code}")
+    return {
+        "ok": bool(verdict["ok"]),
+        "problems": problems,
+        "checked_fields": int(verdict["checked_fields"]),
+    }

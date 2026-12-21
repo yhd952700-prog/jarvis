@@ -1857,6 +1857,29 @@
         "src/upgrade/console_contract.py"
       ],
       "wiring_status": "wired default on: frontend/backend contract stamp judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/selfmod_evidence.py",
+      "jarvis_paths": [
+        "src/dual_engine/selfmod_evidence.py",
+        "sidecar/src/selfmod-evidence.ts",
+        "src/selfmod/evidence.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-fourth batch A (2026-12-21): self-evolution evidence validation judgement (required fields, schema/result/stage enums, edits, fifteen G0-G14 gates in order with status/reason, test exit_code, test/promote approvals, rollback command, diff/content hashes; problem order and checked-field count verbatim, malformed-approvals AttributeError crash shapes as codes) true-ported to TypeScript sole authority sidecar/src/selfmod-evidence.ts (IPC selfmod.evidence, global_legacy envelope guard, fail-closed no fallback); Python src/selfmod/evidence.py judgement deleted, adapter only over src/dual_engine/selfmod_evidence.py (hash computation, document build/write/read and message texts stay Python single truth; only typed facts -- missing-field name enums, enum kinds and presence/match booleans -- cross IPC, never diff text, a proposal id, an approver, a gate reason, a path or a timestamp). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/selfmod-evidence.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/selfmod/evidence.py"
+      ],
+      "wiring_status": "wired default on: self-evolution evidence validation judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
