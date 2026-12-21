@@ -18,11 +18,22 @@
 * Space 门控：回执绑定 ``space_id``（账号擦除无 Space 上下文时
   绑定主体 ``principal``）；验证时调用方给出期望 Space/主体，
   不符即拒，跨 Space 回执不可冒用。
+
+双引擎唯一权威（84 批 A）：残留分档、验证原因汇总与状态计数
+判定只在 TypeScript 核 ``sidecar/src/deletion-proof.ts``
+（IPC ``deletion.proof``），本模块只做适配——回执构造、规范化
+摘要、审计账本写/查与返回形状留 Python，仅 typed facts 进
+IPC（schema 字符串、残留值事实、摘要/绑定/审计匹配布尔、
+审计 action/tier 枚举字符串），proof id、摘要、审计事件
+id/hash、Space id、主体、actor/source 文本、计数与保留说明
+不进。核心不可用 fail-closed：不签发回执、验证报 not-ok、
+状态上抛，绝不编造分档/通过/零计数。
 """
 from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import time
 import uuid
 from typing import Any, Callable, Dict, Optional
@@ -43,15 +54,42 @@ def _digest(payload: Dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
 
 
-def _tier(residual: Optional[Dict[str, Any]]) -> str:
-    if residual is None:
-        return TIER_RESIDUAL_UNKNOWN
-    values = [v for v in residual.values() if v is not None]
-    if len(values) != len(residual):
-        return TIER_RESIDUAL_UNKNOWN
-    if any(int(v) > 0 for v in values):
-        return TIER_RESIDUAL_PRESENT
-    return TIER_RESIDUAL_ZERO
+def _judge(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """One dispatch to the TS sole authority; raises fail-closed."""
+    from src.dual_engine import deletion_proof as contract
+
+    return contract.default_client().call(
+        method, contract.GLOBAL_SPACE, params)
+
+
+def _residual_fact(value: Any) -> Any:
+    """Typed fact for one residual value; int() semantics are TS-side."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return {"bool": value}
+    if isinstance(value, (int, float)):
+        number = float(value)
+        if math.isnan(number):
+            return {"special": "nan"}
+        if math.isinf(number):
+            return {"special": "inf" if number > 0 else "-inf"}
+        return {"value": number}
+    if isinstance(value, str):
+        return {"text": value}
+    return {"value": int(value)}
+
+
+def _tier_verdict(
+    residual: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    return _judge("tier", {
+        "residual_present": residual is not None,
+        "residual_values": (
+            [_residual_fact(v) for v in residual.values()]
+            if residual is not None else []
+        ),
+    })
 
 
 def issue_deletion_proof(
@@ -66,7 +104,8 @@ def issue_deletion_proof(
     audit_log: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
     """签发删除回执并写入审计单账本；审计写失败上抛（不发假回执）。"""
-    tier = _tier(residual)
+    verdict = _tier_verdict(residual)
+    tier = str(verdict["tier"])
     body: Dict[str, Any] = {
         "schema": SCHEMA,
         "proof_id": uuid.uuid4().hex,
@@ -82,7 +121,7 @@ def issue_deletion_proof(
                   for k, v in dict(residual).items()}
         ),
         "tier": tier,
-        "irrecoverable_claim": tier == TIER_RESIDUAL_ZERO,
+        "irrecoverable_claim": bool(verdict["irrecoverable_claim"]),
         "issued_at": time.time(),
     }
     body["digest"] = _digest({k: v for k, v in body.items()})
@@ -125,50 +164,82 @@ def verify_deletion_proof(
     任一环节不符或审计事件缺失即 ``ok=False`` 并给出原因；
     绝不因回执自带字段齐全就宣称可信。
     """
-    reasons = []
-    if not isinstance(proof, dict) or proof.get("schema") != SCHEMA:
+    if not isinstance(proof, dict):
+        proof = {}
+    schema = proof.get("schema")
+    schema_ok = schema == SCHEMA
+    digest_match = False
+    audit_event_present = False
+    audit_found = False
+    audit_digest_match = False
+    audit_proof_match = False
+    audit_hash_state = "unchecked"
+    if schema_ok:
+        body = {k: v for k, v in proof.items()
+                if k not in ("digest", "audit_event_id",
+                             "audit_event_hash")}
+        digest_match = _digest(body) == str(proof.get("digest") or "")
+        event_id = str(proof.get("audit_event_id") or "")
+        audit_event_present = bool(event_id)
+        if event_id:
+            get = audit_get
+            if get is None:
+                from src.kernels.audit import audit_get_event as get  # type: ignore
+            try:
+                event = get(event_id)
+            except Exception:  # noqa: BLE001 - 审计不可读即验证失败
+                logger.warning(
+                    "deletion proof audit lookup failed", exc_info=True)
+                event = None
+            audit_found = bool(event)
+            if event:
+                details = event.get("details") or {}
+                audit_digest_match = (
+                    str(details.get("digest") or "")
+                    == str(proof.get("digest")))
+                audit_proof_match = (
+                    str(details.get("proof_id") or "")
+                    == str(proof.get("proof_id")))
+                event_hash = str(proof.get("audit_event_hash") or "")
+                if event_hash and str(event.get("event_hash") or "") \
+                        not in ("", event_hash):
+                    audit_hash_state = "mismatch"
+    try:
+        verdict = _judge("verify", {
+            "schema": schema if isinstance(schema, str) else "",
+            "digest_match": digest_match,
+            "space_checked": expected_space_id is not None,
+            "space_match": (
+                str(proof.get("space_id") or "")
+                == str(expected_space_id)),
+            "principal_checked": expected_principal is not None,
+            "principal_match": (
+                str(proof.get("principal") or "")
+                == str(expected_principal)),
+            "audit_event_present": audit_event_present,
+            "audit_found": audit_found,
+            "audit_digest_match": audit_digest_match,
+            "audit_proof_match": audit_proof_match,
+            "audit_hash_state": audit_hash_state,
+        })
+    except Exception:  # noqa: BLE001 - 核心不可用 fail-closed，不编造通过
+        logger.warning("deletion proof core unavailable", exc_info=True)
+        return {
+            "ok": False,
+            "reasons": ["core_unavailable"],
+            "proof_id": str(proof.get("proof_id") or ""),
+            "tier": str(proof.get("tier") or ""),
+            "irrecoverable_claim": False,
+        }
+    if not verdict["ok"] and verdict["reasons"] == ["schema_mismatch"]:
         return {"ok": False, "reasons": ["schema_mismatch"]}
-    body = {k: v for k, v in proof.items()
-            if k not in ("digest", "audit_event_id", "audit_event_hash")}
-    if _digest(body) != str(proof.get("digest") or ""):
-        reasons.append("digest_mismatch")
-    if expected_space_id is not None and \
-            str(proof.get("space_id") or "") != str(expected_space_id):
-        reasons.append("space_mismatch")
-    if expected_principal is not None and \
-            str(proof.get("principal") or "") != str(expected_principal):
-        reasons.append("principal_mismatch")
-    event_id = str(proof.get("audit_event_id") or "")
-    if not event_id:
-        reasons.append("audit_event_missing")
-    else:
-        get = audit_get
-        if get is None:
-            from src.kernels.audit import audit_get_event as get  # type: ignore
-        try:
-            event = get(event_id)
-        except Exception:  # noqa: BLE001 - 审计不可读即验证失败
-            logger.warning("deletion proof audit lookup failed", exc_info=True)
-            event = None
-        if not event:
-            reasons.append("audit_event_not_found")
-        else:
-            details = event.get("details") or {}
-            if str(details.get("digest") or "") != str(proof.get("digest")):
-                reasons.append("audit_digest_mismatch")
-            if str(details.get("proof_id") or "") != str(proof.get("proof_id")):
-                reasons.append("audit_proof_id_mismatch")
-            event_hash = str(proof.get("audit_event_hash") or "")
-            if event_hash and str(event.get("event_hash") or "") not in ("", event_hash):
-                reasons.append("audit_event_hash_mismatch")
     return {
-        "ok": not reasons,
-        "reasons": reasons,
+        "ok": bool(verdict["ok"]),
+        "reasons": list(verdict["reasons"]),
         "proof_id": str(proof.get("proof_id") or ""),
         "tier": str(proof.get("tier") or ""),
         "irrecoverable_claim": bool(proof.get("irrecoverable_claim")),
     }
-
 
 def deletion_proof_status(
     *, audit_query_fn: Optional[Callable[..., Any]] = None,
@@ -179,25 +250,20 @@ def deletion_proof_status(
     if query is None:
         from src.kernels.audit import audit_query as query  # type: ignore
     events = list(query(reverse=True, limit=int(limit)))
-    proofs = [
-        e for e in events
-        if str((e.get("details") or {}).get("action") or "")
-        == "data.deletion_proof"
-    ]
-    tiers: Dict[str, int] = {}
-    for event in proofs:
-        tier = str((event.get("details") or {}).get("tier") or "unknown")
-        tiers[tier] = tiers.get(tier, 0) + 1
+    facts = []
+    for event in events:
+        details = event.get("details") or {}
+        facts.append({
+            "action": str(details.get("action") or ""),
+            "tier": str(details.get("tier") or ""),
+        })
+    verdict = _judge("status", {"events": facts})
     return {
-        "proof_count": len(proofs),
-        "tiers": tiers,
-        "last_tier": (
-            str((proofs[0].get("details") or {}).get("tier") or "")
-            if proofs else ""
-        ),
-        "scanned_events": len(events),
+        "proof_count": int(verdict["proof_count"]),
+        "tiers": dict(verdict["tiers"]),
+        "last_tier": str(verdict["last_tier"]),
+        "scanned_events": int(verdict["scanned_events"]),
     }
-
 
 __all__ = [
     "SCHEMA",
