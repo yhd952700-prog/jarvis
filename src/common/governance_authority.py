@@ -29,11 +29,11 @@ AUTHORITY_REGISTRY = {
         },
         "env_model": {
             "role": "legacy_readonly",
-            "code": "src/ai/providers.py env 解析",
-            "write": "无（部署 env）",
-            "read": "非工作台 legacy 面",
-            "retain_reason": "部署级配置入口，删之断 legacy 面",
-            "clear_plan": "随 ai_model_config 同批退役，env Key 迁 vault/model_hub 后删",
+            "code": "src/ai/model_config.py migrate_env_config_to_store（唯一 env 读取面）",
+            "write": "无（部署 env 只作一次性迁移源）",
+            "read": "迁移时读 AI_PROVIDER_* 入注册表；运行期 get_provider/resolve_provider/status/auth 均不直读 env 凭证（B23 补丁清零分片2 2026-12-21，allow_env_fallback 参数面真删）",
+            "retain_reason": "旧部署 env 配置的一次性迁入通道；删记录后 env Key 不复活（迁移标记）",
+            "clear_plan": "env 迁移通道保留至旧部署清零后删 migrate_env_config_to_store+env_model_configured；调优 env（TIMEOUT/MAX_TOKENS/base_url）非凭证兜底不在此列",
         },
     },
     "connector": {

@@ -1510,8 +1510,8 @@ def migrate_env_config_to_store(
 
     * **不覆盖用户数据**：库里已有任何模型时只写迁移标记，绝不改写/删除；
     * **只迁移真实存在的一套配置**：``AI_PROVIDER_TYPE`` 缺失、为 ``mock``、
-      未知类型或没有模型名时什么都不加；注册表保持为空，``get_provider()``
-      继续按旧路径读 ``.env``（向后兼容）；
+      未知类型或没有模型名时什么都不加；注册表保持为空，
+      ``get_provider()`` 诚实 mock（B23 env 兜底已删，env 只作迁移源）；
     * **可删**：迁移成功后写 ``env_config_migrated`` 标记；用户删除这条记录后，
       下次启动不会再自动加回来；
     * **密钥同样加密**：走 ``ModelConfigStore.create``，与界面添加完全同一条路径；
@@ -1579,12 +1579,22 @@ def migrate_env_config_to_store(
                 base_url = f"http://{base_url}"
 
             label = _LEGACY_PROVIDER_LABELS.get(provider, provider)
+            # 调优 env 随迁移入记录（非凭证兜底）：非法值回落 120 并告警。
+            timeout = 120.0
+            timeout_raw = _legacy_env("AI_PROVIDER_TIMEOUT")
+            if timeout_raw:
+                try:
+                    timeout = float(timeout_raw)
+                except ValueError:
+                    logger.warning(
+                        "invalid AI_PROVIDER_TIMEOUT=%r; using default",
+                        timeout_raw)
             payload: Dict[str, Any] = {
                 "name": f"旧配置 · {label}",
                 "provider": provider,
                 "model": model,
                 "base_url": base_url or None,
-                "timeout": 120.0,
+                "timeout": timeout,
                 "enabled": True,
                 # 不显式传 is_default：新建的模型还没测试通过，不能直接占默认位。
                 # 这里库里必为空（上面的 existing 检查），create 会让它成为首个

@@ -253,7 +253,6 @@ def provider_for_task(task_type: str, *, model_id=None, key_scope=None, light_fi
         visible_to=list(key_scope.visible_to),
         allow_unowned=key_scope.allow_unowned,
         allow_owners=list(key_scope.allow_owners),
-        allow_env_fallback=key_scope.is_root,
         light_first=light_first,
         **kw,
     )

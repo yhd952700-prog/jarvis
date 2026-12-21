@@ -1124,7 +1124,6 @@ def resolve_provider_with_fallback(
             visible_to=list(key_scope.visible_to),
             allow_unowned=key_scope.allow_unowned,
             allow_owners=list(key_scope.allow_owners),
-            allow_env_fallback=key_scope.is_root,
         )
 
     candidates: List[Optional[str]] = []
