@@ -2639,6 +2639,11 @@ class SidecarSupervisor:
             # the same window still reports its true reason;
             # only this caller's result is abandoned as cancelled.
             raise SidecarCancelled()
+        # Final live-child recheck (114B): a crash landing
+        # in the cancel segment above, after the superseded
+        # fence already passed, must not deliver the verdict
+        # over a corpse.
+        self._raise_if_delivery_superseded(child, "call")
         return result
 
     def _call_client_bounded(self, child, method, params, timeout,
@@ -2868,6 +2873,39 @@ class SidecarSupervisor:
                 retryable=True,
             )
 
+    def _raise_if_delivery_superseded(
+            self, child: _Child, surface: str) -> None:
+        """Final live-child delivery recheck (114B).
+
+        78B fenced a crash landing in the delivery segment
+        of start()/restart()/ensure_running(), but the
+        control/decision surfaces never learned it:
+        health()/handshake() fence estop/plain-stop/cancel
+        after the bounded call returns and then deliver ok,
+        and call() fences superseded then cancel and
+        delivers the verdict -- a crash landing in that
+        return segment (after call()'s own superseded fence
+        inside the bounded thread already passed) was handed
+        a healthy verdict / decision over a corpse while
+        the monitor was still in backoff. Recheck the live
+        child last, after the estop/plain-stop/cancel
+        fences whose true reasons keep precedence, and fail
+        closed retryable; the monitor's bounded recovery
+        still owns the crash."""
+        with self._lock:
+            superseded = (
+                self._child is not child
+                or child.proc.poll() is not None
+                or self._state is not SupervisorState.RUNNING)
+            state = self._state
+        if superseded:
+            raise SidecarError(
+                ErrorCode.SIDECAR_UNAVAILABLE,
+                f"sidecar {surface} superseded while in flight "
+                f"(state={state.value}); retry",
+                retryable=True,
+            )
+
     def health(self, *, cancel_event: threading.Event | None = None) -> dict[str, Any]:
         # Hard-bounded: the client deadline bounds the socket
         # work, but a health call hung past it (wedged client /
@@ -2949,6 +2987,11 @@ class SidecarSupervisor:
             # return segment was still delivered a healthy
             # verdict. Only this caller's result is abandoned.
             raise SidecarCancelled()
+        # Final live-child recheck (114B): a crash landing
+        # in the return segment above, after the bounded
+        # call's internal superseded fence already passed,
+        # must not deliver a healthy verdict over a corpse.
+        self._raise_if_delivery_superseded(child, "health")
         return result
 
     def handshake(self, *, cancel_event: threading.Event | None = None) -> dict[str, Any]:
@@ -3028,6 +3071,8 @@ class SidecarSupervisor:
             # return segment was still delivered a healthy
             # verdict. Only this caller's result is abandoned.
             raise SidecarCancelled()
+        # Final live-child recheck (114B): health twin above.
+        self._raise_if_delivery_superseded(child, "handshake")
         return result
 
     def emergency_stop(self) -> bool:

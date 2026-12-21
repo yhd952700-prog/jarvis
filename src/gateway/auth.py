@@ -1079,25 +1079,9 @@ def authenticate(
         # a different message would let callers probe which accounts exist.
         raise AuthError(401, "账号或密码不正确")
 
-    identity = _human_identity(pid)
-    if identity is None:
-        _audit(
-            "login_denied",
-            pid,
-            {"reason": "not_a_human_identity", "client": client_value},
-        )
-        node = _account_node(pid)
-        if node is not None and node.status != "active":
-            # 停用/删除的账号：登录阶段就拒绝，并给出稳定业务码与中性文案
-            # （不暴露"已被谁停用/为什么"）。
-            raise AuthError(
-                403, {"code": "ACCOUNT_UNAVAILABLE", "message": "该账号当前不可用"}
-            )
-        raise AuthError(
-            403,
-            {"code": "AUTH_NOT_HUMAN", "message": "该账号不是可登录的账号"},
-        )
-
+    # 待批准自动开通必须在人类身份判定之前：pending 身份不是 ACTIVE，
+    # _human_identity 对它回 None，若先判身份会被 ACCOUNT_UNAVAILABLE
+    # 挡死，自动开通永远走不到（2026-12-21 残留复核实测）。
     node = _account_node(pid)
     if node is not None and node.status == "pending_approval":
         # 待批准链已整条去掉（Hughes 2026-12-15 并入 V1.0.0）：旧数据里
@@ -1119,6 +1103,27 @@ def authenticate(
                 )
         except Exception as exc:  # noqa: BLE001 - 开通失败按原状态拒绝，不放行
             logger.warning("本机待批准账号自动开通失败 principal=%s: %s", pid, exc)
+
+    identity = _human_identity(pid)
+    if identity is None:
+        _audit(
+            "login_denied",
+            pid,
+            {"reason": "not_a_human_identity", "client": client_value},
+        )
+        node = _account_node(pid)
+        if node is not None and node.status != "active":
+            # 停用/删除的账号：登录阶段就拒绝，并给出稳定业务码与中性文案
+            # （不暴露"已被谁停用/为什么"）。
+            raise AuthError(
+                403, {"code": "ACCOUNT_UNAVAILABLE", "message": "该账号当前不可用"}
+            )
+        raise AuthError(
+            403,
+            {"code": "AUTH_NOT_HUMAN", "message": "该账号不是可登录的账号"},
+        )
+
+    node = _account_node(pid)
     if node is not None and node.status != "active":
         # 待批准 / 停用 / 删除的账号：登录阶段就拒绝（与上面非人类身份分支
         # 同口径、同业务码、同中性文案）。之前这里只查了“没有人类身份”的

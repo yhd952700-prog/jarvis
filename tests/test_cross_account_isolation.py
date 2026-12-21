@@ -79,6 +79,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(tmp_path))
     monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
     monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(tmp_path / "humans.json"))
+    # 身份库 fail-closed：无完整性键时存盘行重载全被拒，账号树消失。
+    monkeypatch.setenv(
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "cross-account-isolation-test-key"
+    )
 
     import src.kernels.identity as identity_module
     from src.gateway.ai_management import AIStateManager

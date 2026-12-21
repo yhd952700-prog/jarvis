@@ -29,6 +29,14 @@ TeachRecorder.record_hook 与 TeachService.record_hook 即按此签名的
   .append_event 存储层再兜底一次（幂等）。键入步骤降级为「运行时由
   机主补入」形态：needs_manual_input=True 且 approval_required 强制
   True，PATCH 改草案也不许摘掉（TeachService.update_draft 按位回填）。
+
+草案判定（filter_events 噪声过滤、summarize_events 步骤归纳、
+draft_risks 风险选取序）唯一权威是 TS 核心
+``sidecar/src/teach-draft.ts``（IPC ``teach.draft``，双引擎
+第一百一十四批 A 真移植，旧 Python 判定已删）；本模块只做脱敏
+收口、typed facts 提取与事件/文案本地回填。事件本体、键入文本、
+url/label/key 原文、步骤标题不进 IPC。核心不可用即抛错
+fail-closed，不编造草案。
 """
 
 from __future__ import annotations
@@ -173,69 +181,41 @@ def filter_events(events: Sequence[Dict[str, Any]]) -> tuple:
 
     stats 如实留痕：raw_count / kept_count / mouse_move_dropped /
     wait_merged，草案与会话元数据里都能查到，不静默丢事件。
+    判定唯一权威 TS 核心 teach-draft.ts（见模块头）；此处只提取
+    typed facts 并按 verdict 索引回填事件本体，wait 合并的
+    seconds 数值由核心裁定、本地构造 merged 事件。
     """
+    from src.dual_engine.teach_draft import judge_filter
+
+    event_list = list(events)
+    verdict = judge_filter(event_list)
+    if verdict.get("state") == "error":
+        index = int(verdict["index"])
+        if verdict["error"] == "replay_float":
+            float(event_list[index]["ts"])  # 重演旧序异常（消息保真）
+        elif verdict["error"] == "replay_params_dict":
+            dict(event_list[index]["params"])
+        elif verdict["error"] == "replay_params_get":
+            event_list[index]["params"].get("x")
+        else:
+            event_list[index]["kind"]
+        raise AssertionError("unreachable: replay must raise")
     kept: List[Dict[str, Any]] = []
-    moves_dropped = 0
-    waits_merged = 0
-    last_move: Optional[Dict[str, Any]] = None
-    pending_move: Optional[Dict[str, Any]] = None
-
-    def _flush_move(final: bool = False) -> None:
-        nonlocal pending_move, last_move
-        if pending_move is not None:
-            kept.append(pending_move)
-            last_move = pending_move
-            pending_move = None
-
-    for event in events:
-        kind = event["kind"]
-        if kind == "mouse_move":
-            if last_move is None and pending_move is None:
-                pending_move = event
-                continue
-            anchor = pending_move or last_move
-            dt = float(event["ts"]) - float(anchor["ts"])  # type: ignore[union-attr]
-            try:
-                dx = float(event["params"].get("x", 0)) - float(anchor["params"].get("x", 0))  # type: ignore[union-attr]
-                dy = float(event["params"].get("y", 0)) - float(anchor["params"].get("y", 0))  # type: ignore[union-attr]
-                dist = (dx * dx + dy * dy) ** 0.5
-            except (TypeError, ValueError):
-                dist = MOVE_MIN_DISTANCE_PX
-            if dt < MOVE_MIN_INTERVAL_S and dist < MOVE_MIN_DISTANCE_PX:
-                # 丢弃中间点，但保留最新的作为待定尾点（串的最后一点永远保留）
-                if pending_move is not None:
-                    moves_dropped += 1
-                pending_move = event
-                continue
-            _flush_move()
-            pending_move = event
-            continue
-        _flush_move()
-        last_move = None
-        if kind == "wait" and kept and kept[-1]["kind"] == "wait":
-            prev = kept[-1]
-            merged = dict(prev)
-            merged_params = dict(prev["params"])
-            try:
-                merged_params["seconds"] = float(merged_params.get("seconds") or 0) + float(
-                    event["params"].get("seconds") or 0
-                )
-            except (TypeError, ValueError):
-                pass
+    for entry in verdict["kept"]:
+        event = event_list[int(entry["index"])]
+        if entry["merged_from"]:
+            merged = dict(event)
+            merged_params = dict(event["params"])
+            if entry["merged_seconds"] is not None:
+                merged_params["seconds"] = float(entry["merged_seconds"])
             merged["params"] = merged_params
-            kept[-1] = merged
-            waits_merged += 1
-            continue
-        kept.append(event)
-    _flush_move(final=True)
-    stats = {
-        "raw_count": len(events),
-        "kept_count": len(kept),
-        "mouse_move_dropped": moves_dropped,
-        "wait_merged": waits_merged,
-        "move_min_interval_s": MOVE_MIN_INTERVAL_S,
-        "move_min_distance_px": MOVE_MIN_DISTANCE_PX,
-    }
+            kept.append(merged)
+        else:
+            kept.append(event)
+    stats = dict(verdict["stats"])
+    stats["raw_count"] = len(events)
+    stats["move_min_interval_s"] = float(stats["move_min_interval_s"])
+    stats["move_min_distance_px"] = float(stats["move_min_distance_px"])
     return kept, stats
 
 
@@ -297,56 +277,63 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     needs_manual_input + approval_required（强制，见模块纪律）。
     入口先对每个事件再过一次 redact_event，保证即便调用方绕过
     validate_event 直接喂原始事件，草案层也绝不落明文。
+    判定唯一权威 TS 核心 teach-draft.ts（见模块头）；此处只做脱敏
+    收口、typed facts 提取与文案本地回填（url/label/key 原文不进 IPC）。
     """
-    events = [redact_event(e) for e in events]
+    from src.dual_engine.teach_draft import judge_summarize
+
+    redacted = [redact_event(e) for e in events]
+    verdict = judge_summarize(redacted)
+    if verdict.get("state") == "error":
+        if verdict["error"] == "empty_recording":
+            raise RoutineError(422, "empty_recording",
+                               "这段录制里没有能归纳成步骤的操作")
+        if verdict["error"] == "too_many_steps":
+            raise RoutineError(422, "too_many_steps",
+                               "这段录制归纳出的步骤超过 50 步，先拆小再确认")
+        index = int(verdict["index"])
+        event = redacted[index]
+        if verdict["error"] == "replay_params":
+            event["params"]
+        elif verdict["error"] == "replay_seq":
+            int(event.get("_seq", 0))
+        elif verdict["error"] == "replay_params_get":
+            event["params"].get("text")
+        elif verdict["error"] == "replay_marker_length":
+            marker = event["params"].get(
+                "text", event["params"].get("value"))
+            int(marker.get("length") or 0)
+        else:
+            event["kind"]
+        raise AssertionError("unreachable: replay must raise")
     steps: List[Dict[str, Any]] = []
-    buffer: List[Dict[str, Any]] = []
-    buffer_kind = ""
-
-    def _flush() -> None:
-        nonlocal buffer, buffer_kind
-        if not buffer:
-            return
-        total_chars = 0
-        for e in buffer:
-            marker = e["params"].get("text", e["params"].get("value"))
-            if is_redaction(marker):
-                total_chars += int(marker.get("length") or 0)
-            elif isinstance(marker, str):
-                total_chars += len(marker)  # 防御：脱敏后不应出现
-        seqs = [int(e.get("_seq", 0)) for e in buffer]
-        label = "在网页里输入" if buffer_kind == "browser_type" else "输入文字"
-        steps.append({
-            "title": f"{label}（{total_chars} 字，内容已脱敏）",
-            "what": f"在此处键入（{total_chars} 字，内容已脱敏，运行时由机主补入）",
-            "assignee": "captain",
-            "tool": "desktop",
-            "risk": "medium",
-            "expected_impact": "",
-            "targets": [],
-            "reversible": True,
-            "rollback_note": "",
-            "approval_required": True,
-            "needs_manual_input": True,
-            "source_events": seqs,
-        })
-        buffer = []
-        buffer_kind = ""
-
-    for event in events:
+    for step in verdict["steps"]:
+        indices = [int(i) for i in step["event_indices"]]
+        seqs = [int(redacted[i].get("_seq", 0)) for i in indices]
+        step_kind = step["step_kind"]
+        if step_kind == "typing":
+            total_chars = int(step["total_chars"])
+            label = ("在网页里输入" if step["buffer_kind"] == "browser_type"
+                     else "输入文字")
+            steps.append({
+                "title": f"{label}（{total_chars} 字，内容已脱敏）",
+                "what": f"在此处键入（{total_chars} 字，内容已脱敏，运行时由机主补入）",
+                "assignee": "captain",
+                "tool": "desktop",
+                "risk": "medium",
+                "expected_impact": "",
+                "targets": [],
+                "reversible": True,
+                "rollback_note": "",
+                "approval_required": True,
+                "needs_manual_input": True,
+                "source_events": seqs,
+            })
+            continue
+        event = redacted[indices[0]]
         kind = event["kind"]
         params = event["params"]
-        seq = int(event.get("_seq", 0))
-        if kind in ("key_text", "browser_type"):
-            if buffer and buffer_kind != kind:
-                _flush()
-            buffer_kind = kind
-            buffer.append(event)
-            continue
-        _flush()
-        if kind == "mouse_move":
-            continue  # 纯移动不成步
-        if kind == "browser_navigate":
+        if step_kind == "navigate":
             url = str(params.get("url") or "")
             steps.append({
                 "title": f"打开网页：{url[:60]}" if url else "打开网页",
@@ -354,9 +341,9 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "assignee": "captain", "tool": "desktop", "risk": "medium",
                 "expected_impact": "", "targets": [url] if url else [],
                 "reversible": True, "rollback_note": "",
-                "approval_required": True, "source_events": [seq],
+                "approval_required": True, "source_events": seqs,
             })
-        elif kind in ("mouse_click", "browser_click"):
+        elif step_kind == "click":
             label = _KIND_LABELS[kind]
             target = str(params.get("label") or params.get("selector") or "")
             where = f"「{target}」" if target else f"（{params.get('x', '?')}, {params.get('y', '?')}）" \
@@ -367,11 +354,11 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "assignee": "captain", "tool": "desktop", "risk": "low",
                 "expected_impact": "", "targets": [target] if target else [],
                 "reversible": True, "rollback_note": "",
-                "approval_required": False, "source_events": [seq],
+                "approval_required": False, "source_events": seqs,
             })
-        elif kind == "key_press":
+        elif step_kind == "key":
             key = str(params.get("key") or "")
-            risky = key.lower() in ("enter", "delete", "backspace")
+            risky = bool(step["risky"])
             steps.append({
                 "title": f"按键：{key}" if key else "按键",
                 "what": f"按下 {key}" if key else "按下一个键",
@@ -379,48 +366,53 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "risk": "medium" if risky else "low",
                 "expected_impact": "", "targets": [],
                 "reversible": True, "rollback_note": "",
-                "approval_required": risky, "source_events": [seq],
+                "approval_required": risky, "source_events": seqs,
             })
-        elif kind == "scroll":
+        elif step_kind == "scroll":
             steps.append({
                 "title": "滚动页面",
                 "what": f"滚动 {params.get('dy', params.get('delta', ''))}",
                 "assignee": "captain", "tool": "desktop", "risk": "low",
                 "expected_impact": "", "targets": [],
                 "reversible": True, "rollback_note": "",
-                "approval_required": False, "source_events": [seq],
+                "approval_required": False, "source_events": seqs,
             })
-        elif kind == "wait":
+        elif step_kind == "wait":
             steps.append({
                 "title": "等待",
                 "what": f"等待 {params.get('seconds', '')} 秒",
                 "assignee": "captain", "tool": "desktop", "risk": "low",
                 "expected_impact": "", "targets": [],
                 "reversible": True, "rollback_note": "",
-                "approval_required": False, "source_events": [seq],
+                "approval_required": False, "source_events": seqs,
             })
-    _flush()
-    if not steps:
-        raise RoutineError(422, "empty_recording", "这段录制里没有能归纳成步骤的操作")
-    if len(steps) > 50:
-        raise RoutineError(422, "too_many_steps", "这段录制归纳出的步骤超过 50 步，先拆小再确认")
     return steps
 
 
 def draft_risks(steps: Sequence[Dict[str, Any]]) -> List[str]:
-    risks: List[str] = []
-    kinds = set()
-    for step in steps:
-        if step.get("risk") in ("medium", "high"):
-            kinds.add(step.get("title", ""))
-    if any("输入" in title for title in kinds):
-        risks.append("含键入文本（已脱敏）：录制内容不落明文，重放时须由机主在运行时补入原文")
-    if any("打开网页" in title for title in kinds):
-        risks.append("含浏览器导航：重放时会打开录制时访问的网址")
-    if any(step.get("approval_required") for step in steps):
-        risks.append("含需审批步骤：执行到时仍按步骤审批口径弹卡")
-    risks.append("示教例程首跑必审：第一次运行须机主批准，之后按例程常规口径")
-    return risks
+    """草案风险提示选取序：判定唯一权威 TS 核心 teach-draft.ts
+    （见模块头）；标题原文不进 IPC，只传含词 outcome，文案本地回填。"""
+    from src.dual_engine.teach_draft import judge_risks
+
+    step_list = list(steps)
+    verdict = judge_risks(step_list)
+    if verdict.get("state") == "error":
+        index = int(verdict["index"])
+        step = step_list[index]
+        if verdict["error"] == "replay_title_hash":
+            {step.get("title", "")}  # 重演旧序异常（消息保真）
+        elif verdict["error"] == "replay_title_contains":
+            "输入" in step.get("title", "")
+        else:
+            step.get("risk")
+        raise AssertionError("unreachable: replay must raise")
+    texts = {
+        "typing": "含键入文本（已脱敏）：录制内容不落明文，重放时须由机主在运行时补入原文",
+        "navigate": "含浏览器导航：重放时会打开录制时访问的网址",
+        "approval": "含需审批步骤：执行到时仍按步骤审批口径弹卡",
+        "first_run": "示教例程首跑必审：第一次运行须机主批准，之后按例程常规口径",
+    }
+    return [texts[code] for code in verdict["risk_codes"]]
 
 
 def _carry_step_extras(validated: List[Dict[str, Any]],

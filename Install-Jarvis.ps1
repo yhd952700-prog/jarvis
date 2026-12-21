@@ -1275,6 +1275,14 @@ Write-Host "正在创建快捷方式…"
 # 快捷方式仍残留而安装报成功。删后复核仍在即收集，报完成
 # 前按路径警告继续不阻断。
 $staleLinkResidue = @()
+# 快捷方式创建失败收集（第一百一十四批 C，同 ISS [Icons] 原生
+# 创建失败显性、109C 删链失败收集警告继续口径）：顶层+组链
+# Save() 此前无 try、无保存后复核、恒报「已创建」，已有链被
+# 锁/只读、桌面或开始菜单目录无权限时抛错中止整装（NSI 面
+# 收尾非零 Abort、zip 面抛错），而程序文件/登记/marker 已全
+# 部完成、重试同锁必再败。逐链 try+保存后复核在位，失败收
+# 集汇总警告继续不阻断；NSI 经本收尾同口径。
+$shortcutCreateFailed = @()
 $shell = New-Object -ComObject WScript.Shell
 $target = Join-Path $InstallDir "runtime\pythonw.exe"
 $args = "`"$InstallDir\scripts\jarvis_desktop.py`" app"
@@ -1337,11 +1345,16 @@ if ($NoDesktopShortcut) {
   $topLinks += $desktopLink
 }
 foreach ($link in $topLinks) {
-  $sc = $shell.CreateShortcut($link)
-  $sc.TargetPath = $target; $sc.Arguments = $args; $sc.WorkingDirectory = $InstallDir
-  $sc.IconLocation = $icon; $sc.Description = "启动贾维斯（关窗后驻留托盘，服务继续运行）"
-  $sc.Save()
-  Write-Host "已创建快捷方式：$link"
+  try {
+    $sc = $shell.CreateShortcut($link)
+    $sc.TargetPath = $target; $sc.Arguments = $args; $sc.WorkingDirectory = $InstallDir
+    $sc.IconLocation = $icon; $sc.Description = "启动贾维斯（关窗后驻留托盘，服务继续运行）"
+    $sc.Save()
+    if (-not (Test-Path -LiteralPath $link)) { throw "快捷方式保存后不存在" }
+    Write-Host "已创建快捷方式：$link"
+  } catch {
+    $shortcutCreateFailed += $link
+  }
 }
 # 开始菜单 Jarvis 组（第三十批 C，与 ISS [Icons] {group} 集对齐；
 # 此前 PS1/NSI 收尾只建桌面+Programs 顶层两链，离线说明/合规/诊断/
@@ -1349,8 +1362,16 @@ foreach ($link in $topLinks) {
 # zip 源树可能无 signing/，卸载链只在卸载器实存时建（NSI 收尾前
 # 已 WriteUninstaller，ISS 跨面覆盖时 unins000.exe 在位）。
 $groupDir = Join-Path ([Environment]::GetFolderPath("Programs")) "Jarvis"
+$groupDirReady = $true
 if (-not $NoStartMenuShortcut) {
-  New-Item -ItemType Directory -Force -Path $groupDir | Out-Null
+  try {
+    New-Item -ItemType Directory -Force -Path $groupDir | Out-Null
+  } catch {
+    # 组目录建失败（第一百一十四批 C）：收集汇总警告、跳过组
+    # 链创建，不中止整装（同上方建链失败口径）。
+    $groupDirReady = $false
+    $shortcutCreateFailed += $groupDir
+  }
 }
 $groupLinks = @(
   @{ Name = "Jarvis.lnk"; Target = $target; Args = $args; Work = $InstallDir; Icon = $icon; Desc = "启动贾维斯（关窗后驻留托盘，服务继续运行）" },
@@ -1395,14 +1416,20 @@ foreach ($entry in $groupLinks) {
   # opt-out 时上方已知组链集已删净（与建组前清旧链同一步），
   # 这里一律不重建；组目录只在空了时删，用户自放文件保留。
   if ($NoStartMenuShortcut) { break }
+  if (-not $groupDirReady) { break }
   if (-not (Test-Path -LiteralPath $entry.Target)) { continue }
   $link = Join-Path $groupDir $entry.Name
-  $sc = $shell.CreateShortcut($link)
-  $sc.TargetPath = $entry.Target; $sc.Arguments = $entry.Args
-  $sc.WorkingDirectory = $entry.Work; $sc.IconLocation = $entry.Icon
-  $sc.Description = $entry.Desc
-  $sc.Save()
-  Write-Host "已创建快捷方式：$link"
+  try {
+    $sc = $shell.CreateShortcut($link)
+    $sc.TargetPath = $entry.Target; $sc.Arguments = $entry.Args
+    $sc.WorkingDirectory = $entry.Work; $sc.IconLocation = $entry.Icon
+    $sc.Description = $entry.Desc
+    $sc.Save()
+    if (-not (Test-Path -LiteralPath $link)) { throw "快捷方式保存后不存在" }
+    Write-Host "已创建快捷方式：$link"
+  } catch {
+    $shortcutCreateFailed += $link
+  }
 }
 if ($NoStartMenuShortcut -and (Test-Path -LiteralPath $groupDir) -and
     -not (Get-ChildItem -LiteralPath $groupDir -Force)) {
@@ -1436,8 +1463,18 @@ foreach ($staleName in $staleGroupLinks) {
 if ((Test-Path -LiteralPath $commonGroupDir) -and
     -not (Get-ChildItem -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue)) {
   Remove-Item -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue
+  # 公共空组目录删失败入残留集（第一百一十四批 C，同 109C
+  # 删链残留收集）：删后仍在且仍空即无权限残留，不静默；
+  # 已被用户放入文件则非空、不误报。
+  if ((Test-Path -LiteralPath $commonGroupDir) -and
+      -not (Get-ChildItem -LiteralPath $commonGroupDir -Force -ErrorAction SilentlyContinue)) {
+    $staleLinkResidue += $commonGroupDir
+  }
 }
 
+if ($shortcutCreateFailed) {
+  Write-Host "警告：快捷方式未能创建（$($shortcutCreateFailed -join '、')），安装继续；程序已装好，只是以上桌面/开始菜单入口缺失（已有快捷方式被锁或目录无权限），可从程序目录启动贾维斯，或处理权限后重跑安装脚本补建。" -ForegroundColor Yellow
+}
 if ($staleLinkResidue) {
   Write-Host "警告：旧快捷方式未能删除（$($staleLinkResidue -join '、') 仍残留），安装继续；已取消或去重的快捷方式仍残留（文件被锁或公共位置无权限），请手动删除以上快捷方式。" -ForegroundColor Yellow
 }

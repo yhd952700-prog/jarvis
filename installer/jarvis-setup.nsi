@@ -959,6 +959,11 @@ Section "Jarvis 程序文件" SecMain
   ; 非零中止告知（第一百一十一批 C，同 ISS 跟踪三写返回值
   ; 汇总警告）：旧 marker 指旧数据目录时绝不报安装成功，
   ; NSI 不另写 marker 免双权威。
+  ; 快捷方式创建失败由收尾 PS1 逐链 try+保存后复核、收集汇
+  ; 总警告继续（第一百一十四批 C，同 ISS [Icons] 原生创建
+  ; 失败显性）：此前 Save() 抛错使收尾非零、本面中止报
+  ; 整装失败，而程序文件/登记已完成；入口缺失只警告点名，
+  ; NSI 不另建链免双权威。
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisDesktopArg$JarvisStartMenuArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0
