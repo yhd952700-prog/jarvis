@@ -41,7 +41,11 @@
 #         快捷方式。再删除登记
 #         HKCU\Software\LIUHAO GLOBAL\Jarvis（InstallDir/Version/
 #         DataDir 三值）与 HKCU\Environment 的 JARVIS_UPGRADE_*
-#         三个升级环境值（ISS/NSI 卸载器会自动删这些）；
+#         三个升级环境值（ISS/NSI 卸载器会自动删这些）；删完请
+#         确认登记已完全删除（第一百零七批 C，同 ISS/NSI 卸载
+#         登记残留汇总）：仍有残留说明注册表权限被拒、应用和
+#         功能可能留指向已删目录的孤儿入口，切勿以为已清除，
+#         请手动删除以上登记；
 #      5) 数据目录里的 desktop\auto-login.bin（DPAPI 加密的本机
 #         免密登录口令）与 desktop\auto-login-consent.json（免密
 #         同意记录，及同名 .tmp 残件）也请一并删除，否则保留数据
