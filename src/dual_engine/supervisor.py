@@ -1587,6 +1587,23 @@ class SidecarSupervisor:
                     "ensure_running waits for recovery",
                     retryable=True,
                 )
+            if self._state is SupervisorState.STOPPING:
+                # STOPPING is never a spawn entry (101B): the
+                # lifecycle lock means a start queued behind a
+                # live stop only runs after it lands STOPPED /
+                # FAILED, so STOPPING here means that stop did
+                # not complete (interrupted drain, re-entrant
+                # observer) with the old child possibly still
+                # alive. Falling through spawned a second child
+                # RUNNING beside it, orphaned=[] -- the old
+                # child invisible outside supervision. Refuse
+                # retryable; restart()'s stop-first recovers.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    "sidecar stop did not complete "
+                    "(state=stopping); manual restart required",
+                    retryable=True,
+                )
             if self._state is SupervisorState.FAILED:
                 # FAILED recovers only via explicit restart()
                 # (which stops first): a plain start — e.g. a
@@ -1968,6 +1985,40 @@ class SidecarSupervisor:
 
     def _stop_locked(self, *, preserve_failed: bool = True,
                      force: bool = False) -> None:
+        with self._lock:
+            was_failed = self._state is SupervisorState.FAILED
+        try:
+            self._stop_locked_inner(
+                preserve_failed=preserve_failed, force=force)
+        except BaseException as exc:
+            # Interrupted stop landing (101B): _start_locked
+            # already lands honest FAILED on BaseException,
+            # but a stop interrupted in its drain (Ctrl-C
+            # during restart's stop-first, plain stop or
+            # emergency force-kill alike) rested in STOPPING
+            # with the old child alive and
+            # needs_manual_restart=False -- no manual surface,
+            # ensure only timing out, and start() spawning
+            # beside the live child. Land FAILED with the
+            # cleanup reaper owning any survivor (its landing
+            # preserves a pre-stop FAILED truth exactly as
+            # the survivor landing below does), then re-raise
+            # the original interruption untouched.
+            with self._lock:
+                generation = self._generation
+                self._last_error = (
+                    f"sidecar stop interrupted "
+                    f"({type(exc).__name__}); manual restart "
+                    "required")[:300]
+            self._set_state(SupervisorState.FAILED)
+            with contextlib.suppress(Exception):
+                self._maybe_start_cleanup_monitor(
+                    generation,
+                    preserve_failed=was_failed and preserve_failed)
+            raise
+
+    def _stop_locked_inner(self, *, preserve_failed: bool = True,
+                           force: bool = False) -> None:
         with self._lock:
             if preserve_failed and not self._ever_started:
                 # This stop body is actually landing (a queued

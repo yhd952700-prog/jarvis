@@ -9404,3 +9404,82 @@ def test_verify_overflow_pipe_holder_blocks_spawn_and_manual_restart(
         if gc_pid is not None and _pid_alive(gc_pid):
             os.kill(gc_pid, signal.SIGKILL)
         sup.stop()
+
+
+def test_interrupted_restart_stop_lands_failed_never_spawns_beside(
+        monkeypatch):
+    # 101B: every spawn/stop landing learned to leave an honest
+    # resting truth, but _stop_locked itself had no exception
+    # landing. A restart interrupted in its stop-first drain
+    # (Ctrl-C / any BaseException) left the supervisor resting
+    # in STOPPING with the old child alive and
+    # needs_manual_restart=False -- no manual surface, ensure
+    # only timing out -- and _start_locked had no STOPPING
+    # branch, so a following start() fell through and spawned
+    # a second child RUNNING beside the live old one
+    # (orphaned=[], stop() then killed only the new child).
+    # An interrupted stop must land honest FAILED with the
+    # cleanup reaper owning the survivor, and STOPPING must
+    # never be a spawn entry.
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0))
+    sup.start()
+    old_pid = sup.pid
+    assert old_pid is not None
+    real_shutdown = SidecarSupervisor._shutdown_child
+    calls = []
+
+    def interrupted_shutdown(self, child):
+        calls.append(child)
+        if len(calls) == 1:
+            raise KeyboardInterrupt()
+        return real_shutdown(self, child)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_shutdown_child",
+        interrupted_shutdown)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            sup.restart()
+        # Honest resting truth, never STOPPING with no manual
+        # surface: FAILED stands for manual restart, or the
+        # cleanup reaper already reaped the survivor into
+        # STOPPED (manual surface either way).
+        assert wait_until(
+            lambda: sup.status()["state"] in ("failed", "stopped")
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=5.0), sup.status()
+        assert not sup.is_fully_stopped() or not _pid_alive(
+            old_pid), sup.status()
+        # start() must never spawn beside the live old child:
+        # it refuses while FAILED stands, and may only succeed
+        # once the reaper has actually killed the old child.
+        try:
+            sup.start()
+        except SidecarError:
+            assert sup.pid in (old_pid, None), sup.status()
+        else:
+            assert not _pid_alive(old_pid), (
+                "start spawned beside the interrupted stop's "
+                f"live child: {sup.status()}")
+            assert sup.pid not in (None, old_pid), sup.status()
+        # Manual restart is the recovery either way: one child,
+        # the old one gone.
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        assert sup.pid not in (None, old_pid), sup.status()
+        assert wait_until(
+            lambda: not _pid_alive(old_pid), timeout_s=5.0)
+        status = sup.status()
+        assert status["state"] == "running", status
+        assert status["needs_manual_restart"] is False, status
+        assert status["orphaned_pids"] == [], status
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        if _pid_alive(old_pid):
+            os.kill(old_pid, signal.SIGKILL)
+        sup.stop()
