@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d1109370ad4ffbf7ef532ad90e7b3c04`, 100846 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `30c3f3f8e09ea74c76920779bf9c35db`, 101451 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3597,9 +3597,21 @@ SOFTWARE.
   refused); JARVIS scenario-defaults criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 108th batch A: anomaly thresholds core (2026-12-21)
+- sidecar/src/anomaly-thresholds.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC metrics.anomaly_thresholds
+  with global_legacy envelope guard (payload
+  space_id/anomaly_thresholds_space_id cross-space claim
+  refused); JARVIS anomaly-thresholds criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `36e2823b8dde373891d33b94736fbaf4`, 188031 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `41aa83566f13ab14ebb78ed4e88ee0b9`, 189914 bytes, verbatim)
 
 ````json
 {
@@ -5760,6 +5772,29 @@ SOFTWARE.
         "src/common/metrics_registry.py"
       ],
       "wiring_status": "wired default on: scenario defaults judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed)",
+      "jarvis_path": "src/dual_engine/anomaly_thresholds.py",
+      "jarvis_paths": [
+        "src/dual_engine/anomaly_thresholds.py",
+        "sidecar/src/anomaly-thresholds.ts",
+        "src/common/metrics_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 108th batch A (2026-12-21): anomaly-thresholds judgement (daily known-cost anomaly needs >= 7 days, threshold max(p90, 2 x p50) strictly-over flagging, completed-cycle over-p90 count, employee-load open at-or-over max(5, 2 x median) unrounded, insufficient samples honest, half-even rounding) true-ported to TypeScript sole authority sidecar/src/anomaly-thresholds.ts (IPC metrics.anomaly_thresholds, global_legacy envelope guard, fail-closed no fallback); Python src/common/metrics_registry.py _anomalies judgement deleted, adapter only over src/dual_engine/anomaly_thresholds.py (ledger rows stay Python; only typed numeric facts and numpy percentile outcome facts cross IPC; dates and assignee ids refill locally by index). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/anomaly-thresholds.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/metrics_registry.py"
+      ],
+      "wiring_status": "wired default on: anomaly thresholds judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

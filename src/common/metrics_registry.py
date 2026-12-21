@@ -320,46 +320,15 @@ def _employee_load(tasks: Sequence[Dict[str, Any]],
 
 def _anomalies(spend: Dict[str, Any], tasks: Sequence[Dict[str, Any]],
                load: List[Dict[str, Any]]) -> Dict[str, Any]:
-    daily = spend["daily"]
-    daily_costs = [d["cost_known_part"] or 0.0 for d in daily]
-    if len(daily_costs) >= 7:
-        threshold = max(percentile(daily_costs, 90),
-                        2.0 * percentile(daily_costs, 50))
-        flagged = [d["date"] for d in daily
-                   if (d["cost_known_part"] or 0.0) > threshold]
-        daily_anomaly: Dict[str, Any] = {
-            "status": "ok", "sample_days": len(daily_costs),
-            "threshold_known_cost": _round(threshold),
-            "flagged_dates": flagged,
-        }
-    else:
-        daily_anomaly = {
-            "status": "insufficient_sample", "sample_days": len(daily_costs),
-            "required_days": 7, "threshold_known_cost": None,
-            "flagged_dates": [],
-        }
-    cycles = [h for t in tasks if t.get("status") == _COMPLETED
-              for h in [_cycle_hours(t)] if h is not None]
-    if cycles:
-        p90 = percentile(cycles, 90)
-        cycle_anomaly = {"status": "ok", "sample": len(cycles),
-                         "p90_hours": _round(p90, 4),
-                         "over_p90_count": sum(1 for h in cycles if h > p90)}
-    else:
-        cycle_anomaly = {"status": "insufficient_sample", "sample": 0,
-                         "p90_hours": None, "over_p90_count": 0}
-    opens = [row["open"] for row in load]
-    if opens:
-        load_threshold = max(5.0, 2.0 * percentile(opens, 50))
-        overloaded = [row["assignee_id"] for row in load
-                      if row["open"] >= load_threshold]
-    else:
-        load_threshold, overloaded = None, []
-    return {
-        "daily_cost": daily_anomaly,
-        "cycle": cycle_anomaly,
-        "load": {"threshold_open": load_threshold, "overloaded": overloaded},
-    }
+    """异常阈值判定唯一权威 TS 核心
+    （anomaly-thresholds.ts，IPC metrics.anomaly_thresholds）；
+    百分位经 numpy 权威提取 outcome facts、日期与员工 id
+    本地按索引回填，三段（日花费/周期/负载）按旧序分次
+    判定保错误序；核心不可用 fail-closed 上抛，绝不本地
+    猜异常结论。"""
+    from src.dual_engine.anomaly_thresholds import judge_anomalies
+
+    return judge_anomalies(spend, tasks, load, _cycle_hours, _COMPLETED)
 
 
 def forecast_presentation(values: Sequence[float], *, steps: int = 7,

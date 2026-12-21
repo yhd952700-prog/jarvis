@@ -151,6 +151,7 @@ import { dispatchEconomyBilling } from "./economy-billing.ts";
 import { dispatchUsageReport } from "./usage-report.ts";
 import { dispatchForecastPresentation } from "./forecast-presentation.ts";
 import { dispatchScenarioDefaults } from "./scenario-defaults.ts";
+import { dispatchAnomalyThresholds } from "./anomaly-thresholds.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -535,7 +536,8 @@ async function dispatch(
     case "economy.billing":
     case "usage.report":
     case "forecast.presentation":
-    case "metrics.scenario_defaults": {
+    case "metrics.scenario_defaults":
+    case "metrics.anomaly_thresholds": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1173,6 +1175,12 @@ async function dispatch(
                                               })
                                           : method === "metrics.scenario_defaults"
                                             ? dispatchScenarioDefaults({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "metrics.anomaly_thresholds"
+                                            ? dispatchAnomalyThresholds({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
