@@ -3602,7 +3602,7 @@ def get_app() -> FastAPI:
     app.include_router(health_router)
 
     # 宿主健康（B15）：控制台健康条的 CPU / 内存 / 磁盘 / 网关状态出口。
-    # 与 /v1/models/local 同口径——控制台面、需登录；k8s 探针仍走上面
+    # 与 /api/v2/model-hub/catalog/local 同口径——控制台面、需登录；k8s 探针仍走上面
     # 未鉴权的 /v1/health 与 /v1/ready。
     from .system_health import router as system_health_router
 

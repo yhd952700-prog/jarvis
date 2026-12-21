@@ -12,7 +12,7 @@ Hughes 批准；本模块只计数，不删、不改任何路由行为。
   凭证、principal、IP。调用方类别由 UA 粗分类得出，UA 原文不落盘。
 * 只观察登记面：196 候选剩余组前缀（2026-12-20 五批删 126 ops
   后余 72 ops：retain 50/deprecate 13/HOLD 2/前端在用恢复 7）与
-  legacy 面（B-01 /v1/spaces、B-13 /v1/models、B-14
+  legacy 面（B-01 /v1/spaces、B-14
   /v1/connection-center、B-17 /v1/team + /v1/employees）。
   其余请求零写入，标签空间有界（登记面路由数固定）。
 * 双引擎口径（Hughes 2026-12-19「要带双引擎」）：Python 网关是
@@ -67,12 +67,6 @@ LEGACY_SURFACES: Dict[str, Dict[str, str]] = {
         "authority": "company_spaces+space_memberships",
         "clear_condition": "前端已零调用（实测 0）；观察窗内运行时零调用"
                            "+legacy 空间回填对账后撤兼容面，删 spaces.db 走删除门",
-    },
-    "/v1/models": {
-        "id": "B-13",
-        "authority": "model_hub",
-        "clear_condition": "前端调用已迁 model-hub（presets/auto-pick 旧路由已删，B13 分片2）；"
-                           "剩旧 catalog 面观察归零后删，旧凭证列删除走删除门",
     },
     "/v1/connection-center": {
         "id": "B-14",

@@ -649,7 +649,7 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
     # 新建即设默认已被产品拒绝（必须先「测试连接」），验收按真实 UI 流程
     # 只保存模型；对话一律显式带 model_id，不依赖默认位。
     status, body = request(
-        "POST", inst.base + "/v1/models",
+        "POST", inst.base + "/api/v2/model-hub/catalog",
         {"name": "member-key", "provider": "mock", "model": "mock-1",
          "owner_principal": "member1"},
         token=tokens["member"],
@@ -675,7 +675,7 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
 
     # 反向：主账号自己的 Key，子账号不能用（越级借用只允许"上借下"）。
     status, root_model = request(
-        "POST", inst.base + "/v1/models",
+        "POST", inst.base + "/api/v2/model-hub/catalog",
         {"name": "root-key", "provider": "mock", "model": "mock-1",
          "is_default": False, "owner_principal": "root1",
          # 带真实 Key：跨机导入后"原来的 Key 还能用"必须可验证。
@@ -694,7 +694,7 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
         item, "成员不能用根 Key",
         (status, error_code(body)), (403, "ACCOUNT_KEY_NOT_OWNED"), str(body)[:120],
     )
-    status, body = request("GET", inst.base + "/v1/models", token=tokens["member"])
+    status, body = request("GET", inst.base + "/api/v2/model-hub/catalog", token=tokens["member"])
     member_ids = [entry.get("id") for entry in body.get("models") or []]
     report.check(item, "成员模型列表不含根 Key", root_model_id in member_ids, False, str(member_ids))
 
@@ -732,7 +732,7 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
         ("会话统计", "GET", "/v1/chat/stats?session_id=member-session"),
         ("审计事件", "GET", "/v1/audit/events"),
         ("事件历史", "GET", "/v1/events/history"),
-        ("模型配置", "GET", "/v1/models"),
+        ("模型配置", "GET", "/api/v2/model-hub/catalog"),
     )
 
     def without_position(body: Any) -> str:
@@ -1161,12 +1161,12 @@ def backup_roundtrip(
         report.check(item, "导入后根会话可在列表发现",
                      (status, "root-session" in root_sessions), (200, True), str(root_sessions))
 
-        status, a_models = request("GET", inst.base + "/v1/models", token=tokens["root"])
+        status, a_models = request("GET", inst.base + "/api/v2/model-hub/catalog", token=tokens["root"])
         root_model_id = next(
             (m.get("id") for m in a_models.get("models") or [] if m.get("name") == "root-key"),
             "",
         )
-        status, body = request("GET", second.base + "/v1/models", token=b_token)
+        status, body = request("GET", second.base + "/api/v2/model-hub/catalog", token=b_token)
         imported_root_model = next(
             (m for m in body.get("models") or [] if m.get("id") == root_model_id), {}
         )
@@ -1807,10 +1807,10 @@ def self_registration(
                  json.dumps(wording_hits[:3], ensure_ascii=False))
 
     # 他人 Key / 他人模型：不可见、不可改。
-    status, body = request("GET", base + "/v1/models", token=self_token)
+    status, body = request("GET", base + "/api/v2/model-hub/catalog", token=self_token)
     report.check(item, "自助账号看不到他人模型",
                  (status, body.get("count"), body.get("models")), (200, 0, []))
-    status, body = request("PUT", f"{base}/v1/models/{model_id}",
+    status, body = request("PUT", f"{base}/api/v2/model-hub/catalog/{model_id}",
                            {"name": "hijack"}, token=self_token)
     report.check(item, "自助账号改他人 Key 被拒",
                  (status, body.get("code")), (403, "ACCOUNT_KEY_NOT_OWNED"))
@@ -1855,7 +1855,7 @@ def display_fields(
                  (True, True, True, provider.get("type"), True),
                  str(provider.get("display_status")))
 
-    status, body = request("GET", base + "/v1/models", token=tokens["root"])
+    status, body = request("GET", base + "/api/v2/model-hub/catalog", token=tokens["root"])
     models = body.get("models") or []
     target = next((m for m in models if m.get("id") == model_id), None)
     report.check(item, "模型清单：新增字段齐全",

@@ -1,4 +1,8 @@
-"""模型管理 HTTP 面：界面上增删改模型，保存即生效（无需重启）。
+"""Model Hub 账号域 catalog HTTP 面（B23 自旧 /v1/models 迁入）：
+界面上增删改模型，保存即生效（无需重启）。账号域可见性
+（owner/subtree）与 key_limits 语义与旧面逐字一致，调用方已迁
+/api/v2/model-hub/catalog*；ai_model_config 存储与旧凭证列保留
+（删除门），不冒充存储已清。
 
 设计约束
 --------
@@ -71,7 +75,7 @@ from ..ai.vendor_presets import (  # noqa: F401 - re-export 供 HTTP 层与测�
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1", tags=["models"])
+router = APIRouter(prefix="/api/v2/model-hub", tags=["model-hub"])  # B23: account-domain catalog surface in Model Hub; legacy /v1/models* deleted
 
 #: Same override the model registry uses, so the UI and the cost guard agree.
 PRICING_FILE_ENV = "JARVIS_MODEL_PRICING_FILE"
@@ -443,7 +447,7 @@ def _audit_owner_change(actor: str, model_id: str, owner: str, previous: str) ->
         logger.warning("key ownership audit failed for model %s", model_id, exc_info=True)
 
 
-@router.get("/models")
+@router.get("/catalog")
 def list_models(payload=Depends(optional_bearer_payload)) -> Dict[str, Any]:
     store = _store()
     if payload is None:
@@ -470,7 +474,7 @@ def list_models(payload=Depends(optional_bearer_payload)) -> Dict[str, Any]:
     }
 
 
-@router.get("/models/providers")
+@router.get("/catalog/providers")
 def list_providers() -> Dict[str, Any]:
     from ..ai.model_config import PROVIDERS_WITHOUT_KEY
 
@@ -490,7 +494,7 @@ def list_providers() -> Dict[str, Any]:
     }
 
 
-@router.get("/models/local")
+@router.get("/catalog/local")
 def local_model_status() -> Dict[str, Any]:
     """本地模型可用性（C-1613 降级态 local_model_missing 的显式呈现面）。
 
@@ -522,9 +526,9 @@ def local_model_status() -> Dict[str, Any]:
     }
 
 
-# 自动选模型面已迁 Model Hub（B23）：/api/v2/model-hub/auto-pick{,/settings}，旧 /v1/models/auto-pick* 已删。
+# B23：catalog 面同在 Model Hub（/api/v2/model-hub/catalog*，账号域可见性/key_limits 语义不变）；旧 /v1/models* 已删。
 
-@router.get("/models/{model_id}")
+@router.get("/catalog/{model_id}")
 def get_model(model_id: str, payload=Depends(require_bearer_payload)) -> Dict[str, Any]:
     """详情必须登录：匿名可读会泄露 base_url / owner / api_key_masked。
 
@@ -547,7 +551,7 @@ def get_model(model_id: str, payload=Depends(require_bearer_payload)) -> Dict[st
     return _with_pricing(record)
 
 
-@router.post("/models")
+@router.post("/catalog")
 def create_model(
     payload: ModelPayload, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -576,7 +580,7 @@ def create_model(
     return _with_pricing(created)
 
 
-@router.put("/models/{model_id}")
+@router.put("/catalog/{model_id}")
 def update_model(
     model_id: str,
     payload: ModelUpdatePayload,
@@ -664,7 +668,7 @@ def update_model(
     return _with_pricing(updated)
 
 
-@router.delete("/models/{model_id}")
+@router.delete("/catalog/{model_id}")
 def delete_model(model_id: str, manager=Depends(require_model_manager)) -> Dict[str, Any]:
     stored = _run_guarded(_store().get_public, model_id)
     _guard_visible(
@@ -675,7 +679,7 @@ def delete_model(model_id: str, manager=Depends(require_model_manager)) -> Dict[
     return deleted
 
 
-@router.post("/models/{model_id}/default")
+@router.post("/catalog/{model_id}/default")
 def set_default(model_id: str, manager=Depends(require_model_manager)) -> Dict[str, Any]:
     stored = _run_guarded(_store().get_public, model_id)
     scope = key_scope_for(principal=_principal(manager))
@@ -1190,7 +1194,7 @@ def _test_cfg(payload: TestPayload, scope=None) -> Dict[str, Any]:
     }
 
 
-@router.post("/models/test")
+@router.post("/catalog/test")
 def test_connection(
     payload: TestPayload, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -1198,7 +1202,7 @@ def test_connection(
     return _probe(_test_cfg(payload, scope))
 
 
-@router.post("/models/{model_id}/test")
+@router.post("/catalog/{model_id}/test")
 def test_saved_model(
     model_id: str, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -1231,7 +1235,7 @@ def test_saved_model(
     return result
 
 
-@router.post("/models/discover")
+@router.post("/catalog/discover")
 def discover_models(
     payload: DiscoverPayload, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -1431,7 +1435,7 @@ def _resolve_onboard_target(payload: OnboardPayload) -> Dict[str, Any]:
     return {"provider": provider, "model": model, "base_url": base_url}
 
 
-@router.post("/models/onboard")
+@router.post("/catalog/onboard")
 def onboard_model(
     payload: OnboardPayload, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:
@@ -1528,7 +1532,7 @@ def _key_status_for(record: Dict[str, Any]) -> Dict[str, Any]:
     return key_status_payload(record)
 
 
-@router.get("/models/{model_id}/key-status")
+@router.get("/catalog/{model_id}/key-status")
 def get_key_status(
     model_id: str, payload=Depends(require_bearer_payload)
 ) -> Dict[str, Any]:
@@ -1541,7 +1545,7 @@ def get_key_status(
     return _key_status_for(record)
 
 
-@router.put("/models/{model_id}/limits")
+@router.put("/catalog/{model_id}/limits")
 def set_key_limits(
     model_id: str,
     payload: KeyLimitsPayload,
@@ -1567,7 +1571,7 @@ def set_key_limits(
     return {"limits": limits, "key_status": _key_status_for(stored)}
 
 
-@router.post("/models/{model_id}/revoke")
+@router.post("/catalog/{model_id}/revoke")
 def revoke_key(
     model_id: str, manager=Depends(require_model_manager)
 ) -> Dict[str, Any]:

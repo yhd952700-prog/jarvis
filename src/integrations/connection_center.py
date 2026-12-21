@@ -72,6 +72,9 @@ CREATE TABLE IF NOT EXISTS connection_audit (
 );
 """
 
+# B28 连接器契约唯一权威：display/auth/scopes/oauth 端点/吊销路径
+# 只在此登记；connect_apps、e11 CHANNEL_SERVICES/PROVIDER_REVOKE_URLS、
+# 前端 oauth_available、skill_packages 清单均为派生/对账面，禁第二份字面表。
 PROVIDERS: Dict[str, Dict[str, Any]] = {
     "github": {
         "display_name": "GitHub", "auth_method": "oauth_authorization_code",
@@ -84,6 +87,7 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         # valid_access_token 见此标志时，无 expires_at 即按“不过期”处理，
         # 不判过期、不置 invalid（Gmail/Google 路无此标志，行为不动）。
         "token_non_expiring": True,
+        "revoke_url": "https://api.github.com/applications/{client_id}/grant",
     },
     "google-drive": {
         "display_name": "Google Drive", "auth_method": "oauth_authorization_code",
@@ -93,6 +97,7 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "client_id_env": "JARVIS_GOOGLE_OAUTH_CLIENT_ID",
         "client_secret_env": "JARVIS_GOOGLE_OAUTH_CLIENT_SECRET",
         "vault_id": GOOGLE_VAULT_ID,
+        "revoke_url": "https://oauth2.googleapis.com/revoke",
     },
     "gmail": {
         "display_name": "Gmail", "auth_method": "oauth_authorization_code",
@@ -101,6 +106,7 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
         "default_scopes": ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send"],
         "client_id_env": "JARVIS_GOOGLE_OAUTH_CLIENT_ID",
         "client_secret_env": "JARVIS_GOOGLE_OAUTH_CLIENT_SECRET",
+        "revoke_url": "https://oauth2.googleapis.com/revoke",
     },
     "wordpress": {
         "display_name": "WordPress", "auth_method": "application_password",
@@ -131,22 +137,43 @@ PROVIDERS: Dict[str, Dict[str, Any]] = {
     },
     # E11 渠道连接中心（Wave 5）：WhatsApp/Telegram/X 进连接中心条目，
     # 未接入时状态 not_connected，不冒充已连接；撤销删本地凭据，
-    # 服务商侧吊销需在其控制台操作（见 e11_capabilities.CHANNEL_SERVICES）。
+    # 服务商侧吊销需在其控制台操作（revoke_path 见本表，e11 派生）。
     "whatsapp": {
         "display_name": "WhatsApp（Twilio Business）", "auth_method": "api_key",
         "default_scopes": ["messages:send", "messages:receive"],
         "token_non_expiring": True,
+        "channel": True,
+        "revoke_path": "连接中心撤销删本地凭据；Twilio 侧请在 Twilio 控制台吊销 Auth Token",
+        "provider_revoke_supported": False,
     },
     "telegram": {
         "display_name": "Telegram Bot", "auth_method": "bot_token",
         "default_scopes": ["messages:send", "messages:receive"],
         "token_non_expiring": True,
+        "channel": True,
+        "revoke_path": "连接中心撤销删本地凭据并停用渠道；Bot Token 请在 @BotFather 吊销",
+        "provider_revoke_supported": False,
     },
     "x": {
         "display_name": "X（Twitter）", "auth_method": "oauth_authorization_code",
         "default_scopes": ["tweet.read", "tweet.write", "users.read"],
+        "channel": True,
+        "revoke_path": "连接中心撤销删本地凭据；X 侧请在 X 设置的已授权应用中撤销",
+        "provider_revoke_supported": False,
     },
 }
+
+
+def oauth_available(service_id: str) -> bool:
+    """B28 单契约派生：OAuth 授权流是否真可用（有 authorize 端点
+    与 client_id 配置位）。前端不再硬编码服务集，读 payload 的
+    ``oauth_available``；X 虽是 oauth 形态但无端点配置，不冒充可用。"""
+    meta = PROVIDERS.get(service_id, {})
+    return bool(
+        meta.get("auth_method") == "oauth_authorization_code"
+        and meta.get("authorize_url")
+        and meta.get("client_id_env")
+    )
 
 
 def vault_id_for(service_id: str) -> str:
@@ -415,6 +442,7 @@ class ConnectionCenter:
             "visible_bots": json.loads(row["visible_bots"]),
             "connected_at": row["connected_at"], "last_used": row["last_used"],
             "display_name": row["display_name"], "auth_method": row["auth_method"],
+            "oauth_available": oauth_available(row["service_id"]),
             "updated_at": row["updated_at"],
             # 只回归属标签（id），永不回凭证明文
             "ownership": _ownership_view(cls._row_ownership(row)),

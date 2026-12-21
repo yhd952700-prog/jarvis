@@ -34,7 +34,7 @@ DEFAULT_PROTECTED_PATHS: Tuple[str, ...] = (
     "/v1/auth/login",
     "/v1/chat",
     "/v1/goals",
-    "/v1/models",
+    "/api/v2/model-hub/catalog",
     "/v1/knowledge",
     "/v1/events",
     "/v1/audit",
@@ -219,7 +219,7 @@ _identity_check_rejected_total = 0
 _IDENTITY_SCOPE_KEY = "jarvis.identity"
 
 
-#: 生成类路径单独成桶。控制面（``/v1/models``、``/v1/accounts`` 等）与聊天
+#: 生成类路径单独成桶。控制面（``/api/v2/model-hub/catalog``、``/v1/accounts`` 等）与聊天
 #: 共用同一个 principal 桶时，根账号连调 8 次模型管理接口就把聊天额度从 99
 #: 挤到 91 —— 管理操作会直接吃掉对话配额，这里按"路径族"拆开。
 CHAT_PATH_PREFIXES: Tuple[str, ...] = ("/v1/chat", "/v1/goals", "/v1/ai")

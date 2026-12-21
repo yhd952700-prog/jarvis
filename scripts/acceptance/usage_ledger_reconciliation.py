@@ -130,7 +130,7 @@ def create_model(
     }
     if base_url:
         payload["base_url"] = base_url
-    status, body = request("POST", inst.base + "/v1/models", payload, token=token)
+    status, body = request("POST", inst.base + "/api/v2/model-hub/catalog", payload, token=token)
     if status != 200:
         raise RuntimeError(f"create model {name} failed: {status} {body}")
     return body

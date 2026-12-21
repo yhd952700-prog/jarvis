@@ -146,14 +146,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         member_token = activated.get("token") or ""
 
         _, root_model = request(
-            "POST", inst.base + "/v1/models",
+            "POST", inst.base + "/api/v2/model-hub/catalog",
             {"name": "root-key", "provider": "mock", "model": "mock-1",
              "api_key": ROOT_KEY, "owner_principal": "root1"},
             token=root_token,
         )
         root_model_id = root_model.get("id") or ""
         _, member_model = request(
-            "POST", inst.base + "/v1/models",
+            "POST", inst.base + "/api/v2/model-hub/catalog",
             {"name": "member-key", "provider": "mock", "model": "mock-1",
              "api_key": MEMBER_KEY, "owner_principal": "member1"},
             token=member_token,

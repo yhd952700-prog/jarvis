@@ -58,7 +58,7 @@ class TestPermissionModel:
     def test_l1_human_cannot_write_models(self, client):
         headers = _token(scope="L1")
         resp = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             headers=headers,
             json={"name": "x", "provider": "mock", "model": "m", "timeout": 5},
         )
@@ -354,7 +354,7 @@ class TestGatewayGuards:
     def test_saving_private_base_url_is_refused(self, client):
         headers = _token(roles=["admin"])
         resp = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             headers=headers,
             json={
                 "name": "ssrf",
@@ -369,7 +369,7 @@ class TestGatewayGuards:
     def test_local_ollama_base_url_is_allowed(self, client):
         headers = _token(roles=["admin"])
         resp = client.post(
-            "/v1/models",
+            "/api/v2/model-hub/catalog",
             headers=headers,
             json={
                 "name": "ollama-local",

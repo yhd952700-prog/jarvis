@@ -268,7 +268,7 @@ def seed(inst: Instance) -> Dict[str, Any]:
 
     status, root_model = request(
         "POST",
-        inst.base + "/v1/models",
+        inst.base + "/api/v2/model-hub/catalog",
         {
             # 当前产品口径：新建模型未「测试连接」前不能直接占默认位；
             # 第一条模型会自动成为默认，所以这里不再传 is_default。
@@ -280,7 +280,7 @@ def seed(inst: Instance) -> Dict[str, Any]:
     assert status == 200, (status, root_model)
     status, member_model = request(
         "POST",
-        inst.base + "/v1/models",
+        inst.base + "/api/v2/model-hub/catalog",
         {
             "name": "member-migration-key", "provider": "mock", "model": "mock-1",
             "api_key": MEMBER_KEY,
@@ -420,7 +420,7 @@ def snapshot(inst: Instance, token: str) -> Dict[str, Any]:
     statuses["knowledge"] = sorted(
         str(item.get("document_id")) for item in body.get("documents") or []
     )
-    status, body = request("GET", inst.base + "/v1/models", token=token)
+    status, body = request("GET", inst.base + "/api/v2/model-hub/catalog", token=token)
     statuses["models"] = sorted(
         f"{item.get('name')}:{item.get('api_key_status')}"
         for item in body.get("models") or []
@@ -623,8 +623,8 @@ def main() -> int:
         table.add("会话（成员）", before_member["sessions"], after_member["sessions"],
                   before_member["sessions"] == after_member["sessions"])
 
-        status, root_models = request("GET", b.base + "/v1/models", token=tokens_b_root)
-        status2, member_models = request("GET", b.base + "/v1/models", token=tokens_b_member)
+        status, root_models = request("GET", b.base + "/api/v2/model-hub/catalog", token=tokens_b_root)
+        status2, member_models = request("GET", b.base + "/api/v2/model-hub/catalog", token=tokens_b_member)
         root_model_count = len(root_models.get("models") or [])
         member_model_count = len(member_models.get("models") or [])
         table.add("模型 Key（根视角，含子树）", len(before_root["models"]),

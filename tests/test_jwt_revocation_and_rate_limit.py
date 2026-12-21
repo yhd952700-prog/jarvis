@@ -77,7 +77,7 @@ def test_rate_limit_middleware_covers_chat_and_goals_only():
     assert middleware._matches("/v1/chat/sessions/abc")
     assert middleware._matches("/v1/goals")
     assert not middleware._matches("/v1/health")
-    assert not middleware._matches("/v1/models")
+    assert not middleware._matches("/api/v2/model-hub/catalog")
     assert not middleware._matches("/v1/chatty")
 
 
@@ -141,7 +141,7 @@ def test_chat_and_control_plane_have_separate_buckets(tmp_path, monkeypatch):
         )
 
     limiter = RateLimiter()
-    control = request_for("/v1/models")
+    control = request_for("/api/v2/model-hub/catalog")
     for _ in range(8):
         limiter.check_rate_limit(control)
 

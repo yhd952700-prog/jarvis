@@ -29,7 +29,8 @@ def test_classify_candidate_and_legacy_boundaries():
     assert classify_template("/v1/a2a/settings")["group"] == "candidate196"
     assert classify_template("/v1/accounts/{principal}")["surface"] == "/v1/accounts"
     assert classify_template("/v1/spaces/{space_id}")["id"] == "B-01"
-    assert classify_template("/v1/models/{model_id}")["id"] == "B-13"
+    assert classify_template("/v1/models/{model_id}") is None  # B23 deleted
+    assert classify_template("/api/v2/model-hub/catalog/{model_id}") is None
     assert classify_template("/v1/connection-center/x")["id"] == "B-14"
     assert classify_template("/v1/team/members")["id"] == "B-17"
     assert classify_template("/v1/employees")["id"] == "B-17"
@@ -73,7 +74,7 @@ def test_record_counts_and_zero_call_snapshot(tmp_path):
         {"method": "PUT", "template": "/v1/a2a/settings"},
     ]
     assert snap["legacy_surfaces"]["/v1/spaces"]["total_calls"] == 1
-    assert snap["legacy_surfaces"]["/v1/models"]["total_calls"] == 0
+    assert "/v1/models" not in snap["legacy_surfaces"]  # B23 deregistered
     assert snap["legacy_zero_call_ops"] == [
         {"method": "GET", "template": "/v1/spaces"}]
     op = [o for o in snap["ops"] if o["template"] == "/v1/a2a/settings"][0]
@@ -104,9 +105,9 @@ def test_no_sensitive_material_persisted(tmp_path):
 
 def test_counts_survive_restart(tmp_path):
     db = str(tmp_path / "usage.db")
-    ApiUsageStore(db).record("GET", _scope("/v1/models"), 200, {})
-    snap = ApiUsageStore(db).snapshot(legacy_ops=[("GET", "/v1/models")])
-    assert snap["legacy_surfaces"]["/v1/models"]["total_calls"] == 1
+    ApiUsageStore(db).record("GET", _scope("/v1/spaces"), 200, {})
+    snap = ApiUsageStore(db).snapshot(legacy_ops=[("GET", "/v1/spaces")])
+    assert snap["legacy_surfaces"]["/v1/spaces"]["total_calls"] == 1
     assert snap["legacy_zero_call_ops"] == []
 
 
