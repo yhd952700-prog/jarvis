@@ -2889,3 +2889,23 @@ def _log_cluster_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _contract_expiry_ts_core(monkeypatch):
+    """Contract expiry sole authority is the TS core
+    (dual116 A): inject the explicit resident test
+    transport so contract-expiry tests judge through
+    sidecar/src/contract-expiry.ts, never a Python
+    copy. Scoped to this core only; other cores keep
+    their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.contract_expiry as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
