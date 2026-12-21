@@ -252,6 +252,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   setspacegrantv1connectappsaccountsaccountidspacegrantsput: { method: "PUT", path: "/v1/connect-apps/accounts/{account_id}/space-grants" },
   settoolgrantv1connectappsaccountsaccountidtoolgrantsput: { method: "PUT", path: "/v1/connect-apps/accounts/{account_id}/tool-grants" },
   activepiecesconnectv1connectappsactivepiecesconnectpost: { method: "POST", path: "/v1/connect-apps/activepieces/connect" },
+  activepiecesexecutev1connectappsactivepiecesexecutepost: { method: "POST", path: "/v1/connect-apps/activepieces/execute" },
   activepiecesstatusv1connectappsactivepiecesstatusget: { method: "GET", path: "/v1/connect-apps/activepieces/status" },
   exceptionsv1connectappsexceptionsget: { method: "GET", path: "/v1/connect-apps/exceptions" },
   ackincidentv1connectappsexceptionsincidentidackpost: { method: "POST", path: "/v1/connect-apps/exceptions/{incident_id}/ack" },
@@ -1036,4 +1037,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1034;
+export const API_OPERATION_COUNT = 1035;

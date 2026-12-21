@@ -219,7 +219,7 @@ EXISTING_NODE_SURFACES = {
     },
     "activepieces_poc": {
         "evidence": "src/integrations/activepieces/runtime/{package.json,package-lock.json,runner.cjs}，@activepieces/piece-http 0.13.8 锁版，flag 默认关，SpaceContext 重解析+env 净化+审计走连接器权威",
-        "disposition": "B15 扩面（patch3 分片2）：piece-http 真执行已接生产入口 POST /v1/connect-apps/activepieces/execute（connect_apps 单通道授权/审批/审计，loopback-only，无凭证）；仍为唯一登记 Node 子进程例外，Connector 并入 sidecar 后删独立子进程路径；扩更多 piece 条件=MIT core 件+版本锁/SBOM/NOTICE+connect_apps  scoped grant+egress 裁定，enterprise/ee 禁碰，不建第二 Workflow 引擎（工作流权威 src/workflow）",
+        "disposition": "B15 扩面（patch3 分片2）：piece-http 真执行已接生产入口 POST /v1/connect-apps/activepieces/execute（connect_apps 单通道授权/审批/审计，loopback-only，无凭证）；补丁清零分片2（2026-12-21）：runtime npm ci 实装后 piece 实跑测试全过（26 passed，含真子进程执行/审批消费/负测，不再跳过）、api-client 已重生含 execute（1035 ops）；仍为唯一登记 Node 子进程例外，Connector 并入 sidecar 后删独立子进程路径；剩余=正式包随包暂存 node_modules（stage_payload 必备四处同步，触发=打包批）未装时 status/runtime_missing 诚实触发不冒充；扩更多 piece 条件=MIT core 件+版本锁/SBOM/NOTICE+connect_apps  scoped grant+egress 裁定，enterprise/ee 禁碰，不建第二 Workflow 引擎（工作流权威 src/workflow）",
     },
     "skill_runtime_node": {
         "evidence": "src/gateway/skill_runtime.py INTERPRETERS 含 node（用户技能解释器）",
