@@ -3670,6 +3670,38 @@ class SidecarSupervisor:
             time.sleep(0.02)
         return True
 
+    def _stand_containment_survivor(self, child: _Child) -> None:
+        """Register a live containment target before its kill.
+
+        Containment registered a survivor only after its
+        kill returned (108B): a second Ctrl-C inside that
+        kill skipped registration in both faces -- spawn's
+        except handler cleared _spawning_child in its
+        finally, verify's containment never landed the
+        child anywhere -- so the start landing found no
+        survivor for its cleanup reaper and manual restart
+        spawned beside the live orphan under FAILED
+        pid=None orphaned=[]. Standing first means an
+        interrupted kill leaves the target in the registry
+        every reap/status/stop surface already owns; a
+        clean kill clears the standing entry again. A
+        target already dead with its pumps done stands
+        nowhere: interrupting its no-op kill leaves
+        nothing alive to own.
+        """
+        if not self._survivor_alive(child):
+            return
+        with self._lock:
+            if self._child is not child \
+                    and child not in self._survivors:
+                self._survivors.append(child)
+
+    def _clear_containment_survivor(self, child: _Child) -> None:
+        with self._lock:
+            self._survivors = [
+                candidate for candidate in self._survivors
+                if candidate is not child]
+
     def _contain_verify_proc(
             self, proc: subprocess.Popen,
             reader: threading.Thread | None = None) -> bool:
@@ -3704,14 +3736,21 @@ class SidecarSupervisor:
         child = _Child(
             proc=proc, token="",
             pump_threads=(reader,) if reader is not None else ())
+        self._stand_containment_survivor(child)
         if self._kill_child(child, wait_s=2.0) \
                 and self._join_pump_threads((child,)):
+            self._clear_containment_survivor(child)
             return True
         with self._lock:
-            if (self._child is None
-                    or not self._process_group_alive(
-                        self._child.proc)):
+            # Survivor-aware promotion (108B): a standing
+            # dead-proc pump survivor read group-dead here,
+            # so promoting the verify survivor over it
+            # dropped the pipe holder from every registry.
+            if not self._survivor_alive(self._child):
                 self._child = child
+                self._survivors = [
+                    candidate for candidate in self._survivors
+                    if candidate is not child]
             elif child not in self._survivors:
                 self._survivors.append(child)
         return False
@@ -4131,6 +4170,7 @@ class SidecarSupervisor:
         child = _Child(proc=proc, token=token)
         ready_queue: queue.Queue[str] = queue.Queue(maxsize=100)
         capture = None
+        spawned = False
         try:
             # Registration + root pin are inside the
             # containment try (107B): they sat between Popen
@@ -4288,15 +4328,22 @@ class SidecarSupervisor:
                     ErrorCode.CONTRACT_VERSION_MISMATCH,
                     "sidecar handshake content mismatch",
                 )
+            spawned = True
             return child
         except BaseException:
+            # Stand before the kill (108B): a second Ctrl-C
+            # inside it skipped the survivor registration
+            # below and the finally cleared _spawning_child,
+            # leaving the live child in no registry for the
+            # start landing's cleanup reaper.
+            self._stand_containment_survivor(child)
             killed = self._kill_child(child)
             if killed and self._join_pump_threads((child,)):
                 # Pumps EOF-exit once the pipes close (95B):
                 # join boundedly so the FAILED landing that
                 # follows does not race a still-exiting pump
                 # in is_fully_stopped.
-                pass
+                self._clear_containment_survivor(child)
             else:
                 # Spawn failed and a survivor stands -- the
                 # child survived the kill, or it died while
@@ -4312,14 +4359,27 @@ class SidecarSupervisor:
                 with self._lock:
                     if not self._survivor_alive(self._child):
                         self._child = child
+                        self._survivors = [
+                            candidate
+                            for candidate in self._survivors
+                            if candidate is not child]
                     elif child not in self._survivors:
                         self._survivors.append(child)
             raise
         finally:
-            self._stop_descendant_capture(capture)
+            # Last-chance registry (108B): an interruption
+            # inside the except handler before it stood the
+            # survivor (its lock wait) still leaves a live
+            # unregistered child here -- stand it before
+            # clearing _spawning_child, the one registry it
+            # had. Success and clean-kill exits stand
+            # nothing: the install / the corpse owns it.
+            if not spawned:
+                self._stand_containment_survivor(child)
             with self._lock:
                 if self._spawning_child is child:
                     self._spawning_child = None
+            self._stop_descendant_capture(capture)
 
     def _await_ready(
         self, child: _Child, ready_queue: queue.Queue[str],
