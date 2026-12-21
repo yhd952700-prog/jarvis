@@ -1305,6 +1305,29 @@
         "src/ai/rss_monitor.py"
       ],
       "wiring_status": "wired default on: rss status"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated online/offline verdict)",
+      "jarvis_path": "src/dual_engine/connectivity_status.py",
+      "jarvis_paths": [
+        "src/dual_engine/connectivity_status.py",
+        "sidecar/src/connectivity-status.ts",
+        "src/ai/connectivity.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine sixty-eighth batch A (2026-12-20): connectivity judgement (probe result shaping online/method/detail-kind/int(elapsed_ms) latency; monitor cache freshness not-force/has-last/age<max_age; probe target env-host-else-default and int(env port or default) ValueError fallback) true-ported to TypeScript sole authority sidecar/src/connectivity-status.ts (IPC connectivity.status, global_legacy Space envelope guard, fail-closed no fallback); Python src/ai/connectivity.py judgement deleted, adapter only over src/dual_engine/connectivity_status.py (probe callable/TCP socket, monotonic timing, cache state, env values and exception text stay Python single truth; only typed facts -- has-probe/outcome-kind/truthiness booleans, elapsed/age/max-age float-kind facts, host truthiness, int(port) conversion outcome -- cross IPC, never a host name, port text, exception text or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/connectivity-status.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/connectivity.py"
+      ],
+      "wiring_status": "wired default on: connectivity status"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
