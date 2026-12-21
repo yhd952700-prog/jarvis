@@ -1607,12 +1607,12 @@ def test_iss_optout_removes_stale_owned_links_like_ps1_nsi() -> None:
     # Desktop opt-out deletes the stale owned desktop link (same
     # {autodesktop} constant the [Icons] entry creates it under).
     assert "WizardIsTaskSelected('desktopicon')" in post
-    assert "DeleteFile(ExpandConstant('{autodesktop}\\Jarvis.lnk'))" \
+    assert "TrackStaleLinkDelete(ExpandConstant('{autodesktop}\\Jarvis.lnk'))" \
         in post
     # No-icons deletes the stale PS1 top-level Programs link; the
     # group is InstallDelete's job, not a second recursive delete.
     assert "WizardNoIcons" in post
-    assert "DeleteFile(ExpandConstant('{userprograms}\\Jarvis.lnk'))" \
+    assert "TrackStaleLinkDelete(ExpandConstant('{userprograms}\\Jarvis.lnk'))" \
         in post
     assert "Type: filesandordirs; Name: \"{group}\"" in ISS
     # PS1/NSI faces keep the 55C/56C behaviour this aligns ISS to:
@@ -1661,7 +1661,7 @@ def test_known_link_set_includes_iss_appname_variants_all_faces() -> None:
     post = post[:post.index("\nend;", post.index("ssPostInstall"))]
     assert "WizardIsTaskSelected('desktopicon')" in post
     for name in desktop:
-        assert f"DeleteFile(ExpandConstant('{{autodesktop}}\\{name}'))" \
+        assert f"TrackStaleLinkDelete(ExpandConstant('{{autodesktop}}\\{name}'))" \
             in post, name
     # ISS uninstall: [UninstallDelete] same desktop pair plus the
     # group AppName pair, group dir only if empty, no recursion.
@@ -2203,12 +2203,12 @@ def test_known_link_deletion_covers_user_and_common_locations() -> None:
     post = post[:post.index("\nend;", post.index("ssPostInstall"))]
     for const in ("{userdesktop}", "{commondesktop}"):
         for name in desktop:
-            assert f"DeleteFile(ExpandConstant('{const}\\{name}'))" \
+            assert f"TrackStaleLinkDelete(ExpandConstant('{const}\\{name}'))" \
                 in post, (const, name)
-    assert "DeleteFile(ExpandConstant('{commonprograms}\\Jarvis.lnk'))" \
+    assert "TrackStaleLinkDelete(ExpandConstant('{commonprograms}\\Jarvis.lnk'))" \
         in post
     for name in group:
-        assert (f"DeleteFile(ExpandConstant("
+        assert (f"TrackStaleLinkDelete(ExpandConstant("
                 f"'{{commonprograms}}\\Jarvis\\{name}'))") in post, name
     # NSI uninstall: same deletion set under both shell contexts,
     # context restored to current afterwards (data-trace cleanup
@@ -3432,9 +3432,9 @@ def test_desktop_link_single_name_cross_face_overlay() -> None:
     selected = post[post.index(
         "if WizardIsTaskSelected('desktopicon') then"):]
     selected = selected[:selected.index("if WizardNoIcons then")]
-    assert ("DeleteFile(ExpandConstant('{userdesktop}\\Jarvis.lnk'))"
+    assert ("TrackStaleLinkDelete(ExpandConstant('{userdesktop}\\Jarvis.lnk'))"
             in selected), selected
-    assert ("DeleteFile(ExpandConstant('{commondesktop}\\Jarvis.lnk'))"
+    assert ("TrackStaleLinkDelete(ExpandConstant('{commondesktop}\\Jarvis.lnk'))"
             in selected), selected
     assert "Jarvis · 贾维斯.lnk" not in selected, selected
     # PS1 normal path: desktop link enabled deletes the ISS
@@ -3502,10 +3502,10 @@ def test_start_menu_single_location_cross_face_overlay() -> None:
         "if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then"):]
     assert "IsAdminInstallMode" in normal, normal
     for const in ("{userprograms}", "{commonprograms}"):
-        assert (f"DeleteFile(ExpandConstant('{const}\\Jarvis.lnk'))"
+        assert (f"TrackStaleLinkDelete(ExpandConstant('{const}\\Jarvis.lnk'))"
                 in normal), const
         for name in group:
-            assert (f"DeleteFile(ExpandConstant("
+            assert (f"TrackStaleLinkDelete(ExpandConstant("
                     f"'{const}\\Jarvis\\{name}'))") in normal, (
                 const, name)
         assert (f"RemoveDir(ExpandConstant('{const}\\Jarvis'))"
@@ -3516,7 +3516,7 @@ def test_start_menu_single_location_cross_face_overlay() -> None:
     optout = optout[:optout.index(
         "if (not WizardNoIcons) and (WizardGroupValue = 'Jarvis') then")]
     for name in group:
-        assert (f"DeleteFile(ExpandConstant("
+        assert (f"TrackStaleLinkDelete(ExpandConstant("
                 f"'{{userprograms}}\\Jarvis\\{name}'))") in optout, name
     assert "RemoveDir(ExpandConstant('{userprograms}\\Jarvis'))" \
         in optout
@@ -4606,3 +4606,89 @@ def test_stale_trust_anchor_delete_failure_surfaced_all_faces() -> None:
              and "Install-Jarvis.ps1" in line]
     finish = [line for line in calls if "-PreflightOnly" not in line]
     assert len(finish) == 1, finish
+
+
+def test_install_stale_link_delete_failure_surfaced_all_faces() -> None:
+    """109th C: install-time stale known-link delete failure must surface.
+
+    Opt-out (58C/70C/94C), single-name dedupe (93C) and single-
+    location dedupe (94C) delete known links that must not exist
+    after install, but no face checked the deletes worked: ISS
+    discarded every DeleteFile result in ssPostInstall ("no
+    permission just returns False, does not block" -- and does not
+    tell), and zip PS1 used SilentlyContinue for the desktop
+    opt-out/dedupe and common-location sets, printing only the
+    successes.  A locked link or a common location the current
+    user cannot write left the shortcut the user explicitly opted
+    out of (or the duplicate stale copy) in place behind a
+    "successful" install.  Only links that exist are tracked
+    (deleting an absent link reports failure and would
+    false-alarm).  ISS tracks each delete and warns once in
+    ssPostInstall (Log always, MsgBox only when not silent, never
+    blocks); PS1 collects residue by re-testing after each
+    SilentlyContinue delete and warns by path before reporting
+    completion; NSI delegates shortcut finishing to the PS1
+    (single authority) and must not grow a second link deleter.
+    """
+    # ISS: flag + existence-guarded tracking helper, reset before
+    # the opt-out deletes, no bare DeleteFile left in the
+    # ssPostInstall known-link cleanup, warned once with the
+    # other ssPostInstall summaries.
+    assert "StaleLinkDeleteFailed: Boolean;" in ISS, (
+        "ISS 未声明旧快捷方式删除失败标志")
+    assert "procedure TrackStaleLinkDelete(const Path: String);" in ISS, (
+        "ISS 未抽旧快捷方式删除跟踪 helper")
+    helper = ISS[ISS.index("procedure TrackStaleLinkDelete"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "FileExists(Path)" in helper, (
+        "ISS 删旧链前未查存在，缺链返 False 会误报")
+    assert "not DeleteFile(Path)" in helper, (
+        "ISS 旧链删除返回值未跟踪，失败静默")
+    assert "StaleLinkDeleteFailed := True;" in helper
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("SaveStringsToUTF8File")]
+    assert "StaleLinkDeleteFailed := False;" in post, (
+        "ISS 旧链删除失败标志须在 ssPostInstall 复位")
+    assert post.index("StaleLinkDeleteFailed := False;") < post.index(
+        "WizardIsTaskSelected('desktopicon')"), (
+        "ISS 标志复位须在 opt-out 删链前，免漏记删除失败")
+    assert "DeleteFile(ExpandConstant(" not in post, (
+        "ISS ssPostInstall 仍有裸 DeleteFile 删旧链，失败静默")
+    assert post.count("TrackStaleLinkDelete(ExpandConstant(") >= 40, (
+        "ISS opt-out/去重/双位置旧链未逐个跟踪删除")
+    warn = ISS[ISS.index("if StaleLinkDeleteFailed then"):]
+    warn = warn[:warn.index("静默安装时用户看不到向导页")]
+    assert "警告：旧快捷方式未能删除" in warn, (
+        "ISS 旧快捷方式删除失败未汇总告知")
+    assert "Log(" in warn, "ISS 旧链残留须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装旧链残留不得弹框、只记日志")
+    assert "仍残留" in warn, (
+        "ISS 旧链残留未点明取消/去重未生效后果")
+    # zip PS1: residue collected by re-testing after each
+    # SilentlyContinue delete in the shortcut section, warned by
+    # path before the completion banner; the user-location
+    # opt-out delete must not throw late either (same warn-and-
+    # continue caliber as ISS/common locations).
+    shortcuts = PS1[PS1.index("# 6. 快捷方式"):]
+    assert "$staleLinkResidue = @()" in shortcuts, (
+        "PS1 未建旧快捷方式残留收集")
+    assert shortcuts.count("$staleLinkResidue +=") >= 4, (
+        "PS1 opt-out/去重/公共位置删链后未逐处复核残留")
+    assert "警告：旧快捷方式未能删除" in shortcuts, (
+        "PS1 旧快捷方式删除失败未显性警告")
+    assert shortcuts.index("警告：旧快捷方式未能删除") < shortcuts.index(
+        "安装完成。"), "PS1 旧链残留警告须在报安装完成之前"
+    assert "仍残留" in shortcuts, (
+        "PS1 旧链残留未点明取消/去重未生效后果")
+    # NSI: shortcut finishing stays delegated to the finish PS1
+    # (which now surfaces residue); no second install-time link
+    # deleter in the NSI install section.
+    install_part = NSI[:NSI.index('Section "Uninstall"')]
+    assert "旧快捷方式删除失败由收尾 PS1" in install_part, (
+        "NSI 未登记旧快捷方式删除失败经收尾 PS1 告知口径")
+    # The known-link delete macro is defined before the uninstall
+    # section but only inserted there; install-time link work
+    # stays in the finish PS1.
+    assert install_part.count("!insertmacro JarvisDeleteKnownLinks") == 0, (
+        "NSI 安装期不得另删已知链，双权威")
