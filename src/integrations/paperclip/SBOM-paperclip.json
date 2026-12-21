@@ -1742,6 +1742,29 @@
         "src/ai/decision_twin.py"
       ],
       "wiring_status": "wired default on: decision twin"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, judged operations raise)",
+      "jarvis_path": "src/dual_engine/working_memory.py",
+      "jarvis_paths": [
+        "src/dual_engine/working_memory.py",
+        "sidecar/src/working-memory.ts",
+        "src/ai/memory/working_memory.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-ninth batch A (2026-12-20): working-memory judgement: priority weights / initial activation / decay-rate tables, add capacity eviction order (clear below-threshold non-critical, then force-evict lowest weight*activation with critical protection), decay amount with critical reprieve floor, active threshold filter + weight*activation sort + limit slice, focus/defocus/refresh/chunk activation boosts with caps, promote only to a strictly higher weight, maintenance rehearsal refreshing critical/high only, stats distributions / average / utilization rounding true-ported to TypeScript sole authority sidecar/src/working-memory.ts (IPC working.memory, global_legacy envelope guard, fail-closed no fallback); Python src/ai/memory/working_memory.py judgement deleted, adapter only over src/dual_engine/working_memory.py (items stay Python single truth; only typed facts -- priority enum facts, activation / decay-rate / capacity / threshold / duration numeric facts, group indices and match booleans -- cross IPC, never content, an item id, a tag, a type name or a source). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/working-memory.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/memory/working_memory.py"
+      ],
+      "wiring_status": "wired default on: working memory"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

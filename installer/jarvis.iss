@@ -183,6 +183,14 @@ VersionInfoCopyright=Copyright (C) 2026 {#AppPublisher}
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#AppVersion}
 VersionInfoOriginalFileName=Jarvis-Setup-{#AppVersion}.exe
+; 安装器本体身份三面统一（第八十九批 C）：版本资源此前两面各写各的
+; （本面 Jarvis · 贾维斯/安装程序/Copyright (C) 2026，NSI 面 Jarvis/
+; 安装器/裸公司名且无 OriginalFilename），两面都缺 InternalName；
+; 资源管理器属性/SmartScreen/清单工具按下载面看到两个产品。本面补
+; InternalName，NSI 面对齐 ProductName/FileDescription/LegalCopyright
+; 并补 OriginalFilename（其自身 OutFile 名）/InternalName，zip PS1
+; 横幅与 NSI 窗口标题同统一产品名。
+VersionInfoInternalName=Jarvis-Setup
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"

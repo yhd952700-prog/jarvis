@@ -62,7 +62,8 @@ def test_injector_roundtrip_new_version_everywhere(tmp_path):
     nsi = (out / "jarvis-setup.nsi").read_text(encoding="utf-8")
     ps1 = (out / "Install-Jarvis.ps1").read_text(encoding="utf-8-sig")
     assert f'!define VERSION "{TEST_VERSION}"' in nsi
-    assert f"Jarvis {TEST_VERSION}" in nsi or f"Jarvis ${{VERSION}}" in nsi
+    # 89C: NSI 标题统一产品名 Jarvis · 贾维斯，版本号仍走 ${VERSION}。
+    assert f"Jarvis · 贾维斯 {TEST_VERSION}" in nsi or f"Jarvis · 贾维斯 ${{VERSION}}" in nsi
     assert "0.6.0" not in nsi and "0.8.0" not in nsi.replace(
         "0.8.0 真机首装失败", ""
     ), "NSI 生成物仍有旧版本（历史注释除外）"

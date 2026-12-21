@@ -62,6 +62,7 @@ on:
       - "src/selfupgrade/state.py"
       - "src/backup/backup_manager.py"
       - "src/ai/decision_twin.py"
+      - "src/ai/memory/working_memory.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -235,6 +236,7 @@ on:
       - "src/selfupgrade/state.py"
       - "src/backup/backup_manager.py"
       - "src/ai/decision_twin.py"
+      - "src/ai/memory/working_memory.py"
       - "src/ai/evidence_chain.py"
       - "src/gateway/dashboard.py"
       - "src/gateway/usage_summary.py"
@@ -511,6 +513,7 @@ jobs:
             tests/test_dual_engine_selfupgrade_state.py \
             tests/test_dual_engine_backup_retention.py \
             tests/test_dual_engine_decision_twin.py \
+            tests/test_dual_engine_working_memory.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

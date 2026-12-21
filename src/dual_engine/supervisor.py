@@ -3865,18 +3865,36 @@ class SidecarSupervisor:
                     f"sidecar {label} call still hung past its "
                     "hard deadline; circuit breaker open")
         box: dict[str, Any] = {}
+        entry: tuple[_Child, threading.Thread, float] | None = None
 
         def run() -> None:
             try:
                 box["result"] = fn()
             except BaseException as exc:  # noqa: BLE001 - re-raised
                 box["error"] = exc
+            finally:
+                # The entry removes itself when its thread
+                # finishes (89B): finished entries were only
+                # pruned by the next call in the same slot, so
+                # health/handshake/shutdown/probe entries
+                # retained the dead child -- its token and its
+                # stdout/stderr pipe fds -- indefinitely after
+                # stop(), and concurrent control calls
+                # accumulated finished entries until a later
+                # same-slot call happened to prune them. While
+                # the thread is hung the entry stands and the
+                # circuit breaker above is unchanged.
+                with self._lock:
+                    entries = self._bounded_calls.get(slot, [])
+                    self._bounded_calls[slot] = [
+                        candidate for candidate in entries
+                        if candidate is not entry]
 
         thread = threading.Thread(
             target=run, name=f"dual-engine-{label}", daemon=True)
+        entry = (child, thread, now + timeout_s)
         with self._lock:
-            self._bounded_calls.setdefault(slot, []).append(
-                (child, thread, now + timeout_s))
+            self._bounded_calls.setdefault(slot, []).append(entry)
         try:
             thread.start()
         except Exception:

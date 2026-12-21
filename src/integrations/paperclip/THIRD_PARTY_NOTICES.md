@@ -1387,3 +1387,33 @@ SOFTWARE.
   删除/汇总上抛、不编造）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine eighty-ninth batch A: working memory core (2026-12-20)
+- sidecar/src/working-memory.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC working.memory with
+  global_legacy envelope guard (payload
+  space_id/working_memory_space_id cross-space claim
+  refused); JARVIS working-memory criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
++ Paperclip dual-engine working memory — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/working-memory.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  工作记忆判定（优先级权重/初始激活/衰减率三表、
+  容量淘汰序、衰减与 critical 保底、active 过滤
+  排序与 limit 切片、激活增减封顶、promote 只升
+  不降、maintenance 选择、stats 分布与取整）
+  自 Python ai/memory/working_memory.py 移入本核
+  （Python 适配 src/dual_engine/working_memory.py，
+  条目留 Python，仅 typed facts 进 IPC，
+  内容/id/标签/类型名/来源不进；global_legacy
+  信封），
+  Python 判定已删、核心不可用 fail-closed（判定
+  操作上抛、不添加不淘汰不编造）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

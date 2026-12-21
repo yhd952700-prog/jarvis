@@ -3193,3 +3193,67 @@ def test_uninstall_entry_install_source_all_faces() -> None:
         "ISS 覆盖旧登记未回填 InstallSource（NSI 项与两蜂巢 _is1 项）")
     assert post.count("ExpandConstant('{src}')") >= 3, (
         "ISS 回填 InstallSource 不是安装器源目录 {src}")
+
+
+def test_installer_own_identity_consistent_all_faces() -> None:
+    """Eighty-ninth C: the uninstall-entry identity was unified
+    face by face (publisher 74C, display name 81C), but the
+    installer binaries themselves still disagree. The ISS setup
+    exe carries ProductName "Jarvis · 贾维斯", FileDescription
+    "Jarvis · 贾维斯 安装程序" and LegalCopyright "Copyright (C)
+    2026 LIUHAO GLOBAL" plus an OriginalFilename, while the NSI
+    setup exe carries ProductName "Jarvis", FileDescription
+    "Jarvis <version> 安装器", LegalCopyright "LIUHAO GLOBAL"
+    and no OriginalFilename/InternalName at all; neither exe
+    declares InternalName. Explorer properties, SmartScreen and
+    inventory tooling therefore see two different products
+    depending on which face the user downloaded, and a renamed
+    NSI setup cannot be traced back to its original file name.
+    The NSI window titles and the zip PS1 banner likewise say
+    plain "Jarvis <version> 安装器" instead of the one product
+    name. All three faces must present the same installer
+    identity; OriginalFilename stays each exe's own output name
+    (the two faces ship differently named files on purpose).
+    """
+    # ISS version resource is the canonical identity; it only
+    # lacks InternalName.
+    assert "VersionInfoProductName={#AppName}" in ISS
+    assert "VersionInfoDescription={#AppName} 安装程序" in ISS
+    assert "VersionInfoCopyright=Copyright (C) 2026 {#AppPublisher}" in ISS
+    assert (
+        "VersionInfoOriginalFileName=Jarvis-Setup-{#AppVersion}.exe" in ISS
+    )
+    assert "VersionInfoInternalName=Jarvis-Setup" in ISS, (
+        "ISS 安装器版本资源缺 InternalName")
+    # NSI version resource must carry the same identity, with
+    # OriginalFilename matching its own OutFile name.
+    assert 'VIAddVersionKey "ProductName" "Jarvis · 贾维斯"' in NSI, (
+        "NSI 安装器 ProductName 与 ISS 不一致")
+    assert (
+        'VIAddVersionKey "FileDescription" "Jarvis · 贾维斯 安装程序"'
+        in NSI
+    ), "NSI 安装器 FileDescription 与 ISS 不一致"
+    assert (
+        'VIAddVersionKey "LegalCopyright" '
+        '"Copyright (C) 2026 LIUHAO GLOBAL"' in NSI
+    ), "NSI 安装器 LegalCopyright 与 ISS 不一致"
+    assert (
+        'VIAddVersionKey "OriginalFilename" '
+        '"Jarvis-${VERSION}-Setup.exe"' in NSI
+    ), "NSI 安装器缺 OriginalFilename，改名后溯源不到原文件名"
+    assert 'VIAddVersionKey "InternalName" "Jarvis-Setup"' in NSI, (
+        "NSI 安装器版本资源缺 InternalName")
+    assert 'OutFile "../dist/Jarvis-${VERSION}-Setup.exe"' in NSI
+    # Window titles / banner present the same product name.
+    assert 'Name "Jarvis · 贾维斯 ${VERSION}"' in NSI, (
+        "NSI 安装器窗口标题不是统一产品名")
+    assert (
+        '!define MUI_WELCOMEPAGE_TITLE "安装 Jarvis · 贾维斯 ${VERSION}"'
+        in NSI
+    ), "NSI 欢迎页标题不是统一产品名"
+    assert (
+        '!define MUI_FINISHPAGE_TITLE "Jarvis · 贾维斯 ${VERSION} 已安装"'
+        in NSI
+    ), "NSI 完成页标题不是统一产品名"
+    assert '"Jarvis · 贾维斯 $Version 安装程序"' in PS1, (
+        "zip PS1 横幅不是统一产品名/安装程序口径")

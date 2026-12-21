@@ -494,7 +494,8 @@ function Assert-SupportedEnvironment {
 if (-not $SetupMutexHeld) { $script:SetupMutex = Enter-SetupMutex }
 
 Write-Host ""
-Write-Host "Jarvis $Version 安装器" -ForegroundColor Cyan
+# 横幅产品名三面统一（第八十九批 C，同 ISS/NSI 安装器版本资源与窗口标题）。
+Write-Host "Jarvis · 贾维斯 $Version 安装程序" -ForegroundColor Cyan
 Write-Host "来源目录：$SourceDir"
 
 # -SkipCopy：NSIS 安装器已把文件解压到程序目录时用——跳过复制，
