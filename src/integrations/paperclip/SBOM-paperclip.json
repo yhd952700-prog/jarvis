@@ -1880,6 +1880,29 @@
         "src/selfmod/evidence.py"
       ],
       "wiring_status": "wired default on: self-evolution evidence validation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/subtitle_segments.py",
+      "jarvis_paths": [
+        "src/dual_engine/subtitle_segments.py",
+        "sidecar/src/subtitle-segments.ts",
+        "src/voice/subtitles.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine ninety-fifth batch A (2026-12-21): subtitle segment cleaning judgement (empty-text skip before time validation, field conversion error order, 0 <= start < end validity, stable (start, end) sort with Python tuple/NaN order, speaker label number, millisecond round-half-even with NaN/infinity failure shapes) true-ported to TypeScript sole authority sidecar/src/subtitle-segments.ts (IPC voice.subtitle_segments, global_legacy envelope guard, fail-closed no fallback); Python src/voice/subtitles.py judgement deleted, adapter only over src/dual_engine/subtitle_segments.py (segment extraction, subtitle text, pysubs2 serialization and message texts stay Python single truth; only typed facts -- text presence, time values with nan/inf kinds, conversion-error markers, speaker integer -- cross IPC, never subtitle text). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/subtitle-segments.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/voice/subtitles.py"
+      ],
+      "wiring_status": "wired default on: subtitle segment cleaning judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

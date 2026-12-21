@@ -138,6 +138,7 @@ import { dispatchModelDiscovery } from "./model-discovery.ts";
 import { dispatchSeparationAudit } from "./separation-audit.ts";
 import { dispatchConsoleContract } from "./console-contract.ts";
 import { dispatchSelfmodEvidence } from "./selfmod-evidence.ts";
+import { dispatchSubtitleSegments } from "./subtitle-segments.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -509,7 +510,8 @@ async function dispatch(
     case "model.discovery":
     case "upgrade.separation":
     case "upgrade.console_contract":
-    case "selfmod.evidence": {
+    case "selfmod.evidence":
+    case "voice.subtitle_segments": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1069,6 +1071,12 @@ async function dispatch(
                                               })
                                           : method === "selfmod.evidence"
                                             ? dispatchSelfmodEvidence({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "voice.subtitle_segments"
+                                            ? dispatchSubtitleSegments({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

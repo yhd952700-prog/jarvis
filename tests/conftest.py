@@ -2473,3 +2473,22 @@ def _selfmod_evidence_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _subtitle_segments_ts_core(monkeypatch):
+    """Subtitle segments sole authority is the TS core
+    (dual95 A): inject the explicit one-shot test transport so
+    subtitle tests judge through
+    sidecar/src/subtitle-segments.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.subtitle_segments as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
