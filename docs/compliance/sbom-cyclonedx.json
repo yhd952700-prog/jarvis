@@ -7510,6 +7510,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-notify-shorten@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-notify-shorten",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-notify-shorten@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/notify-shorten.ts (IPC notify.shorten; Python adapter src/dual_engine/notify_shorten.py + src/tasks/notify_text.py shapes)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-ops-activity@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-ops-activity",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -9917,6 +9946,69 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default on: model pick"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-notify-shorten@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/notify_shorten",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/notify_shorten.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-notify-shorten@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/notify_shorten.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/notify_shorten.py; sidecar/src/notify-shorten.ts; src/tasks/notify_text.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: notification text shortening judgement"
         },
         {
           "name": "liuhao:license-file",

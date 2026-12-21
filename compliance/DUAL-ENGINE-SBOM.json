@@ -1609,6 +1609,21 @@
       "sbom_component_name": "paperclip/dual-engine-safe-name",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/notify_text.py Python judgement deleted (notification text shortening: Python-whitespace split collapse to single spaces, whole-value return at or under the limit, limit-1 truncation with trailing-space strip and ellipsis, zero/negative limit slice quirks, float/other limit TypeError order); module is now an adapter over src/dual_engine/notify_shorten.py (the notification text itself and push delivery stay Python single truth; only typed facts -- per-codepoint whitespace class, limit kind/value -- cross IPC, never the text; kept indices map back locally), sidecar unavailable fails closed with RuntimeError (notification refuses, no fabricated text)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-notify-shorten",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS notify-shorten criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/notify-shorten.ts (IPC notify.shorten; Python adapter src/dual_engine/notify_shorten.py + src/tasks/notify_text.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-notify-shorten",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

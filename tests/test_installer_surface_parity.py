@@ -3677,3 +3677,47 @@ def test_uninstall_stop_failure_aborts_all_faces() -> None:
         "zip 手动卸载指引未写停不干净不得删树")
     header = PS1.split("[CmdletBinding()]")[0]
     assert header.index("停不干净") < header.index("移除测试证书.cmd")
+
+
+def test_uninstall_data_delete_failure_surfaced_all_faces() -> None:
+    """Ninety-seventh C: data-delete failure must not claim success.
+
+    After the double confirmation, every face deletes a data
+    directory that may hold the JWT signing key, model master
+    key and API-key ciphertext.  The NSI face printed
+    "deleted" unconditionally after RMDir /r, the ISS face
+    ignored DelTree's result, and the zip manual guidance
+    never told the user to verify -- a locked residue could
+    survive while the user believed the secrets were gone.
+    Each face must re-check that the directory is actually
+    gone and warn explicitly when it remains."""
+    # NSI: existence re-check after RMDir, before the success
+    # line; residue warns and sets a nonzero error level.
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    rmdir = offer.index('RMDir /r "$JarvisDataDir"')
+    after = offer[rmdir:]
+    assert 'IfFileExists "$JarvisDataDir\\*.*"' in after or \
+        '${FileExists} "$JarvisDataDir\\*.*"' in after, (
+        "NSI 删数据目录后未复核残留，无条件报已删")
+    assert after.index("数据目录未能完全删除") < after.index(
+        "已按两次确认删除数据目录"), (
+        "NSI 残留警告须在成功文案之前分流")
+    assert "SetErrorLevel 1" in after, (
+        "NSI 数据目录残留须非零退出，不得报卸载成功")
+    # ISS: DelTree result re-checked per candidate; any
+    # remaining directory is named in a warning, not silence.
+    post = ISS[ISS.index("CurUninstallStep = usPostUninstall"):]
+    assert "DelTree(Dir, True, True, True);" in post
+    del_block = post[post.index("DelTree(Dir, True, True, True);"):]
+    assert "DirExists(Dir)" in del_block, (
+        "ISS 删数据目录后未复核残留")
+    assert "数据目录未能完全删除" in del_block, (
+        "ISS 数据目录残留未显性告知")
+    # Zip face: manual guidance tells the user to verify the
+    # directory is gone and not assume secrets are cleared.
+    header = PS1.split("[CmdletBinding()]")[0]
+    assert "确认数据目录已完全删除" in header, (
+        "zip 手动卸载指引未写删后复核")
+    assert header.index("连续两次确认") < header.index(
+        "确认数据目录已完全删除")

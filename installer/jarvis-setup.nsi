@@ -1016,6 +1016,16 @@ Function un.JarvisOfferDeleteData
   Return
   jarvis_data_delete:
   RMDir /r "$JarvisDataDir"
+  ; 删后复核（第九十七批 C）：RMDir /r 撞锁文件只留残骸不报错，
+  ; 此前无条件打印「已删除」，JWT 签名密钥/模型主密钥/Key 密文
+  ; 残留之上用户以为秘密已清除。目录仍在即显性警告+非零退出，
+  ; 成功文案只在确已消失时打印（同 ISS/zip 指引复核口径）。
+  ${If} ${FileExists} "$JarvisDataDir\*.*"
+    DetailPrint "警告：数据目录未能完全删除，仍有残留：$JarvisDataDir"
+    MessageBox MB_ICONSTOP "数据目录未能完全删除，仍有残留：$\r$\n$JarvisDataDir$\r$\n$\r$\n里面可能仍有 JWT 签名密钥、模型主密钥与模型 Key 密文，切勿以为已清除。请重启电脑后手动删除该目录。"
+    SetErrorLevel 1
+    Return
+  ${EndIf}
   DetailPrint "已按两次确认删除数据目录：$JarvisDataDir"
 FunctionEnd
 

@@ -4529,14 +4529,18 @@ class SidecarSupervisor:
                         self._reap_blocked_survivor(child)
                         continue
                     # Every survivor is gone.
-                    if cleanup and self._pump_threads_alive(
+                    if self._pump_threads_alive(
                             (child, *survivors)):
                         # Pumps still blocked on a held pipe
                         # (95B): the process sweep is clean but
                         # something still holds the child's
                         # pipes -- keep owning the cleanup
                         # landing until EOF, never land STOPPED
-                        # over the live pipe holder.
+                        # over the live pipe holder. The
+                        # blocked-recovery resume waits on the
+                        # same truth (97B): respawning here ran
+                        # a fresh child beside the pipe-holding
+                        # orphan status could not show.
                         self._stop_event.wait(0.05)
                         continue
                     if cleanup:
@@ -4736,6 +4740,30 @@ class SidecarSupervisor:
                         self._recovery_blocked_by_survivor = True
                     self._set_state(SupervisorState.FAILED)
                 return False
+        # Pipe-holder gate (97B): the group sweep above reads
+        # clean over an uncaptured setsid descendant that
+        # inherited the dead child's pipe write ends (empty
+        # group, empty snapshot) -- the blocked pumps are the
+        # only surface that knows it lives (95B), and stop /
+        # cleanup landings already wait on them. Automatic
+        # respawn never checked, so the monitor ran a fresh
+        # child RUNNING beside the orphan (orphaned=[],
+        # needs_manual_restart=False) with the old pumps
+        # ownerless in the aux ledger. Join boundedly first
+        # (a normal crash EOFs at once); pumps still blocked
+        # hold this same bounded recovery as a survivor
+        # block, and the monitor resumes it once they EOF.
+        if not self._join_pump_threads((dead,)):
+            if self._generation_current(generation):
+                with self._lock:
+                    self._last_error = (
+                        f"sidecar child pid={dead.proc.pid} pipes "
+                        "still held after crash (pump threads "
+                        "alive); recovery held until pipe EOF"
+                    )[:300]
+                    self._recovery_blocked_by_survivor = True
+                self._set_state(SupervisorState.FAILED)
+            return False
         self._set_state(SupervisorState.RESTARTING)
         attempt = 0
 
@@ -4842,9 +4870,18 @@ class SidecarSupervisor:
                 # orphan (status orphaned=[], the survivor is
                 # the reported child) instead of landing the
                 # survivor-blocked FAILED below for the reap.
+                # Pump-alive is a survivor too (97B): a failed
+                # respawn whose group died while an uncaptured
+                # descendant holds its pipes read as no
+                # survivor here and the loop respawned beside
+                # the orphan. Containment already joined the
+                # pumps boundedly, so a pump still standing is
+                # blocked, not draining.
                 survivor = (
                     candidate is not None
-                    and self._process_group_alive(candidate.proc))
+                    and (self._process_group_alive(candidate.proc)
+                         or self._pump_threads_alive(
+                             (candidate,))))
                 survivor_pid = (
                     candidate.proc.pid if survivor else None)
                 logger.warning(
@@ -4901,7 +4938,12 @@ class SidecarSupervisor:
                 # recovery like the spawn-failure twin: the
                 # monitor reaps it and resumes after the clear,
                 # never respawns beside it.
-                if self._kill_child(child):
+                # Pump-alive blocks the refund-respawn too
+                # (97B): a group-clean kill whose pipes an
+                # uncaptured descendant still holds is a
+                # survivor block, not a clean abort.
+                if self._kill_child(child) \
+                        and self._join_pump_threads((child,)):
                     with self._lock, contextlib.suppress(ValueError):
                             self._restart_times.remove(attempt_at)
                     attempt = max(0, attempt - 1)
