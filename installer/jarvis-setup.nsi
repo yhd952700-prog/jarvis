@@ -869,6 +869,8 @@ Section "Jarvis 程序文件" SecMain
   ; 升级环境下发亦在收尾 PS1 单一权威（第五十七批 C）：未盖章/半盖章
   ; 覆盖时清陈旧 JARVIS_UPGRADE_PUBLIC_KEY/MANIFEST_URL，同 ISS 无
   ; 注入宏 ssPostInstall 删值，NSI 不另写 HKCU Environment 免双权威。
+  ; 清除失败由收尾 PS1 删后回读警告（第一百零八批 C，同 ISS 跟踪
+  ; 删值汇总警告）：旧信任锚残留时自动升级仍指向旧渠道，不静默。
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\Install-Jarvis.ps1" -SkipCopy -SetupMutexHeld$JarvisDataArg$JarvisBackupArg$JarvisDesktopArg$JarvisStartMenuArg$JarvisLaunchArg'
   Pop $0
   ${If} $0 != 0

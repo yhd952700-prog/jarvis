@@ -545,6 +545,13 @@ var
     误报；同键 ACL 拒绝时哨兵必先失败。ssPostInstall 汇总
     警告一次不阻断。 }
   LegacyRegDeleteFailed: Boolean;
+  { 旧升级信任锚清除失败（第一百零八批 C，同 zip PS1 删后回读
+    警告继续口径）：57C 未注入/半注入覆盖时 ssPostInstall 删
+    HKCU\Environment 旧公钥/旧清单地址此前返回值全丢弃，注册
+    表 ACL/策略拒绝时旧信任锚继续生效、自动升级仍指向旧渠道
+    而安装报成功。只跟踪删前存在的值（首装缺值删返 False 会
+    误报）；ssPostInstall 汇总警告一次不阻断。 }
+  TrustAnchorDeleteFailed: Boolean;
 
 { 卸载键名。AppId 含花括号，而 Pascal 里花括号是注释，所以用 Chr 拼出来。
   花括号必须**左右成对**（123 与 125）：Inno 用 AppId 原样加 "_is1" 做键名。
@@ -2410,12 +2417,19 @@ begin
       「没有注入时 source_configured=false」矛盾。两值归安装器
       所有（uninsdeletevalue），无宏即成对删除；
       ChangesEnvironment=yes 负责广播环境变更。半注入同理：
-      只注入一项时另一项陈旧值与新值拼成错配信任锚。 }
+      只注入一项时另一项陈旧值与新值拼成错配信任锚。清除失败
+      显性化（第一百零八批 C）：只跟踪删前存在的值，汇总警告
+      见 ssPostInstall 末段。 }
+    TrustAnchorDeleteFailed := False;
 #ifndef UpgradePublicKey
-    RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY');
+    if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY') and
+       (not RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_PUBLIC_KEY')) then
+      TrustAnchorDeleteFailed := True;
 #endif
 #ifndef UpgradeManifestUrl
-    RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL');
+    if RegValueExists(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL') and
+       (not RegDeleteValue(HKCU, 'Environment', 'JARVIS_UPGRADE_MANIFEST_URL')) then
+      TrustAnchorDeleteFailed := True;
 #endif
     { opt-out 同步删旧已知链（第五十八批 C，同 zip PS1
       -NoDesktopShortcut/-NoStartMenuShortcut 与 NSI
@@ -3030,6 +3044,18 @@ begin
       if not WizardSilent then
         MsgBox('警告：清理旧版卸载入口登记失败，安装继续；应用和' +
           '功能可能仍显示重复的旧入口。', mbError, MB_OK);
+    end;
+    { 旧信任锚清除失败汇总警告（第一百零八批 C）：同 PS1 警告
+      继续不阻断，静默安装只记日志不弹框。 }
+    if TrustAnchorDeleteFailed then
+    begin
+      Log('警告：清除旧升级信任锚失败，安装继续；旧公钥/清单地址' +
+        '可能仍生效，自动升级可能仍指向旧渠道。');
+      if not WizardSilent then
+        MsgBox('警告：清除旧升级信任锚失败，安装继续；旧公钥/清单' +
+          '地址可能仍生效，自动升级可能仍指向旧渠道，请手动删除 ' +
+          'HKCU\Environment 下的 JARVIS_UPGRADE_PUBLIC_KEY / ' +
+          'JARVIS_UPGRADE_MANIFEST_URL。', mbError, MB_OK);
     end;
     { 静默安装时用户看不到向导页；最终位置与选择原因必须落盘可查。
       说明每次安装恒刷新（第六十一批 C，同 PS1 面与 install-info.json

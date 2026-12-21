@@ -4523,3 +4523,86 @@ def test_uninstall_registry_delete_failure_surfaced_all_faces() -> None:
         "NSI 卸载登记残留须非零退出，同程序树/快捷方式残留口径")
     assert "孤儿入口" in warn, (
         "NSI 卸载登记残留未点明孤儿入口后果")
+
+
+def test_stale_trust_anchor_delete_failure_surfaced_all_faces() -> None:
+    """108th C: stale trust-anchor delete failure must surface.
+
+    57C made an unstamped/half-stamped overwrite clear the old
+    JARVIS_UPGRADE_PUBLIC_KEY / JARVIS_UPGRADE_MANIFEST_URL pair,
+    but no face checked that the clear worked: ISS discarded both
+    RegDeleteValue results, and zip PS1 only had the generic
+    upgrade-environment catch (which claims auto-upgrade may be
+    unconfigured -- the opposite of the real residue).  A registry
+    ACL/policy refusal left the old public key + manifest URL
+    effective behind a "successful" install, auto-upgrade still
+    pointing at the previous channel.  Only values that exist are
+    tracked (deleting an absent value reports failure and would
+    false-alarm on a first install).  ISS tracks both deletes and
+    warns once in ssPostInstall (Log always, MsgBox only when not
+    silent, never blocks); PS1 reads the User values back after
+    deleting and warns by name, and its catch names the stale
+    anchor possibility; NSI delegates environment delivery to the
+    finish PS1 (57C single authority) and must not grow a second
+    Environment deleter at install time.
+    """
+    # ISS: flag declared, reset before the deletes in
+    # ssPostInstall, both deletes existence-guarded and tracked,
+    # warned once alongside the other ssPostInstall summaries.
+    assert "TrustAnchorDeleteFailed: Boolean;" in ISS, (
+        "ISS 未声明旧信任锚清除失败标志")
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("\nend;", post.index("ssPostInstall"))]
+    assert "TrustAnchorDeleteFailed := False;" in post, (
+        "ISS 旧信任锚清除失败标志须在 ssPostInstall 复位")
+    assert post.index("TrustAnchorDeleteFailed := False;") < post.index(
+        "#ifndef UpgradePublicKey"), (
+        "ISS 标志复位须在删值前，免漏记清除失败")
+    for name in ("JARVIS_UPGRADE_PUBLIC_KEY",
+                 "JARVIS_UPGRADE_MANIFEST_URL"):
+        assert f"RegValueExists(HKCU, 'Environment', '{name}')" in post, (
+            f"ISS 删 {name} 前未查存在，缺值返 False 会误报")
+        assert f"RegDeleteValue(HKCU, 'Environment', '{name}')" in post, name
+    assert post.count("TrustAnchorDeleteFailed := True;") == 2, (
+        "ISS 旧信任锚两值删除失败未逐个置标志，失败静默")
+    warn = post[post.index("if TrustAnchorDeleteFailed then"):]
+    assert "警告：清除旧升级信任锚失败" in warn, (
+        "ISS 旧信任锚清除失败未汇总告知")
+    assert "Log(" in warn, "ISS 旧信任锚残留须写日志（静默安装可查）"
+    assert "if not WizardSilent then" in warn, (
+        "ISS 静默安装旧信任锚残留不得弹框、只记日志")
+    assert "旧渠道" in warn, (
+        "ISS 旧信任锚残留未点明自动升级仍指向旧渠道后果")
+    # zip PS1: after deleting, read both User values back and warn
+    # by name if either survived; the generic catch must also name
+    # the stale-anchor possibility (a throw mid-pair leaves a
+    # mismatched half pair effective).
+    env_block = PS1[PS1.index("# 升级环境下发"):]
+    env_block = env_block[:env_block.index("# 数据目录骨架")]
+    assert "GetEnvironmentVariable" in env_block, (
+        "PS1 删旧信任锚后未回读复核，清除失败静默")
+    assert env_block.index(
+        'SetEnvironmentVariable("JARVIS_UPGRADE_MANIFEST_URL", $null') < \
+        env_block.index("GetEnvironmentVariable"), (
+        "PS1 回读复核须在两值删除之后")
+    assert "警告：清除旧升级信任锚失败" in env_block, (
+        "PS1 旧信任锚清除失败未显性警告")
+    assert "旧渠道" in env_block, (
+        "PS1 旧信任锚残留未点明自动升级仍指向旧渠道后果")
+    catch = env_block[env_block.index("} catch {"):]
+    assert "旧升级信任锚可能仍生效" in catch, (
+        "PS1 升级环境 catch 未点明旧信任锚可能仍生效")
+    # NSI: install-time environment delivery stays delegated to
+    # the finish PS1 (which now surfaces the failure); no second
+    # Environment deleter/writer at install time.
+    install_part = NSI[:NSI.index('Section "Uninstall"')]
+    assert 'DeleteRegValue HKCU "Environment"' not in install_part, (
+        "NSI 安装期不得另删 Environment 值，双权威")
+    assert 'WriteRegStr HKCU "Environment"' not in install_part
+    assert "清除失败由收尾 PS1" in install_part, (
+        "NSI 未登记旧信任锚清除失败经收尾 PS1 告知口径")
+    calls = [line for line in NSI.splitlines()
+             if "nsExec::ExecToLog" in line
+             and "Install-Jarvis.ps1" in line]
+    finish = [line for line in calls if "-PreflightOnly" not in line]
+    assert len(finish) == 1, finish
