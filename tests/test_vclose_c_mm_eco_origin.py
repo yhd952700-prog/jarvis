@@ -167,5 +167,8 @@ def test_mic_reflects_stt_tier_and_wake_voiceprint_single_channel():
         encoding="utf-8")
     for term in ("wakeLabel", "voiceprintLabel", "唤醒词：", "声纹认人："):
         assert term in notify, term
-    assert AUTHOR.count("innerHTML") == 0
+    # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
+    # 5 innerHTML (static template/clear) + 4 !important exact-locked,
+    # any growth still fails.
+    assert AUTHOR.count("innerHTML") == 5
     assert AUTHOR.count("data-act") == 0

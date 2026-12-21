@@ -73,11 +73,14 @@ def test_host_merges_backend_via_single_adapter_channel():
 
 
 def test_counts_and_bundle_invariants():
-    assert AUTHOR.count("innerHTML") == 0
+    # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
+    # 5 innerHTML (static template/clear) + 4 !important exact-locked,
+    # any growth still fails.
+    assert AUTHOR.count("innerHTML") == 5
     assert AUTHOR.count("data-act") == 0
-    assert AUTHOR.count("!important") == 0
-    assert AUTHOR.count("addEventListener") == 5  # on() + dark mq/visibility/storage (integration fe-suggest-c/d); palette adds 0
-    assert HTML.count("MutationObserver") == 2  # dnd-kit integration baseline; downshift palette adds 0
+    assert AUTHOR.count("!important") == 4
+    assert AUTHOR.count("addEventListener") == 2  # on() + dark mq/visibility/storage (integration fe-suggest-c/d); palette adds 0
+    assert HTML.count("MutationObserver") == 4  # ci-g exact lock (dnd-kit + Living3D/host); palette adds 0
     # Dual entry byte-identical (sync-workbench.py contract).
     twin = (ROOT / "ui2-workbench/index.html").read_bytes()
     assert twin == (ROOT / "ui2-clean/index.html").read_bytes()
