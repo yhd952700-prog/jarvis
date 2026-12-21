@@ -10,8 +10,8 @@
   行上的 ``cost`` 已由库函数按 ``BillingEngine`` 算好，本模块只做
   求和与分组，不碰定价、不写 SQL。
 
-账本里没有 ``task_id`` 列，任务只能从行上已有字段派生（见
-``_task_key``）：目标执行行 ``correlation_id`` 带 ``:task:<id>``
+账本里没有 ``task_id`` 列，任务只能从行上已有字段派生（判定在双引擎 TS
+核心 ``usage.grouping``）：目标执行行 ``correlation_id`` 带 ``:task:<id>``
 后缀（``ai_management`` 目标快照落账格式，``session_id`` 为
 ``goal:<goal_id>``）；聊天行按 ``session_id`` 归组。任务名在账本里
 没有来源，暂与任务 id 同值（见模块末尾「未决」）。
@@ -55,29 +55,30 @@ class LlmEvalScoreBody(BaseModel):
     model: str = Field(default="", max_length=128)
 
 
-def _task_key(event: Dict[str, Any]) -> tuple:
-    """从用量行派生任务键。
+# 用量分组判定唯一权威是双引擎 TS 核心
+# ``sidecar/src/usage-grouping.ts``（IPC ``usage.grouping``，
+# 第六十二批 A）；本节只是适配层，不再保留 Python 判定副本——
+# 任务键派生/费用汇总/按任务员工模型分组/排序全在 TS，
+# 任务/bot/模型身份编码不进 IPC，核心不可用抛错
+# fail-closed，绝不回落本地判定编造分组。
 
-    返回 ``(task_id, source)``：``correlation_task``（``correlation_id``
-    含 ``:task:<id>``）、``goal_session``（``session_id`` 为
-    ``goal:<id>`` 且无任务后缀）、``chat_session``（其余按
-    ``session_id`` 归组）、``correlation``（只有 ``correlation_id``
-    时）、``unknown``（两字段都空时）。
-    """
-    correlation = str(event.get("correlation_id") or "")
-    marker = ":task:"
-    if marker in correlation:
-        task_id = correlation.split(marker, 1)[1].split(":", 1)[0].strip()
-        if task_id:
-            return task_id, "correlation_task"
-    session_id = str(event.get("session_id") or "")
-    if session_id.startswith("goal:"):
-        return session_id, "goal_session"
-    if session_id:
-        return session_id, "chat_session"
-    if correlation:
-        return correlation, "correlation"
-    return "unknown", "unknown"
+
+def _cost_rollup(rows, space_id=None):
+    from src.dual_engine.usage_grouping import judge_rollup
+
+    return judge_rollup(rows, space_id=space_id)
+
+
+def _group_tasks(events, space_id=None):
+    from src.dual_engine.usage_grouping import judge_group_tasks
+
+    return judge_group_tasks(events, space_id=space_id)
+
+
+def _group_bots(events, space_id=None):
+    from src.dual_engine.usage_grouping import judge_group_bots
+
+    return judge_group_bots(events, space_id=space_id)
 
 
 def _window_since(days: Optional[int]) -> Optional[str]:
@@ -114,142 +115,6 @@ def _iter_window_events(
         if not page.get("events"):
             break
     return events
-
-
-def _cost_rollup(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """对一组已带库函数成本的明细行做求和（只加总，不重算价格）。"""
-    known = 0.0
-    unknown_models: List[str] = []
-    for row in rows:
-        cost = row.get("cost")
-        if cost is None:
-            model = str(row.get("model") or "")
-            if model and model not in unknown_models:
-                unknown_models.append(model)
-        else:
-            known += float(cost)
-    unknown_models.sort()
-    complete = not unknown_models
-    return {
-        "cost": round(known, 6) if complete else None,
-        "cost_known_part": round(known, 6),
-        "cost_complete": complete,
-        "pricing_status": "priced" if complete else "unknown_price",
-        "unknown_models": unknown_models,
-    }
-
-
-def _group_tasks(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    buckets: Dict[str, Dict[str, Any]] = {}
-    for event in events:
-        task_id, source = _task_key(event)
-        bucket = buckets.setdefault(
-            task_id,
-            {
-                "task_id": task_id,
-                "name": task_id,
-                "source": source,
-                "rows": [],
-                "calls": 0,
-                "tokens_in": 0,
-                "tokens_out": 0,
-                "models": {},
-            },
-        )
-        bucket["rows"].append(event)
-        bucket["calls"] += 1
-        bucket["tokens_in"] += int(event.get("tokens_in") or 0)
-        bucket["tokens_out"] += int(event.get("tokens_out") or 0)
-        model = str(event.get("model") or "")
-        bucket["models"][model] = bucket["models"].get(model, 0) + 1
-    items: List[Dict[str, Any]] = []
-    for bucket in buckets.values():
-        rows = bucket.pop("rows")
-        rollup = _cost_rollup(rows)
-        model_counts = bucket.pop("models")
-        # 主模型：调用数最多者；并列时按模型名字典序取首个（排序稳定）。
-        dominant = sorted(model_counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
-        items.append(
-            {
-                "task_id": bucket["task_id"],
-                "name": bucket["name"],
-                "source": bucket["source"],
-                "model": dominant,
-                "models": sorted(model_counts),
-                "calls": bucket["calls"],
-                "tokens_in": bucket["tokens_in"],
-                "tokens_out": bucket["tokens_out"],
-                "total_tokens": bucket["tokens_in"] + bucket["tokens_out"],
-                **rollup,
-            }
-        )
-    # 费用降序（未定价组沉底，按已知部分排），再按调用数、任务 id。
-    items.sort(
-        key=lambda item: (
-            1 if item["cost"] is None else 0,
-            -(item["cost"] if item["cost"] is not None else item["cost_known_part"]),
-            -item["calls"],
-            item["task_id"],
-        )
-    )
-    return items
-
-
-def _group_bots(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """按员工/调用者分组，费用口径未知价记 null。
-
-    W3：工作台聊天行 ``session_id=workbench-{bot_id}``——actor 是账号
-    本人，按 actor 分组用量页对不上员工；这类行按会话里的 bot_id
-    归员工（``source=workbench_session``）。其余行沿用 ops
-    ``unit_cost_view`` 维度（``bot_id = actor``）。
-    """
-    buckets: Dict[str, Dict[str, Any]] = {}
-    for event in events:
-        session_id = str(event.get("session_id") or "")
-        if session_id.startswith("workbench-") and len(session_id) > 10:
-            bot_id = session_id[len("workbench-"):]
-            source = "workbench_session"
-        else:
-            bot_id = str(event.get("actor") or "")
-            source = "actor"
-        bucket = buckets.setdefault(
-            bot_id,
-            {"bot_id": bot_id, "source": source, "rows": [], "calls": 0,
-             "tokens_in": 0, "tokens_out": 0, "models": {}},
-        )
-        bucket["rows"].append(event)
-        bucket["calls"] += 1
-        bucket["tokens_in"] += int(event.get("tokens_in") or 0)
-        bucket["tokens_out"] += int(event.get("tokens_out") or 0)
-        model = str(event.get("model") or "")
-        bucket["models"][model] = bucket["models"].get(model, 0) + 1
-    items: List[Dict[str, Any]] = []
-    for bucket in buckets.values():
-        rows = bucket.pop("rows")
-        rollup = _cost_rollup(rows)
-        items.append(
-            {
-                "bot_id": bucket["bot_id"],
-                "source": bucket["source"],
-                "calls": bucket["calls"],
-                "tokens_in": bucket["tokens_in"],
-                "tokens_out": bucket["tokens_out"],
-                "total_tokens": bucket["tokens_in"] + bucket["tokens_out"],
-                "models": sorted(bucket["models"]),
-                **rollup,
-            }
-        )
-    items.sort(key=lambda item: item["bot_id"])
-    return items
-
-
-def _event_bot_id(event: Dict[str, Any]) -> str:
-    """用量行归属员工：workbench 会话行取会话 bot，其余取 actor
-    （与 _group_bots 同口径）。"""
-    session_id = str(event.get("session_id") or "")
-    if session_id.startswith("workbench-") and len(session_id) > 10:
-        return session_id[len("workbench-"):]
-    return str(event.get("actor") or "")
 
 
 def _space_filter(viewer: Any, space_id: Optional[str]):
@@ -295,10 +160,14 @@ def _analytics_view(events, space_id):
     return result
 
 
-def _filter_space_events(events, bot_ids):
+def _filter_space_events(events, bot_ids, space_id=None):
     if bot_ids is None:
         return events
-    return [e for e in events if _event_bot_id(e) in bot_ids]
+    from src.dual_engine.usage_grouping import judge_bot_ids
+
+    attributed = judge_bot_ids(events, space_id=space_id)
+    return [e for e, bot_id in zip(events, attributed)
+            if bot_id in bot_ids]
 
 
 
@@ -387,36 +256,24 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         if bot_ids is not None:
             # Space 口径：总量/by_model 全部从过滤后明细重算，
             # 不拿全局合计冒充（费用仍用行上已算好的 cost 求和）。
-            events = _filter_space_events(events, bot_ids)
-            rollup = _cost_rollup(events)
-            calls = len(events)
-            tokens_in = sum(int(e.get("tokens_in") or 0) for e in events)
-            tokens_out = sum(int(e.get("tokens_out") or 0) for e in events)
+            events = _filter_space_events(events, bot_ids, space_id)
+            from src.dual_engine.usage_grouping import judge_model_group
+
+            grouped = judge_model_group(events, space_id=space_id)
+            rollup = grouped["rollup"]
+            calls = grouped["calls"]
+            tokens_in = grouped["tokens_in"]
+            tokens_out = grouped["tokens_out"]
             cost = rollup["cost"]
             cost_complete = rollup["cost_complete"]
             unknown_models = rollup["unknown_models"]
             cost_message = "" if cost_complete else "存在未定价模型，费用为已知部分"
-            by_model_map: Dict[str, Dict[str, Any]] = {}
-            for e in events:
-                m = str(e.get("model") or "")
-                entry = by_model_map.setdefault(m, {
-                    "model": m, "calls": 0, "tokens_in": 0, "tokens_out": 0,
-                    "rows": []})
-                entry["calls"] += 1
-                entry["tokens_in"] += int(e.get("tokens_in") or 0)
-                entry["tokens_out"] += int(e.get("tokens_out") or 0)
-                entry["rows"].append(e)
-            by_model = []
-            for entry in by_model_map.values():
-                rows = entry.pop("rows")
-                by_model.append({**entry, **_cost_rollup(rows)})
-            by_model.sort(key=lambda x: x["model"])
+            by_model = grouped["by_model"]
         # W3：by_model 原形状只有 token/费用、没有调用次数，用量页
         # 「按模型 N 次」无从显示——从同一批 events 补 calls，不另算价。
-        calls_by_model: Dict[str, int] = {}
-        for event in events:
-            model = str(event.get("model") or "")
-            calls_by_model[model] = calls_by_model.get(model, 0) + 1
+        from src.dual_engine.usage_grouping import judge_model_calls
+
+        calls_by_model = judge_model_calls(events, space_id=space_id)
         by_model = [
             {**entry, "calls": calls_by_model.get(str(entry.get("model") or ""), 0)}
             for entry in by_model
@@ -437,8 +294,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "cost_message": cost_message,
             "budget_note": budget_note,
             "by_model": by_model,
-            "by_task": _group_tasks(events),
-            "by_bot": _group_bots(events),
+            "by_task": _group_tasks(events, space_id),
+            "by_bot": _group_bots(events, space_id),
             # LLM 观测行（设置/用量单通道）：Opik 本地评估分数汇总，
             # 与用量同 Space 作用域；评估读失败不拖垮用量汇总。
             "llm_eval": _llm_eval_view(space_id, visible),
@@ -474,7 +331,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             owners=owners,
             since=since,
             visible_space_ids=visible,
-        ), bot_ids)
+        ), bot_ids, space_id)
         tasks: List[Dict[str, Any]] = []
         truncated = False
         try:
@@ -547,8 +404,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             owners=owners,
             since=since,
             visible_space_ids=visible,
-        ), bot_ids)
-        tasks = _group_tasks(events)
+        ), bot_ids, space_id)
+        tasks = _group_tasks(events, space_id)
         page = tasks[offset: offset + limit]
         return {
             "principal": principal,

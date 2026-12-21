@@ -1081,6 +1081,21 @@
       "sbom_component_name": "paperclip/dual-engine-dashboard-analytics",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/usage_summary.py + src/common/metrics_registry.py Python judgements deleted (usage grouping judgement (task-key derivation precedence correlation_task > goal_session > chat_session > correlation > unknown, cost rollup with unpriced-model collection and round(..., 6) half-even, per-task and per-bot grouping with dominant-model tie-break by name order, cost-descending order with unpriced groups sinking last, workbench-session bot attribution, per-model grouping and call counts)); modules are now adapters over src/dual_engine/usage_grouping.py (usage rows stay Python single truth; only typed facts -- identity-encoded task/bot/model candidate codes with sort ranks, classification booleans and numeric value facts -- cross IPC, never a task id, bot id, model name, session/correlation id or credential), sidecar unavailable fails closed (call raises), never a fabricated usage grouping",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-usage-grouping",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS usage-grouping rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/usage-grouping.ts (IPC usage.grouping; Python adapter src/dual_engine/usage_grouping.py + src/gateway/usage_summary.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-usage-grouping",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

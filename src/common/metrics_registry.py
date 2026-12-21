@@ -277,13 +277,6 @@ def _model_share(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
-def _event_bot_id(event: Dict[str, Any]) -> str:
-    session_id = str(event.get("session_id") or "")
-    if session_id.startswith("workbench-") and len(session_id) > 10:
-        return session_id[len("workbench-"):]
-    return str(event.get("actor") or "") or "unassigned"
-
-
 def _employee_load(tasks: Sequence[Dict[str, Any]],
                    events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     load: Dict[str, Dict[str, Any]] = {}
@@ -307,8 +300,12 @@ def _employee_load(tasks: Sequence[Dict[str, Any]],
             row["completed"] += 1
         if status == _FAILED:
             row["failed"] += 1
-    for event in events:
-        entry(_event_bot_id(event))["usage_rows"].append(event)
+    # 员工归属判定唯一权威双引擎 TS 核心 usage.grouping
+    # （第六十二批 A）；空归属本地回填 unassigned 标签。
+    from src.dual_engine.usage_grouping import judge_bot_ids
+
+    for event, bot_id in zip(events, judge_bot_ids(list(events))):
+        entry(bot_id or "unassigned")["usage_rows"].append(event)
     out = []
     for bot_id in sorted(load):
         row = load[bot_id]

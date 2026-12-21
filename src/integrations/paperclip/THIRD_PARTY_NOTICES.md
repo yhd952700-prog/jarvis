@@ -1006,3 +1006,14 @@ SOFTWARE.
   unavailable fails closed (call raises, no fabricated chart
   aggregation).
 - LICENSE.txt unchanged verbatim copy.
+## Dual-engine sixty-second batch A: usage grouping core (2026-12-20)
+- sidecar/src/usage-grouping.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC usage.grouping with
+  Space envelope guard (explicit endpoint Space or
+  global_legacy bucket, payload
+  space_id/usage_grouping_space_id cross-space claim
+  refused); JARVIS usage-grouping rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
