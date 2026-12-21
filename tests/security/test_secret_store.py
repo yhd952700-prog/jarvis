@@ -6,7 +6,8 @@ a real deployment or weaken the security posture. They prove:
 * AES-GCM encrypt/decrypt roundtrip
 * persistence across process reload (and wrong passphrase fails closed)
 * chmod 0600 on disk artefacts (POSIX-strict; best-effort on Windows)
-* ``require_secret_backend()`` hard-denies when no usable backend is configured
+* ``require_secret_backend()`` defaults a fresh install to the encrypted
+  local store (generated KEK), never to in-memory plaintext
 * rotation / re-key keeps data readable and invalidates the old key
 * the in-memory store is NEVER selected on the production path
 * the fail-closed gate is wired into VaultClient and the JWT handler
@@ -132,14 +133,21 @@ def test_rotation_rekey():
 # --------------------------------------------------------------------------- #
 # Fail-closed gate: require_secret_backend()
 # --------------------------------------------------------------------------- #
-def test_fail_closed_when_backend_missing(monkeypatch):
+def test_fresh_install_defaults_to_encrypted_local_store(monkeypatch, tmp_path):
+    # 2026-12-21 审计 P1-1：全新安装无任何配置时保险箱默认可用——
+    # 生成型 KEK 本地加密库（生产安全），绝不是内存明文回落。
     _clear_env(monkeypatch)
+    monkeypatch.setenv("LIUHAO_SECRET_STORE_DIR", str(tmp_path / "secrets"))
     reset_secret_store()
-    with pytest.raises(SecretBackendUnavailable):
-        require_secret_backend()
-    # The cached accessor must also hard-deny (no in-memory fallback).
-    with pytest.raises(SecretBackendUnavailable):
-        get_secret_store()
+    try:
+        store = require_secret_backend()
+        assert isinstance(store, LocalEncryptedSecretStore)
+        assert store.is_production_safe is True
+        assert not isinstance(store, InMemorySecretStore)
+        store.set("x", "y")
+        assert get_secret_store().get("x") == "y"
+    finally:
+        reset_secret_store()
 
 
 def test_passphrase_store_is_production_safe(monkeypatch):

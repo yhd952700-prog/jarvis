@@ -249,9 +249,48 @@ async def liveness_probe(request: Request) -> JSONResponse:
     ai_provider = _decorate_ai_provider(ai_provider)
     ai_provider["snapshot_age_seconds"] = snapshot_age
 
+    # 依赖诚实（2026-12-21 审计 P0-2）：核心依赖缺失时进程仍存活
+    # （HTTP 200，存活语义不变），但 status 降级为 degraded 并列明
+    # 缺失组件，绝不报 ok 掩盖带病运行。find_spec 纯内存判定，
+    # 不破坏本端点的纯内存路径。
+    from ..common.dependency_probe import missing_dependencies
+
+    missing_deps = missing_dependencies()
+
+    # sidecar 故障明示降级（2026-12-21 审计 P1-2）：双引擎判定核
+    # 硬故障（failed/stopped/急停）时建 Bot/成员判定成片 fail-closed，
+    # health 此前仍报 ok，用户无从自查。只读内存态分类（不拉起
+    # sidecar）；懒启动 not_started/启动中不是故障，不降级。未鉴权
+    # 探针只投影状态字段，不泄漏 last_error 路径/pid 等部署细节。
+    try:
+        from ..dual_engine.computer import sidecar_health_check
+
+        _sidecar = sidecar_health_check()
+    except Exception:  # noqa: BLE001 - 健康面不能因读取 sidecar 态中断
+        _sidecar = {
+            "status": "degraded",
+            "state": "unknown",
+            "display_status": "双引擎状态未知",
+            "user_message": "无法读取双引擎状态，相关判定可能已暂停。",
+            "needs_manual_restart": False,
+        }
+    sidecar_hard_down = (
+        _sidecar.get("state") in ("failed", "stopped", "unknown")
+        or bool(_sidecar.get("emergency_stopped"))
+        or bool(_sidecar.get("global_emergency_stop"))
+    )
+    sidecar_view = {
+        "status": "degraded" if sidecar_hard_down else _sidecar.get("status"),
+        "state": _sidecar.get("state"),
+        "display_status": _sidecar.get("display_status"),
+        "user_message": _sidecar.get("user_message"),
+        "needs_manual_restart": bool(_sidecar.get("needs_manual_restart")),
+    }
+    health_status = "degraded" if (missing_deps or sidecar_hard_down) else "ok"
+
     return JSONResponse(
         content={
-            "status": "ok",
+            "status": health_status,
             "service": "jarvis-gateway",
             "timestamp": time.time(),
             "trace_id": trace_id,
@@ -263,8 +302,22 @@ async def liveness_probe(request: Request) -> JSONResponse:
             "default_entry": getattr(request.app.state, "default_entry", None),
             "api_contract": API_CONTRACT_VERSION,
             "ai_provider": ai_provider,
-            "status_label": status_label("ok"),
-            "user_message": "服务正在运行，可以接收请求",
+            "dependencies": {
+                "status": "degraded" if missing_deps else "healthy",
+                "missing": missing_deps,
+            },
+            "dual_engine_sidecar": sidecar_view,
+            "status_label": status_label(health_status),
+            "user_message": (
+                "服务正在运行，但缺少核心运行依赖（"
+                + "、".join(item["package"] for item in missing_deps)
+                + "），对应能力已降级"
+                if missing_deps
+                else "服务正在运行，但双引擎判定服务不可用，"
+                "建员工/成员判定等能力已暂停；到设置 → 系统健康重启双引擎"
+                if sidecar_hard_down
+                else "服务正在运行，可以接收请求"
+            ),
         },
         status_code=status.HTTP_200_OK,
     )
@@ -1545,6 +1598,23 @@ def _readiness_payload_sync(
             "blocks_readiness": False,
             "display_status": "Rust 引擎状态未知",
             "user_message": f"无法读取 Rust 引擎状态：{e}",
+        }
+
+    # 核心运行依赖完整性（2026-12-21 审计 P0-2）：缺包带病运行必须
+    # 在就绪面降级列明。安全判定面（casbin/wcmatch）缺失阻断就绪；
+    # 评估/检索面缺失只告警（advisories），不拉网关出轮换。
+    try:
+        from ..common.dependency_probe import dependency_health_check
+
+        checks["dependencies"] = dependency_health_check()
+        if checks["dependencies"].get("status") != "healthy":
+            errors.append(checks["dependencies"]["display_status"])
+    except Exception as e:  # noqa: BLE001 - 健康面不能因依赖探针中断
+        checks["dependencies"] = {
+            "status": "degraded",
+            "blocks_readiness": False,
+            "display_status": "运行依赖状态未知",
+            "user_message": f"无法检查运行依赖：{e}",
         }
 
     # 逐项补"人话"字段；status 等机器字段原样保留（诊断页/旧调用方不受影响）。

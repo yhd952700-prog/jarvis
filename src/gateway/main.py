@@ -3654,6 +3654,10 @@ def get_app() -> FastAPI:
     # Space 隔离分目录，唯一权威 src.ai.code_graph，未装 extra 诚实不可用。
     from .code_graph_api import router as code_graph_router
     app.include_router(code_graph_router)
+    # 技术组薄切片（候选入列 2026-12-21）：日志分析/API 调试/数据库
+    # 只读守卫，Space 成员门，唯一权威 src.tech_ops；外发审批门不自批。
+    from .tech_ops_api import router as tech_ops_router
+    app.include_router(tech_ops_router)
     # 通用企业邮箱 IMAP/SMTP（企业应用真操作线）：Space 门 +
     # 发信恒审批，密码只用于本次连接不存储。
     from .enterprise_mail_api import router as enterprise_mail_router
@@ -3928,6 +3932,11 @@ def get_app() -> FastAPI:
     # 越界即 400。与其余业务面一样挂人类主权闸门 —— 工作区内容不匿名可读。
     from .files import router as files_router
     app.include_router(files_router, dependencies=[Depends(_require_human)])
+
+    # tus 1.0 断点续传（arch/tus）：同一文件面权威之上的协议层，
+    # Space/账号门与 upload 逐字同口径（见 tus_uploads.py）。
+    from .tus_uploads import router as tus_router
+    app.include_router(tus_router, dependencies=[Depends(_require_human)])
 
     # Projects 面（Top-3 #1 缺口之一）：把目标归类成人类可管理的项目容器。
     # 人类主权创建/读取/删除，挂 require_human_principal 闸门。
@@ -4353,6 +4362,23 @@ def get_app() -> FastAPI:
     mount_console(app)
 
     _startup_mark("全部路由 + 静态驾驶舱挂载完成")
+
+    # OpenTelemetry HTTP 真接线（2026-12-21 架构补强片 B）：env 门开
+    # （OTEL_EXPORTER_OTLP_ENDPOINT 已设且未 OTEL_SDK_DISABLED）才
+    # setup_tracing + FastAPIInstrumentor.instrument_app，请求产生带
+    # route/status 的 server span；门关不建 provider、不埋点，零出网
+    # 零每请求开销。敏感头永不入 span（见 observability/tracing.py）。
+    # 可观测性不得打断启动：失败只告警，服务照常。
+    try:
+        from ..observability.tracing import instrument_fastapi_app_from_env
+
+        if instrument_fastapi_app_from_env(app):
+            logger.info(
+                "OpenTelemetry HTTP tracing enabled "
+                "(OTEL_EXPORTER_OTLP_ENDPOINT configured)"
+            )
+    except Exception:  # noqa: BLE001 - 自检/可观测性不能影响服务
+        logger.warning("OpenTelemetry HTTP 接线失败（服务继续）", exc_info=True)
 
     return app
 

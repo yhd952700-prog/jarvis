@@ -264,6 +264,15 @@ lazy import, telemetry disabled). The relate embedded driver runs
 in-process; no Neo4j/FalkorDB server is bundled or contacted. Full
 license text: https://www.apache.org/licenses/LICENSE-2.0
 
+OpenTelemetry (Apache License 2.0, 2026-12-21): opentelemetry-api /
+opentelemetry-sdk / opentelemetry-exporter-otlp /
+opentelemetry-instrumentation-fastapi (and their opentelemetry-*
+transitives) are the sole tracing authority
+(src/observability/tracing.py). The gateway instruments FastAPI only
+when OTEL_EXPORTER_OTLP_ENDPOINT is configured; no Collector/Jaeger
+server is bundled. Full license text:
+https://www.apache.org/licenses/LICENSE-2.0
+
 Opik (Apache License 2.0, 2026-12-19): Python SDK local heuristic
 evaluation metrics only (src/evaluation/llm_eval.py); no Opik server
 is bundled or run, tracking/analytics disabled. Full inventory in

@@ -263,10 +263,13 @@ def _legacy_hit(messages: List[Dict[str, Any]],
         if str(item.get("id") or "") not in targets:
             continue
         try:
-            ts = parse_iso_datetime(str(item.get("created_at"))).timestamp()
+            ts: float | None = parse_iso_datetime(
+                str(item.get("created_at"))).timestamp()
         except (TypeError, ValueError):
-            return True
-        if now - ts <= DEDUPE_DEFAULT_TTL_SECONDS:
+            # Unparseable legacy timestamp: age unprovable, so the
+            # replay block stays (fail-closed dedupe, not success).
+            ts = None
+        if ts is None or now - ts <= DEDUPE_DEFAULT_TTL_SECONDS:
             return True
     return False
 

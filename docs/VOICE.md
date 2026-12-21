@@ -41,11 +41,12 @@ Bot 的耳朵和嘴都在本机跑：音频文件 -> 文字（faster-whisper 离
   `kokoro-v1.1-zh.onnx`（约 310MB）+ `voices-v1.1-zh.bin`（约 51MB）。
   中文发音走 `misaki[zh]`；默认声音 `zf_001`（女声）。
 - 依赖（`pyproject.toml` 语音段）：`faster-whisper>=1.2.1,<2.0`、
-  `kokoro-onnx>=0.4.0`、`misaki[zh]>=0.9.0`。`av>=14,<15`（PyAV）
+  `kokoro-onnx>=0.4.0`、`misaki[zh]>=0.9.0`。`av>=18.1,<19`（PyAV；options 须 >=18.1、
+  faster-whisper metadata_errors 须 <19）
   是运行期依赖：录音解码/下混/重采样唯一权威
   （`src/voice/audio_decode.py`，wav/mp3/m4a/webm/ogg/flac 统一
   解成 16k 单声道，不依赖本机 ffmpeg 二进制；av 19 与
-  faster-whisper 1.2.1 不兼容故钉 14.x，见 `stt.py` 的 wav 兜底）。
+  faster-whisper 1.2.1 不兼容故钉 18.1.x，见 `stt.py` 的 wav 兜底）。
 - 状态查询：`GET /v1/voice/status`（需登录）返回 STT/TTS 各自的
   `available` / `engine` / 模型位置，不触发下载。
 

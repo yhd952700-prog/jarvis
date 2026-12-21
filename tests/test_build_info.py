@@ -156,6 +156,9 @@ def test_runtime_build_info_file_env_unknown_and_mismatch(tmp_path, monkeypatch)
     info = runtime.build_info(refresh=True)
     assert info["version"] == APP_VERSION and info["version_mismatch"] == "0.1.0"
 
+    # 无注入且程序根无 .git（安装树）才 unknown；源码 checkout 有
+    # git 回退（见 test_backend_p0p1a_health_vault），此处钉住无 git 态。
+    monkeypatch.setattr(runtime, "_app_root", lambda: tmp_path)
     monkeypatch.setenv("JARVIS_BUILD_INFO_FILE", str(tmp_path / "missing.json"))
     monkeypatch.delenv("JARVIS_BUILD_COMMIT", raising=False)
     monkeypatch.delenv("JARVIS_BUILD_TIME", raising=False)
