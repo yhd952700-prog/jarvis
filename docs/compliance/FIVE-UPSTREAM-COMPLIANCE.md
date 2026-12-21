@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5905a861820cac53d345877a9ea0b707`, 107971 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `51c77aaf99d482cd7b8d7512fd59e3c3`, 108528 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3743,9 +3743,21 @@ SOFTWARE.
   refused); JARVIS document-limits criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 120th batch A: MCP preset core (2026-12-21)
+- sidecar/src/mcp-preset.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC mcp.presets
+  under the global_legacy envelope (payload
+  space_id/mcp_preset_space_id cross-space claim
+  refused); JARVIS mcp-preset criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e1ebe60021d063b9ba97e03644309d32`, 212136 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2687d59846ce1abcd45d8d1d5d932404`, 213793 bytes, verbatim)
 
 ````json
 {
@@ -6182,6 +6194,29 @@ SOFTWARE.
         "src/documents/generate.py"
       ],
       "wiring_status": "wired default on: document limits judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated status)",
+      "jarvis_path": "src/dual_engine/mcp_preset.py",
+      "jarvis_paths": [
+        "src/dual_engine/mcp_preset.py",
+        "sidecar/src/mcp-preset.ts",
+        "src/mcp_client/presets.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 120th batch A (2026-12-21): MCP preset status judgement (catalog lookup by stripped id first-match, four-state status priority not_added > added_disabled > connected > enabled_undiscovered over first same-name entry, discovered-tool dict/name selection, credential_configured tri-state, command-line part order, install env inclusion) moved to TypeScript sole authority sidecar/src/mcp-preset.ts (IPC mcp.presets, global_legacy envelope); Python judgement deleted, src/mcp_client/presets.py is an adapter extracting typed facts and refilling catalog/tool text locally; store registry/discovery/vault listing stays Python; core unavailable fails closed, no fabricated status.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/mcp-preset.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/mcp_client/presets.py"
+      ],
+      "wiring_status": "wired default on: MCP preset status judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

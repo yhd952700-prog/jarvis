@@ -1946,3 +1946,15 @@ SOFTWARE.
   refused); JARVIS document-limits criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 120th batch A: MCP preset core (2026-12-21)
+- sidecar/src/mcp-preset.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC mcp.presets
+  under the global_legacy envelope (payload
+  space_id/mcp_preset_space_id cross-space claim
+  refused); JARVIS mcp-preset criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
