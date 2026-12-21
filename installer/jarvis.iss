@@ -2443,7 +2443,7 @@ begin
       { 用户组同集删（第九十四批 C）：全机 /NOICONS 时
         InstallDelete 段 group 解析到公共组，用户组已知集
         此前无人删，取消开始菜单后用户组原样留着；单用户
-        时 {group} 已整组清过，此处逐个删为空操作。组名守卫
+        时 group 已整组清过，此处逐个删为空操作。组名守卫
         保 /GROUP= 验收隔离，不碰真实 Jarvis 组。 }
       if WizardGroupValue = 'Jarvis' then
       begin
