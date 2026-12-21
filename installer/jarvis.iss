@@ -3238,7 +3238,7 @@ end;
 { 卸载后程序目录清单外残留扫描（第一百一十九批 C，同 NSI
   整树删后复核与 zip 手动卸载指引确认程序目录已删口径；
   98C 只闭 NSI/zip 两面）：Inno 只删安装清单文件与
-  [UninstallDelete] 列明集，清单外运行残留——purge_pycache
+  UninstallDelete 列明集，清单外运行残留——purge_pycache
   失败留下的 __pycache__ 树（[UninstallRun] 忽略退出码、
   脚本自身吞 rmtree 错误）、非空的 logs/data/plugins
   （dirifempty 只删空目录）、被锁的 bootstrap.log/
