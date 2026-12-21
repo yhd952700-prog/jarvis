@@ -1351,6 +1351,29 @@
         "src/ai/reasoning_params.py"
       ],
       "wiring_status": "wired default on: reasoning params"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated pick verdict)",
+      "jarvis_path": "src/dual_engine/model_pick.py",
+      "jarvis_paths": [
+        "src/dual_engine/model_pick.py",
+        "sidecar/src/model-pick.ts",
+        "src/ai/auto_pick.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine seventieth batch A (2026-12-20): auto-pick judgement (pinned grade normalising to hard; light turns picking the cheapest priced candidate, ties keeping the first, or the first candidate when none is priced; hard turns using the default/reference model with no downgrade; reference fallback to the most expensive priced candidate, else the first, else none; savings estimation round((reference-picked)*tokens/1000,6) with unknown prices never reported as zero; empty-pool verdict) true-ported to TypeScript sole authority sidecar/src/model-pick.ts (IPC model.pick, global_legacy Space envelope guard, fail-closed no fallback); Python src/ai/auto_pick.py judgement deleted, adapter only over src/dual_engine/model_pick.py (user text, difficulty grading over that text, token estimation, candidate discovery, the model config store and every model id/name stay Python single truth; only typed facts -- difficulty enum, estimated token count, per-candidate price conversion facts -- cross IPC, never user text, a model id/name, a path or a credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/model-pick.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/auto_pick.py"
+      ],
+      "wiring_status": "wired default on: model pick"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

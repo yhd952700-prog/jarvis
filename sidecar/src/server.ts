@@ -113,6 +113,7 @@ import { dispatchOpsFleet } from "./ops-fleet.ts";
 import { dispatchRssStatus } from "./rss-status.ts";
 import { dispatchConnectivityStatus } from "./connectivity-status.ts";
 import { dispatchReasoningParams } from "./reasoning-params.ts";
+import { dispatchModelPick } from "./model-pick.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -459,7 +460,8 @@ async function dispatch(
     case "ops.fleet":
     case "rss.status":
     case "connectivity.status":
-    case "reasoning.params": {
+    case "reasoning.params":
+    case "model.pick": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -869,6 +871,12 @@ async function dispatch(
                                               })
                                           : method === "reasoning.params"
                                             ? dispatchReasoningParams({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "model.pick"
+                                            ? dispatchModelPick({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

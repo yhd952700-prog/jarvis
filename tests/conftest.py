@@ -1974,3 +1974,22 @@ def _reasoning_params_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _model_pick_ts_core(monkeypatch):
+    """Model pick judgement sole authority is the TS core
+    (dual70 A): inject the explicit one-shot test transport so
+    auto-pick tests judge through
+    sidecar/src/model-pick.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.model_pick as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

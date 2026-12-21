@@ -265,6 +265,7 @@ export const METHOD_SCHEMAS: Record<
   "rss.status": opMethod(1),
   "connectivity.status": opMethod(1),
   "reasoning.params": opMethod(1),
+  "model.pick": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

@@ -1428,3 +1428,22 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   不编造参数/标签结论
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+- Paperclip dual-engine model pick — MIT License，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，判定形态移植于
+  sidecar/src/model-pick.ts（上游
+  packages/shared/src/validators/*，目录级 packages/shared
+  package.json license=MIT、根 LICENSE MIT，无上游根 NOTICE，
+  无 enterprise/ee 路径）；自动选模型判定（pinned→hard、
+  light 选最便宜已定价/全未定价选首个、hard 用默认不降级、
+  默认参照回落最贵已定价、节省估算与未知价永不报 0、
+  空候选判定）
+  自 Python ai/auto_pick.py 移入本核
+  （Python 适配 src/dual_engine/model_pick.py，
+  用户文本、难度分级、token 估算、候选发现、模型配置中心、
+  model id/name 留 Python，
+  仅 typed facts 进 IPC，用户文本、model id/name、路径、凭证不进；
+  global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（调用抛错）
+  不编造选型结论
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

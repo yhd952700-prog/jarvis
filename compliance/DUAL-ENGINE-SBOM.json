@@ -1201,6 +1201,21 @@
       "sbom_component_name": "paperclip/dual-engine-reasoning-params",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/auto_pick.py Python judgement deleted (auto-pick judgement (pinned grade normalising to hard; light cheapest-priced/first-unpriced pick; hard default/reference no downgrade; reference fallback most-expensive-priced/first/none; savings estimation with unknown price never zero; empty-pool verdict)); module is now an adapter over src/dual_engine/model_pick.py (user text, difficulty grading, token estimation, candidate discovery, model config store and model id/name stay Python single truth; only typed facts -- difficulty enum, estimated token count, per-candidate price conversion facts -- cross IPC, never user text, a model id/name, a path or credential), sidecar unavailable fails closed (call raises), never a fabricated pick verdict",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-model-pick",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares MIT, covered by repository root LICENSE (MIT); no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS model-pick rules moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/model-pick.ts (IPC model.pick; Python adapter src/dual_engine/model_pick.py + src/ai/auto_pick.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-model-pick",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -1087,3 +1087,13 @@ SOFTWARE.
   space_id/reasoning_params_space_id cross-space claim
   refused); JARVIS reasoning-params rules preserved verbatim
   (80000-case differential parity vs deleted Python, 0 mismatches).
+## Dual-engine seventieth batch A: model pick core (2026-12-20)
+- sidecar/src/model-pick.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC model.pick with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/model_pick_space_id cross-space claim
+  refused); JARVIS model-pick rules preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
