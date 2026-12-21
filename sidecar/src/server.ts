@@ -126,6 +126,7 @@ import { dispatchKnowledgeGate } from "./knowledge-gate.ts";
 import { dispatchVerificationChecklist } from "./verification-checklist.ts";
 import { dispatchDelegationRegistry } from "./delegation-registry.ts";
 import { dispatchGoldenGate } from "./golden-gate.ts";
+import { dispatchAlertRule } from "./alert-rule.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -485,7 +486,8 @@ async function dispatch(
     case "knowledge.gate":
     case "verification.checklist":
     case "delegation.registry":
-    case "golden.gate": {
+    case "golden.gate":
+    case "alert.rule": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -973,6 +975,12 @@ async function dispatch(
                                               })
                                           : method === "golden.gate"
                                             ? dispatchGoldenGate({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "alert.rule"
+                                            ? dispatchAlertRule({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -2885,3 +2885,50 @@ def test_uninstall_entry_comments_all_faces() -> None:
         "ProgramFallback", 1)[0]
     assert post.count(f"'Comments', '{comments}'") >= 3, (
         "ISS 覆盖旧登记未回填 Comments（NSI 项与两蜂巢 _is1 项）")
+
+
+
+def test_uninstall_entry_contact_all_faces() -> None:
+    """Eighty-third C: 79C/80C wired the publisher, update and
+    support links, 81C unified the display name and 82C added
+    the product description, yet no face wrote the standard
+    Contact value on its uninstall entry -- Apps & Features /
+    Programs and Features details showed no contact for the
+    same product however it was installed, and the 63C
+    cross-face sync never backfilled it either.  ISS must
+    declare AppContact (Inno writes Contact on its own _is1
+    entry), NSI must register Contact itself, and the PS1 and
+    ISS same-dir syncs must backfill it on pre-existing
+    same-dir entries of both faces -- never creating another
+    face's entry.  The zip face owns no entry; its overlay
+    path is the PS1 backfill.  One contact everywhere: the
+    company mailbox and WhatsApp number.
+    """
+    contact = "info@liuhaoglobal.com · WhatsApp +852 9871 8421"
+    bs = chr(92)
+    uninstall_key = (
+        f"Software{bs}Microsoft{bs}Windows{bs}CurrentVersion"
+        f"{bs}Uninstall{bs}Jarvis"
+    )
+    # ISS declares the contact so Inno writes Contact.
+    assert f"AppContact={contact}" in ISS, (
+        "ISS 未声明 AppContact，_is1 登记无联系方式")
+    # NSI registers Contact on its own entry.
+    assert (
+        f'WriteRegStr HKLM "{uninstall_key}" "Contact" "{contact}"'
+    ) in NSI, "NSI 卸载登记未写 Contact，详情无联系方式"
+    # PS1 backfills Contact inside the same-dir sync for the
+    # NSI entry and the ISS _is1 entries, same text.
+    sync = PS1.split("# 跨面卸载项版本同步", 1)[1].split(
+        "# 升级环境下发", 1)[0]
+    assert sync.count('-Name "Contact"') == 2, (
+        "PS1 覆盖旧登记未回填 Contact（NSI 项与 _is1 项）")
+    assert sync.count(f'-Value "{contact}"') == 2, (
+        "PS1 回填联系方式与三面统一文案不一致")
+    # ISS backfills Contact in its same-dir sync: the NSI
+    # entry plus both _is1 hives (the hive Inno did not write
+    # this run would otherwise keep the missing value).
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    assert post.count(f"'Contact', '{contact}'") >= 3, (
+        "ISS 覆盖旧登记未回填 Contact（NSI 项与两蜂巢 _is1 项）")

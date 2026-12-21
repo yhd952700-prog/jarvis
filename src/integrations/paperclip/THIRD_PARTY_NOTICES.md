@@ -1207,3 +1207,31 @@ SOFTWARE.
   不编造 passed/no_baseline 判定
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine eighty-third batch A: alert rule core (2026-12-20)
+- sidecar/src/alert-rule.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC alert.rule with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/alert_rule_space_id cross-space claim
+  refused); JARVIS alert rule criteria preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
++ Paperclip dual-engine alert rule — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/alert-rule.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  指标告警规则判定（阈值算子真值表、未知算子不触发、
+  enabled 门、批量转移：缺指标跳过不恢复、新触发派发入
+  历史、持续触发只刷新、恢复/禁用/未知算子自动恢复）
+  自 Python observability/alerts/models.py 移入本核
+  （Python 适配 src/dual_engine/alert_rule.py，
+  规则注册表、告警构造文案、store 与通知派发留 Python，
+  仅 typed facts 进 IPC，规则 id/名称/指标名/文案/tags/
+  receiver/凭证不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（不编造告警、
+  不编造恢复、firing 状态不动）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。

@@ -278,6 +278,7 @@ export const METHOD_SCHEMAS: Record<
   "verification.checklist": opMethod(1),
   "delegation.registry": opMethod(1),
   "golden.gate": opMethod(1),
+  "alert.rule": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

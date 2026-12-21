@@ -2233,3 +2233,23 @@ def _golden_gate_ts_core(monkeypatch):
     client = contract.oneshot_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _alert_rule_ts_core(monkeypatch):
+    """Alert rule sole authority is the TS core
+    (dual83 A): inject the explicit one-shot test transport so
+    alert tests judge through
+    sidecar/src/alert-rule.ts, never a Python copy.
+    Scoped to this core only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.alert_rule as contract
+
+    client = contract.oneshot_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

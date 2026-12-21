@@ -7898,3 +7898,114 @@ def test_shutdown_grace_captures_descendant_spawned_during_drain(tmp_path):
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=5)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_respawn_spawn_failure_dead_child_live_grandchild_blocks(tmp_path):
+    """Regression (83B): survivor aliveness is group/descendant
+    aware everywhere since 81B (status, stop, reap), but the
+    monitor respawn's spawn-failure verdict was still poll-only.
+    A respawn that failed after spawning a setsid grandchild --
+    the failed child itself dead, the captured grandchild
+    surviving the containment kill (unkillable/D-state model) --
+    read as no survivor, so the monitor kept respawning beside
+    the live orphan (and an estop/stop abort would refund and
+    pause, then respawn beside it after the clear) instead of
+    landing survivor-blocked FAILED for the monitor reap. The
+    spawn containment's install-vs-append choice was poll-only
+    the same way, overwriting a dead-proc / live-grandchild
+    reported survivor instead of tracking the new one beside it.
+    One group-aware truth on the spawn-failure path too."""
+    import json as _json
+
+    count_file = tmp_path / "spawns.txt"
+    pid_file = tmp_path / "gc-pids.txt"
+    fake_entry = tmp_path / "fake-entry.js"
+    fake_entry.write_text(
+        "const {spawn} = require('child_process');\n"
+        "const fs = require('fs');\n"
+        f"fs.appendFileSync({_json.dumps(str(count_file))}, 'x');\n"
+        "const gc = spawn(process.execPath,\n"
+        "  ['-e', 'setTimeout(() => {}, 60000)'],\n"
+        "  {detached: true, stdio: 'ignore'});\n"
+        "gc.unref();\n"
+        f"fs.appendFileSync({_json.dumps(str(pid_file))},"
+        "  String(gc.pid) + '\\n');\n"
+        "setTimeout(() => process.exit(1), 400);\n",
+        encoding="utf-8")
+    base = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.05,
+        backoff_max_s=0.2, health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0)
+    sup = SidecarSupervisor(base)
+    sup.start()
+    gc_pids = []
+    try:
+        old_pid = sup.pid
+        assert old_pid is not None
+        # Respawn attempts run the failing entry; its containment
+        # kill cannot kill the setsid grandchild (D-state model:
+        # the kill is attempted, the grandchild survives it).
+        sup._config = SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=3.0,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.05,
+            backoff_max_s=0.2, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0, server_entry=fake_entry)
+
+        def unkillable_grandchild(child, wait_s=5.0):
+            if child.proc.poll() is None:
+                child.proc.kill()
+                child.proc.wait(timeout=5)
+            return False
+
+        sup._kill_child = unkillable_grandchild  # type: ignore[method-assign]
+        os.kill(old_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: count_file.exists()
+            and len(count_file.read_text(encoding="utf-8")) >= 1,
+            timeout_s=15.0), sup.status()
+        # Give an erroneous retry loop room to respawn beside the
+        # orphan; a survivor-blocked recovery spawns no more.
+        time.sleep(1.5)
+        spawns = len(count_file.read_text(encoding="utf-8"))
+        gc_pids = [int(line) for line in
+                   pid_file.read_text(encoding="utf-8").splitlines()
+                   if line.strip()]
+        assert spawns == 1, (
+            f"monitor respawned {spawns} times beside a live "
+            f"setsid grandchild of the failed respawn: "
+            f"{sup.status()}")
+        assert sup.state is SupervisorState.FAILED, sup.status()
+        assert gc_pids
+        assert _pid_alive(gc_pids[0])
+        status = sup.status()
+        assert status["survivor_auto_recovery"] is True, status
+        assert status["needs_manual_restart"] is False, status
+        assert "did not die" in (status["last_error"] or ""), status
+        # Once the grandchild is killable again the monitor reaps
+        # it and resumes the same bounded recovery to a healthy
+        # real child; no orphan is left beside it.
+        sup._config = base
+        del sup._kill_child
+        assert wait_until(
+            lambda: sup.state is SupervisorState.RUNNING
+            and not _pid_alive(gc_pids[0]),
+            timeout_s=20.0), sup.status()
+        assert sup.health()["status"] == "ok"
+        assert sup.pid not in (None, old_pid)
+    finally:
+        if "_kill_child" in sup.__dict__:
+            del sup._kill_child
+        sup._config = base
+        sup.stop()
+        if pid_file.exists():
+            gc_pids = [int(line) for line in
+                       pid_file.read_text(
+                           encoding="utf-8").splitlines()
+                       if line.strip()]
+        for gc_pid in gc_pids:
+            if _pid_alive(gc_pid):
+                os.kill(gc_pid, signal.SIGKILL)
