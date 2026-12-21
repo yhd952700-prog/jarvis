@@ -2343,7 +2343,7 @@ begin
     else if C = '"' then
       Result := Result + '\"'
     else if Ord(C) < 32 then
-      Result := Result + '\u' + IntToHex(Ord(C), 4)
+      Result := Result + '\u' + Format('%.4x', [Ord(C)])
     else
       Result := Result + C;
   end;
