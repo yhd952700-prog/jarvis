@@ -52,6 +52,10 @@ def auth_env(monkeypatch, tmp_path):
     secrets_file = tmp_path / "auth_secrets.json"
     monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE", str(humans_file))
     monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    # 身份库 fail-closed：无完整性键时存盘行重载全被拒。
+    monkeypatch.setenv(
+        "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "gateway-auth-test-key"
+    )
     monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE", str(secrets_file))
     monkeypatch.delenv("JARVIS_AUTH_TTL_SECONDS", raising=False)
 
@@ -266,9 +270,10 @@ class TestAuthenticate:
 
         assert result["principal"] == "xin.hongda"
         assert result["display_name"] == "张三"
-        # 新注册人类默认最低权限：内核给人形身份写的是 L0（人类主权），但
-        # 网关只在显式授予 owner 时才允许令牌携带 L0。没有权限 → L7。
-        assert result["scope"] == "L7"
+        # 单用户模式：首个人类即主人根节点（depth 0），scope 按 depth
+        # 派生为 L0（docs/account-hierarchy.md §2.4 定稿）。旧断言 L7
+        # 是 depth 派生前的口径，已陈旧。
+        assert result["scope"] == "L0"
         assert result["client"] == "mobile"
         assert result["token_type"] == "bearer"
         assert result["expires_in"] > 0
@@ -523,7 +528,8 @@ class TestProtectedRouters:
 
     #: Every router the console calls after signing in.
     PROTECTED = (
-        "/v1/chat/stats",
+        # /v1/chat/stats 默认会话无主人时按隔离设计中性 404，不作 200 探针。
+        "/v1/workbench/bots",
         "/v1/chat/sessions",
         "/v1/dashboard/summary",
         "/v1/dashboard/roster",

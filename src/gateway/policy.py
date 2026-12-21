@@ -471,6 +471,44 @@ def require_admin_principal(payload=Depends(require_bearer_payload)) -> str:
     return subject
 
 
+def require_revoke_principal(payload=Depends(require_bearer_payload)) -> str:
+    """撤销 grant 专用门：admin 声称 + 活账号节点，子树约束在 handler。
+
+    require_admin_principal 要求活树 root，会把 handler 的子树中性
+    404 逻辑变死代码（成员管理员永远进不来、root 又全局可撤）。
+    撤销的真守卫是 handler 的子树判定：本门只挡无声称与树外主体，
+    跨子树一律 handler 中性 404，不泄漏存在性。
+    """
+    subject, metadata = _human_claims(payload)
+    if not _is_admin_claim(payload, metadata):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "该操作需要管理员权限，本次操作没有完成。"
+                "请用管理员账号执行，或让管理员授予权限后再试。"
+            ),
+        )
+    from .space_guard import principal_is_root
+
+    if principal_is_root(subject):
+        return subject
+    try:
+        from ..kernels.identity import get_identity_manager
+
+        node = get_identity_manager().get_account(subject)
+    except Exception:  # noqa: BLE001 - 查不到节点按树外拒绝
+        node = None
+    if node is None or not node.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "该操作需要管理员权限，本次操作没有完成。"
+                "请用管理员账号执行，或让管理员授予权限后再试。"
+            ),
+        )
+    return subject
+
+
 #: Account scopes that authorise a *write* on shared/global state.
 #:
 #: The viewer role preset (``ROLE_PRESETS["viewer"]`` in
@@ -968,7 +1006,7 @@ def get_approval(
 def revoke_approval(
     grant_id: str,
     reason: str = "",
-    principal: str = Depends(require_admin_principal),
+    principal: str = Depends(require_revoke_principal),
     payload=Depends(require_bearer_payload),
 ) -> Dict[str, Any]:
     """撤销一条审批凭据（审计留痕）。重复撤销幂等。
