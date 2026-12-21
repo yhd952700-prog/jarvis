@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8d98e2b0934baf30c9e0afbefe665943`, 97346 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0ac4c633709249e4fe2009eeca551b53`, 97908 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -3525,9 +3525,21 @@ SOFTWARE.
   refused); JARVIS aggregate-result criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 102nd batch A: skill usage core (2026-12-21)
+- sidecar/src/skill-usage.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC skill.usage with
+  global_legacy envelope guard (payload
+  space_id/skill_usage_space_id cross-space claim
+  refused); JARVIS skill-usage criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5257df4c436a1e6df7d1d233e63a94e6`, 176180 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `0903e86f24654208b300d6ca59308cec`, 178098 bytes, verbatim)
 
 ````json
 {
@@ -5550,6 +5562,29 @@ SOFTWARE.
         "src/ai/orchestration.py"
       ],
       "wiring_status": "wired default on: orchestration aggregate judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed with RuntimeError)",
+      "jarvis_path": "src/dual_engine/skill_usage.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_usage.py",
+        "sidecar/src/skill-usage.ts",
+        "src/gateway/skill_library.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 102nd batch A (2026-12-21): skill usage aggregation judgement (audit-row start / finish / approval_requested counts, ok / failed split, last_run_at / last_status conditional update, unknown-event zero buckets, empty-skill and malformed-line skips, old non-dict row error order, -runs_started / skill_id sort and totals) true-ported to TypeScript sole authority sidecar/src/skill-usage.ts (IPC skill.usage, global_legacy envelope guard, fail-closed no fallback); Python src/gateway/skill_library.py usage_stats judgement deleted, adapter only over src/dual_engine/skill_usage.py (audit files, skill ids, skill names and status text stay Python; only typed facts -- row kind, opaque skill index and sort rank, event category, status_ok boolean, ts sort rank -- cross IPC). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-usage.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_library.py"
+      ],
+      "wiring_status": "wired default on: skill usage aggregation judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

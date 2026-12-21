@@ -1749,6 +1749,16 @@ class SidecarSupervisor:
                 self._last_error = str(
                     getattr(exc, "message", exc))[:300]
             self._set_state(SupervisorState.FAILED)
+            # Cleanup reaper twin of the Exception landing
+            # above (102B): an interrupted start whose
+            # containment registered a kill survivor (verify
+            # or spawn) landed FAILED with no reaper owning
+            # it, so it stood until a manual restart noticed
+            # -- the Exception path already reaps it
+            # automatically, FAILED truth preserved.
+            with contextlib.suppress(Exception):
+                self._maybe_start_cleanup_monitor(
+                    generation, preserve_failed=True)
             raise
         with self._lock:
             latched = self._emergency_stopped
@@ -3695,12 +3705,28 @@ class SidecarSupervisor:
         # in the aux ledger, honest.
         try:
             capture = self._start_descendant_capture(proc)
-        except Exception:
+        except BaseException:
             self._contain_verify_proc(proc)
             raise
         try:
             return self._verify_node_captured(
                 proc, executable, source, verify_timeout)
+        except BaseException:
+            # Interrupted verify backstop (102B): the captured
+            # body contains with its reader where it can, but
+            # an interruption before the reader exists (or in
+            # a segment it does not cover) must not leave the
+            # verify runtime alive in no registry for manual
+            # restart to spawn beside. Already-registered
+            # survivors stand; a clean containment re-run over
+            # a dead proc is a no-op.
+            with self._lock:
+                registered = any(
+                    c is not None and c.proc is proc
+                    for c in (self._child, *self._survivors))
+            if not registered:
+                self._contain_verify_proc(proc)
+            raise
         finally:
             self._stop_descendant_capture(capture)
 
@@ -3742,92 +3768,115 @@ class SidecarSupervisor:
         try:
             reader = self._start_aux_thread(
                 "dual-engine-node-verify", _read_version)
-        except Exception:
+        except BaseException:
             self._contain_verify_proc(proc)
             raise
-        deadline = time.monotonic() + verify_timeout
-        while proc.poll() is None and not overflow:
-            if time.monotonic() >= deadline:
-                break
-            try:
-                # Emergency stop aborts the verify wait too
-                # (57B): the spawn behind it must never start
-                # under the stop, and the lifecycle holder
-                # must not sit out the verify bound first.
-                self._raise_if_spawn_estop()
-                self._raise_if_spawn_stop()
-            except (_SpawnAbortedByEstop,
-                    _SpawnAbortedByStop):
-                # A survivor registers here (84B) so the abort
-                # branch lands FAILED + cleanup reap instead
-                # of STOPPED over the orphan.
+        try:
+            deadline = time.monotonic() + verify_timeout
+            while proc.poll() is None and not overflow:
+                if time.monotonic() >= deadline:
+                    break
+                try:
+                    # Emergency stop aborts the verify wait too
+                    # (57B): the spawn behind it must never start
+                    # under the stop, and the lifecycle holder
+                    # must not sit out the verify bound first.
+                    self._raise_if_spawn_estop()
+                    self._raise_if_spawn_stop()
+                except (_SpawnAbortedByEstop,
+                        _SpawnAbortedByStop):
+                    # A survivor registers here (84B) so the abort
+                    # branch lands FAILED + cleanup reap instead
+                    # of STOPPED over the orphan.
+                    self._contain_verify_proc(proc, reader)
+                    raise
+                time.sleep(0.01)
+            if overflow:
+                contained = self._contain_verify_proc(proc, reader)
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"Node runtime --version output exceeds {cap} "
+                    "bytes; refusing corrupt/fake runtime"
+                    + ("" if contained else
+                       f"; child pid={proc.pid} did not die after "
+                       "kill; manual restart required"),
+                )
+            if proc.poll() is None:
+                contained = self._contain_verify_proc(proc, reader)
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"cannot execute Node runtime ({source}) "
+                    f"{executable!r}: --version timed out after "
+                    f"{verify_timeout:g} seconds"
+                    + ("" if contained else
+                       f"; child pid={proc.pid} did not die after "
+                       "kill; manual restart required"),
+                )
+            # The runtime exited; sweep any grandchild still holding
+            # the pipe (it would otherwise outlive the verify) and
+            # give the reader a bounded moment to drain. A sweep
+            # survivor fails verify closed (84B): passing here
+            # spawned the real child beside the live orphan, which
+            # no report or reaper owned.
+            contained = self._contain_verify_proc(proc, reader)
+            if not contained:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    f"Node runtime --version child pid={proc.pid} "
+                    "did not die after kill; manual restart "
+                    "required",
+                )
+            if proc.returncode != 0:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "Node runtime --version failed",
+                )
+            version_text = b"".join(chunks).decode(
+                "utf-8", errors="replace").strip()
+            if len(version_text) > 128:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "Node runtime --version output is not a version "
+                    f"line ({len(version_text)} chars); refusing "
+                    "corrupt/fake runtime",
+                )
+            version = require_supported_node(version_text)
+            if source == "bundled" and version != PINNED_NODE_VERSION:
+                # Fail-closed: the bundled runtime is the pinned supply
+                # chain; a wrong bundled Node means a corrupt/wrong
+                # payload, never a reason to silently use system Node.
+                pin = ".".join(str(part) for part in PINNED_NODE_VERSION)
+                found = ".".join(str(part) for part in version)
+                raise SidecarError(
+                    ErrorCode.NODE_VERSION_UNSUPPORTED,
+                    f"bundled Node must be exactly v{pin} (pinned), "
+                    f"found v{found} at {executable!r}; "
+                    "refusing to fall back to system Node",
+                )
+            self._node_version = "v" + ".".join(
+                str(part) for part in version)
+        except BaseException:
+            # Interrupted verify containment (102B):
+            # 101B landed an interrupted stop and the
+            # spawn containment already covers an
+            # interrupted spawn, but a Ctrl-C in this
+            # wait propagated straight out, leaving the
+            # verify runtime alive in no registry
+            # (FAILED, pid=None, orphaned=[]) for manual
+            # restart to spawn beside. Contain with the
+            # reader (the 99B pipe-holder truth) and
+            # register any survivor, then re-raise the
+            # original interruption untouched. Paths that
+            # already contained and registered stand; a
+            # clean re-run over a dead proc is a no-op.
+            with self._lock:
+                registered = any(
+                    c is not None and c.proc is proc
+                    for c in (self._child,
+                              *self._survivors))
+            if not registered:
                 self._contain_verify_proc(proc, reader)
-                raise
-            time.sleep(0.01)
-        if overflow:
-            contained = self._contain_verify_proc(proc, reader)
-            raise SidecarError(
-                ErrorCode.SIDECAR_STARTUP_FAILED,
-                f"Node runtime --version output exceeds {cap} "
-                "bytes; refusing corrupt/fake runtime"
-                + ("" if contained else
-                   f"; child pid={proc.pid} did not die after "
-                   "kill; manual restart required"),
-            )
-        if proc.poll() is None:
-            contained = self._contain_verify_proc(proc, reader)
-            raise SidecarError(
-                ErrorCode.SIDECAR_STARTUP_FAILED,
-                f"cannot execute Node runtime ({source}) "
-                f"{executable!r}: --version timed out after "
-                f"{verify_timeout:g} seconds"
-                + ("" if contained else
-                   f"; child pid={proc.pid} did not die after "
-                   "kill; manual restart required"),
-            )
-        # The runtime exited; sweep any grandchild still holding
-        # the pipe (it would otherwise outlive the verify) and
-        # give the reader a bounded moment to drain. A sweep
-        # survivor fails verify closed (84B): passing here
-        # spawned the real child beside the live orphan, which
-        # no report or reaper owned.
-        contained = self._contain_verify_proc(proc, reader)
-        if not contained:
-            raise SidecarError(
-                ErrorCode.SIDECAR_STARTUP_FAILED,
-                f"Node runtime --version child pid={proc.pid} "
-                "did not die after kill; manual restart "
-                "required",
-            )
-        if proc.returncode != 0:
-            raise SidecarError(
-                ErrorCode.SIDECAR_STARTUP_FAILED,
-                "Node runtime --version failed",
-            )
-        version_text = b"".join(chunks).decode(
-            "utf-8", errors="replace").strip()
-        if len(version_text) > 128:
-            raise SidecarError(
-                ErrorCode.SIDECAR_STARTUP_FAILED,
-                "Node runtime --version output is not a version "
-                f"line ({len(version_text)} chars); refusing "
-                "corrupt/fake runtime",
-            )
-        version = require_supported_node(version_text)
-        if source == "bundled" and version != PINNED_NODE_VERSION:
-            # Fail-closed: the bundled runtime is the pinned supply
-            # chain; a wrong bundled Node means a corrupt/wrong
-            # payload, never a reason to silently use system Node.
-            pin = ".".join(str(part) for part in PINNED_NODE_VERSION)
-            found = ".".join(str(part) for part in version)
-            raise SidecarError(
-                ErrorCode.NODE_VERSION_UNSUPPORTED,
-                f"bundled Node must be exactly v{pin} (pinned), "
-                f"found v{found} at {executable!r}; "
-                "refusing to fall back to system Node",
-            )
-        self._node_version = "v" + ".".join(
-            str(part) for part in version)
+            raise
 
     def _spawn_and_handshake(self) -> _Child:
         # Never spawn a fresh process under a stop that landed
