@@ -8654,3 +8654,70 @@ def test_concurrent_control_calls_bounded_not_thread_pileup():
         sup._child.client = real_client
         sup.stop()
     assert sup.is_fully_stopped()
+
+
+def test_abandoned_decision_cap_reserved_against_concurrent_wave():
+    # 92B: the 90B abandoned-thread cap was only checked at
+    # call entry, with no reservation for the calls already in
+    # flight that may yet abandon. With 47 hung abandoned
+    # threads standing, a fresh wave of 48 concurrent calls all
+    # passed the entry check (47 < 48) and then abandoned
+    # together -- 95 hung threads + connections, nearly twice
+    # the cap, eating the server connection budget the cap
+    # exists to protect (91B made the control-plane check and
+    # registration one atomic lock segment; the decision plane
+    # registered only at abandon time). In-flight calls must
+    # reserve against the same bound: abandoned + in-flight
+    # per child never exceeds the call-slot cap, excess callers
+    # fail fast like the breaker.
+    import threading
+
+    from src.dual_engine.client import SidecarTimeout
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=2.0,
+        request_timeout_s=5.0, health_probe_interval_s=60.0,
+    )
+    sup = SidecarSupervisor(config)
+    sup.start()
+    release = threading.Event()
+    real_client = sup._child.client
+    invocations = []
+
+    class HungClient:
+        def call(self, method, params=None, timeout_s=None,
+                 cancel_event=None, space_id=None):
+            invocations.append(method)
+            release.wait(timeout=30)
+            return {"status": "ok"}
+
+    sup._child.client = HungClient()  # type: ignore[assignment]
+    try:
+        def wave(count):
+            def one():
+                with pytest.raises(SidecarTimeout):
+                    sup.call("probe.echo", {}, timeout_s=0.2)
+
+            callers = [
+                threading.Thread(target=one) for _ in range(count)]
+            for caller in callers:
+                caller.start()
+            for caller in callers:
+                caller.join(timeout=10.0)
+
+        # First wave: 47 calls abandon, hung threads stand.
+        wave(47)
+        assert len(invocations) == 47
+        # Second wave: only one more hung thread fits under the
+        # cap; the other 47 callers must fail fast instead of
+        # each spawning a thread that abandons past the bound.
+        wave(48)
+        assert len(invocations) <= 48, (
+            f"abandoned decision threads piled past the cap "
+            f"under a concurrent wave: {len(invocations)} client "
+            f"invocations (47 standing + 48 concurrent)")
+    finally:
+        release.set()
+        sup._child.client = real_client
+        sup.stop()
+    assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
