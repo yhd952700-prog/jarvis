@@ -49,3 +49,11 @@ TMPDIR=/tmp python scripts/ops/backup_restore_drill.py --port 18773 --evidence d
 - 「目标目录不是空目录」：换空目录；确要原地恢复走备份页（有恢复前快照）。
 - 恢复后登不进去：确认 `JARVIS_DATA_DIR` 指向恢复目录、模型 Key 已重填、vault 凭证已重录/KEK 已单独恢复。
 - 自动备份打不开（换机）：`backup.key` 机器绑定本就如此，改用口令加密包。
+
+## 恢复钥匙（Hughes 2026-12-21 批准口径）
+
+备份只放本地、加密；恢复钥匙由机主本人手写保管，不上云、不进聊天、不与备份同放。
+
+- 导出（源机，备份密钥已存在时）：`backup recovery-export`（口令经 `JARVIS_BACKUP_PASSWORD` 或 `--password`，至少 8 字符）→ 打印恢复钥匙文本，机主手抄/打印保管；口令只记在机主手写纸上，程序不保存。
+- 导入（新机）：`backup recovery-import --input <钥匙文本文件>` + 同一口令 → 归档密钥按新机机器绑定重新包裹落盘，旧的本地加密自动备份随即可恢复。本机已有不同密钥时默认拒绝覆盖，确认才加 `--overwrite`（现有备份随之作废）。
+- 错口令/文本抄错：fail-closed，不写任何文件。恢复钥匙文本不含明文密钥，没有口令打不开。
