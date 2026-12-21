@@ -8188,3 +8188,84 @@ def test_captured_grandchild_respawn_after_child_death_swept(tmp_path):
         for pid in (gc_pid, ggc_pid):
             if pid is not None and _pid_alive(pid):
                 os.kill(pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid is POSIX")
+def test_monitor_capture_cadence_not_bound_to_probe_interval(tmp_path):
+    """Regression (86B): the monitor captured the descendant tree
+    only on the health-probe cadence (default 5s, configurable to
+    an hour), first capture one full interval after install. A
+    setsid grandchild spawned after install (an in-flight computer
+    action) whose child then crashed inside that window was never
+    captured: after the crash it was reparented, the respawn sweep
+    could not see it, and the replacement ran beside a live orphan
+    with status showing no trace. Survivor trees had no periodic
+    capture at all between reap ticks, so a captured grandchild
+    that spawned its own descendant and then died inside the reap
+    interval lost the next generation the same way (85B roots only
+    help while the captured root still lives). Capture must run on
+    its own short cadence for the child and every survivor,
+    decoupled from the health-probe interval."""
+    import json as _json
+
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        # Spawn after install, so neither the spawn-wait capture
+        # nor the install capture can record the grandchild; only
+        # the monitor's periodic capture can.
+        "setTimeout(() => {\n"
+        '  const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: "ignore", detached: true});\n'
+        "  gc.unref();\n"
+        '  fs.appendFileSync(new URL("./gc.pids", import.meta.url),'
+        ' String(gc.pid) + "\\n");\n'
+        "}, 2500);\n"
+        f'await import({_json.dumps(real_entry.as_uri())});\n',
+        encoding="utf-8")
+    sup = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        backoff_base_s=0.1, backoff_max_s=1.0,
+        # A long probe interval is legitimate configuration; it
+        # must not stretch the descendant-capture window with it.
+        health_probe_interval_s=30.0, health_probe_timeout_s=2.0))
+    gc_pids: list[int] = []
+    try:
+        sup.start()
+        assert wait_until(
+            lambda: (entry_dir / "gc.pids").exists(),
+            timeout_s=10.0)
+        # Room for several decoupled capture ticks, far inside
+        # the 30s probe interval.
+        time.sleep(1.0)
+        sup.kill_child_for_test()
+        sup.ensure_running(wait_s=15.0)
+        gc_pids = [int(line) for line in
+                   (entry_dir / "gc.pids").read_text(
+                       encoding="utf-8").splitlines() if line.strip()]
+        assert gc_pids
+        assert wait_until(lambda: not _pid_alive(gc_pids[0]),
+                          timeout_s=5.0), (
+            "setsid grandchild spawned after install orphaned "
+            "beside the respawn: monitor capture waited out the "
+            "health-probe interval")
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert sup.is_fully_stopped(), sup.status()
+    finally:
+        sup.stop()
+        if (entry_dir / "gc.pids").exists():
+            gc_pids = [int(line) for line in
+                       (entry_dir / "gc.pids").read_text(
+                           encoding="utf-8").splitlines()
+                       if line.strip()]
+        for gc_pid in gc_pids:
+            if _pid_alive(gc_pid):
+                os.kill(gc_pid, signal.SIGKILL)

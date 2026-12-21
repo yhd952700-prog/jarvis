@@ -3910,7 +3910,26 @@ class SidecarSupervisor:
 
     def _monitor_loop(self, generation: int) -> None:
         next_probe = time.monotonic() + self._config.health_probe_interval_s
-        next_capture = next_probe
+        # Descendant capture runs on its own short cadence
+        # (86B), not the health-probe interval: capture was
+        # bound to the probe tick (default 5s, configurable to
+        # an hour, first capture one full interval after
+        # install), so a setsid grandchild spawned after
+        # install whose child crashed inside that window was
+        # reparented before any capture recorded it and the
+        # respawn ran beside a live orphan no surface showed.
+        # Survivor trees had no periodic capture between reap
+        # ticks at all, losing the next generation the same
+        # way when a captured grandchild spawned its own
+        # descendant and then died inside the reap interval
+        # (the 85B captured roots only help while the root
+        # still lives). The /proc scan is sub-millisecond on
+        # a typical host; 0.25s keeps the spawn-to-crash
+        # window two orders below the default probe interval
+        # without the spawn wait's 0.05s busy cadence.
+        capture_interval = min(
+            self._config.health_probe_interval_s, 0.25)
+        next_capture = time.monotonic()
         next_reap = time.monotonic()
         try:
             while self._generation_current(generation):
@@ -3924,6 +3943,21 @@ class SidecarSupervisor:
                 if child is None and not survivors:
                     return
                 now = time.monotonic()
+                if now >= next_capture:
+                    # Keep every supervised tree current while
+                    # its root chain still exists (86B): the
+                    # reported child and each survivor, in
+                    # every state -- a crash, a reap tick or a
+                    # cleanup landing must never be the first
+                    # capture after a descendant spawned.
+                    next_capture = now + capture_interval
+                    seen: set[int] = set()
+                    for candidate in (child, *survivors):
+                        if candidate is None \
+                                or id(candidate) in seen:
+                            continue
+                        seen.add(id(candidate))
+                        self._capture_descendants(candidate.proc)
                 # Orphans beside the reported child: reap on the
                 # probe tick without touching the serving child,
                 # instead of leaving them for a manual restart
@@ -4020,15 +4054,6 @@ class SidecarSupervisor:
                 if child is None:
                     return
                 if child.proc.poll() is None:
-                    if time.monotonic() >= next_capture:
-                        # Keep the descendant tree current while
-                        # the child lives: after a crash its
-                        # setsid grandchildren are reparented and
-                        # can no longer be discovered.
-                        next_capture = (
-                            time.monotonic()
-                            + self._config.health_probe_interval_s)
-                        self._capture_descendants(child.proc)
                     if (state is SupervisorState.RUNNING
                             and time.monotonic() >= next_probe):
                         next_probe = (time.monotonic()
