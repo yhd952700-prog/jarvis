@@ -7458,3 +7458,112 @@ def test_monitor_respawn_install_global_estop_fence():
     finally:
         active[0] = False
         sup.stop()
+
+
+def test_delivery_crash_fence_start_restart_ensure():
+    """Regression (78B): start()/restart() fence a crash at
+    their completion/superseded segment and ensure_running
+    polls the child in its RUNNING delivery lock segment --
+    but all three then run the estop/plain-stop/cancel
+    delivery segment and deliver ok with no final live-child
+    recheck. A crash landing in that segment was reported a
+    successful start/restart/ensure over a corpse (health
+    failing immediately after, monitor still in backoff),
+    exactly what the completion fences exist to refuse.
+    Delivery must recheck the live child last: start/restart
+    fail closed retryable, ensure keeps waiting out the
+    monitor's bounded recovery instead of returning."""
+    # start(): crash in the delivery segment after
+    # _start_locked's completion fence already passed.
+    sup = SidecarSupervisor(FAST)
+    real_start_locked = sup._start_locked
+    armed = [False]
+    real_spawn_stop = sup._spawn_stop_requested
+
+    def start_then_arm():
+        real_start_locked()
+        armed[0] = True
+
+    def spawn_stop_then_crash():
+        result = real_spawn_stop()
+        if armed[0]:
+            armed[0] = False
+            sup.kill_child_for_test()
+        return result
+
+    sup._start_locked = start_then_arm  # type: ignore[method-assign]
+    sup._spawn_stop_requested = spawn_stop_then_crash  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarError) as start_exc:
+            sup.start()
+        assert "superseded" in start_exc.value.message
+        # Monitor recovery still owns the crash: ensure waits
+        # it out and the recovered child serves.
+        sup._spawn_stop_requested = real_spawn_stop  # type: ignore[method-assign]
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
+
+    # restart(): crash in the final fence segment after the
+    # superseded check already passed.
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    real_health = sup.health
+    armed = [False]
+    real_spawn_stop = sup._spawn_stop_requested
+
+    def health_then_arm(cancel_event=None):
+        result = real_health(cancel_event=cancel_event)
+        armed[0] = True
+        return result
+
+    def spawn_stop_then_crash_restart():
+        result = real_spawn_stop()
+        if armed[0]:
+            armed[0] = False
+            sup.kill_child_for_test()
+        return result
+
+    sup.health = health_then_arm  # type: ignore[method-assign]
+    sup._spawn_stop_requested = spawn_stop_then_crash_restart  # type: ignore[method-assign]
+    try:
+        with pytest.raises(SidecarError) as restart_exc:
+            sup.restart()
+        assert "superseded" in restart_exc.value.message
+        sup.health = real_health  # type: ignore[method-assign]
+        sup._spawn_stop_requested = real_spawn_stop  # type: ignore[method-assign]
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()
+
+    # ensure_running(): crash in the delivery lock segment
+    # after the child poll already passed; ensure must keep
+    # waiting for the respawn, not return over the corpse.
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    old_pid = sup.pid
+    real_raise_ensure = sup._raise_if_ensure_stop
+    fired = [False]
+    ensure_calls = [0]
+
+    def ensure_stop_then_crash(captured_generation):
+        real_raise_ensure(captured_generation)
+        ensure_calls[0] += 1
+        # First call is the loop-top fence; the second is the
+        # RUNNING delivery segment, after the child poll.
+        if ensure_calls[0] == 2 and not fired[0]:
+            fired[0] = True
+            sup.kill_child_for_test()
+
+    sup._raise_if_ensure_stop = ensure_stop_then_crash  # type: ignore[method-assign]
+    try:
+        sup.ensure_running(allow_start=False, wait_s=15.0)
+        assert fired[0] is True
+        assert sup.pid not in (None, old_pid)
+        assert sup.state is SupervisorState.RUNNING
+        sup._raise_if_ensure_stop = real_raise_ensure  # type: ignore[method-assign]
+        assert sup.health()["status"] == "ok"
+    finally:
+        sup.stop()

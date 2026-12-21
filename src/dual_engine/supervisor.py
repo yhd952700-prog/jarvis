@@ -829,7 +829,19 @@ class SidecarSupervisor:
                                 # this caller's result is
                                 # abandoned as cancelled.
                                 raise SidecarCancelled()
-                            return
+                            if child.proc.poll() is None:
+                                return
+                            # Crash landing in the delivery
+                            # segment after the poll above
+                            # (78B): returning here handed a
+                            # successful ensure over a corpse
+                            # while the monitor was still in
+                            # backoff. Fall through and loop
+                            # instead -- this caller keeps
+                            # waiting out the
+                            # bounded recovery (deadline and
+                            # every fence rechecked at the
+                            # loop top).
                     continue
                 # Dead child, monitor has not flipped to RESTARTING
                 # yet: wait for its bounded-backoff respawn.
@@ -1389,6 +1401,28 @@ class SidecarSupervisor:
                 )
             if cancel_event is not None and cancel_event.is_set():
                 raise SidecarCancelled()
+            with self._lock:
+                superseded = (
+                    self._child is None
+                    or self._child.proc.poll() is not None
+                    or self._state is not SupervisorState.RUNNING)
+                state = self._state
+            if superseded:
+                # Crash landing in the delivery segment after
+                # _start_locked's completion fence (78B):
+                # reporting a successful start over a corpse
+                # while the monitor is still in backoff is
+                # exactly what that fence refuses one segment
+                # earlier. Fail closed retryable;
+                # ensure_running waits out the recovery. A
+                # respawn already installed RUNNING is a live
+                # child and delivers ok.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    f"sidecar start superseded while in flight "
+                    f"(state={state.value}); retry",
+                    retryable=True,
+                )
         finally:
             self._spawn_stop_local.generation = previous
             self._lifecycle_lock.release()
@@ -2629,6 +2663,27 @@ class SidecarSupervisor:
                 # still delivered restart ok. The respawned
                 # child stays up; only delivery is abandoned.
                 raise SidecarCancelled()
+            with self._lock:
+                superseded = (
+                    self._child is not restarted_child
+                    or restarted_child is None
+                    or restarted_child.proc.poll() is not None
+                    or self._state is not SupervisorState.RUNNING)
+                state = self._state
+            if superseded:
+                # Crash landing in the final fence segment
+                # after the superseded check above (78B):
+                # reporting restart ok over a corpse while
+                # the monitor is still in backoff is exactly
+                # what that check refuses one segment
+                # earlier. Fail closed retryable;
+                # ensure_running waits out the recovery.
+                raise SidecarError(
+                    ErrorCode.SIDECAR_UNAVAILABLE,
+                    f"sidecar restart superseded while in flight "
+                    f"(state={state.value}); retry",
+                    retryable=True,
+                )
             return result
         finally:
             self._spawn_stop_local.generation = previous

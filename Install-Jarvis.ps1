@@ -920,6 +920,13 @@ try {
     if (Test-Path -LiteralPath (Join-Path $InstallDir "Uninstall-Jarvis.exe")) {
       Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "QuietUninstallString" -Value "`"$InstallDir\Uninstall-Jarvis.exe`" /S"
     }
+    # 使用说明登记回填（第七十八批 C，同 NSI 面新登记）：三面
+    # 卸载登记此前都不写 Readme，应用和功能详情里使用说明无
+    # 入口。START-HERE.txt 是三面必需文件，在位才写、绝不指向
+    # 缺失文件；同目录守卫同上，绝不新建别面入口。
+    if (Test-Path -LiteralPath (Join-Path $InstallDir "START-HERE.txt")) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "Readme" -Value (Join-Path $InstallDir "START-HERE.txt")
+    }
   }
   foreach ($is1Path in @(
       "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
@@ -937,6 +944,11 @@ try {
       # 死「修改」按钮；同目录守卫同上。
       Set-ItemProperty -Path $is1Path -Name "NoModify" -Value 1
       Set-ItemProperty -Path $is1Path -Name "NoRepair" -Value 1
+      # 使用说明登记回填（第七十八批 C）：_is1 登记同理补
+      # Readme 指向随包 START-HERE.txt，在位才写。
+      if (Test-Path -LiteralPath (Join-Path $InstallDir "START-HERE.txt")) {
+        Set-ItemProperty -Path $is1Path -Name "Readme" -Value (Join-Path $InstallDir "START-HERE.txt")
+      }
     }
   }
   # 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项与

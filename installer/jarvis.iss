@@ -2452,6 +2452,14 @@ begin
             'QuietUninstallString',
             '"' + ExpandConstant('{app}') +
             '\Uninstall-Jarvis.exe" /S');
+        { 使用说明登记回填（第七十八批 C，同 NSI 面新登记与 PS1
+          同段）：三面卸载登记此前都不写 Readme，应用和功能详情
+          里使用说明无入口。START-HERE.txt 是三面必需文件，在位
+          才写、绝不指向缺失文件；同目录守卫同上。 }
+        if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
+          RegWriteStringValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'Readme', ExpandConstant('{app}\START-HERE.txt'));
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,
@@ -2471,6 +2479,12 @@ begin
           写入的蜂巢 _is1 同理不留死「修改」按钮。 }
         RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoModify', 1);
         RegWriteDWordValue(HKCU, UninstallKeyPath, 'NoRepair', 1);
+        { 使用说明登记回填（第七十八批 C）：_is1 登记同理补
+          Readme 指向随包 START-HERE.txt，在位才写；本面自有
+          蜂巢登记亦经此同目录同步补齐，Inno 本身不写 Readme。 }
+        if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
+          RegWriteStringValue(HKCU, UninstallKeyPath, 'Readme',
+            ExpandConstant('{app}\START-HERE.txt'));
       end;
       HklmDir := '';
       if RegQueryStringValue(HKLM, UninstallKeyPath,
@@ -2486,6 +2500,12 @@ begin
           写入的蜂巢 _is1 同理不留死「修改」按钮。 }
         RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoModify', 1);
         RegWriteDWordValue(HKLM, UninstallKeyPath, 'NoRepair', 1);
+        { 使用说明登记回填（第七十八批 C）：_is1 登记同理补
+          Readme 指向随包 START-HERE.txt，在位才写；本面自有
+          蜂巢登记亦经此同目录同步补齐，Inno 本身不写 Readme。 }
+        if FileExists(ExpandConstant('{app}\START-HERE.txt')) then
+          RegWriteStringValue(HKLM, UninstallKeyPath, 'Readme',
+            ExpandConstant('{app}\START-HERE.txt'));
       end;
       { 旧 32 位视图登记清理（第七十七批 C）：旧 NSI 装的卸载项
         与 HKLM LIUHAO 登记在 WOW6432Node，覆盖同目录后不清，

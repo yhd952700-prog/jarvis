@@ -658,6 +658,12 @@ Section "Jarvis 程序文件" SecMain
   ; 同步回填（63C 同段），zip 面无卸载器不新建入口。
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "QuietUninstallString" '"$INSTDIR\Uninstall-Jarvis.exe" /S'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
+  ; 使用说明登记（第七十八批 C）：START-HERE.txt 是三面必需文件、
+  ; 开始菜单「使用说明」链也指向它，但三面卸载登记此前都不写
+  ; Readme，应用和功能/控制面板详情里使用说明无入口，用户只能
+  ; 靠开始菜单链找。旧登记由 PS1/ISS 换面覆盖同目录同步回填
+  ; （63C 同段），zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Readme" "$INSTDIR\START-HERE.txt"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
   ; 大小/日期登记（第七十五批 C，同 ISS 面 Inno 自动写的
   ; EstimatedSize/InstallDate）：手写登记此前两值皆无，应用和
