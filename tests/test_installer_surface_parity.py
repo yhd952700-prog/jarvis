@@ -2038,3 +2038,31 @@ def test_nsi_required_file_check_does_not_abort_when_present() -> None:
     assert manifest in NSI, "NSI install-manifest.json 核对未结构化"
     assert NSI.index(manifest) < NSI.index('WriteUninstaller "$INSTDIR')
     assert NSI.index(manifest) < NSI.index("-SkipCopy -SetupMutexHeld")
+
+
+def test_ps1_same_dir_rerun_skips_self_copy() -> None:
+    """同目录重跑修复不得把文件拷给自己（第六十七批 C）。
+
+    NSI 收尾失败的提示让用户在程序目录里手动双击 Install-Jarvis.bat
+    重试，zip 直接解压进程序目录再运行同理：此时来源目录就是程序
+    目录且没带 -SkipCopy。清根段已有同目录守卫跳过，但复制循环无
+    守卫，Copy-Item 把每项拷到自己身上会报「Cannot overwrite the
+    item with itself」，$ErrorActionPreference=Stop 下安装当场中止
+    （停服已执行、收尾永不完成）。ISS/NSI 同目录重跑修复都正常，
+    唯独 zip/NSI 收尾面坏。来源与程序同目录时须跳过复制（文件已
+    在位，装后必备+哈希核对照常），停服与收尾照常执行。
+    """
+    copy = PS1.index("Copy-Item -LiteralPath $item.FullName")
+    guard = PS1.rfind("Test-SameDir $SourceDir $InstallDir", 0, copy)
+    assert guard != -1, "PS1 复制循环前无来源=程序同目录守卫，重跑会自拷中止"
+    # 守卫须在停服之后（同目录修复仍先停服再收尾）、复制之前。
+    stop = PS1.index("-m src.desktop stop")
+    assert stop < guard < copy, "同目录守卫须在停服后、复制前"
+    # 跳过复制后装后核对仍在（同目录不等于免核对）。
+    assert PS1.index("正在核对安装文件") > copy
+    # 装后哈希不符的重拷同理：同目录时源文件即目标文件，重拷是
+    # 自拷报错，会盖掉本该显性抛出的哈希不符结论，须同守卫跳过。
+    assert (
+        "if ($mismatchedFiles.Count -gt 0 -and -not $SkipCopy"
+        " -and -not (Test-SameDir $SourceDir $InstallDir))" in PS1
+    ), "同目录哈希不符重拷未守卫，会自拷报错盖掉哈希结论"

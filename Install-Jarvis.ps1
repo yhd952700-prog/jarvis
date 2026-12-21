@@ -697,15 +697,26 @@ if ($SkipCopy) {
     }
   }
   # OVERLAY-CLEAR-END
-  $copied = 0
-  foreach ($item in $copyItems) {
-    Copy-Item -LiteralPath $item.FullName -Destination $InstallDir -Recurse -Force
-    $copied++
-    if (($copied % 200 -eq 0) -and ($copied -lt $copyItems.Count)) {
-      Write-Host "  已复制 $copied / $($copyItems.Count) 项…"
+  # 同目录重跑修复（第六十七批 C，同 ISS/NSI 同目录重装口径）：
+  # NSI 收尾失败提示让用户在程序目录里双击 Install-Jarvis.bat
+  # 重试、zip 直接解压进程序目录运行，来源即程序目录且没带
+  # -SkipCopy。此前复制循环无守卫，Copy-Item 把每项拷到自己
+  # 身上报错，ErrorActionPreference=Stop 下停服后当场中止、
+  # 收尾永不完成。文件已在位，跳过复制；停服已在上方执行，
+  # 装后必备+哈希核对与收尾照常。
+  if (Test-SameDir $SourceDir $InstallDir) {
+    Write-Host "来源目录即程序目录，跳过复制（同目录修复，文件已在位）。"
+  } else {
+    $copied = 0
+    foreach ($item in $copyItems) {
+      Copy-Item -LiteralPath $item.FullName -Destination $InstallDir -Recurse -Force
+      $copied++
+      if (($copied % 200 -eq 0) -and ($copied -lt $copyItems.Count)) {
+        Write-Host "  已复制 $copied / $($copyItems.Count) 项…"
+      }
     }
+    Write-Host "复制完成：$copied 项 → $InstallDir"
   }
-  Write-Host "复制完成：$copied 项 → $InstallDir"
 }
 
 # 4. 装后自检：按必备文件清单逐项核对（存在性 + 哈希）；缺失 / 哈希不符时
@@ -733,7 +744,9 @@ if ($missingFiles.Count -gt 0) {
 }
 Write-Host "正在校验文件哈希…（清单 install-manifest.json，共 $($RequiredFiles.Count) 项）"
 $mismatchedFiles = @(Test-RequiredFileHashes $InstallDir)
-if ($mismatchedFiles.Count -gt 0 -and -not $SkipCopy) {
+# 同目录重跑时源文件即目标文件，哈希不符重拷是自拷报错，
+# 跳过重拷直接走下方显性哈希不符抛出（第六十七批 C）。
+if ($mismatchedFiles.Count -gt 0 -and -not $SkipCopy -and -not (Test-SameDir $SourceDir $InstallDir)) {
   $mismatchPaths = @($mismatchedFiles | ForEach-Object { $_.Path })
   Write-Host "哈希不符 $($mismatchedFiles.Count) 个文件，正在从来源目录重拷一次：$($mismatchPaths -join ', ')" -ForegroundColor Yellow
   foreach ($rel in $mismatchPaths) {
