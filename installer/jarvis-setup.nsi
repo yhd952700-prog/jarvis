@@ -622,6 +622,13 @@ Section "Jarvis 程序文件" SecMain
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayVersion" "${VERSION}"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "Publisher" "LIUHAO GLOBAL"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "UninstallString" '"$INSTDIR\Uninstall-Jarvis.exe"'
+  ; 静默卸载登记（第七十三批 C，同 ISS 面 Inno 自动写的
+  ; QuietUninstallString）：本面卸载器本身支持 /S，但手写登记
+  ; 此前只有 UninstallString，winget/Intune/脚本读
+  ; QuietUninstallString 找不到静默命令即回退交互卸载器，
+  ; 无人值守卸载挂在确认页。旧登记由 PS1/ISS 换面覆盖同目录
+  ; 同步回填（63C 同段），zip 面无卸载器不新建入口。
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "QuietUninstallString" '"$INSTDIR\Uninstall-Jarvis.exe" /S'
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "DisplayIcon" "$INSTDIR\assets\jarvis.ico"
   WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" "InstallLocation" "$INSTDIR"
   ; 跨面版本登记（第六十三批 C）：本面 HKLM Version/DisplayVersion 上面

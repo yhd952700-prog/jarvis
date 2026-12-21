@@ -2354,6 +2354,17 @@ begin
         RegWriteStringValue(HKLM,
           'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
           'DisplayName', 'Jarvis {#AppVersion}');
+        { 静默卸载登记回填（第七十三批 C，同 NSI 面新登记与 PS1
+          同段）：旧 NSI 登记只有 UninstallString，本面 _is1 入口
+          的 QuietUninstallString 由 Inno 自动写、NSI 入口却没有，
+          winget/Intune 对该入口找不到静默命令。卸载器本体还在
+          才写，绝不指向缺失 exe；同目录守卫同上。 }
+        if FileExists(ExpandConstant('{app}\Uninstall-Jarvis.exe')) then
+          RegWriteStringValue(HKLM,
+            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
+            'QuietUninstallString',
+            '"' + ExpandConstant('{app}') +
+            '\Uninstall-Jarvis.exe" /S');
       end;
       HklmDir := '';
       if RegQueryStringValue(HKCU, UninstallKeyPath,

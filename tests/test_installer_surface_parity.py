@@ -2333,3 +2333,60 @@ def test_zip_manual_uninstall_guidance_matches_uninstaller_sequence() -> None:
     delete_tree = header.index("再直接删除程序目录")
     assert header.index("src.desktop autostart disable") < delete_tree
     assert header.index("signing\\移除测试证书.cmd") < delete_tree
+
+
+def test_nsi_uninstall_entry_has_quiet_uninstall_string() -> None:
+    """Seventy-third C: the NSI Apps & Features entry cannot be
+    uninstalled silently by management tooling.  Inno writes
+    QuietUninstallString automatically for the ISS _is1 entry
+    (unins000.exe /SILENT), and the NSIS uninstaller itself
+    supports /S, but the NSI face hand-writes its HKLM
+    Uninstall\\Jarvis entry with UninstallString only -- winget /
+    Intune / scripts reading QuietUninstallString find no silent
+    command and fall back to the interactive uninstaller, so an
+    unattended uninstall hangs on the confirm page.  NSI must
+    register the quiet string beside UninstallString, and the
+    63C cross-face same-dir sync in PS1 (zip + NSI finish) and
+    ISS must backfill it on a pre-existing NSI entry (an ISS/zip
+    overlay of an old NSI install otherwise keeps the entry
+    without a quiet string forever), only when that entry
+    already points at this dir and the NSI uninstaller is still
+    present -- never create another face's entry, never point
+    at a missing exe.  The zip face owns no uninstaller and
+    creates no entry; its overlay path is the PS1 backfill.
+    """
+    bs = chr(92)
+    # NSI registers the quiet string with the rest of its entry,
+    # before the PS1 finisher (half-installed still removable).
+    quiet = (
+        f'WriteRegStr HKLM "Software{bs}Microsoft{bs}Windows'
+        f'{bs}CurrentVersion{bs}Uninstall{bs}Jarvis" '
+        f'"QuietUninstallString" '
+        f'\'"$INSTDIR{bs}Uninstall-Jarvis.exe" /S\''
+    )
+    assert quiet in NSI, "NSI 卸载登记缺 QuietUninstallString"
+    finish = NSI.index("-SkipCopy -SetupMutexHeld$JarvisDataArg")
+    assert NSI.index(quiet) < finish
+    # PS1 backfills it inside the same-dir NSI-entry sync,
+    # guarded on the uninstaller exe still being present.
+    sync = PS1.split("$nsiUninstall = Get-ItemProperty", 1)[1].split(
+        "foreach ($is1Path in @(", 1)[0]
+    assert "InstallLocation" in sync
+    assert "$InstallDir" in sync
+    assert '-Name "QuietUninstallString"' in sync, (
+        "PS1 覆盖旧 NSI 登记未回填 QuietUninstallString")
+    assert 'Uninstall-Jarvis.exe`" /S' in sync
+    assert "Test-Path" in sync
+    assert "Uninstall-Jarvis.exe" in sync
+    # ISS backfills it inside its same-dir NSI-entry sync,
+    # likewise guarded on the exe being present.
+    post = ISS.split("procedure CurStepChanged", 1)[1].split(
+        "ProgramFallback", 1)[0]
+    nsi_sync = post.split(
+        f"{bs}Uninstall{bs}Jarvis',", 1)[1].split(
+        "UninstallKeyPath", 1)[0]
+    assert "'QuietUninstallString'" in nsi_sync, (
+        "ISS 覆盖旧 NSI 登记未回填 QuietUninstallString")
+    assert f"{bs}Uninstall-Jarvis.exe\" /S" in nsi_sync
+    assert "FileExists" in nsi_sync
+    assert "Uninstall-Jarvis.exe" in nsi_sync

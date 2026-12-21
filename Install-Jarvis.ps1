@@ -844,6 +844,14 @@ try {
   if ($nsiUninstall -and ($nsiUninstall.InstallLocation -eq $InstallDir -or $nsiUninstall.InstallLocation -eq "$InstallDir\")) {
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayVersion" -Value $Version
     Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "DisplayName" -Value "Jarvis $Version"
+    # 静默卸载登记回填（第七十三批 C，同 NSI 面新登记与 ISS 面
+    # Inno 自动写的 QuietUninstallString）：旧 NSI 登记只有
+    # UninstallString，换面覆盖只刷版本/名称的话 winget/Intune
+    # 仍找不到静默命令。卸载器本体还在才写，绝不指向缺失 exe；
+    # 同目录守卫同上，绝不新建别面入口。
+    if (Test-Path -LiteralPath (Join-Path $InstallDir "Uninstall-Jarvis.exe")) {
+      Set-ItemProperty -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis" -Name "QuietUninstallString" -Value "`"$InstallDir\Uninstall-Jarvis.exe`" /S"
+    }
   }
   foreach ($is1Path in @(
       "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F2B9C1E-4C0D-4A57-9D2E-6B1C3A5E7F90}_is1",
