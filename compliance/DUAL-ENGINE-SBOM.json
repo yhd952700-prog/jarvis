@@ -1399,6 +1399,21 @@
       "sbom_component_name": "paperclip/dual-engine-golden-gate",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/observability/alerts/models.py Python judgement deleted (metric alert-rule judgement: threshold operator truth table gt/gte/lt/lte/eq/ne with unknown operator -> null, enabled gate, batch transitions -- missing metric skips with no auto-resolve, new breach dispatches and enters history, sustained breach only refreshes, recovered/disabled/unknown-operator auto-resolves only with store present and alert firing); module is now an adapter over src/dual_engine/alert_rule.py (rule registry, alert construction with name/metric/message/tags, alert store and notification dispatch stay Python single truth; only typed facts -- operator enum string, numeric threshold/current facts, enabled/metric-present/already-firing/store-present booleans -- cross IPC, never a rule id, name, metric name, message text, tag, receiver or credential), sidecar unavailable fails closed (no fabricated alert, no fabricated recovery, firing state untouched)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-alert-rule",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form after packages/shared/src/validators/*; JARVIS alert-rule criteria moved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/alert-rule.ts (IPC alert.rule; Python adapter src/dual_engine/alert_rule.py + src/observability/alerts/models.py shapes)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-alert-rule",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

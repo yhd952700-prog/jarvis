@@ -1756,7 +1756,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c25ad4c3778557ef33654ded6d811e79`, 68139 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d052f2a1801ae0ce0a5abd48ddc9a0bb`, 69804 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -2968,9 +2968,37 @@ SOFTWARE.
   不编造 passed/no_baseline 判定
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
+## Dual-engine eighty-third batch A: alert rule core (2026-12-20)
+- sidecar/src/alert-rule.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC alert.rule with
+  Space envelope guard (global_legacy bucket, payload
+  space_id/alert_rule_space_id cross-space claim
+  refused); JARVIS alert rule criteria preserved verbatim
+  (80000-case differential parity vs deleted Python, 0 mismatches).
++ Paperclip dual-engine alert rule — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/alert-rule.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  指标告警规则判定（阈值算子真值表、未知算子不触发、
+  enabled 门、批量转移：缺指标跳过不恢复、新触发派发入
+  历史、持续触发只刷新、恢复/禁用/未知算子自动恢复）
+  自 Python observability/alerts/models.py 移入本核
+  （Python 适配 src/dual_engine/alert_rule.py，
+  规则注册表、告警构造文案、store 与通知派发留 Python，
+  仅 typed facts 进 IPC，规则 id/名称/指标名/文案/tags/
+  receiver/凭证不进；global_legacy 信封），Python
+  判定已删、核心不可用 fail-closed（不编造告警、
+  不编造恢复、firing 状态不动）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b7bc9c4e2c1eeec83b950ec7292096ce`, 138669 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `55ebf299f778130c98aa7791e81d423e`, 140822 bytes, verbatim)
 
 ````json
 {
@@ -4579,6 +4607,29 @@ SOFTWARE.
         "src/evaluation/golden_gate.py"
       ],
       "wiring_status": "wired default on: golden gate"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, no fabricated alert or recovery)",
+      "jarvis_path": "src/dual_engine/alert_rule.py",
+      "jarvis_paths": [
+        "src/dual_engine/alert_rule.py",
+        "sidecar/src/alert-rule.ts",
+        "src/observability/alerts/models.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine eighty-third batch A (2026-12-20): metric alert-rule judgement (threshold operator truth table gt/gte/lt/lte/eq/ne with unknown operator -> null, enabled gate, batch transitions -- missing metric skips with no auto-resolve, new breach dispatches and enters history, sustained breach only refreshes, recovered/disabled/unknown-operator auto-resolves only with store present and alert firing) true-ported to TypeScript sole authority sidecar/src/alert-rule.ts (IPC alert.rule, global_legacy Space envelope guard, fail-closed no fallback); Python src/observability/alerts/models.py judgement deleted, adapter only over src/dual_engine/alert_rule.py (rule registry, alert construction with name/metric/message/tags, alert store and notification dispatch stay Python single truth; only typed facts -- operator enum string, numeric threshold/current facts, enabled/metric-present/already-firing/store-present booleans -- cross IPC, never a rule id, name, metric name, message text, tag, receiver or credential). Validator judgement form after packages/shared/src/validators/*; JARVIS criteria preserved verbatim (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/alert-rule.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/observability/alerts/models.py"
+      ],
+      "wiring_status": "wired default on: alert rule"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
