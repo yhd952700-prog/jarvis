@@ -2417,6 +2417,30 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 
++ Paperclip dual-engine log cluster — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/log-cluster.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  日志聚类判定（输入上限/截断 plan、等级归一
+  WARN→WARNING 与未知→INFO、等级计数序、错误数/率、
+  按签名聚类与 first/last 时间戳选取、
+  (-count, 签名) 排序取前 50、total/跨 Space 丢弃/
+  聚类总数核算）
+  自 Python tech_ops/log_analysis.py
+  analyze 移入本核
+  （Python 适配 src/dual_engine/log_cluster.py，
+  解析/脱敏/签名提取留 Python，仅 typed facts
+  （在位/跨 Space 比较结果/等级类别码/
+  签名不透明索引与排序 rank/时间戳真值）进 IPC，
+  日志原文/签名/样本/时间戳/记录 Space 值不进；
+  真实 Space 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造聚类报告）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
 ## 9. 备份增量引擎随包组件
 
 - restic 0.20.0 — BSD-2-Clause（Copyright (c) 2014, Alexander

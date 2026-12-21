@@ -158,6 +158,7 @@ import { dispatchEvaluationAggregate } from "./evaluation-aggregate.ts";
 import { dispatchMemorySleep } from "./memory-sleep.ts";
 import { dispatchDeathDiagnosis } from "./death-diagnosis.ts";
 import { dispatchTeachDraft } from "./teach-draft.ts";
+import { dispatchLogCluster } from "./log-cluster.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -549,7 +550,8 @@ async function dispatch(
     case "evaluation.aggregate":
     case "memory.sleep":
     case "death.diagnosis":
-    case "teach.draft": {
+    case "teach.draft":
+    case "log.cluster": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1229,6 +1231,12 @@ async function dispatch(
                                               })
                                           : method === "teach.draft"
                                             ? dispatchTeachDraft({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "log.cluster"
+                                            ? dispatchLogCluster({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
