@@ -168,11 +168,11 @@ class SinkHandler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def start_sink(port: int) -> Optional[Any]:
+def start_sink(port: int, host: str = "127.0.0.1") -> Optional[Any]:
     try:
-        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", port), SinkHandler)
+        httpd = http.server.ThreadingHTTPServer((host, port), SinkHandler)
     except OSError as exc:
-        print("  ! webhook sink could not bind 127.0.0.1:%d (%s)" % (port, exc))
+        print("  ! webhook sink could not bind %s:%d (%s)" % (host, port, exc))
         return None
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
@@ -487,7 +487,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     rep = Report()
     procs: List[subprocess.Popen] = []
-    sink = start_sink(args.sink_port)
+    # Docker mode: Alertmanager runs in a container and delivers to
+    # host.docker.internal (the bridge gateway), so a loopback-only
+    # sink bind refuses every delivery (run 50828387688: dial
+    # 172.17.0.1:18010 connection refused). Bind all interfaces only
+    # in docker mode; the sink is a throwaway capture endpoint.
+    sink = start_sink(
+        args.sink_port, host="0.0.0.0" if args.mode == "docker" else "127.0.0.1"
+    )
     exit_code = 0
 
     try:
@@ -578,11 +585,42 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("  forcing: %d real HTTP 404 requests against %s"
                   % (args.force_count, args.app_url))
             path = args.app_url.rstrip("/") + "/v1/__obs_loop_probe_not_found__"
-            issued = 0
-            for _ in range(args.force_count):
-                http_text(path, timeout=5.0)
-                issued += 1
-            print("    issued %d requests" % issued)
+
+            def _status() -> int:
+                try:
+                    req = urllib.request.Request(path)
+                    with urllib.request.urlopen(req, timeout=5.0) as resp:
+                        return int(resp.status)
+                except urllib.error.HTTPError as exc:
+                    return int(exc.code)
+                except Exception:  # noqa: BLE001 - counted as non-404 below
+                    return 0
+
+            # Prime first, then burst (run 50828387688 L5): the
+            # http_requests_total{status="404"} series does not exist
+            # until the first 404 is counted, and Prometheus
+            # increase(...[2m]) does not count a new series' first
+            # sample -- a single burst before the first scrape of that
+            # label set lands as one sample of value N and increase
+            # stays 0 forever, so the alert can never fire. One prime
+            # request + one scrape interval (10s) creates the series;
+            # the burst after it is a real increase.
+            prime_status = _status()
+            print("    prime request status=%d; waiting one scrape "
+                  "interval for the series to exist" % prime_status)
+            time.sleep(12.0)
+            statuses = [_status() for _ in range(args.force_count)]
+            issued = len(statuses)
+            print("    issued %d requests, statuses=%s"
+                  % (issued, sorted(set(statuses))))
+            if prime_status != 404 or any(s != 404 for s in statuses):
+                rep.add("L5_FIRING", FAIL,
+                        "forcing path did not return real 404s "
+                        "(prime=%d burst=%s); http_requests_total"
+                        "{status=\"404\"} cannot increase"
+                        % (prime_status, sorted(set(statuses))))
+                print("\nVERDICT: %s" % rep.verdict())
+                return 1
             expected: Tuple[str, ...] = (UP_ALERT,)
         else:
             print("  forcing: application is DOWN (up == 0)")

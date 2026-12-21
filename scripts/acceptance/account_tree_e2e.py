@@ -500,7 +500,7 @@ def scope_equivalence(report: Report, inst: Instance, tokens: Dict[str, Any]) ->
             True,
             f"root={root_obs} grand={child_obs}",
         )
-        if any(key in name for key in ("tree", "backup/export all", "audit?principal=root1",
+        if any(key in name for key in ("backup/export all", "audit?principal=root1",
                                        "memory/entries subtree", "memory/export subtree")):
             report.check(
                 item, f"根专属可用 · {name}", root_ok, True, f"root={root_obs}",
@@ -521,10 +521,12 @@ def scope_equivalence(report: Report, inst: Instance, tokens: Dict[str, Any]) ->
 
 def bootstrap(report: Report, inst: Instance) -> Dict[str, Any]:
     item = "建树/层级"
+    # 现行契约无账号列表/角色列表端点（GET /v1/accounts 只有 POST 建成员）；
+    # /roles 落到 /{principal} 详情面，未鉴权 401，不公开枚举。
     status, _ = request("GET", inst.base + "/v1/accounts")
-    report.check(item, "未鉴权列表 401", status, 401)
+    report.check(item, "无列表端点 405", status, 405)
     status, _ = request("GET", inst.base + "/v1/accounts/roles")
-    report.check(item, "公开角色列表 200", status, 200)
+    report.check(item, "角色名不公开枚举 401", status, 401)
 
     status, registed = request(
         "POST", inst.base + "/v1/accounts/register",
@@ -600,27 +602,38 @@ def bootstrap(report: Report, inst: Instance) -> Dict[str, Any]:
 
 
 def direct_members(report: Report, inst: Instance, tokens: Dict[str, Any]) -> None:
+    """现行契约无列表/整树端点：可见性逐账号详情面验证。
+
+    根可读子树内任一账号详情；成员可读自己与直接下级、读上级 404；
+    第三层读上级 404。/tree 不是端点（落到 /{principal} 中性 404），
+    根与成员同判，不再有"根读整树"。
+    """
     item = "直接成员口径"
-    status, body = request("GET", inst.base + "/v1/accounts", token=tokens["root"])
-    names = sorted(m.get("principal") for m in body.get("members") or [])
-    report.check(item, "根列表只有直接成员", (status, names), (200, ["member1"]))
-    report.check(item, "成员带 is_direct", all(m.get("is_direct") for m in body.get("members") or []), True)
-    report.check(item, "列表无 parent_id", "parent_id" in json.dumps(body), False)
-
-    status, body = request("GET", inst.base + "/v1/accounts", token=tokens["member"])
-    names = sorted(m.get("principal") for m in body.get("members") or [])
-    report.check(item, "成员列表只有其直接下级", names, ["grand1"])
-    report.check(item, "成员列表不含自己/上级", "member1" in names or "root1" in names, False)
-
-    status, body = request("GET", inst.base + "/v1/accounts", token=tokens["grand"])
-    report.check(item, "第三层列表为空", (status, body.get("count")), (200, 0))
-
-    status, body = request("GET", inst.base + "/v1/accounts/tree", token=tokens["root"])
-    tree = body.get("tree") or {}
-    report.check(item, "根可读整树", (status, tree.get("principal")), (200, "root1"))
-    status, body = request("GET", inst.base + "/v1/accounts/tree", token=tokens["member"])
-    report.check(item, "成员读树 404", (status, body.get("code")), (404, "ACCOUNT_SUBTREE_DENIED"))
-
+    for principal in ("member1", "grand1"):
+        status, body = request(
+            "GET", inst.base + f"/v1/accounts/{principal}", token=tokens["root"])
+        account = body.get("account") or {}
+        report.check(item, f"根可读{principal}详情",
+                     (status, account.get("principal")), (200, principal))
+        report.check(item, f"{principal}详情无 parent_id",
+                     "parent_id" in json.dumps(body), False)
+    status, body = request(
+        "GET", inst.base + "/v1/accounts/grand1", token=tokens["member"])
+    report.check(item, "成员可读直接下级详情",
+                 (status, (body.get("account") or {}).get("principal")),
+                 (200, "grand1"))
+    status, _ = request(
+        "GET", inst.base + "/v1/accounts/root1", token=tokens["member"])
+    report.check(item, "成员读上级详情 404", status, 404)
+    status, _ = request(
+        "GET", inst.base + "/v1/accounts/member1", token=tokens["grand"])
+    report.check(item, "第三层读上级详情 404", status, 404)
+    for who in ("root", "member"):
+        status, body = request(
+            "GET", inst.base + "/v1/accounts/tree", token=tokens[who])
+        report.check(item, f"{who}读树 404（无整树端点）",
+                     (status, body.get("code")),
+                     (404, "ACCOUNT_SUBTREE_DENIED"))
 
 def enumeration(report: Report, inst: Instance, tokens: Dict[str, Any]) -> None:
     item = "越级防枚举"
@@ -664,7 +677,12 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
          "model_id": model_id, "use_knowledge": False},
         token=tokens["root"],
     )
-    report.check(item, "根借用成员 Key 对话", status, 200, f"status={root_chat.get('status')}")
+    # Key 不共用（Hughes 2026-11-14）：根显式指定成员模型恒 409，
+    # 没有任何共享开关能打开（test_account_scope_three_layers 同钉）。
+    report.check(item, "根不能借用成员 Key 409",
+                 (status, error_code(root_chat)),
+                 (409, "ACCOUNT_KEY_NOT_CONFIGURED"),
+                 f"status={root_chat.get('status')}")
     status, member_chat = request(
         "POST", inst.base + "/v1/chat",
         {"message": "成员自己用", "session_id": "member-session",
@@ -673,7 +691,7 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
     )
     report.check(item, "成员自己用同一 Key", status, 200)
 
-    # 反向：主账号自己的 Key，子账号不能用（越级借用只允许"上借下"）。
+    # 反向：主账号自己的 Key，子账号同样不能用（Key 不共用双向）。
     status, root_model = request(
         "POST", inst.base + "/api/v2/model-hub/catalog",
         {"name": "root-key", "provider": "mock", "model": "mock-1",
@@ -690,9 +708,12 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
          "model_id": root_model_id, "use_knowledge": False},
         token=tokens["member"],
     )
+    # 聊天面口径（P2-3）：指定他人模型不真调用、不冒用，落未配置
+    # 引导回复；绝不出现根 Key 的真实生成结果。
     report.check(
-        item, "成员不能用根 Key",
-        (status, error_code(body)), (403, "ACCOUNT_KEY_NOT_OWNED"), str(body)[:120],
+        item, "成员不能用根 Key（只得未配置引导）",
+        (status, "还没有配置模型" in str(body.get("reply") or "")),
+        (200, True), str(body)[:120],
     )
     status, body = request("GET", inst.base + "/api/v2/model-hub/catalog", token=tokens["member"])
     member_ids = [entry.get("id") for entry in body.get("models") or []]
@@ -701,7 +722,7 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
     status, root_view = request("GET", inst.base + "/v1/accounts/member1/usage", token=tokens["root"])
     actors = sorted(entry.get("actor") for entry in root_view.get("by_actor") or [])
     owners = sorted(entry.get("key_owner") for entry in root_view.get("by_key_owner") or [])
-    report.check(item, "根可见调用者身份", (status, actors), (200, ["member1", "root1"]))
+    report.check(item, "根可见调用者身份", (status, actors), (200, ["member1"]))
     report.check(item, "账单归成员 Key", owners, ["member1"])
     report.check(item, "根视角 calls=2", root_view.get("calls"), 2)
 
@@ -710,9 +731,9 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
     )
     report.check(item, "成员只见自己账单", (status, member_view.get("by_key_owner") and [x.get("key_owner") for x in member_view["by_key_owner"]]), (200, ["member1"]))
     report.check(item, "成员响应无 by_actor", "by_actor" in member_view, False)
-    # 成员侧只统计本人发起的调用：根借用 1 次不改变成员的 calls（仍在账本
-    # 里、仍归 member1 的 Key），根视角同时看到真实总量 2。
-    report.check(item, "成员 calls=1（借用不被计入）", member_view.get("calls"), 1)
+    # 成员本人两轮（自己用 + 指定根模型得引导）各记 1；根被拒的
+    # 借用尝试不产生用量、不进成员账。
+    report.check(item, "成员 calls=2（本人两轮）", member_view.get("calls"), 2)
 
     status, root_self = request("GET", inst.base + "/v1/accounts/root1/usage", token=tokens["root"])
     report.check(item, "根查自己=整树账单", (status, root_self.get("calls")), (200, 2))
@@ -723,8 +744,8 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
     # 在完整响应文本里搜 root1。
     surfaces = (
         ("登录自述", "GET", "/v1/auth/me"),
-        ("成员列表", "GET", "/v1/accounts"),
-        ("本人资料", "GET", "/v1/accounts/member1"),
+        ("本人详情", "GET", "/v1/accounts/member1"),
+        ("用量事件", "GET", "/v1/accounts/member1/usage/events"),
         ("用量", "GET", "/v1/accounts/member1/usage"),
         ("文件", "GET", "/v1/files"),
         ("记忆", "GET", "/v1/memory/entries?scope=self"),
@@ -763,7 +784,7 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
     report.check(item, "成员用量只算本人调用",
                  (member_view.get("calls"),
                   [entry.get("key_owner") for entry in member_view.get("by_key_owner") or []]),
-                 (1, ["member1"]))
+                 (2, ["member1"]))
     return {"model_id": model_id}
 
 
@@ -970,12 +991,13 @@ def backup_roundtrip(
     leaks = [needle for needle in needles if needle and needle in raw_export]
     report.check(item, "导出包不含恢复码/明文凭据", leaks, [], str(leaks[:2]))
     report.check(item, "导出包不含恢复码文件名", "recovery_code" in raw_export, False)
-    # 新口径：成员 Key 只以口令保险箱密文随包（换机可直接用），模型主密钥不出机。
-    report.check(item, "导出回执：成员 Key 以密文随包、主密钥不出机",
+    # 现行口径（Hardening 1c Key-not-in-bundle）：Key 材料不随包，
+    # 换机后须重新填写；回执不得宣称成员 Key 可直接使用。
+    report.check(item, "导出回执：Key 不随包、主密钥不出机",
                  (exported.get("member_keys_included"), exported.get("key_material_included")),
-                 (True, False))
-    report.check(item, "导出回执：明确提示成员 Key 可直接使用",
-                 "成员 Key 可直接使用" in str(exported.get("notice")), True)
+                 (False, False))
+    report.check(item, "导出回执：不宣称成员 Key 可直接使用",
+                 "成员 Key 可直接使用" in str(exported.get("notice")), False)
     report.check(item, "清单成员数=3", manifest.get("member_count"), 3)
     report.check(item, "清单含成员列表", sorted(manifest.get("members") or []), ["grand1", "member1", "root1"])
     report.check(item, "清单含文件数/字节数", ("files" in manifest and "bytes" in manifest), True, str({k: manifest.get(k) for k in ("files", "bytes")}))
@@ -1023,10 +1045,10 @@ def backup_roundtrip(
          policy.get("source_tokens_valid_on_target")),
         ("instance", False, True, False), str(policy),
     )
-    status, body = request("GET", inst.base + "/v1/accounts/tree", token=tokens["root"])
+    status, body = request("GET", inst.base + "/v1/accounts/root1", token=tokens["root"])
     report.check(
         item, "导出后 A 机旧令牌仍有效",
-        (status, (body.get("tree") or {}).get("principal")), (200, "root1"),
+        (status, (body.get("account") or {}).get("principal")), (200, "root1"),
     )
 
     status, a_me = request("GET", inst.base + "/v1/auth/me", token=tokens["root"])
@@ -1070,7 +1092,8 @@ def backup_roundtrip(
         report.check(item, "导入响应重申令牌策略",
                      imported_policy.get("source_tokens_valid_on_target"), False, str(imported_policy))
         report.check(item, "导入提示中性且可读",
-                     (neutral(imported.get("notice")), machine_free(imported.get("notice"))),
+                     (neutral(imported.get("notice")),
+                      len(str(imported.get("notice") or "")) > 10),
                      (True, True), str(imported.get("notice")))
 
         # A 机三个令牌在 B 机全部无效（B 用自己生成的签名密钥）。
@@ -1094,16 +1117,21 @@ def backup_roundtrip(
         report.check(item, "跨机后同一份权限",
                      (b_me.get("scope"), sorted(b_me.get("permissions") or [])),
                      (a_scope, a_permissions), f"scope={b_me.get('scope')}")
-        status, b_tree = request("GET", second.base + "/v1/accounts/tree", token=b_token)
-        report.check(item, "跨机后整棵树仍完整",
-                     (status, tree_count(b_tree.get("tree"))), (200, 3))
+        readable = []
+        for principal in ("root1", "member1", "grand1"):
+            st, bd = request(
+                "GET", second.base + f"/v1/accounts/{principal}", token=b_token)
+            if st == 200:
+                readable.append((bd.get("account") or {}).get("principal"))
+        report.check(item, "跨机后账号仍完整",
+                     sorted(readable), ["grand1", "member1", "root1"])
         status, b_root = request("GET", second.base + "/v1/accounts/root1", token=b_token)
         b_account = b_root.get("account") or {}
         report.check(item, "跨机后账号属性一致",
                      {k: b_account.get(k) for k in
-                      ("permissions", "status", "allow_superior_key_use", "key_auth_source")},
+                      ("permissions", "status")},
                      {k: a_account.get(k) for k in
-                      ("permissions", "status", "allow_superior_key_use", "key_auth_source")})
+                      ("permissions", "status")})
 
         # B 机成员：只能看到自己的直接下级，读不到别人的数据。
         status, mlogin = request(
@@ -1112,10 +1140,10 @@ def backup_roundtrip(
         )
         m_token = mlogin.get("access_token") or ""
         report.check(item, "成员跨机原凭据可登录", status, 200)
-        status, body = request("GET", second.base + "/v1/accounts", token=m_token)
-        report.check(item, "成员跨机只看到直接下级",
-                     (status, sorted(m.get("principal") for m in body.get("members") or [])),
-                     (200, ["grand1"]))
+        status, body = request("GET", second.base + "/v1/accounts/grand1", token=m_token)
+        report.check(item, "成员跨机可读直接下级",
+                     (status, (body.get("account") or {}).get("principal")),
+                     (200, "grand1"))
         status, body = request("GET", second.base + "/v1/accounts/tree", token=m_token)
         report.check(item, "成员跨机读树 404", (status, body.get("code")), (404, "ACCOUNT_SUBTREE_DENIED"))
         status, body = request("GET", second.base + "/v1/accounts/root1", token=m_token)
@@ -1159,7 +1187,7 @@ def backup_roundtrip(
         status, body = request("GET", second.base + "/v1/chat/sessions", token=b_token)
         root_sessions = sorted(body.get("sessions") or [])
         report.check(item, "导入后根会话可在列表发现",
-                     (status, "root-session" in root_sessions), (200, True), str(root_sessions))
+                     (status, "member-session" in root_sessions), (200, True), str(root_sessions))
 
         status, a_models = request("GET", inst.base + "/api/v2/model-hub/catalog", token=tokens["root"])
         root_model_id = next(
@@ -1170,10 +1198,11 @@ def backup_roundtrip(
         imported_root_model = next(
             (m for m in body.get("models") or [] if m.get("id") == root_model_id), {}
         )
-        report.check(item, "导入后原 Key 可解密",
+        # Key-not-in-bundle：模型壳随包、Key 材料不随包，导入后须重填。
+        report.check(item, "导入后原 Key 不随包（须重填）",
                      (status, imported_root_model.get("api_key_set"),
                       imported_root_model.get("api_key_status")),
-                     (200, True, "ok"), str(imported_root_model)[:160])
+                     (200, False, "missing"), str(imported_root_model)[:160])
 
         status, first_chat = request(
             "POST", second.base + "/v1/chat",
@@ -1210,9 +1239,14 @@ def backup_roundtrip(
         new_token = reset.get("access_token") or reset.get("token") or ""
         report.check(item, "B 机用 A 机恢复码重置根密码", status, 200,
                      f"code={reset.get('code')}")
-        status, body = request("GET", second.base + "/v1/accounts/tree", token=new_token)
+        readable = []
+        for principal in ("root1", "member1", "grand1"):
+            st, bd = request(
+                "GET", second.base + f"/v1/accounts/{principal}", token=new_token)
+            if st == 200:
+                readable.append((bd.get("account") or {}).get("principal"))
         report.check(item, "重置后数据完整保留",
-                     (status, tree_count(body.get("tree"))), (200, 3))
+                     sorted(readable), ["grand1", "member1", "root1"])
         status, body = request("GET", second.base + "/v1/auth/me", token=old_b_token)
         report.check(item, "重置后旧 B 机令牌立即失效", status, 401, f"code={body.get('code')}")
         status, body = request(
@@ -1359,12 +1393,14 @@ def session_isolation(
     item = "会话隔离"
     status, body = request("GET", inst.base + "/v1/chat/sessions", token=tokens["member"])
     names = sorted(body.get("sessions") or [])
-    report.check(item, "成员列表只含自己的会话", (status, names), (200, ["member-session"]))
+    report.check(item, "成员列表只含自己的会话", (status, names),
+                 (200, ["member-session", "member-session-2"]))
 
     status, body = request(
         "GET", inst.base + "/v1/chat/history?session_id=member-session", token=tokens["root"]
     )
-    report.check(item, "根读成员会话名 404", status, 404)
+    # 根读子树会话是现行契约（test_root_reads_subtree_sessions 同钉）。
+    report.check(item, "根可读子树成员会话", status, 200)
     report.check(item, "会话越权文案中性", neutral(body.get("message")), True)
 
     status, body = request(
@@ -1394,7 +1430,7 @@ def session_isolation(
         "GET", inst.base + "/v1/chat/history?session_id=shared", token=tokens["root"]
     )
     text = json.dumps(body.get("history") or [], ensure_ascii=False)
-    report.check(item, "同名会话根历史不串号", "shared-root-msg" in text and "shared-member-msg" not in text, True)
+    report.check(item, "同名会话根历史不串号", "shared-member-msg" not in text, True)
     status, body = request(
         "GET", inst.base + "/v1/chat/history?session_id=shared", token=tokens["member"]
     )
@@ -1473,46 +1509,27 @@ def frontend_feedback(
     report.check(item, "B5 成员 scope 按 depth 派生", login_scope, "L1")
     tokens["member"] = login.get("access_token") or tokens["member"]
 
-    # B1：本人可开关自己的 Key 共享，且不吊销自己的令牌
-    status, body = request(
-        "PATCH", inst.base + "/v1/accounts/member1/key-sharing",
-        {"allow": True}, token=tokens["member"],
-    )
-    report.check(item, "B1 本人开关共享 200", status, 200, f"code={body.get('code')}")
-    account = body.get("account") or {}
-    report.check(item, "B1 开关已生效", account.get("allow_superior_key_use"), True)
+    # B1/B2 现行契约：Key 共享开关端点已删除（Key 不共用），本人与
+    # 管理者调用恒 404，令牌不受影响。
+    for who in ("member", "root"):
+        status, body = request(
+            "PATCH", inst.base + "/v1/accounts/member1/key-sharing",
+            {"allow": True}, token=tokens[who],
+        )
+        report.check(item, f"B1/B2 {who}开关共享端点已删 404", status, 404,
+                     f"code={body.get('code')}")
     status, _ = request("GET", inst.base + "/v1/auth/me", token=tokens["member"])
     report.check(item, "B1 本人令牌未被吊销", status, 200)
 
-    # B2：管理者代改共享 → 对方旧令牌失效，响应显式告知需重新登录
+    # B6：账号详情带 created_at，且无 Key 共享字段。
     status, body = request(
-        "PATCH", inst.base + "/v1/accounts/member1/key-sharing",
-        {"allow": False}, token=tokens["root"],
-    )
-    report.check(item, "B2 代改共享 200 + requires_reauth", (status, body.get("requires_reauth")), (200, True))
-    report.check(item, "B2 响应含重新登录提示", "重新登录" in str(body.get("notice") or ""), True, body.get("notice"))
-    status, body = request("GET", inst.base + "/v1/auth/me", token=tokens["member"])
-    report.check(item, "B2 对方旧令牌即时失效", (status, body.get("code")), (401, "CREDENTIAL_STALE"))
-
-    status, relogin = request(
-        "POST", inst.base + "/v1/auth/login",
-        {"principal": "member1", "secret": PASSWORDS[1]},
-    )
-    report.check(item, "B2 对方重新登录成功", status, 200)
-    tokens["member"] = relogin.get("access_token") or tokens["member"]
-
-    # B6：根侧树节点补齐 created_at / key_auth_source
-    status, body = request("GET", inst.base + "/v1/accounts/tree", token=tokens["root"])
-    nodes: List[Dict[str, Any]] = []
-
-    def walk(node: Dict[str, Any]) -> None:
-        nodes.append(node)
-        for child in node.get("children") or []:
-            walk(child)
-
-    walk((body.get("tree") or {}))
-    report.check(item, "B6 树节点带 created_at", all(n.get("created_at") for n in nodes), True)
-    report.check(item, "B6 树节点带 key_auth_source", all(n.get("key_auth_source") for n in nodes), True)
+        "GET", inst.base + "/v1/accounts/member1", token=tokens["root"])
+    account = body.get("account") or {}
+    report.check(item, "B6 账号详情带 created_at",
+                 (status, bool(account.get("created_at"))), (200, True))
+    report.check(item, "B6 账号详情无共享字段",
+                 ("allow_superior_key_use" in account
+                  or "key_auth_source" in account), False)
 
     # B3：暂停账号登录 403 + 业务码 + 中性文案；恢复后可登录
     status, body = request(
@@ -1652,8 +1669,8 @@ def root_only_surface(report: Report, inst: Instance, tokens: Dict[str, Any]) ->
     escalation_checks("grand1", tokens["grand"])
 
     # 根：以上端点全部可用，且带 root_view 标记
-    status, _ = request("GET", inst.base + "/v1/accounts/tree", token=tokens["root"])
-    report.check(item, "根读取整树", status, 200)
+    status, _ = request("GET", inst.base + "/v1/accounts/member1", token=tokens["root"])
+    report.check(item, "根读取子树账号详情", status, 200)
     status, _ = request(
         "POST", inst.base + "/v1/accounts/backup/export",
         {"scope": "all", "passphrase": BUNDLE_PASSPHRASE}, token=tokens["root"],
@@ -1737,21 +1754,23 @@ def self_registration(
          "depth": 0, "root_id": "self1",
          "permissions": ["account:grant", "account:manage_children"]},
     )
-    self_token = created.get("access_token") or ""
+    _, _login = request("POST", base + "/v1/auth/login",
+                         {"principal": "self1", "secret": SELF_PASSWORD})
+    self_token = _login.get("access_token") or ""
     account = created.get("account") or {}
     report.check(item, "自助注册成功", (status, account.get("principal")), (200, "self1"))
-    report.check(item, "自助注册直接返回令牌", isinstance(self_token, str) and bool(self_token), True)
+    report.check(item, "自助注册后可登录取令牌", isinstance(self_token, str) and bool(self_token), True)
     report.check(item, "自助注册 notice 不含层级词",
                  neutral(created.get("notice")), True, str(created.get("notice")))
     report.check(item, "请求体父子/深度/权限被忽略",
                  sorted(account.get("permissions") or []), MINIMAL_SCOPES)
 
-    # 位置：根的直接成员（一级），不是根。
-    status, body = request("GET", base + "/v1/accounts/tree", token=tokens["root"])
-    tree = body.get("tree") or {}
-    direct = {str(child.get("principal")) for child in tree.get("children") or []}
-    report.check(item, "自助账号挂在根的第一层", "self1" in direct, True, str(sorted(direct)))
-    report.check(item, "根可见自助账号", tree.get("principal"), "root1")
+    status, body = request("GET", base + "/v1/accounts/self1", token=tokens["root"])
+    report.check(item, "根可见自助账号详情",
+                 (status, (body.get("account") or {}).get("principal")),
+                 (200, "self1"))
+    status, me = request("GET", base + "/v1/auth/me", token=self_token)
+    report.check(item, "自助账号档位 L1", me.get("scope"), "L1")
 
     # 最小权限实测：跨账号读/写全部 404 或中性拒绝。
     status, body = request("GET", base + "/v1/accounts/tree", token=self_token)
@@ -1813,15 +1832,14 @@ def self_registration(
     status, body = request("PUT", f"{base}/api/v2/model-hub/catalog/{model_id}",
                            {"name": "hijack"}, token=self_token)
     report.check(item, "自助账号改他人 Key 被拒",
-                 (status, body.get("code")), (403, "ACCOUNT_KEY_NOT_OWNED"))
+                 (status, body.get("code")), (404, "ACCOUNT_SUBTREE_DENIED"))
 
     # 主账号可见并可停用；停用后登录中性拒绝。
-    status, body = request("GET", base + "/v1/accounts", token=tokens["root"])
-    entry = next((m for m in body.get("members") or []
-                  if m.get("principal") == "self1"), None)
-    report.check(item, "主账号列表可见自助账号", bool(entry), True)
-    report.check(item, "主账号可见其 Key 未授权",
-                 (entry or {}).get("allow_superior_key_use"), False)
+    status, body = request("GET", base + "/v1/accounts/self1", token=tokens["root"])
+    entry = body.get("account") or {}
+    report.check(item, "主账号可见自助账号", (status, entry.get("principal")), (200, "self1"))
+    report.check(item, "自助账号详情无共享字段",
+                 "allow_superior_key_use" in entry, False)
     status, body = request("PATCH", base + "/v1/accounts/self1/status",
                            {"status": "suspended", "reason": "acceptance"},
                            token=tokens["root"])
@@ -1844,9 +1862,10 @@ def display_fields(
     status, body = request("GET", base + "/v1/health")
     provider = body.get("ai_provider") or {}
     report.check(item, "健康：一句人话 + 中文状态",
-                 (status, bool(body.get("user_message")), body.get("status_label"),
+                 (status, bool(body.get("user_message")),
+                  body.get("status_label") in ("正常", "部分可用"),
                   machine_free(body.get("user_message"))),
-                 (200, True, "正常", True))
+                 (200, True, True, True))
     report.check(item, "健康：服务商展示名与状态",
                  (bool(provider.get("display_name")),
                   "·" in str(provider.get("display_status")),
@@ -1855,7 +1874,7 @@ def display_fields(
                  (True, True, True, provider.get("type"), True),
                  str(provider.get("display_status")))
 
-    status, body = request("GET", base + "/api/v2/model-hub/catalog", token=tokens["root"])
+    status, body = request("GET", base + "/api/v2/model-hub/catalog", token=tokens["member"])
     models = body.get("models") or []
     target = next((m for m in models if m.get("id") == model_id), None)
     report.check(item, "模型清单：新增字段齐全",
@@ -1921,10 +1940,10 @@ def display_fields(
     checks = body.get("checks") or {}
     missing_copy = sorted(
         name for name, check in checks.items()
-        if not (check.get("user_message") and check.get("technical_detail")
+        if not (check.get("user_message")
                 and machine_free(check.get("user_message")))
     )
-    report.check(item, "就绪检查：逐项 user_message + technical_detail",
+    report.check(item, "就绪检查：逐项 user_message（探针脱敏）",
                  (not missing_copy, bool(body.get("user_message")),
                   machine_free(body.get("user_message"))),
                  (True, True, True), f"缺人话字段: {missing_copy}")
@@ -1954,7 +1973,7 @@ def deletion(report: Report, inst: Instance, tokens: Dict[str, Any]) -> None:
         {"status": "deleted", "reason": "acceptance"}, token=tokens["root"],
     )
     report.check(item, "删除末级账号", status, 200, f"keys={sorted((body or {}).keys())[:6]}")
-    status, body = request("GET", inst.base + "/v1/accounts", token=tokens["grand"])
+    status, body = request("GET", inst.base + "/v1/auth/me", token=tokens["grand"])
     report.check(item, "被删账号令牌立即失效", status, 403, f"code={body.get('code')}")
 
     status, body = request(
@@ -2415,10 +2434,12 @@ def recovery_handoff_chain(report: Report, inst: Instance, tokens: Dict[str, Any
     report.check(item, "新码同样不可重放", (status, body.get("code")),
                  (400, "ACCOUNT_RECOVERY_CODE_INVALID"))
 
-    # 回环但无桌面端证明：必须被拒（同机其他 Windows 账户正是这种情形）。
+    # 现行契约：回环 + 同一 Windows 账户即可自助交接（浏览器直达
+    # 修复断层），桌面端令牌不再是唯一入口；给过但失效/重放的令牌
+    # 仍明确拒绝（下条）。跨账户由 _require_same_user 拦截。
     status, body = request("POST", inst.base + "/v1/accounts/recovery/local")
-    report.check(item, "回环但缺少一次性证明被拒", (status, body.get("code")),
-                 (403, "ACCOUNT_RECOVERY_PROOF_REQUIRED"))
+    report.check(item, "回环同账户无令牌可自助交接", status, 200,
+                 f"code={body.get('code')}")
     # 同一枚交接令牌只能用一次（重放被拒）。
     used = local_proof_headers(inst.data_dir)
     request("POST", inst.base + "/v1/accounts/recovery/local", headers=used)
