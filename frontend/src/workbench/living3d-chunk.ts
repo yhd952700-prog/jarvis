@@ -25,6 +25,11 @@ import { Sky } from "three/addons/objects/Sky.js";
 export interface Living3DActor {
   id: string; name: string; state: string; avatarSrc: string;
   bubble?: string; collaborating?: boolean;
+  // Real backend event envelope (host avatar SSE single authority):
+  // dedupe/out-of-order guard below; never fabricated here.
+  companyId?: string; spaceId?: string; taskId?: string;
+  runId?: string; eventId?: string; sequence?: number;
+  updatedAt?: string;
 }
 export interface Living3DSnapshot {
   spaceId: string; spaceName: string; live: boolean;
@@ -67,7 +72,20 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   const { container, assetBase } = opts;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
     || document.body.classList.contains("reduce-motion");
+  // WebGL unavailable -> honest failure, host keeps 2D Living.
+  const probe = document.createElement("canvas");
+  if (!(probe.getContext("webgl2") || probe.getContext("webgl"))) {
+    throw new Error("WebGL 不可用，已保留 2D 视图");
+  }
   const renderer = new THREE.WebGLRenderer({ antialias: true });
+  let contextLost = false;
+  renderer.domElement.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault(); contextLost = true;
+    opts.onStatus?.("3D 图形上下文丢失，已暂停渲染，可关闭回 2D");
+  });
+  renderer.domElement.addEventListener("webglcontextrestored", () => {
+    contextLost = false; needsRender = true;
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -91,11 +109,12 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   cam.position.set(16, portrait ? 52 : 30, portrait ? 34 : 17);
   const ctl = new OrbitControls(cam, renderer.domElement);
   ctl.target.set(16, 0, -12); ctl.maxPolarAngle = 1.45;
-  ctl.minDistance = 6; ctl.maxDistance = 110; ctl.enableDamping = true;
+  ctl.minDistance = 6; ctl.maxDistance = 110; ctl.enableDamping = !reduced;
   const sun = new THREE.DirectionalLight(0xffffff, 2);
   sun.position.set(20, 30, 10); sun.castShadow = true; scene.add(sun);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a5f, 0.5));
-  const resize = () => {
+  let needsRender = true;
+  const resize = () => { needsRender = true;
     const w = container.clientWidth || 1, h = container.clientHeight || 1;
     renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix();
   };
@@ -163,7 +182,44 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
     zoneSlots[k] = bySlot(k).length ? bySlot(k) : bySlot("desk");
   }
 
-  interface Agent { actor: Living3DActor; sprite: THREE.Sprite; target: THREE.Vector3 | null; zone: string }
+  // Grid A* around real furniture footprints (no walking through
+  // desks/walls): fixtures block cells, target slot cell exempt.
+  const blocked = new Set<string>();
+  for (const fx of world.fixtures as Fixture[]) {
+    if (fx.floor !== "L1") continue;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+      blocked.add(Math.round(fx.pos[0] * 2) + dx + "," + (Math.round(fx.pos[1] * 2) + dy));
+  }
+  const findPath = (from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] => {
+    const key = (x: number, y: number) => x + "," + y;
+    const start: [number, number] = [Math.round(from.x * 2), Math.round(-from.z * 2)];
+    const goal: [number, number] = [Math.round(to.x * 2), Math.round(-to.z * 2)];
+    const open = new Map<string, { p: [number, number]; g: number; f: number; parent: string | null }>();
+    const seen = new Map<string, string | null>();
+    open.set(key(...start), { p: start, g: 0, f: 0, parent: null });
+    let guard = 0;
+    while (open.size && guard++ < 20000) {
+      let bestK = "", best: any = null;
+      for (const [k, v] of open) if (!best || v.f < best.f) { best = v; bestK = k; }
+      open.delete(bestK); seen.set(bestK, best.parent);
+      if (best.p[0] === goal[0] && best.p[1] === goal[1]) {
+        const cells: [number, number][] = []; let k: string | null = bestK;
+        while (k) { const [x, y] = k.split(",").map(Number); cells.push([x, y]); k = seen.get(k) ?? null; }
+        return cells.reverse().filter((_, i) => i % 2 === 0 || i === cells.length - 1)
+          .map(([x, y]) => new THREE.Vector3(x / 2, 1.25, -y / 2)).concat([to.clone()]);
+      }
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
+        const nx = best.p[0] + dx, ny = best.p[1] + dy, nk = key(nx, ny);
+        if (seen.has(nk)) continue;
+        if (blocked.has(nk) && nk !== key(...goal)) continue;
+        const g = best.g + Math.hypot(dx, dy);
+        const ex = open.get(nk);
+        if (!ex || g < ex.g) open.set(nk, { p: [nx, ny], g, f: g + Math.hypot(goal[0]-nx, goal[1]-ny), parent: bestK });
+      }
+    }
+    return [to.clone()]; // unreachable slot: direct, never stuck
+  };
+  interface Agent { actor: Living3DActor; sprite: THREE.Sprite; path: THREE.Vector3[]; zone: string; seq: number; eventId: string }
   const agents = new Map<string, Agent>();
   const texLoader = new THREE.TextureLoader();
   const slotPos = (zone: string, idx: number) => {
@@ -186,14 +242,21 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
         sprite.position.copy(slotPos(zone, i));
         sprite.userData.actorId = actor.id;
         root.add(sprite);
-        a = { actor, sprite, target: null, zone };
+        a = { actor, sprite, path: [], zone, seq: actor.sequence || 0, eventId: actor.eventId || "" };
         agents.set(actor.id, a);
       }
+      // Duplicate / out-of-order event guard (per employee seq).
+      if (actor.eventId && actor.eventId === a.eventId && !first) return;
+      if ((actor.sequence || 0) > 0 && (actor.sequence || 0) < a.seq) return;
+      a.seq = Math.max(a.seq, actor.sequence || 0);
+      if (actor.eventId) a.eventId = actor.eventId;
       const moved = a.zone !== zone;
       a.actor = actor; a.zone = zone;
       if (moved && !first) {
-        a.target = slotPos(zone, i);
-        if (reduced) { a.sprite.position.copy(a.target); a.target = null; }
+        const dest = slotPos(zone, i);
+        if (reduced) { a.sprite.position.copy(dest); a.path = []; }
+        else a.path = findPath(a.sprite.position, dest);
+        needsRender = true;
         opts.onStatus?.(actor.name + " " + actor.state + " → " + purpose);
       }
       (a.sprite.material as THREE.SpriteMaterial).opacity =
@@ -221,16 +284,29 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
   };
   renderer.domElement.addEventListener("click", onClick);
   let disposed = false;
+  ctl.addEventListener("change", () => { needsRender = true; });
+  let lastRender = 0, lastT = performance.now();
   renderer.setAnimationLoop(() => {
-    if (disposed) return;
-    ctl.update();
+    if (disposed || contextLost || document.hidden) return;
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+    let moving = false;
     for (const a of agents.values()) {
-      if (a.target) {
-        a.sprite.position.lerp(a.target, 0.03);
-        if (a.sprite.position.distanceTo(a.target) < 0.05) a.target = null;
+      const wp = a.path[0];
+      if (wp) {
+        moving = true;
+        const d = wp.clone().sub(a.sprite.position);
+        const step = 2.2 * dt; // constant walk speed m/s
+        if (d.length() <= step) { a.sprite.position.copy(wp); a.path.shift(); }
+        else a.sprite.position.add(d.normalize().multiplyScalar(step));
       }
     }
-    renderer.render(scene, cam);
+    ctl.update();
+    // Idle: no movement/interaction -> render at 1fps heartbeat
+    // only (GPU/memory saving); active -> full rate.
+    if (moving || needsRender || now - lastRender > 1000) {
+      renderer.render(scene, cam); lastRender = now; needsRender = false;
+    }
   });
   return {
     update: (snap) => applySnapshot(snap, false),
@@ -259,6 +335,7 @@ export async function mountLiving3D(opts: Living3DOptions): Promise<Living3DHand
       });
       pmrem.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       renderer.domElement.remove();
     },
   };

@@ -8116,7 +8116,7 @@ window.JarvisLivingSpace={
    return m.mountLiving3D({container:body,assetBase:base()+"assets/living3d/",
     snapshot:snapOf(c),
     onStatus:setStatus,
-    onSelect:function(a){setStatus(a.name+" · "+a.state+(a.bubble?" · "+a.bubble:""))}});
+    onSelect:function(a){close3D();if(typeof goBot==="function")goBot(a.id);else setStatus(a.name+" · "+a.state)}});
   }).then(function(h){
    if(curSpaceId!==id){if(h)h.dispose();return}
    handle=h;
