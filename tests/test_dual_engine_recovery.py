@@ -11061,3 +11061,66 @@ def test_deeply_nested_ready_shaped_line_does_not_kill_stdout_pump(
         assert time.monotonic() - started < 5.0
     finally:
         sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="descendant capture is POSIX")
+def test_until_stopped_capture_never_outlives_lost_handle(monkeypatch):
+    # 119B: the shutdown descendant capture (88B) is the one
+    # capture loop that ignores the child's death -- it runs
+    # until its stop event is set, so the sweep continues past
+    # the exit while the group/tree lives. Its handle is lost
+    # when the start segment is interrupted after the thread
+    # actually started (106B pattern: Thread.start() raising
+    # KeyboardInterrupt over a started thread), because
+    # _shutdown_child guards the start with except Exception
+    # only and the caller never receives the (stop, thread)
+    # pair to stop. The loop then rescans /proc every 50ms
+    # forever, even after the child and its whole tree are
+    # dead: the aux ledger entry stands permanently and
+    # is_fully_stopped never reads clean again. A capture loop
+    # must never outlive its handle: an interrupted start sets
+    # its own stop event, and an until_stopped loop whose
+    # process group and captured tree are all dead has nothing
+    # left to capture and exits on its own.
+    import subprocess
+    import sys
+
+    sup = SidecarSupervisor(FAST)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True)
+    capture = None
+    try:
+        real_start_aux = sup._start_aux_thread
+
+        def interrupting_start(name, target):
+            real_start_aux(name, target)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(
+            sup, "_start_aux_thread", interrupting_start)
+        with pytest.raises(KeyboardInterrupt):
+            sup._start_descendant_capture(proc, until_stopped=True)
+        monkeypatch.undo()
+        assert wait_until(lambda: not sup._aux_threads, timeout_s=5.0), (
+            "interrupted capture start left the until_stopped "
+            "loop standing in the aux ledger with no handle "
+            "anyone can stop")
+        # Lost-handle face: nobody ever sets the stop event,
+        # but once the child and its tree are dead the loop
+        # must exit instead of rescanning forever.
+        capture = sup._start_descendant_capture(
+            proc, until_stopped=True)
+        proc.kill()
+        proc.wait(timeout=5)
+        assert wait_until(
+            lambda: not capture[1].is_alive(), timeout_s=5.0), (
+            "until_stopped capture loop outlived the dead "
+            "child and its whole tree")
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        if capture is not None:
+            sup._stop_descendant_capture(capture)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)

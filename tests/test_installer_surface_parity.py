@@ -5228,3 +5228,64 @@ def test_uninstall_empty_group_dir_delete_failure_surfaced_all_faces() -> None:
         "空的 Jarvis 组文件夹"), "zip 指引空组文件夹须在删链确认之后"
     assert "组文件夹非空" in guide, (
         "zip 指引未说明非空组文件夹保留用户自加件")
+
+
+def test_uninstall_app_tree_untracked_residue_surfaced_all_faces() -> None:
+    """119C: untracked residue left in the ISS program tree
+    must not claim a clean uninstall.  98C closed the NSI
+    face (RMDir /r plus existence re-check) and the zip
+    guidance (confirm the program directory is gone), and
+    the ISS face names owned files it could not delete
+    (UninstallResidue).  But Inno only deletes manifest
+    files plus the listed [UninstallDelete] set: runtime
+    residue outside that set -- __pycache__ trees when the
+    purge_pycache [UninstallRun] entry fails (its exit code
+    is ignored and the script itself swallows rmtree
+    errors), non-empty {app}\\logs / data / plugins
+    (dirifempty only), a locked {app}\\bootstrap.log or
+    data-dir.txt -- stays in {app} with no entry point
+    (shortcuts and registration already gone) while the
+    uninstaller reports success.  The ISS face must scan
+    the program tree top level in usPostUninstall, exclude
+    only the uninstaller self files Inno removes after
+    (unins000.exe/.dat, else every uninstall false-alarms),
+    and register any remaining names in UninstallResidue
+    (silent log only, never delete untracked user files,
+    never abort).  NSI/zip already surface the whole tree;
+    they only register the shared口径."""
+    # ISS: scan helper + call before the residue summary.
+    assert "第一百一十九批 C" in ISS, "ISS 程序目录残留处未登记三面告知口径"
+    assert "procedure RegisterAppTreeResidue;" in ISS, (
+        "ISS 未抽程序目录残留扫描 helper，清单外残留静默")
+    helper = ISS[ISS.index("procedure RegisterAppTreeResidue;"):]
+    helper = helper[:helper.index("\nend;")]
+    assert "FindFirst(ExpandConstant('{app}') + '\\*'" in helper, (
+        "ISS 未扫描程序目录顶层残留")
+    for skip in ("'.'", "'..'", "'unins000.exe'", "'unins000.dat'"):
+        assert skip in helper, f"ISS 程序目录残留扫描未排除 {skip}，会误报"
+    assert "UninstallResidue" in helper, (
+        "ISS 程序目录残留未登记残留清单，静默残留")
+    assert "程序目录仍有残留" in helper, "ISS 程序目录残留未点名告知"
+    assert "DelTree" not in helper, (
+        "ISS 清单外残留只告知不删除，用户自加件不得被卸载器删")
+    assert "DeleteFile" not in helper, (
+        "ISS 清单外残留只告知不删除，用户自加件不得被卸载器删")
+    post = ISS[ISS.index("if CurUninstallStep = usPostUninstall"):]
+    call = post.index("RegisterAppTreeResidue;")
+    summary = post.index("if UninstallResidue <> '' then")
+    assert call < summary, "ISS 程序目录残留扫描须在残留汇总前"
+    assert "if not UninstallSilent then" in post[summary:], (
+        "ISS 静默卸载残留只记日志不弹框")
+    # NSI: whole-tree re-check already surfaces residue;
+    # register the shared口径 beside it.
+    assert "第一百一十九批 C" in NSI, "NSI 程序目录残留处未登记三面告知口径"
+    uninst = NSI[NSI.index('Section "Uninstall"'):]
+    assert uninst.index('RMDir /r "$INSTDIR"') < uninst.index(
+        "程序目录未能完全删除")
+    # Zip PS1 guidance: confirm-gone gate already there;
+    # register the shared口径 in step 3.
+    assert "第一百一十九批 C" in PS1, "PS1 卸载指引未登记三面告知口径"
+    guide = PS1[:PS1.index("[CmdletBinding()]")]
+    assert guide.index("确认程序目录已完全删除") < guide.index(
+        "第一百一十九批 C") < guide.index("删除桌面与开始菜单"), (
+        "zip 指引程序目录残留口径须登记在第 3 步确认门处")

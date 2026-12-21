@@ -3235,6 +3235,54 @@ begin
   end;
 end;
 
+{ 卸载后程序目录清单外残留扫描（第一百一十九批 C，同 NSI
+  整树删后复核与 zip 手动卸载指引确认程序目录已删口径；
+  98C 只闭 NSI/zip 两面）：Inno 只删安装清单文件与
+  [UninstallDelete] 列明集，清单外运行残留——purge_pycache
+  失败留下的 __pycache__ 树（[UninstallRun] 忽略退出码、
+  脚本自身吞 rmtree 错误）、非空的 logs/data/plugins
+  （dirifempty 只删空目录）、被锁的 bootstrap.log/
+  data-dir.txt——留在程序目录里无人告知，快捷方式与登记
+  已删、残留成无入口孤儿而卸载报成功。usPostUninstall
+  残留汇总前扫描程序目录顶层，只排除卸载器本体文件
+  unins000.exe/.dat（Inno 在本步之后自删，含之则每次
+  卸载必误报），其余仍在的顶层名登记 UninstallResidue
+  点名告知（静默写日志）；只告知不删除，清单外可能是
+  用户自加件，绝不替用户删。 }
+procedure RegisterAppTreeResidue;
+var
+  FindRec: TFindRec;
+  Names: String;
+begin
+  Names := '';
+  if FindFirst(ExpandConstant('{app}') + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..') and
+           (FindRec.Name <> 'unins000.exe') and
+           (FindRec.Name <> 'unins000.dat') then
+        begin
+          if Names <> '' then
+            Names := Names + '、';
+          Names := Names + FindRec.Name;
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+  if Names <> '' then
+  begin
+    Log('卸载：程序目录仍有残留：' + ExpandConstant('{app}') +
+        '（' + Names + '），继续清理其余项。');
+    if UninstallResidue <> '' then
+      UninstallResidue := UninstallResidue + #13#10;
+    UninstallResidue := UninstallResidue + ExpandConstant('{app}') +
+      '（程序目录仍有残留，请手动删除：' + Names + '）';
+  end;
+end;
+
 { 卸载登记哨兵删除跟踪（第一百零七批 C）：删不掉登记清单并记
   日志，返回原结果供调用方决定是否报「已清理」。 }
 function TrackUninstallRegDelete(const Ok: Boolean;
@@ -3718,6 +3766,10 @@ begin
       残留清单点名告知，非空（用户自加件）不删不误报。 }
     TryDeleteOwnedEmptyDir(ExpandConstant('{userprograms}\Jarvis'));
     TryDeleteOwnedEmptyDir(ExpandConstant('{commonprograms}\Jarvis'));
+    { 程序目录清单外残留扫描（第一百一十九批 C）：已知链与
+      空组目录复核后、残留汇总前扫程序目录顶层，清单外
+      运行残留仍在即登记残留清单点名告知，只告知不删除。 }
+    RegisterAppTreeResidue;
     { 应用自有残留清单：删不掉的文件已经跳过，其余内容照常清理完。
       静默卸载只写日志；交互模式额外告知，并说明重启后通常会自动清除。 }
     if UninstallResidue <> '' then

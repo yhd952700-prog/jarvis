@@ -1934,3 +1934,15 @@ SOFTWARE.
   refused); JARVIS ledger-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+## Dual-engine 119th batch A: document limits core (2026-12-21)
+- sidecar/src/document-limits.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE). IPC documents.limits
+  under the global_legacy envelope (payload
+  space_id/document_limits_space_id cross-space claim
+  refused); JARVIS document-limits criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
