@@ -30,6 +30,18 @@ def env(tmp_path, monkeypatch):
     from src.knowledge.documents import reset_knowledge_service
     from src.workbench.store import _reset_workbench_store
 
+    # 身份库显式隔离（同幂等扩展测）：否则完整性密钥漂移时账号树
+    # 行被拒、alice 退化 standalone root，省略 space_id 不限域。
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_BACKEND", "file")
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_FILE",
+                       str(tmp_path / "identities.json"))
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY",
+                       "five12-key")
+    monkeypatch.setenv("JARVIS_AUTH_SECRETS_FILE",
+                       str(tmp_path / "auth_secrets.json"))
+    monkeypatch.setenv("JARVIS_SECRET_DEV_EPHEMERAL", "1")
+    import src.kernels.identity as _identity
+    monkeypatch.setattr(_identity, "_global_manager", None)
     manager = get_identity_manager()
     manager.register_root_account("boss", permissions={"*"})
     for name in ("alice", "bob", "carol", "dave"):
@@ -80,7 +92,8 @@ def test_enterprise_knowledge_omitted_space_not_full_set(env):
                headers=_auth("alice"))
     assert r.status_code == 201, r.text
     mem_id = r.json()["id"]
-    r = c.post("/v1/knowledge/enterprise/documents/text",
+    # P1-7 后省略写入自动归属唯一 Space；legacy 须明示空 space_id。
+    r = c.post("/v1/knowledge/enterprise/documents/text?space_id=",
                json={"text": "无归属历史制度", "title": "历史制度",
                      "doc_key": "policy-legacy", "visibility": "enterprise",
                      "category_id": "cat_enterprise"},

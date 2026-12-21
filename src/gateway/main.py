@@ -1188,7 +1188,8 @@ class HostGuardMiddleware:
         return loopback_origin_allowed(origin, self.loopback_port, client_host)
 
     def _same_origin_loopback_allowed(
-        self, origin: str, raw_host: str, client_host: str
+        self, origin: str, raw_host: str, client_host: str,
+        forwarded: bool = False,
     ) -> bool:
         """桌面壳同源写请求放行：Origin 与 Host 同为回环且同端口。
 
@@ -1197,9 +1198,32 @@ class HostGuardMiddleware:
         写入前已建好）时，本机控制台的写请求被误杀。同源判定改以请求
         本身为据：浏览器无法伪造 ``Origin``，跨站页面的 Origin 与 Host
         必然不同；再叠加 TCP 对端必须是回环，公网来源不放宽。
+
+        Docker 部署例外（与 auth.local_session 同一 opt-in、同一残余
+        风险口径）：prod compose 只绑宿主回环发布端口，容器内看到的
+        对端是 docker 桥网关（RFC1918 私有）而非回环；显式开启
+        ``JARVIS_LOCAL_SESSION_DOCKER_GATEWAY=1`` 且无转发头时，私有
+        对端 + 回环 Origin/Host 同端口视为宿主本机直达。默认关；
+        带 X-Forwarded-For/Forwarded（经反代）一律不走这条路。
+        Deployed run 50828387688 的 console 403 即缺这一条：本机会话
+        已放行、写请求 Origin 守卫仍误杀，工作台加载不出来。
         """
         if not _is_loopback_address(client_host):
-            return False
+            if forwarded or os.environ.get(
+                "JARVIS_LOCAL_SESSION_DOCKER_GATEWAY", ""
+            ).strip() != "1":
+                return False
+            try:
+                import ipaddress
+
+                addr = ipaddress.ip_address((client_host or "").strip())
+            except ValueError:
+                return False
+            if not any(
+                addr in ipaddress.ip_network(net)
+                for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+            ):
+                return False
         parsed = _parse_origin(origin)
         if parsed is None or parsed.scheme != "http":
             return False
@@ -1285,7 +1309,13 @@ class HostGuardMiddleware:
             and origin
             and not (
                 self._origin_allowed(origin, client[0])
-                or self._same_origin_loopback_allowed(origin, raw_host, client[0])
+                or self._same_origin_loopback_allowed(
+                    origin, raw_host, client[0],
+                    forwarded=bool(
+                        headers.get("x-forwarded-for")
+                        or headers.get("forwarded")
+                    ),
+                )
                 or self._lan_origin_allowed(origin, raw_host)
             )
         ):
@@ -3169,7 +3199,9 @@ def get_app() -> FastAPI:
             # 不暴露 X-Trace-ID，跨域的浏览器 JS 就读不到它（CORS 默认只放开
             # 简单响应头），于是"拿 trace_id 去查日志"这条唯一的排障路径在
             # 跨域部署下直接断掉。跨域也要把它交出去。
-            expose_headers=["X-Trace-ID"],
+            # Idempotency-Replayed 同理（P1-5）：不暴露则跨域前端
+            # 无法区分新建/回放（头本身各写端点已下发）。
+            expose_headers=["X-Trace-ID", "Idempotency-Replayed"],
         )
     else:
         logger.warning(
@@ -3652,6 +3684,10 @@ def get_app() -> FastAPI:
     # Space 隔离分目录，唯一权威 src.ai.code_graph，未装 extra 诚实不可用。
     from .code_graph_api import router as code_graph_router
     app.include_router(code_graph_router)
+    # 技术组薄切片（候选入列 2026-12-21）：日志分析/API 调试/数据库
+    # 只读守卫，Space 成员门，唯一权威 src.tech_ops；外发审批门不自批。
+    from .tech_ops_api import router as tech_ops_router
+    app.include_router(tech_ops_router)
     # 通用企业邮箱 IMAP/SMTP（企业应用真操作线）：Space 门 +
     # 发信恒审批，密码只用于本次连接不存储。
     from .enterprise_mail_api import router as enterprise_mail_router
@@ -3926,6 +3962,11 @@ def get_app() -> FastAPI:
     # 越界即 400。与其余业务面一样挂人类主权闸门 —— 工作区内容不匿名可读。
     from .files import router as files_router
     app.include_router(files_router, dependencies=[Depends(_require_human)])
+
+    # tus 1.0 断点续传（arch/tus）：同一文件面权威之上的协议层，
+    # Space/账号门与 upload 逐字同口径（见 tus_uploads.py）。
+    from .tus_uploads import router as tus_router
+    app.include_router(tus_router, dependencies=[Depends(_require_human)])
 
     # Projects 面（Top-3 #1 缺口之一）：把目标归类成人类可管理的项目容器。
     # 人类主权创建/读取/删除，挂 require_human_principal 闸门。
@@ -4351,6 +4392,23 @@ def get_app() -> FastAPI:
     mount_console(app)
 
     _startup_mark("全部路由 + 静态驾驶舱挂载完成")
+
+    # OpenTelemetry HTTP 真接线（2026-12-21 架构补强片 B）：env 门开
+    # （OTEL_EXPORTER_OTLP_ENDPOINT 已设且未 OTEL_SDK_DISABLED）才
+    # setup_tracing + FastAPIInstrumentor.instrument_app，请求产生带
+    # route/status 的 server span；门关不建 provider、不埋点，零出网
+    # 零每请求开销。敏感头永不入 span（见 observability/tracing.py）。
+    # 可观测性不得打断启动：失败只告警，服务照常。
+    try:
+        from ..observability.tracing import instrument_fastapi_app_from_env
+
+        if instrument_fastapi_app_from_env(app):
+            logger.info(
+                "OpenTelemetry HTTP tracing enabled "
+                "(OTEL_EXPORTER_OTLP_ENDPOINT configured)"
+            )
+    except Exception:  # noqa: BLE001 - 自检/可观测性不能影响服务
+        logger.warning("OpenTelemetry HTTP 接线失败（服务继续）", exc_info=True)
 
     return app
 

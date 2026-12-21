@@ -2323,6 +2323,52 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 
++ Paperclip dual-engine evaluation aggregate — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/evaluation-aggregate.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  评估聚合判定（简化 METEOR unigram 匹配/片段惩罚、
+  CostMetrics 总量/成本/每秒 token、MetricAggregator
+  均值/样本标准差/置信区间/摘要/全指标、Python sum()
+  Neumaier 补偿求和状态机、精确整数运算、int/int
+  真除法正确舍入）
+  自 Python evaluation/metrics.py
+  meteor_score/CostMetrics.compute/MetricAggregator 移入本核
+  （Python 适配 src/dual_engine/evaluation_aggregate.py，
+  聚合器状态留 Python，仅 typed facts（token 身份码/
+  数值 operand/百分位 outcome）进
+  IPC，指标名本地按索引回填；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造分数）
+  （80000 例差分对拍 0 不一致，另 19 例在 4 ulp 内
+  系 C pow 与 JS 正确舍入幂之差，已登记偏差）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine memory sleep — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/memory-sleep.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  记忆睡眠近重复聚类判定（阈值类型/范围 fail-closed、
+  空文本不参与、余弦≥阈值 union-find 并簇、簇≥2
+  簇内升序首现组序）
+  自 Python kernels/memory/sleep.py
+  duplicate_clusters 移入本核
+  （Python 适配 src/dual_engine/memory_sleep.py，
+  分词 regex 与余弦 numpy 权威留 Python 提取
+  outcome facts，仅 typed facts（阈值种类/数值、
+  token 在位、成对余弦 outcome）进
+  IPC，记忆原文/token 不进；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造簇）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
 ## 9. 备份增量引擎随包组件
 
 - restic 0.20.0 — BSD-2-Clause（Copyright (c) 2014, Alexander

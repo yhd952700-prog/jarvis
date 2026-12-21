@@ -9,6 +9,417 @@ docs/compliance/THIRD-PARTY-NOTICES.txt for the full inventory.
 docs/compliance/THIRD-PARTY-NOTICES.txt 与 packaging/licenses/ 目录。
 本文件不改变、也不限制您依这些许可证享有的权利。
 
+zxing-cpp (Apache License 2.0) and pypdfium2 / PDFium
+(BSD-3-Clause / Apache License 2.0): barcode decoding and PDF
+page rendering run through the unmodified upstream wheels;
+pypdfium2's bundled native dependency licenses ship inside its
+wheel (dist-info/licenses). See oss-registry.yaml entries
+zxing-cpp / pypdfium2.
+
+keyring (MIT), nh3 (MIT OR Apache-2.0), tantivy (MIT) and
+duckdb (MIT, analytics extra only): OS keychain custody, HTML
+sanitization, full-text search and read-only usage analytics run
+through the unmodified upstream wheels. See oss-registry.yaml
+entries keyring / nh3 / tantivy / duckdb.
+
+ddgs (MIT) and primp (MIT): general web search runs through the
+unmodified upstream wheels. See oss-registry.yaml entries ddgs / primp.
+
+graphifyy (Apache-2.0 AND MIT, optional codegraph extra): code
+knowledge graph runs through the unmodified upstream CLI. See
+oss-registry.yaml entry graphifyy.
+
+headroom-ai (Apache License 2.0, optional context-compression):
+tool-output context compression runs through the unmodified upstream
+wheel (pinned 0.46.0, installed --no-deps with an explicit minimal
+dependency manifest; proxy/wrap/MCP surfaces are not used). Headroom
+Copyright 2025 Headroom Contributors; its NOTICE (tiktoken/pydantic
+MIT and other third-party attributions) ships inside the wheel
+(dist-info/licenses/NOTICE) and is retained as-is. See
+oss-registry.yaml entry headroom-ai and
+docs/compliance/headroom-trim-audit-20261220.md.
+
+LGPL-2.1 组件例外（明示）：本软件对反向工程的限制（无论见于 LICENSE
+还是随附的最终用户许可文本）不适用于 LGPL-2.1 组件（adodbapi、
+libiconv）。您有权修改 libiconv 并按
+packaging/licenses/LGPL-SOURCE-OFFER.txt 的步骤重新链接、替换使用；
+为调试此类修改而进行的反向工程、反编译或反汇编不受本软件许可限制。
+LGPL-2.1 组件的源码获取方式见同一 SOURCE-OFFER 文件。
+
+Rakazo (Apache License 2.0): `ui2-clean/foundation.inline.js` adapts
+`packages/chat-ui/src/text-direction.ts`,
+`packages/ui-web/src/copy-text.ts` (writeClipboard/copyBySelection), and
+`packages/chat-ui/src/table-utils.ts` (tableToCsv/neutralizeFormula) from
+Rakazo commit 1cf4ae3349e602973d8212eb30edb941a26698b3. Changes: TypeScript
+types stripped, React hook and Rakazo desktop bridge dropped, mounted as
+`JarvisClean.textDirection` / `copyText` / `tableCsv`; tableCsv cells are
+stringified for numeric/boolean columns. Rakazo's own NOTICE (OpenMausBot /
+hermes-official-plugins attributions for its agent-import code) does not
+apply to the adapted files above, which contain none of that code.
+Rakazo computer core (Apache License 2.0, 2026-12-19): `sidecar/src/computer-lease.ts` and `sidecar/src/computer-recovery.ts` adapt `packages/adapters/src/computers/computer-execution-lease.ts`, `computer-recovery.ts`, and `packages/core/src/computers/computer-state.ts` (RELEASED_CONTROL) from Rakazo commit 1cf4ae3349e602973d8212eb30edb941a26698b3. Changes: Prisma/Postgres queries re-expressed as pure verdict functions over caller-supplied snapshots (Python owns SQLite persistence), JARVIS Space/switch verdicts and registry lifecycle graph added, lease decisions deleted from Python so the TS core is the single authority. Rakazo NOTICE chain retained per compliance/DUAL-ENGINE-SBOM.json.
+OpenMausBot computer approval face (Apache License 2.0, 2026-12-19): `sidecar/src/approval/` (computer-asks/computer-ask/safety-floor/safety-floor-gate) and `sidecar/src/security/permission-command.ts` port OpenMausBot commit a6a2b8b (enterprise/ excluded), converged into the single dual-engine sidecar in backend five-fusion batch 4; see sidecar/NOTICE.md.
+OpenMausBot（前端组件逻辑移植，2026-12-19）：`ui2-clean/foundation.inline.js`
+中 JarvisClean.ui 的 picker-placement / menu-keys / bottom-follow /
+bot-unread 四个模块适配自 OpenMausBot
+（https://github.com/milind-soni/OpenMausBot）commit
+a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11 的
+src/lib/picker-placement.ts、src/lib/menu-keys.ts、src/lib/bottom-follow.ts、
+src/lib/bot-unread.ts，及 src/components/SidebarBotMenu.tsx 的菜单实测钳位/
+焦点管理行为。OpenMausBot Copyright 2026 Milind Soni and OpenMausBot
+contributors，依 Apache License 2.0 授权（许可证全文
+https://www.apache.org/licenses/LICENSE-2.0）。其 enterprise/ 目录为专有
+许可，未读、未用、未包含。OpenMausBot 名称与吉祥物为其权利人商标，
+本项目未使用。
+## Paperclip (MIT)
+
+Portions of `frontend/src/workbench/org-layout.ts` (organization-chart
+layout, edge routing and hierarchy judgement, adapted from
+`ui/src/pages/org-chart/layout.ts` and `server/src/services/agents.ts`)
+and of `ui2-clean/index.html` (currency/token formatting, adapted from
+`ui/src/lib/utils.ts`) are derived from Paperclip
+at commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, under the MIT License:
+
+MIT License
+
+Copyright (c) 2025 Paperclip AI
+## Hermes Agent (Nous Research)
+
+Portions of `ui2-clean/hermes.inline.js` (inlined into
+`ui2-clean/index.html` / `ui2-workbench/index.html`) are adapted from
+Hermes Agent, https://github.com/NousResearch/hermes-agent, commit
+f475d8c (`apps/shared/src/fuzzy.ts`,
+`apps/shared/src/reconnect-backoff.ts`,
+`apps/desktop/src/lib/markdown-section.ts`,
+`apps/desktop/src/lib/markdown-code.ts`, and the composer IME
+Enter-guard pattern from `apps/desktop`). TypeScript types were
+stripped for the single-file frontend; the logic is otherwise
+unchanged. Licensed under the MIT License:
+
+MIT License
+
+Copyright (c) 2025 Nous Research
+## OpenClaw (MIT)
+
+Portions of the ui2 workbench gateway-connection resilience code
+(retry/backoff supervisor, reconnect jitter band, inbound-silence
+watchdog, non-recoverable-error reconnect pause, connect
+single-flight shape) are adapted from OpenClaw
+(commit 66c4daa: packages/retry/src/index.ts,
+packages/gateway-client/src/protocol-client.ts,
+packages/gateway-client/src/reconnect-policy.ts,
+ui/src/api/gateway.ts, ui/src/api/gateway-heartbeat-policy.ts).
+
+MIT License
+
+Copyright (c) 2026 OpenClaw Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Employee profile island (2026-12-19): `frontend/src/workbench/profile-island.tsx`
+adapts the sectioned bot profile/settings structure of OpenMausBot
+`src/components/bot-panel/DetailsTab.tsx` / `SettingsPage.tsx` (commit
+a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11, Apache License 2.0, Copyright 2026
+Milind Soni and OpenMausBot contributors; enterprise/ not read or used) and
+Rakazo `apps/web/src/pages/shell/bots/bot-settings-sections.tsx` /
+`apps/web/src/lib/bots/bot-profile-patch.ts` (commit
+1cf4ae3349e602973d8212eb30edb941a26698b3, Apache License 2.0), and the budget
+summary shape of Paperclip `ui/src/pages/AgentBudgetsPanel.tsx` (commit
+76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT License, Copyright (c) 2025
+Paperclip AI). Hermes Agent profiles and OpenClaw agents memory panel were
+audited for form only; no code copied from either.
+
+Terminal + files islands (2026-12-19, fe3): `frontend/src/workbench/terminal-island.tsx`
+extracts the persistent-session / scrollback / follow-scroll / history-recall
+logic of the Hermes terminal surface (commit f475d8c5, MIT License, Copyright
+(c) 2025 Nous Research; Electron IPC not carried over).
+
+xterm.js (MIT License, Copyright (c) 2017-2019 The xterm.js authors,
+Copyright (c) 2014-2016 SourceLair Private Company, Copyright (c) 2012-2013
+Christopher Jeffrey): `@xterm/xterm` 6.0.0 and `@xterm/addon-fit` 0.11.0
+(npm dependencies of `frontend/`) build the lazy terminal presentation chunk
+`ui2-clean/assets/xterm-terminal.js` (synced to `ui2-workbench/assets/`),
+dynamic-imported same-origin from /ui2 only when the right-zone terminal
+face opens. Presentation only: the backend contract remains argv
+request/response with per-command approval, not a pty stream; typed input
+routes through the existing approval gate. Licence full text:
+`docs/compliance/licenses/Xterm-MIT.txt`; SBOM/registry entries in
+`docs/compliance/sbom-cyclonedx.json`, `docs/compliance/THIRD-PARTY-NOTICES.txt`
+and `oss-registry.yaml`.
+
+TanStack Virtual (MIT License, Copyright (c) 2021-present Tanner Linsley)
+and Anser (MIT License, Copyright (c) 2012-26 Ionică Bizău):
+`@tanstack/react-virtual` 3.15.4 (+ `@tanstack/virtual-core` 3.22.2) and
+`anser` 2.4.0 (npm dependencies of `frontend/`) build the lazy log viewer
+chunk `ui2-clean/assets/log-viewer.js` (synced to `ui2-workbench/assets/`),
+dynamic-imported same-origin from /ui2 only when a log face opens
+(settings audit log / task execution log modal). Virtual scrolling and
+ANSI SGR parsing are the mature cores; lines are sanitized structured
+snapshots rendered as text nodes. Licence full texts:
+`docs/compliance/licenses/TanStackVirtual-MIT.txt`,
+`docs/compliance/licenses/Anser-MIT.txt`; SBOM/registry entries in
+`docs/compliance/sbom-cyclonedx.json`,
+`docs/compliance/THIRD-PARTY-NOTICES.txt` and `oss-registry.yaml`.
+`frontend/src/workbench/files-island.tsx` adapts the artifact-card presentation
+of Paperclip artifacts (commit 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77, MIT
+License, Copyright (c) 2025 Paperclip AI) and the preview-pane shape of
+OpenMausBot file-viewers (commit a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11,
+Apache License 2.0, Copyright 2026 Milind Soni and OpenMausBot contributors;
+enterprise/ not read or used).
+
+focus-trap 8.2.6 and tabbable (MIT License, Copyright (c) 2015
+David Clark and focus-trap contributors): `frontend/src/workbench/
+a11y.tsx` uses focus-trap (npm dependency) as the sole focus-trap
+authority for workbench dialogs (initial focus, Tab cycling,
+nested-trap pause/resume, focus restore to the opener).
+
+uPlot (MIT License, Copyright (c) 2022 Leon Sorokin):
+`frontend/src/workbench/model-usage-island.tsx` loads uPlot 1.6.32
+(npm dependency) with a dynamic import to draw the settings usage
+charts (daily / by-model / by-bot); structural chart CSS in
+`ui2-clean/index.html` is adapted from uPlot's stylesheet and
+token-mapped. Full text: `packaging/licenses/uPlot-MIT.txt`.
+
+uqr (MIT License, Copyright (c) Project Nayuki, Copyright (c) 2023
+Anthony Fu) and Fuse.js (Apache License 2.0): `uqr` 0.1.3 and
+`fuse.js` 7.5.0 (npm dependencies of `frontend/`) build the lazy
+assist chunk `ui2-clean/assets/assist.js` (synced to
+`ui2-workbench/assets/`), dynamic-imported same-origin only when a
+pairing code is shown (QR rendering of the existing one-time code)
+or an @mention query is typed (fuzzy employee-name ranking). Full
+texts: `docs/compliance/licenses/Uqr-MIT.txt`,
+`docs/compliance/licenses/FuseJs-Apache-2.0.txt`.
+
+copy-to-clipboard (MIT License, Copyright (c) 2017 sudodoki):
+`copy-to-clipboard` 4.0.2 (npm dependency of `frontend/`) extends
+the same lazy assist chunk as the sole clipboard writer (async
+Clipboard API with execCommand fallback for non-secure contexts;
+prompt fallback off) for session-record copy. Full text:
+`docs/compliance/licenses/CopyToClipboard-MIT.txt`.
+
+diff (BSD 3-Clause License, Copyright (c) 2009-2015 Kevin Decker)
+and pinyin-pro (MIT License, Copyright (c) 2022-present zh-lx):
+`diff` 9.0.0 and `pinyin-pro` 3.29.5 (npm dependencies of
+`frontend/`) extend the same lazy assist chunk: unified-diff
+parsing for selfmod proposal display and pinyin (full + initials)
+keys for Chinese employee-name @mention search. Full texts:
+`docs/compliance/licenses/Diff-BSD-3-Clause.txt`,
+`docs/compliance/licenses/PinyinPro-MIT.txt`.
+
+Workbox (MIT License, Copyright 2018 Google LLC): `frontend/src/sw.ts`
+uses workbox-core / workbox-expiration / workbox-precaching /
+workbox-routing / workbox-strategies 7.4.1 (npm, devDependencies) to
+build the workbench service worker `ui2-workbench/sw.js`. Workbox is
+the sole caching/routing authority for the PWA shell; /v1 API traffic
+is NetworkOnly and never cached.
+
+React Flow (MIT): `ui2-clean/assets/org-flow.js` (synced to
+`ui2-workbench/assets/org-flow.js`) bundles @xyflow/react 12.12.1 and
+its @xyflow/system 0.0.84, zustand 4.5.7 and classcat 5.0.5
+dependencies, dynamic-imported only when the organization surface
+opens. MIT License, Copyright (c) 2019-2025 webkid GmbH
+(@xyflow/react/@xyflow/system); zustand and classcat under their own
+MIT licenses. Full texts ship in the npm packages and are registered
+in oss-registry.yaml.
+## Monaco Editor (MIT)
+
+The workbench code preview/editor bundles Monaco Editor 0.58.0
+(https://github.com/microsoft/monaco-editor) as a lazy-loaded ES
+chunk (`ui2-clean/assets/monaco*.js`, mirrored to
+`ui2-workbench/assets/` and served same-origin under
+`/ui2/assets/`), under the MIT License:
+
+MIT License
+
+Copyright (c) 2016 - present Microsoft Corporation
+
+Full text: docs/compliance/licenses/Monaco-MIT.txt. Language
+support is trimmed to selected basic-languages definitions; file
+content authority stays with the backend.
+i18next (MIT License, Copyright (c) 2024 i18next): `frontend/src/workbench/i18n.ts`
+uses i18next 23.16.8 (npm, dependencies) as the sole i18n core for the
+workbench zh-CN/en interface language; English resources live in
+`frontend/src/workbench/locales/en.json`.
+
+Graphiti (Apache License 2.0, Copyright Zep Software, Inc.) and
+relate-db (Apache License 2.0): `graphiti-core[relate]==1.0.1` is a
+declared runtime dependency providing the embedded temporal knowledge
+graph backend under the memory kernel (`src/kernels/memory/graph.py`,
+lazy import, telemetry disabled). The relate embedded driver runs
+in-process; no Neo4j/FalkorDB server is bundled or contacted. Full
+license text: https://www.apache.org/licenses/LICENSE-2.0
+
+OpenTelemetry (Apache License 2.0, 2026-12-21): opentelemetry-api /
+opentelemetry-sdk / opentelemetry-exporter-otlp /
+opentelemetry-instrumentation-fastapi (and their opentelemetry-*
+transitives) are the sole tracing authority
+(src/observability/tracing.py). The gateway instruments FastAPI only
+when OTEL_EXPORTER_OTLP_ENDPOINT is configured; no Collector/Jaeger
+server is bundled. Full license text:
+https://www.apache.org/licenses/LICENSE-2.0
+
+Opik (Apache License 2.0, 2026-12-19): Python SDK local heuristic
+evaluation metrics only (src/evaluation/llm_eval.py); no Opik server
+is bundled or run, tracking/analytics disabled. Full inventory in
+docs/compliance/THIRD-PARTY-NOTICES.txt (build-time generated
+from the shipped payload by packaging/third_party_notices.py).
+
+a2a-sdk (Apache License 2.0, 2026-12-19): official Agent2Agent Python
+SDK (a2aproject/a2a-python) 1.4.0 is the sole A2A protocol authority
+for Jarvis-to-Jarvis federation (`src/federation/`); Agent Card and
+SendMessage types come from the SDK, no hand-written protocol schema.
+Transitive: google-api-core/proto-plus (Apache-2.0), json-rpc (MIT),
+culsans/aiologic (ISC).
+react-easy-crop (MIT License, Copyright (c) 2022 Valentin Hervieu):
+`frontend/src/workbench/avatar-editor.tsx` uses react-easy-crop 6.2.5
+(npm, frontend dependency; transitive normalize-wheel, BSD-3-Clause) as the
+sole avatar crop/pan/zoom core, bundled into the workbench islands.
+Its stylesheet rules are adapted into the single ui2 stylesheet;
+runtime style injection is disabled.
+Data table + calendar timeline (2026-12-19, fe-suggest-b): the sole
+workbench data table (`frontend/src/workbench/data-table.tsx`, shared by
+task / usage / audit) is built on TanStack Table
+`@tanstack/react-table` 8.21.3 (npm dependency, MIT License, Copyright
+(c) 2016 Tanner Linsley); the calendar timeline
+(`frontend/src/workbench/calendar-island.tsx`) is built on FullCalendar
+`@fullcalendar/react` / `@fullcalendar/daygrid` / `@fullcalendar/list`
+/ `@fullcalendar/core` 6.1.15 (npm dependencies, MIT License, Copyright
+(c) 2021 Adam Shaw). Both are bundled into the islands build; no other
+table or calendar implementation is used.
+Rich text (react-markdown 10.1.0 MIT, remark-gfm 4.0.1 MIT,
+lowlight 3.3.0 MIT, hast-util-to-jsx-runtime 2.3.7 MIT,
+highlight.js 11.11.2 BSD-3-Clause; npm dependencies):
+`frontend/src/workbench/rich-text.tsx` is the sole Markdown
+rendering authority for chat / kind-card / task-review surfaces,
+built as the lazy chunk `ui2-clean/assets/rich-text.js`
+(614,237 bytes, gzip 158,809) and dynamic-imported same-origin
+only when a rich surface first mounts; raw HTML is never rendered
+(no rehype-raw; raw tags escaped as text), links/images/sources pass a fail-closed
+http/https/mailto gate. License texts:
+docs/compliance/licenses/{ReactMarkdown,RemarkGfm,Lowlight,
+HastUtilToJsxRuntime}-MIT.txt and HighlightJs-BSD-3-Clause.txt.
+Transitive unified/micromark/mdast/hast packages are MIT and are
+recorded in frontend/package-lock.json.
+
+downshift (MIT License, Copyright (c) 2017 PayPal):
+`frontend/src/workbench/command-palette-island.tsx` uses downshift
+9.6.0 `useCombobox` (npm, frontend dependency) as the command
+palette core — keyboard navigation, highlighted index and ARIA
+combobox/listbox wiring. cmdk was evaluated and rejected on
+evidence (its Dialog attachment pulls Radix focus-scope /
+MutationObserver into the bundle, against the ui2 foundation
+invariant, at ~62KB); downshift is the sole palette authority.
+
+@tanstack/react-virtual (MIT License, Copyright (c) 2021-present
+Tanner Linsley): `frontend/src/workbench/virtual-list.tsx` uses
+@tanstack/react-virtual 3.15.4 (with @tanstack/virtual-core
+3.22.2, npm, frontend dependency) as the sole virtual-rows
+authority for the roster/chat/task lists — only visible rows are
+mounted; the former roster show-more window and full-list renders
+are deleted, no dual implementation.
+
+File preview lazy chunk (2026-12-19, frontend suggestion B slice A):
+`frontend/src/workbench/file-preview-chunk.tsx` is built as an
+independent lazy ES chunk (`ui2-clean/assets/file-preview.js`,
+synced to `ui2-workbench/assets/`) dynamic-imported only when a
+PDF / spreadsheet / CSV preview opens; the first-screen islands
+bundle carries none of it. It uses pdfjs-dist 6.5.438 (Apache
+License 2.0, Mozilla PDF.js; worker emitted as the sibling asset
+`file-preview-pdf.worker.js`), read-excel-file 9.3.30 (MIT
+License, Copyright (c) 2018 gitlab.com/catamphetamine; transitive
+fflate 0.8.4, saxen 12.1.0, unzipper-esm 0.13.3, worker-f 0.1.26,
+all MIT) for .xlsx, and papaparse 5.7.2 (MIT License, Copyright
+(c) 2015 Matthew Holt) for .csv -- all from npm, licences verified
+in each package directory, full texts in
+`docs/compliance/licenses/`. Bytes come only through the existing
+JarvisAdapter.downloadFile channel (GET /v1/files/download); the
+chunk parses those bytes and never fetches /v1 itself.
+dnd-kit (MIT License, Copyright (c) 2021, Claudéric Demers):
+`frontend/src/workbench/task-island.tsx`,
+`frontend/src/workbench/org-stage-island.tsx`, and
+`frontend/src/workbench/dnd-shared.ts` use @dnd-kit/core 6.3.1
+(with @dnd-kit/accessibility 3.1.1 and @dnd-kit/utilities 3.2.2,
+both MIT, and tslib 2.9.1, 0BSD) as the workbench's single
+drag-and-drop authority: task cards drag onto employees/status
+columns and employees drag onto Spaces, saving through the
+existing backend faces. Full license text:
+packaging/licenses/dnd-kit-MIT.txt.
+Document generation and subtitle cores (2026-12-19, backend suggestion
+batch D shard A): PDF generation uses ReportLab 4.5.1 (BSD-3-Clause,
+Copyright (c) 2000-2025 ReportLab Inc.) via the single exit
+`src/documents/generate.py`; XLSX generation uses openpyxl 3.1.5
+(MIT License; transitive et-xmlfile 2.0.0, MIT); PPTX generation uses
+python-pptx 1.0.2 (MIT License; transitive XlsxWriter 3.3.7,
+BSD-2-Clause); SRT/VTT subtitle serialization uses pysubs2 1.9.1
+(MIT License) via `src/voice/subtitles.py`. Speaker diarization uses
+the already-registered sherpa-onnx (Apache-2.0) OfflineSpeakerDiarization;
+its segmentation/embedding model files are not bundled. Licenses were
+verified from the installed wheel METADATA; see oss-registry.yaml,
+compliance/LICENSE-INVENTORY.md and docs/compliance/sbom-cyclonedx.json.
+feedparser 6.0.14 (BSD-2-Clause, https://github.com/kurtmckee/feedparser)
+is the sole RSS/Atom parsing authority for the subscription monitor
+(`src/ai/rss_monitor.py`, capability-gap shard B); its only runtime
+dependency feedparser-sgmllib 2.1.0 is PSF-2.0. Both are used
+unmodified as installed packages; license texts ship with the
+packages and are inventoried in compliance/LICENSE-INVENTORY.md.
+
+pyrage 1.3.0 (MIT License, https://github.com/woodruffw/pyrage) is the
+sole backup-encryption authority (`src/backup/age_crypto.py`): Python
+bindings for rage, the Rust implementation of age (age upstream
+BSD-3-Clause). New backups are age-encrypted; legacy LHBAK1/LHBAK2
+archives remain decrypt-only. Used unmodified as an installed package;
+license text ships with the package and is inventoried in
+compliance/LICENSE-INVENTORY.md.
+
+Security gate tooling (2026-12-20, dev/CI only, not shipped): bandit
+1.9.4 (Apache-2.0, https://github.com/PyCQA/bandit) static security
+scan and pip-audit 2.10.1 (Apache-2.0,
+https://github.com/pypa/pip-audit) dependency CVE scan are pinned in
+the pyproject `dev` extra and locked in uv.lock (capability-gap P0-5);
+Gitleaks 8.24.3 (MIT) secret scan runs as a pinned CI binary. All are
+unified by scripts/security_gate.py as a blocking hard gate (local
+leak_scan diff scan + CI gitleaks baseline); secret values are never
+echoed (--redact). Transitive development dependencies are registered
+in oss-registry.yaml.
+
+json-repair 0.64.10 (MIT License, Copyright (c) Stefano Baccianella,
+https://github.com/mangiucugna/json_repair) is the sole authority for
+repairing malformed LLM JSON output (`src/common/llm_json.py`, niche
+open-source line B shard A, 2026-12-20). Used unmodified as an
+installed package with zero runtime dependencies; license text ships
+with the package and is inventoried in
+compliance/LICENSE-INVENTORY.md and docs/compliance/sbom-cyclonedx.json.
+
+Three.js (MIT License, Copyright (c) 2010-2026 three.js authors):
+`three` 0.187.0 (npm dependency of `frontend/`) builds the lazy
+3D Living office chunk `ui2-clean/assets/living-3d.js` (synced to
+`ui2-workbench/assets/`), dynamic-imported same-origin only when
+the user opens the 3D office secondary view. Scene assets under
+`assets/living3d/` are ported from
+rogue-dev-studio/virtual-3d-agents-office (MIT; upstream
+kantor-rpg MIT, PolyHaven CC0), licences in that directory.
+Full text: `docs/compliance/licenses/ThreeJs-MIT.txt`.
+
+agent-desktop (Apache License 2.0, optional computer-control engine):
+Copyright vercel-labs contributors. Used only as an external CLI
+subprocess for semantic desktop observation/actions; not bundled.
+See oss-registry.yaml entry agent-desktop.
+
 LGPL-2.1 组件例外（明示）：本软件对反向工程的限制（无论见于 LICENSE
 还是随附的最终用户许可文本）不适用于 LGPL-2.1 组件（adodbapi、
 libiconv）。您有权修改 libiconv 并按

@@ -1238,6 +1238,33 @@ class SidecarSupervisor:
                 self._last_error = "emergency stop latched"
             return self._emergency_generation
 
+    def _lifecycle_level(self) -> int:
+        """This thread's lifecycle RLock recursion level (112B).
+
+        Every lifecycle entry records ownership in a flag
+        assigned only after acquire() returns, so a Ctrl-C
+        delivered after the grant and before that flag lands
+        leaked the level: the releasing finally saw
+        not-acquired and released nothing, another thread's
+        stop/emergency kill queued behind it forever, and a
+        deferred queued kill (103B) blocked behind its own
+        caller's leaked level while the child ran on. The
+        entry snapshots this level first and, on an exit
+        where the flag never landed, releases only a level
+        granted since the snapshot -- never an outer level
+        this same thread already held (re-entrant delivery
+        fences)."""
+        lock = getattr(
+            self._lifecycle_lock, "_inner", self._lifecycle_lock)
+        is_owned = getattr(lock, "_is_owned", None)
+        if is_owned is None or not is_owned():
+            return 0
+        return int(getattr(lock, "_count", 1))
+
+    def _release_lifecycle_granted_since(self, prior: int) -> None:
+        if self._lifecycle_level() > prior:
+            self._lifecycle_lock.release()
+
     def _acquire_lifecycle_queued(
             self, cancel_event: threading.Event | None, *,
             latch_on_global_estop: bool,
@@ -1444,6 +1471,7 @@ class SidecarSupervisor:
         previous = getattr(
             self._spawn_stop_local, "generation", None)
         lifecycle_acquired = False
+        lifecycle_prior = self._lifecycle_level()
         try:
             self._acquire_lifecycle_queued(
                 cancel_event, latch_on_global_estop=False,
@@ -1555,6 +1583,18 @@ class SidecarSupervisor:
                     f"(state={state.value}); retry",
                     retryable=True,
                 )
+        except BaseException:
+            # Grant-to-flag segment (112B): the lock was
+            # granted but the interruption landed before
+            # lifecycle_acquired was assigned, so the finally
+            # below would release nothing and leak the level.
+            # Release only a level granted since entry; a
+            # queued refusal granted nothing and an outer
+            # level this thread already held stays held.
+            if not lifecycle_acquired:
+                self._release_lifecycle_granted_since(
+                    lifecycle_prior)
+            raise
         finally:
             self._spawn_stop_local.generation = previous
             if lifecycle_acquired:
@@ -2033,8 +2073,25 @@ class SidecarSupervisor:
             self._queued_stop_generation = stop_generation
         # _stop_queued owns clearing the queued intent: on a
         # queued interruption it transfers the kill (and the
-        # intent) to a deferred owner instead (103B).
-        self._stop_queued(stop_generation)
+        # intent) to a deferred owner instead (103B). The
+        # handoff flag covers the segment one step earlier
+        # (111B): a Ctrl-C between the intent landing above
+        # and the queued body being entered left the intent
+        # standing with nobody owning the kill -- the child
+        # stood RUNNING past the explicit stop indefinitely.
+        # Only a not-yet-entered body transfers here; an
+        # interruption inside it is 103B's transfer or 101B's
+        # landing, never a second owner.
+        handoff = [False]
+        try:
+            self._stop_queued(stop_generation, _handoff=handoff)
+        except BaseException:
+            if not handoff[0]:
+                self._defer_interrupted_queued_kill(
+                    "dual-engine-sidecar-deferred-stop",
+                    lambda: self._stop_queued(
+                        stop_generation, deferred=True))
+            raise
 
     def _defer_interrupted_queued_kill(
             self, name: str,
@@ -2071,10 +2128,14 @@ class SidecarSupervisor:
                 "failed to start; intent stays standing")
 
     def _stop_queued(self, stop_generation: int, *,
-                     deferred: bool = False) -> None:
+                     deferred: bool = False,
+                     _handoff: list[bool] | None = None) -> None:
+        if _handoff is not None:
+            _handoff[0] = True
         kill_started = False
         acquired = False
         transferred = False
+        lifecycle_prior = self._lifecycle_level()
         try:
             self._lifecycle_lock.acquire()
             acquired = True
@@ -2109,6 +2170,13 @@ class SidecarSupervisor:
             kill_started = True
             self._stop_locked()
         except BaseException:
+            if not acquired:
+                # Grant-to-flag segment (112B): release a
+                # level granted since entry before the
+                # deferred owner queues behind it forever;
+                # a queued interruption granted nothing.
+                self._release_lifecycle_granted_since(
+                    lifecycle_prior)
             if not kill_started and not deferred:
                 # Interrupted while queued (103B): transfer
                 # the kill and the queued intent to the
@@ -2968,13 +3036,33 @@ class SidecarSupervisor:
         # fail closed immediately even while a concurrent restart is
         # still spawning; the stop below then kills whatever came up.
         latch_generation = self._latch_emergency_stop()
-        return self._emergency_stop_queued(latch_generation)
+        # Handoff twin (111B plain-stop face): a Ctrl-C
+        # between the latch landing and the queued kill
+        # body being entered left the child RUNNING under
+        # the latch with nobody owning the kill. Transfer
+        # to the deferred owner under the original latch
+        # generation (68B stand-down unchanged), re-raise.
+        handoff = [False]
+        try:
+            return self._emergency_stop_queued(
+                latch_generation, _handoff=handoff)
+        except BaseException:
+            if not handoff[0]:
+                self._defer_interrupted_queued_kill(
+                    "dual-engine-sidecar-deferred-emergency-stop",
+                    lambda: self._emergency_stop_queued(
+                        latch_generation, deferred=True))
+            raise
 
     def _emergency_stop_queued(
             self, latch_generation: int, *,
-            deferred: bool = False) -> bool:
+            deferred: bool = False,
+            _handoff: list[bool] | None = None) -> bool:
+        if _handoff is not None:
+            _handoff[0] = True
         kill_started = False
         acquired = False
+        lifecycle_prior = self._lifecycle_level()
         try:
             self._lifecycle_lock.acquire()
             acquired = True
@@ -3028,6 +3116,13 @@ class SidecarSupervisor:
             self._stop_locked(force=True)
             return True
         except BaseException:
+            if not acquired:
+                # Grant-to-flag segment (112B plain-stop
+                # twin): release before transferring, or
+                # the deferred owner blocks behind the
+                # leaked level under the standing latch.
+                self._release_lifecycle_granted_since(
+                    lifecycle_prior)
             if not kill_started and not deferred:
                 # Interrupted while queued (103B plain-stop
                 # twin): transfer the kill to the deferred
@@ -3107,6 +3202,7 @@ class SidecarSupervisor:
         previous = getattr(
             self._spawn_stop_local, "generation", None)
         lifecycle_acquired = False
+        lifecycle_prior = self._lifecycle_level()
         try:
             self._acquire_lifecycle_queued(
                 cancel_event, latch_on_global_estop=True,
@@ -3281,6 +3377,18 @@ class SidecarSupervisor:
                     retryable=True,
                 )
             return result
+        except BaseException:
+            # Grant-to-flag segment (112B): the lock was
+            # granted but the interruption landed before
+            # lifecycle_acquired was assigned, so the finally
+            # below would release nothing and leak the level.
+            # Release only a level granted since entry; a
+            # queued refusal granted nothing and an outer
+            # level this thread already held stays held.
+            if not lifecycle_acquired:
+                self._release_lifecycle_granted_since(
+                    lifecycle_prior)
+            raise
         finally:
             self._spawn_stop_local.generation = previous
             if lifecycle_acquired:

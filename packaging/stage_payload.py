@@ -17,7 +17,7 @@
         Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
         assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
-        install-manifest.json  ← 16 项必备文件 SHA256（随包安装，装后自检凭它比对）
+        install-manifest.json  ← 19 项必备文件 SHA256（随包安装，装后自检凭它比对）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -152,7 +152,7 @@ SOURCE_DIRS: Tuple[str, ...] = ("src",)
 
 #: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
-#: tests/test_installer_required_files.py）。打包时对这 16 项逐项算 SHA256
+#: tests/test_installer_required_files.py）。打包时对这 19 项逐项算 SHA256
 #: 写进随包的 install-manifest.json（app 根，随安装复制）。
 _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "src/__init__.py",
@@ -2470,7 +2470,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
     icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
-    # 随包哈希清单：对 16 项必备文件逐项算 SHA256 写进安装树根（随包安装，
+    # 随包哈希清单：对 19 项必备文件逐项算 SHA256 写进安装树根（随包安装，
     # 装后自检与运行期诊断凭它比对；任一缺失即打包失败，不出坏包）。
     try:
         install_manifest = write_install_manifest(

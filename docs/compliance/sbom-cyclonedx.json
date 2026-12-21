@@ -4050,6 +4050,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4113,6 +4117,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4176,6 +4184,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4239,6 +4251,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4302,6 +4318,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4423,6 +4443,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4486,6 +4510,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/openmausbot/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/openmausbot/NOTICE.txt"
         }
       ]
     },
@@ -4517,7 +4545,14 @@
       "name": "opentelemetry-api",
       "purl": "pkg:pypi/opentelemetry-api@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L592",
@@ -4532,7 +4567,14 @@
       "name": "opentelemetry-exporter-http-transport",
       "purl": "pkg:pypi/opentelemetry-exporter-http-transport@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L596",
@@ -4547,7 +4589,14 @@
       "name": "opentelemetry-exporter-otlp",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L600",
@@ -4562,7 +4611,14 @@
       "name": "opentelemetry-exporter-otlp-common",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp-common@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L605",
@@ -4577,7 +4633,14 @@
       "name": "opentelemetry-exporter-otlp-proto-common",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-common@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L610",
@@ -4592,7 +4655,14 @@
       "name": "opentelemetry-exporter-otlp-proto-grpc",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-grpc@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L614",
@@ -4607,7 +4677,14 @@
       "name": "opentelemetry-exporter-otlp-proto-http",
       "purl": "pkg:pypi/opentelemetry-exporter-otlp-proto-http@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L618",
@@ -4622,7 +4699,14 @@
       "name": "opentelemetry-instrumentation",
       "purl": "pkg:pypi/opentelemetry-instrumentation@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L623",
@@ -4637,7 +4721,14 @@
       "name": "opentelemetry-instrumentation-asgi",
       "purl": "pkg:pypi/opentelemetry-instrumentation-asgi@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L627",
@@ -4652,7 +4743,14 @@
       "name": "opentelemetry-instrumentation-fastapi",
       "purl": "pkg:pypi/opentelemetry-instrumentation-fastapi@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L631",
@@ -4667,7 +4765,14 @@
       "name": "opentelemetry-proto",
       "purl": "pkg:pypi/opentelemetry-proto@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L637",
@@ -4682,7 +4787,14 @@
       "name": "opentelemetry-sdk",
       "purl": "pkg:pypi/opentelemetry-sdk@1.45.2",
       "type": "library",
-      "version": "1.45.2"
+      "version": "1.45.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L644",
@@ -4697,7 +4809,14 @@
       "name": "opentelemetry-semantic-conventions",
       "purl": "pkg:pypi/opentelemetry-semantic-conventions@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L651",
@@ -4712,7 +4831,14 @@
       "name": "opentelemetry-util-http",
       "purl": "pkg:pypi/opentelemetry-util-http@0.66b2",
       "type": "library",
-      "version": "0.66b2"
+      "version": "0.66b2",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
     },
     {
       "bom-ref": "requirements-L656",
@@ -7245,6 +7371,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-evaluation-aggregate@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-evaluation-aggregate",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-evaluation-aggregate@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/evaluation-aggregate.ts (IPC evaluation.aggregate; Python adapter src/dual_engine/evaluation_aggregate.py + src/evaluation/metrics.py functions)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-evaluation-metrics@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-evaluation-metrics",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -7813,6 +7968,35 @@
         {
           "name": "liuhao:ported-into",
           "value": "sidecar/src/local-model.ts (IPC local.model; Python adapter src/dual_engine/local_model.py + src/ai/local_model.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-memory-sleep@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-memory-sleep",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-memory-sleep@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/memory-sleep.ts (IPC memory.sleep; Python adapter src/dual_engine/memory_sleep.py + src/kernels/memory/sleep.py duplicate_clusters)"
         }
       ],
       "licenses": [
@@ -9372,6 +9556,69 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-evaluation-aggregate@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/evaluation_aggregate",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/evaluation_aggregate.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-evaluation-aggregate@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/evaluation_aggregate.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/evaluation_aggregate.py; sidecar/src/evaluation-aggregate.ts; src/evaluation/metrics.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: evaluation aggregate judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-paperclip-evaluation-metrics@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/evaluation_metrics",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -10493,6 +10740,69 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default on: local model"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-memory-sleep@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/memory_sleep",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/memory_sleep.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-memory-sleep@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/memory_sleep.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/memory_sleep.py; sidecar/src/memory-sleep.ts; src/kernels/memory/sleep.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no verdict fabricated)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: memory sleep clustering judgement"
         },
         {
           "name": "liuhao:license-file",
@@ -14564,6 +14874,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -14627,6 +14941,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -14951,6 +15269,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15014,6 +15336,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15077,6 +15403,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15140,6 +15470,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15203,6 +15537,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15266,6 +15604,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },
@@ -15329,6 +15671,10 @@
         {
           "name": "liuhao:notices-file",
           "value": "src/integrations/rakazo/THIRD_PARTY_NOTICES.md"
+        },
+        {
+          "name": "liuhao:notice-file",
+          "value": "src/integrations/rakazo/NOTICE.txt"
         }
       ]
     },

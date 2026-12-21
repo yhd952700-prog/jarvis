@@ -18,7 +18,13 @@
 * 账号主体只来自经核验的令牌，请求体里的 ``owner`` / ``account`` 字段一律忽略；
 * 越权与不存在统一 404，不泄露「存在但不属于你」；
 * 文档读按分类可见性（private/team/enterprise）判定，写/删只允许上传者本人；
-* 记忆与知识库分库，记忆接口没有任何文档写入口。
+* 记忆与知识库分库，记忆接口没有任何文档写入口；
+* 入库 Space 归属（P1-7）：写端点（分类/文档/记忆新建）省略
+  ``space_id`` 时服务端解析——恰一个可见 Space 自动归属、多
+  Space 422 ``space_id_required`` 须明示（绝不落 legacy 空桶串
+  空间）、无 Space 落 global_legacy；query/body/form 明示
+  ``space_id`` 经 membership 校验（非成员中性 404），query 与
+  body 冲突 422。查询按 ``space_id`` 精确过滤物理隔离。
 """
 
 from __future__ import annotations
@@ -46,6 +52,42 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 _READ_CHUNK = 1024 * 1024
 
 
+#: 新建写端点（POST）：省略 space_id 时服务端解析归属（P1-7），
+#: 不沿用读口径的 legacy/不限域——否则多 Space 同账号文档串空间。
+_WRITE_PATH_SUFFIXES = ("/categories", "/documents/upload",
+                        "/documents/text", "/memory")
+
+
+def _resolve_write_space_id(context, explicit: Optional[str]) -> str:
+    """写归属解析：明示（含 ``""``=global_legacy）经 membership
+    校验；省略时恰一个可见 Space 自动归属、多 Space 422 须明示、
+    无 Space 落 global_legacy。解析故障 fail-closed 503。"""
+    from src.gateway.space_guard import effective_space_scope, space_principals
+
+    if explicit is not None:
+        return effective_space_scope(context, explicit)
+    try:
+        from src.company_space import get_company_space_store
+
+        spaces = get_company_space_store().list_spaces(
+            space_principals(context))
+    except Exception as exc:  # noqa: BLE001 - 解析不到绝不落空桶
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "space_resolution_unavailable",
+                    "message": "暂时无法确定文档所属 Space，请稍后重试或明示 space_id"},
+        ) from exc
+    ids = sorted({str(s.get("space_id") or "") for s in spaces} - {""})
+    if len(ids) == 1:
+        return ids[0]
+    if len(ids) > 1:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "space_id_required",
+                    "message": "你属于多个 Space，入库须明示 space_id（query 或请求体）"})
+    return ""
+
+
 def require_viewer(
     request: Request,
     space_id: Optional[str] = Query(default=None, max_length=128),
@@ -54,9 +96,10 @@ def require_viewer(
 
     ``?space_id=`` 给定时叠加服务端 SpaceContext 校验
     （membership 权威，非成员中性 404）并精确过滤该 Space；
-    ``""`` 只看 global_legacy；省略收敛 space_guard
+    ``""`` 只看 global_legacy；读省略收敛 space_guard
     effective_space_scope 单权威——成员只看 global_legacy
-    （owner/enterprise 可见性不绕成员门），根不限域。"""
+    （owner/enterprise 可见性不绕成员门），根不限域。
+    新建写端点省略则走 ``_resolve_write_space_id`` 归属解析。"""
     from src.gateway.account_context import require_account_principal
     from src.gateway.policy import (
         LEGACY_TOKEN_HEADER,
@@ -71,14 +114,47 @@ def require_viewer(
     )
     context = require_account_principal(payload=payload)
     cleaned = None if space_id is None else str(space_id).strip()
+    # body/form space_id 的二次校验与冲突判定需要原始上下文。
+    request.state.knowledge_context = context
+    request.state.knowledge_space_query = cleaned
     from src.gateway.space_guard import effective_space_scope
 
+    is_write = request.method.upper() == "POST" and \
+        request.url.path.rstrip("/").endswith(_WRITE_PATH_SUFFIXES)
+    resolved = (_resolve_write_space_id(context, cleaned) if is_write
+                else effective_space_scope(context, cleaned))
     return Viewer(
         principal=context.principal,
         subtree=tuple(context.subtree or (context.principal,)),
         is_root=bool(context.is_root),
-        space_id=effective_space_scope(context, cleaned),
+        space_id=resolved,
     )
+
+
+def _with_body_space(request: Request, viewer: Viewer,
+                     body_space_id: Optional[str]) -> Viewer:
+    """请求体/form 明示 space_id：与 query 冲突 422；否则经
+    membership 校验后定归属（非成员中性 404）。未明示沿用
+    require_viewer 已解析的写归属。"""
+    if body_space_id is None:
+        return viewer
+    cleaned = str(body_space_id).strip()
+    query = getattr(request.state, "knowledge_space_query", None)
+    if query is not None and query != cleaned:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "space_id_conflict",
+                    "message": "query 与请求体的 space_id 不一致"})
+    context = getattr(request.state, "knowledge_context", None)
+    if context is None:
+        # 依赖覆盖注入（测试）无账号上下文：注入者即权威。
+        from dataclasses import replace
+
+        return replace(viewer, space_id=cleaned)
+    from dataclasses import replace
+
+    return replace(viewer,
+                   space_id=_resolve_write_space_id(context, cleaned))
 
 
 def _http_error(exc: Exception) -> HTTPException:
@@ -113,6 +189,7 @@ def _call(fn, *args, **kwargs):
 
 
 class CategoryCreate(BaseModel):
+    space_id: Optional[str] = Field(default=None, max_length=128)
     name: str = Field(min_length=1, max_length=80)
     parent_id: str = ""
     visibility: str = "team"
@@ -127,6 +204,7 @@ class CategoryUpdate(BaseModel):
 
 
 class TextIngest(BaseModel):
+    space_id: Optional[str] = Field(default=None, max_length=128)
     text: str
     title: str = ""
     category_id: str = ""
@@ -165,6 +243,7 @@ class SearchRequest(BaseModel):
 
 
 class MemoryCreate(BaseModel):
+    space_id: Optional[str] = Field(default=None, max_length=128)
     content: str
     title: str = ""
     project_id: str = ""
@@ -217,11 +296,12 @@ def get_categories(viewer: Viewer = Depends(require_viewer)) -> Dict[str, Any]:
 
 @router.post("/categories", status_code=201)
 def add_category(
+    request: Request,
     payload: CategoryCreate, viewer: Viewer = Depends(require_viewer)
 ) -> Dict[str, Any]:
     return _call(
         service.create_category,
-        viewer,
+        _with_body_space(request, viewer, payload.space_id),
         name=payload.name,
         parent_id=payload.parent_id,
         visibility=payload.visibility,
@@ -274,6 +354,7 @@ async def upload_document(
     tags: str = Form(""),
     note: str = Form(""),
     allow_low_quality: bool = Form(False),
+    space_id: Optional[str] = Form(None),
     viewer: Viewer = Depends(require_viewer),
 ) -> Dict[str, Any]:
     filename = (file.filename or "").strip()
@@ -305,7 +386,7 @@ async def upload_document(
         await file.close()
         result = _call(
             service.ingest_file,
-            viewer,
+            _with_body_space(request, viewer, space_id),
             source=temp_path,
             filename=filename,
             title=title,
@@ -332,11 +413,12 @@ async def upload_document(
 
 @router.post("/documents/text", status_code=201)
 def ingest_text(
+    request: Request,
     payload: TextIngest, viewer: Viewer = Depends(require_viewer)
 ) -> Dict[str, Any]:
     return _call(
         service.ingest_text,
-        viewer,
+        _with_body_space(request, viewer, payload.space_id),
         text=payload.text,
         title=payload.title,
         category_id=payload.category_id,
@@ -501,11 +583,12 @@ def get_memories(
 
 @router.post("/memory", status_code=201)
 def add_memory(
+    request: Request,
     payload: MemoryCreate, viewer: Viewer = Depends(require_viewer)
 ) -> Dict[str, Any]:
     return _call(
         memory_service.create_memory,
-        viewer,
+        _with_body_space(request, viewer, payload.space_id),
         content=payload.content,
         title=payload.title,
         project_id=payload.project_id,

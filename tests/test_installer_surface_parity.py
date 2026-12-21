@@ -4780,3 +4780,103 @@ def test_uninstall_upgrade_env_delete_failure_surfaced_all_faces() -> None:
     assert "JARVIS_UPGRADE" in warn, (
         "NSI 卸载登记残留汇总未点明升级环境残留仍生效后果")
     assert "仍生效" in warn
+
+
+def test_install_marker_write_failure_surfaced_all_faces() -> None:
+    """111th C: install marker/receipt/note write failure must
+    surface on every face.
+
+    ISS ssPostInstall wrote data-dir.txt (the marker the
+    launcher, cross-face upgrade and uninstall read to find
+    this copy's data directory), install-info.json and the
+    location note via SaveStringsToUTF8File and discarded all
+    three Boolean results.  A locked/AV-held/ACL-refused
+    marker left the previous data-dir.txt pointing at the old
+    data directory (or none, falling back to the default)
+    behind a "successful" install -- the app then opens a
+    different data directory than the one just installed and
+    the user's accounts/keys look lost.  The zip PS1 writes
+    the same three files with WriteAllText/Out-File under
+    ErrorActionPreference=Stop (throws, loud) and NSI runs
+    that PS1 as its finish step and Aborts on non-zero, so
+    only ISS was silent.  ISS must track all three writes,
+    collect the failed names and warn (Log + MsgBox unless
+    silent) naming the stale-marker consequence; PS1/NSI
+    must state the same contract at their write/finish site
+    so the three faces cannot drift apart again.
+    """
+    post = ISS[ISS.index("procedure CurStepChanged"):]
+    post = post[:post.index("function TryDeleteOwnedFile")]
+    # All three ISS writes tracked, none bare.
+    assert post.count("if not SaveStringsToUTF8File(") == 3, (
+        "ISS data-dir.txt/install-info.json/安装位置说明三写未逐个查返回值，写失败静默")
+    assert post.count("SaveStringsToUTF8File(") == 3, (
+        "ISS ssPostInstall 出现未跟踪的 SaveStringsToUTF8File 写")
+    for name in ("data-dir.txt", "install-info.json", "安装位置说明.txt"):
+        assert f"MarkerWriteFailed := MarkerWriteFailed + '{name}'" in post or \
+            f"'{name}'" in post[post.index("if not SaveStringsToUTF8File("):], name
+    # Summary warning after the last write, naming consequence.
+    summary = post.index("if MarkerWriteFailed <> '' then")
+    assert post.rindex("if not SaveStringsToUTF8File(") < summary, (
+        "ISS marker 写失败汇总须在三写之后")
+    warn = post[summary:]
+    assert "写入安装标记失败" in warn, "ISS marker 写失败无汇总警告"
+    assert "旧数据目录" in warn, "ISS marker 警告未点明陈旧 marker 指旧数据目录后果"
+    assert "WizardSilent" in warn, "ISS marker 警告静默安装须只记日志"
+    # PS1: same three writes stay loud under Stop, contract stated.
+    assert '$ErrorActionPreference = "Stop"' in PS1
+    assert "第一百一十一批 C" in PS1, "PS1 marker 写处未登记三面告知口径"
+    marker_ps1 = PS1[PS1.index("# 5. 写 data-dir.txt"):]
+    marker_ps1 = marker_ps1[:marker_ps1.index("# 6. 快捷方式")]
+    assert "WriteAllText" in marker_ps1 and "Out-File" in marker_ps1
+    # NSI: finish PS1 non-zero Abort is its marker-write surface.
+    assert "第一百一十一批 C" in NSI, "NSI 收尾处未登记 marker 写失败告知口径"
+    finish = NSI[NSI.index("-SkipCopy -SetupMutexHeld"):]
+    assert "安装收尾失败" in finish[:600] and "Abort" in finish[:600], (
+        "NSI 收尾 PS1 非零未中止，marker 写失败会静默报成功")
+
+
+def test_overlay_clear_failure_surfaced_all_faces() -> None:
+    """覆盖清根失败三面告知（第一百一十二批 C）。
+
+    清根集三面同集已有测（24C），但失败口径不一：zip PS1 的
+    Remove-Item 在 ErrorActionPreference=Stop 下抛错中止（显性），
+    ISS 走 [InstallDelete] 原生段，唯 NSI 十一处 RMDir/Delete 后
+    从不复核——旧 console 哈希件/ui2 旧件/旧 TS 核心/旧二进制/
+    旧 config 被锁或无权限删不掉时，解压照常覆盖同名件、残留旧件
+    与新版混跑，必备+哈希核对只查新件在位查不出多余旧件，安装
+    仍报成功。装后 purge 只清 config 与剪枝清单，救不回清根残留。
+    NSI 须删后逐项复核残留（目录查内容、文件查存在、*.lock 查
+    通配残留）、汇总警告点名混跑后果、静默只记日志、警告继续
+    不阻断（同 109/111C 口径）；PS1/ISS 写处登记同口径防漂移。
+    """
+    extract = NSI.index('File /r "../dist/Jarvis-${VERSION}/*.*"')
+    clear = NSI.index("覆盖清根集与 ISS")
+    region = NSI[clear:extract]
+    # Every clear target re-checked after deletion, incl. runtime-restic.
+    for rel in CLEAR_DIRS + ["runtime-restic"]:
+        assert f'RMDir /r "$INSTDIR\\{rel}"' in region, rel
+        assert f'${{FileExists}} "$INSTDIR\\{rel}\\*.*"' in region, (
+            f"NSI 清根 {rel} 删后未复核残留，删失败静默混跑")
+    for rel in ("config\\production.yaml", "config\\docker.env"):
+        assert f'Delete "$INSTDIR\\{rel}"' in region, rel
+        assert f'${{FileExists}} "$INSTDIR\\{rel}"' in region, (
+            f"NSI 清根 {rel} 删后未复核残留，旧配置删失败静默")
+    assert 'Delete "$INSTDIR\\config\\*.lock"' in region
+    assert 'FindFirst $0 $1 "$INSTDIR\\config\\*.lock"' in region, (
+        "NSI 清根 config\\*.lock 删后未复核通配残留")
+    # Summary warning before extract, naming mixed-run consequence.
+    assert "覆盖清根未完全成功" in region, "NSI 清根残留无汇总警告"
+    assert "混跑" in region, "NSI 清根警告未点明旧件与新版混跑后果"
+    assert "${Silent}" in region, "NSI 清根警告静默安装须只记日志"
+    assert "第一百一十二批 C" in region
+    # PS1: clear stays loud under Stop, contract stated at clear site.
+    assert "第一百一十二批 C" in PS1, "PS1 清根处未登记三面告知口径"
+    ps1_clear = PS1[PS1.index("OVERLAY-CLEAR-BEGIN"):PS1.index("OVERLAY-CLEAR-END")]
+    # 目录清根 Remove-Item 不带静默开关：删失败在 Stop 下抛错中止。
+    assert "Remove-Item -LiteralPath $clearPath -Recurse -Force" in ps1_clear, (
+        "PS1 清根目录删除被改静默，清根失败不再抛错")
+    # ISS: native [InstallDelete] segment, contract stated there.
+    assert "第一百一十二批 C" in ISS, "ISS [InstallDelete] 未登记三面告知口径"
+    iss_clear = ISS[ISS.index("[InstallDelete]"):ISS.index("[Icons]")]
+    assert "第一百一十二批 C" in iss_clear

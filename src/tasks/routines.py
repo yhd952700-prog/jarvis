@@ -877,7 +877,26 @@ class RoutineStore(SqliteCloseMixin):
                 ),
             )
             self._conn.commit()
-        return self.get_run(run_id) or {}
+        record = self.get_run(run_id) or {}
+        # 任务合一（2026-12-21）：调度器只管触发，运行记录挂同一
+        # 统一台账（source=routine，run_id 作 task_id，幂等键即
+        # run_id 不重复建）；同步失败不拖垮例程执行。
+        try:
+            from src.gateway.task_ledger import get_task_ledger
+
+            routine = self.get_routine(routine_id) or {}
+            get_task_ledger().sync_view_task(
+                task_id=run_id,
+                title=str(routine.get("name") or routine_id),
+                description=str(result_text or error or reason or ""),
+                owner_account_id=str(routine.get("owner_account_id") or ""),
+                space_id=routine.get("space_id"),
+                status=status, source="routine",
+                created_at=started_at, updated_at=ended_at,
+                artifacts=list(artifacts or []))
+        except Exception:  # noqa: BLE001
+            logger.exception("routine run ledger sync failed: %s", run_id)
+        return record
 
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:

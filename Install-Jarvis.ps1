@@ -789,6 +789,9 @@ if ($SkipCopy) {
   })
   Write-Host "正在复制程序文件…（共 $($copyItems.Count) 项）"
   New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+  # 清根失败三面告知（第一百一十二批 C）：本面 Remove-Item 在 Stop 下
+  # 删失败抛错中止（显性）；NSI 清根删后逐项复核残留汇总警告继续，
+  # ISS 走 [InstallDelete] 原生段，三面同口径不静默混跑。
   # OVERLAY-CLEAR-BEGIN（第二十四批 C，清根集与 ISS [InstallDelete]/NSI 同集）
   # 覆盖复制只写新清单里的文件：新版已删除的旧 TS 核心/旧 Go 二进制/
   # runtime-node 多余件、旧 console\assets 哈希件、ui2-workbench 旧件与
@@ -1230,6 +1233,11 @@ foreach ($dataSub in @("config", "workspace", "data", "logs")) {
 }
 
 # 5. 写 data-dir.txt（UTF-8 带 BOM，供启动器读取）与安装回执
+# marker/回执/说明三写失败显性化（第一百一十一批 C，同 ISS
+# 跟踪 SaveStringsToUTF8File 返回值汇总警告、NSI 经本收尾
+# 非零 Abort）：本面 WriteAllText/Out-File 在
+# ErrorActionPreference=Stop 下写失败直接抛错中止，绝不留
+# 旧 data-dir.txt 指旧数据目录而报安装完成。
 [System.IO.File]::WriteAllText((Join-Path $InstallDir "data-dir.txt"), $DataDir, (New-Object System.Text.UTF8Encoding($true)))
 # 构建溯源三项是打包时参数，由 packaging/inject_installer_version.py 在 staging
 # 副本上盖章（rebuild_head/packaging_head 取 git HEAD 短哈希，built_at 取打包日 UTC）。

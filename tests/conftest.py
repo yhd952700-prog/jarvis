@@ -2791,3 +2791,42 @@ def _usage_spend_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _evaluation_aggregate_ts_core(monkeypatch):
+    """Evaluation aggregate sole authority is the TS
+    core (dual111 A): inject the explicit resident
+    test transport so evaluation tests judge through
+    sidecar/src/evaluation-aggregate.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.evaluation_aggregate as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _memory_sleep_ts_core(monkeypatch):
+    """Memory sleep sole authority is the TS core
+    (dual112 A): inject the explicit resident test
+    transport so memory tests judge through
+    sidecar/src/memory-sleep.ts, never a Python copy.
+    Scoped to this core only; other cores keep their
+    own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.memory_sleep as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

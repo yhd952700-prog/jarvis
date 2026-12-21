@@ -235,6 +235,9 @@ Source: "signing\信任签名证书.cmd"; DestDir: "{app}\signing"; Flags: ignor
 Source: "signing\移除测试证书.cmd"; DestDir: "{app}\signing"; Flags: ignoreversion
 
 [InstallDelete]
+; 清根失败三面告知（第一百一十二批 C）：本面走 [InstallDelete] 原生段；
+; NSI 清根删后逐项复核残留汇总警告继续，zip PS1 Remove-Item 在 Stop
+; 下删失败抛错中止，三面同口径不静默混跑。
 ; 覆盖升级只复制新清单里的文件，**不会删除**旧版留下、新版已排除的文件。
 ; 不在这里清掉就会出现「打包已经排除了，升级后程序目录里还留着」——
 ; config/production.yaml 就是这么被带回来的。完整的逐项清理由
@@ -2423,9 +2426,11 @@ var
   HasVersionMajorMinor: Boolean;
   PurgeCode: Integer;
   RegWriteFailed: Boolean;
+  MarkerWriteFailed: String;
 begin
   if CurStep = ssPostInstall then
   begin
+    MarkerWriteFailed := '';
     { 未注入信任锚覆盖升级清陈旧值（第五十七批 C，同 zip PS1
       未盖章删值、NSI 经收尾 PS1 同口径）：[Registry] 两项无宏
       时被预处理剔除、只不写新值，上次带信任锚安装留下的旧
@@ -2574,7 +2579,17 @@ begin
       统一交给 runtime\python.exe 读，见 packaging\stage_payload.py。 }
     SetArrayLength(Marker, 1);
     Marker[0] := ResolvedDataDir;
-    SaveStringsToUTF8File(ExpandConstant('{app}') + '\data-dir.txt', Marker, False);
+    { marker/回执/说明三写失败显性化（第一百一十一批 C，同 zip
+      PS1 WriteAllText/Out-File 在 ErrorActionPreference=Stop 下
+      抛错、NSI 经收尾 PS1 非零 Abort 口径）：此前三处
+      SaveStringsToUTF8File 返回值全丢弃，文件被锁/杀毒占用/
+      ACL 拒绝时旧 data-dir.txt 仍指旧数据目录（或无 marker
+      回退默认目录）而安装报成功，启动后打开另一份数据、
+      账号与 Key 看似丢失。失败文件名收集，ssPostInstall
+      末段汇总警告不阻断（程序文件已装完，同登记写失败
+      口径），静默安装只记日志。 }
+    if not SaveStringsToUTF8File(ExpandConstant('{app}') + '\data-dir.txt', Marker, False) then
+      MarkerWriteFailed := MarkerWriteFailed + 'data-dir.txt' + #13#10;
     { 安装回执与 PS1 面同形（第三十二批 C）：此前 ISS 面不写
       install-info.json，ISS 覆盖 PS1 安装时旧回执（旧版本/旧目录）
       原样留存、ISS 首装则无回执。rebuild/packaging/built_at 三项
@@ -2586,7 +2601,8 @@ begin
       JsonEscape(ExpandConstant('{app}')) + '", "data_dir": "' +
       JsonEscape(ResolvedDataDir) + '", "backup_root": "' +
       JsonEscape(GetBackupRoot('')) + '"}';
-    SaveStringsToUTF8File(ExpandConstant('{app}') + '\install-info.json', Info, False);
+    if not SaveStringsToUTF8File(ExpandConstant('{app}') + '\install-info.json', Info, False) then
+      MarkerWriteFailed := MarkerWriteFailed + 'install-info.json' + #13#10;
     CheckRequiredFiles;
     { 覆盖残留清理失败显性化（第一百零三批 C，同 zip PS1 警告
       继续与 NSI 经收尾 PS1 同口径）：按新包 prune-manifest.json
@@ -3102,7 +3118,23 @@ begin
     else
       Notes[3] := '数据目录已按上面的位置写入；安装器没有自动回退到 C 盘。';
     Notes[4] := '数据目录还记录在程序目录下的 data-dir.txt。';
-    SaveStringsToUTF8File(ExpandConstant('{app}') + '\安装位置说明.txt', Notes, False);
+    if not SaveStringsToUTF8File(ExpandConstant('{app}') + '\安装位置说明.txt', Notes, False) then
+      MarkerWriteFailed := MarkerWriteFailed + '安装位置说明.txt' + #13#10;
+    { marker 写失败汇总警告（第一百一十一批 C）：点名失败文件与
+      陈旧 marker 后果，警告继续不阻断，静默只记日志。 }
+    if MarkerWriteFailed <> '' then
+    begin
+      Log('警告：写入安装标记失败，安装继续；以下文件未能写入：' +
+        #13#10 + MarkerWriteFailed +
+        'data-dir.txt 若仍是旧内容，启动/升级/卸载会认旧数据目录。');
+      if not WizardSilent then
+        MsgBox('警告：写入安装标记失败，安装继续；以下文件未能写入：' +
+          #13#10 + MarkerWriteFailed + #13#10 +
+          'data-dir.txt 若仍是旧内容，启动/升级/卸载会认旧数据目录，' +
+          '账号与模型 Key 看似丢失；切勿以为已指向本次数据目录，' +
+          '请检查杀毒软件隔离区与程序目录权限后重新安装。',
+          mbError, MB_OK);
+    end;
   end;
 end;
 

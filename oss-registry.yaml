@@ -140,9 +140,9 @@ components:
     import_name: opentelemetry
     license: Apache-2.0
     category: observability
-    used: "partial"
+    used: "yes"
     risk: low
-    action: 建议启用 FastAPI 自动埋点
+    action: FastAPI 自动埋点真接线（2026-12-21 架构补强片 B）：gateway get_app 启动时 env 门（OTEL_EXPORTER_OTLP_ENDPOINT 已设且未 OTEL_SDK_DISABLED）开才 setup_tracing + FastAPIInstrumentor.instrument_app，请求 server span 带 route/status；敏感头零捕获、URL 查询凭证 scrub；门关零出网零开销。唯一接线点 src/observability/tracing.py instrument_fastapi_app_from_env
   - name: arize-phoenix
     import_name: phoenix
     license: Elastic-2.0
@@ -1297,9 +1297,9 @@ components:
     import_name: opentelemetry_exporter_otlp
     license: "Apache-2.0"
     category: observability
-    used: "partial"
+    used: "yes"
     risk: low
-    action: "src/ 间接使用（opentelemetry_exporter_otlp）；随包实测 1.44.0。"
+    action: "src/observability/tracing.py setup_tracing 真挂 OTLP exporter（gRPC 默认，OTEL_EXPORTER_OTLP_PROTOCOL 可切 http/protobuf）+ BatchSpanProcessor；仅 OTEL_EXPORTER_OTLP_ENDPOINT 已设时出网，Collector/Jaeger 服务端不随包（2026-12-21 裁定 H 不装，端点部署自备）；随包实测 1.45.2。"
   - name: opentelemetry-exporter-otlp-common
     import_name: opentelemetry_exporter_otlp_common
     license: "Apache-2.0"

@@ -136,6 +136,30 @@ def update_member(
     return {"member": _public_member(member)}
 
 
+
+def _sync_team_task_to_ledger(task: Dict[str, Any]) -> None:
+    """任务合一：团队小队是执行视图，任务实体同步统一台账
+    （source=team，旧 team- 编号原样作 task_id；子任务成果
+    detail 汇入 artifacts）。失败记日志，下次触达幂等补齐。"""
+    try:
+        from .task_ledger import get_task_ledger
+
+        artifacts = [
+            {"kind": str(s.get("kind") or ""), "title": str(s.get("title") or ""),
+             "status": str(s.get("status") or ""),
+             "detail": str(s.get("detail") or "")}
+            for s in task.get("subtasks") or []]
+        get_task_ledger().sync_view_task(
+            task_id=str(task["task_id"]), title=str(task.get("title") or ""),
+            owner_account_id=str(task.get("created_by") or ""),
+            status=str(task.get("status") or "running"), source="team",
+            created_at=task.get("created_at"),
+            updated_at=task.get("updated_at"), artifacts=artifacts)
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).exception(
+            "team task ledger sync failed: %s", task.get("task_id"))
+
 @router.post("/tasks", response_model=Dict[str, Any])
 def create_task(
     req: TeamTaskRequest, principal: str = Depends(require_write_principal)
@@ -148,6 +172,7 @@ def create_task(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if req.auto_advance:
         task = advance_task(store, str(task["task_id"]), principal)
+    _sync_team_task_to_ledger(task)
     _push_refresh(principal)
     return {"task": task}
 
@@ -158,7 +183,10 @@ def list_tasks(
 ) -> Dict[str, Any]:
     """我的小队任务列表（只看自己的）。"""
     store = get_team_store()
-    return {"tasks": store.list_tasks(created_by=principal, limit=max(1, min(100, limit)))}
+    tasks = store.list_tasks(created_by=principal, limit=max(1, min(100, limit)))
+    for _t in tasks:  # 存量团队任务幂等迁入台账
+        _sync_team_task_to_ledger(_t)
+    return {"tasks": tasks}
 
 
 @router.get("/tasks/{task_id}", response_model=Dict[str, Any])
@@ -171,6 +199,7 @@ def get_task(
     if task is None or str(task.get("created_by")) != principal:
         raise HTTPException(status_code=404, detail="任务不存在")
     task = sync_decisions(store, task_id)
+    _sync_team_task_to_ledger(task)
     return {"task": task}
 
 
@@ -196,6 +225,7 @@ def advance(
     if task is None or str(task.get("created_by")) != principal:
         raise HTTPException(status_code=404, detail="任务不存在")
     result = advance_task(store, task_id, principal)
+    _sync_team_task_to_ledger(result)
     _push_refresh(principal)
     return {"task": result}
 

@@ -25,7 +25,11 @@ def test_settings_module_single_authority_lazy():
     body = ASSET.read_text(encoding="utf-8")
     assert body.count("window.renderSettings=function()") == 1
     assert "window.renderSettings=function()" not in INDEX
-    assert INDEX.count('import(base+"assets/host-settings.js")') == 1
+    # standalone 单文件经 __JARVIS_LAZY__ blob 注册表加载（78860393），
+    # 网关/桌面相对 assets/ 回落；两形态同一 loader 桩单权威。
+    assert INDEX.count(
+        'import((window.__JARVIS_LAZY__||{})["host-settings.js"]'
+        '||base+"assets/host-settings.js")') == 1
     for name in ("renderSettings", "setGroup", "opsHook",
                  "pluginToggle", "pointChatOpen", "setImport"):
         assert f'"{name}"' in INDEX, name  # loader 桩导出表

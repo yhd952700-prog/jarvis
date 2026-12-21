@@ -164,6 +164,37 @@ def _require_owner_or_root(context: AccountContext, space: Dict[str, Any]) -> No
     )
 
 
+def _sync_wall_task_to_ledger(space: Dict[str, Any],
+                              item: Dict[str, Any]) -> None:
+    """任务合一：空间任务墙是视图，任务实体同步统一台账
+    （source=space_wall，旧 item_id 原样作 task_id）。同步失败
+    不拖垮任务墙操作，记日志待下次触达幂等补齐（存量迁入同路）。"""
+    try:
+        from .task_ledger import get_task_ledger
+
+        assignee = str(item.get("assignee") or "").strip()
+        get_task_ledger().sync_view_task(
+            task_id=str(item["item_id"]), title=str(item["title"]),
+            owner_account_id=str(space.get("owner")
+                                 or item.get("created_by") or ""),
+            space_id=str(space.get("space_id") or item.get("space_id") or ""),
+            assignee_type="human" if assignee else "none",
+            assignee_id=assignee, assignee_name=assignee,
+            status=str(item.get("status") or "todo"),
+            source="space_wall",
+            created_at=item.get("created_at"),
+            updated_at=item.get("updated_at"))
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).exception(
+            "space wall task ledger sync failed: %s", item.get("item_id"))
+
+
+def _sync_space_wall(space: Dict[str, Any]) -> None:
+    for item in space.get("tasks") or []:
+        _sync_wall_task_to_ledger(space, item)
+
+
 @router.post("", status_code=201)
 def create_space(
     body: CreateSpaceRequest,
@@ -207,8 +238,10 @@ def get_space(
     space_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """点开一个空间：详情 + 任务墙 + 成员。"""
-    return {"space": _visible_space(context, space_id)}
+    """点开一个空间：详情 + 任务墙 + 成员。存量墙任务幂等迁入台账。"""
+    space = _visible_space(context, space_id)
+    _sync_space_wall(space)
+    return {"space": space}
 
 
 @router.delete("/{space_id}")
@@ -253,6 +286,7 @@ def add_space_task(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if item is None:  # pragma: no cover - 竞态下空间被删
             raise _neutral_not_found()
+        _sync_wall_task_to_ledger(space, item)
         return {"task": item}
     return idempotent_response(
         context.principal, idempotency_key, "POST",
@@ -289,6 +323,7 @@ def update_space_task(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if item is None:
         raise HTTPException(status_code=404, detail="任务墙里没有这一条")
+    _sync_wall_task_to_ledger(space, item)
     return {"task": item}
 
 
@@ -307,6 +342,13 @@ def delete_space_task(
         raise _legacy_read_only() from exc
     if not deleted:
         raise HTTPException(status_code=404, detail="任务墙里没有这一条")
+    try:
+        from .task_ledger import get_task_ledger
+        get_task_ledger().delete_view_task(item_id, source="space_wall")
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).exception(
+            "space wall task ledger delete failed: %s", item_id)
     return {"item_id": item_id, "deleted": True}
 
 

@@ -154,6 +154,8 @@ import { dispatchScenarioDefaults } from "./scenario-defaults.ts";
 import { dispatchAnomalyThresholds } from "./anomaly-thresholds.ts";
 import { dispatchTaskDimensions } from "./task-dimensions.ts";
 import { dispatchUsageSpend } from "./usage-spend.ts";
+import { dispatchEvaluationAggregate } from "./evaluation-aggregate.ts";
+import { dispatchMemorySleep } from "./memory-sleep.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -541,7 +543,9 @@ async function dispatch(
     case "metrics.scenario_defaults":
     case "metrics.anomaly_thresholds":
     case "metrics.task_dimensions":
-    case "metrics.usage_spend": {
+    case "metrics.usage_spend":
+    case "evaluation.aggregate":
+    case "memory.sleep": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1197,6 +1201,18 @@ async function dispatch(
                                               })
                                           : method === "metrics.usage_spend"
                                             ? dispatchUsageSpend({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "evaluation.aggregate"
+                                            ? dispatchEvaluationAggregate({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "memory.sleep"
+                                            ? dispatchMemorySleep({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

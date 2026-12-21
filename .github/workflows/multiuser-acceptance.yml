@@ -33,6 +33,15 @@ jobs:
         with:
           python-version: '3.12'
 
+      # 双引擎 sidecar 要求 Node >=24.16,<25（钉版 24.24.0，.nvmrc）；
+      # windows-latest 自带 Node 不满足时 sidecar 拒启，用量/员工等
+      # 判定面全 500/503（run 50828368096）。与 dual-engine-contract
+      # 同钉版。
+      - name: Set up Node (pinned, dual-engine sidecar)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+
       - name: Install uv (pinned)
         uses: astral-sh/setup-uv@v6
         with:

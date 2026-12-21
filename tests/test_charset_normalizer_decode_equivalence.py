@@ -20,10 +20,14 @@ import os
 
 import pytest
 
-from src.ai.knowledge.text import TextExtractionError, _extract_csv
 from src.ai.world_interface import _decode_text_bytes
 from src.common.text_decode import TextDecodeError, decode_text_bytes
-from src.knowledge.extractors import EmptyDocument, extract_document
+from src.knowledge.extractors import (
+    DEFAULT_LIMITS,
+    EmptyDocument,
+    _extract_csv,
+    extract_document,
+)
 
 _CN = "这份文档介绍了系统的安装与配置方法，包括环境准备、参数设置和常见问题处理。"
 _TW = "這份文件介紹了系統的安裝與配置方法，包括環境準備、參數設定和常見問題處理。"
@@ -111,14 +115,14 @@ def test_plain_text_binary_still_rejected():
 def test_csv_shift_jis_not_mojibake(tmp_path):
     path = tmp_path / "data.csv"
     path.write_bytes(f"名前,説明\n{_JA},x\n".encode("shift_jis"))
-    assert _JA in _extract_csv(path)
+    assert _JA in _extract_csv(path, DEFAULT_LIMITS).text
 
 
 def test_csv_binary_still_rejected(tmp_path):
     path = tmp_path / "data.csv"
     path.write_bytes(bytes(range(256)) * 4)
-    with pytest.raises(TextExtractionError):
-        _extract_csv(path)
+    with pytest.raises(EmptyDocument):
+        _extract_csv(path, DEFAULT_LIMITS)
 
 
 def test_world_interface_big5_and_binary_contract():
