@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8104c9e7064de57f2fdc155e8bc6cf08`, 135065 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `adbeb17c3c349c5f1bde3f12da52c003`, 136174 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4282,9 +4282,31 @@ SOFTWARE.
   refused); JARVIS pdf-render-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/llm-json-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC llm.json
+  under the global_legacy envelope (payload
+  space_id/llm_json_space_id cross-space claim
+  refused); JARVIS llm-json-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/barcode-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC barcode.decode
+  under the global_legacy envelope (payload
+  space_id/barcode_space_id cross-space claim
+  refused); JARVIS barcode-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1655ed866098b6e0539c6438e6a4c629`, 303036 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1cd362a9fec580b676e444efab593bc9`, 306520 bytes, verbatim)
 
 ````json
 {
@@ -7853,6 +7875,52 @@ SOFTWARE.
         "src/common/pdf_render.py"
       ],
       "wiring_status": "wired default on: pdf-render judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated llm-json verdict)",
+      "jarvis_path": "src/dual_engine/llm_json_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/llm_json_judgement.py",
+        "sidecar/src/llm-json-judgement.ts",
+        "src/common/llm_json.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 169th batch A (2026-12-22): llm json judgement (input type/empty gate, 1MB length cap gate, code fence stripping order, json-repair import order, array-first opener order, repaired result list/dict acceptance gate, three ValueError message selections) moved to sidecar/src/llm-json-judgement.ts (IPC llm.json, global_legacy envelope); Python judgement in src/common/llm_json.py deleted, adapter extracts typed facts only, model text and repaired values never cross IPC, json-repair repair algorithm stays Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, enterprise/ee untouched.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/llm-json-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/llm_json.py"
+      ],
+      "wiring_status": "wired default on: llm-json judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated barcode verdict)",
+      "jarvis_path": "src/dual_engine/barcode_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/barcode_judgement.py",
+        "sidecar/src/barcode-judgement.ts",
+        "src/common/barcode_decode.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 170th batch A (2026-12-22): barcode judgement (input type/empty gate, 10MB size gate, true-format whitelist probe gate, 40MP pixel gate, engine-missing classification, decode failure wrapping, per-result empty-text skip / 4096-char truncation / unknown-format fallback / 32-result cap, status shape) moved to sidecar/src/barcode-judgement.ts (IPC barcode.decode, global_legacy envelope); Python judgement in src/common/barcode_decode.py deleted, adapter extracts typed facts only, image bytes and decoded text/format never cross IPC, zxing-cpp decode and Pillow parsing stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, enterprise/ee untouched.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/barcode-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/barcode_decode.py"
+      ],
+      "wiring_status": "wired default on: barcode judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

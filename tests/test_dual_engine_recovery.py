@@ -17967,3 +17967,205 @@ def test_shutdown_capture_aux_start_retries_transient_failure(
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=5)
+
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_successor_monitor_start_retries_transient_failure(
+        tmp_path, monkeypatch):
+    # 169B: 163B-168B made every handoff / deferred /
+    # degraded aux start retry transient thread-start
+    # failures, but the successor monitor (129B FAILED /
+    # 130B RESTARTING / 131B RUNNING notify handoff) still
+    # started exactly once: a can't-start-new-thread
+    # failure at that moment restored the predecessor's
+    # ownership and the predecessor then entered the
+    # blocking observer notify anyway, so the standing
+    # orphan had no reap/capture owner for the whole
+    # block -- a setsid descendant spawned and orphaned
+    # inside it was never captured while its ppid chain
+    # existed. The successor start must retry on the same
+    # bounded cadence, capturing between attempts; a
+    # start that never heals restores the predecessor's
+    # ownership exactly as before.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    real_thread_start = threading.Thread.start
+    start_failures = [4]
+
+    def flaky_thread_start(self):
+        if self.name == "dual-engine-sidecar-monitor" \
+                and start_failures[0] > 0:
+            start_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient successor start failure")
+        return real_thread_start(self)
+
+    monkeypatch.setattr(
+        threading.Thread, "start", flaky_thread_start)
+    trigger = tmp_path / "spawn-grandchild.txt"
+    gpid_file = tmp_path / "grandchild-pid.txt"
+    orphan_script = (
+        "import os, subprocess, sys, time\n"
+        f"trigger = {str(trigger)!r}\n"
+        f"gpid_file = {str(gpid_file)!r}\n"
+        "while not os.path.exists(trigger):\n"
+        "    time.sleep(0.05)\n"
+        "grandchild = subprocess.Popen(\n"
+        "    [sys.executable, '-c',\n"
+        "     'import time; time.sleep(60)'],\n"
+        "    stdin=subprocess.DEVNULL,\n"
+        "    stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL,\n"
+        "    start_new_session=True)\n"
+        "with open(gpid_file, 'w') as fh:\n"
+        "    fh.write(str(grandchild.pid))\n"
+        "time.sleep(0.6)\n")
+    config = SidecarConfig(
+        startup_timeout_s=15.0, shutdown_grace_s=0.5,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    notify_entered = threading.Event()
+    notify_release = threading.Event()
+
+    def blocking_observer(state) -> None:
+        if state is SupervisorState.FAILED:
+            notify_entered.set()
+            notify_release.wait(timeout=30.0)
+
+    sup = SidecarSupervisor(
+        config, on_state_change=blocking_observer)
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", orphan_script],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        start_new_session=True)
+    pump = threading.Thread(
+        target=lambda: orphan.stdout.read(), daemon=True)
+    pump.start()
+    grandchild_pid: int | None = None
+    land_errors: list[BaseException] = []
+
+    def run_land() -> None:
+        try:
+            with sup._lock:
+                sup._monitor = threading.current_thread()
+                generation = sup._generation
+            sup._land_failed_monitor_owned(generation)
+        except BaseException as exc:  # noqa: BLE001
+            land_errors.append(exc)
+
+    land_thread = threading.Thread(target=run_land, daemon=True)
+    real_signal = sup._signal_process_group
+
+    def held_signal(proc, sig):
+        if proc.pid == orphan.pid and not gpid_file.exists():
+            return
+        return real_signal(proc, sig)
+
+    sup._signal_process_group = held_signal  # type: ignore[method-assign]
+    try:
+        with sup._lock:
+            sup._survivors.append(_Child(
+                proc=orphan, token="",
+                pump_threads=(pump,)))
+        land_thread.start()
+        assert notify_entered.wait(timeout=15.0), sup.status()
+        assert start_failures[0] == 0, (
+            "successor monitor start retired on its "
+            "transient failure; predecessor entered the "
+            f"blocking notify ownerless: {sup.status()}")
+        trigger.write_text("go", encoding="utf-8")
+        assert wait_until(
+            lambda: gpid_file.exists(), timeout_s=10.0), (
+            sup.status())
+        grandchild_pid = int(
+            gpid_file.read_text(encoding="utf-8"))
+        assert wait_until(
+            lambda: not _pid_alive(grandchild_pid),
+            timeout_s=6.0), sup.status()
+        assert wait_until(
+            lambda: orphan.poll() is not None, timeout_s=6.0), (
+            sup.status())
+        assert not notify_release.is_set()
+        notify_release.set()
+        land_thread.join(timeout=20.0)
+        assert not land_thread.is_alive(), sup.status()
+        assert not land_errors, land_errors
+        assert sup.state is SupervisorState.FAILED
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [],
+            timeout_s=6.0), sup.status()
+    finally:
+        notify_release.set()
+        monkeypatch.undo()
+        if "_signal_process_group" in sup.__dict__:
+            del sup.__dict__["_signal_process_group"]
+        if gpid_file.exists():
+            grandchild_pid = int(
+                gpid_file.read_text(encoding="utf-8"))
+        if grandchild_pid is not None \
+                and _pid_alive(grandchild_pid):
+            import contextlib
+
+            with contextlib.suppress(
+                    ProcessLookupError, PermissionError):
+                os.kill(grandchild_pid, signal.SIGKILL)
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+def test_install_monitor_start_retries_transient_failure(monkeypatch):
+    # 170B: 166B-169B made every handoff / deferred /
+    # degraded / successor-monitor start retry transient
+    # thread-start failures, but the primary monitor stood
+    # at install still started exactly once: a
+    # can't-start-new-thread failure at that moment --
+    # under the same load a wedged stop / dying monitor
+    # creates -- killed the healthy just-spawned child and
+    # landed FAILED for manual restart, although the
+    # failure heals on the next cadence tick exactly as
+    # the successor face's does. The install monitor start
+    # must retry on the same bounded cadence, ticking the
+    # manual-start owner between attempts so a standing
+    # orphan keeps its capture/reap owner through the
+    # window; a start that never heals keeps the existing
+    # kill + honest FAILED landing.
+    import threading
+
+    real_thread_start = threading.Thread.start
+    start_failures = [3]
+
+    def flaky_thread_start(self):
+        if self.name == "dual-engine-sidecar-monitor" \
+                and start_failures[0] > 0:
+            start_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient install monitor "
+                "start failure")
+        return real_thread_start(self)
+
+    monkeypatch.setattr(
+        threading.Thread, "start", flaky_thread_start)
+    sup = SidecarSupervisor(FAST)
+    try:
+        sup.start()
+        assert start_failures[0] == 0, (
+            "install monitor start retired on its "
+            f"transient failure: {sup.status()}")
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid is not None
+        assert _pid_alive(sup.pid)
+        assert sup.health()["status"] == "ok"
+        assert sup.status()["needs_manual_restart"] is False
+    finally:
+        monkeypatch.undo()
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=10.0)

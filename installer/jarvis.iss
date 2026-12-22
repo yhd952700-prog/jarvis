@@ -2401,6 +2401,42 @@ begin
       '\discord') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Zoom') or
+    { 开发工具/IDE 配置文件根精确同拒（第一百六十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Code（VS Code
+      用户设置、工作区存储与扩展状态）、%APPDATA%\Cursor
+      （Cursor 编辑器配置文件与工作区状态）、
+      %APPDATA%\JetBrains（JetBrains IDE 漫游配置）与
+      %LOCALAPPDATA%\JetBrains（JetBrains 本地缓存与索引）
+      本身三面零覆盖——卸载递归删连带删全部编辑器/IDE
+      配置文件、工作区状态与索引，开发环境断裂。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Code') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cursor') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\JetBrains') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\JetBrains') or
+    { 密码管理器保险库根精确同拒（第一百七十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%LOCALAPPDATA%\1Password
+      （1Password 本地保险库数据库）、%APPDATA%\1Password
+      （1Password 应用设置）、%APPDATA%\Bitwarden
+      （Bitwarden data.json 保险库）与
+      %APPDATA%\KeePassXC（KeePassXC 配置与最近数据库/
+      密钥文件引用）本身三面零覆盖——卸载递归删连带删
+      本地保险库与解锁配置，凭据再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\1Password') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\1Password') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bitwarden') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\KeePassXC') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3002,6 +3038,42 @@ begin
       '\discord') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Zoom') or
+    { 开发工具/IDE 配置文件根精确同拒（第一百六十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Code（VS Code
+      用户设置、工作区存储与扩展状态）、%APPDATA%\Cursor
+      （Cursor 编辑器配置文件与工作区状态）、
+      %APPDATA%\JetBrains（JetBrains IDE 漫游配置）与
+      %LOCALAPPDATA%\JetBrains（JetBrains 本地缓存与索引）
+      本身三面零覆盖——卸载递归删连带删全部编辑器/IDE
+      配置文件、工作区状态与索引，开发环境断裂。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Code') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cursor') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\JetBrains') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\JetBrains') or
+    { 密码管理器保险库根精确同拒（第一百七十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%LOCALAPPDATA%\1Password
+      （1Password 本地保险库数据库）、%APPDATA%\1Password
+      （1Password 应用设置）、%APPDATA%\Bitwarden
+      （Bitwarden data.json 保险库）与
+      %APPDATA%\KeePassXC（KeePassXC 配置与最近数据库/
+      密钥文件引用）本身三面零覆盖——卸载递归删连带删
+      本地保险库与解锁配置，凭据再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\1Password') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\1Password') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bitwarden') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\KeePassXC') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

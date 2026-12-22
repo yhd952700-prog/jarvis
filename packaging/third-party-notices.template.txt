@@ -224,7 +224,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 193 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 195 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3307,6 +3307,39 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （Python 适配 src/dual_engine/pdf_render_judgement.py，
   仅 typed facts 进 IPC，
   PDF字节/错误原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine llm json judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/llm-json-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  LLM畸形JSON修复判定（输入类型/空门、1MB上限门、
+  围栏剥离序、json-repair导入序、数组优先opener序、
+  修复结果list/dict接受门、三类ValueError文案选择）
+  自 Python common/llm_json.py 移入本核
+  （Python 适配 src/dual_engine/llm_json_judgement.py，
+  仅 typed facts 进 IPC，
+  模型原文/修复结果不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine barcode judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/barcode-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  条码/二维码解码判定（输入类型/空门、10MB大小门、
+  真格式白名单探针门、40MP像素门、引擎缺失分档、
+  解码失败包装、结果空文本跳过/4096字截断/
+  未知格式回落/32条上限、状态形状）
+  自 Python common/barcode_decode.py 移入本核
+  （Python 适配 src/dual_engine/barcode_judgement.py，
+  仅 typed facts 进 IPC，
+  图片字节/解码文本格式不进 IPC 本地回填，核心不可用
   fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

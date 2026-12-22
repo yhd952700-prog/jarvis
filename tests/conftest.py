@@ -4007,3 +4007,43 @@ def _pdf_render_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _llm_json_ts_core(monkeypatch):
+    """Llm json judgement sole authority is the TS
+    core (dual169 A): inject the explicit resident
+    test transport so llm-json tests judge through
+    sidecar/src/llm-json-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.llm_json_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _barcode_ts_core(monkeypatch):
+    """Barcode judgement sole authority is the TS
+    core (dual170 A): inject the explicit resident
+    test transport so barcode tests judge through
+    sidecar/src/barcode-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.barcode_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

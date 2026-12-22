@@ -472,35 +472,28 @@ def _kernels_readiness(report: Any, wired: bool = True) -> tuple:
 def _metrics_readiness() -> tuple:
     """指标链路的可观测性检查（告警级，不阻断就绪）。
 
-    ``main._ensure_http_metrics()`` 是幂等导入：导入失败后 ``_metrics_import_
-    attempted`` 仍为 True，但 ``_get_metric_collector`` / ``_RECORD_HTTP_REQUEST``
-    永远是 None。此时 Prometheus 没有请求样本、错误率告警全盲——这是"监控失明"，
-    不是"业务断服"，所以按告警处理（``blocks_readiness=False``）：总览显示、
-    但不让 /v1/ready 503。
+    recorder/collector 接线唯一权威在 ``http_latency`` holder：metrics
+    模块被 exporter 抓取或预热步任一先 import 即注册。预热步导入失败后
+    ``_metrics_import_attempted`` 为 True 而 holder 仍空——此时 Prometheus
+    没有请求样本、错误率告警全盲，这是"监控失明"，不是"业务断服"，
+    所以按告警处理（``blocks_readiness=False``）：总览显示、但不让
+    /v1/ready 503。
 
-    预热开始前（``attempted=False``）是正常的启动窗口，不报问题。
+    holder 已接线（哪怕预热步还没跑）即正常；两者皆无且预热未尝试
+    是正常的启动窗口，不报问题。
     """
     try:
         from . import main as _gateway_main
+        from ..observability.http_latency import (
+            http_prometheus_recorder,
+            metric_collector_getter,
+        )
 
         attempted = bool(getattr(_gateway_main, "_metrics_import_attempted", False))
-        collector = getattr(_gateway_main, "_get_metric_collector", None)
-        recorder = getattr(_gateway_main, "_RECORD_HTTP_REQUEST", None)
+        collector = metric_collector_getter()
+        recorder = http_prometheus_recorder()
     except Exception:  # pragma: no cover - 装配异常不能反过来打断探针
         attempted, collector, recorder = False, None, None
-
-    if not attempted:
-        return (
-            {
-                "status": "healthy",
-                "advisory": True,
-                "blocks_readiness": False,
-                "display_status": "指标链路预热中",
-                "display_name": "监控链路",
-                "user_message": "指标链路尚未完成预热，启动后会自动接入。",
-            },
-            "",
-        )
 
     if collector is not None and recorder is not None:
         return (
@@ -511,6 +504,19 @@ def _metrics_readiness() -> tuple:
                 "display_status": "指标链路正常",
                 "display_name": "监控链路",
                 "user_message": "请求指标已接入，错误率告警可正常评估。",
+            },
+            "",
+        )
+
+    if not attempted:
+        return (
+            {
+                "status": "healthy",
+                "advisory": True,
+                "blocks_readiness": False,
+                "display_status": "指标链路预热中",
+                "display_name": "监控链路",
+                "user_message": "指标链路尚未完成预热，启动后会自动接入。",
             },
             "",
         )

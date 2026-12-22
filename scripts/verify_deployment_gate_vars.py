@@ -355,7 +355,9 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/common/data_paths.py:36",
-            "src/gateway/owner_data.py:290",  # 2026-12-21 I片B：accounts.py 已删，读面在 owner_data
+            # symbol 锚（非行号）：格式/空行修正移行不再漂移（O片根治，
+            # 原 :290 已漂到 _recovery_http_scope 体内读点）。
+            "src/gateway/owner_data.py::_recovery_http_scope",
         ),
     },
     {

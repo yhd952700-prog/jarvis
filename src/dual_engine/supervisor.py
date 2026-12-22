@@ -2377,7 +2377,70 @@ class SidecarSupervisor:
         )
         self._monitor = monitor
         try:
-            monitor.start()
+            # Transient start retry (170B): 166B-169B made
+            # every handoff / deferred / degraded /
+            # successor-monitor start retry a transient
+            # can't-start-new-thread failure, but this
+            # primary install monitor still started exactly
+            # once, so that failure at install killed the
+            # healthy just-spawned child below and landed
+            # FAILED for manual restart although it heals
+            # on the next cadence tick. Retry a never-
+            # started plain failure on the same bounded
+            # 5s / 0.25s cadence, ticking the manual-start
+            # owner (capture / orphan reap) between attempts
+            # so a standing orphan keeps its owner through
+            # the window; a start that raised after the
+            # monitor truly started, a BaseException, and a
+            # start that never heals all keep the existing
+            # handling below untouched. A stop / latch
+            # landing in the window is still decided by
+            # the guarded RUNNING landing and the caller's
+            # completion fence, exactly as one landing
+            # during a slow single start was.
+            start_deadline = time.monotonic() + 5.0
+            while True:
+                try:
+                    monitor.start()
+                    break
+                except Exception:
+                    if monitor.ident is not None:
+                        raise
+                    remaining = (
+                        start_deadline - time.monotonic())
+                    if remaining <= 0:
+                        raise
+                    logger.exception(
+                        "dual-engine sidecar install monitor "
+                        "failed to start; retrying")
+                    tick = getattr(
+                        self._spawn_stop_local,
+                        "manual_start_owner_tick", None)
+                    slice_end = time.monotonic() + min(
+                        0.25, remaining)
+                    while True:
+                        try:
+                            if tick is not None:
+                                tick()
+                            else:
+                                self._capture_supervised_trees()
+                        except Exception:
+                            logger.exception(
+                                "dual-engine sidecar install "
+                                "monitor retry tick failed; "
+                                "retrying")
+                        slice_remaining = (
+                            slice_end - time.monotonic())
+                        if slice_remaining <= 0:
+                            break
+                        time.sleep(min(0.05, slice_remaining))
+                    monitor = threading.Thread(
+                        target=self._monitor_thread_main,
+                        args=(generation,),
+                        name="dual-engine-sidecar-monitor",
+                        daemon=True,
+                    )
+                    self._monitor = monitor
         except BaseException as exc:
             if monitor.ident is not None and monitor.is_alive():
                 # Started-then-interrupted (123B): a Ctrl-C
@@ -6845,7 +6908,15 @@ class SidecarSupervisor:
                             and self._monitor.is_alive())):
                     return None
                 survivors = list(self._survivors)
-            try:
+            # 结辩（jarvis-swallow-exception-return-success）：下方
+            # except 的 return True 不是谎报成功——orphan_stands 的
+            # True 语义是「孤儿仍在 / 继续重试交接」（见 docstring），
+            # 不是「事情做成了」。存活判定抛错时无法证明孤儿已死，
+            # 按仍在处理是 fail-closed 保守默认（pid_probe 同口径）；
+            # 此时 return False 会把交接退役、让可能活着的孤儿无人
+            # 拥有。异常记日志不静默吞，retry 在 fence 下重新测量，
+            # fence 命中（代际/状态变更）仍返回 None 结束重试。
+            try:  # nosemgrep: jarvis-swallow-exception-return-success
                 return any(
                     self._survivor_alive(candidate)
                     for candidate in survivors)
@@ -7290,70 +7361,110 @@ class SidecarSupervisor:
         started owns the recovery even if the start call
         itself is interrupted (123B), and the interruption
         propagates untouched.
+        The start retries transiently (169B): 163B-168B made
+        every handoff / deferred / degraded aux start retry
+        a can't-start-new-thread failure, but this successor
+        still started exactly once, so a transient failure
+        restored this thread's ownership and it then entered
+        the blocking observer notify anyway -- the standing
+        orphan / owed respawn had no reap, capture or
+        recovery owner for the whole block, the 129B-131B
+        defect revived by a transient failure under exactly
+        the load a dying monitor creates. Retry on the 166B
+        bounded cadence, capturing supervised trees between
+        attempts so the retry window itself captures nothing
+        late, re-checking the fence and the owed recovery
+        each attempt; a start that never heals restores
+        this thread's ownership exactly as before, never a
+        refused landing.
         """
         current = threading.current_thread()
-        with self._lock:
-            if (generation != self._generation
-                    or self._monitor is not current):
-                return False
-            candidates = [self._child, *self._survivors]
-        if not recovery_owed and not any(
-                self._survivor_alive(candidate)
-                for candidate in candidates):
-            return False
-        successor = threading.Thread(
-            target=self._monitor_thread_main,
-            args=(generation,),
-            name='dual-engine-sidecar-monitor',
-            daemon=True)
-        with self._lock:
-            if (generation != self._generation
-                    or self._monitor is not current):
-                return False
-            self._monitor = successor
-            # Stand in the predecessor ledger from the
-            # handoff (132B), in the same segment that
-            # moves the pointer: no window where this
-            # thread is neither the pointer nor tracked.
-            if current not in self._handed_off_monitors:
-                self._handed_off_monitors.append(current)
-        # 结辩（jarvis-swallow-exception-return-success）：下方
-        # except 中 ident 非 None 的 return True 不是谎报成功——
-        # successor 线程确已启动并拥有 recovery，True 是「已
-        # 交接」的事实判定；此时 return False 会让本线程与
-        # successor 双重拥有 respawn。ident 为 None（真没起来）
-        # 已走 return False 并恢复本线程所有权，BaseException
-        # 仍原样冒泡。异常本身记日志，不静默吞。
-        try:  # nosemgrep: jarvis-swallow-exception-return-success
-            successor.start()
-        except BaseException as exc:
-            if successor.ident is None:
-                with self._lock:
-                    if self._monitor is successor:
-                        self._monitor = current
-                    # Never handed off: this thread keeps
-                    # ownership as the pointer, so it must
-                    # not also stand as a predecessor (its
-                    # superseded check would exit it).
-                    self._handed_off_monitors = [
-                        candidate
-                        for candidate in self._handed_off_monitors
-                        if candidate is not current]
-                if isinstance(exc, Exception):
+        deadline = time.monotonic() + 5.0
+        while True:
+            with self._lock:
+                if (generation != self._generation
+                        or self._monitor is not current):
+                    return False
+                candidates = [self._child, *self._survivors]
+            if not recovery_owed:
+                try:
+                    standing = any(
+                        self._survivor_alive(candidate)
+                        for candidate in candidates)
+                except Exception:
+                    # A transient verdict failure must not
+                    # retire the handoff either (164B twin):
+                    # treat the survivor as standing and
+                    # re-measure it on the next attempt.
+                    logger.exception(
+                        'dual-engine sidecar successor fence '
+                        'verdict failed; retrying')
+                    standing = True
+                if not standing:
+                    return False
+            successor = threading.Thread(
+                target=self._monitor_thread_main,
+                args=(generation,),
+                name='dual-engine-sidecar-monitor',
+                daemon=True)
+            with self._lock:
+                if (generation != self._generation
+                        or self._monitor is not current):
+                    return False
+                self._monitor = successor
+                # Stand in the predecessor ledger from the
+                # handoff (132B), in the same segment that
+                # moves the pointer: no window where this
+                # thread is neither the pointer nor tracked.
+                if current not in self._handed_off_monitors:
+                    self._handed_off_monitors.append(current)
+            # 结辩（jarvis-swallow-exception-return-success）：下方
+            # except 中 ident 非 None 的 return True 不是谎报成功——
+            # successor 线程确已启动并拥有 recovery，True 是「已
+            # 交接」的事实判定；此时 return False 会让本线程与
+            # successor 双重拥有 respawn。ident 为 None（真没起来）
+            # 已恢复本线程所有权并有界重试（169B），界满 return
+            # False，BaseException 仍原样冒泡。异常记日志，不静默吞。
+            try:  # nosemgrep: jarvis-swallow-exception-return-success
+                successor.start()
+            except BaseException as exc:
+                if successor.ident is None:
+                    with self._lock:
+                        if self._monitor is successor:
+                            self._monitor = current
+                        # Never handed off: this thread keeps
+                        # ownership as the pointer, so it must
+                        # not also stand as a predecessor (its
+                        # superseded check would exit it).
+                        self._handed_off_monitors = [
+                            candidate
+                            for candidate
+                            in self._handed_off_monitors
+                            if candidate is not current]
+                    if isinstance(exc, Exception):
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            logger.exception(
+                                'dual-engine sidecar successor '
+                                'monitor failed to start; this '
+                                'monitor keeps recovery '
+                                'ownership')
+                            return False
+                        logger.exception(
+                            'dual-engine sidecar successor '
+                            'monitor failed to start; retrying')
+                        self._capture_supervised_trees()
+                        time.sleep(min(0.25, remaining))
+                        continue
+                elif isinstance(exc, Exception):
                     logger.exception(
                         'dual-engine sidecar successor monitor '
-                        'failed to start; this monitor keeps '
-                        'recovery ownership')
-                    return False
-            elif isinstance(exc, Exception):
-                logger.exception(
-                    'dual-engine sidecar successor monitor '
-                    'start raised after the successor thread '
-                    'had started; successor keeps recovery '
-                    'ownership')
-                return True
-            raise
-        return True
+                        'start raised after the successor thread '
+                        'had started; successor keeps recovery '
+                        'ownership')
+                    return True
+                raise
+            return True
 
     def _monitor_superseded(self) -> bool:
         """A successor monitor owns recovery now (129B): this

@@ -84,30 +84,32 @@ from ..version import APP_VERSION  # noqa: E402
 # 延迟窗随 prometheus 一起推迟，预热未完成时 http 段恒 0（监控失明）。
 from ..observability.http_latency import (  # noqa: E402
     endpoint_template as _http_endpoint_template,
+    http_prometheus_recorder as _http_prometheus_recorder,
+    metric_collector_getter as _metric_collector_getter,
     record_http_latency as _record_http_latency,
 )
 
-_RECORD_HTTP_REQUEST = None
-_get_metric_collector = None
+# recorder/collector 接线唯一权威在 http_latency holder：metrics
+# 模块一被 import（exporter 抓取或下面预热步，任一先到）即注册，
+# 中间件每请求读 holder。这里只记预热步是否已尝试导入，供
+# /v1/ready 区分「预热中」与「导入永久失败」（health.py）。
 _metrics_import_attempted = False
 
 
 def _ensure_http_metrics() -> None:
-    """按需导入 prometheus 指标并缓存（幂等，失败不抛）。"""
-    global _RECORD_HTTP_REQUEST, _get_metric_collector, _metrics_import_attempted
+    """预热步：导入 prometheus 指标模块（幂等，失败不抛）。
+
+    import 本身即完成 recorder/collector 注册（metrics.py 尾部）；
+    exporter 若已先抓取过，本步只是缓存命中。
+    """
+    global _metrics_import_attempted
     if _metrics_import_attempted:
         return
     _metrics_import_attempted = True
     try:  # pragma: no cover - depends on the optional prometheus_client package
-        from ..observability.metrics import record_http_prometheus as _recorder
-    except Exception:  # metrics unavailable here; the endpoint 503s anyway
-        _recorder = None
-    _RECORD_HTTP_REQUEST = _recorder
-    try:  # pragma: no cover - depends on the metrics module being importable
-        from ..observability.metrics import get_metric_collector as _collector
-    except Exception:  # metrics unavailable; middleware becomes a no-op
-        _collector = None
-    _get_metric_collector = _collector
+        from ..observability import metrics as _metrics_module  # noqa: F401
+    except Exception:  # metrics unavailable; exporter 503s, holder stays None
+        pass
 
 
 logger = logging.getLogger(__name__)
@@ -2943,6 +2945,18 @@ async def lifespan(app: FastAPI):
     except Exception:  # noqa: BLE001 - shutdown must never raise
         logger.warning("workflow scheduler stop failed", exc_info=True)
 
+    # 停插件后台激活线程（同 S3-5 类）：它逐个 activate_plugin，
+    # 激活走 policy 裁定首触 policy/identity/audit 单例；关停后
+    # 继续跑会按「当时的环境」建库落进别人的数据目录（CI shard3
+    # 实测打红 kernel snapshot 干净状态断言）。代次取代 + 有界
+    # join，当前插件激活完即停手，关停不被拖死。
+    try:
+        from ..kernels.plugin import stop_plugin_auto_start
+
+        stop_plugin_auto_start(timeout=5.0)
+    except Exception:  # noqa: BLE001 - shutdown must never raise
+        logger.warning("plugin auto-start stop failed", exc_info=True)
+
     # 关掉手机访问中继：进程退出后不能留下一个还在监听局域网的端口。
     try:
         from .lan_access import shutdown_lan_access
@@ -3413,14 +3427,16 @@ def get_app() -> FastAPI:
         # soak). Instrumentation must never break the request itself, hence the
         # guard.
         #
-        # ``_ensure_http_metrics`` is deferred to the background warmup
-        # idle window (H片F). Never import it inline here: this runs on
-        # the event loop, and waiting on the import lock while a
-        # background thread imports the same chain freezes every
-        # request (Windows L06 HTTP 0).
-        # 延迟窗不依赖 prometheus 预热：轻量模块已顶层导入，每请求
+        # Never import metrics inline here: this runs on the event
+        # loop, and waiting on the import lock while a background
+        # thread imports the same chain freezes every request
+        # (Windows L06 HTTP 0). 只读 holder：metrics 模块被 exporter
+        # 抓取或预热步任一先 import 即已注册 recorder，预热推迟
+        # （H片F 空闲窗）不再让 prometheus 计数失明到第一次抓取后
+        # （run 51058227339 L5）。
+        # 延迟窗不依赖 prometheus：轻量模块已顶层导入，每请求
         # 无条件计数（/v1/metrics http 段从第一个请求起如实反映）；
-        # prometheus 家族预热完成后才喂，且只喂家族不重复记延迟窗。
+        # recorder 只喂家族不重复记延迟窗。
         try:
             _record_http_latency(
                 _http_endpoint_template(request.scope),
@@ -3429,9 +3445,10 @@ def get_app() -> FastAPI:
             )
         except Exception as exc:  # pragma: no cover - never fail a request
             logger.warning(f"http latency instrumentation failed: {exc}")
-        if _RECORD_HTTP_REQUEST is not None:
+        _recorder = _http_prometheus_recorder()
+        if _recorder is not None:
             try:
-                _RECORD_HTTP_REQUEST(
+                _recorder(
                     request.method,
                     request.scope,
                     response.status_code,
@@ -3471,9 +3488,10 @@ def get_app() -> FastAPI:
         start_time = time.time()
         response = await call_next(request)
         process_time = time.time() - start_time
-        if _get_metric_collector is not None:
+        _collector_getter = _metric_collector_getter()
+        if _collector_getter is not None:
             try:
-                _get_metric_collector().record_request(
+                _collector_getter().record_request(
                     process_time, response.status_code,
                     is_probe=request.url.path in PROBE_ONLY_PATHS,
                 )

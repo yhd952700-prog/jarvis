@@ -193,6 +193,73 @@ def test_disabled_supersedes_inflight_activation(monkeypatch, tmp_path):
     assert plugin_mod.plugin_auto_start_status()["status"] == "disabled"
 
 
+def test_stop_plugin_auto_start_stops_thread_at_next_boundary(
+        monkeypatch):
+    """网关关停停插件后台激活：当前插件完即停手，线程真退出。
+
+    CI shard3 实测根因：endpoint 用例关停后 plugin-auto-start
+    线程继续 activate_plugin，policy 裁定首触 identity 单例，
+    在下一用例（kernel snapshot）内按其 tmp 环境重建，干净
+    状态断言被打红。stop 必须代次取代 + join 到线程退出，
+    且状态如实报 stopped（pending 留真值，不假装 done）。
+    """
+    started = threading.Event()
+    release = threading.Event()
+    activated = []
+    infos = [_Info("a"), _Info("b")]
+
+    class FakeRegistry:
+        _plugins = {}
+
+        def get_plugin(self, plugin_id):
+            return None
+
+        def list_plugins(self):
+            return list(infos)
+
+        def activate_plugin(self, plugin_id):
+            activated.append(plugin_id)
+            if plugin_id == "a":
+                started.set()
+                release.wait(timeout=10)
+            return _Info(plugin_id, plugin_mod.PluginStatus.ACTIVE)
+
+    monkeypatch.setattr(
+        plugin_mod, "get_plugin_registry", lambda: FakeRegistry())
+    monkeypatch.setattr(
+        plugin_mod, "discover_disk_plugins",
+        lambda reg: {"discovered": 0, "skipped": 0, "failed": {},
+                     "plugin_ids": [], "roots": []},
+    )
+    monkeypatch.setattr(
+        plugin_mod, "_read_plugins_config", lambda: {"auto_start": True})
+
+    plugin_mod.register_builtin_plugins(auto_start_background=True)
+    assert started.wait(timeout=5)
+    assert plugin_mod.plugin_auto_start_status()["status"] == "running"
+
+    stop_result = []
+    stopper = threading.Thread(
+        target=lambda: stop_result.append(
+            plugin_mod.stop_plugin_auto_start(timeout=5.0)),
+        daemon=True,
+    )
+    stopper.start()
+    release.set()
+    stopper.join(timeout=10)
+
+    assert stop_result == [True]
+    # 第二个插件永不激活；线程已退出，关停后无首触单例的残留线程。
+    assert activated == ["a"]
+    assert not plugin_mod._auto_start_thread.is_alive()
+    status = plugin_mod.plugin_auto_start_status()
+    assert status["status"] == "stopped"
+    # 过期线程不写计数（防污染下一轮调度）：两项都留在 pending，
+    # stopped 状态本身说明未跑完，不假装 done。
+    assert status["pending"] == 2
+    assert status["finished_at"]
+
+
 def test_incompatible_plugin_fails_with_real_reason(tmp_path):
     registry = plugin_mod.PluginRegistry(
         registry_path=str(tmp_path / "plugins"))
@@ -237,7 +304,7 @@ def test_startup_endpoint_exposes_plugins_additively():
     plugins = body["plugins"]
     assert plugins["status"] in (
         "idle", "disabled", "pending", "running", "done", "failed",
-        "unknown",
+        "stopped", "unknown",
     )
     assert plugins["total"] >= plugins["activated"] + plugins["failed"]
     assert plugins["pending"] == max(

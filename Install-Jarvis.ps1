@@ -558,6 +558,32 @@ function Assert-SafeInstallDir([string]$Path) {
   # 账户配置、聊天缓存与会议设置，协作状态断裂。精确相等
   # 即拒；专用子目录（Teams\JarvisData、Slack\JarvisData）
   # 与普通同名目录照常放行。环境变量缺失为空值不误拒。
+  # 开发工具/IDE 配置文件根精确同拒（第一百六十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 168C 拒即时通讯/协作客户端配置文件根，但开发工具/IDE
+  # 配置文件根 %APPDATA%\Code（VS Code 用户设置、工作区
+  # 存储与扩展状态）、%APPDATA%\Cursor（Cursor 编辑器
+  # 配置文件与工作区状态）、%APPDATA%\JetBrains（JetBrains
+  # IDE 漫游配置）与 %LOCALAPPDATA%\JetBrains（JetBrains
+  # 本地缓存与索引）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落开发工具/IDE 配置文件整树，卸载递归删
+  # 连带删全部编辑器/IDE 配置文件、工作区状态与索引，
+  # 开发环境断裂。精确相等即拒；专用子目录（Code\JarvisData、
+  # JetBrains\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 密码管理器保险库根精确同拒（第一百七十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 169C 拒开发工具/IDE 配置文件根，但密码管理器保险库
+  # 根 %LOCALAPPDATA%\1Password（1Password 本地保险库
+  # 数据库）、%APPDATA%\1Password（1Password 应用
+  # 设置）、%APPDATA%\Bitwarden（Bitwarden data.json
+  # 保险库）与 %APPDATA%\KeePassXC（KeePassXC 配置与
+  # 最近数据库/密钥文件引用）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落密码管理器保险库整树，
+  # 卸载递归删连带删本地保险库与解锁配置，凭据再无
+  # 恢复。精确相等即拒；专用子目录（1Password\JarvisData、
+  # Bitwarden\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -685,7 +711,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Teams" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Slack" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "discord" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zoom" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zoom" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Code" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cursor" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JetBrains" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "JetBrains" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "1Password" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "1Password" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bitwarden" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeePassXC" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1291,6 +1325,32 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 账户配置、聊天缓存与会议设置，协作状态断裂。精确相等
   # 即拒；专用子目录（Teams\JarvisData、Slack\JarvisData）
   # 与普通同名目录照常放行。环境变量缺失为空值不误拒。
+  # 开发工具/IDE 配置文件根精确同拒（第一百六十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 168C 拒即时通讯/协作客户端配置文件根，但开发工具/IDE
+  # 配置文件根 %APPDATA%\Code（VS Code 用户设置、工作区
+  # 存储与扩展状态）、%APPDATA%\Cursor（Cursor 编辑器
+  # 配置文件与工作区状态）、%APPDATA%\JetBrains（JetBrains
+  # IDE 漫游配置）与 %LOCALAPPDATA%\JetBrains（JetBrains
+  # 本地缓存与索引）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落开发工具/IDE 配置文件整树，卸载递归删
+  # 连带删全部编辑器/IDE 配置文件、工作区状态与索引，
+  # 开发环境断裂。精确相等即拒；专用子目录（Code\JarvisData、
+  # JetBrains\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 密码管理器保险库根精确同拒（第一百七十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 169C 拒开发工具/IDE 配置文件根，但密码管理器保险库
+  # 根 %LOCALAPPDATA%\1Password（1Password 本地保险库
+  # 数据库）、%APPDATA%\1Password（1Password 应用
+  # 设置）、%APPDATA%\Bitwarden（Bitwarden data.json
+  # 保险库）与 %APPDATA%\KeePassXC（KeePassXC 配置与
+  # 最近数据库/密钥文件引用）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落密码管理器保险库整树，
+  # 卸载递归删连带删本地保险库与解锁配置，凭据再无
+  # 恢复。精确相等即拒；专用子目录（1Password\JarvisData、
+  # Bitwarden\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -1418,7 +1478,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Teams" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Slack" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "discord" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zoom" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zoom" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Code" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cursor" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JetBrains" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "JetBrains" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "1Password" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "1Password" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bitwarden" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeePassXC" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

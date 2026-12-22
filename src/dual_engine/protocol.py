@@ -402,6 +402,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "media.image": _op_method(1),
     "media.video": _op_method(1),
     "pdf.render": _op_method(1),
+    "llm.json": _op_method(1),
+    "barcode.decode": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

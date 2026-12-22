@@ -68,6 +68,7 @@ from src.observability.http_latency import (  # noqa: E402
     endpoint_template,
     http_latency_snapshot,
     record_http_latency as _record_http_latency,
+    register_http_metrics_hooks as _register_http_metrics_hooks,
     reset_http_latency,
 )
 
@@ -83,10 +84,10 @@ __all__ = [
 
 def record_http_prometheus(method: str, scope: Any, status_code: int,
                            duration_seconds: float) -> None:
-    """只喂 prometheus 家族（网关中间件在预热后调用）。
+    """只喂 prometheus 家族（网关中间件经 holder 调用）。
 
     延迟窗由中间件经 http_latency.record_http_latency 无条件喂入，
-    这里绝不重复记延迟窗，否则预热后每请求双计。
+    这里绝不重复记延迟窗，否则接线后每请求双计。
     """
     endpoint = endpoint_template(scope)
     http_requests_total.labels(
@@ -103,7 +104,7 @@ def record_http_request(method: str, scope: Any, status_code: int,
 
     直接调用方（测试/复现脚本）的完整入口：prometheus 家族 + 延迟窗
     一次喂齐。网关中间件不走这里（它分开喂：延迟窗无条件、prometheus
-    预热后），避免双计。
+    经 holder 接线后），避免双计。
     """
     record_http_prometheus(method, scope, status_code, duration_seconds)
     _record_http_latency(
@@ -811,3 +812,10 @@ def get_metric_collector() -> "MetricCollector":
     if _metric_collector is None:
         _metric_collector = MetricCollector()
     return _metric_collector
+
+
+# Import 即接线（唯一权威 holder 在 http_latency）：exporter 第一次
+# 抓取或后台预热，任一先 import 本模块，中间件随即开始喂 prometheus
+# 家族与 collector。此前只在预热步接线，预热推迟到首屏后空闲窗后
+# 计数失明 >=120s、404 告警永不 firing（run 51058227339 L5）。
+_register_http_metrics_hooks(record_http_prometheus, get_metric_collector)

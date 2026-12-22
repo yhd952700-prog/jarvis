@@ -8,13 +8,20 @@ prometheus_client（Windows 上构造 PlatformCollector 要拉 cmd /c ver，
 只是标准库有界内存结构，独立出来后网关中间件从第一个请求起就
 如实计数；prometheus 家族仍走预热延迟导入，不回退冷启动优化。
 ``src.observability.metrics`` 再导出本模块名字，既有调用方不变。
+
+Prometheus recorder/collector 的接线 holder 也住在这里（唯一权威）：
+metrics 模块一被 import——exporter 第一次抓取或后台预热，任一先到——
+就把 recorder 注册进来，网关中间件每请求读 holder。此前 recorder
+只在预热步接线，而预热被推迟到首屏后空闲窗（最短 120s），于是
+exporter 家族已活、计数却失明，404 告警规则永不 firing
+（Deployed Stack run 51058227339 L5）。
 """
 
 from __future__ import annotations
 
 import threading
 from collections import deque
-from typing import Any, Dict
+from typing import Any, Callable, Dict, Optional
 
 from src.common.percentile import percentile
 
@@ -24,7 +31,40 @@ __all__ = [
     "record_http_latency",
     "http_latency_snapshot",
     "reset_http_latency",
+    "register_http_metrics_hooks",
+    "http_prometheus_recorder",
+    "metric_collector_getter",
 ]
+
+
+# ----------------------------------------------------------------------------
+# Prometheus 接线 holder（唯一权威，见模块 docstring）
+# ----------------------------------------------------------------------------
+# metrics 模块 import 时注册；注册前为 None，中间件跳过 prometheus
+# 家族（延迟窗照常计数）。简单全局赋值在 CPython 下原子，请求路径
+# 只读不加锁。register 允许传 None 仅供测试隔离/还原。
+_http_prometheus_recorder: Optional[Callable[..., None]] = None
+_metric_collector_getter: Optional[Callable[[], Any]] = None
+
+
+def register_http_metrics_hooks(
+    recorder: Optional[Callable[..., None]],
+    collector_getter: Optional[Callable[[], Any]],
+) -> None:
+    """metrics 模块 import 时调用：recorder/collector 即刻接线。"""
+    global _http_prometheus_recorder, _metric_collector_getter
+    _http_prometheus_recorder = recorder
+    _metric_collector_getter = collector_getter
+
+
+def http_prometheus_recorder() -> Optional[Callable[..., None]]:
+    """当前已接线的 prometheus HTTP recorder，未接线返回 None。"""
+    return _http_prometheus_recorder
+
+
+def metric_collector_getter() -> Optional[Callable[[], Any]]:
+    """当前已接线的 MetricCollector getter，未接线返回 None。"""
+    return _metric_collector_getter
 
 
 # ----------------------------------------------------------------------------

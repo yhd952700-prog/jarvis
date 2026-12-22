@@ -301,6 +301,45 @@ def check_target_up(prom_url: str, job: str) -> Tuple[bool, Any, str]:
         job, [t.get("labels", {}).get("job") for t in targets])
 
 
+def counter_has_samples(text: str) -> bool:
+    """True iff the exposition carries a real http_requests_total sample.
+
+    HELP/TYPE family lines prove the exporter imported the metrics
+    module, NOT that the request recorder is wired (run 51058227339:
+    47 families live, zero 404 samples, alert never fired). The
+    ``_created`` companion series likewise does not count.
+    """
+    for line in text.splitlines():
+        if line.startswith("http_requests_total{"):
+            return True
+    return False
+
+
+def wait_for_counter_samples(app_url: str, timeout: float) -> Tuple[bool, str]:
+    """Poll the exporter until http_requests_total has real samples.
+
+    Deterministic condition wait before prime+burst: the scrapes
+    themselves are counted once the recorder is wired, so a sample
+    appearing proves wiring without assuming warmup timing (the
+    gateway defers warmup to a post-first-screen idle window, and
+    exporter-first wiring lands on the first scrape).
+    """
+    url = app_url.rstrip("/") + "/v1/metrics/prometheus"
+
+    def probe():
+        ok, text, note = http_text(url, headers=metrics_headers())
+        if ok and counter_has_samples(text):
+            return True, "http_requests_total samples live"
+        return False, note
+
+    ok, note = poll(probe, timeout)
+    if ok:
+        return True, note
+    return False, ("http_requests_total still has no samples after %.0fs "
+                   "(%s); the request recorder is not wired, so forced "
+                   "404s would never reach Prometheus" % (timeout, note))
+
+
 def check_stored(prom_url: str, metric: str) -> Tuple[bool, Any, str]:
     ok, payload, note = http_json(
         prom_url.rstrip("/") + "/api/v1/query?query=" + urllib.parse.quote(metric))
@@ -582,6 +621,18 @@ def main(argv: Optional[List[str]] = None) -> int:
 
         # -- forcing ----------------------------------------------------------
         if args.force == "404":
+            # Prime+burst only counts if the recorder is wired. Wait for
+            # the deterministic signal (a real counter sample from the
+            # scrapes themselves) instead of assuming warmup finished;
+            # on timeout fail L5 here with the actual cause rather than
+            # burning the firing+visibility windows on a dead counter.
+            wired, wire_note = wait_for_counter_samples(
+                args.app_url, args.timeout)
+            print("    recorder wiring: %s" % wire_note)
+            if not wired:
+                rep.add("L5_FIRING", FAIL, wire_note)
+                print("\nVERDICT: %s" % rep.verdict())
+                return 1
             print("  forcing: %d real HTTP 404 requests against %s"
                   % (args.force_count, args.app_url))
             path = args.app_url.rstrip("/") + "/v1/__obs_loop_probe_not_found__"

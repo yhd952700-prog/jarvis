@@ -2689,6 +2689,36 @@
       "sbom_component_name": "paperclip/dual-engine-pdf-render-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/llm_json.py Python judgement deleted (llm json judgement (input type/empty gate, 1MB length cap gate, code fence stripping order, json-repair import order, array-first opener order, repaired result list/dict acceptance gate, three ValueError message selections) moved to sidecar/src/llm-json-judgement.ts, IPC llm.json; text probes and json-repair repair algorithm stay Python data plane)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-llm-json-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS llm json judgement (input type/empty gate, 1MB length cap gate, code fence stripping order, json-repair import order, array-first opener order, repaired result list/dict acceptance gate, three ValueError message selections) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/llm-json-judgement.ts (IPC llm.json; Python adapter src/dual_engine/llm_json_judgement.py + src/common/llm_json.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-llm-json-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/barcode_decode.py Python judgement deleted (barcode judgement (input type/empty gate, 10MB size gate, true-format whitelist probe gate, 40MP pixel gate, engine-missing classification, decode failure wrapping, per-result empty-text skip / 4096-char truncation / unknown-format fallback / 32-result cap, status shape) moved to sidecar/src/barcode-judgement.ts, IPC barcode.decode; zxing-cpp decode, Pillow parsing, image_format probe and importlib version probe stay Python data plane)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-barcode-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS barcode judgement (input type/empty gate, 10MB size gate, true-format whitelist probe gate, 40MP pixel gate, engine-missing classification, decode failure wrapping, per-result empty-text skip / 4096-char truncation / unknown-format fallback / 32-result cap, status shape) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/barcode-judgement.ts (IPC barcode.decode; Python adapter src/dual_engine/barcode_judgement.py + src/common/barcode_decode.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-barcode-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

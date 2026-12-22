@@ -30,7 +30,7 @@
         "errors": [{"step": "...", "error": "..."}]
       },
       "plugins": {
-        "status": "idle" | "disabled" | "pending" | "running" | "done" | "failed",
+        "status": "idle" | "disabled" | "pending" | "running" | "done" | "failed" | "stopped",
         "total": 60, "activated": 58, "failed": 2, "pending": 0,
         "failures": [{"plugin_id": "...", "error": "..."}],
         "started_at": "2026-..." | null, "finished_at": "2026-..." | null,

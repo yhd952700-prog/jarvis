@@ -778,6 +778,36 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Zoom"
     StrCpy $R0 1
   ${EndIf}
+  ; 开发工具/IDE 配置文件根精确同拒（第一百六十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Code（VS Code 用户设置、工作区存储与扩展状态）、
+  ; $R3\Cursor（Cursor 编辑器配置文件与工作区状态）、
+  ; $R3\JetBrains（JetBrains IDE 漫游配置）与
+  ; $R4\JetBrains（JetBrains 本地缓存与索引）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删全部编辑器/IDE 配置
+  ; 文件、工作区状态与索引，开发环境断裂。精确相等即拒；
+  ; 专用子目录照常放行。$R3/$R4 空串不误拒。
+  ${If} ${DIR} == "$R3\Code"
+  ${OrIf} ${DIR} == "$R3\Cursor"
+  ${OrIf} ${DIR} == "$R3\JetBrains"
+  ${OrIf} ${DIR} == "$R4\JetBrains"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 密码管理器保险库根精确同拒（第一百七十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\1Password（1Password 本地保险库数据库）、
+  ; $R3\1Password（1Password 应用设置）、
+  ; $R3\Bitwarden（Bitwarden data.json 保险库）与
+  ; $R3\KeePassXC（KeePassXC 配置与最近数据库/密钥
+  ; 文件引用）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 本地保险库与解锁配置，凭据再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3/$R4 空串不误拒。
+  ${If} ${DIR} == "$R4\1Password"
+  ${OrIf} ${DIR} == "$R3\1Password"
+  ${OrIf} ${DIR} == "$R3\Bitwarden"
+  ${OrIf} ${DIR} == "$R3\KeePassXC"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

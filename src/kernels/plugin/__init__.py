@@ -1128,7 +1128,8 @@ def _find_disk_plugin_class(module: Any) -> Optional[type]:
 #: - ``pending``：已调度后台线程、尚未开始逐个激活；
 #: - ``running``：后台线程逐个激活中（``pending`` 计数 = 尚未处理数）；
 #: - ``done``：逐个处理完（个别失败见 ``failed`` / ``failures``）；
-#: - ``failed``：激活流程本身异常中断（不是单个插件失败）。
+#: - ``failed``：激活流程本身异常中断（不是单个插件失败）；
+#: - ``stopped``：网关关停时停手（未激活完的留在 pending，不假装 done）。
 _auto_start_state: Dict[str, Any] = {
     "status": "idle", "total": 0, "activated": 0, "failed": 0,
     "failures": [], "started_at": None, "finished_at": None,
@@ -1143,6 +1144,12 @@ _auto_start_lock = threading.Lock()
 # 覆盖新决策（如 disabled 被在途 running 挡住不可见，2026-12-18
 # 全量回归 flaky：同批前置用例起的真后台激活泄漏进 disabled 用例）。
 _auto_start_generation = 0
+# 后台激活线程句柄：网关关停必须能停它。旧实现只起线程不留句柄，
+# 关停后线程继续逐个 activate_plugin——激活走 policy 裁定首触
+# policy/identity/audit 单例，按「当时的环境」建库，落进关停后
+# 别人的数据目录（CI shard3 实测：endpoint 用例关停后线程在
+# snapshot 用例内重建 identity，干净状态断言被打红；S3-5 同类）。
+_auto_start_thread: Optional[threading.Thread] = None
 
 
 def _next_auto_start_generation() -> int:
@@ -1155,6 +1162,37 @@ def _next_auto_start_generation() -> int:
 def _auto_start_generation_current(generation: int) -> bool:
     with _auto_start_lock:
         return generation == _auto_start_generation
+
+
+def stop_plugin_auto_start(timeout: float = 5.0) -> bool:
+    """Stop the background disk-plugin activation (gateway shutdown).
+
+    代次取代让在途线程在当前插件激活完后停手（不再激活下一个、
+    不写 done 覆盖 stopped），再有界 join 等它真正退出——关停
+    返回后不得再有线程首触 policy/identity/audit 单例。单个插件
+    激活卡死超过 ``timeout`` 时如实返回 False 并记日志，关停不
+    被拖死（与 metrics/checkpointer 关停同口径）。
+    """
+    _next_auto_start_generation()
+    with _auto_start_lock:
+        if _auto_start_state["status"] in ("pending", "running"):
+            _auto_start_state.update(
+                status="stopped",
+                finished_at=datetime.now(timezone.utc).isoformat())
+        thread = _auto_start_thread
+    if thread is None or not thread.is_alive():
+        return True
+    if thread is threading.current_thread():
+        return False
+    thread.join(timeout=max(0.0, float(timeout)))
+    stopped = not thread.is_alive()
+    if not stopped:
+        logging.getLogger(__name__).warning(
+            "plugin auto-start thread still alive %.1fs after shutdown "
+            "stop; it will stop at the next plugin boundary",
+            float(timeout),
+        )
+    return stopped
 
 
 def plugin_auto_start_status() -> Dict[str, Any]:
@@ -1408,10 +1446,12 @@ def register_builtin_plugins(auto_start_background: bool = False) -> None:
                         status="pending", total=0, activated=0, failed=0,
                         failures=[], started_at=None, finished_at=None)
             if not already:
-                threading.Thread(
+                global _auto_start_thread
+                _auto_start_thread = threading.Thread(
                     target=_activate_disk_plugins, args=(reg, generation),
                     name="plugin-auto-start", daemon=True,
-                ).start()
+                )
+                _auto_start_thread.start()
         else:
             _activate_disk_plugins(reg)
     else:
