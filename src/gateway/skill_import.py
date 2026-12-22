@@ -158,7 +158,7 @@ def version_satisfies(installed: str, constraint: str) -> Optional[bool]:
     return specifiers.contains(have, prereleases=False)
 
 
-def normalize_dependencies(raw: Any) -> List[Dict[str, str]]:
+def normalize_dependencies(raw: Any) -> list[dict[str, str]]:
     """把清单里的依赖声明收敛成 ``[{name, version}]``（version 为约束串或空）。
 
     接受三种写法：``"技能名"``、``"技能名>=1.2,<2.0"``、
@@ -166,65 +166,174 @@ def normalize_dependencies(raw: Any) -> List[Dict[str, str]]:
     min_version，裸版本号按 ``>=`` 最低版本收敛，旧语义不变）。
     约束串落盘为 SpecifierSet 规范形（单个 ``>=x`` 与旧版逐字一致）。
     形状不对直接报错：依赖解析不了就等于没法核对，绝不静默丢弃或放行。
+
+    判定唯一权威在 TS 核心（dual-engine 143A，
+    sidecar/src/skill-dependency-judgement.ts，IPC
+    skill.dependency，global_legacy 信封）；本适配器只提取
+    typed facts（形状/存在布尔、casefold 等值 token、
+    packaging 约束探针结果）并本地回填技能名/约束原文与
+    错误文案——原文不进 IPC。核心不可用 fail-closed 抛错，
+    不编造依赖判定。packaging 仍是版本约束权威探针。
     """
+    from src.dual_engine import skill_dependency as contract
+
+    errors: list[BaseException] = []
+
+    def _ref(exc: BaseException) -> int:
+        errors.append(exc)
+        return len(errors) - 1
+
+    tokens: dict[str, int] = {}
+
+    def _token(folded: str) -> int:
+        if folded not in tokens:
+            tokens[folded] = len(tokens)
+        return tokens[folded]
+
+    items: list[dict[str, Any]] = []
+    local: list[dict[str, Any]] = []
+    iter_ref = None
     if raw is None:
-        return []
-    if not isinstance(raw, (list, tuple)):
-        raise SkillImportError("技能清单的 dependencies 必须是列表。")
-    out: List[Dict[str, str]] = []
-    seen = set()
-    for item in raw:
-        name = ""
-        constraint = ""
-        if isinstance(item, str):
-            text = item.strip()
-            cut = min(
-                (text.find(op) for op in ("<", ">", "=", "!", "~") if op in text),
-                default=-1,
-            )
-            if cut >= 0:
-                name, constraint = text[:cut].strip(), text[cut:].strip()
-            else:
-                name = text
-            if any(ch in name for ch in ",;"):
-                raise SkillImportError(f"依赖声明无法解析：「{item}」。")
-        elif isinstance(item, dict):
-            name = _as_text(item.get("name"))
-            raw_version = _as_text(item.get("version")) or _as_text(
-                item.get("min_version")
-            )
-            if raw_version:
-                if raw_version[0] in "<>=!~":
-                    constraint = raw_version
-                elif parse_version_parts(raw_version) is not None:
-                    constraint = f">={raw_version}"
-                else:
-                    raise SkillImportError(
-                        f"依赖「{name}」的版本约束无法解析：「{raw_version}」"
-                        f"{_CONSTRAINT_HINT}。"
+        raw_kind = "none"
+    elif isinstance(raw, (list, tuple)):
+        raw_kind = "list"
+        iterator = None
+        try:
+            iterator = iter(raw)
+        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+            iter_ref = _ref(exc)
+        while iterator is not None:
+            try:
+                item = next(iterator)
+            except StopIteration:
+                break
+            except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+                iter_ref = _ref(exc)
+                break
+            fact: dict[str, Any] = {
+                "kind": "other", "conv_ref": None, "sep_error": False,
+                "version_error": False, "name_present": False,
+                "constraint_present": False, "constraint_ok": True,
+                "constraint_ref": None, "name_token": -1,
+                "casefold_ref": None,
+            }
+            entry: dict[str, Any] = {
+                "item": item, "name": "", "constraint": "",
+                "canonical": "", "raw_version": "",
+            }
+            if isinstance(item, str):
+                fact["kind"] = "str"
+                try:
+                    text = item.strip()
+                    cut = min(
+                        (text.find(op) for op in ("<", ">", "=", "!", "~")
+                         if op in text),
+                        default=-1,
                     )
-        else:
-            raise SkillImportError(f"依赖声明无法解析：{item!r}。")
-        if not name:
+                    if cut >= 0:
+                        name = text[:cut].strip()
+                        constraint = text[cut:].strip()
+                    else:
+                        name, constraint = text, ""
+                    sep_error = any(ch in name for ch in ",;")
+                except BaseException as exc:  # noqa: BLE001
+                    fact["conv_ref"] = _ref(exc)
+                    items.append(fact)
+                    local.append(entry)
+                    continue
+                entry["name"] = name
+                entry["constraint"] = constraint
+                fact["sep_error"] = sep_error
+                fact["name_present"] = bool(name)
+                fact["constraint_present"] = bool(constraint)
+            elif isinstance(item, dict):
+                fact["kind"] = "dict"
+                try:
+                    name = _as_text(item.get("name"))
+                    raw_version = (
+                        _as_text(item.get("version"))
+                        or _as_text(item.get("min_version"))
+                    )
+                except BaseException as exc:  # noqa: BLE001
+                    fact["conv_ref"] = _ref(exc)
+                    items.append(fact)
+                    local.append(entry)
+                    continue
+                entry["name"] = name
+                entry["raw_version"] = raw_version
+                fact["name_present"] = bool(name)
+                if raw_version:
+                    if raw_version[0] in "<>=!~":
+                        entry["constraint"] = raw_version
+                    elif parse_version_parts(raw_version) is not None:
+                        entry["constraint"] = f">={raw_version}"
+                    else:
+                        fact["version_error"] = True
+                    fact["constraint_present"] = bool(entry["constraint"])
+            else:
+                items.append(fact)
+                local.append(entry)
+                continue
+            blocked = (
+                fact["sep_error"] or fact["version_error"]
+                or not fact["name_present"]
+            )
+            if not blocked and fact["constraint_present"]:
+                try:
+                    specifiers = parse_constraint(entry["constraint"])
+                    fact["constraint_ok"] = specifiers is not None
+                    if specifiers is not None:
+                        entry["canonical"] = str(specifiers)
+                except BaseException as exc:  # noqa: BLE001
+                    fact["constraint_ref"] = _ref(exc)
+                    blocked = True
+            if not blocked and fact["constraint_ok"]:
+                try:
+                    fact["name_token"] = _token(entry["name"].casefold())
+                except BaseException as exc:  # noqa: BLE001
+                    fact["casefold_ref"] = _ref(exc)
+            items.append(fact)
+            local.append(entry)
+    else:
+        raw_kind = "other"
+
+    verdict = contract.judge("normalize", contract.GLOBAL_SPACE, {
+        "raw_kind": raw_kind, "iter_ref": iter_ref, "items": items,
+    })
+    outcome = verdict.get("outcome")
+    if outcome == "replay":
+        raise errors[int(verdict["ref"])]
+    if outcome == "invalid":
+        code = verdict.get("code")
+        index = int(verdict.get("index", 0))
+        entry = local[index] if index < len(local) else {}
+        if code == "not_list":
+            raise SkillImportError("技能清单的 dependencies 必须是列表。")
+        if code == "unparsable_item":
+            raise SkillImportError(
+                f"依赖声明无法解析：「{entry.get('item')}」。")
+        if code == "unparsable_other":
+            raise SkillImportError(
+                f"依赖声明无法解析：{entry.get('item')!r}。")
+        if code == "version_unparsable":
+            raise SkillImportError(
+                f"依赖「{entry.get('name')}」的版本约束无法解析："
+                f"「{entry.get('raw_version')}」{_CONSTRAINT_HINT}。")
+        if code == "missing_name":
             raise SkillImportError("依赖声明缺少技能名。")
-        if constraint:
-            specifiers = parse_constraint(constraint)
-            if specifiers is None:
-                raise SkillImportError(
-                    f"依赖「{name}」的版本约束无法解析：「{constraint}」"
-                    f"{_CONSTRAINT_HINT}。"
-                )
-            constraint = str(specifiers)
-        key = name.casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append({"name": name, "version": constraint})
-    if len(out) > MAX_DEPENDENCIES:
-        raise SkillImportError(
-            f"依赖声明过多（{len(out)} 条，上限 {MAX_DEPENDENCIES} 条）。"
-        )
-    return out
+        if code == "constraint_unparsable":
+            raise SkillImportError(
+                f"依赖「{entry.get('name')}」的版本约束无法解析："
+                f"「{entry.get('constraint')}」{_CONSTRAINT_HINT}。")
+        if code == "too_many":
+            raise SkillImportError(
+                f"依赖声明过多（{int(verdict.get('count', 0))} 条，"
+                f"上限 {MAX_DEPENDENCIES} 条）。")
+        raise SkillImportError(f"依赖声明无法解析：{code}。")
+    return [
+        {"name": local[i]["name"], "version": local[i]["canonical"]}
+        for i in verdict.get("keep") or []
+    ]
 
 
 #: 脚本运行默认上限。执行时以 ``runtime.limits`` 覆盖，但不会超过上限。

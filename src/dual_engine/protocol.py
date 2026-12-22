@@ -373,6 +373,11 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "office.layout": _op_method(1),
     "registry.fields": _op_method(1),
     "scenario.validation": _op_method(1),
+    "org.snapshot": _op_method(1),
+    "seo.structure": _op_method(1),
+    "org.template": _op_method(1),
+    "skill.dependency": _op_method(1),
+    "skill.record": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

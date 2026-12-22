@@ -2254,6 +2254,81 @@
       "sbom_component_name": "paperclip/dual-engine-scenario-validation-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/org.py Python judgement deleted (org snapshot rollback validation judgement (snapshot structure, node id presence/duplicates, kind set, name presence, numeric conversion outcome, parent existence, hierarchy cycles, assignment id presence/duplicates, node reference, subject type set, subject presence, reports-to reference, incl. conversion error-replay semantics)); _validate_snapshot is now an adapter over src/dual_engine/org_snapshot.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-org-snapshot-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS org snapshot rollback validation judgement (snapshot structure, node id presence/duplicates, kind set, name presence, numeric conversion outcome, parent existence, hierarchy cycles, assignment id presence/duplicates, node reference, subject type set, subject presence, reports-to reference, incl. conversion error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/org-snapshot-judgement.ts (IPC org.snapshot; Python adapter src/dual_engine/org_snapshot.py + src/gateway/org.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-org-snapshot-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/seo_check.py Python judgement deleted (SEO structure judgement (Space/body presence, title/meta length bands, heading bands, word-count band, keyword density and position, Flesch/average-sentence readability, issue order and score, incl. conversion error-replay semantics and Python round-half-even)); analyze/list_reports are now adapters over src/dual_engine/seo_structure.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-seo-structure-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS SEO structure judgement (Space/body presence, title/meta length bands, heading bands, word-count band, keyword density and position, Flesch/average-sentence readability, issue order and score, incl. conversion error-replay semantics and Python round-half-even) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/seo-structure-judgement.ts (IPC seo.structure; Python adapter src/dual_engine/seo_structure.py + src/ai/seo_check.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-seo-structure-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/org_templates.py Python judgement deleted (org template validation judgement (payload kind/schema version, template name/root presence, recursive node depth, node key shape and duplicates, node name cleaning, sibling casefold duplicates, node kind set, description cleaning, children shape, node-count cap, industry/description/version/sort tail, in deleted Python order, incl. conversion error-replay semantics)); _validate_payload/_clean_name/_clean_text are now adapters over src/dual_engine/org_template.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-org-template-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS org template validation judgement (payload kind/schema version, template name/root presence, recursive node depth, node key shape and duplicates, node name cleaning, sibling casefold duplicates, node kind set, description cleaning, children shape, node-count cap, industry/description/version/sort tail, in deleted Python order, incl. conversion error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/org-template-judgement.ts (IPC org.template; Python adapter src/dual_engine/org_template.py + src/gateway/org_templates.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-org-template-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/skill_import.py + src/gateway/skill_packages.py Python judgement deleted (skill dependency judgement (declaration shape, separator refusal, bare-version convergence, constraint validity, missing name, casefold de-duplication after constraint validation, the 20-declaration cap after the whole list, dependency status missing/satisfied/version_unmet with note kind, uninstall-guard dependent match, in deleted Python order, incl. conversion error-replay semantics)); normalize_dependencies / check_dependencies / dependency_problems / find_dependents are now adapters over src/dual_engine/skill_dependency.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-skill-dependency-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS skill dependency judgement (declaration shape, separator refusal, bare-version convergence, constraint validity, missing name, casefold de-duplication after constraint validation, the 20-declaration cap after the whole list, dependency status missing/satisfied/version_unmet with note kind, uninstall-guard dependent match, in deleted Python order, incl. conversion error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/skill-dependency-judgement.ts (IPC skill.dependency; Python adapter src/dual_engine/skill_dependency.py + src/gateway/skill_import.py + src/gateway/skill_packages.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-skill-dependency-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/skill_store.py Python judgement deleted (skill record judgement (name/description length gates, capability and string-list de-duplication with the 50-capability cap, storage dependency convergence, allowed source set, same-name conflict scan, find-by-name match, create/package-field shaping, in deleted Python order, incl. conversion error-replay semantics)); normalize_name / normalize_description / normalize_capabilities / _normalize_str_list / normalize_dependencies / SkillStore.create / update / update_package_fields / find_by_name are now adapters over src/dual_engine/skill_record.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-skill-record-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS skill record judgement (name/description length gates, capability and string-list de-duplication with the 50-capability cap, storage dependency convergence, allowed source set, same-name conflict scan, find-by-name match, create/package-field shaping, in deleted Python order, incl. conversion error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/skill-record-judgement.ts (IPC skill.record; Python adapter src/dual_engine/skill_record.py + src/gateway/skill_store.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-skill-record-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -1841,7 +1841,91 @@ begin
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\Local Settings\Application Data') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
-      '\My Documents');
+      '\My Documents') or
+    { 用户内容根精确同拒（第一百四十批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：124C/125C 拒
+      profile/文档/桌面/APPDATA/LOCALAPPDATA 本身、138C 拒共享
+      根、139C 拒旧式别名根，但同类用户内容已知文件夹
+      Downloads/Pictures/Music/Videos 本身三面零覆盖——选作
+      程序/数据/备份目录，文件散落下载与媒体整树、账号库与
+      Key 混进用户内容，登记/marker 指内容根时卸载候选照常摆
+      到 DelTree 确认前连带删全部下载与媒体。精确相等即危险；
+      专用子目录（Downloads\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Downloads') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Pictures') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Music') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Videos') or
+    { AppData 容器根精确同拒（第一百四十一批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：124C
+      拒 APPDATA（Roaming）/LOCALAPPDATA（Local）本身、138C 拒
+      共享根、139C 拒旧式别名根、140C 拒用户内容根，但二者父
+      容器 USERPROFILE 下 AppData 与其下 LocalLow 三面零覆盖
+      ——数据/备份选容器根，账号库与 Key 混进全部应用设置树，
+      登记/marker 指容器根时卸载候选照常摆到 DelTree 确认前
+      连带删全部应用数据。精确相等即危险；专用子目录
+      （AppData\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\AppData') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\AppData\LocalLow') or
+    { OneDrive 同步根精确同拒（第一百四十二批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：141C
+      拒 AppData 容器根、140C 拒用户内容根，但 OneDrive 同步根
+      （OneDrive/OneDriveConsumer/OneDriveCommercial 环境根与
+      USERPROFILE 下 OneDrive）三面零覆盖——选作程序/数据/备份
+      目录，文件散落同步根、账号库与 Key 同步上云、按需占位与
+      同步冲突混入运行树，登记/marker 指同步根时卸载候选照常
+      摆到 DelTree 确认前连带删整棵同步树且删除经同步传播到
+      云端与其余设备。环境根缺失展开为空串不误拒。精确相等即
+      危险；专用子目录（OneDrive\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{%OneDrive}')) or
+    SameDir(Full, ExpandConstant('{%OneDriveConsumer}')) or
+    SameDir(Full, ExpandConstant('{%OneDriveCommercial}')) or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\OneDrive') or
+    { 开始菜单/启动 shell 根与 All Users 别名根精确同拒（第一百四十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      138C 拒 ProgramData 本身、139C 拒旧式 junction 别名、142C 拒
+      OneDrive 同步根，但 profiles 根下 All Users（junction 即
+      ProgramData 本身）与 Documents and Settings\All Users 别名拼写、
+      用户/全用户 Start Menu/Programs/Startup 已知文件夹根本身三面零
+      覆盖——选作程序/数据/备份目录，文件散落开始菜单整树、Startup 下
+      可执行件每次登录自动运行、账号库与 Key 混进 shell 树，登记
+      /marker 指 shell 根时卸载候选照常摆到 DelTree 确认前连带删全部
+      开始菜单快捷方式与启动项。精确相等即危险；专用子目录
+      （Programs\Jarvis、All Users\JarvisData 等）照常放行。 }
+    SameDir(Full, ExtractFileDir(ExpandConstant('{%USERPROFILE}')) +
+      '\All Users') or
+    SameDir(Full, ExtractFileDrive(ExpandConstant('{win}')) +
+      '\Documents and Settings\All Users') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Start Menu') or
+    SameDir(Full, ExpandConstant('{userprograms}')) or
+    SameDir(Full, ExpandConstant('{userstartup}')) or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Start Menu') or
+    SameDir(Full, ExpandConstant('{commonprograms}')) or
+    SameDir(Full, ExpandConstant('{commonstartup}')) or
+    { Public/全用户内容根精确同拒（第一百四十四批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：138C 拒
+      %PUBLIC% 本身、140C 拒用户内容根、143C 拒 common Start Menu，
+      但 %PUBLIC% 下 Desktop（全用户桌面）/Documents/Downloads/
+      Pictures/Music/Videos 已知文件夹根本身三面零覆盖——选作程序
+      /数据/备份目录，文件散落全用户共享内容树、账号库与 Key 对
+      本机所有用户可读可写，登记/marker 指公共内容根时卸载候选
+      照常摆到 DelTree 确认前连带删全用户桌面与共享媒体。精确相
+      等即危险；专用子目录（Public\Documents\JarvisData 等）
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Desktop') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Documents') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Downloads') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Pictures') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Music') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Videos');
 end;
 
 { 程序目录危险根判定（第一百二十五批 C，同 zip PS1
@@ -1932,7 +2016,91 @@ begin
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\Local Settings\Application Data') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
-      '\My Documents');
+      '\My Documents') or
+    { 用户内容根精确同拒（第一百四十批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：124C/125C 拒
+      profile/文档/桌面/APPDATA/LOCALAPPDATA 本身、138C 拒共享
+      根、139C 拒旧式别名根，但同类用户内容已知文件夹
+      Downloads/Pictures/Music/Videos 本身三面零覆盖——选作
+      程序/数据/备份目录，文件散落下载与媒体整树、账号库与
+      Key 混进用户内容，登记/marker 指内容根时卸载候选照常摆
+      到 DelTree 确认前连带删全部下载与媒体。精确相等即危险；
+      专用子目录（Downloads\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Downloads') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Pictures') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Music') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Videos') or
+    { AppData 容器根精确同拒（第一百四十一批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：125C
+      拒 APPDATA（Roaming）/LOCALAPPDATA（Local）本身、138C 拒
+      共享根、139C 拒旧式别名根、140C 拒用户内容根，但二者父
+      容器 USERPROFILE 下 AppData 与其下 LocalLow 三面零覆盖
+      ——程序目录选容器根，程序文件散落全部应用数据容器、
+      InstallDelete 整树清其子目录，登记该位置后卸载递归删
+      整棵 AppData 连带全部应用数据。精确相等即危险；专用子
+      目录（AppData\Jarvis 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\AppData') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\AppData\LocalLow') or
+    { OneDrive 同步根精确同拒（第一百四十二批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：141C
+      拒 AppData 容器根、140C 拒用户内容根，但 OneDrive 同步根
+      （OneDrive/OneDriveConsumer/OneDriveCommercial 环境根与
+      USERPROFILE 下 OneDrive）三面零覆盖——选作程序/数据/备份
+      目录，文件散落同步根、账号库与 Key 同步上云、按需占位与
+      同步冲突混入运行树，登记/marker 指同步根时卸载候选照常
+      摆到 DelTree 确认前连带删整棵同步树且删除经同步传播到
+      云端与其余设备。环境根缺失展开为空串不误拒。精确相等即
+      危险；专用子目录（OneDrive\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{%OneDrive}')) or
+    SameDir(Full, ExpandConstant('{%OneDriveConsumer}')) or
+    SameDir(Full, ExpandConstant('{%OneDriveCommercial}')) or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\OneDrive') or
+    { 开始菜单/启动 shell 根与 All Users 别名根精确同拒（第一百四十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      138C 拒 ProgramData 本身、139C 拒旧式 junction 别名、142C 拒
+      OneDrive 同步根，但 profiles 根下 All Users（junction 即
+      ProgramData 本身）与 Documents and Settings\All Users 别名拼写、
+      用户/全用户 Start Menu/Programs/Startup 已知文件夹根本身三面零
+      覆盖——选作程序/数据/备份目录，文件散落开始菜单整树、Startup 下
+      可执行件每次登录自动运行、账号库与 Key 混进 shell 树，登记
+      /marker 指 shell 根时卸载候选照常摆到 DelTree 确认前连带删全部
+      开始菜单快捷方式与启动项。精确相等即危险；专用子目录
+      （Programs\Jarvis、All Users\JarvisData 等）照常放行。 }
+    SameDir(Full, ExtractFileDir(ExpandConstant('{%USERPROFILE}')) +
+      '\All Users') or
+    SameDir(Full, ExtractFileDrive(ExpandConstant('{win}')) +
+      '\Documents and Settings\All Users') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Start Menu') or
+    SameDir(Full, ExpandConstant('{userprograms}')) or
+    SameDir(Full, ExpandConstant('{userstartup}')) or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Start Menu') or
+    SameDir(Full, ExpandConstant('{commonprograms}')) or
+    SameDir(Full, ExpandConstant('{commonstartup}')) or
+    { Public/全用户内容根精确同拒（第一百四十四批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：138C 拒
+      %PUBLIC% 本身、140C 拒用户内容根、143C 拒 common Start Menu，
+      但 %PUBLIC% 下 Desktop（全用户桌面）/Documents/Downloads/
+      Pictures/Music/Videos 已知文件夹根本身三面零覆盖——选作程序
+      /数据/备份目录，文件散落全用户共享内容树、账号库与 Key 对
+      本机所有用户可读可写，登记/marker 指公共内容根时卸载候选
+      照常摆到 DelTree 确认前连带删全用户桌面与共享媒体。精确相
+      等即危险；专用子目录（Public\Documents\JarvisData 等）
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Desktop') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Documents') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Downloads') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Pictures') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Music') or
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Videos');
 end;
 
 { 可移动盘 / 网络盘的数据目录提示（非阻断，用户确认后仍可继续）。 }

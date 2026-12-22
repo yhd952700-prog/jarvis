@@ -212,3 +212,34 @@ def test_status_surface_aggregate(tmp_path):
     agg = get_pump_status()
     assert "bot-test" in agg["pumps"]
     assert agg["pumps"]["bot-test"]["resident_scope"].startswith("gateway_process_only")
+
+
+def test_steward_pressure_never_runs_on_event_loop_thread(tmp_path):
+    # Windows L06 (run 50939345402): steward pressure reaches the
+    # dual-engine supervisor, whose bounded call spawns a thread;
+    # Thread.start() waits unbounded for the new thread to run, so
+    # calling it on the event-loop thread froze the whole gateway
+    # (watchdog stack: resident_pump.run -> steward_pressure ->
+    # supervisor._call_client_bounded -> Thread.start). The pump
+    # must ask for pressure off-loop.
+    import threading
+
+    seen = {}
+
+    def steward():
+        seen["ident"] = threading.get_ident()
+        return {"level": "normal"}
+
+    async def main():
+        seen["loop_ident"] = threading.get_ident()
+        pump, _ = make_pump(
+            tmp_path,
+            lambda item, route: {"status": "completed"},
+            steward_fn=steward)
+        pump.submit({"id": "i1", "goal_id": "g1", "title": "one"})
+        await pump.start()
+        status = await pump.wait_stopped(timeout=5)
+        assert status["stop_reason"] == "goal_complete"
+
+    asyncio.run(main())
+    assert seen["ident"] != seen["loop_ident"]

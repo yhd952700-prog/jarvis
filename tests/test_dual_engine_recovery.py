@@ -13495,3 +13495,665 @@ def test_spawn_respawn_still_reaps_standing_orphan(tmp_path):
             orphan.kill()
             orphan.wait(timeout=5)
         sup.stop()
+
+
+def test_health_probe_wait_still_reaps_standing_orphan():
+    # 140B: 137B kept the orphan reap tick running through
+    # the estop-paused respawn wait, 138B through the
+    # backoff wait and 139B through the spawn/handshake
+    # wait, but the RUNNING face's health-probe segment
+    # still blocks the monitor thread inside _probe_health's
+    # _run_bounded join (health_probe_timeout_s default 2s,
+    # configurable to 3600s) -- the reap tick lives in the
+    # monitor loop this monitor never returns to until the
+    # probe returns. An orphan standing beside a child that
+    # then wedges (SIGSTOP / hung event loop, exactly what
+    # the probe exists to detect) therefore stayed alive
+    # and unreaped for the whole probe while status already
+    # promised survivor_auto_recovery with no
+    # manual-restart surface (136B). Every other face reaps
+    # on the probe tick (RUNNING loop, orphan-only /
+    # blocked / cleanup FAILED, estop-paused, backoff and
+    # spawn respawn); the probe wait must reap on the same
+    # tick without shortening the probe bound or changing
+    # its failure-count / wedged-kill semantics.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5,
+        health_probe_timeout_s=8.0,
+        health_probe_max_failures=10)
+    sup = SidecarSupervisor(config)
+    held: list[bool] = [True]
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    first_pid = sup.pid
+    try:
+        assert sup.health()["status"] == "ok"
+        assert first_pid is not None
+        real_kill = sup._kill_child
+
+        def held_kill(child, wait_s=5.0):
+            # The orphan survives its reap ticks while held
+            # (unkillable/D-state stand-in); every other kill
+            # is the real one.
+            if held and child.proc is orphan:
+                return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(
+                _Child(proc=orphan, token="orphan-token"))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # Wedge the serving child: the next health probe
+        # blocks in its bounded join for the full 8s probe
+        # timeout while the orphan stands beside it.
+        os.kill(first_pid, signal.SIGSTOP)
+
+        def probe_in_flight() -> bool:
+            with sup._lock:
+                entries = sup._bounded_calls.get(
+                    "health-probe", [])
+            return any(
+                thread.is_alive()
+                for _child, thread, _deadline in entries)
+
+        assert wait_until(probe_in_flight, timeout_s=10.0), (
+            sup.status())
+        # Let the monitor settle into the probe wait (its
+        # one loop-top reap tick still runs held).
+        time.sleep(1.0)
+        assert probe_in_flight(), sup.status()
+        assert sup.status()["state"] == "running", sup.status()
+        assert orphan.poll() is None, sup.status()
+        # The orphan becomes killable mid-probe: the probing
+        # monitor must reap it on the probe tick, well
+        # before the probe bound expires, without disturbing
+        # the serving child or its probe accounting.
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=3.0), sup.status()
+        status = sup.status()
+        assert status["state"] == "running", status
+        assert sup.pid == first_pid, status
+        assert status["needs_manual_restart"] is False, status
+        # Unwedge: the same child serves again, no restart
+        # was consumed by the reap.
+        os.kill(first_pid, signal.SIGCONT)
+        assert wait_until(
+            lambda: sup.health()["status"] == "ok",
+            timeout_s=15.0), sup.status()
+        assert sup.pid == first_pid, sup.status()
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        held.clear()
+        if first_pid is not None:
+            import contextlib
+
+            with contextlib.suppress(
+                    ProcessLookupError, PermissionError):
+                os.kill(first_pid, signal.SIGCONT)
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_shutdown_drain_wait_still_reaps_standing_orphan():
+    # 141B: 137B kept the orphan reap tick running through
+    # the estop-paused respawn wait, 138B through backoff,
+    # 139B through spawn/handshake and 140B through the
+    # health-probe wait, but a plain stop still shuts the
+    # serving child down first and only then touches the
+    # survivors: the shutdown drain (shutdown RPC bound
+    # plus shutdown_grace_s, default 5s and configurable
+    # to 3600s, plus the SIGTERM/SIGKILL group sweep) runs
+    # sequentially on the stop thread while the monitor is
+    # generation-fenced and its reap tick excludes the
+    # STOPPING state. An orphan standing beside a child
+    # that then wedges (SIGSTOP / hung event loop, exactly
+    # what makes the drain run its full grace) therefore
+    # stayed alive and unreaped for the whole drain under
+    # an explicit stop -- killing it is the stop's intent,
+    # and every other stop face (cleanup-only FAILED, the
+    # emergency force kill) already kills it without
+    # waiting out a graceful drain first. The drain wait
+    # must reap the orphan on the health-probe tick
+    # without shortening the child's grace or force-
+    # killing the serving child early.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=8.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5,
+        health_probe_timeout_s=2.0,
+        health_probe_max_failures=10)
+    sup = SidecarSupervisor(config)
+    held: list[bool] = [True]
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    first_pid = sup.pid
+    stopper: threading.Thread | None = None
+    try:
+        assert sup.health()["status"] == "ok"
+        assert first_pid is not None
+        real_kill = sup._kill_child
+
+        def held_kill(child, wait_s=5.0):
+            # The orphan survives its reap ticks while held
+            # (unkillable/D-state stand-in); every other kill
+            # is the real one.
+            if held and child.proc is orphan:
+                return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(
+                _Child(proc=orphan, token="<redacted>"))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # Wedge the serving child, then stop: the drain
+        # runs its full RPC bound plus grace while the
+        # orphan stands beside it.
+        os.kill(first_pid, signal.SIGSTOP)
+        stopper = threading.Thread(target=sup.stop, daemon=True)
+        stopper.start()
+        assert wait_until(
+            lambda: sup.status()["state"] == "stopping",
+            timeout_s=10.0), sup.status()
+        # Let the stop settle into the drain (the monitor's
+        # last loop-top reap tick still runs held).
+        time.sleep(1.0)
+        assert stopper.is_alive(), sup.status()
+        assert orphan.poll() is None, sup.status()
+        # The orphan becomes killable mid-drain: the
+        # draining stop must reap it on the probe tick,
+        # well before the grace expires, without force-
+        # killing the wedged serving child early.
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=3.0), sup.status()
+        assert stopper.is_alive(), sup.status()
+        assert _pid_alive(first_pid), sup.status()
+        assert sup.status()["state"] == "stopping", sup.status()
+        # Unwedge: the same stop then completes cleanly.
+        os.kill(first_pid, signal.SIGCONT)
+        stopper.join(timeout=20.0)
+        assert not stopper.is_alive(), sup.status()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        assert sup.status()["state"] == "stopped", sup.status()
+    finally:
+        held.clear()
+        if first_pid is not None:
+            import contextlib
+
+            with contextlib.suppress(
+                    ProcessLookupError, PermissionError):
+                os.kill(first_pid, signal.SIGCONT)
+        if stopper is not None:
+            stopper.join(timeout=20.0)
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_long_probe_interval_still_reaps_standing_orphan_promptly():
+    # 142B: 137B-141B kept the orphan reap tick running
+    # through every wait segment that used to block it
+    # (estop pause, backoff, spawn/handshake, health probe,
+    # shutdown drain), but the reap cadence itself is the
+    # health-probe interval -- default 5s, configurable to
+    # 3600s. An operator who lengthens the probe interval
+    # (a wedged-child detection tuning knob) silently
+    # lengthens orphan reaping with it: one held reap
+    # attempt (unkillable/D-state orphan) schedules the
+    # next tick a whole probe interval later, so an orphan
+    # that becomes killable stands alive and unreaped for
+    # up to an hour while status already promises
+    # survivor_auto_recovery with no manual-restart surface
+    # (136B). Descendant capture already decoupled its
+    # cadence from the probe interval for exactly this
+    # reason (86B, capped at 0.25s); the reap cadence must
+    # decouple too, capped at the default probe interval
+    # so default-config behaviour is unchanged.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=30.0,
+        health_probe_timeout_s=2.0,
+        health_probe_max_failures=10)
+    sup = SidecarSupervisor(config)
+    held: list[bool] = [True]
+    attempts: list[int] = []
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    first_pid = sup.pid
+    try:
+        assert sup.health()["status"] == "ok"
+        assert first_pid is not None
+        real_kill = sup._kill_child
+
+        def held_kill(child, wait_s=5.0):
+            # The orphan survives its reap ticks while held
+            # (unkillable/D-state stand-in); every other kill
+            # is the real one.
+            if child.proc is orphan:
+                attempts.append(1)
+                if held:
+                    return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(
+                _Child(proc=orphan, token=""))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # One held reap attempt lands; the next tick is a
+        # whole 30s probe interval away on the old cadence.
+        assert wait_until(
+            lambda: len(attempts) >= 1,
+            timeout_s=10.0), sup.status()
+        assert orphan.poll() is None, sup.status()
+        # The orphan becomes killable: the reap must retry
+        # on its own bounded cadence, well before the 30s
+        # probe interval expires, without disturbing the
+        # serving child.
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=8.0), sup.status()
+        status = sup.status()
+        assert status["state"] == "running", status
+        assert sup.pid == first_pid, status
+        assert status["needs_manual_restart"] is False, status
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        held.clear()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix",
+                    reason="descendant capture is POSIX")
+def test_backoff_wait_captures_orphan_descendant_before_orphan_dies(
+        tmp_path):
+    # 143B: 137B-142B kept the orphan reap tick running
+    # through every wait segment that used to block it
+    # (estop pause, backoff, spawn/handshake, health probe,
+    # shutdown drain) and decoupled its cadence, but the
+    # descendant-capture cadence 86B decoupled to 0.25s
+    # runs only in the monitor loop those waits suspend.
+    # A held orphan that spawns a setsid descendant during
+    # a long wait and then dies on its own is therefore
+    # never captured while its ppid chain exists: at the
+    # next reap tick the orphan is dead, its group is
+    # empty, the snapshot never recorded the descendant,
+    # and the survivor is pruned beside the live
+    # descendant -- status orphaned=[] while the respawn
+    # runs beside it, the exact next-generation loss 86B
+    # removed from the loop. Capture must keep its own
+    # cadence through the waits, as the reap tick does.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    trigger = tmp_path / "spawn-grandchild.txt"
+    gpid_file = tmp_path / "grandchild-pid.txt"
+    orphan_script = (
+        "import os, subprocess, sys, time\n"
+        f"trigger = {str(trigger)!r}\n"
+        f"gpid_file = {str(gpid_file)!r}\n"
+        "while not os.path.exists(trigger):\n"
+        "    time.sleep(0.05)\n"
+        "grandchild = subprocess.Popen(\n"
+        "    [sys.executable, '-c',\n"
+        "     'import time; time.sleep(60)'],\n"
+        "    start_new_session=True)\n"
+        "with open(gpid_file, 'w') as fh:\n"
+        "    fh.write(str(grandchild.pid))\n"
+        "time.sleep(1.5)\n")
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=60.0, backoff_base_s=25.0,
+        backoff_max_s=25.0, health_probe_interval_s=30.0)
+    sup = SidecarSupervisor(config)
+    held: list[bool] = [True]
+    attempts: list[int] = []
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", orphan_script],
+        start_new_session=True)
+    grandchild_pid: int | None = None
+    try:
+        assert sup.health()["status"] == "ok"
+        first_pid = sup.pid
+        assert first_pid is not None
+        real_kill = sup._kill_child
+
+        def held_kill(child, wait_s=5.0):
+            # The orphan survives its reap ticks while held
+            # (unkillable/D-state stand-in); every other kill
+            # is the real one.
+            if child.proc is orphan:
+                attempts.append(1)
+                if held:
+                    return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(
+                _Child(proc=orphan, token=""))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # Crash: the monitor sits in the 25s+ backoff wait,
+        # its loop-top capture cadence suspended with it.
+        os.kill(first_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.status()["state"] == "restarting"
+            and sup.pid is None
+            and sup.status()["restarts_in_window"] == 1,
+            timeout_s=10.0), sup.status()
+        # One held reap attempt lands inside the backoff;
+        # the next tick is a reap interval (5s cap) away.
+        seen = len(attempts)
+        assert wait_until(
+            lambda: len(attempts) > seen,
+            timeout_s=10.0), sup.status()
+        assert orphan.poll() is None, sup.status()
+        # The held orphan spawns a setsid descendant and
+        # dies on its own well before the next reap tick:
+        # only a capture cadence running through the wait
+        # records the descendant while the chain exists.
+        trigger.write_text("go", encoding="utf-8")
+        assert wait_until(
+            lambda: gpid_file.exists()
+            and orphan.poll() is not None,
+            timeout_s=10.0), sup.status()
+        grandchild_pid = int(
+            gpid_file.read_text(encoding="utf-8"))
+        assert _pid_alive(grandchild_pid), sup.status()
+        # The orphan itself is gone; nothing is held any
+        # more -- the reap tick's kill of the captured
+        # descendant is the real one.
+        held.clear()
+        # The next reap tick must kill the captured
+        # descendant and only then prune the survivor,
+        # still inside the same backoff, no early respawn
+        # and no extra budget consumed.
+        assert wait_until(
+            lambda: not _pid_alive(grandchild_pid)
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=10.0), sup.status()
+        status = sup.status()
+        assert status["state"] == "restarting", status
+        assert status["pid"] is None, status
+        assert status["restarts_in_window"] == 1, status
+        assert status["needs_manual_restart"] is False, status
+        # The same bounded recovery then respawns after the
+        # backoff, no manual restart needed.
+        held.clear()
+        sup.ensure_running(allow_start=False, wait_s=40.0)
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.pid not in (None, first_pid, orphan.pid)
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        held.clear()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if grandchild_pid is not None and _pid_alive(
+                grandchild_pid):
+            import contextlib
+
+            with contextlib.suppress(
+                    ProcessLookupError, PermissionError):
+                os.kill(grandchild_pid, signal.SIGKILL)
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix",
+                    reason="descendant capture is POSIX")
+def test_restart_entry_sweep_captures_and_reaps_orphan_descendant(
+        tmp_path):
+    # 144B: 137B-143B kept the orphan reap tick and the
+    # descendant-capture cadence running through the wait
+    # segments that suspend the monitor loop (estop pause,
+    # backoff, spawn/handshake, health probe, shutdown
+    # drain), but _restart's own entry segment -- the dead
+    # child's process-group sweep (a fixed 5s wait while a
+    # captured grandchild is unkillable) plus the bounded
+    # pump join behind it -- still blocks the one monitor
+    # thread with no tick at all. An orphan standing beside
+    # the crashed child that spawns a setsid descendant
+    # during that sweep and then dies on its own is never
+    # captured while its ppid chain exists: the sweep then
+    # lands survivor-blocked FAILED, the successor's reap
+    # prunes the dead orphan beside the live descendant,
+    # and status reads orphaned=[] over it -- the exact
+    # next-generation loss 143B removed from the backoff
+    # wait, on the one _restart wait segment before it.
+    # Capture and reap must keep their cadences through
+    # the entry sweep too, without shortening it.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    trigger = tmp_path / "spawn-grandchild.txt"
+    gpid_file = tmp_path / "grandchild-pid.txt"
+    orphan_script = (
+        "import os, subprocess, sys, time\n"
+        f"trigger = {str(trigger)!r}\n"
+        f"gpid_file = {str(gpid_file)!r}\n"
+        "while not os.path.exists(trigger):\n"
+        "    time.sleep(0.05)\n"
+        "grandchild = subprocess.Popen(\n"
+        "    [sys.executable, '-c',\n"
+        "     'import time; time.sleep(60)'],\n"
+        "    start_new_session=True)\n"
+        "with open(gpid_file, 'w') as fh:\n"
+        "    fh.write(str(grandchild.pid))\n"
+        "time.sleep(1.5)\n")
+    # The crashed child's stand-in: a root whose in-group
+    # grandchild outlives it, so the entry sweep really
+    # waits its full bound (the sweep signal is held, the
+    # unkillable/D-state stand-in, as held_kill below).
+    root_gpid_file = tmp_path / "root-grandchild-pid.txt"
+    root_script = (
+        "import subprocess, sys, time\n"
+        f"gpid_file = {str(root_gpid_file)!r}\n"
+        "grandchild = subprocess.Popen(\n"
+        "    [sys.executable, '-c',\n"
+        "     'import time; time.sleep(60)'])\n"
+        "with open(gpid_file, 'w') as fh:\n"
+        "    fh.write(str(grandchild.pid))\n"
+        "time.sleep(60)\n")
+
+    class _FakeClient:
+        def health(self, timeout_s=None):
+            return {"status": "ok"}
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    held: list[bool] = [True]
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", orphan_script],
+        start_new_session=True)
+    root = subprocess.Popen(
+        [sys.executable, "-c", root_script],
+        start_new_session=True)
+    grandchild_pid: int | None = None
+    root_grandchild_pid: int | None = None
+    try:
+        assert sup.health()["status"] == "ok"
+        first_pid = sup.pid
+        assert first_pid is not None
+        assert wait_until(
+            root_gpid_file.exists, timeout_s=10.0)
+        root_grandchild_pid = int(
+            root_gpid_file.read_text(encoding="utf-8"))
+        real_kill = sup._kill_child
+        real_signal = sup._signal_process_group
+
+        def held_kill(child, wait_s=5.0):
+            # The orphan survives its reap ticks while held
+            # (unkillable/D-state stand-in); every other
+            # kill is the real one.
+            if held and child.proc is orphan:
+                return False
+            return real_kill(child, wait_s=wait_s)
+
+        def held_signal(proc, sig):
+            # The crashed child's grandchild survives the
+            # entry sweep while held; every other signal
+            # is the real one.
+            if proc is root:
+                return
+            return real_signal(proc, sig)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        sup._signal_process_group = held_signal  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(
+                _Child(proc=orphan, token=""))
+            sup._child = _Child(
+                proc=root, token="", client=_FakeClient())
+        os.kill(first_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True
+            and sup.pid == root.pid,
+            timeout_s=10.0), sup.status()
+        # Crash the stand-in root: its in-group grandchild
+        # keeps the group alive, so the monitor sits in the
+        # entry sweep's 5s wait before any RESTARTING
+        # landing or respawn attempt.
+        os.kill(root.pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: sup.status()["state"] == "restarting"
+            and sup.pid is None,
+            timeout_s=10.0), sup.status()
+        time.sleep(1.0)
+        assert sup.status()["restarts_in_window"] == 0, (
+            sup.status())
+        assert orphan.poll() is None, sup.status()
+        assert _pid_alive(root_grandchild_pid), sup.status()
+        # The held orphan spawns a setsid descendant and
+        # dies on its own inside the sweep: only a capture
+        # cadence running through the sweep records the
+        # descendant while the chain exists.
+        trigger.write_text("go", encoding="utf-8")
+        assert wait_until(
+            lambda: gpid_file.exists()
+            and orphan.poll() is not None,
+            timeout_s=10.0), sup.status()
+        grandchild_pid = int(
+            gpid_file.read_text(encoding="utf-8"))
+        assert _pid_alive(grandchild_pid), sup.status()
+        held.clear()
+        # The reap tick through the sweep must kill the
+        # captured descendant and only then prune the
+        # survivor, still inside the same sweep: no
+        # respawn attempt consumed, the sweep's own
+        # grandchild untouched.
+        assert wait_until(
+            lambda: not _pid_alive(grandchild_pid)
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=3.0), sup.status()
+        status = sup.status()
+        assert status["restarts_in_window"] == 0, status
+        assert _pid_alive(root_grandchild_pid), status
+        # Release the held sweep signal so the explicit
+        # stop can really kill the stand-in group.
+        for name in ("_kill_child", "_signal_process_group"):
+            if name in sup.__dict__:
+                del sup.__dict__[name]
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=15.0), sup.status()
+    finally:
+        held.clear()
+        for name in ("_kill_child", "_signal_process_group"):
+            if name in sup.__dict__:
+                del sup.__dict__[name]
+        for pid in (grandchild_pid, root_grandchild_pid):
+            if pid is not None and _pid_alive(pid):
+                import contextlib
+
+                with contextlib.suppress(
+                        ProcessLookupError, PermissionError):
+                    os.kill(pid, signal.SIGKILL)
+        for proc in (orphan, root):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        sup.stop()

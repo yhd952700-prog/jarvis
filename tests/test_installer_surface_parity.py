@@ -6714,3 +6714,518 @@ def test_legacy_profile_alias_roots_rejected_all_faces() -> None:
     preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，旧式别名根数据目录被绕过")
+
+
+def test_user_content_folder_roots_rejected_all_faces() -> None:
+    """140C: user content folder roots rejected as program/data/backup.
+
+    124C/125C rejected the exact user roots (profile/Documents/
+    Desktop/LOCALAPPDATA/APPDATA/TEMP), 138C the shared roots and
+    139C the legacy junction aliases, but the other Windows known
+    user-content folders %USERPROFILE%\\Downloads, Pictures, Music
+    and Videos are in no exact set on any face.  Chosen as program,
+    data or backup dir they scatter program files / the account DB
+    and keys through the whole downloads/media tree, and a
+    registered/marker dir pointing at a content root is offered
+    for recursive deletion (ISS DelTree / NSI RMDir /r) of every
+    download and media file in it.  Reject the content roots
+    exactly, zero-change, on all faces and never offer them for
+    deletion; dedicated subdirs (Downloads\\JarvisData,
+    Pictures\\Jarvis) stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百四十批 C" in text, f"{face} 内容根处未登记三面口径"
+    # The content-root exact set (profile C:\\Users\\user): roots
+    # match, dedicated subdirs and ordinary dirs do not.
+    roots = {
+        "c:\\users\\user\\downloads",
+        "c:\\users\\user\\pictures",
+        "c:\\users\\user\\music",
+        "c:\\users\\user\\videos",
+    }
+
+    def is_content_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_content_root("C:\\Users\\user\\Downloads")
+    assert is_content_root("c:\\users\\user\\pictures\\")
+    assert is_content_root("C:\\Users\\user\\Music")
+    assert is_content_root("C:\\Users\\user\\Videos")
+    assert not is_content_root("C:\\Users\\user\\Downloads\\JarvisData")
+    assert not is_content_root("C:\\Users\\user\\Pictures\\Jarvis")
+    assert not is_content_root("C:\\Users\\user\\Documents\\JarvisData")
+    assert not is_content_root("D:\\JarvisData")
+    # ISS: both dangerous-root predicates (data/backup dedicated
+    # + program, shared by the wizard, PrepareToInstall and the
+    # uninstall deletion candidate filter) gain the content roots,
+    # derived from %USERPROFILE%.
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for needle in ("'\\Downloads'", "'\\Pictures'",
+                       "'\\Music'", "'\\Videos'"):
+            assert needle in pred, (
+                f"ISS {label}危险根集缺用户内容根 {needle}，"
+                "卸载删树护栏可绕")
+        assert "内容根" in pred, f"ISS {label}用户内容根未登记口径"
+    # PS1: both asserts (program + data/backup dedicated, NSI
+    # /DATA= and /BACKUPS= share the latter via -PreflightOnly)
+    # gain the same content roots.
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Downloads"', '"Pictures"',
+                       '"Music"', '"Videos"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺用户内容根 {needle}，"
+                "账号库落进内容根")
+        assert "内容根" in pred, f"PS1 {label}用户内容根未登记口径"
+    # NSI: install side routes /DATA= /BACKUPS= through the PS1
+    # preflight above; the shared-root exact macro (program-dir
+    # guard for install + uninstall recursive delete, and the
+    # uninstall offer-delete) gains the content roots before any
+    # recursive delete.
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百四十批 C" in macro, "NSI 用户内容根宏未登记三面口径"
+    for needle in ("Downloads", "Pictures", "Music", "Videos"):
+        assert needle in macro, f"NSI 用户内容根宏缺 {needle}"
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard, (
+        "NSI 程序目录护栏未拒用户内容根，卸载删树护栏可绕")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer, (
+        "NSI 卸载删数据未拒用户内容根")
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"'), (
+        "NSI 用户内容根护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，用户内容根数据目录被绕过")
+
+
+def test_appdata_container_roots_rejected_all_faces() -> None:
+    """141C: AppData container + LocalLow roots rejected everywhere.
+
+    124C/125C rejected APPDATA (Roaming) and LOCALAPPDATA (Local)
+    themselves, 138C the shared roots, 139C the legacy aliases and
+    140C the user content folders, but their parent container
+    %USERPROFILE%\\AppData and its LocalLow child
+    (FOLDERID_LocalAppDataLow) are in no exact set on any face.
+    Chosen as program, data or backup dir they scatter files /
+    the account DB and keys through the container holding every
+    application's settings, and a registered/marker dir pointing
+    at the container root is offered for recursive deletion
+    (ISS DelTree / NSI RMDir /r) of the whole AppData tree --
+    every application's data with it.  Reject both roots exactly,
+    zero-change, on all faces and never offer them for deletion;
+    dedicated subdirs (AppData\\JarvisData,
+    AppData\\LocalLow\\JarvisData) stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百四十一批 C" in text, f"{face} AppData 容器根处未登记三面口径"
+    # The container-root exact set (profile C:\\Users\\user): roots
+    # match, dedicated subdirs and ordinary dirs do not.
+    roots = {
+        "c:\\users\\user\\appdata",
+        "c:\\users\\user\\appdata\\locallow",
+    }
+
+    def is_container_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_container_root("C:\\Users\\user\\AppData")
+    assert is_container_root("c:\\users\\user\\appdata\\locallow\\")
+    assert not is_container_root("C:\\Users\\user\\AppData\\JarvisData")
+    assert not is_container_root(
+        "C:\\Users\\user\\AppData\\LocalLow\\JarvisData")
+    assert not is_container_root("C:\\Users\\user\\AppData\\Local\\Jarvis")
+    assert not is_container_root("D:\\JarvisData")
+    # ISS: both dangerous-root predicates (data/backup dedicated
+    # + program, shared by the wizard, PrepareToInstall and the
+    # uninstall deletion candidate filter) gain the container
+    # roots, derived from %USERPROFILE%.
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for needle in ("'\\AppData'", "'\\AppData\\LocalLow'"):
+            assert needle in pred, (
+                f"ISS {label}危险根集缺 AppData 容器根 {needle}，"
+                "卸载删树护栏可绕")
+        assert "容器根" in pred, f"ISS {label}AppData 容器根未登记口径"
+    # PS1: both asserts (program + data/backup dedicated, NSI
+    # /DATA= and /BACKUPS= share the latter via -PreflightOnly)
+    # gain the same container roots.
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"AppData"', '"AppData\\LocalLow"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺 AppData 容器根 {needle}，"
+                "账号库落进容器根")
+        assert "容器根" in pred, f"PS1 {label}AppData 容器根未登记口径"
+    # NSI: install side routes /DATA= /BACKUPS= through the PS1
+    # preflight above; the shared-root exact macro (program-dir
+    # guard for install + uninstall recursive delete, and the
+    # uninstall offer-delete) gains the container roots before
+    # any recursive delete.
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百四十一批 C" in macro, "NSI AppData 容器根宏未登记三面口径"
+    for needle in ("AppData", "LocalLow"):
+        assert needle in macro, f"NSI AppData 容器根宏缺 {needle}"
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard, (
+        "NSI 程序目录护栏未拒 AppData 容器根，卸载删树护栏可绕")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer, (
+        "NSI 卸载删数据未拒 AppData 容器根")
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"'), (
+        "NSI AppData 容器根护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，AppData 容器根数据目录被绕过")
+
+
+
+def test_onedrive_sync_roots_rejected_all_faces() -> None:
+    """142C: OneDrive sync roots rejected as program/data/backup.
+
+    124C/125C rejected the exact user roots (profile/Documents/
+    Desktop/LOCALAPPDATA/APPDATA/TEMP), 138C the shared roots,
+    139C the legacy aliases, 140C the user content folders and
+    141C the AppData container + LocalLow, but the OneDrive
+    sync roots -- %OneDrive%, %OneDriveConsumer%,
+    %OneDriveCommercial% and %USERPROFILE%\\OneDrive -- are in
+    no exact set on any face.  Chosen as program, data or
+    backup dir they scatter files through the sync root, the
+    account DB and keys sync to the cloud, on-demand
+    placeholders and sync conflicts mix into the running tree,
+    and a registered/marker dir pointing at a sync root is
+    offered for recursive deletion (ISS DelTree / NSI RMDir /r)
+    of the whole synced tree, the deletion propagating through
+    sync to the cloud and every other device.  Reject the sync
+    roots exactly, zero-change, on all faces and never offer
+    them for deletion; an absent env root expands empty and
+    must not false-reject; dedicated subdirs
+    (OneDrive\\JarvisData, knowingly synced) stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百四十二批 C" in text, f"{face} 同步根处未登记三面口径"
+    # The sync-root exact set: roots match, dedicated subdirs
+    # and ordinary dirs do not.
+    roots = {
+        "c:\\users\\user\\onedrive",
+        "c:\\users\\user\\onedrive - contoso",
+        "d:\\onedrive",
+    }
+
+    def is_sync_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_sync_root("C:\\Users\\user\\OneDrive")
+    assert is_sync_root("c:\\users\\user\\onedrive - contoso\\")
+    assert is_sync_root("D:\\OneDrive")
+    assert not is_sync_root("C:\\Users\\user\\OneDrive\\JarvisData")
+    assert not is_sync_root("C:\\Users\\user\\Documents\\JarvisData")
+    assert not is_sync_root("D:\\JarvisData")
+    # ISS: both dangerous-root predicates (data/backup dedicated
+    # + program, shared by the wizard, PrepareToInstall and the
+    # uninstall deletion candidate filter) gain the sync roots
+    # from the env roots plus the profile fallback.
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for needle in ("'{%OneDrive}'", "'{%OneDriveConsumer}'",
+                       "'{%OneDriveCommercial}'", "'\\OneDrive'"):
+            assert needle in pred, (
+                f"ISS {label}危险根集缺同步根 {needle}，"
+                "卸载删树护栏可绕")
+        assert "同步根" in pred, f"ISS {label}同步根未登记口径"
+    # PS1: both asserts (program + data/backup dedicated, NSI
+    # /DATA= and /BACKUPS= share the latter via -PreflightOnly)
+    # gain the same sync roots.
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ("$env:OneDrive", "$env:OneDriveConsumer",
+                       "$env:OneDriveCommercial", '"OneDrive"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺同步根 {needle}，"
+                "账号库落进同步根")
+        assert "同步根" in pred, f"PS1 {label}同步根未登记口径"
+    # NSI: install side routes /DATA= /BACKUPS= through the PS1
+    # preflight above; the shared-root exact macro (program-dir
+    # guard for install + uninstall recursive delete, and the
+    # uninstall offer-delete) gains the sync roots before any
+    # recursive delete.
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百四十二批 C" in macro, "NSI 同步根宏未登记三面口径"
+    for needle in ('"OneDrive"', '"OneDriveConsumer"',
+                   '"OneDriveCommercial"', "$PROFILE\\OneDrive"):
+        assert needle in macro, f"NSI 同步根宏缺 {needle}"
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard, (
+        "NSI 程序目录护栏未拒同步根，卸载删树护栏可绕")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer, (
+        "NSI 卸载删数据未拒同步根")
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"'), (
+        "NSI 同步根护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，同步根数据目录被绕过")
+
+
+def test_shell_start_menu_and_all_users_roots_rejected_all_faces() -> None:
+    """143C: Start Menu/Startup shell roots + All Users alias.
+
+    138C rejected %ProgramData% itself and 139C the legacy
+    junction aliases (Default/Default User/Documents and
+    Settings), but profiles\\All Users -- the junction that IS
+    ProgramData -- and Documents and Settings\\All Users are
+    in no exact set on any face, so the very tree 138C rejects
+    under its real name installs fine under its alias spelling.
+    The per-user and all-users Start Menu, Start Menu\\Programs
+    and Programs\\Startup known-folder roots are likewise in no
+    exact set: chosen as program, data or backup dir they
+    scatter files through the shell tree, executables dropped
+    in Startup auto-run at every logon, the account DB and
+    keys mix into the shell tree, and a registered/marker dir
+    pointing at a shell root is offered for recursive deletion
+    (ISS DelTree / NSI RMDir /r) of every Start Menu shortcut
+    and startup entry.  Reject the shell roots and the All
+    Users alias exactly, zero-change, on all faces and never
+    offer them for deletion; dedicated subdirs
+    (Programs\\Jarvis, All Users\\JarvisData) stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百四十三批 C" in text, f"{face} shell 根处未登记三面口径"
+    # The shell-root exact set: roots match, dedicated subdirs
+    # and ordinary dirs do not.
+    roots = {
+        "c:\\users\\all users",
+        "c:\\documents and settings\\all users",
+        "c:\\users\\user\\appdata\\roaming\\microsoft\\windows\\start menu",
+        "c:\\users\\user\\appdata\\roaming\\microsoft\\windows"
+        "\\start menu\\programs",
+        "c:\\users\\user\\appdata\\roaming\\microsoft\\windows"
+        "\\start menu\\programs\\startup",
+        "c:\\programdata\\microsoft\\windows\\start menu",
+        "c:\\programdata\\microsoft\\windows\\start menu\\programs",
+        "c:\\programdata\\microsoft\\windows\\start menu\\programs\\startup",
+    }
+
+    def is_shell_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_shell_root("C:\\Users\\All Users")
+    assert is_shell_root("c:\\documents and settings\\all users\\")
+    assert is_shell_root(
+        "C:\\Users\\user\\AppData\\Roaming\\Microsoft\\Windows"
+        "\\Start Menu\\Programs\\Startup")
+    assert is_shell_root(
+        "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs")
+    assert not is_shell_root(
+        "C:\\Users\\All Users\\JarvisData")
+    assert not is_shell_root(
+        "C:\\Users\\user\\AppData\\Roaming\\Microsoft\\Windows"
+        "\\Start Menu\\Programs\\Jarvis")
+    assert not is_shell_root("D:\\JarvisData")
+    # ISS: both dangerous-root predicates (data/backup dedicated
+    # + program, shared by the wizard, PrepareToInstall and the
+    # uninstall deletion candidate filter) gain the shell roots
+    # via the known-folder constants plus the All Users alias.
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for needle in ("'{userprograms}'", "'{commonprograms}'",
+                       "'{userstartup}'", "'{commonstartup}'",
+                       "'\\All Users'", "'\\Documents and Settings\\All Users'",
+                       "Start Menu"):
+            assert needle in pred, (
+                f"ISS {label}危险根集缺 shell 根 {needle}，"
+                "卸载删树护栏可绕")
+        assert "开始菜单" in pred, f"ISS {label}shell 根未登记口径"
+    # PS1: both asserts (program + data/backup dedicated, NSI
+    # /DATA= and /BACKUPS= share the latter via -PreflightOnly)
+    # gain the same shell roots.
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"All Users"', "Start Menu",
+                       "Start Menu\\Programs",
+                       "Start Menu\\Programs\\Startup",
+                       "$env:APPDATA", "$env:ProgramData"):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺 shell 根 {needle}，"
+                "账号库落进开始菜单/启动树")
+        assert "开始菜单" in pred, f"PS1 {label}shell 根未登记口径"
+    # NSI: install side routes /DATA= /BACKUPS= through the PS1
+    # preflight above; the shared-root exact macro (program-dir
+    # guard for install + uninstall recursive delete, and the
+    # uninstall offer-delete) gains the shell roots before any
+    # recursive delete.
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百四十三批 C" in macro, "NSI shell 根宏未登记三面口径"
+    for needle in ('"APPDATA"', "\\All Users",
+                   "Start Menu\\Programs\\Startup",
+                   "Start Menu\\Programs", "Start Menu"):
+        assert needle in macro, f"NSI shell 根宏缺 {needle}"
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard, (
+        "NSI 程序目录护栏未拒 shell 根，卸载删树护栏可绕")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer, (
+        "NSI 卸载删数据未拒 shell 根")
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"'), (
+        "NSI shell 根护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，shell 根数据目录被绕过")
+
+
+def test_public_content_folder_roots_rejected_all_faces() -> None:
+    """144C: Public (all-users) content folder roots rejected.
+
+    138C rejected %PUBLIC% itself, 140C the per-user content
+    roots (Downloads/Pictures/Music/Videos) and 143C the common
+    Start Menu roots, but the known folders under %PUBLIC% --
+    Desktop (the all-users desktop), Documents, Downloads,
+    Pictures, Music and Videos -- are in no exact set on any
+    face.  Chosen as program, data or backup dir they scatter
+    files through the shared content tree, the account DB and
+    keys sit readable/writable by every local user, and a
+    registered/marker dir pointing at a public content root is
+    offered for recursive deletion (ISS DelTree / NSI RMDir /r)
+    of the shared desktop and media for everyone.  Reject the
+    public content roots exactly, zero-change, on all faces and
+    never offer them for deletion; dedicated subdirs
+    (Public\\Documents\\JarvisData) stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百四十四批 C" in text, f"{face} 公共内容根处未登记三面口径"
+    # The public-content exact set: roots match, dedicated
+    # subdirs and ordinary dirs do not.
+    roots = {
+        "c:\\users\\public\\desktop",
+        "c:\\users\\public\\documents",
+        "c:\\users\\public\\downloads",
+        "c:\\users\\public\\pictures",
+        "c:\\users\\public\\music",
+        "c:\\users\\public\\videos",
+    }
+
+    def is_public_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_public_root("C:\\Users\\Public\\Desktop")
+    assert is_public_root("c:\\users\\public\\documents\\")
+    assert is_public_root("C:\\Users\\Public\\Downloads")
+    assert is_public_root("C:\\Users\\Public\\Videos")
+    assert not is_public_root("C:\\Users\\Public\\Documents\\JarvisData")
+    assert not is_public_root("C:\\Users\\Public\\JarvisData")
+    assert not is_public_root("D:\\JarvisData")
+    # ISS: both dangerous-root predicates gain the public
+    # content roots derived from {%PUBLIC}.
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for needle in ("'\\Desktop'", "'\\Documents'",
+                       "'\\Downloads'", "'\\Pictures'",
+                       "'\\Music'", "'\\Videos'"):
+            # user-content entries already carry the last four
+            # leaf spellings; the public block must add its own
+            # {%PUBLIC}-derived entries for all six.
+            assert pred.count(needle) >= 1, (
+                f"ISS {label}危险根集缺公共内容根 {needle}")
+        assert pred.count("ExpandConstant('{%PUBLIC}')") >= 7, (
+            f"ISS {label}危险根集公共内容根未由 %PUBLIC% 派生，"
+            "卸载删树护栏可绕")
+        assert "公共内容根" in pred, f"ISS {label}公共内容根未登记口径"
+    # PS1: both asserts gain the same public content roots.
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for leaf in ("Desktop", "Documents", "Downloads",
+                     "Pictures", "Music", "Videos"):
+            assert f'Join-Path $env:PUBLIC "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺公共内容根 {leaf}，"
+                "账号库落进全用户共享内容树")
+        assert "公共内容根" in pred, f"PS1 {label}公共内容根未登记口径"
+    # NSI: shared-root exact macro gains the public content
+    # roots ($R8 is %PUBLIC%) before any recursive delete;
+    # /DATA= /BACKUPS= share the PS1 preflight above.
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百四十四批 C" in macro, "NSI 公共内容根宏未登记三面口径"
+    for leaf in ("Desktop", "Documents", "Downloads",
+                 "Pictures", "Music", "Videos"):
+        assert f'"$R8\\{leaf}"' in macro, f"NSI 公共内容根宏缺 {leaf}"
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard, (
+        "NSI 程序目录护栏未拒公共内容根，卸载删树护栏可绕")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer, (
+        "NSI 卸载删数据未拒公共内容根")
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"'), (
+        "NSI 公共内容根护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，公共内容根数据目录被绕过")

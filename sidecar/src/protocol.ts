@@ -335,6 +335,11 @@ export const METHOD_SCHEMAS: Record<
   "office.layout": opMethod(1),
   "registry.fields": opMethod(1),
   "scenario.validation": opMethod(1),
+  "org.snapshot": opMethod(1),
+  "seo.structure": opMethod(1),
+  "org.template": opMethod(1),
+  "skill.dependency": opMethod(1),
+  "skill.record": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

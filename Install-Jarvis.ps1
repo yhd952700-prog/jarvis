@@ -234,6 +234,49 @@ function Assert-SafeInstallDir([string]$Path) {
   # LOCALAPPDATA/文档。别名根选作程序目录装进别名指向的
   # 共享/用户树，清根/卸载递归删连带整树。精确相等即拒；
   # 专用子目录（Application Data\Jarvis 等）照常放行。
+  # 用户内容根精确同拒（第一百四十批 C，同 ISS 两危险根判定、
+  # NSI JarvisRejectSharedRootExact）：124C/125C 拒 profile/文档/
+  # 桌面/APPDATA/LOCALAPPDATA 本身、138C 拒共享根、139C 拒旧式
+  # 别名根，但同类用户内容已知文件夹 Downloads/Pictures/Music/
+  # Videos 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 下载与媒体整树、账号库与 Key 混进用户内容，卸载删数据把
+  # 整棵内容树摆到递归删确认前连带删全部下载与媒体。精确相
+  # 等即拒；专用子目录（Downloads\JarvisData 等）照常放行。
+  # AppData 容器根精确同拒（第一百四十一批 C，同 ISS 两危险根
+  # 判定、NSI JarvisRejectSharedRootExact）：124C/125C 拒 APPDATA
+  # （Roaming）/LOCALAPPDATA（Local）本身、138C 拒共享根、139C
+  # 拒旧式别名根、140C 拒用户内容根，但二者父容器 USERPROFILE
+  # 下 AppData 与其下 LocalLow 三面零覆盖——选作程序目录，程序
+  # 文件散落全部应用数据容器、清根/卸载递归删连带全部应用
+  # 数据。精确相等即拒；专用子目录（AppData\Jarvis 等）照常
+  # 放行。
+  # OneDrive 同步根精确同拒（第一百四十二批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：141C 拒 AppData
+  # 容器根、140C 拒用户内容根，但 OneDrive 同步根（OneDrive/
+  # OneDriveConsumer/OneDriveCommercial 环境根与 USERPROFILE
+  # 下 OneDrive）三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落同步根、账号库与 Key 同步上云，卸载递归删整棵同步树
+  # 且删除经同步传播到云端与其余设备。环境根缺失为空值不误
+  # 拒。精确相等即拒；专用子目录（OneDrive\JarvisData 等）
+  # 照常放行。
+  # 开始菜单/启动 shell 根与 All Users 别名根精确同拒（第一百四十三批 C，同 ISS 两
+  # 危险根判定、NSI JarvisRejectSharedRootExact）：138C 拒 ProgramData 本身、
+  # 139C 拒旧式 junction 别名、142C 拒 OneDrive 同步根，但 profiles 根下
+  # All Users（junction 即 ProgramData 本身）与 Documents and Settings\All Users
+  # 别名拼写、用户/全用户 Start Menu/Programs/Startup 已知文件夹根本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落开始菜单整树、Startup 下可
+  # 执行件每次登录自动运行、账号库与 Key 混进 shell 树，卸载递归删整棵
+  # 开始菜单连带全部快捷方式与启动项。精确相等即拒；专用子目录
+  # （Programs\Jarvis、All Users\JarvisData 等）照常放行。
+  # Public 公共内容根（全用户）精确同拒（第一百四十四批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：138C 拒 %PUBLIC%
+  # 本身、140C 拒用户内容根、143C 拒 common Start Menu，但
+  # %PUBLIC% 下 Desktop（全用户桌面）/Documents/Downloads/
+  # Pictures/Music/Videos 已知文件夹根本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落全用户共享内容树、账号库与
+  # Key 对本机所有用户可读可写，卸载递归删连带删全用户桌面
+  # 与共享媒体。精确相等即拒；专用子目录
+  # （Public\Documents\JarvisData 等）照常放行。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -246,8 +289,31 @@ function Assert-SafeInstallDir([string]$Path) {
     (Join-Path $env:USERPROFILE "Local Settings"),
     (Join-Path $env:USERPROFILE "Local Settings\Application Data"),
     (Join-Path $env:USERPROFILE "My Documents"),
+    (Join-Path $env:USERPROFILE "Downloads"),
+    (Join-Path $env:USERPROFILE "Pictures"),
+    (Join-Path $env:USERPROFILE "Music"),
+    (Join-Path $env:USERPROFILE "Videos"),
+    (Join-Path $env:USERPROFILE "AppData"),
+    (Join-Path $env:USERPROFILE "AppData\LocalLow"),
+    $env:OneDrive, $env:OneDriveConsumer,
+    $env:OneDriveCommercial,
+    (Join-Path $env:USERPROFILE "OneDrive"),
     $(if ($env:SystemRoot) { Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings" }),
-    $(if ($env:USERPROFILE -and $env:SystemRoot) { Join-Path (Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings") (Split-Path -LiteralPath $env:USERPROFILE -Leaf) })
+    $(if ($env:USERPROFILE -and $env:SystemRoot) { Join-Path (Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings") (Split-Path -LiteralPath $env:USERPROFILE -Leaf) }),
+    $(if ($env:USERPROFILE) { Join-Path (Split-Path -LiteralPath $env:USERPROFILE -Parent) "All Users" }),
+    $(if ($env:SystemRoot) { Join-Path (Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings") "All Users" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Start Menu" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Start Menu" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Startup" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Desktop" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Documents" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Downloads" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Pictures" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Music" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Videos" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -499,6 +565,49 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 用户树，卸载删数据把整棵别名树摆到递归删确认前。精确
   # 相等即拒；专用子目录（Application Data\JarvisData 等）
   # 照常放行，存量目录不误伤。
+  # 用户内容根精确同拒（第一百四十批 C，同 ISS 两危险根判定、
+  # NSI JarvisRejectSharedRootExact）：124C/125C 拒 profile/文档/
+  # 桌面/APPDATA/LOCALAPPDATA 本身、138C 拒共享根、139C 拒旧式
+  # 别名根，但同类用户内容已知文件夹 Downloads/Pictures/Music/
+  # Videos 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 下载与媒体整树、账号库与 Key 混进用户内容，卸载删数据把
+  # 整棵内容树摆到递归删确认前连带删全部下载与媒体。精确相
+  # 等即拒；专用子目录（Downloads\JarvisData 等）照常放行。
+  # AppData 容器根精确同拒（第一百四十一批 C，同 ISS 两危险根
+  # 判定、NSI JarvisRejectSharedRootExact）：124C/125C 拒 APPDATA
+  # （Roaming）/LOCALAPPDATA（Local）本身、138C 拒共享根、139C
+  # 拒旧式别名根、140C 拒用户内容根，但二者父容器 USERPROFILE
+  # 下 AppData 与其下 LocalLow 三面零覆盖——选作数据/备份目录，
+  # 账号库与 Key 混进全部应用设置树，卸载删数据把整棵 AppData
+  # 摆到递归删确认前连带删全部应用数据。精确相等即拒；专用子
+  # 目录（AppData\JarvisData 等）照常放行。
+  # OneDrive 同步根精确同拒（第一百四十二批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：141C 拒 AppData
+  # 容器根、140C 拒用户内容根，但 OneDrive 同步根（OneDrive/
+  # OneDriveConsumer/OneDriveCommercial 环境根与 USERPROFILE
+  # 下 OneDrive）三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落同步根、账号库与 Key 同步上云，卸载递归删整棵同步树
+  # 且删除经同步传播到云端与其余设备。环境根缺失为空值不误
+  # 拒。精确相等即拒；专用子目录（OneDrive\JarvisData 等）
+  # 照常放行。
+  # 开始菜单/启动 shell 根与 All Users 别名根精确同拒（第一百四十三批 C，同 ISS 两
+  # 危险根判定、NSI JarvisRejectSharedRootExact）：138C 拒 ProgramData 本身、
+  # 139C 拒旧式 junction 别名、142C 拒 OneDrive 同步根，但 profiles 根下
+  # All Users（junction 即 ProgramData 本身）与 Documents and Settings\All Users
+  # 别名拼写、用户/全用户 Start Menu/Programs/Startup 已知文件夹根本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落开始菜单整树、Startup 下可
+  # 执行件每次登录自动运行、账号库与 Key 混进 shell 树，卸载递归删整棵
+  # 开始菜单连带全部快捷方式与启动项。精确相等即拒；专用子目录
+  # （Programs\Jarvis、All Users\JarvisData 等）照常放行。
+  # Public 公共内容根（全用户）精确同拒（第一百四十四批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：138C 拒 %PUBLIC%
+  # 本身、140C 拒用户内容根、143C 拒 common Start Menu，但
+  # %PUBLIC% 下 Desktop（全用户桌面）/Documents/Downloads/
+  # Pictures/Music/Videos 已知文件夹根本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落全用户共享内容树、账号库与
+  # Key 对本机所有用户可读可写，卸载递归删连带删全用户桌面
+  # 与共享媒体。精确相等即拒；专用子目录
+  # （Public\Documents\JarvisData 等）照常放行。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -511,8 +620,31 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     (Join-Path $env:USERPROFILE "Local Settings"),
     (Join-Path $env:USERPROFILE "Local Settings\Application Data"),
     (Join-Path $env:USERPROFILE "My Documents"),
+    (Join-Path $env:USERPROFILE "Downloads"),
+    (Join-Path $env:USERPROFILE "Pictures"),
+    (Join-Path $env:USERPROFILE "Music"),
+    (Join-Path $env:USERPROFILE "Videos"),
+    (Join-Path $env:USERPROFILE "AppData"),
+    (Join-Path $env:USERPROFILE "AppData\LocalLow"),
+    $env:OneDrive, $env:OneDriveConsumer,
+    $env:OneDriveCommercial,
+    (Join-Path $env:USERPROFILE "OneDrive"),
     $(if ($env:SystemRoot) { Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings" }),
-    $(if ($env:USERPROFILE -and $env:SystemRoot) { Join-Path (Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings") (Split-Path -LiteralPath $env:USERPROFILE -Leaf) })
+    $(if ($env:USERPROFILE -and $env:SystemRoot) { Join-Path (Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings") (Split-Path -LiteralPath $env:USERPROFILE -Leaf) }),
+    $(if ($env:USERPROFILE) { Join-Path (Split-Path -LiteralPath $env:USERPROFILE -Parent) "All Users" }),
+    $(if ($env:SystemRoot) { Join-Path (Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings") "All Users" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Start Menu" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Start Menu" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Startup" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Desktop" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Documents" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Downloads" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Pictures" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Music" }),
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Videos" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

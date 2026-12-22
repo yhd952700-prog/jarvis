@@ -1295,104 +1295,216 @@ def _version_row_to_dict(row: sqlite3.Row, include_snapshot: bool = False) -> Di
     return payload
 
 
-def _validate_snapshot(snapshot: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """回滚前的防御性校验：结构不对就拒绝，绝不半截恢复。"""
-    if not isinstance(snapshot, dict):
-        raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照结构不合法，无法回滚。")
-    raw_nodes = snapshot.get("nodes")
-    raw_assignments = snapshot.get("assignments")
-    if not isinstance(raw_nodes, list) or not isinstance(raw_assignments, list):
-        raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照结构不合法，无法回滚。")
+def _validate_snapshot(snapshot: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """回滚前的防御性校验：结构不对就拒绝，绝不半截恢复。
 
-    nodes: List[Dict[str, Any]] = []
-    node_ids: Set[str] = set()
-    for item in raw_nodes:
-        if not isinstance(item, dict):
-            raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照里有非法节点。")
-        node_id = str(item.get("node_id") or "").strip()
-        kind = str(item.get("kind") or "").strip()
-        name = str(item.get("name") or "").strip()
-        if not node_id or node_id in node_ids or kind not in ORG_KINDS or not name:
-            raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照里有非法节点。")
-        node_ids.add(node_id)
-        try:
-            sort_order = int(item.get("sort_order") or 0)
-            created_at = float(item.get("created_at") or 0.0)
-            updated_at = float(item.get("updated_at") or 0.0)
-        except (TypeError, ValueError):
-            raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照里的节点时间/排序字段不合法。")
-        nodes.append(
-            {
-                "node_id": node_id,
-                "parent_id": str(item.get("parent_id") or ""),
-                "kind": kind,
-                "name": name,
-                "description": str(item.get("description") or ""),
-                "sort_order": sort_order,
-                "created_at": created_at,
-                "updated_at": updated_at,
-                "created_by": str(item.get("created_by") or ""),
+    Judgement lives ONLY in the TS core
+    ``sidecar/src/org-snapshot-judgement.ts`` (IPC
+    ``org.snapshot``, dual-engine 140A); this adapter
+    extracts typed facts in the old evaluation order
+    (structure, nodes, parent existence, cycles,
+    assignments, reports-to reference) and refills
+    cleaned rows / deny messages locally -- node
+    names/descriptions, assignment labels/titles and
+    subject ids never cross IPC, ids travel as
+    equality tokens only. Core unavailable fails
+    closed: no verdict is fabricated and no rollback
+    runs. The Python judgement formerly here is
+    deleted.
+    """
+    from src.dual_engine.org_snapshot import judge
+
+    captured: list[BaseException] = []
+
+    def capture(exc: BaseException) -> int:
+        captured.append(exc)
+        return len(captured) - 1
+
+    def verdict_or_raise(verdict: dict[str, Any],
+                         messages: dict[str, str]) -> None:
+        outcome = verdict.get("outcome")
+        if outcome == "ok":
+            return
+        if outcome == "replay":
+            raise captured[int(verdict["ref"])]
+        if outcome == "invalid" and verdict.get("code") in messages:
+            raise deny(422, "ORG_SNAPSHOT_INVALID",
+                       messages[str(verdict["code"])])
+        raise deny(422, "ORG_SNAPSHOT_INVALID",
+                   "历史版本快照结构不合法，无法回滚。")
+
+    def enum_fact(value: str) -> str | None:
+        return value if len(value) <= 32 else None
+
+    if isinstance(snapshot, dict):
+        raw_nodes = snapshot.get("nodes")
+        raw_assignments = snapshot.get("assignments")
+    else:
+        raw_nodes = raw_assignments = None
+    structure_ok = isinstance(raw_nodes, list) \
+        and isinstance(raw_assignments, list)
+
+    node_tokens: dict[str, int] = {}
+
+    def node_token(value: str) -> int:
+        if not value:
+            return 0
+        if value not in node_tokens:
+            node_tokens[value] = len(node_tokens) + 1
+        return node_tokens[value]
+
+    nodes: list[dict[str, Any]] = []
+    node_facts: list[dict[str, Any]] = []
+    if structure_ok:
+        for item in raw_nodes:
+            fact: dict[str, Any] = {
+                "is_dict": isinstance(item, dict), "token": 0,
+                "parent_token": 0, "kind": None, "name_present": False,
+                "numeric": "ok", "numeric_ref": None,
+                "extract_ref": None, "cleaned_ref": None,
             }
-        )
-    parent_of = {node["node_id"]: node["parent_id"] for node in nodes}
-    for node in nodes:
-        parent = node["parent_id"]
-        if parent and parent not in node_ids:
-            raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照里有指向不存在上级的节点。")
-    # 环检测
-    for node in nodes:
-        seen: Set[str] = set()
-        cursor = node["node_id"]
-        while cursor:
-            if cursor in seen:
-                raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照里的层级存在环。")
-            seen.add(cursor)
-            cursor = parent_of.get(cursor, "")
+            row: dict[str, Any] = {}
+            if fact["is_dict"]:
+                try:
+                    node_id = str(item.get("node_id") or "").strip()
+                    kind = str(item.get("kind") or "").strip()
+                    name = str(item.get("name") or "").strip()
+                except BaseException as exc:  # noqa: BLE001
+                    fact["extract_ref"] = capture(exc)
+                else:
+                    fact["token"] = node_token(node_id)
+                    fact["kind"] = enum_fact(kind)
+                    fact["name_present"] = bool(name)
+                    sort_order = created_at = updated_at = 0
+                    try:
+                        sort_order = int(item.get("sort_order") or 0)
+                        created_at = float(item.get("created_at") or 0.0)
+                        updated_at = float(item.get("updated_at") or 0.0)
+                    except (TypeError, ValueError):
+                        fact["numeric"] = "caught"
+                    except BaseException as exc:  # noqa: BLE001
+                        fact["numeric"] = "replay"
+                        fact["numeric_ref"] = capture(exc)
+                    parent_id = description = created_by = ""
+                    try:
+                        parent_id = str(item.get("parent_id") or "")
+                        description = str(item.get("description") or "")
+                        created_by = str(item.get("created_by") or "")
+                    except BaseException as exc:  # noqa: BLE001
+                        fact["cleaned_ref"] = capture(exc)
+                    fact["parent_token"] = node_token(parent_id)
+                    row = {
+                        "node_id": node_id,
+                        "parent_id": parent_id,
+                        "kind": kind,
+                        "name": name,
+                        "description": description,
+                        "sort_order": sort_order,
+                        "created_at": created_at,
+                        "updated_at": updated_at,
+                        "created_by": created_by,
+                    }
+            node_facts.append(fact)
+            nodes.append(row)
+    verdict_or_raise(
+        judge("validate_nodes", "", {
+            "structure_ok": structure_ok, "nodes": node_facts}),
+        {
+            "structure_invalid": "历史版本快照结构不合法，无法回滚。",
+            "node_invalid": "历史版本快照里有非法节点。",
+            "node_numeric_invalid":
+                "历史版本快照里的节点时间/排序字段不合法。",
+            "parent_missing": "历史版本快照里有指向不存在上级的节点。",
+            "cycle": "历史版本快照里的层级存在环。",
+        })
 
-    assignments: List[Dict[str, Any]] = []
-    assignment_ids: Set[str] = set()
+    assignment_tokens: dict[str, int] = {}
+
+    def assignment_token(value: str) -> int:
+        if not value:
+            return 0
+        if value not in assignment_tokens:
+            assignment_tokens[value] = len(assignment_tokens) + 1
+        return assignment_tokens[value]
+
+    assignments: list[dict[str, Any]] = []
+    assignment_facts: list[dict[str, Any]] = []
     for item in raw_assignments:
-        if not isinstance(item, dict):
-            raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照里有非法任职记录。")
-        assignment_id = str(item.get("assignment_id") or "").strip()
-        node_id = str(item.get("node_id") or "").strip()
-        subject_type = str(item.get("subject_type") or "").strip()
-        subject_id = str(item.get("subject_id") or "").strip()
-        if (
-            not assignment_id
-            or assignment_id in assignment_ids
-            or node_id not in node_ids
-            or subject_type not in SUBJECT_TYPES
-            or not subject_id
-        ):
-            raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照里有非法任职记录。")
-        assignment_ids.add(assignment_id)
-        try:
-            created_at = float(item.get("created_at") or 0.0)
-            updated_at = float(item.get("updated_at") or 0.0)
-        except (TypeError, ValueError):
-            raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照里的任职时间字段不合法。")
-        assignments.append(
-            {
-                "assignment_id": assignment_id,
-                "node_id": node_id,
-                "subject_type": subject_type,
-                "subject_id": subject_id,
-                # 旧快照无此字段：默认空串，靠回填补，不拒绝回滚。
-                "subject_agent_id": str(item.get("subject_agent_id") or ""),
-                "subject_label": str(item.get("subject_label") or ""),
-                "title": str(item.get("title") or ""),
-                "is_lead": 1 if item.get("is_lead") else 0,
-                "is_primary": 1 if item.get("is_primary") else 0,
-                "reports_to_assignment_id": str(item.get("reports_to_assignment_id") or ""),
-                "created_at": created_at,
-                "updated_at": updated_at,
-            }
-        )
-    for item in assignments:
-        target = item["reports_to_assignment_id"]
-        if target and target not in assignment_ids:
-            raise deny(422, "ORG_SNAPSHOT_INVALID", "历史版本快照里有指向不存在上级的汇报关系。")
+        fact = {
+            "is_dict": isinstance(item, dict), "token": 0,
+            "node_token": 0, "subject_type": None,
+            "subject_present": False, "numeric": "ok",
+            "numeric_ref": None, "extract_ref": None,
+            "cleaned_ref": None, "reports_token": 0,
+        }
+        row = {}
+        if fact["is_dict"]:
+            try:
+                assignment_id = str(
+                    item.get("assignment_id") or "").strip()
+                node_id = str(item.get("node_id") or "").strip()
+                subject_type = str(
+                    item.get("subject_type") or "").strip()
+                subject_id = str(item.get("subject_id") or "").strip()
+            except BaseException as exc:  # noqa: BLE001
+                fact["extract_ref"] = capture(exc)
+            else:
+                fact["token"] = assignment_token(assignment_id)
+                fact["node_token"] = node_token(node_id)
+                fact["subject_type"] = enum_fact(subject_type)
+                fact["subject_present"] = bool(subject_id)
+                created_at = updated_at = 0.0
+                try:
+                    created_at = float(item.get("created_at") or 0.0)
+                    updated_at = float(item.get("updated_at") or 0.0)
+                except (TypeError, ValueError):
+                    fact["numeric"] = "caught"
+                except BaseException as exc:  # noqa: BLE001
+                    fact["numeric"] = "replay"
+                    fact["numeric_ref"] = capture(exc)
+                subject_agent_id = subject_label = title = ""
+                is_lead = is_primary = 0
+                reports_to = ""
+                try:
+                    subject_agent_id = str(
+                        item.get("subject_agent_id") or "")
+                    subject_label = str(item.get("subject_label") or "")
+                    title = str(item.get("title") or "")
+                    is_lead = 1 if item.get("is_lead") else 0
+                    is_primary = 1 if item.get("is_primary") else 0
+                    reports_to = str(
+                        item.get("reports_to_assignment_id") or "")
+                except BaseException as exc:  # noqa: BLE001
+                    fact["cleaned_ref"] = capture(exc)
+                fact["reports_token"] = assignment_token(reports_to)
+                row = {
+                    "assignment_id": assignment_id,
+                    "node_id": node_id,
+                    "subject_type": subject_type,
+                    "subject_id": subject_id,
+                    # 旧快照无此字段：默认空串，靠回填补，不拒绝回滚。
+                    "subject_agent_id": subject_agent_id,
+                    "subject_label": subject_label,
+                    "title": title,
+                    "is_lead": is_lead,
+                    "is_primary": is_primary,
+                    "reports_to_assignment_id": reports_to,
+                    "created_at": created_at,
+                    "updated_at": updated_at,
+                }
+        assignment_facts.append(fact)
+        assignments.append(row)
+    verdict_or_raise(
+        judge("validate_assignments", "", {
+            "node_tokens": [f["token"] for f in node_facts],
+            "assignments": assignment_facts}),
+        {
+            "assignment_invalid": "历史版本快照里有非法任职记录。",
+            "assignment_numeric_invalid":
+                "历史版本快照里的任职时间字段不合法。",
+            "reports_missing":
+                "历史版本快照里有指向不存在上级的汇报关系。",
+        })
     return nodes, assignments
 
 

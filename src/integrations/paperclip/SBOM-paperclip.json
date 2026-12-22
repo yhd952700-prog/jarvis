@@ -2895,6 +2895,123 @@
         "src/common/scenario_sim.py"
       ],
       "wiring_status": "wired default on: scenario validation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated snapshot verdict, no rollback)",
+      "jarvis_path": "src/dual_engine/org_snapshot.py",
+      "jarvis_paths": [
+        "src/dual_engine/org_snapshot.py",
+        "sidecar/src/org-snapshot-judgement.ts",
+        "src/gateway/org.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 140th batch A (2026-12-21): org snapshot rollback validation judgement (snapshot structure, node id presence/duplicates, kind set, name presence, numeric conversion outcome, parent existence, hierarchy cycles, assignment id presence/duplicates, node reference, subject type set, subject presence, reports-to reference, in deleted Python order, incl. conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/org-snapshot-judgement.ts (IPC org.snapshot, global_legacy envelope); Python judgement deleted, src/gateway/org.py is an adapter extracting typed facts and id equality tokens; node names/descriptions, assignment labels/titles and subject ids never cross IPC; core unavailable fails closed, no fabricated snapshot verdict, no rollback.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/org-snapshot-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/org.py"
+      ],
+      "wiring_status": "wired default on: org snapshot judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated report, nothing stored)",
+      "jarvis_path": "src/dual_engine/seo_structure.py",
+      "jarvis_paths": [
+        "src/dual_engine/seo_structure.py",
+        "sidecar/src/seo-structure-judgement.ts",
+        "src/ai/seo_check.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 141st batch A (2026-12-21): SEO structure judgement (Space/body presence, title/meta length bands, heading bands, word-count band, keyword density and position, Flesch/average-sentence readability, issue order and score, in deleted Python order, incl. conversion error-replay semantics and Python round-half-even) moved to TypeScript sole authority sidecar/src/seo-structure-judgement.ts (IPC seo.structure, global_legacy envelope); Python judgement deleted, src/ai/seo_check.py is an adapter extracting typed count facts and a syllable histogram; title/body/meta/keyword text never cross IPC; core unavailable fails closed, no fabricated report, nothing stored.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/seo-structure-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/seo_check.py"
+      ],
+      "wiring_status": "wired default on: seo structure judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated template verdict, nothing stored)",
+      "jarvis_path": "src/dual_engine/org_template.py",
+      "jarvis_paths": [
+        "src/dual_engine/org_template.py",
+        "sidecar/src/org-template-judgement.ts",
+        "src/gateway/org_templates.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 142nd batch A (2026-12-21): org template validation judgement (payload kind/schema version, template name/root presence, recursive node depth, node key shape and duplicates, node name cleaning, sibling casefold duplicates, node kind set, description cleaning, children shape, node-count cap, industry/description/version/sort tail, in deleted Python order, incl. conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/org-template-judgement.ts (IPC org.template, global_legacy envelope); Python judgement deleted, src/gateway/org_templates.py is an adapter extracting typed facts and equality tokens; template/node names, descriptions and industry text never cross IPC; core unavailable fails closed, no fabricated template verdict, nothing stored.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/org-template-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/org_templates.py"
+      ],
+      "wiring_status": "wired default on: org template judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated dependency verdict, nothing installed or stored)",
+      "jarvis_path": "src/dual_engine/skill_dependency.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_dependency.py",
+        "sidecar/src/skill-dependency-judgement.ts",
+        "src/gateway/skill_import.py",
+        "src/gateway/skill_packages.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 143rd batch A (2026-12-21): skill dependency judgement (declaration shape, separator refusal, bare-version convergence, constraint validity, missing name, casefold de-duplication after constraint validation, the 20-declaration cap after the whole list, dependency status missing/satisfied/version_unmet with note kind, uninstall-guard dependent match, in deleted Python order, incl. conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/skill-dependency-judgement.ts (IPC skill.dependency, global_legacy envelope); Python judgement deleted, src/gateway/skill_import.py and src/gateway/skill_packages.py are adapters extracting typed facts and equality tokens; skill names, constraint and version text never cross IPC; core unavailable fails closed, no fabricated dependency verdict, nothing installed or stored.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-dependency-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_import.py",
+        "src/gateway/skill_packages.py"
+      ],
+      "wiring_status": "wired default on: skill dependency judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated record verdict, nothing stored)",
+      "jarvis_path": "src/dual_engine/skill_record.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_record.py",
+        "sidecar/src/skill-record-judgement.ts",
+        "src/gateway/skill_store.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 144th batch A (2026-12-21): skill record judgement (name/description length gates, capability and string-list de-duplication with the 50-capability cap, storage dependency convergence, allowed source set, same-name conflict scan, find-by-name match, create/package-field shaping, in deleted Python order, incl. conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/skill-record-judgement.ts (IPC skill.record, global_legacy envelope); Python judgement deleted, src/gateway/skill_store.py is an adapter extracting typed facts and equality tokens; skill names, descriptions and all other text never cross IPC; core unavailable fails closed, no fabricated record verdict, nothing stored.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-record-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_store.py"
+      ],
+      "wiring_status": "wired default on: skill record judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -224,7 +224,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 157 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 169 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -2836,6 +2836,108 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   global_legacy 信封），
   Python 判定已删、核心不可用 fail-closed
   （不编造情景判定、不推演）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine org snapshot judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/org-snapshot-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  组织快照回滚校验判定（结构、节点 id 去重、kind 集、
+  名称非空、数值转换、父级存在、层级环、任职 id 去重、
+  节点引用、subject_type 集、汇报引用、含转换错误重放）
+  自 Python gateway/org.py 移入本核
+  （Python 适配 src/dual_engine/org_snapshot.py，
+  仅 typed facts 与 id 等值令牌进 IPC，
+  节点名/描述、任职标签/标题与主体 id 原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造快照判定、不回滚）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine seo structure judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/seo-structure-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  SEO 结构判定（Space/正文存在、标题/元描述长度带、
+  标题层级、词数带、关键词密度与位置、
+  Flesch/平均句长可读性、issue 序与评分、
+  含转换错误重放与 Python round-half-even）
+  自 Python ai/seo_check.py 移入本核
+  （Python 适配 src/dual_engine/seo_structure.py，
+  仅 typed 计数事实与音节直方图进 IPC，
+  标题/正文/元描述/关键词原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造报告、不落盘）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine org template judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/org-template-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  组织模板校验判定（payload kind/schema_version、
+  模板名/root、节点递归层级、key 形与去重、名称清洗、
+  同级 casefold 重名、kind 集、说明清洗、children 形、
+  节点数上限、industry/说明/version/sort 尾序、
+  含转换错误重放）
+  自 Python gateway/org_templates.py 移入本核
+  （Python 适配 src/dual_engine/org_template.py，
+  仅 typed facts 与等值令牌进 IPC，
+  模板/节点名、说明与行业原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造模板判定、不落盘）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine skill dependency judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/skill-dependency-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  技能依赖判定（声明形状、分隔符拒、裸版本收敛、
+  约束有效性、缺名、约束校验后 casefold 去重、
+  全表后 20 条上限、依赖状态 missing/satisfied/
+  version_unmet 与说明口径、卸载守卫依赖方匹配、
+  含转换错误重放）
+  自 Python gateway/skill_import.py 与
+  gateway/skill_packages.py 移入本核
+  （Python 适配 src/dual_engine/skill_dependency.py，
+  仅 typed facts 与等值令牌进 IPC，
+  技能名、约束与版本原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造依赖判定、不安装不落盘）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine skill record judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/skill-record-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  技能记录判定（名称/说明长度门、能力与字符串列表
+  去重与 50 项能力上限、存储依赖收敛、允许来源集、
+  同名冲突扫描、按名查找、创建/包字段塑形、
+  含转换错误重放）
+  自 Python gateway/skill_store.py 移入本核
+  （Python 适配 src/dual_engine/skill_record.py，
+  仅 typed facts 与等值令牌进 IPC，
+  技能名、说明与全部原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造记录判定、不落盘）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 

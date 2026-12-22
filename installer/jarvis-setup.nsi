@@ -233,6 +233,57 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\My Documents"
     StrCpy $R0 1
   ${EndIf}
+  ; 用户内容根精确同拒（第一百四十批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：124C/125C 拒 profile/文档/
+  ; 桌面/APPDATA/LOCALAPPDATA 本身、138C 拒共享根、139C 拒
+  ; 旧式别名根，但同类用户内容已知文件夹 $PROFILE 下
+  ; Downloads/Pictures/Music/Videos 本身三面零覆盖——选作
+  ; 程序/数据/备份目录，文件散落下载与媒体整树、账号库与
+  ; Key 混进用户内容，登记/marker 指内容根时卸载照常询问
+  ; 并 RMDir /r 整棵内容树连带删全部下载与媒体。精确相等
+  ; 即拒（MSG 非空弹框中止、为空不问保留）；专用子目录
+  ; （Downloads\JarvisData 等）照常放行。
+  ${If} ${DIR} == "$PROFILE\Downloads"
+  ${OrIf} ${DIR} == "$PROFILE\Pictures"
+  ${OrIf} ${DIR} == "$PROFILE\Music"
+  ${OrIf} ${DIR} == "$PROFILE\Videos"
+    StrCpy $R0 1
+  ${EndIf}
+  ; AppData 容器根精确同拒（第一百四十一批 C，同 ISS 两危险根
+  ; 判定、zip PS1 两 Assert 精确根集）：124C/125C 拒 APPDATA
+  ; （Roaming）/LOCALAPPDATA（Local）本身、138C 拒共享根、139C
+  ; 拒旧式别名根、140C 拒用户内容根，但二者父容器 $PROFILE 下
+  ; AppData 与其下 LocalLow 三面零覆盖——选作程序/数据/备份
+  ; 目录，文件散落全部应用数据容器、账号库与 Key 混进各应用
+  ; 设置树，登记/marker 指容器根时卸载照常询问并 RMDir /r 整
+  ; 棵 AppData 连带删全部应用数据。精确相等即拒（MSG 非空弹
+  ; 框中止、为空不问保留）；专用子目录（AppData\JarvisData
+  ; 等）照常放行。
+  ${If} ${DIR} == "$PROFILE\AppData"
+  ${OrIf} ${DIR} == "$PROFILE\AppData\LocalLow"
+    StrCpy $R0 1
+  ${EndIf}
+  ; OneDrive 同步根精确同拒（第一百四十二批 C，同 ISS 两危险根
+  ; 判定、zip PS1 两 Assert 精确根集）：141C 拒 AppData 容器根、
+  ; 140C 拒用户内容根，但 OneDrive 同步根（OneDrive/
+  ; OneDriveConsumer/OneDriveCommercial 环境根与 $PROFILE 下
+  ; OneDrive）三面零覆盖——选作程序/数据/备份目录，文件散落
+  ; 同步根、账号库与 Key 同步上云，登记/marker 指同步根时卸载
+  ; 照常询问并 RMDir /r 整棵同步树且删除经同步传播到云端与
+  ; 其余设备。环境根缺失 ReadEnvStr 为空串不误拒。精确相等即
+  ; 拒（MSG 非空弹框中止、为空不问保留）；专用子目录
+  ; （OneDrive\JarvisData 等）照常放行。
+  ReadEnvStr $R3 "OneDrive"
+  ReadEnvStr $R4 "OneDriveConsumer"
+  ${If} ${DIR} == $R3
+  ${OrIf} ${DIR} == $R4
+  ${OrIf} ${DIR} == "$PROFILE\OneDrive"
+    StrCpy $R0 1
+  ${EndIf}
+  ReadEnvStr $R3 "OneDriveCommercial"
+  ${If} ${DIR} == $R3
+    StrCpy $R0 1
+  ${EndIf}
   ; 系统盘盘符取 $WINDIR 前两字符，profile 叶名取 $PROFILE
   ; 最后一个反斜杠之后（$R6 为该反斜杠下标）。
   StrCpy $R1 $WINDIR 2
@@ -245,6 +296,48 @@ Var JarvisUninstallerWriteFailed
   StrCpy $R5 $PROFILE $R2 $R6
   ${If} $R5 != ""
   ${AndIf} ${DIR} == "$R1\Documents and Settings\$R5"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 开始菜单/启动 shell 根与 All Users 别名根精确同拒（第一百四十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：138C 拒
+  ; ProgramData 本身、139C 拒旧式 junction 别名、142C 拒 OneDrive
+  ; 同步根，但 profiles 根下 All Users（junction 即 ProgramData
+  ; 本身）与 Documents and Settings\All Users 别名拼写、用户/全用户
+  ; Start Menu/Programs/Startup 已知文件夹根本身三面零覆盖——选作
+  ; 程序/数据/备份目录文件散落开始菜单整树、Startup 下可执行件每次
+  ; 登录自动运行、账号库与 Key 混进 shell 树，登记/marker 指 shell
+  ; 根时卸载照常询问并 RMDir /r 整棵开始菜单连带全部快捷方式与
+  ; 启动项。精确相等即拒（MSG 非空弹框中止、为空不问保留）；专用
+  ; 子目录（Programs\Jarvis、All Users\JarvisData 等）照常放行。
+  ; 环境根缺失 ReadEnvStr 为空串不误拒。
+  ReadEnvStr $R3 "APPDATA"
+  ${If} ${DIR} == "$R9\All Users"
+  ${OrIf} ${DIR} == "$R1\Documents and Settings\All Users"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Windows\Start Menu"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Windows\Start Menu\Programs"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Windows\Start Menu\Programs\Startup"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Windows\Start Menu"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Windows\Start Menu\Programs"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Windows\Start Menu\Programs\Startup"
+    StrCpy $R0 1
+  ${EndIf}
+  ; Public/全用户内容根精确同拒（第一百四十四批 C，同 ISS 两危险
+  ; 根判定、zip PS1 两 Assert 精确根集）：138C 拒 %PUBLIC% 本身
+  ; （$R8）、140C 拒用户内容根、143C 拒 common Start Menu，但
+  ; %PUBLIC% 下 Desktop（全用户桌面）/Documents/Downloads/
+  ; Pictures/Music/Videos 已知文件夹根本身三面零覆盖——选作程序
+  ; /数据/备份目录，文件散落全用户共享内容树、账号库与 Key 对
+  ; 本机所有用户可读可写，登记/marker 指公共内容根时卸载照常
+  ; 询问并 RMDir /r 连带删全用户桌面与共享媒体。精确相等即拒
+  ; （MSG 非空弹框中止、为空不问保留）；专用子目录
+  ; （Public\Documents\JarvisData 等）照常放行。PUBLIC 缺失
+  ; 时 $R8 为空串、子根为 \Desktop 等不误拒绝对路径。
+  ${If} ${DIR} == "$R8\Desktop"
+  ${OrIf} ${DIR} == "$R8\Documents"
+  ${OrIf} ${DIR} == "$R8\Downloads"
+  ${OrIf} ${DIR} == "$R8\Pictures"
+  ${OrIf} ${DIR} == "$R8\Music"
+  ${OrIf} ${DIR} == "$R8\Videos"
     StrCpy $R0 1
   ${EndIf}
   ${If} $R0 == 1

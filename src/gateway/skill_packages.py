@@ -59,76 +59,234 @@ class SkillPackageError(ValueError):
 # ---------------------------------------------------------------------- #
 # 依赖核对
 # ---------------------------------------------------------------------- #
-def check_dependencies(
-    dependencies: List[Dict[str, str]],
+def _dependency_judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import skill_dependency as contract
+
+    return contract.judge(method, contract.GLOBAL_SPACE, params)
+
+
+def _record_facts(
+    records: list[Any],
+    exclude_skill_id: str,
+    errors: list[BaseException],
+) -> Any:
+    """已登记技能的 typed facts：id/name 等值 token 与转换错误
+    重放位。技能名原文不进 IPC；排除/匹配判定归 TS 核心。"""
+    def _ref(exc: BaseException) -> int:
+        errors.append(exc)
+        return len(errors) - 1
+
+    tokens: dict[Any, int] = {}
+
+    def _token(key: Any) -> int:
+        try:
+            if key not in tokens:
+                tokens[key] = len(tokens)
+            return tokens[key]
+        except TypeError:
+            return -2
+
+    exclude_present = bool(exclude_skill_id)
+    exclude_token = _token(("id", exclude_skill_id))
+    facts: list[dict[str, Any]] = []
+    for record in records:
+        fact: dict[str, Any] = {
+            "id_ref": None, "id_token": -1, "name_ref": None,
+            "name_token": -1, "version_present": False,
+        }
+        try:
+            fact["id_token"] = _token(
+                ("id", str(record.get("id") or "")))
+        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+            fact["id_ref"] = _ref(exc)
+            facts.append(fact)
+            continue
+        try:
+            fact["name_token"] = _token(
+                ("name", str(record.get("name") or "").casefold()))
+        except BaseException as exc:  # noqa: BLE001
+            fact["name_ref"] = _ref(exc)
+        facts.append(fact)
+    return facts, exclude_present, exclude_token, _token, _ref
+
+
+def _check_dependencies(
+    dependencies: list[dict[str, str]],
     store: SkillStore,
     *,
     exclude_skill_id: str = "",
-) -> List[Dict[str, Any]]:
+) -> Any:
+    """依赖状态判定归 TS 核心（dual-engine 143A）；本适配器只
+    提取 typed facts（等值 token、约束存在布尔、packaging
+    版本探针三态）并本地回填技能名/版本/说明文案。"""
+    errors: list[BaseException] = []
+
+    def _ref(exc: BaseException) -> int:
+        errors.append(exc)
+        return len(errors) - 1
+
+    records: list[Any] = []
+    records_iter_ref = None
+    iterator = iter(store.list_records())
+    while True:
+        try:
+            records.append(next(iterator))
+        except StopIteration:
+            break
+        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+            records_iter_ref = _ref(exc)
+            break
+    record_facts, exclude_present, exclude_token, _token, _ = (
+        _record_facts(records, exclude_skill_id, errors))
+
+    deps_bool_ref = None
+    deps_iter_ref = None
+    try:
+        deps_raw = dependencies or []
+    except BaseException as exc:  # noqa: BLE001
+        deps_bool_ref = _ref(exc)
+        deps_raw = []
+    dep_facts: list[dict[str, Any]] = []
+    local: list[dict[str, Any]] = []
+    if deps_bool_ref is None:
+        dep_iter = None
+        try:
+            dep_iter = iter(deps_raw)
+        except BaseException as exc:  # noqa: BLE001
+            deps_iter_ref = _ref(exc)
+        while dep_iter is not None:
+            try:
+                dep = next(dep_iter)
+            except StopIteration:
+                break
+            except BaseException as exc:  # noqa: BLE001
+                deps_iter_ref = _ref(exc)
+                break
+            fact: dict[str, Any] = {
+                "conv_ref": None, "casefold_ref": None, "name_token": -1,
+                "constraint_present": False, "version_ref": None,
+                "version_ok": None,
+            }
+            entry: dict[str, Any] = {
+                "name": "", "constraint": "", "installed_version": "",
+            }
+            try:
+                entry["name"] = str(dep.get("name") or "").strip()
+                entry["constraint"] = str(
+                    dep.get("version") or "").strip()
+            except BaseException as exc:  # noqa: BLE001
+                fact["conv_ref"] = _ref(exc)
+                dep_facts.append(fact)
+                local.append(entry)
+                continue
+            fact["constraint_present"] = bool(entry["constraint"])
+            try:
+                fact["name_token"] = _token(
+                    ("name", entry["name"].casefold()))
+            except BaseException as exc:  # noqa: BLE001
+                fact["casefold_ref"] = _ref(exc)
+                dep_facts.append(fact)
+                local.append(entry)
+                continue
+            # packaging 版本探针需要已登记版本：按等值 token
+            # 探针定位（末条胜出与 TS 判定同口径），状态判定
+            # 本身只在 TS。记录转换错误时 TS 先重放，探针结果
+            # 不会被用。
+            found = -1
+            for idx, record_fact in enumerate(record_facts):
+                if record_fact["id_ref"] is not None:
+                    continue
+                if exclude_present and (
+                        record_fact["id_token"] == exclude_token):
+                    continue
+                if record_fact["name_ref"] is not None:
+                    continue
+                if record_fact["name_token"] == fact["name_token"]:
+                    found = idx
+            if found >= 0:
+                try:
+                    entry["installed_version"] = str(
+                        records[found].get("version") or "")
+                    if fact["constraint_present"]:
+                        fact["version_ok"] = version_satisfies(
+                            entry["installed_version"],
+                            entry["constraint"])
+                except BaseException as exc:  # noqa: BLE001
+                    fact["version_ref"] = _ref(exc)
+            dep_facts.append(fact)
+            local.append(entry)
+
+    verdict = _dependency_judge("check", {
+        "exclude_present": exclude_present,
+        "exclude_token": exclude_token,
+        "records": record_facts,
+        "records_iter_ref": records_iter_ref,
+        "deps_bool_ref": deps_bool_ref,
+        "deps_iter_ref": deps_iter_ref,
+        "deps": dep_facts,
+    })
+    if verdict.get("outcome") == "replay":
+        raise errors[int(verdict["ref"])]
+    rows: list[dict[str, Any]] = []
+    problems: list[str] = []
+    for row_fact, entry in zip(verdict.get("rows") or [], local, strict=False):
+        name = entry["name"]
+        constraint = entry["constraint"]
+        installed = entry["installed_version"]
+        note_kind = row_fact.get("note_kind")
+        if note_kind == "missing":
+            note = f"依赖的技能「{name}」还没有安装。"
+        elif note_kind == "satisfied_no_constraint":
+            note = f"已安装（版本 {installed or '未标版本'}）。"
+        elif note_kind == "satisfied":
+            note = f"已安装版本 {installed}，满足 {constraint}。"
+        elif note_kind == "unmet":
+            note = (
+                f"已安装版本 {installed or '未标版本'}，"
+                f"不满足要求的 {constraint}。")
+        else:
+            note = (
+                f"已安装版本 {installed or '未标版本'} "
+                f"无法与要求 {constraint} 比较，按不满足处理。")
+        row: dict[str, Any] = {"name": name, "requires": constraint}
+        if int(row_fact.get("found_index", -1)) >= 0:
+            row["installed_version"] = installed
+        row["status"] = row_fact.get("status")
+        row["note"] = note
+        rows.append(row)
+        if row_fact.get("problem"):
+            problems.append(note)
+    return rows, problems
+
+
+def check_dependencies(
+    dependencies: list[dict[str, str]],
+    store: SkillStore,
+    *,
+    exclude_skill_id: str = "",
+) -> list[dict[str, Any]]:
     """逐条核对依赖声明，返回每条的状态（不抛错，调用方决定怎么呈现）。
 
     status: ``satisfied`` / ``missing``（没装）/ ``version_unmet``（装了但
     版本不足或版本无法比较）。核对口径是**已登记**的技能（含未启用）：
-    依赖的是"装没装"，不是"启没启用"。
+    依赖的是"装没装"，不是"启没启用"。判定唯一权威在 TS 核心
+    （dual-engine 143A）；核心不可用 fail-closed 抛错。
     """
-    records = store.list_records()
-    by_name: Dict[str, Dict[str, Any]] = {}
-    for record in records:
-        if exclude_skill_id and str(record.get("id") or "") == exclude_skill_id:
-            continue
-        by_name[str(record.get("name") or "").casefold()] = record
-    out: List[Dict[str, Any]] = []
-    for dep in dependencies or []:
-        name = str(dep.get("name") or "").strip()
-        constraint = str(dep.get("version") or "").strip()
-        row: Dict[str, Any] = {"name": name, "requires": constraint}
-        found = by_name.get(name.casefold())
-        if found is None:
-            row["status"] = "missing"
-            row["note"] = f"依赖的技能「{name}」还没有安装。"
-        else:
-            installed_version = str(found.get("version") or "")
-            row["installed_version"] = installed_version
-            if not constraint:
-                row["status"] = "satisfied"
-                row["note"] = f"已安装（版本 {installed_version or '未标版本'}）。"
-            else:
-                ok = version_satisfies(installed_version, constraint)
-                if ok is True:
-                    row["status"] = "satisfied"
-                    row["note"] = (
-                        f"已安装版本 {installed_version}，满足 {constraint}。"
-                    )
-                elif ok is False:
-                    row["status"] = "version_unmet"
-                    row["note"] = (
-                        f"已安装版本 {installed_version or '未标版本'}，"
-                        f"不满足要求的 {constraint}。"
-                    )
-                else:
-                    row["status"] = "version_unmet"
-                    row["note"] = (
-                        f"已安装版本 {installed_version or '未标版本'} "
-                        f"无法与要求 {constraint} 比较，按不满足处理。"
-                    )
-        out.append(row)
-    return out
+    rows, _problems = _check_dependencies(
+        dependencies, store, exclude_skill_id=exclude_skill_id)
+    return rows
 
 
 def dependency_problems(
-    dependencies: List[Dict[str, str]],
+    dependencies: list[dict[str, str]],
     store: SkillStore,
     *,
     exclude_skill_id: str = "",
-) -> List[str]:
+) -> list[str]:
     """依赖核对里不满足的条目说明；空列表 = 全部满足。"""
-    return [
-        row["note"]
-        for row in check_dependencies(
-            dependencies, store, exclude_skill_id=exclude_skill_id
-        )
-        if row["status"] != "satisfied"
-    ]
+    _rows, problems = _check_dependencies(
+        dependencies, store, exclude_skill_id=exclude_skill_id)
+    return problems
 
 
 def find_dependents(
@@ -136,20 +294,114 @@ def find_dependents(
     store: SkillStore,
     *,
     exclude_skill_id: str = "",
-) -> List[Dict[str, Any]]:
-    """哪些已登记技能声明依赖 ``skill_name``（卸载守卫用）。"""
-    target = str(skill_name or "").casefold()
-    out: List[Dict[str, Any]] = []
-    for record in store.list_records():
-        if exclude_skill_id and str(record.get("id") or "") == exclude_skill_id:
+) -> list[dict[str, Any]]:
+    """哪些已登记技能声明依赖 ``skill_name``（卸载守卫用）。
+
+    匹配判定唯一权威在 TS 核心（dual-engine 143A）；本适配器
+    只提取等值 token 并本地回填技能 id/名，原文不进 IPC。
+    核心不可用 fail-closed 抛错，绝不静默放行卸载。
+    """
+    errors: list[BaseException] = []
+
+    def _ref(exc: BaseException) -> int:
+        errors.append(exc)
+        return len(errors) - 1
+
+    tokens: dict[Any, int] = {}
+
+    def _token(key: Any) -> int:
+        try:
+            if key not in tokens:
+                tokens[key] = len(tokens)
+            return tokens[key]
+        except TypeError:
+            return -2
+
+    target_ref = None
+    target_token = -1
+    try:
+        target_token = _token(
+            ("name", str(skill_name or "").casefold()))
+    except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+        target_ref = _ref(exc)
+
+    records: list[Any] = []
+    records_iter_ref = None
+    iterator = iter(store.list_records())
+    while True:
+        try:
+            records.append(next(iterator))
+        except StopIteration:
+            break
+        except BaseException as exc:  # noqa: BLE001
+            records_iter_ref = _ref(exc)
+            break
+
+    exclude_present = bool(exclude_skill_id)
+    exclude_token = _token(("id", exclude_skill_id))
+    record_facts: list[dict[str, Any]] = []
+    local: list[dict[str, Any]] = []
+    for record in records:
+        fact: dict[str, Any] = {
+            "id_ref": None, "id_token": -1, "deps_ref": None,
+            "deps_iter_ref": None, "refill_ref": None, "deps": [],
+        }
+        entry: dict[str, Any] = {"skill_id": None, "name": None}
+        try:
+            fact["id_token"] = _token(
+                ("id", str(record.get("id") or "")))
+        except BaseException as exc:  # noqa: BLE001
+            fact["id_ref"] = _ref(exc)
+            record_facts.append(fact)
+            local.append(entry)
             continue
-        for dep in record.get("dependencies") or []:
-            if str(dep.get("name") or "").casefold() == target:
-                out.append(
-                    {"skill_id": record.get("id"), "name": record.get("name")}
-                )
-                break
-    return out
+        try:
+            deps_raw = record.get("dependencies") or []
+        except BaseException as exc:  # noqa: BLE001
+            fact["deps_ref"] = _ref(exc)
+            deps_raw = []
+        if fact["deps_ref"] is None:
+            dep_iter = None
+            try:
+                dep_iter = iter(deps_raw)
+            except BaseException as exc:  # noqa: BLE001
+                fact["deps_iter_ref"] = _ref(exc)
+            while dep_iter is not None:
+                try:
+                    dep = next(dep_iter)
+                except StopIteration:
+                    break
+                except BaseException as exc:  # noqa: BLE001
+                    fact["deps_iter_ref"] = _ref(exc)
+                    break
+                dep_fact: dict[str, Any] = {
+                    "conv_ref": None, "name_token": -1}
+                try:
+                    dep_fact["name_token"] = _token(
+                        ("name",
+                         str(dep.get("name") or "").casefold()))
+                except BaseException as exc:  # noqa: BLE001
+                    dep_fact["conv_ref"] = _ref(exc)
+                fact["deps"].append(dep_fact)
+        try:
+            entry["skill_id"] = record.get("id")
+            entry["name"] = record.get("name")
+        except BaseException as exc:  # noqa: BLE001
+            fact["refill_ref"] = _ref(exc)
+        record_facts.append(fact)
+        local.append(entry)
+
+    verdict = _dependency_judge("dependents", {
+        "target_ref": target_ref,
+        "target_token": target_token,
+        "exclude_present": exclude_present,
+        "exclude_token": exclude_token,
+        "records": record_facts,
+        "records_iter_ref": records_iter_ref,
+    })
+    if verdict.get("outcome") == "replay":
+        raise errors[int(verdict["ref"])]
+    return [local[i] for i in verdict.get("indices") or []]
 
 
 # ---------------------------------------------------------------------- #

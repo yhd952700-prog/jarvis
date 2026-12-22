@@ -500,7 +500,15 @@ class ResidentPump:
                     continue
                 # Deferred heavy items first when pressure eases.
                 item: Optional[Dict[str, Any]] = None
-                level = self._pressure_level()
+                # Off-loop: steward pressure reaches the dual-engine
+                # supervisor, whose bounded call spawns a thread and
+                # Thread.start() waits unbounded for it to run. On
+                # the event-loop thread that froze the whole gateway
+                # on Windows (run 50939345402 L06: watchdog stack
+                # resident_pump.run -> steward_pressure ->
+                # supervisor._call_client_bounded -> Thread.start,
+                # loop stalled 137s+, every request HTTP 0).
+                level = await asyncio.to_thread(self._pressure_level)
                 if self._deferred and level != "strained":
                     # deferred 恢复同样按调度序（有效优先级含
                     # aging、同档 FIFO），不按 defer 先后硬排。

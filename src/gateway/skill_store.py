@@ -21,7 +21,7 @@ import logging
 import re
 import threading
 import uuid
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from src.common.data_paths import workspace_store_path
 from src._time import utc_now_iso_z as _now
@@ -46,6 +46,8 @@ _ALLOWED_SOURCES = ("user", "imported", "learned")
 
 _WS_RE = re.compile(r"\s+")
 
+_MANUAL_FORMAT = "manual"
+
 
 class SkillStoreError(RuntimeError):
     """技能库读/写失败：调用方必须当成"本次操作没有落盘"，不能返回成功。"""
@@ -59,78 +61,269 @@ class SkillConflict(ValueError):
     """与既有记录冲突（例如同名技能已存在）。"""
 
 
+# ---------------------------------------------------------------------- #
+# 判定唯一权威在 TS 核心（dual-engine 144A，
+# sidecar/src/skill-record-judgement.ts，IPC
+# skill.record，global_legacy 信封）；本适配器只提取
+# typed facts（长度/存在布尔、清洗后文本与 casefold
+# 的等值 token）并本地回填记录与错误文案——原文不进
+# IPC。核心不可用 fail-closed 抛错，不编造记录判定、
+# 不落盘。
+# ---------------------------------------------------------------------- #
+
+
+def _judge(op: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import skill_record as contract
+
+    return contract.judge(op, contract.GLOBAL_SPACE, params)
+
+
+class _Facts:
+    """Conversion-error capture + equality tokens for one call."""
+
+    def __init__(self) -> None:
+        self.errors: list[BaseException] = []
+        self.tokens: dict[str, int] = {}
+
+    def ref(self, exc: BaseException) -> int:
+        self.errors.append(exc)
+        return len(self.errors) - 1
+
+    def token(self, text: str) -> int:
+        if text not in self.tokens:
+            self.tokens[text] = len(self.tokens)
+        return self.tokens[text]
+
+    def replay(self, verdict: dict[str, Any]) -> None:
+        if verdict.get("outcome") == "replay":
+            raise self.errors[int(verdict["ref"])]
+
+
+def _list_facts(
+    values: Any, facts: _Facts,
+) -> tuple[dict[str, Any], list[str]]:
+    """Typed facts + locally cleaned items for a string list."""
+    if values is None:
+        return {"kind": "none", "iter_ref": None, "items": []}, []
+    if isinstance(values, str):
+        raw_items: Any = [values]
+        kind = "str"
+    elif isinstance(values, (list, tuple, set)):
+        raw_items = values
+        kind = "list"
+    else:
+        return {"kind": "other", "iter_ref": None, "items": []}, []
+    items: list[dict[str, Any]] = []
+    cleaned: list[str] = []
+    iter_ref = None
+    iterator = None
+    try:
+        iterator = iter(raw_items)
+    except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+        iter_ref = facts.ref(exc)
+    while iterator is not None:
+        try:
+            item = next(iterator)
+        except StopIteration:
+            break
+        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+            iter_ref = facts.ref(exc)
+            break
+        try:
+            text = str(item or "").strip()
+            fact = {
+                "conv_ref": None, "empty": not text,
+                "token": facts.token(text),
+            }
+        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+            text = ""
+            fact = {
+                "conv_ref": facts.ref(exc), "empty": True, "token": -1,
+            }
+        items.append(fact)
+        cleaned.append(text)
+    return {"kind": kind, "iter_ref": iter_ref, "items": items}, cleaned
+
+
+def _deps_facts(
+    values: Any, facts: _Facts,
+) -> tuple[dict[str, Any], list[dict[str, str]]]:
+    """Typed facts + locally cleaned rows for storage dependencies."""
+    if not isinstance(values, (list, tuple)):
+        return {"kind": "other", "iter_ref": None, "items": []}, []
+    items: list[dict[str, Any]] = []
+    local: list[dict[str, str]] = []
+    iter_ref = None
+    iterator = None
+    try:
+        iterator = iter(values)
+    except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+        iter_ref = facts.ref(exc)
+    while iterator is not None:
+        try:
+            item = next(iterator)
+        except StopIteration:
+            break
+        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+            iter_ref = facts.ref(exc)
+            break
+        if not isinstance(item, dict):
+            items.append({
+                "is_dict": False, "conv_ref": None,
+                "version_ref": None, "empty": True, "token": -1,
+            })
+            local.append({"name": "", "version": ""})
+            continue
+        try:
+            dep_name = str(item.get("name") or "").strip()
+            fact = {
+                "is_dict": True, "conv_ref": None,
+                "version_ref": None, "empty": not dep_name,
+                "token": facts.token(dep_name.casefold()),
+            }
+        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+            dep_name = ""
+            fact = {
+                "is_dict": True, "conv_ref": facts.ref(exc),
+                "version_ref": None, "empty": True, "token": -1,
+            }
+        version = ""
+        if fact["conv_ref"] is None and dep_name:
+            try:
+                version = str(item.get("version") or "").strip()
+            except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+                fact["version_ref"] = facts.ref(exc)
+        items.append(fact)
+        local.append({"name": dep_name, "version": version})
+    return {"kind": "list", "iter_ref": iter_ref, "items": items}, local
+
+
+def _text_fact(
+    produce: Any, facts: _Facts,
+) -> tuple[dict[str, Any], str]:
+    """Run one local text extraction, capturing conversion errors."""
+    try:
+        text = produce()
+        return {"conv_ref": None, "length": len(text)}, text
+    except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+        return {"conv_ref": facts.ref(exc), "length": 0}, ""
+
+
 def normalize_name(value: Any) -> str:
     """收敛技能名：去首尾空白、合并连续空白，并校验长度。"""
-    name = _WS_RE.sub(" ", str(value or "")).strip()
-    if not name:
-        raise ValueError("技能名称不能为空。")
-    if len(name) > _NAME_LIMIT:
+    facts = _Facts()
+    fact, cleaned = _text_fact(
+        lambda: _WS_RE.sub(" ", str(value or "")).strip(), facts)
+    fact["empty"] = not cleaned
+    verdict = _judge("name", fact)
+    facts.replay(verdict)
+    if verdict.get("outcome") == "invalid":
+        if verdict.get("code") == "empty":
+            raise ValueError("技能名称不能为空。")
         raise ValueError(f"技能名称最多 {_NAME_LIMIT} 个字符。")
-    return name
-
-
-def normalize_description(value: Any) -> str:
-    text = str(value or "").strip()
-    if len(text) > _DESCRIPTION_LIMIT:
-        raise ValueError(f"技能说明最多 {_DESCRIPTION_LIMIT} 个字符。")
-    return text
-
-
-def normalize_capabilities(values: Any) -> List[str]:
-    """能力 id 列表：去空、去重、保序，超过上限直接报错而不是悄悄截断。"""
-    if values is None:
-        return []
-    if isinstance(values, str):
-        values = [values]
-    if not isinstance(values, (list, tuple, set)):
-        raise ValueError("capabilities 必须是字符串列表。")
-    cleaned: List[str] = []
-    for item in values:
-        cap = str(item or "").strip()
-        if not cap or cap in cleaned:
-            continue
-        cleaned.append(cap)
-    if len(cleaned) > _CAPABILITY_LIMIT:
-        raise ValueError(f"单个技能最多声明 {_CAPABILITY_LIMIT} 项能力。")
     return cleaned
 
 
-def _normalize_str_list(values: Any) -> List[str]:
-    if values is None:
-        return []
-    if isinstance(values, str):
-        values = [values]
-    if not isinstance(values, (list, tuple, set)):
-        return []
-    out: List[str] = []
-    for item in values:
-        text = str(item or "").strip()
-        if text and text not in out:
-            out.append(text)
-    return out
+def normalize_description(value: Any) -> str:
+    facts = _Facts()
+    fact, cleaned = _text_fact(
+        lambda: str(value or "").strip(), facts)
+    verdict = _judge("description", fact)
+    facts.replay(verdict)
+    if verdict.get("outcome") == "invalid":
+        raise ValueError(f"技能说明最多 {_DESCRIPTION_LIMIT} 个字符。")
+    return cleaned
 
 
-def normalize_dependencies(values: Any) -> List[Dict[str, str]]:
+def normalize_capabilities(values: Any) -> list[str]:
+    """能力 id 列表：去空、去重、保序，超过上限直接报错而不是悄悄截断。"""
+    facts = _Facts()
+    fact, cleaned = _list_facts(values, facts)
+    verdict = _judge("capabilities", fact)
+    facts.replay(verdict)
+    if verdict.get("outcome") == "invalid":
+        if verdict.get("code") == "not_list":
+            raise ValueError("capabilities 必须是字符串列表。")
+        raise ValueError(f"单个技能最多声明 {_CAPABILITY_LIMIT} 项能力。")
+    return [cleaned[i] for i in verdict.get("keep") or []]
+
+
+def _normalize_str_list(values: Any) -> list[str]:
+    facts = _Facts()
+    fact, cleaned = _list_facts(values, facts)
+    verdict = _judge("str_list", fact)
+    facts.replay(verdict)
+    return [cleaned[i] for i in verdict.get("keep") or []]
+
+
+def normalize_dependencies(values: Any) -> list[dict[str, str]]:
     """收敛技能的依赖声明（V7 包格式）：``[{name, version}]``，形状不对的条目丢弃。
 
     解析期的严格校验在 ``skill_import.normalize_dependencies``；这里是落盘前
     的最后一道形状收敛，保证注册表里永远只有干净结构。
     """
-    if not isinstance(values, (list, tuple)):
-        return []
-    out: List[Dict[str, str]] = []
-    seen = set()
-    for item in values:
-        if not isinstance(item, dict):
+    facts = _Facts()
+    fact, local = _deps_facts(values, facts)
+    verdict = _judge("dependencies", fact)
+    facts.replay(verdict)
+    return [local[i] for i in verdict.get("keep") or []]
+
+
+def _check_source(source: Any) -> None:
+    facts = _Facts()
+    eq: list[bool] = []
+    conv_ref = None
+    for allowed in _ALLOWED_SOURCES:
+        try:
+            eq.append(bool(source == allowed))
+        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+            conv_ref = facts.ref(exc)
+            break
+    verdict = _judge("source", {"conv_ref": conv_ref, "eq": eq})
+    facts.replay(verdict)
+    if verdict.get("outcome") == "invalid":
+        raise ValueError(f"未知来源：{source}")
+
+
+def _check_conflict(
+    entries: list[tuple[bool, Any]], clean_name: str, message: Any,
+) -> None:
+    """Same-name conflict scan; ``entries`` are (skip, record)."""
+    facts = _Facts()
+    target = facts.token(clean_name.casefold())
+    existing: list[dict[str, Any]] = []
+    for skip, record in entries:
+        if not isinstance(record, dict):
+            existing.append({
+                "is_dict": False, "skip": skip,
+                "conv_ref": None, "token": -1,
+            })
             continue
-        name = str(item.get("name") or "").strip()
-        if not name or name.casefold() in seen:
+        if skip:
+            existing.append({
+                "is_dict": True, "skip": True,
+                "conv_ref": None, "token": -1,
+            })
             continue
-        seen.add(name.casefold())
-        out.append(
-            {"name": name, "version": str(item.get("version") or "").strip()}
-        )
-    return out[:20]
+        try:
+            folded = str(record.get("name") or "").casefold()
+            existing.append({
+                "is_dict": True, "skip": False, "conv_ref": None,
+                "token": facts.token(folded),
+            })
+        except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+            existing.append({
+                "is_dict": True, "skip": False,
+                "conv_ref": facts.ref(exc), "token": -1,
+            })
+    verdict = _judge("conflict", {
+        "target_token": target, "existing": existing,
+    })
+    facts.replay(verdict)
+    if verdict.get("outcome") == "conflict":
+        record = entries[int(verdict["index"])][1]
+        raise SkillConflict(message(record))
+
 
 
 class SkillStore(JsonDocumentStoreMixin):
@@ -157,25 +350,42 @@ class SkillStore(JsonDocumentStoreMixin):
     # ------------------------------------------------------------------ #
     # Queries
     # ------------------------------------------------------------------ #
-    def list_records(self) -> List[Dict[str, Any]]:
+    def list_records(self) -> list[dict[str, Any]]:
         document = self._load_document()
         records = [rec for rec in document["skills"].values() if isinstance(rec, dict)]
         records.sort(key=lambda rec: str(rec.get("created_at") or ""))
         return records
 
-    def get(self, skill_id: str) -> Dict[str, Any]:
+    def get(self, skill_id: str) -> dict[str, Any]:
         document = self._load_document()
         record = document["skills"].get(skill_id)
         if not isinstance(record, dict):
             raise SkillNotFound(skill_id)
         return record
 
-    def find_by_name(self, name: str) -> Optional[Dict[str, Any]]:
-        target = normalize_name(name).casefold()
-        for record in self.list_records():
-            if str(record.get("name") or "").casefold() == target:
-                return record
-        return None
+    def find_by_name(self, name: str) -> Optional[dict[str, Any]]:
+        clean_name = normalize_name(name)
+        records = self.list_records()
+        facts = _Facts()
+        target = facts.token(clean_name.casefold())
+        rows: list[dict[str, Any]] = []
+        for record in records:
+            try:
+                folded = str(record.get("name") or "").casefold()
+                rows.append({
+                    "conv_ref": None, "token": facts.token(folded),
+                })
+            except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+                rows.append({
+                    "conv_ref": facts.ref(exc), "token": -1,
+                })
+        verdict = _judge("find", {
+            "target_token": target, "records": rows,
+        })
+        facts.replay(verdict)
+        index = int(verdict.get("index", -1))
+        return records[index] if index >= 0 else None
+
 
     # ------------------------------------------------------------------ #
     # Mutations
@@ -212,67 +422,173 @@ class SkillStore(JsonDocumentStoreMixin):
         execution_allowed: bool = False,
         source_tier: Any = "",
         category: Any = "",
-    ) -> Dict[str, Any]:
-        if source not in _ALLOWED_SOURCES:
-            raise ValueError(f"未知来源：{source}")
+    ) -> dict[str, Any]:
+        _check_source(source)
         clean_name = normalize_name(name)
         clean_description = normalize_description(description)
         clean_caps = normalize_capabilities(capabilities)
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                for record in document["skills"].values():
-                    if not isinstance(record, dict):
-                        continue
-                    if str(record.get("name") or "").casefold() == clean_name.casefold():
-                        raise SkillConflict(
-                            f"已经存在同名技能「{record.get('name')}」，请换个名字或直接编辑它。"
-                        )
+                _check_conflict(
+                    [(False, record)
+                     for record in document["skills"].values()],
+                    clean_name,
+                    lambda record: (
+                        f"已经存在同名技能「{record.get('name')}」，"
+                        "请换个名字或直接编辑它。"
+                    ),
+                )
                 stamp = _now()
                 skill_id = f"skill_{uuid.uuid4().hex[:12]}"
-                report_rows = import_report if isinstance(import_report, list) else []
+                facts = _Facts()
+                params: dict[str, Any] = {}
+                local: dict[str, Any] = {}
+                params["version"], local["version"] = _text_fact(
+                    lambda: str(version or "").strip(), facts)
+                params["author"], local["author"] = _text_fact(
+                    lambda: str(author or "").strip(), facts)
+                params["dependencies"], local["dependencies"] = (
+                    _deps_facts(dependencies, facts))
+                (params["declared_permissions"],
+                 local["declared_permissions"]) = _list_facts(
+                    declared_permissions, facts)
+                manifest_fact: dict[str, Any] = {
+                    "conv_ref": None,
+                    "is_dict": isinstance(permission_manifest, dict),
+                }
+                local["permission_manifest"] = {}
+                if manifest_fact["is_dict"]:
+                    try:
+                        local["permission_manifest"] = dict(
+                            permission_manifest)
+                    except BaseException as exc:  # noqa: BLE001
+                        manifest_fact["conv_ref"] = facts.ref(exc)
+                params["permission_manifest"] = manifest_fact
+                params["declared_risk"], local["declared_risk"] = (
+                    _text_fact(
+                        lambda: str(declared_risk or "")
+                        .strip().lower(), facts))
+                try:
+                    local["enabled"] = bool(enabled)
+                    params["enabled"] = {"conv_ref": None}
+                except BaseException as exc:  # noqa: BLE001
+                    local["enabled"] = False
+                    params["enabled"] = {"conv_ref": facts.ref(exc)}
+                try:
+                    fmt_value = fmt or _MANUAL_FORMAT
+                    local["fmt"] = str(fmt_value)
+                    params["fmt"] = {
+                        "conv_ref": None,
+                        "present": fmt_value is not _MANUAL_FORMAT,
+                    }
+                except BaseException as exc:  # noqa: BLE001
+                    local["fmt"] = "manual"
+                    params["fmt"] = {
+                        "conv_ref": facts.ref(exc), "present": False,
+                    }
+                params["license"], local["license"] = _text_fact(
+                    lambda: str(license or "").strip(), facts)
+                params["allowed_tools"], local["allowed_tools"] = (
+                    _list_facts(allowed_tools, facts))
+                params["metadata"] = {
+                    "is_dict": isinstance(metadata, dict)}
+                params["raw_frontmatter"] = {
+                    "is_dict": isinstance(raw_frontmatter, dict)}
+                try:
+                    local["has_scripts"] = bool(has_scripts)
+                    params["has_scripts"] = {"conv_ref": None}
+                except BaseException as exc:  # noqa: BLE001
+                    local["has_scripts"] = False
+                    params["has_scripts"] = {"conv_ref": facts.ref(exc)}
+                params["script_refs"], local["script_refs"] = (
+                    _list_facts(script_refs, facts))
+                params["files"], local["files"] = _list_facts(
+                    files, facts)
+                params["name_source"], local["name_source"] = (
+                    _text_fact(
+                        lambda: str(name_source or ""), facts))
+                params["import_report"] = {
+                    "is_list": isinstance(import_report, list),
+                    "rows": [
+                        isinstance(row, dict)
+                        for row in import_report[:_IMPORT_REPORT_LIMIT]
+                    ] if isinstance(import_report, list) else [],
+                }
+                params["source_tier"], local["source_tier"] = (
+                    _text_fact(
+                        lambda: str(source_tier or "")
+                        .strip().lower(), facts))
+                params["category"], local["category"] = _text_fact(
+                    lambda: str(category or "").strip(), facts)
+                verdict = _judge("create_fields", params)
+                facts.replay(verdict)
+                plan = verdict.get("plan") or {}
                 record = {
                     "id": skill_id,
                     "name": clean_name,
                     "description": clean_description,
                     "source": source,
-                    "version": str(version or "").strip(),
-                    "author": str(author or "").strip()[:80],
-                    "dependencies": normalize_dependencies(dependencies),
+                    "version": local["version"],
+                    "author": local["author"][:plan["author_keep"]],
+                    "dependencies": [
+                        local["dependencies"][i]
+                        for i in plan["dependencies"]
+                    ],
                     "capabilities": clean_caps,
-                    "declared_permissions": _normalize_str_list(declared_permissions),
+                    "declared_permissions": [
+                        local["declared_permissions"][i]
+                        for i in plan["declared_permissions"]
+                    ],
                     "permission_manifest": (
-                        dict(permission_manifest)
-                        if isinstance(permission_manifest, dict) else {}
+                        local["permission_manifest"]
+                        if plan["permission_manifest"] == "copy"
+                        else {}
                     ),
-                    "declared_risk": str(declared_risk or "").strip().lower(),
+                    "declared_risk": local["declared_risk"],
                     "content": content,
                     "origin": origin,
-                    "enabled": bool(enabled),
+                    "enabled": local["enabled"],
                     "created_at": stamp,
                     "updated_at": stamp,
                     # ---- 兼容层元数据（旧记录没有这些键，读取时按默认值兜底）----
-                    "format": str(fmt or "manual"),
-                    "license": str(license or "").strip(),
-                    "allowed_tools": _normalize_str_list(allowed_tools),
-                    "metadata": metadata if isinstance(metadata, dict) else {},
-                    "raw_frontmatter": (
-                        raw_frontmatter if isinstance(raw_frontmatter, dict) else {}
+                    "format": (
+                        local["fmt"] if plan["fmt"] == "use"
+                        else "manual"
                     ),
-                    "has_scripts": bool(has_scripts),
-                    "script_refs": _normalize_str_list(script_refs),
-                    "files": _normalize_str_list(files),
-                    "name_source": str(name_source or ""),
+                    "license": local["license"],
+                    "allowed_tools": [
+                        local["allowed_tools"][i]
+                        for i in plan["allowed_tools"]
+                    ],
+                    "metadata": (
+                        metadata
+                        if plan["metadata"] == "passthrough" else {}
+                    ),
+                    "raw_frontmatter": (
+                        raw_frontmatter
+                        if plan["raw_frontmatter"] == "passthrough"
+                        else {}
+                    ),
+                    "has_scripts": local["has_scripts"],
+                    "script_refs": [
+                        local["script_refs"][i]
+                        for i in plan["script_refs"]
+                    ],
+                    "files": [
+                        local["files"][i] for i in plan["files"]
+                    ],
+                    "name_source": local["name_source"],
                     "import_report": [
-                        row for row in report_rows[:_IMPORT_REPORT_LIMIT]
-                        if isinstance(row, dict)
+                        import_report[i]
+                        for i in plan["import_report"]
                     ],
                     # 拍板结论：本版任何技能都不执行脚本，这个字段恒为 False。
                     "execution_allowed": False,
                     # S3-3：来源分级与技能库分类。旧记录没有这两键，
                     # 读取面按 resolve 规则兜底（见 skill_library）。
-                    "source_tier": str(source_tier or "").strip().lower(),
-                    "category": str(category or "").strip()[:40],
+                    "source_tier": local["source_tier"],
+                    "category": local["category"][:plan["category_keep"]],
                 }
                 document["skills"][skill_id] = record
                 self._write_document(document)
@@ -284,7 +600,7 @@ class SkillStore(JsonDocumentStoreMixin):
         *,
         name: Any = None,
         description: Any = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
@@ -293,19 +609,22 @@ class SkillStore(JsonDocumentStoreMixin):
                     raise SkillNotFound(skill_id)
                 if name is not None:
                     clean_name = normalize_name(name)
-                    for other_id, other in document["skills"].items():
-                        if other_id == skill_id or not isinstance(other, dict):
-                            continue
-                        if (
-                            str(other.get("name") or "").casefold()
-                            == clean_name.casefold()
-                        ):
-                            raise SkillConflict(
-                                f"已经存在同名技能「{other.get('name')}」，请换个名字。"
-                            )
+                    _check_conflict(
+                        [
+                            (other_id == skill_id, other)
+                            for other_id, other
+                            in document["skills"].items()
+                        ],
+                        clean_name,
+                        lambda other: (
+                            f"已经存在同名技能「{other.get('name')}」，"
+                            "请换个名字。"
+                        ),
+                    )
                     record["name"] = clean_name
                 if description is not None:
-                    record["description"] = normalize_description(description)
+                    record["description"] = normalize_description(
+                        description)
                 record["updated_at"] = _now()
                 document["skills"][skill_id] = record
                 self._write_document(document)
@@ -323,7 +642,7 @@ class SkillStore(JsonDocumentStoreMixin):
         category: Any = None,
         declared_permissions: Any = None,
         permission_manifest: Any = None,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """升级后同步包级字段（版本/作者/依赖/说明）。
 
         升级换的是包内容，注册表里的版本与依赖声明必须跟着换，否则列表里
@@ -336,23 +655,95 @@ class SkillStore(JsonDocumentStoreMixin):
                 record = document["skills"].get(skill_id)
                 if not isinstance(record, dict):
                     raise SkillNotFound(skill_id)
-                if version is not None:
-                    record["version"] = str(version or "").strip()
-                if author is not None:
-                    record["author"] = str(author or "").strip()[:80]
-                if dependencies is not None:
-                    record["dependencies"] = normalize_dependencies(dependencies)
-                if description is not None:
-                    record["description"] = normalize_description(description)
-                if source_tier is not None:
-                    record["source_tier"] = str(source_tier or "").strip().lower()
-                if category is not None:
-                    record["category"] = str(category or "").strip()[:40]
-                if declared_permissions is not None:
-                    record["declared_permissions"] = _normalize_str_list(
-                        declared_permissions)
-                if isinstance(permission_manifest, dict):
-                    record["permission_manifest"] = dict(permission_manifest)
+                facts = _Facts()
+                params: dict[str, Any] = {}
+                local: dict[str, Any] = {}
+
+                def _present(key: str, value: Any, produce: Any) -> None:
+                    if value is None:
+                        params[key] = {"present": False}
+                        local[key] = None
+                        return
+                    fact, text = _text_fact(produce, facts)
+                    fact["present"] = True
+                    params[key] = fact
+                    local[key] = text
+
+                _present(
+                    "version", version,
+                    lambda: str(version or "").strip())
+                _present(
+                    "author", author,
+                    lambda: str(author or "").strip())
+                if dependencies is None:
+                    params["dependencies"] = {"present": False}
+                    local["dependencies"] = []
+                else:
+                    fact, rows = _deps_facts(dependencies, facts)
+                    fact["present"] = True
+                    params["dependencies"] = fact
+                    local["dependencies"] = rows
+                _present(
+                    "description", description,
+                    lambda: str(description or "").strip())
+                _present(
+                    "source_tier", source_tier,
+                    lambda: str(source_tier or "").strip().lower())
+                _present(
+                    "category", category,
+                    lambda: str(category or "").strip())
+                if declared_permissions is None:
+                    params["declared_permissions"] = {"present": False}
+                    local["declared_permissions"] = []
+                else:
+                    fact, cleaned = _list_facts(
+                        declared_permissions, facts)
+                    fact["present"] = True
+                    params["declared_permissions"] = fact
+                    local["declared_permissions"] = cleaned
+                manifest_fact: dict[str, Any] = {
+                    "present": True, "conv_ref": None,
+                    "is_dict": isinstance(permission_manifest, dict),
+                }
+                local["permission_manifest"] = {}
+                if manifest_fact["is_dict"]:
+                    try:
+                        local["permission_manifest"] = dict(
+                            permission_manifest)
+                    except BaseException as exc:  # noqa: BLE001
+                        manifest_fact["conv_ref"] = facts.ref(exc)
+                params["permission_manifest"] = manifest_fact
+                verdict = _judge("package_fields", params)
+                facts.replay(verdict)
+                if verdict.get("outcome") == "invalid":
+                    raise ValueError(
+                        f"技能说明最多 {_DESCRIPTION_LIMIT} 个字符。")
+                plan = verdict.get("plan") or {}
+                if "version" in plan:
+                    record["version"] = local["version"]
+                if "author" in plan:
+                    record["author"] = local["author"][
+                        :plan["author_keep"]]
+                if "dependencies" in plan:
+                    record["dependencies"] = [
+                        local["dependencies"][i]
+                        for i in plan["dependencies"]
+                    ]
+                if "description" in plan:
+                    record["description"] = local["description"]
+                if "source_tier" in plan:
+                    record["source_tier"] = local["source_tier"]
+                if "category" in plan:
+                    record["category"] = local["category"][
+                        :plan["category_keep"]]
+                if "declared_permissions" in plan:
+                    record["declared_permissions"] = [
+                        local["declared_permissions"][i]
+                        for i in plan["declared_permissions"]
+                    ]
+                if plan.get("permission_manifest") == "copy":
+                    record["permission_manifest"] = (
+                        local["permission_manifest"])
                 record["updated_at"] = _now()
                 document["skills"][skill_id] = record
                 self._write_document(document)

@@ -183,6 +183,11 @@ import { dispatchRoutineConfig } from "./routine-config-judgement.ts";
 import { dispatchOfficeLayout } from "./office-layout-judgement.ts";
 import { dispatchRegistryFields } from "./registry-field-judgement.ts";
 import { dispatchScenarioValidation } from "./scenario-validation-judgement.ts";
+import { dispatchOrgSnapshot } from "./org-snapshot-judgement.ts";
+import { dispatchSeoStructure } from "./seo-structure-judgement.ts";
+import { dispatchOrgTemplate } from "./org-template-judgement.ts";
+import { dispatchSkillDependency } from "./skill-dependency-judgement.ts";
+import { dispatchSkillRecord } from "./skill-record-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -599,7 +604,12 @@ async function dispatch(
     case "routine.config":
     case "office.layout":
     case "registry.fields":
-    case "scenario.validation": {
+    case "scenario.validation":
+    case "org.snapshot":
+    case "seo.structure":
+    case "org.template":
+    case "skill.dependency":
+    case "skill.record": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1429,6 +1439,36 @@ async function dispatch(
                                               })
                                           : method === "scenario.validation"
                                             ? dispatchScenarioValidation({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "org.snapshot"
+                                            ? dispatchOrgSnapshot({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "seo.structure"
+                                            ? dispatchSeoStructure({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "org.template"
+                                            ? dispatchOrgTemplate({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "skill.dependency"
+                                            ? dispatchSkillDependency({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "skill.record"
+                                            ? dispatchSkillRecord({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

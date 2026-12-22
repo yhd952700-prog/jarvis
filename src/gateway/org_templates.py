@@ -31,7 +31,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import sqlite3
 import time
 import uuid
@@ -41,7 +40,6 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.common.hash_chain import canonical_json_text as _canonical
-from ..common.input_guard import normalize_required_name, reject_unsafe_text
 from . import org
 from .account_context import deny
 from .policy import principal_may_write
@@ -60,7 +58,6 @@ MAX_TEMPLATE_JSON = 512 * 1024
 MAX_SELECTION = 200
 
 MODES = ("subtree", "merge", "replace")
-_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
 
 _builtin_cache: Optional[List[Dict[str, Any]]] = None
 
@@ -80,101 +77,402 @@ def _canonical_hash(value: Any) -> str:
     return "sha256:" + hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
 
 
-def _clean_name(value: Any, label: str) -> str:
-    try:
-        name = normalize_required_name(str(value or ""), label, max_chars=org.MAX_NAME)
-        reject_unsafe_text(name, label)
-        return name
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001 - 统一转成模板错误码
-        raise _invalid(f"{label}不合法：{exc}") from exc
+# ── 模板校验与规范化（判定唯一权威在 TS 核心）──────────────────
+# Judgement lives ONLY in the TS core
+# ``sidecar/src/org-template-judgement.ts`` (IPC
+# ``org.template``, dual-engine 142A); this adapter
+# extracts typed facts in the old evaluation order
+# (payload kind/schema, template name/root, node
+# tree, node-count cap, industry/description/
+# version/sort tail) and refills the cleaned
+# template / deny messages locally -- template and
+# node names, descriptions and industry text never
+# cross IPC, keys and folded sibling names travel
+# as equality tokens only. Core unavailable fails
+# closed: no verdict is fabricated and nothing is
+# stored. The Python judgement formerly here
+# (_validate_payload / _canonical_node /
+# _clean_name / _clean_text rules) is deleted.
+
+_KEY_FIRST = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+_KEY_REST = _KEY_FIRST | frozenset("_.:-")
 
 
-def _clean_text(value: Any, label: str, limit: int) -> str:
-    text = str(value or "").strip()
-    if len(text) > limit:
-        raise _invalid(f"{label}超过 {limit} 个字符。")
-    try:
-        reject_unsafe_text(text, label)
-    except Exception as exc:  # noqa: BLE001
-        raise _invalid(f"{label}不合法：{exc}") from exc
-    return text
-
-
-# ── 模板校验与规范化 ──────────────────────────────────────────
-
-
-def _canonical_node(raw: Any, *, depth: int, keys: Set[str], sibling_names: Set[str]) -> Dict[str, Any]:
-    if depth > MAX_TEMPLATE_DEPTH:
-        raise _invalid(f"模板层级超过 {MAX_TEMPLATE_DEPTH} 层。")
-    if not isinstance(raw, dict):
-        raise _invalid("模板节点必须是对象。")
-    key = str(raw.get("key") or "").strip()
-    if not _KEY_RE.match(key):
-        raise _invalid("模板节点 key 只能包含字母、数字、点、下划线、冒号与短横线，且不超过 64 字符。")
-    if key in keys:
-        raise _invalid(f"模板节点 key「{key}」重复。")
-    keys.add(key)
-    name = _clean_name(raw.get("name"), "节点名称")
-    folded = name.casefold()
-    if folded in sibling_names:
-        raise _invalid(f"同一上级下存在重名节点「{name}」。")
-    sibling_names.add(folded)
-    kind = str(raw.get("kind") or "").strip()
-    if kind not in org.ORG_KINDS:
-        raise _invalid(f"节点类型「{kind}」不支持。")
-    description = _clean_text(raw.get("description"), "节点说明", org.MAX_DESCRIPTION)
-    children_raw = raw.get("children") or []
-    if not isinstance(children_raw, list):
-        raise _invalid("children 必须是数组。")
-    child_names: Set[str] = set()
-    children = [
-        _canonical_node(child, depth=depth + 1, keys=keys, sibling_names=child_names)
-        for child in children_raw
-    ]
+def _char_facts(text: str) -> dict[str, Any]:
+    first_control = -1
+    first_surrogate = -1
+    has_newline_tab = False
+    for index, char in enumerate(text):
+        code = ord(char)
+        if first_control < 0 and (
+                (code < 0x20 and char not in ("\n", "\r", "\t"))
+                or code == 0x7F):
+            first_control = index
+        if first_surrogate < 0 and 0xD800 <= code <= 0xDFFF:
+            first_surrogate = index
+        if char in ("\n", "\r", "\t"):
+            has_newline_tab = True
     return {
-        "key": key,
-        "name": name,
-        "kind": kind,
-        "description": description,
-        "children": children,
+        "first_control": first_control,
+        "first_surrogate": first_surrogate,
+        "has_newline_tab": has_newline_tab,
     }
 
 
-def _validate_payload(payload: Any) -> Dict[str, Any]:
-    """校验并返回白名单化的模板对象；错误统一 422 ``ORG_TEMPLATE_INVALID``。"""
-    if not isinstance(payload, dict):
-        raise _invalid("模板必须是 JSON 对象。")
-    if payload.get("kind") != TEMPLATE_KIND:
-        raise _invalid(f"模板 kind 必须是 {TEMPLATE_KIND}。")
-    try:
-        schema_version = int(payload.get("schema_version"))
-    except (TypeError, ValueError):
-        raise _invalid("模板缺少 schema_version。")
-    if schema_version != TEMPLATE_SCHEMA_VERSION:
-        raise _invalid(f"只支持 schema_version={TEMPLATE_SCHEMA_VERSION} 的模板。")
-    template = payload.get("template")
-    if not isinstance(template, dict):
-        raise _invalid("模板缺少 template 对象。")
-    name = _clean_name(template.get("name"), "模板名称")
-    root = template.get("root")
-    if not isinstance(root, dict):
-        raise _invalid("模板缺少 root 节点。")
-    keys: Set[str] = set()
-    canonical_root = _canonical_node(root, depth=1, keys=keys, sibling_names=set())
-    if len(keys) > MAX_TEMPLATE_NODES:
-        raise _invalid(f"模板节点数超过 {MAX_TEMPLATE_NODES}。")
+class _TemplateFacts:
+    """Typed-fact extraction with captured-error replay refs."""
+
+    def __init__(self) -> None:
+        self.captured: list[BaseException] = []
+
+    def capture(self, exc: BaseException) -> int:
+        self.captured.append(exc)
+        return len(self.captured) - 1
+
+    def get(self, obj: Any, key: str):
+        try:
+            return obj.get(key), None
+        except BaseException as exc:  # noqa: BLE001 - replayed by TS order
+            return None, self.capture(exc)
+
+    def name_fact(self, value: Any):
+        try:
+            text = str(value or "")
+        except BaseException as exc:  # noqa: BLE001
+            return "", {"ref": self.capture(exc), "length": 0,
+                        "stripped_empty": True, "first_control": -1,
+                        "first_surrogate": -1, "has_newline_tab": False}
+        fact = {"ref": None, "length": len(text),
+                "stripped_empty": not text.strip()}
+        fact.update(_char_facts(text))
+        return text, fact
+
+    def text_fact(self, value: Any):
+        try:
+            text = str(value or "").strip()
+        except BaseException as exc:  # noqa: BLE001
+            return "", {"ref": self.capture(exc), "length": 0,
+                        "first_control": -1, "first_surrogate": -1}
+        chars = _char_facts(text)
+        return text, {"ref": None, "length": len(text),
+                      "first_control": chars["first_control"],
+                      "first_surrogate": chars["first_surrogate"]}
+
+    def raise_verdict(self, verdict: dict[str, Any],
+                      labels: dict[str, str],
+                      lengths: dict[str, int],
+                      limits: dict[str, int],
+                      node_rows: list[dict[str, Any]]) -> None:
+        outcome = verdict.get("outcome")
+        if outcome == "ok":
+            return
+        where = str(verdict.get("where") or "")
+        label = labels.get(where, "")
+        if outcome == "replay":
+            exc = self.captured[int(verdict["ref"])]
+            if verdict.get("wrap") == "name":
+                if isinstance(exc, HTTPException):
+                    raise exc
+                raise _invalid(f"{label}不合法：{exc}") from exc
+            raise exc
+        code = str(verdict.get("code") or "")
+        index = verdict.get("index")
+        row = node_rows[int(index)] if isinstance(index, int) \
+            and 0 <= index < len(node_rows) else {}
+        messages = {
+            "payload_not_dict": "模板必须是 JSON 对象。",
+            "kind_invalid": f"模板 kind 必须是 {TEMPLATE_KIND}。",
+            "schema_missing": "模板缺少 schema_version。",
+            "schema_version":
+                f"只支持 schema_version={TEMPLATE_SCHEMA_VERSION} 的模板。",
+            "template_missing": "模板缺少 template 对象。",
+            "root_missing": "模板缺少 root 节点。",
+            "depth_exceeded": f"模板层级超过 {MAX_TEMPLATE_DEPTH} 层。",
+            "node_not_dict": "模板节点必须是对象。",
+            "key_invalid": "模板节点 key 只能包含字母、数字、点、"
+                           "下划线、冒号与短横线，且不超过 64 字符。",
+            "key_duplicate": f"模板节点 key「{row.get('key', '')}」重复。",
+            "sibling_duplicate":
+                f"同一上级下存在重名节点「{row.get('name', '')}」。",
+            "node_kind_invalid":
+                f"节点类型「{row.get('kind', '')}」不支持。",
+            "children_not_list": "children 必须是数组。",
+            "too_many_nodes": f"模板节点数超过 {MAX_TEMPLATE_NODES}。",
+            "name_control": f"{label}不合法：{label}包含不允许的"
+                            "控制字符，请检查后重试。",
+            "name_surrogate": f"{label}不合法：{label}包含无效的"
+                              " Unicode 字符，请检查后重试。",
+            "name_newline": f"{label}不合法：{label}不能包含换行或"
+                            "制表符，请检查后重试。",
+            "name_empty": f"{label}不合法：{label}不能为空，"
+                          "请填写有效内容。",
+            "name_too_long": f"{label}不合法：{label}过长，最多允许 "
+                             f"{org.MAX_NAME} 个字符"
+                             f"（当前 {lengths.get(where, 0)} 个）。",
+            "text_too_long": f"{label}超过 {limits.get(where, 0)} 个字符。",
+            "text_control": f"{label}不合法：{label}包含不允许的"
+                            "控制字符，请检查后重试。",
+            "text_surrogate": f"{label}不合法：{label}包含无效的"
+                              " Unicode 字符，请检查后重试。",
+        }
+        raise _invalid(messages.get(code, "模板不合法。"))
+
+
+def _clean_name(value: Any, label: str) -> str:
+    from src.dual_engine.org_template import judge
+
+    facts = _TemplateFacts()
+    text, fact = facts.name_fact(value)
+    verdict = judge("validate_name", "", {"fact": fact})
+    facts.raise_verdict(verdict, {"name": label},
+                        {"name": len(text)}, {}, [])
+    return text
+
+
+def _clean_text(value: Any, label: str, limit: int) -> str:
+    from src.dual_engine.org_template import judge
+
+    facts = _TemplateFacts()
+    text, fact = facts.text_fact(value)
+    verdict = judge("validate_text", "",
+                    {"fact": fact, "limit": limit})
+    facts.raise_verdict(verdict, {"text": label}, {},
+                        {"text": limit}, [])
+    return text
+
+
+def _validate_payload(payload: Any) -> dict[str, Any]:
+    """校验并返回白名单化的模板对象；错误统一 422 ``ORG_TEMPLATE_INVALID``。
+
+    Judgement lives ONLY in the TS core (see the
+    adapter note above); this function extracts
+    typed facts and refills the cleaned template
+    locally. Core unavailable fails closed.
+    """
+    from src.dual_engine.org_template import judge
+
+    facts = _TemplateFacts()
+    payload_is_dict = isinstance(payload, dict)
+    kind_ok = False
+    kind_ref = None
+    schema: dict[str, Any] = {"outcome": "caught"}
+    template = None
+    template_ref = None
+    template_name = ""
+    template_name_fact: dict[str, Any] = {"ref": None, "length": 0,
+                                          "stripped_empty": True,
+                                          "first_control": -1,
+                                          "first_surrogate": -1,
+                                          "has_newline_tab": False}
+    template_name_get_ref = None
+    root = None
+    root_ref = None
+    if payload_is_dict:
+        try:
+            kind_ok = bool(payload.get("kind") == TEMPLATE_KIND)
+        except BaseException as exc:  # noqa: BLE001
+            kind_ref = facts.capture(exc)
+        try:
+            version_value = int(payload.get("schema_version"))
+            schema = {"outcome": "ok",
+                      "value": version_value
+                      if abs(version_value) <= 1000000 else None}
+        except (TypeError, ValueError):
+            schema = {"outcome": "caught"}
+        except BaseException as exc:  # noqa: BLE001
+            schema = {"outcome": "replay", "ref": facts.capture(exc)}
+        template, template_ref = facts.get(payload, "template")
+    template_is_dict = isinstance(template, dict)
+    if template_is_dict:
+        raw_name, template_name_get_ref = facts.get(template, "name")
+        if template_name_get_ref is None:
+            template_name, template_name_fact = facts.name_fact(raw_name)
+        root, root_ref = facts.get(template, "root")
+    root_is_dict = isinstance(root, dict)
+
+    key_tokens: dict[str, int] = {}
+    name_tokens: dict[str, int] = {}
+    node_facts: list[dict[str, Any]] = []
+    node_rows: list[dict[str, Any]] = []
+    stopped = False
+
+    def token(table: dict[str, int], value: str) -> int:
+        if value not in table:
+            table[value] = len(table) + 1
+        return table[value]
+
+    def walk(raw: Any, depth: int, sibling_group: int) -> dict[str, Any]:
+        nonlocal stopped
+        row: dict[str, Any] = {"key": "", "name": "", "kind": "",
+                               "description": "", "children": []}
+        if depth > MAX_TEMPLATE_DEPTH:
+            node_facts.append({"depth": depth, "is_dict": False,
+                               "iter_ref": None})
+            node_rows.append(row)
+            stopped = True
+            return row
+        if not isinstance(raw, dict):
+            node_facts.append({"depth": depth, "is_dict": False,
+                               "iter_ref": None})
+            node_rows.append(row)
+            return row
+        fact: dict[str, Any] = {"depth": depth, "is_dict": True,
+                                "iter_ref": None,
+                                "sibling_group": sibling_group}
+        raw_key, fact["key_ref"] = facts.get(raw, "key")
+        key = ""
+        if fact["key_ref"] is None:
+            try:
+                key = str(raw_key or "").strip()
+            except BaseException as exc:  # noqa: BLE001
+                fact["key_ref"] = facts.capture(exc)
+        fact["key_len"] = len(key)
+        fact["key_first_alnum"] = bool(key) and key[0] in _KEY_FIRST
+        fact["key_rest_ok"] = all(c in _KEY_REST for c in key[1:])
+        fact["key_token"] = token(key_tokens, key)
+        row["key"] = key
+        raw_name, fact["name_get_ref"] = facts.get(raw, "name")
+        name = ""
+        if fact["name_get_ref"] is None:
+            name, fact["name"] = facts.name_fact(raw_name)
+        else:
+            _, fact["name"] = facts.name_fact(None)
+        fact["name_token"] = token(name_tokens, name.casefold())
+        row["name"] = name
+        raw_kind, fact["kind_get_ref"] = facts.get(raw, "kind")
+        kind = ""
+        fact["kind_conv_ref"] = None
+        if fact["kind_get_ref"] is None:
+            try:
+                kind = str(raw_kind or "").strip()
+            except BaseException as exc:  # noqa: BLE001
+                fact["kind_conv_ref"] = facts.capture(exc)
+        fact["kind_value"] = kind if len(kind) <= 32 else None
+        row["kind"] = kind
+        raw_desc, fact["desc_get_ref"] = facts.get(raw, "description")
+        description = ""
+        if fact["desc_get_ref"] is None:
+            description, fact["description"] = facts.text_fact(raw_desc)
+        else:
+            _, fact["description"] = facts.text_fact(None)
+        row["description"] = description
+        children_raw = []
+        fact["children_ref"] = None
+        try:
+            children_raw = raw.get("children") or []
+        except BaseException as exc:  # noqa: BLE001
+            fact["children_ref"] = facts.capture(exc)
+        fact["children_is_list"] = isinstance(children_raw, list)
+        node_facts.append(fact)
+        node_rows.append(row)
+        if fact["children_is_list"]:
+            child_group = len(node_facts)
+            try:
+                iterator = iter(children_raw)
+            except BaseException as exc:  # noqa: BLE001
+                node_facts.append({"depth": depth + 1, "is_dict": False,
+                                   "iter_ref": facts.capture(exc)})
+                node_rows.append({"key": "", "name": "", "kind": "",
+                                  "description": "", "children": []})
+                stopped = True
+                return row
+            while not stopped:
+                try:
+                    child = next(iterator)
+                except StopIteration:
+                    break
+                except BaseException as exc:  # noqa: BLE001
+                    node_facts.append(
+                        {"depth": depth + 1, "is_dict": False,
+                         "iter_ref": facts.capture(exc)})
+                    node_rows.append({"key": "", "name": "", "kind": "",
+                                      "description": "", "children": []})
+                    stopped = True
+                    break
+                row["children"].append(
+                    walk(child, depth + 1, child_group))
+        return row
+
+    canonical_root: dict[str, Any] = {"key": "", "name": "", "kind": "",
+                                      "description": "", "children": []}
+    if root_is_dict:
+        canonical_root = walk(root, 1, 0)
+
+    tail: dict[str, Any] = {
+        "template_key_ref": None, "industry_get_ref": None,
+        "industry": {"ref": None, "length": 0, "first_control": -1,
+                     "first_surrogate": -1},
+        "description_get_ref": None,
+        "description": {"ref": None, "length": 0, "first_control": -1,
+                        "first_surrogate": -1},
+        "version_ref": None, "sort_ref": None,
+    }
+    template_key = ""
+    industry = ""
+    template_description = ""
+    version = 1
+    sort = 100
+    if template_is_dict and root_is_dict:
+        raw_key, tail["template_key_ref"] = facts.get(template, "key")
+        if tail["template_key_ref"] is None:
+            try:
+                template_key = str(raw_key or "").strip()
+            except BaseException as exc:  # noqa: BLE001
+                tail["template_key_ref"] = facts.capture(exc)
+        raw_industry, tail["industry_get_ref"] = facts.get(
+            template, "industry")
+        if tail["industry_get_ref"] is None:
+            industry, tail["industry"] = facts.text_fact(raw_industry)
+        raw_desc, tail["description_get_ref"] = facts.get(
+            template, "description")
+        if tail["description_get_ref"] is None:
+            template_description, tail["description"] = \
+                facts.text_fact(raw_desc)
+        try:
+            version = int(template.get("version") or 1)
+        except BaseException as exc:  # noqa: BLE001
+            tail["version_ref"] = facts.capture(exc)
+        try:
+            sort = int(template.get("sort") or 100)
+        except BaseException as exc:  # noqa: BLE001
+            tail["sort_ref"] = facts.capture(exc)
+
+    verdict = judge("validate_payload", "", {
+        "payload_is_dict": payload_is_dict,
+        "kind_ref": kind_ref,
+        "kind_ok": kind_ok,
+        "schema": schema,
+        "template_ref": template_ref,
+        "template_is_dict": template_is_dict,
+        "template_name_get_ref": template_name_get_ref,
+        "template_name": template_name_fact,
+        "root_ref": root_ref,
+        "root_is_dict": root_is_dict,
+        "nodes": node_facts,
+        "tail": tail,
+    })
+    labels = {"template_name": "模板名称", "node_name": "节点名称",
+              "industry": "行业", "template_description": "模板说明",
+              "node_description": "节点说明"}
+    lengths = {"template_name": len(template_name),
+               "node_name": len(node_rows[int(verdict["index"])]["name"])
+               if isinstance(verdict.get("index"), int)
+               and 0 <= int(verdict["index"]) < len(node_rows) else 0}
+    limits = {"industry": 80,
+              "template_description": org.MAX_DESCRIPTION,
+              "node_description": org.MAX_DESCRIPTION}
+    facts.raise_verdict(verdict, labels, lengths, limits, node_rows)
     return {
         "kind": TEMPLATE_KIND,
         "schema_version": TEMPLATE_SCHEMA_VERSION,
         "template": {
-            "key": str(template.get("key") or "").strip(),
-            "name": name,
-            "industry": _clean_text(template.get("industry"), "行业", 80),
-            "description": _clean_text(template.get("description"), "模板说明", org.MAX_DESCRIPTION),
-            "version": int(template.get("version") or 1),
-            "sort": int(template.get("sort") or 100),
+            "key": template_key,
+            "name": template_name,
+            "industry": industry,
+            "description": template_description,
+            "version": version,
+            "sort": sort,
             "root": canonical_root,
         },
     }

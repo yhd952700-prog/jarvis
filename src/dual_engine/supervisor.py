@@ -562,6 +562,58 @@ class SidecarSupervisor:
         # pre-entry window.
         self._live_monitors: list[threading.Thread] = []
 
+    @property
+    def _orphan_reap_interval_s(self) -> float:
+        # Reap cadence decoupled from the probe interval
+        # (142B): every reap tick -- monitor loop, FAILED
+        # faces, estop pause, backoff, spawn, probe wait,
+        # shutdown drain -- scheduled its next attempt one
+        # health_probe_interval_s later (default 5s,
+        # configurable to 3600s), so lengthening the probe
+        # interval silently lengthened orphan reaping with
+        # it: one held attempt (unkillable/D-state orphan)
+        # left a since-killable orphan standing up to an
+        # hour while status promised
+        # survivor_auto_recovery with no manual-restart
+        # surface (136B). Descendant capture decoupled its
+        # cadence the same way (86B); cap the reap cadence
+        # at the default probe interval so default-config
+        # behaviour is unchanged.
+        return min(self._config.health_probe_interval_s, 5.0)
+
+    @property
+    def _capture_interval_s(self) -> float:
+        # Descendant-capture cadence (86B), capped at 0.25s
+        # so a setsid descendant spawned after install is
+        # recorded while its ppid chain still exists. The
+        # monitor loop ran it, but every wait segment that
+        # suspends the loop -- estop pause, backoff, spawn,
+        # health probe, shutdown drain (137B-142B freed the
+        # reap tick through each) -- suspended capture with
+        # it (143B): a held orphan spawning a setsid
+        # descendant during a long wait and then dying left
+        # the descendant uncaptured, the survivor pruned
+        # beside it at the next reap tick, status reading
+        # orphaned=[] while the respawn ran beside the
+        # live descendant. The wait ticks capture on this
+        # same cadence; the reap cadence is unchanged.
+        return min(self._config.health_probe_interval_s, 0.25)
+
+    def _capture_supervised_trees(self) -> None:
+        """Capture descendant trees of child + survivors.
+
+        The monitor loop's capture set (86B), shared by the
+        wait-segment ticks (143B) so no supervised tree
+        goes uncaptured while its owner waits."""
+        with self._lock:
+            candidates = [self._child, *self._survivors]
+        seen: set[int] = set()
+        for candidate in candidates:
+            if candidate is None or id(candidate) in seen:
+                continue
+            seen.add(id(candidate))
+            self._capture_descendants(candidate.proc)
+
     # -- introspection ----------------------------------------------------
 
     @property
@@ -2591,9 +2643,83 @@ class SidecarSupervisor:
         # beside the reported truth, and a following restart ran
         # two children at once. Killing it makes the monitor's
         # spawn fail fast and exit through the stale fence.
+        # Orphan reap tick through this stop's waits
+        # (141B), as through the estop pause (137B),
+        # backoff (138B), spawn (139B) and health probe
+        # (140B): the kills and graceful drains below run
+        # sequentially on this thread -- spawning kill,
+        # serving-child drain (grace configurable to
+        # 3600s), survivor drains, then the monitor join
+        # -- while the monitor is generation-fenced above
+        # and its reap tick excludes STOPPING, so an orphan
+        # standing beside a wedged serving child stayed
+        # alive and unreaped for the whole stop segment
+        # under an explicit stop whose intent is exactly
+        # to kill it. Reap on the health-probe tick through
+        # every wait below, excluding the current drain
+        # target (its grace is not shortened and it is not
+        # force-killed early); the tick rides the
+        # thread-local so shutdown/kill signatures and
+        # their injection faces are unchanged.
+        next_reap = [time.monotonic()]
+        next_capture = [time.monotonic()]
+
+        def reap_tick() -> None:
+            # Capture keeps its cadence through the stop
+            # waits too (143B): the drain target has its own
+            # capture loop, the survivors beside it do not.
+            if time.monotonic() >= next_capture[0]:
+                next_capture[0] = (
+                    time.monotonic()
+                    + self._capture_interval_s)
+                self._capture_supervised_trees()
+            if time.monotonic() < next_reap[0]:
+                return
+            next_reap[0] = (
+                time.monotonic()
+                + self._orphan_reap_interval_s)
+            target = getattr(
+                self._spawn_stop_local,
+                "shutdown_reap_target", None)
+            with self._lock:
+                if (generation != self._generation
+                        or self._state
+                        is not SupervisorState.STOPPING):
+                    return
+                standing = [
+                    candidate for candidate in self._survivors
+                    if candidate is not target]
+            for candidate in standing:
+                if self._process_group_alive(candidate.proc):
+                    self._kill_child(candidate, wait_s=0.25)
+            with self._lock:
+                if generation == self._generation:
+                    self._survivors = [
+                        candidate
+                        for candidate in self._survivors
+                        if self._survivor_alive(candidate)]
+
+        def with_reap_tick(fn, target):
+            previous_tick = getattr(
+                self._spawn_stop_local,
+                "shutdown_reap_tick", None)
+            previous_target = getattr(
+                self._spawn_stop_local,
+                "shutdown_reap_target", None)
+            self._spawn_stop_local.shutdown_reap_tick = reap_tick
+            self._spawn_stop_local.shutdown_reap_target = target
+            try:
+                return fn()
+            finally:
+                self._spawn_stop_local.shutdown_reap_tick = (
+                    previous_tick)
+                self._spawn_stop_local.shutdown_reap_target = (
+                    previous_target)
+
         spawning_ok = True
         if spawning is not None and spawning is not child:
-            spawning_ok = self._kill_child(spawning)
+            spawning_ok = with_reap_tick(
+                lambda: self._kill_child(spawning), spawning)
         # Emergency stop force-kills instead of draining: the
         # sidecar is stateless with nothing to flush, the
         # in-flight verdict is fenced off either way, and the
@@ -2604,24 +2730,41 @@ class SidecarSupervisor:
         # graceful drain.
         shutdown_ok = True
         if child is not None:
-            shutdown_ok = (self._kill_child(child) if force
-                           else self._shutdown_child(child))
+            shutdown_ok = with_reap_tick(
+                lambda: (self._kill_child(child) if force
+                         else self._shutdown_child(child)),
+                child)
         survivors_ok = True
         for survivor in survivors:
             if survivor is not child and survivor is not spawning:
                 survivors_ok = (
-                    (self._kill_child(survivor) if force
-                     else self._shutdown_child(survivor))
+                    with_reap_tick(
+                        lambda survivor=survivor: (
+                            self._kill_child(survivor) if force
+                            else self._shutdown_child(survivor)),
+                        survivor)
                     and survivors_ok)
         monitor = self._monitor
         if monitor is not None and monitor is not threading.current_thread():
             # Bound covers a spawn handshake, a health probe and a
             # kill wait: a shorter join could return STOPPED with
             # the monitor still about to install/kill a child.
-            monitor.join(timeout=(
+            # Sliced so the reap tick keeps running through
+            # the join too (141B): a survivor the monitor
+            # appends during this stop stands beside the
+            # join bound, which the same configurable
+            # timeouts stretch, and no other actor owns it
+            # until the retention check below.
+            join_deadline = time.monotonic() + (
                 self._config.startup_timeout_s
                 + self._config.health_probe_timeout_s
-                + self._config.shutdown_grace_s + 7))
+                + self._config.shutdown_grace_s + 7)
+            while monitor.is_alive():
+                reap_tick()
+                remaining = join_deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                monitor.join(timeout=min(0.05, remaining))
         if monitor is not None and monitor.is_alive() and (
                 monitor is not threading.current_thread()):
             # Monitor/respawn did not exit inside its bound: honest
@@ -4271,9 +4414,18 @@ class SidecarSupervisor:
 
     @classmethod
     def _wait_process_group_dead(
-            cls, proc: subprocess.Popen, timeout_s: float) -> bool:
+            cls, proc: subprocess.Popen, timeout_s: float,
+            tick: Callable[[], None] | None = None) -> bool:
         deadline = time.monotonic() + timeout_s
         while cls._process_group_alive(proc):
+            if tick is not None:
+                # Owner tick through the kill wait (141B):
+                # the stop's shutdown drain waits here on
+                # escalation, and its orphan reap tick must
+                # keep running through it. The tick
+                # throttles itself; other faces pass none
+                # and wait exactly as before.
+                tick()
             if time.monotonic() >= deadline:
                 return False
             time.sleep(0.02)
@@ -4445,7 +4597,8 @@ class SidecarSupervisor:
 
     def _join_pump_threads(
             self, children: Iterable[_Child | None],
-            timeout_s: float = 1.0) -> bool:
+            timeout_s: float = 1.0,
+            tick: Callable[[], None] | None = None) -> bool:
         """Bounded join of the children's pumps (95B); True
         when every pump finished. A dead child's pipes EOF
         and its pumps exit at once, so the normal stop /
@@ -4453,7 +4606,11 @@ class SidecarSupervisor:
         at the bound is blocked on a pipe some descendant
         still holds and the caller must not land clean over
         it. Never joins the current thread or an unstarted
-        one (join before start raises)."""
+        one (join before start raises). An owner tick runs
+        through the sliced join (144B): the monitor's
+        crash-entry pump gate waits here while its reap /
+        capture cadences live in the loop it suspended;
+        other faces pass none and wait exactly as before."""
         children = list(children)
         deadline = time.monotonic() + timeout_s
         seen: set[int] = set()
@@ -4465,10 +4622,13 @@ class SidecarSupervisor:
                 if thread is threading.current_thread() \
                         or thread.ident is None:
                     continue
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                thread.join(timeout=remaining)
+                while thread.is_alive():
+                    if tick is not None:
+                        tick()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    thread.join(timeout=min(0.05, remaining))
         return not self._pump_threads_alive(children)
 
     def _verify_node(self) -> None:
@@ -4775,14 +4935,20 @@ class SidecarSupervisor:
         reap_generation = getattr(
             self._spawn_stop_local, "reap_generation", None)
         next_reap = [time.monotonic()]
+        next_capture = [time.monotonic()]
 
         def reap_tick() -> None:
             if reap_generation is None:
                 return
+            if time.monotonic() >= next_capture[0]:
+                next_capture[0] = (
+                    time.monotonic()
+                    + self._capture_interval_s)
+                self._capture_supervised_trees()
             if time.monotonic() >= next_reap[0]:
                 next_reap[0] = (
                     time.monotonic()
-                    + self._config.health_probe_interval_s)
+                    + self._orphan_reap_interval_s)
                 self._reap_orphans(reap_generation)
         token = secrets.token_hex(32)
         env = self._child_env()
@@ -5231,6 +5397,24 @@ class SidecarSupervisor:
 
     def _shutdown_child_drain(self, child: _Child) -> bool:
         proc = child.proc
+        # Orphan reap tick through the drain waits (141B):
+        # a plain stop shuts the serving child down before
+        # touching the survivors, so this drain -- RPC
+        # bound plus shutdown_grace_s (default 5s,
+        # configurable to 3600s) plus the group sweep --
+        # blocked the stop thread while the monitor was
+        # generation-fenced and its reap tick excludes
+        # STOPPING: an orphan beside a wedged child (the
+        # very case that runs the drain its full grace)
+        # stayed alive under the explicit stop for the
+        # whole drain. The stop stands the tick on the
+        # thread-local (shutdown/kill signatures and their
+        # injection faces unchanged, as the 139B spawn
+        # reap generation); it throttles itself, excludes
+        # the drain target, and caller faces that never
+        # stand it drain exactly as before.
+        reap_tick = getattr(
+            self._spawn_stop_local, "shutdown_reap_tick", None)
         self._capture_descendants(proc)
         if self._estop_escalation_requested():
             return self._kill_child(child)
@@ -5257,7 +5441,7 @@ class SidecarSupervisor:
                     lambda: child.client.call(  # type: ignore[union-attr]
                         "shutdown", {}, timeout_s=rpc_timeout),
                     rpc_timeout + 0.5, "shutdown",
-                    estop_abandon=True)
+                    estop_abandon=True, tick=reap_tick)
         # Closing stdin is the parent-death fence: the sidecar shuts
         # itself down gracefully when its stdin reaches EOF.
         try:
@@ -5269,6 +5453,8 @@ class SidecarSupervisor:
             return self._kill_child(child)
         deadline = time.monotonic() + self._config.shutdown_grace_s
         while proc.poll() is None:
+            if reap_tick is not None:
+                reap_tick()
             if self._estop_escalation_requested():
                 return self._kill_child(child)
             remaining = deadline - time.monotonic()
@@ -5291,6 +5477,8 @@ class SidecarSupervisor:
             self._signal_process_group(proc, sig)
             seg_deadline = time.monotonic() + wait_s
             while self._process_group_alive(proc):
+                if reap_tick is not None:
+                    reap_tick()
                 if sig != _SIGKILL \
                         and self._estop_escalation_requested():
                     break  # escalate to SIGKILL now (59B)
@@ -5320,7 +5508,11 @@ class SidecarSupervisor:
             # Whole group, not just the child: grandchildren the
             # sidecar spawned must not survive the kill as orphans.
             self._signal_process_group(proc, _SIGKILL)
-            if not self._wait_process_group_dead(proc, wait_s):
+            if not self._wait_process_group_dead(
+                    proc, wait_s,
+                    tick=getattr(
+                        self._spawn_stop_local,
+                        "shutdown_reap_tick", None)):
                 logger.error(
                     "sidecar pid=%s did not die after kill", proc.pid)
         return not self._process_group_alive(proc)
@@ -5332,7 +5524,8 @@ class SidecarSupervisor:
                      label: str,
                      cancel_event: threading.Event | None = None,
                      estop_abandon: bool = False,
-                     stop_generation: int | None = None) -> Any:
+                     stop_generation: int | None = None,
+                     tick: Callable[[], None] | None = None) -> Any:
         """Run ``fn`` with a hard deadline the caller can abandon.
 
         Python cannot kill a hung thread, so the bound is: the
@@ -5446,6 +5639,14 @@ class SidecarSupervisor:
         # the probe passes no generation and is unchanged.
         deadline = time.monotonic() + timeout_s
         while thread.is_alive():
+            if tick is not None:
+                # Owner tick through the bounded wait (140B):
+                # the monitor's health probe waits here, and
+                # its orphan reap tick lives in the monitor
+                # loop it never returns to until the probe
+                # returns. The tick throttles itself; caller
+                # faces pass none and wait exactly as before.
+                tick()
             if estop_abandon:
                 self._raise_if_emergency_inflight()
             if stop_generation is not None:
@@ -5911,8 +6112,7 @@ class SidecarSupervisor:
         # a typical host; 0.25s keeps the spawn-to-crash
         # window two orders below the default probe interval
         # without the spawn wait's 0.05s busy cadence.
-        capture_interval = min(
-            self._config.health_probe_interval_s, 0.25)
+        capture_interval = self._capture_interval_s
         next_capture = time.monotonic()
         next_reap = time.monotonic()
         try:
@@ -5935,13 +6135,7 @@ class SidecarSupervisor:
                     # cleanup landing must never be the first
                     # capture after a descendant spawned.
                     next_capture = now + capture_interval
-                    seen: set[int] = set()
-                    for candidate in (child, *survivors):
-                        if candidate is None \
-                                or id(candidate) in seen:
-                            continue
-                        seen.add(id(candidate))
-                        self._capture_descendants(candidate.proc)
+                    self._capture_supervised_trees()
                 # Orphans beside the reported child: reap on the
                 # probe tick without touching the serving child,
                 # instead of leaving them for a manual restart
@@ -5950,7 +6144,7 @@ class SidecarSupervisor:
                         and state is not SupervisorState.STOPPING
                         and now >= next_reap):
                     next_reap = (
-                        now + self._config.health_probe_interval_s)
+                        now + self._orphan_reap_interval_s)
                     self._reap_orphans(generation)
                     continue
                 if state is SupervisorState.FAILED:
@@ -5991,7 +6185,7 @@ class SidecarSupervisor:
                             continue
                         next_reap = (
                             now
-                            + self._config.health_probe_interval_s)
+                            + self._orphan_reap_interval_s)
                         self._reap_orphans(generation)
                         continue
                     if not self._survivors_all_dead(child):
@@ -6000,7 +6194,7 @@ class SidecarSupervisor:
                             continue
                         next_reap = (
                             now
-                            + self._config.health_probe_interval_s)
+                            + self._orphan_reap_interval_s)
                         self._reap_blocked_survivor(child)
                         continue
                     # Every survivor is gone.
@@ -6303,6 +6497,49 @@ class SidecarSupervisor:
         into the one bounded crash-recovery path (same restart
         budget); a success resets the count."""
         assert child.client is not None
+        # Orphan reap tick through the probe wait (140B), as
+        # through the estop pause (137B), backoff wait
+        # (138B) and spawn segment (139B): those waits freed,
+        # but this segment still blocked the monitor thread
+        # in the bounded join -- health_probe_timeout_s
+        # default 2s, configurable to 3600s -- while the reap
+        # tick lives in the monitor loop it never returns to
+        # until the probe returns, so an orphan standing
+        # beside a child that then wedges (exactly what the
+        # probe exists to detect) stayed alive and unreaped
+        # for the whole probe while status already promised
+        # survivor_auto_recovery with no manual-restart
+        # surface (136B). Reap on the health-probe tick
+        # under the loop's own guard (survivors standing,
+        # recovery not survivor-blocked, not STOPPING,
+        # generation current) without shortening the probe
+        # bound or touching its failure accounting.
+        next_reap = [time.monotonic()]
+        next_capture = [time.monotonic()]
+
+        def reap_tick() -> None:
+            # Capture keeps its cadence through the probe
+            # wait too (143B): the serving child's tree is
+            # the one a wedged-then-dying child orphans.
+            if time.monotonic() >= next_capture[0]:
+                next_capture[0] = (
+                    time.monotonic()
+                    + self._capture_interval_s)
+                self._capture_supervised_trees()
+            if time.monotonic() < next_reap[0]:
+                return
+            next_reap[0] = (
+                time.monotonic()
+                + self._orphan_reap_interval_s)
+            with self._lock:
+                if (generation != self._generation
+                        or not self._survivors
+                        or self._recovery_blocked_by_survivor
+                        or self._state
+                        is SupervisorState.STOPPING):
+                    return
+            self._reap_orphans(generation)
+
         try:
             # Hard-bounded off the monitor thread: a health call
             # hung past its own timeout froze the monitor itself
@@ -6314,7 +6551,7 @@ class SidecarSupervisor:
                 lambda: child.client.health(  # type: ignore[union-attr]
                     timeout_s=self._config.health_probe_timeout_s),
                 self._config.health_probe_timeout_s + 0.5,
-                "health probe")
+                "health probe", tick=reap_tick)
         except Exception as exc:
             with self._lock:
                 if generation != self._generation or self._child is not child:
@@ -6371,6 +6608,45 @@ class SidecarSupervisor:
             # pin-gate failure re-reports the attempted version).
             self.cold_start_ms = None
             self._node_version = None
+        # Owner tick through the entry sweep (144B), as
+        # through the estop pause (137B), backoff (138B),
+        # spawn (139B), probe (140B) and shutdown drain
+        # (141B): those waits freed, but this entry segment
+        # -- the dead child's group sweep wait plus the
+        # pump join behind it -- still blocked the one
+        # monitor thread with no tick, while the reap and
+        # capture cadences live in the loop it suspended.
+        # An orphan standing beside the crashed child that
+        # spawned a setsid descendant during the sweep and
+        # then died was never captured while its ppid chain
+        # existed, so the survivor-blocked FAILED landing
+        # below pruned it beside the live descendant
+        # (orphaned=[] over it, the 143B loss on the one
+        # _restart wait before the backoff). Capture and
+        # reap on their own cadences through both waits,
+        # generation-fenced, without shortening either.
+        next_reap = [time.monotonic()]
+        next_capture = [time.monotonic()]
+
+        def owner_tick() -> None:
+            if time.monotonic() >= next_capture[0]:
+                next_capture[0] = (
+                    time.monotonic()
+                    + self._capture_interval_s)
+                self._capture_supervised_trees()
+            if time.monotonic() < next_reap[0]:
+                return
+            next_reap[0] = (
+                time.monotonic()
+                + self._orphan_reap_interval_s)
+            with self._lock:
+                if (generation != self._generation
+                        or not self._survivors
+                        or self._state
+                        is SupervisorState.STOPPING):
+                    return
+            self._reap_orphans(generation)
+
         if self._process_group_alive(dead.proc):
             # The crashed child's grandchildren (same group or
             # setsid-escaped, captured while it lived) must not
@@ -6378,7 +6654,8 @@ class SidecarSupervisor:
             # respawning; a survivor is honest FAILED, the same
             # truth as a kill survivor on the stop path.
             self._signal_process_group(dead.proc, _SIGKILL)
-            if not self._wait_process_group_dead(dead.proc, 5):
+            if not self._wait_process_group_dead(
+                    dead.proc, 5, tick=owner_tick):
                 if self._generation_current(generation):
                     with self._lock:
                         self._last_error = (
@@ -6401,7 +6678,7 @@ class SidecarSupervisor:
         # (a normal crash EOFs at once); pumps still blocked
         # hold this same bounded recovery as a survivor
         # block, and the monitor resumes it once they EOF.
-        if not self._join_pump_threads((dead,)):
+        if not self._join_pump_threads((dead,), tick=owner_tick):
             if self._generation_current(generation):
                 with self._lock:
                     self._last_error = (
@@ -6465,6 +6742,7 @@ class SidecarSupervisor:
             # instead of pausing -- so the orphan-only reap
             # is the exact owner.
             next_reap = time.monotonic()
+            next_capture = time.monotonic()
             while (self.emergency_stopped
                    or self._global_estop_active()
                    or self._stop_intent_pending()):
@@ -6472,10 +6750,15 @@ class SidecarSupervisor:
                     return False
                 if not self._generation_current(generation):
                     return False
+                if time.monotonic() >= next_capture:
+                    next_capture = (
+                        time.monotonic()
+                        + self._capture_interval_s)
+                    self._capture_supervised_trees()
                 if time.monotonic() >= next_reap:
                     next_reap = (
                         time.monotonic()
-                        + self._config.health_probe_interval_s)
+                        + self._orphan_reap_interval_s)
                     self._reap_orphans(generation)
                 if self._stop_event.wait(0.05):
                     return False
@@ -6516,6 +6799,7 @@ class SidecarSupervisor:
             # stop-landed refund below are unchanged.
             backoff_deadline = time.monotonic() + delay
             next_reap = time.monotonic()
+            next_capture = time.monotonic()
             while True:
                 if self._stop_event.is_set():
                     return False
@@ -6524,10 +6808,15 @@ class SidecarSupervisor:
                 remaining = backoff_deadline - time.monotonic()
                 if remaining <= 0:
                     break
+                if time.monotonic() >= next_capture:
+                    next_capture = (
+                        time.monotonic()
+                        + self._capture_interval_s)
+                    self._capture_supervised_trees()
                 if time.monotonic() >= next_reap:
                     next_reap = (
                         time.monotonic()
-                        + self._config.health_probe_interval_s)
+                        + self._orphan_reap_interval_s)
                     self._reap_orphans(generation)
                 if self._stop_event.wait(min(0.05, remaining)):
                     return False
