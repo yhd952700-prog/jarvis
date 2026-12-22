@@ -304,14 +304,24 @@ def test_cost_period_single_authority():
     from src.cli.cost_commands import CostManager
 
     assert "_period_cost" in CostManager.__dict__
+    # dual-engine 151A 后聚合/切片判定是 TS 权威（cost.cli），
+    # _period_cost 直读 _cost_records 提事实，不再经 get_breakdown
+    # 切片；按现行实形喂 10 个月记录（金额 0..9，每月 15 日各属
+    # 不同 ISO 周），周/月两路同源断言末 N 期切片与合计。
     cmd = object.__new__(CostManager)
-    cmd.get_breakdown = lambda period: {
-        "breakdown": {f"{period}-{i}": float(i) for i in range(10)}}
+    cmd._cost_records = [
+        {"date": f"2026-{i + 1:02d}-15", "category": "ai_provider",
+         "amount": float(i), "details": {}}
+        for i in range(10)
+    ]
     weekly = cmd.get_weekly_cost(weeks=4)
     assert weekly["weeks"] == 4 and len(weekly["weekly"]) == 4
     assert weekly["total"] == round(sum(range(6, 10)), 2)
     monthly = cmd.get_monthly_cost(months=6)
     assert monthly["months"] == 6 and len(monthly["monthly"]) == 6
+    assert monthly["total"] == round(sum(range(4, 10)), 2)
+    assert list(monthly["monthly"]) == [
+        f"2026-{m:02d}" for m in range(5, 11)]
 
 
 def test_next_daily_run_single_authority():

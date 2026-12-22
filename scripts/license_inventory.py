@@ -89,6 +89,7 @@ FRONTEND_COMPONENTS = {
     "@fullcalendar/list": "6.1.15",
     "@fullcalendar/react": "6.1.15",
     "@tanstack/react-table": "8.21.3",
+    "@tanstack/table-core": "8.21.3",
     # three 3D 引擎（generate_sbom.py FRONTEND_COMPONENTS 第 14 项，
     # MIT，oss-registry category=frontend 同版；2026-12-21 CI D1 补登记）。
     "three": "0.187.0",

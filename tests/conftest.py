@@ -3867,3 +3867,43 @@ def _chaos_drill_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _cost_metering_ts_core(monkeypatch):
+    """Cost metering judgement sole authority is
+    the TS core (dual162 A): inject the explicit resident
+    test transport so cost metering tests judge
+    through sidecar/src/cost-metering-judgement.ts,
+    never a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.cost_metering_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _suggest_c_ts_core(monkeypatch):
+    """Suggest-C judgement sole authority is
+    the TS core (dual163 A): inject the explicit resident
+    test transport so suggest-C tests judge
+    through sidecar/src/suggest-c-judgement.ts,
+    never a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.suggest_c_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

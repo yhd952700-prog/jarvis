@@ -2,7 +2,7 @@
 
 移植面：frontend/src/workbench/org-layout.ts（layoutOrganization/
 routeReportingEdges 源 ui/src/pages/org-chart/layout.ts；层级判定
-buildOrgTree/chainOfCommand/showJarvisRoot 源 server/src/services/
+buildOrgTree/chainOfCommand/isOrgRoot 源 server/src/services/
 agents.ts orgForCompany/getChainOfCommand 语义，环成员提升为根不
 消失）与 ui2-clean/index.html 内 JarvisFormat（formatCents/
 formatTokens，源 ui/src/lib/utils.ts），上游 commit 76e93e6。
@@ -61,7 +61,7 @@ def test_ported_algorithms_run():
 import assert from "assert";
 import {
   buildOrgTree, chainOfCommand, layoutOrganization, routeReportingEdges,
-  showJarvisRoot, ORG_GEOMETRY,
+  isOrgRoot, ORG_GEOMETRY,
 } from "__LAYOUT_URL__";
 const emp = (id,parentAgentId,role="成员")=>({id,name:id,role,status:"idle",parentAgentId});
 const staff = [emp("ceo","jarvis","空间负责人"),emp("cto","ceo"),emp("cmo","ceo"),emp("staff","ceo"),
@@ -89,11 +89,15 @@ assert.deepStrictEqual(ids.sort(),["a","b","c","d"]);
 assert.deepStrictEqual(chainOfCommand(staff,"eng-0","jarvis").map(e=>e.id),["cto","ceo"]);
 assert.deepStrictEqual(chainOfCommand(staff,"ceo","jarvis"),[]);
 assert.deepStrictEqual(chainOfCommand(cyclic,"a","jarvis").map(e=>e.id),["b"]);
-// 总负责人头判定：结构根带总负责人角色才隐藏；成员角色提及不误隐藏
-assert.strictEqual(showJarvisRoot(staff,"jarvis"),true);
-assert.strictEqual(showJarvisRoot([emp("x","jarvis","总负责人")],"jarvis"),false);
-assert.strictEqual(showJarvisRoot(
-  [emp("lead","jarvis","空间负责人"),emp("m","lead","总负责人助理")],"jarvis"),true);
+// 结构根判定（CEO 汇报链定版 e1136fddd：组织图根是 Hughes，旧
+// showJarvisRoot 首席头判定退役）：汇报 JARVIS/无人/缺失/自指为根，
+// 有上级成员非根
+const byId=new Map(staff.map(e=>[e.id,e]));
+assert.strictEqual(isOrgRoot(staff[0],byId,"jarvis"),true);
+assert.strictEqual(isOrgRoot(staff[1],byId,"jarvis"),false);
+assert.strictEqual(isOrgRoot(emp("o","missing"),byId,"jarvis"),true);
+assert.strictEqual(isOrgRoot(emp("s","s"),byId,"jarvis"),true);
+assert.strictEqual(isOrgRoot(emp("n",""),byId,"jarvis"),true);
 console.log("paperclip-port-ok");
 """
     harness = harness.replace("__LAYOUT_URL__", LAYOUT_TS.as_uri())

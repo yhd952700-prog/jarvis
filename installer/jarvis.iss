@@ -1984,7 +1984,7 @@ begin
     { 用户已知文件夹剩余根精确同拒（第一百四十五批 C，同 zip PS1 两
       Assert 精确根集、NSI JarvisRejectSharedRootExact）：124C/125C
       拒 profile/Documents/Desktop/AppData 根、140C 拒 Downloads/
-      Pictures/Music/Videos、144C 拒 Public 六子根，但 {%USERPROFILE}
+      Pictures/Music/Videos、144C 拒 Public 六子根，但 (%USERPROFILE)
       下 Contacts/Favorites/Links/Saved Games/Searches/3D Objects
       已知文件夹剩余根本身三面零覆盖——选作程序/数据/备份目录，
       文件散落联系人/收藏夹/存档整树、账号库与 Key 混进用户内容，
@@ -2000,10 +2000,10 @@ begin
     { shell状态根精确同拒（第一百四十六批 C，同 zip PS1 两
       Assert 精确根集、NSI JarvisRejectSharedRootExact）：143C
       拒开始菜单/启动 shell 根、145C 拒已知文件夹剩余根，但漫游
-      shell 状态已知文件夹根 {userappdata} 下 Microsoft\Windows\
+      shell 状态已知文件夹根 (userappdata) 下 Microsoft\Windows\
       SendTo/Recent/Templates/Network Shortcuts/Printer Shortcuts、
       Microsoft\Internet Explorer\Quick Launch 与全用户
-      {commonappdata}\Microsoft\Windows\Templates 本身三面零
+      (commonappdata)\Microsoft\Windows\Templates 本身三面零
       覆盖——选作程序/数据/备份目录，文件散落发送到/最近文档/
       模板/网络与打印机快捷方式/快速启动整树、账号库与 Key 混进
       漫游 shell 状态，登记/marker 指状态根时卸载候选照常摆到
@@ -2027,9 +2027,9 @@ begin
     { 本地shell缓存根精确同拒（第一百四十七批 C，同 zip PS1 两
       Assert 精确根集、NSI JarvisRejectSharedRootExact）：146C
       拒漫游 shell 状态根、143C 拒开始菜单根，但本地 shell/浏
-      览器缓存已知文件夹根 {localappdata} 下 Microsoft\Windows\
+      览器缓存已知文件夹根 (localappdata) 下 Microsoft\Windows\
       INetCache/INetCookies/History/WebCache/Explorer/
-      Temporary Internet Files 与漫游 {userappdata}\Microsoft\
+      Temporary Internet Files 与漫游 (userappdata)\Microsoft\
       Windows\Cookies 本身三面零覆盖——选作程序/数据/备份目
       录，文件散落浏览器缓存/历史/cookies/缩略图缓存整树、账
       号库与 Key 落在磁盘清理与缓存清除例行清空的树里，登记/
@@ -2273,6 +2273,43 @@ begin
       '\Microsoft\Diagnosis') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\Microsoft\Windows Security') or
+    { 系统策略与设备状态根精确同拒（第一百六十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Group Policy（已应用组策略缓存）、\Microsoft\Windows\
+      Maps（离线地图）、\Microsoft\Windows\
+      DeviceMetadataStore（设备元数据包）与 \Microsoft\
+      Windows\Hyper-V（Hyper-V 虚拟机配置）本身三面零
+      覆盖——卸载递归删连带删已应用策略、离线地图、设备
+      元数据与虚拟机配置，策略应用、地图、设备呈现与
+      虚拟化断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Group Policy') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Maps') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\DeviceMetadataStore') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Hyper-V') or
+    { 系统容器与外壳内容根精确同拒（第一百六十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Windows\Containers（Windows 容器与 Sandbox 基础镜像/
+      状态）、\Microsoft\Windows\GameExplorer（游戏资源
+      管理器元数据/封面）、\Microsoft\Windows\Ringtones
+      （系统铃声）与 \Microsoft\Windows\RetailDemo（零售
+      演示内容/状态）本身三面零覆盖——卸载递归删连带删容器
+      镜像/状态、游戏元数据、系统铃声与零售演示内容，容器/
+      Sandbox、游戏资源管理器、铃声与零售演示状态断裂。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Containers') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\GameExplorer') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Ringtones') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\RetailDemo') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -2457,7 +2494,7 @@ begin
     { 用户已知文件夹剩余根精确同拒（第一百四十五批 C，同 zip PS1 两
       Assert 精确根集、NSI JarvisRejectSharedRootExact）：124C/125C
       拒 profile/Documents/Desktop/AppData 根、140C 拒 Downloads/
-      Pictures/Music/Videos、144C 拒 Public 六子根，但 {%USERPROFILE}
+      Pictures/Music/Videos、144C 拒 Public 六子根，但 (%USERPROFILE)
       下 Contacts/Favorites/Links/Saved Games/Searches/3D Objects
       已知文件夹剩余根本身三面零覆盖——选作程序/数据/备份目录，
       文件散落联系人/收藏夹/存档整树、账号库与 Key 混进用户内容，
@@ -2473,10 +2510,10 @@ begin
     { shell状态根精确同拒（第一百四十六批 C，同 zip PS1 两
       Assert 精确根集、NSI JarvisRejectSharedRootExact）：143C
       拒开始菜单/启动 shell 根、145C 拒已知文件夹剩余根，但漫游
-      shell 状态已知文件夹根 {userappdata} 下 Microsoft\Windows\
+      shell 状态已知文件夹根 (userappdata) 下 Microsoft\Windows\
       SendTo/Recent/Templates/Network Shortcuts/Printer Shortcuts、
       Microsoft\Internet Explorer\Quick Launch 与全用户
-      {commonappdata}\Microsoft\Windows\Templates 本身三面零
+      (commonappdata)\Microsoft\Windows\Templates 本身三面零
       覆盖——选作程序/数据/备份目录，文件散落发送到/最近文档/
       模板/网络与打印机快捷方式/快速启动整树、账号库与 Key 混进
       漫游 shell 状态，登记/marker 指状态根时卸载候选照常摆到
@@ -2500,9 +2537,9 @@ begin
     { 本地shell缓存根精确同拒（第一百四十七批 C，同 zip PS1 两
       Assert 精确根集、NSI JarvisRejectSharedRootExact）：146C
       拒漫游 shell 状态根、143C 拒开始菜单根，但本地 shell/浏
-      览器缓存已知文件夹根 {localappdata} 下 Microsoft\Windows\
+      览器缓存已知文件夹根 (localappdata) 下 Microsoft\Windows\
       INetCache/INetCookies/History/WebCache/Explorer/
-      Temporary Internet Files 与漫游 {userappdata}\Microsoft\
+      Temporary Internet Files 与漫游 (userappdata)\Microsoft\
       Windows\Cookies 本身三面零覆盖——选作程序/数据/备份目
       录，文件散落浏览器缓存/历史/cookies/缩略图缓存整树、账
       号库与 Key 落在磁盘清理与缓存清除例行清空的树里，登记/
@@ -2746,6 +2783,43 @@ begin
       '\Microsoft\Diagnosis') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\Microsoft\Windows Security') or
+    { 系统策略与设备状态根精确同拒（第一百六十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Group Policy（已应用组策略缓存）、\Microsoft\Windows\
+      Maps（离线地图）、\Microsoft\Windows\
+      DeviceMetadataStore（设备元数据包）与 \Microsoft\
+      Windows\Hyper-V（Hyper-V 虚拟机配置）本身三面零
+      覆盖——卸载递归删连带删已应用策略、离线地图、设备
+      元数据与虚拟机配置，策略应用、地图、设备呈现与
+      虚拟化断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Group Policy') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Maps') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\DeviceMetadataStore') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Hyper-V') or
+    { 系统容器与外壳内容根精确同拒（第一百六十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Windows\Containers（Windows 容器与 Sandbox 基础镜像/
+      状态）、\Microsoft\Windows\GameExplorer（游戏资源
+      管理器元数据/封面）、\Microsoft\Windows\Ringtones
+      （系统铃声）与 \Microsoft\Windows\RetailDemo（零售
+      演示内容/状态）本身三面零覆盖——卸载递归删连带删容器
+      镜像/状态、游戏元数据、系统铃声与零售演示内容，容器/
+      Sandbox、游戏资源管理器、铃声与零售演示状态断裂。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Containers') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\GameExplorer') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Ringtones') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\RetailDemo') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

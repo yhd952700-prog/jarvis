@@ -32,12 +32,26 @@ def test_declared_mit_dependencies():
     notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
     assert "TanStack Table" in notice and "FullCalendar" in notice
     assert "MIT License, Copyright" in notice
-    inv = json.loads((ROOT / "compliance/LICENSE-INVENTORY.json").read_text())
-    names = {i["name"]: i for i in inv["items"]}
+    # Frontend npm 登记面是 oss-registry.yaml（category=frontend）+
+    # SBOM（generate_sbom FRONTEND_COMPONENTS），不是
+    # LICENSE-INVENTORY（其口径=requirements.txt Python 钉，count
+    # == 钉数，见 test_e21_license_inventory）；六包（含传递依赖
+    # table-core，2026-12-22 CI L 片补登记）两面都须 MIT 在位。
+    registry = (ROOT / "oss-registry.yaml").read_text(encoding="utf-8")
+    sbom = json.loads(
+        (ROOT / "docs/compliance/sbom-cyclonedx.json").read_text())
+    comps = {c["name"]: c for c in sbom["components"]}
     for name in ("@tanstack/react-table", "@tanstack/table-core",
                  "@fullcalendar/core", "@fullcalendar/react",
                  "@fullcalendar/daygrid", "@fullcalendar/list"):
-        assert names[name]["license"] == "MIT", name
+        block = re.search(
+            r'- name: "?' + re.escape(name) + r'"?\n'
+            r'(?:.*\n)*?    license: (\S+)', registry)
+        assert block and block.group(1) == "MIT", name
+        licenses = [lic["license"]["id"]
+                    for lic in comps[name]["licenses"]]
+        assert licenses == ["MIT"], name
+    inv = json.loads((ROOT / "compliance/LICENSE-INVENTORY.json").read_text())
     assert inv["count"] == len(inv["items"])
 
 

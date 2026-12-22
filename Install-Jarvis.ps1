@@ -462,6 +462,35 @@ function Assert-SafeInstallDir([string]$Path) {
   # 相等即拒；专用子目录（DeliveryOptimization\
   # JarvisData、Windows Security\JarvisData）与普通同名
   # 目录照常放行。环境变量缺失为空值不误拒。
+  # 系统策略与设备状态根精确同拒（第一百六十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 161C 拒系统交付与安全状态根，但系统策略与设备状态根
+  # %ProgramData%\Microsoft\Group Policy（已应用组策略
+  # 缓存）、%ProgramData%\Microsoft\Windows\Maps（离线
+  # 地图）、%ProgramData%\Microsoft\Windows\
+  # DeviceMetadataStore（设备元数据包）与 %ProgramData%\
+  # Microsoft\Windows\Hyper-V（Hyper-V 虚拟机配置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落系统
+  # 策略与设备状态整树，卸载递归删连带删已应用策略、
+  # 离线地图、设备元数据与虚拟机配置，策略应用、地图、
+  # 设备呈现与虚拟化断裂。精确相等即拒；专用子目录
+  # （Group Policy\JarvisData、Hyper-V\JarvisData）与普通
+  # 同名目录照常放行。环境变量缺失为空值不误拒。
+  # 系统容器与外壳内容根精确同拒（第一百六十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 162C 拒系统策略与设备状态根，但系统容器与外壳内容根
+  # %ProgramData%\Microsoft\Windows\Containers（Windows
+  # 容器与 Sandbox 基础镜像/状态）、%ProgramData%\Microsoft\
+  # Windows\GameExplorer（游戏资源管理器元数据/封面）、
+  # %ProgramData%\Microsoft\Windows\Ringtones（系统铃声）
+  # 与 %ProgramData%\Microsoft\Windows\RetailDemo（零售
+  # 演示内容/状态）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落系统容器与外壳内容整树，卸载递归删连带
+  # 删容器镜像/状态、游戏元数据、系统铃声与零售演示内容，
+  # 容器/Sandbox、游戏资源管理器、铃声与零售演示状态断裂。
+  # 精确相等即拒；专用子目录（Containers\JarvisData、
+  # Ringtones\JarvisData）与普通同名目录照常放行。环境变量
+  # 缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -561,7 +590,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\DeliveryOptimization" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Provisioning" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Diagnosis" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows Security" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows Security" },
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Group Policy" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Maps" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\DeviceMetadataStore" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Hyper-V" },
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Containers" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\GameExplorer" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Ringtones" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\RetailDemo" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1071,6 +1108,35 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 相等即拒；专用子目录（DeliveryOptimization\
   # JarvisData、Windows Security\JarvisData）与普通同名
   # 目录照常放行。环境变量缺失为空值不误拒。
+  # 系统策略与设备状态根精确同拒（第一百六十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 161C 拒系统交付与安全状态根，但系统策略与设备状态根
+  # %ProgramData%\Microsoft\Group Policy（已应用组策略
+  # 缓存）、%ProgramData%\Microsoft\Windows\Maps（离线
+  # 地图）、%ProgramData%\Microsoft\Windows\
+  # DeviceMetadataStore（设备元数据包）与 %ProgramData%\
+  # Microsoft\Windows\Hyper-V（Hyper-V 虚拟机配置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落系统
+  # 策略与设备状态整树，卸载递归删连带删已应用策略、
+  # 离线地图、设备元数据与虚拟机配置，策略应用、地图、
+  # 设备呈现与虚拟化断裂。精确相等即拒；专用子目录
+  # （Group Policy\JarvisData、Hyper-V\JarvisData）与普通
+  # 同名目录照常放行。环境变量缺失为空值不误拒。
+  # 系统容器与外壳内容根精确同拒（第一百六十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 162C 拒系统策略与设备状态根，但系统容器与外壳内容根
+  # %ProgramData%\Microsoft\Windows\Containers（Windows
+  # 容器与 Sandbox 基础镜像/状态）、%ProgramData%\Microsoft\
+  # Windows\GameExplorer（游戏资源管理器元数据/封面）、
+  # %ProgramData%\Microsoft\Windows\Ringtones（系统铃声）
+  # 与 %ProgramData%\Microsoft\Windows\RetailDemo（零售
+  # 演示内容/状态）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落系统容器与外壳内容整树，卸载递归删连带
+  # 删容器镜像/状态、游戏元数据、系统铃声与零售演示内容，
+  # 容器/Sandbox、游戏资源管理器、铃声与零售演示状态断裂。
+  # 精确相等即拒；专用子目录（Containers\JarvisData、
+  # Ringtones\JarvisData）与普通同名目录照常放行。环境变量
+  # 缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -1170,7 +1236,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\DeliveryOptimization" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Provisioning" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Diagnosis" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows Security" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows Security" },
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Group Policy" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Maps" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\DeviceMetadataStore" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Hyper-V" },
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Containers" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\GameExplorer" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Ringtones" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\RetailDemo" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -445,8 +445,12 @@ def test_org_stage_island_fourth_batch():
         encoding="utf-8")
     for term in ("Paperclip", "MIT", "76e93e69", "layoutOrganization",
                  "routeReportingEdges", "buildOrgTree", "chainOfCommand",
-                 "showJarvisRoot"):
+                 "isOrgRoot"):
         assert term in layout_src, term
+    # CEO 汇报链定版（e1136fddd）：组织图根是 Hughes，旧 JARVIS
+    # 首席头 showJarvisRoot 已退役，不得回潮；链文案在 island 在位。
+    assert "showJarvisRoot" not in layout_src + src
+    assert "汇报链：成员 → 空间负责人 → CEO → Hughes" in src
     assert 'from "./org-layout"' in src
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]

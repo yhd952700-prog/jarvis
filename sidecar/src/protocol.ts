@@ -357,6 +357,8 @@ export const METHOD_SCHEMAS: Record<
   "briefing.morning": opMethod(1),
   "brief.daily": opMethod(1),
   "chaos.drill": opMethod(1),
+  "cost.metering": opMethod(1),
+  "suggest.c": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

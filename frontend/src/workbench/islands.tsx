@@ -4,7 +4,7 @@
 // adapter/store bridge — islands only render structured snapshots and emit
 // intents. No HTML-string channel: avatars, empty states, approvals and
 // suggestions all arrive as data and render as React nodes.
-import React from "react";
+import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { RichTextMount, type RichSource } from "./rich-text-mount";
@@ -59,10 +59,10 @@ interface Bridge {
 }
 declare global { interface Window { JarvisIslands?: unknown } }
 
-function Avatar({ employee }: { employee: IslandEmployee }) {
+function Avatar({ employee, picked }: { employee: IslandEmployee; picked?: boolean }) {
   return (
     <span className="av">
-      <span className={"face av-anim-" + employee.status}>
+      <span className={"face av-anim-" + employee.status + (picked ? " av-picked" : "")}>
         <img loading="lazy" decoding="async" src={employee.avatarSrc} alt={employee.avatarAlt} />
       </span>
       <span className="dot" style={{ background: employee.statusColor }} />
@@ -81,6 +81,11 @@ type RosterRow =
   | { kind: "bot"; employee: IslandEmployee }
   | { kind: "hidden"; count: number };
 function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
+  // Click feedback is a real user event: the picked mascot hops once
+  // (av-picked) as its chat opens. Status animation stays driven by
+  // employee.status only — no timer-faked working/thinking states.
+  const [pickedId, setPickedId] = useState("");
+  const pick = (id: string) => { setPickedId(id); bridge.onPick(id); };
   if (!snap.employees.length) {
     if (!snap.total && !snap.query)
       return (
@@ -126,8 +131,8 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
         const e = r.employee;
         return (
           <button className={"bot" + (snap.sel === e.id ? " sel" : "")} data-bot-id={e.id}
-            onClick={() => bridge.onPick(e.id)}>
-            <Avatar employee={e} />
+            onClick={() => pick(e.id)}>
+            <Avatar employee={e} picked={pickedId === e.id} />
             <span className="tx">
               <span className="nm"><b>{e.name}</b><span>{e.role}</span></span>
               {e.unread

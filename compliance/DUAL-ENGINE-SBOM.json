@@ -2584,6 +2584,36 @@
       "sbom_component_name": "paperclip/dual-engine-chaos-drill-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/cost/metering.py Python judgement deleted (cost metering judgement (mock metering env gate, mock usage record gate with enabled before negative-token before mock: prefix precedence, token int conversion precedence, savings comparison unknown-price selection in actual-then-baseline order with mock flag short-circuit and Python round-half-even 6-place costs, cap fuse bool coercion order with unknown-models fallback and unpriced note selection)); adapter extracts typed facts only (env flag raw value, comparison/conversion/truthiness probe outcomes, float reprs), model names/bot ids/status passthrough values never cross IPC; price lookup, BillingEngine estimate, bot_cap_status, ledger write, uuid and Space resolution stay Python data plane",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-cost-metering-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS cost metering judgement (mock metering env gate, mock usage record gate with enabled before negative-token before mock: prefix precedence, token int conversion precedence, savings comparison unknown-price selection in actual-then-baseline order with mock flag short-circuit and Python round-half-even 6-place costs, cap fuse bool coercion order with unknown-models fallback and unpriced note selection) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/cost-metering-judgement.ts (IPC cost.metering; Python adapter src/dual_engine/cost_metering_judgement.py + src/cost/metering.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-cost-metering-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/be_suggest_c.py Python judgement deleted (suggest-C judgement (export bundle verification problem selection/order and verified count, member checksum key ordering, plugin devkit scaffold slug shaping and package validation problem selection/order, email attachment metadata selection/truncation/mime precedence, calendar conflict overlap selection)); adapter extracts typed facts only (probe outcomes, counts, lengths, comparison results), member names/filenames/titles/manifest values never cross IPC; webhook signing, browser isolation keys, zip/sha256 probes and permission-manifest normalisation stay Python data plane",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-suggest-c-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS suggest-C judgement (export bundle verification problem selection/order and verified count, member checksum key ordering, plugin devkit scaffold slug shaping and package validation problem selection/order, email attachment metadata selection/truncation/mime precedence, calendar conflict overlap selection) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/suggest-c-judgement.ts (IPC suggest.c; Python adapter src/dual_engine/suggest_c_judgement.py + src/gateway/be_suggest_c.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-suggest-c-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

@@ -56,8 +56,11 @@ def test_drawer_source_honesty():
 
 def test_drawer_group_rows_complete():
     # 抽屉现行行（Row k= 锚定，防同名文案在别处冒充抽屉行在位）
+    # CEO 汇报链定版（e1136fddd）：旧「协作角色」行退役，身份组现行
+    # 身份/岗位/汇报对象/汇报链四行，归属空间 CEO 显示全部空间。
     for label in (
-        '<Row k="职责"', '<Row k="协作角色"', '<Row k="归属空间"',
+        '<Row k="职责"', '<Row k="身份"', '<Row k="岗位"',
+        '<Row k="汇报对象"', '<Row k="汇报链"', '<Row k="归属空间"',
         '<Row k="记忆开关"', '<Row k="Skills"', '<Row k="连接应用"',
         '<Row k="插件 / 扩展"', '<Row k="工具" v={catTxt} />',
         '<Row k="权限"', '<Row k="审批"', '<Row k="保留边界"',

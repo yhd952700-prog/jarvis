@@ -224,7 +224,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 186 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 188 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3195,6 +3195,37 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （Python 适配 src/dual_engine/chaos_drill_judgement.py，
   仅 typed facts 进 IPC，
   错误/detail原文/路径/队列内容不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine cost metering judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/cost-metering-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  成本计量判定（mock启用门/负token门/mock:前缀、节省对比未知价
+  与round6、熔断bool归一与note选取）
+  自 Python cost/metering.py 移入本核
+  （Python 适配 src/dual_engine/cost_metering_judgement.py，
+  仅 typed facts 进 IPC，
+  模型名/bot_id/状态透传值不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine suggest-C judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/suggest-c-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  建议C判定（整包验证problems序/校验计数、成员校验和排序、
+  插件脚手架slug/套件校验、邮件附件选取/截断/mime优先序、
+  日历冲突重叠判定）
+  自 Python gateway/be_suggest_c.py 移入本核
+  （Python 适配 src/dual_engine/suggest_c_judgement.py，
+  仅 typed facts 进 IPC，
+  成员名/文件名/标题/清单原文不进 IPC 本地回填，核心不可用
   fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

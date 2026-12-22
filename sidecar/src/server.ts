@@ -205,6 +205,8 @@ import { dispatchCodeGraph } from "./code-graph-judgement.ts";
 import { dispatchMorningBriefing } from "./morning-briefing-judgement.ts";
 import { dispatchDailyBrief } from "./daily-brief-judgement.ts";
 import { dispatchChaosDrill } from "./chaos-drill-judgement.ts";
+import { dispatchCostMetering } from "./cost-metering-judgement.ts";
+import { dispatchSuggestC } from "./suggest-c-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -643,7 +645,9 @@ async function dispatch(
     case "code.graph":
     case "briefing.morning":
     case "brief.daily":
-    case "chaos.drill": {
+    case "chaos.drill":
+    case "cost.metering":
+    case "suggest.c": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1605,6 +1609,18 @@ async function dispatch(
                                               })
                                           : method === "chaos.drill"
                                             ? dispatchChaosDrill({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "cost.metering"
+                                            ? dispatchCostMetering({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "suggest.c"
+                                            ? dispatchSuggestC({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -10,20 +10,62 @@
 - 额度上限熔断判定与聊天热路径同一口径（``a2a.bot_cap_status``）；
   未定价用量不参与熔断（BUDGET_GUARD_NOTE），判定结果如实带 note。
 - 不改 provider 基座 / chat_stream（P2(b) 边界，本轮不实施）。
+- 计量判定（mock 启用门/负 token 门/mock: 前缀、节省对比未知价
+  与 round6、熔断 bool 归一与 note 选取）唯一权威是 TS 核心
+  ``sidecar/src/cost-metering-judgement.ts``（IPC
+  ``cost.metering``，dual162 A）；本模块只做探针与 typed facts
+  提取，模型名/bot_id/状态透传值不进 IPC 本地回填，探针异常按
+  TS 选定的来源本地重抛，核心不可用 fail-closed 不编判定。
 """
 
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 from uuid import uuid4
+
+from src.dual_engine.cost_metering_judgement import judge as _judge
 
 MOCK_ENV = "JARVIS_MOCK_METERING"
 MOCK_MODEL_PREFIX = "mock:"
 
 
+def _probe(fn: Callable[[], Any]) -> tuple[dict[str, Any], Any,
+                                             BaseException | None]:
+    """Truthiness probe outcome fact; value/exception stay local."""
+    try:
+        value = fn()
+    except Exception as exc:  # noqa: BLE001 - outcome is the fact
+        return {"error": True, "truthy": False}, None, exc
+    try:
+        truthy = bool(value)
+    except Exception as exc:  # noqa: BLE001 - outcome is the fact
+        return {"error": True, "truthy": False}, value, exc
+    return {"error": False, "truthy": truthy}, value, None
+
+
+def _prefix_probe(model: Any) -> tuple[dict[str, Any],
+                                        BaseException | None]:
+    fact, _value, exc = _probe(
+        lambda: model.startswith(MOCK_MODEL_PREFIX))
+    return {"error": fact["error"], "has_prefix": fact["truthy"]}, exc
+
+
+def _raise_selected(outcome: dict[str, Any],
+                    errors: dict[str, BaseException | None]) -> None:
+    source = outcome.get("error_source")
+    if source:
+        exc = errors.get(str(source))
+        if exc is not None:
+            raise exc
+        raise RuntimeError(f"cost metering probe failed: {source}")
+
+
 def mock_metering_enabled() -> bool:
-    return os.environ.get(MOCK_ENV, "").strip() == "1"
+    outcome = _judge("mock_enabled",
+                     {"env_raw": os.environ.get(MOCK_ENV)})
+    return outcome.get("enabled") is True
 
 
 def record_mock_usage(
@@ -32,25 +74,58 @@ def record_mock_usage(
     tokens_in: int,
     tokens_out: int,
     model: str = "mock-provider",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """记一条 mock 用量（默认关；开启才写账本，模型名强制 mock: 前缀）。"""
-    if not mock_metering_enabled():
+    tin_fact, _v, tin_exc = _probe(lambda: tokens_in < 0)
+    tout_fact: dict[str, Any] | None = None
+    tout_exc: BaseException | None = None
+    if not tin_fact["error"] and not tin_fact["truthy"]:
+        tout_fact, _v, tout_exc = _probe(lambda: tokens_out < 0)
+    model_fact, model_exc = _prefix_probe(model)
+    outcome = _judge("record_gate", {
+        "env_raw": os.environ.get(MOCK_ENV),
+        "tin_cmp": tin_fact,
+        "tout_cmp": tout_fact,
+        "model": model_fact,
+    })
+    _raise_selected(outcome, {"tin_cmp": tin_exc, "tout_cmp": tout_exc,
+                              "model": model_exc})
+    if outcome.get("failure") == "disabled":
         raise PermissionError(
             "mock 计量未开启（JARVIS_MOCK_METERING=1 才允许写入 mock 用量）"
         )
-    if tokens_in < 0 or tokens_out < 0:
+    if outcome.get("failure") == "negative":
         raise ValueError("token 数不能为负")
+    mock_model = model if outcome.get("prefix_action") == "keep" \
+        else MOCK_MODEL_PREFIX + model
+    actor = str(bot_id)
+    key_owner = str(bot_id)
+
+    def _int_probe(value: Any) -> tuple[dict[str, Any],
+                                         BaseException | None]:
+        try:
+            return {"error": False, "value": str(int(value))}, None
+        except Exception as exc:  # noqa: BLE001 - outcome is the fact
+            return {"error": True, "value": "0"}, exc
+
+    tin_int, tin_int_exc = _int_probe(tokens_in)
+    tout_int, tout_int_exc = _int_probe(tokens_out)
+    tokens = _judge("record_tokens",
+                    {"tin_int": tin_int, "tout_int": tout_int})
+    _raise_selected(tokens, {"tin_int": tin_int_exc,
+                             "tout_int": tout_int_exc})
     from src.gateway.account_usage import _default_space_resolver, record_usage
 
-    mock_model = model if model.startswith(MOCK_MODEL_PREFIX) else MOCK_MODEL_PREFIX + model
+    session_id = f"workbench-{bot_id}"
+    correlation_id = f"mock-metering:{uuid4()}"
     ok = record_usage(
-        actor=str(bot_id),
-        key_owner=str(bot_id),
+        actor=actor,
+        key_owner=key_owner,
         model=mock_model,
-        tokens_in=int(tokens_in),
-        tokens_out=int(tokens_out),
-        session_id=f"workbench-{bot_id}",
-        correlation_id=f"mock-metering:{uuid4()}",
+        tokens_in=int(tokens["tokens_in"]),
+        tokens_out=int(tokens["tokens_out"]),
+        session_id=session_id,
+        correlation_id=correlation_id,
         estimated=True,
         space_id=_default_space_resolver(str(bot_id)),
     )
@@ -59,13 +134,13 @@ def record_mock_usage(
         "recorded": bool(ok),
         "bot_id": str(bot_id),
         "model": mock_model,
-        "tokens_in": int(tokens_in),
-        "tokens_out": int(tokens_out),
+        "tokens_in": int(tokens["tokens_in"]),
+        "tokens_out": int(tokens["tokens_out"]),
         "note": "mock 计量（非真实模型调用）；费用未知价，不计入真实花费",
     }
 
 
-def _estimate(model: str, tokens_in: int, tokens_out: int, price_table: Optional[Dict[str, float]]):
+def _estimate(model: str, tokens_in: int, tokens_out: int, price_table: dict[str, float] | None):
     from src.ai.economy import BillingEngine
     from src.gateway.account_usage import _price_table
 
@@ -79,60 +154,128 @@ def savings_estimate(
     tokens_out: int,
     actual_model: str,
     baseline_model: str,
-    price_table: Optional[Dict[str, float]] = None,
-) -> Dict[str, Any]:
+    price_table: dict[str, float] | None = None,
+) -> dict[str, Any]:
     """节省对比（与 E2 成本对比 310 对齐）：实际模型 vs 基线模型同量试算。
 
     任一模型价格未知 → savings 为 None + 未知价，绝不报 0。
     """
     actual = _estimate(actual_model, tokens_in, tokens_out, price_table)
     baseline = _estimate(baseline_model, tokens_in, tokens_out, price_table)
-    unknown = [m for m, c in ((actual_model, actual), (baseline_model, baseline)) if c is None]
-    if unknown:
-        return {
-            "mock": actual_model.startswith(MOCK_MODEL_PREFIX)
-            or baseline_model.startswith(MOCK_MODEL_PREFIX),
-            "actual_model": actual_model,
-            "baseline_model": baseline_model,
-            "actual_cost": None if actual is None else round(float(actual), 6),
-            "baseline_cost": None if baseline is None else round(float(baseline), 6),
-            "savings": None,
-            "pricing_status": "unknown_price",
-            "unknown_models": unknown,
-            "message": "未知价：价格表没有该模型，节省无法计算（不报 0）",
-        }
+
+    def _cost_fact(cost: Any) -> tuple[dict[str, Any],
+                                       BaseException | None]:
+        if cost is None:
+            return {"is_none": True,
+                    "float_probe": {"error": False, "repr": "0"}}, None
+        try:
+            return {"is_none": False,
+                    "float_probe": {"error": False,
+                                    "repr": repr(float(cost))}}, None
+        except Exception as exc:  # noqa: BLE001 - outcome is the fact
+            return {"is_none": False,
+                    "float_probe": {"error": True, "repr": "0"}}, exc
+
+    actual_fact, actual_exc = _cost_fact(actual)
+    baseline_fact, baseline_exc = _cost_fact(baseline)
+    actual_model_fact, actual_model_exc = _prefix_probe(actual_model)
+    baseline_model_fact, baseline_model_exc = _prefix_probe(baseline_model)
+    outcome = _judge("savings", {
+        "actual": actual_fact,
+        "baseline": baseline_fact,
+        "actual_model": actual_model_fact,
+        "baseline_model": baseline_model_fact,
+    })
+    _raise_selected(outcome, {
+        "actual_float": actual_exc, "baseline_float": baseline_exc,
+        "actual_model": actual_model_exc,
+        "baseline_model": baseline_model_exc})
+    unknown = []
+    if outcome.get("unknown_actual") is True:
+        unknown.append(actual_model)
+    if outcome.get("unknown_baseline") is True:
+        unknown.append(baseline_model)
     return {
-        "mock": actual_model.startswith(MOCK_MODEL_PREFIX)
-        or baseline_model.startswith(MOCK_MODEL_PREFIX),
+        "mock": outcome.get("mock") is True,
         "actual_model": actual_model,
         "baseline_model": baseline_model,
-        "actual_cost": round(float(actual), 6),
-        "baseline_cost": round(float(baseline), 6),
-        "savings": round(float(baseline) - float(actual), 6),
-        "pricing_status": "priced",
-        "unknown_models": [],
-        "message": "",
+        "actual_cost": None if outcome.get("actual_cost") is None
+        else float(outcome["actual_cost"]),
+        "baseline_cost": None if outcome.get("baseline_cost") is None
+        else float(outcome["baseline_cost"]),
+        "savings": None if outcome.get("savings") is None
+        else float(outcome["savings"]),
+        "pricing_status": outcome.get("pricing_status"),
+        "unknown_models": unknown,
+        "message": "未知价：价格表没有该模型，节省无法计算（不报 0）"
+        if outcome.get("message_kind") == "unknown" else "",
     }
 
 
-def cap_fuse_check(bot_id: str) -> Dict[str, Any]:
+def cap_fuse_check(bot_id: str) -> dict[str, Any]:
     """额度上限熔断判定（与聊天热路径 bot_cap_status 同一口径）。"""
     from src.gateway.a2a import bot_cap_status
 
     status = bot_cap_status(bot_id)
+    errors: dict[str, BaseException | None] = {}
+    params: dict[str, Any] = {}
+    values: dict[str, Any] = {}
+
+    try:
+        bot_id_text: str | None = str(bot_id)
+        params["bot_id"] = {"get_error": False, "truthy": False,
+                            "truthy_error": False}
+    except Exception as exc:  # noqa: BLE001 - outcome is the fact
+        bot_id_text = None
+        params["bot_id"] = {"get_error": True, "truthy": False,
+                            "truthy_error": False}
+        errors["bot_id_get"] = exc
+
+    def _field(name: str, key: str, needs_truthy: bool) -> None:
+        try:
+            value = status.get(key)
+        except Exception as exc:  # noqa: BLE001 - outcome is the fact
+            params[name] = {"get_error": True, "truthy": False,
+                            "truthy_error": False}
+            errors[f"{name}_get"] = exc
+            values[name] = None
+            return
+        values[name] = value
+        truthy = False
+        truthy_error = False
+        if needs_truthy:
+            try:
+                truthy = bool(value)
+            except Exception as exc:  # noqa: BLE001 - outcome fact
+                truthy_error = True
+                errors[f"{name}_truthy"] = exc
+        params[name] = {"get_error": False, "truthy": truthy,
+                        "truthy_error": truthy_error}
+
+    _field("capped", "capped", True)
+    _field("warning", "warning", True)
+    _field("cap_usd", "cap_usd", False)
+    _field("cost", "cost", False)
+    _field("cost_complete", "cost_complete", False)
+    _field("unknown_models", "unknown_models", True)
+    _field("usage_ratio", "usage_ratio", False)
+    _field("cost_complete_again", "cost_complete", True)
+    outcome = _judge("cap_fuse", params)
+    _raise_selected(outcome, errors)
     return {
-        "bot_id": str(bot_id),
-        "capped": bool(status.get("capped")),
-        "warning": bool(status.get("warning")),
-        "cap_usd": status.get("cap_usd"),
-        "cost": status.get("cost"),
-        "cost_complete": status.get("cost_complete"),
-        "unknown_models": status.get("unknown_models") or [],
-        "usage_ratio": status.get("usage_ratio"),
+        "bot_id": bot_id_text,
+        "capped": outcome.get("capped") is True,
+        "warning": outcome.get("warning") is True,
+        "cap_usd": values["cap_usd"],
+        "cost": values["cost"],
+        "cost_complete": values["cost_complete"],
+        "unknown_models": values["unknown_models"]
+        if outcome.get("unknown_source") == "status" else [],
+        "usage_ratio": values["usage_ratio"],
         "note": (
             "未定价模型只统计用量、不参与预算拦截（费用未知，既不按 0 元放行，"
             "也不因缺价拒绝）"
-            if not status.get("cost_complete")
+            if outcome.get("note_kind") == "unpriced"
             else ""
         ),
     }

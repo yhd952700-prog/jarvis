@@ -22,76 +22,275 @@ from fastapi import APIRouter
 
 
 # ---------------------------------------------------------------- 整包验证
-def verify_export_archive(data: bytes) -> Dict[str, Any]:
-    """导入前验证整包：格式、成员路径安全、逐成员 sha256（清单有则核）。"""
-    problems: List[str] = []
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import suggest_c_judgement as contract
+
+    return contract.judge(method, params)
+
+
+def verify_export_archive(data: bytes) -> dict[str, Any]:
+    """导入前验证整包：格式、成员路径安全、逐成员 sha256（清单有则核）。
+
+    判定（problems 选取与序、校验计数、format 门、清单成员
+    缺失/不符序、import_supported 排序）唯一权威是 TS 核心
+    ``sidecar/src/suggest-c-judgement.ts``（双引擎 163A，IPC
+    ``suggest.c``，global_legacy 信封）；本函数只做 zip/json/
+    sha256 探针与文案本地回填，成员名/清单原文不进 IPC。
+    核心不可用 fail-closed 抛错，绝不编造验证结论。
+    """
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
-        return {"ok": False, "problems": ["不是有效的 ZIP 整包"], "members": 0}
+        verdict = _judge("bundle_verify", {"bad_zip": True})
+        return {"ok": False, "problems": ["不是有效的 ZIP 整包"],
+                "members": 0}
     names = archive.namelist()
-    for name in names:
-        if name.startswith("/") or ".." in Path(name).parts:
-            problems.append(f"成员路径不安全：{name}")
-    manifest: Dict[str, Any] = {}
+    unsafe = [name.startswith("/") or ".." in Path(name).parts
+              for name in names]
+    manifest: Any = {}
+    manifest_state = "ok"
     if "manifest.json" not in names:
-        problems.append("缺 manifest.json")
+        manifest_state = "missing"
     else:
         try:
             manifest = json.loads(archive.read("manifest.json"))
         except Exception:
+            manifest_state = "parse_error"
+            manifest = {}
+    errors: dict[str, Exception] = {}
+    manifest_truthy = bool(manifest)
+    format_ok = False
+    manifest_error = None
+    if manifest_truthy:
+        try:
+            format_ok = str(manifest.get("format") or "").startswith(
+                "jarvis.")
+        except Exception as exc:  # 非 dict 清单在 format 读处抛
+            manifest_error = "format_get"
+            errors["manifest_format_get"] = exc
+    checksums: Any = {}
+    if manifest_error is None:
+        try:
+            checksums = manifest.get("member_sha256") or {}
+        except Exception as exc:  # falsy 非 dict 清单在此抛
+            manifest_error = "checksums_get"
+            errors["manifest_checksums_get"] = exc
+    checksum_rows: list[dict[str, Any]] = []
+    checksum_names: list[Any] = []
+    checksums_error = False
+    if manifest_error is None:
+        try:
+            items = list(checksums.items())
+        except Exception as exc:
+            checksums_error = True
+            errors["checksums_items"] = exc
+            items = []
+        for name, expected in items:
+            checksum_names.append(name)
+            row: dict[str, Any] = {"present": name in names,
+                                   "match": False, "read_error": False}
+            if row["present"]:
+                try:
+                    actual = hashlib.sha256(
+                        archive.read(name)).hexdigest()
+                    row["match"] = hmac.compare_digest(
+                        actual, str(expected))
+                except Exception as exc:
+                    row["read_error"] = True
+                    errors[f"checksum_read:{len(checksum_rows)}"] = exc
+            checksum_rows.append(row)
+    import_keys: list[str] = []
+    import_error = False
+    if manifest_error is None and not checksums_error:
+        try:
+            import_keys = list(
+                (manifest.get("import_supported") or {}).keys())
+        except Exception as exc:
+            import_error = True
+            errors["import_supported_keys"] = exc
+    verdict = _judge("bundle_verify", {
+        "bad_zip": False,
+        "member_count": len(names),
+        "unsafe": unsafe,
+        "manifest_state": manifest_state,
+        "manifest_truthy": manifest_truthy,
+        "format_ok": format_ok,
+        "manifest_error": manifest_error,
+        "checksums_error": checksums_error,
+        "checksums": checksum_rows,
+        "import_supported_error": import_error,
+        "import_supported_keys": import_keys,
+    })
+    if verdict.get("error_source"):
+        raise errors[verdict["error_source"]]
+    problems: list[str] = []
+    for problem in verdict["problems"]:
+        code = problem["code"]
+        if code == "unsafe_member":
+            problems.append(
+                f"成员路径不安全：{names[problem['index']]}")
+        elif code == "manifest_missing":
+            problems.append("缺 manifest.json")
+        elif code == "manifest_parse":
             problems.append("manifest.json 不是有效 JSON")
-    if manifest and not str(manifest.get("format") or "").startswith("jarvis."):
-        problems.append("manifest format 不是 JARVIS 整包格式")
-    checksums = manifest.get("member_sha256") or {}
-    verified = 0
-    for name, expected in checksums.items():
-        if name not in names:
-            problems.append(f"清单成员缺失：{name}")
-            continue
-        actual = hashlib.sha256(archive.read(name)).hexdigest()
-        if not hmac.compare_digest(actual, str(expected)):
-            problems.append(f"成员校验和不符：{name}")
-        else:
-            verified += 1
-    return {"ok": not problems, "problems": problems,
-            "members": len(names), "verified_members": verified,
-            "format": manifest.get("format"),
-            "import_supported": sorted((manifest.get("import_supported") or {}).keys())}
+        elif code == "format":
+            problems.append("manifest format 不是 JARVIS 整包格式")
+        elif code == "checksum_missing":
+            problems.append(
+                f"清单成员缺失：{checksum_names[problem['index']]}")
+        elif code == "checksum_mismatch":
+            problems.append(
+                f"成员校验和不符：{checksum_names[problem['index']]}")
+    return {"ok": verdict["ok"], "problems": problems,
+            "members": verdict["members"],
+            "verified_members": verdict["verified_members"],
+            "format": manifest.get("format")
+            if isinstance(manifest, dict) else None,
+            "import_supported": verdict["import_supported"]}
 
 
-def member_checksums(members: Dict[str, bytes]) -> Dict[str, str]:
-    return {name: hashlib.sha256(content).hexdigest()
-            for name, content in sorted(members.items())}
+def member_checksums(members: dict[str, bytes]) -> dict[str, str]:
+    """成员校验和：键序判定归 TS 核心，sha256 探针留本地。"""
+    errors: dict[str, Exception] = {}
+    keys: list[Any] = []
+    hashes: list[str] = []
+    hash_errors: list[bool] = []
+    sort_error = False
+    try:
+        items = list(members.items())
+        keys = [name for name, _ in items]
+        sorted(keys)
+    except Exception as exc:
+        sort_error = True
+        errors["sort_keys"] = exc
+        items = []
+    for index, (_name, content) in enumerate(items):
+        try:
+            hashes.append(hashlib.sha256(content).hexdigest())
+            hash_errors.append(False)
+        except Exception as exc:
+            hashes.append("")
+            hash_errors.append(True)
+            errors[f"hash:{index}"] = exc
+    verdict = _judge("member_checksums", {
+        "sort_error": sort_error,
+        "keys": [{"kind": "num" if isinstance(k, (int, float))
+                  and not isinstance(k, bool) else "str",
+                  "text": repr(k) if isinstance(k, float) else str(k)}
+                 for k in keys],
+        "hash_errors": hash_errors,
+    })
+    if verdict.get("error_source"):
+        raise errors[verdict["error_source"]]
+    return {keys[i]: hashes[i] for i in verdict["order"]}
 
 
 # ---------------------------------------------------------------- 插件套件
-def plugin_scaffold(name: str) -> Dict[str, Any]:
-    """插件开发套件脚手架：清单模板（权限声明走 skill_manifest 词表）。"""
-    slug = "".join(c if c.isalnum() or c in "-_" else "-" for c in name.strip().lower())
-    return {"name": slug or "my-plugin", "version": "0.1.0",
+def plugin_scaffold(name: str) -> dict[str, Any]:
+    """插件开发套件脚手架：清单模板（权限声明走 skill_manifest 词表）。
+
+    slug 判定归 TS 核心；strip/lower/isalnum 探针留本地，
+    原名不进 IPC、逐字本地回填。
+    """
+    errors: dict[str, Exception] = {}
+    lowered = ""
+    name_error = False
+    try:
+        lowered = name.strip().lower()
+    except Exception as exc:
+        name_error = True
+        errors["name"] = exc
+    chars: list[dict[str, Any]] = []
+    lowered_chars: list[Any] = []
+    if not name_error:
+        try:
+            lowered_chars = list(lowered)
+        except Exception as exc:
+            name_error = True
+            errors["name"] = exc
+    for index, ch in enumerate(lowered_chars):
+        row: dict[str, Any] = {"alnum": False, "dash": ch == "-",
+                               "underscore": ch == "_", "error": False}
+        try:
+            row["alnum"] = bool(ch.isalnum())
+        except Exception as exc:
+            row["error"] = True
+            errors[f"char:{index}"] = exc
+        chars.append(row)
+    verdict = _judge("plugin_scaffold", {
+        "name_error": name_error, "chars": chars})
+    if verdict.get("error_source"):
+        raise errors[verdict["error_source"]]
+    slug = "".join(
+        ch if action == "keep" else "-"
+        for ch, action in zip(lowered_chars, verdict["actions"]))
+    return {"name": "my-plugin" if verdict["fallback"] else slug,
+            "version": "0.1.0",
             "description": "", "entry": "main.py",
-            "permissions": {"actions": [], "files": [], "accounts": [], "network": []},
+            "permissions": {"actions": [], "files": [], "accounts": [],
+                            "network": []},
             "tests": ["tests/test_plugin.py"]}
 
 
-def plugin_validate(package: Dict[str, Any]) -> Dict[str, Any]:
-    """套件校验：结构 + 权限清单规范化 + 入口/测试文件声明齐全。"""
+def plugin_validate(package: dict[str, Any]) -> dict[str, Any]:
+    """套件校验：结构 + 权限清单规范化 + 入口/测试文件声明齐全。
+
+    problems 选取与序归 TS 核心；权限清单规范化仍归
+    skill_manifest 既有 TS 核，包原文不进 IPC。
+    """
     from .skill_manifest import SkillManifestError, normalize_permission_manifest
-    problems: List[str] = []
-    for field in ("name", "version", "entry"):
-        if not str(package.get(field) or "").strip():
-            problems.append(f"缺 {field}")
+
+    errors: dict[str, Exception] = {}
+    field_names = ("name", "version", "entry")
+    fields: list[dict[str, Any]] = []
+    for index, field in enumerate(field_names):
+        row: dict[str, Any] = {"error": False, "present": False}
+        try:
+            row["present"] = bool(
+                str(package.get(field) or "").strip())
+        except Exception as exc:
+            row["error"] = True
+            errors[f"field:{index}"] = exc
+        fields.append(row)
     manifest = None
+    manifest_state = "ok"
+    manifest_problem = ""
     try:
-        manifest = normalize_permission_manifest(package.get("permissions"))
+        manifest = normalize_permission_manifest(
+            package.get("permissions"))
     except SkillManifestError as exc:
-        problems.append(str(exc))
-    if not package.get("tests"):
-        problems.append("缺 tests 声明（套件要求带测试）")
-    return {"ok": not problems, "problems": problems,
+        manifest_state = "skill_error"
+        manifest_problem = str(exc)
+    except Exception as exc:
+        manifest_state = "other_error"
+        errors["manifest"] = exc
+    tests_present = False
+    tests_error = False
+    try:
+        tests_present = bool(package.get("tests"))
+    except Exception as exc:
+        tests_error = True
+        errors["tests"] = exc
+    verdict = _judge("plugin_validate", {
+        "fields": fields,
+        "manifest_state": manifest_state,
+        "tests_error": tests_error,
+        "tests_present": tests_present,
+    })
+    if verdict.get("error_source"):
+        raise errors[verdict["error_source"]]
+    problems: list[str] = []
+    for problem in verdict["problems"]:
+        if problem["code"] == "missing_field":
+            problems.append(f"缺 {field_names[problem['index']]}")
+        elif problem["code"] == "manifest_error":
+            problems.append(manifest_problem)
+        elif problem["code"] == "missing_tests":
+            problems.append("缺 tests 声明（套件要求带测试）")
+    return {"ok": verdict["ok"], "problems": problems,
             "permission_manifest": manifest,
-            "requires_approval": (manifest or {}).get("requires_approval", [])}
+            "requires_approval": (manifest or {}).get(
+                "requires_approval", [])}
 
 
 # ---------------------------------------------------------------- Webhook 投递
@@ -201,33 +400,145 @@ class WebhookDeliveryStore:
 
 
 # ---------------------------------------------------------------- 邮件/日历
-def email_attachment_meta(message: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """邮件附件元数据入箱（只元数据不下载正文，下载走审批）。"""
-    out = []
-    for att in message.get("attachments") or []:
-        if isinstance(att, dict) and att.get("filename"):
-            out.append({"filename": str(att["filename"])[:200],
-                        "mime": str(att.get("mime") or att.get("mimeType") or ""),
-                        "size": int(att.get("size") or 0)})
+def email_attachment_meta(message: dict[str, Any]) -> list[dict[str, Any]]:
+    """邮件附件元数据入箱（只元数据不下载正文，下载走审批）。
+
+    选取/截断/mime 优先序判定归 TS 核心；文件名/mime 原文
+    不进 IPC、本地回填。
+    """
+    errors: dict[str, Exception] = {}
+    attachments: Any = []
+    message_error = False
+    attachments_error = False
+    try:
+        attachments = message.get("attachments") or []
+    except Exception as exc:
+        message_error = True
+        errors["message_get"] = exc
+    items: list[dict[str, Any]] = []
+    refill: list[dict[str, Any]] = []
+    if not message_error:
+        try:
+            attachment_list = list(attachments)
+        except Exception as exc:
+            attachments_error = True
+            errors["attachments_iter"] = exc
+            attachment_list = []
+        for index, att in enumerate(attachment_list):
+            row: dict[str, Any] = {
+                "is_dict": isinstance(att, dict),
+                "filename_truthy": False, "error": None,
+                "filename_len": 0, "mime_truthy": False,
+                "mime_type_truthy": False, "size_truthy": False,
+                "size": "0",
+            }
+            fill: dict[str, Any] = {"filename": "", "mime": "",
+                                    "mime_type": ""}
+            if row["is_dict"]:
+                try:
+                    filename = att.get("filename")
+                    row["filename_truthy"] = bool(filename)
+                    if row["filename_truthy"]:
+                        fill["filename"] = str(filename)
+                        row["filename_len"] = len(fill["filename"])
+                        mime = att.get("mime")
+                        row["mime_truthy"] = bool(mime)
+                        if row["mime_truthy"]:
+                            fill["mime"] = str(mime)
+                        else:
+                            mime_type = att.get("mimeType")
+                            row["mime_type_truthy"] = bool(mime_type)
+                            if row["mime_type_truthy"]:
+                                fill["mime_type"] = str(mime_type)
+                        size = att.get("size")
+                        row["size_truthy"] = bool(size)
+                        row["size"] = str(int(size or 0))
+                except Exception as exc:
+                    row["error"] = "probe"
+                    errors[f"item:{index}:probe"] = exc
+            items.append(row)
+            refill.append(fill)
+    verdict = _judge("email_meta", {
+        "message_error": message_error,
+        "attachments_error": attachments_error,
+        "items": items,
+    })
+    if verdict.get("error_source"):
+        raise errors[verdict["error_source"]]
+    out: list[dict[str, Any]] = []
+    for selected in verdict["selected"]:
+        fill = refill[selected["index"]]
+        mime = {"mime": fill["mime"],
+                "mime_type": fill["mime_type"],
+                "empty": ""}[selected["mime_source"]]
+        out.append({
+            "filename": fill["filename"][:selected["filename_take"]],
+            "mime": mime,
+            "size": int(selected["size"]),
+        })
     return out
 
 
-def calendar_conflicts(events: List[Any], start: datetime,
-                       end: Optional[datetime]) -> List[Dict[str, Any]]:
-    """日程冲突判定：与既有事件时间重叠即冲突（同账号面由调用方过滤）。"""
-    new_end = end or start
-    out = []
-    for event in events:
-        ev_start = getattr(event, "start", None)
-        ev_end = getattr(event, "end", None) or ev_start
-        if ev_start is None:
-            continue
-        if start < ev_end and ev_start < new_end:
-            out.append({"id": getattr(event, "id", ""),
-                        "title": getattr(event, "title", ""),
-                        "start": ev_start.isoformat(),
-                        "end": ev_end.isoformat()})
-    return out
+def calendar_conflicts(events: list[Any], start: datetime,
+                       end: Optional[datetime]) -> list[dict[str, Any]]:
+    """日程冲突判定：与既有事件时间重叠即冲突（同账号面由调用方过滤）。
+
+    重叠选取判定归 TS 核心；标题/id 原文不进 IPC、本地回填，
+    比较/isoformat 探针留本地、异常按旧序本地重抛。
+    """
+    errors: dict[str, Exception] = {}
+    end_truthy = False
+    end_error = False
+    new_end = start
+    try:
+        end_truthy = bool(end)
+        new_end = end or start
+    except Exception as exc:
+        end_error = True
+        errors["end_truthiness"] = exc
+    rows: list[dict[str, Any]] = []
+    refill: list[dict[str, Any]] = []
+    event_list: list[Any] = []
+    if not end_error:
+        try:
+            event_list = list(events)
+        except Exception as exc:
+            # 旧实现迭代 events 时抛；以首事件错误形态回放。
+            rows.append({"start_none": False, "error": "iter",
+                         "cmp1": False, "cmp2": False})
+            refill.append({})
+            errors["event:0:iter"] = exc
+            event_list = []
+    for index, event in enumerate(event_list):
+        row: dict[str, Any] = {"start_none": False, "error": None,
+                               "cmp1": False, "cmp2": False}
+        fill: dict[str, Any] = {}
+        try:
+            ev_start = getattr(event, "start", None)
+            ev_end = getattr(event, "end", None) or ev_start
+            if ev_start is None:
+                row["start_none"] = True
+            else:
+                row["cmp1"] = bool(start < ev_end)
+                if row["cmp1"]:
+                    row["cmp2"] = bool(ev_start < new_end)
+                if row["cmp1"] and row["cmp2"]:
+                    fill = {"id": getattr(event, "id", ""),
+                            "title": getattr(event, "title", ""),
+                            "start": ev_start.isoformat(),
+                            "end": ev_end.isoformat()}
+        except Exception as exc:
+            row["error"] = "probe"
+            errors[f"event:{index}:probe"] = exc
+        rows.append(row)
+        refill.append(fill)
+    verdict = _judge("calendar_conflicts", {
+        "end_truthy": end_truthy, "end_error": end_error,
+        "events": rows,
+    })
+    if verdict.get("error_source"):
+        raise errors[verdict["error_source"]]
+    return [refill[i] for i in verdict["conflicts"]]
 
 
 # ---------------------------------------------------------------- 浏览器隔离

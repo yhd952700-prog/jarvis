@@ -76,18 +76,15 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       setBusy(false);
     }
   }
-  return (
-    <div className="jc-create" ref={boxRef} role="dialog"
-      aria-modal="true" tabIndex={-1}
-      aria-label={first ? "创建第一位 Bot" : "创建一位 AI 员工"}>
-      <button type="button" className="modal-close" aria-label="关闭"
-        onClick={() => bridge.onClose()}>×</button>
-      <h3>{first ? "创建第一位 Bot" : "创建一位 AI 员工"}</h3>
-      <p className="sub">名字、一句话职责、吉祥物都由你定。</p>
-      <p className="field-hint" id="fIdentityLabel">
+  // Identity three-way selector: always visible at the top of the
+  // dialog AND inside the 身份组织 group, so wherever Hughes looks
+  // the CEO/空间负责人/成员 buttons are there to click — never
+  // text-only inside the fold (Hughes screenshot 2026-12-22).
+  const identitySeg = (
+    <>
+      <p className="field-hint">
         身份（三选一{first ? "，第一位默认 CEO" : ""}）</p>
-      <div className="jc-identity-seg" role="radiogroup"
-        aria-labelledby="fIdentityLabel">
+      <div className="jc-identity-seg" role="radiogroup" aria-label="身份">
         {([["chief", "CEO"], ["lead", "空间负责人"], ["member", "成员"]] as const).map(
           ([v, label]) => (
             <button key={v} type="button" role="radio"
@@ -96,6 +93,17 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
               onClick={() => setIdentity(v)}>{label}</button>
           ))}
       </div>
+    </>
+  );
+  return (
+    <div className="jc-create" ref={boxRef} role="dialog"
+      aria-modal="true" tabIndex={-1}
+      aria-label={first ? "创建第一位 Bot" : "创建一位 AI 员工"}>
+      <button type="button" className="modal-close" aria-label="关闭"
+        onClick={() => bridge.onClose()}>×</button>
+      <h3>{first ? "创建第一位 Bot" : "创建一位 AI 员工"}</h3>
+      <p className="sub">名字、一句话职责、吉祥物都由你定。</p>
+      {identitySeg}
       <p className="field-hint" role="status">{IDENTITY_HINT[adv.identity]}</p>
       <FormField label="名字" htmlFor="fName">
         <input id="fName" value={name} placeholder="例如：小秘"
@@ -147,8 +155,9 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
             }}>
             <summary>{g}</summary>
             {i === 0 && (<>
+              {identitySeg}
               <p className="field-hint" role="status">
-                身份：{IDENTITY_LABEL[adv.identity]}。{IDENTITY_HINT[adv.identity]}
+                {IDENTITY_HINT[adv.identity]}
                 汇报链：成员 → 空间负责人 → CEO → Hughes。
               </p>
               {adv.identity === "chief" ? (
@@ -172,7 +181,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                   onChange={(e) => set({ role: e.target.value })} />
               </FormField>
               <FormField label="部门（可选）" htmlFor="fDept">
-                <input id="fDept" value={adv.dept} placeholder="直接在空间"
+                <input id="fDept" value={adv.dept} placeholder="可选部门，例如：销售部"
                   onChange={(e) => set({ dept: e.target.value })} />
               </FormField>
               <p className="field-hint">生日就是创建日，创建后不可改。性格连上真模型后由它自己讲述。</p>

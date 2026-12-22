@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `bde6332eeb33850f403acc2d5b1c6f38`, 131114 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `02cfafb2d1dbdfdafa5038b9aabb91da`, 132244 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4205,9 +4205,31 @@ SOFTWARE.
   refused); JARVIS chaos-drill-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/cost-metering-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC cost.metering
+  under the global_legacy envelope (payload
+  space_id/cost_metering_space_id cross-space claim
+  refused); JARVIS cost-metering-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/suggest-c-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC suggest.c
+  under the global_legacy envelope (payload
+  space_id/suggest_c_space_id cross-space claim
+  refused); JARVIS suggest-c-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3a1d513ff8c907d7359432e8064b9b4a`, 289286 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e2e3c2d420eed790abe69673dbd0fe2a`, 293266 bytes, verbatim)
 
 ````json
 {
@@ -7615,6 +7637,52 @@ SOFTWARE.
         "src/reliability/chaos_drill.py"
       ],
       "wiring_status": "wired default on: chaos drill judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated metering verdict)",
+      "jarvis_path": "src/dual_engine/cost_metering_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/cost_metering_judgement.py",
+        "sidecar/src/cost-metering-judgement.ts",
+        "src/cost/metering.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 162nd batch A (2026-12-22): cost metering judgement (mock metering env gate, mock usage record gate with enabled before negative-token before mock: prefix precedence, token int conversion precedence, savings comparison unknown-price selection in actual-then-baseline order with mock flag short-circuit and Python round-half-even 6-place costs, cap fuse bool coercion order with unknown-models fallback and unpriced note selection) moved to TypeScript sole authority sidecar/src/cost-metering-judgement.ts (IPC cost.metering, global_legacy envelope); Python judgement deleted, src/cost/metering.py is an adapter extracting typed facts only (env flag raw value, comparison/conversion/truthiness probe outcomes, float reprs), model names/bot ids/status passthrough values never cross IPC and are refilled locally, probe exceptions re-raised locally from the TS-selected source; core unavailable fails closed. Narrowing: price lookup, BillingEngine estimate, bot_cap_status, ledger write, uuid and Space resolution stay Python.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/cost-metering-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/cost/metering.py"
+      ],
+      "wiring_status": "wired default on: cost metering judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated suggest-C verdict)",
+      "jarvis_path": "src/dual_engine/suggest_c_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/suggest_c_judgement.py",
+        "sidecar/src/suggest-c-judgement.ts",
+        "src/gateway/be_suggest_c.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 163rd batch A (2026-12-22): suggest-C judgement (export bundle verification problem selection/order and verified count, member checksum key ordering, plugin devkit scaffold slug shaping and package validation problem selection/order, email attachment metadata selection/truncation/mime precedence, calendar conflict overlap selection) moved to TypeScript sole authority sidecar/src/suggest-c-judgement.ts (IPC suggest.c, global_legacy envelope); Python judgement deleted, src/gateway/be_suggest_c.py is an adapter extracting typed facts only (probe outcomes, counts, lengths, comparison results), member names/filenames/titles/manifest values never cross IPC and are refilled locally, probe exceptions re-raised locally from the TS-selected source; core unavailable fails closed. Narrowing: webhook signing, browser isolation keys, zip/sha256 probes and permission-manifest normalisation stay Python.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/suggest-c-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/be_suggest_c.py"
+      ],
+      "wiring_status": "wired default on: suggest-C judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

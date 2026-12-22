@@ -3431,6 +3431,13 @@ non_python_components:
     shipped: true
     source: https://github.com/TanStack/table
     evidence: 前端 islands bundle 依赖（数据表格唯一权威，2026-12-19 前端新建议 B 片A 装入）；frontend/package.json+package-lock.json 实测 8.21.3；全文 docs/compliance/licenses/TanStackTable-MIT.txt。
+  - name: "@tanstack/table-core"
+    version: 8.21.3
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/TanStack/table
+    evidence: "@tanstack/react-table 传递依赖（同上 islands bundle）；package-lock.json 实测 8.21.3、license MIT；全文 docs/compliance/licenses/TanStackTable-MIT.txt。2026-12-22 CI L 片补登记（此前 SBOM/登记漏项，virtual-core 先例同口径）。"
   - name: "@fullcalendar/core"
     version: 6.1.15
     license: MIT

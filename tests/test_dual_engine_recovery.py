@@ -16569,3 +16569,338 @@ def test_verdict_and_signal_survive_transient_capture_failure(
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=5)
+
+
+@pytest.mark.skipif(os.name != "posix",
+                    reason="setsid descendants are POSIX")
+def test_pipe_reader_aux_survives_transient_read_failure(
+        tmp_path, monkeypatch):
+    # 162B: 158B-161B guarded the aux ticks, the spawn
+    # pumps' diagnostic segment, the monitor owner tick
+    # and the capture verdict/signal faces, but the pipe
+    # readers' own read segment stayed unguarded: a
+    # transient OSError from readline/read1 killed the
+    # spawn stdout pump and the node-verify reader
+    # silently. Their blocked state is the 95B/98B/99B
+    # pipe-holder survivor truth, so a spawn/verify that
+    # failed after an uncaptured setsid grandchild
+    # inherited the pipe was then contained kill-clean
+    # (empty group, empty snapshot, reader already
+    # dead), retained nowhere with no cleanup reaper,
+    # and manual restart spawned RUNNING beside the
+    # live pipe-holding orphan (orphaned=[],
+    # is_fully_stopped clean). A read failure must not
+    # kill the reader: log it, retry the read on a
+    # bounded cadence, and let the blocked reader keep
+    # the survivor truth standing until pipe EOF.
+    import json as _json
+    monkeypatch.setattr(
+        SidecarSupervisor, "_capture_descendants",
+        classmethod(lambda cls, proc: None))
+
+    # Face 1: node-verify reader (99B model).
+    node = shutil.which("node")
+    assert node is not None
+    verify_dir = tmp_path / "verify"
+    verify_dir.mkdir()
+    gc_pid_file = verify_dir / "gc.pid"
+    flag = verify_dir / "failed-once"
+    fake = verify_dir / "fakenode"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "--version" ]; then\n'
+        f"  if [ ! -f {flag} ]; then\n"
+        "    setsid sleep 60 >&1 &\n"
+        f"    echo $! > {gc_pid_file}\n"
+        f"    touch {flag}\n"
+        "  fi\n"
+        "  echo v24.24.0\n"
+        "  exit 0\n"
+        "fi\n"
+        f'exec {node} "$@"\n',
+        encoding="utf-8")
+    fake.chmod(0o755)
+    # Transient read failure on the verify reader only:
+    # swap in a stdout proxy whose first read1 calls
+    # raise, then delegate to the real pipe.
+    real_verify = SidecarSupervisor._verify_node_captured
+    read1_failures = [3]
+
+    def flaky_verify(self, proc, executable, source,
+                     verify_timeout):
+        real_stdout = proc.stdout
+
+        class FlakyStdout:
+            def read1(self, size=-1):
+                if read1_failures[0] > 0:
+                    read1_failures[0] -= 1
+                    raise OSError(
+                        "injected transient read failure")
+                return real_stdout.read1(size)
+
+        proc.stdout = FlakyStdout()
+        try:
+            return real_verify(
+                self, proc, executable, source,
+                verify_timeout)
+        finally:
+            proc.stdout = real_stdout
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_verify_node_captured",
+        flaky_verify)
+    sup = SidecarSupervisor(SidecarConfig(
+        node_executable=str(fake), startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0))
+    gc_pid = None
+    try:
+        with pytest.raises(SidecarError):
+            sup.start()
+        gc_pid = int(gc_pid_file.read_text(encoding="utf-8"))
+        assert _pid_alive(gc_pid), "model broken: grandchild died"
+        status = sup.status()
+        assert status["state"] == "failed", status
+        assert status["pid"] is None, status
+        assert not sup.is_fully_stopped(), (
+            "verify reader died on its transient read "
+            f"failure; pipe holder invisible: {status}")
+        with pytest.raises(SidecarError):
+            sup.restart()
+        assert sup.pid is None, (
+            "manual restart spawned beside a verify "
+            f"pipe-holding orphan: {sup.status()}")
+        os.kill(gc_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: not _pid_alive(gc_pid), timeout_s=5.0)
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+    finally:
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=5.0)
+
+    # Face 2: spawn stdout pump (159B model).
+    real_entry = (Path(__file__).resolve().parents[1]
+                  / "sidecar" / "src" / "server.ts")
+    entry_dir = tmp_path / "src"
+    entry_dir.mkdir()
+    entry = entry_dir / "server.ts"
+    entry.write_text(
+        'import {spawn} from "node:child_process";\n'
+        'import * as fs from "node:fs";\n'
+        'const flag = new URL("./failed-once", import.meta.url);\n'
+        'if (!fs.existsSync(flag)) {\n'
+        '  const gc = spawn(process.execPath,'
+        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' {stdio: ["ignore", "inherit", "ignore"],'
+        ' detached: true});\n'
+        '  gc.unref();\n'
+        '  fs.writeFileSync(new URL("./gc.pid", import.meta.url),'
+        ' String(gc.pid));\n'
+        '  fs.writeFileSync(flag, "1");\n'
+        '  console.log("diagnostic one");\n'
+        '  process.exit(1);\n'
+        '}\n'
+        f'await import({_json.dumps(real_entry.as_uri())});\n',
+        encoding="utf-8")
+    real_pump = SidecarSupervisor._pump_stdout
+    readline_failures = [3]
+
+    def flaky_pump(self, child, ready_queue):
+        real_stdout = child.proc.stdout
+
+        class FlakyStdout:
+            def readline(self, size=-1):
+                if readline_failures[0] > 0:
+                    readline_failures[0] -= 1
+                    raise OSError(
+                        "injected transient read failure")
+                return real_stdout.readline(size)
+
+        child.proc.stdout = FlakyStdout()
+        try:
+            return real_pump(self, child, ready_queue)
+        finally:
+            child.proc.stdout = real_stdout
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_pump_stdout", flaky_pump)
+    sup2 = SidecarSupervisor(SidecarConfig(
+        server_entry=entry, startup_timeout_s=10.0,
+        shutdown_grace_s=2.0, request_timeout_s=5.0,
+        backoff_base_s=0.1, backoff_max_s=1.0,
+        health_probe_interval_s=60.0,
+        health_probe_timeout_s=2.0))
+    gc_pid2 = None
+    try:
+        with pytest.raises(SidecarError):
+            sup2.start()
+        gc_pid2 = int((entry_dir / "gc.pid").read_text(
+            encoding="utf-8"))
+        assert _pid_alive(gc_pid2), "model broken: grandchild died"
+        status = sup2.status()
+        assert status["state"] == "failed", status
+        assert status["pid"] is None, status
+        assert not sup2.is_fully_stopped(), (
+            "stdout pump died on its transient read "
+            f"failure; pipe holder invisible: {status}")
+        with pytest.raises(SidecarError):
+            sup2.restart()
+        assert sup2.pid is None, (
+            "manual restart spawned beside a pipe-holding "
+            f"orphan: {sup2.status()}")
+        os.kill(gc_pid2, signal.SIGKILL)
+        assert wait_until(
+            lambda: not _pid_alive(gc_pid2), timeout_s=5.0)
+        assert sup2.restart()["status"] == "ok"
+        assert sup2.health()["status"] == "ok"
+        sup2.stop()
+        assert wait_until(sup2.is_fully_stopped, timeout_s=5.0)
+    finally:
+        if gc_pid2 is not None and _pid_alive(gc_pid2):
+            os.kill(gc_pid2, signal.SIGKILL)
+        sup2.stop()
+        wait_until(sup2.is_fully_stopped, timeout_s=5.0)
+
+
+@pytest.mark.skipif(os.name != "posix",
+                    reason="descendant capture is POSIX")
+def test_cleanup_handoff_aux_retries_transient_stand_failure(
+        monkeypatch):
+    # 163B: 158B guarded the cleanup-handoff aux threads'
+    # join tick, but the segment after the join -- standing
+    # the cleanup reaper / landing the terminal truth --
+    # still ran exactly once. A transient failure there
+    # (the cleanup-monitor start raising, suppressed inside
+    # the stand, or the survivor verdict raising out of it)
+    # killed / retired the aux with the standing orphan
+    # handed to nobody: the fenced monitor had already
+    # exited, no cleanup reaper ever stood, and the orphan
+    # stayed alive and unsupervised after becoming
+    # killable until a manual restart happened to retry
+    # the kill. The aux must retry the stand on a bounded
+    # cadence until it settles (reaper stood, terminal
+    # truth landed, or the generation / landed-state
+    # fence moved to a later lifecycle action).
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=15.0, shutdown_grace_s=0.5,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        start_new_session=True)
+    pump = threading.Thread(
+        target=lambda: orphan.stdout.read(), daemon=True)
+    pump.start()
+    held: list[bool] = [True]
+    real_signal = sup._signal_process_group
+
+    def held_signal(proc, sig):
+        if held and proc.pid == orphan.pid:
+            return
+        return real_signal(proc, sig)
+
+    sup._signal_process_group = held_signal  # type: ignore[method-assign]
+
+    def failing_spawn():
+        raise SidecarError(
+            ErrorCode.SIDECAR_STARTUP_FAILED,
+            "sidecar startup failed: injected spawn failure")
+
+    sup._spawn_and_handshake = failing_spawn  # type: ignore[method-assign]
+    # Transient cleanup-monitor start failure on the
+    # handoff aux thread only: its first post-join stand
+    # attempts raise, then the real start resumes. Every
+    # other thread starts for real.
+    real_start_cleanup = (
+        SidecarSupervisor._maybe_start_cleanup_monitor)
+    stand_failures = [3]
+
+    def flaky_start_cleanup(self, generation, *,
+                            preserve_failed):
+        if (threading.current_thread().name
+                == "dual-engine-sidecar-cleanup-handoff"
+                and stand_failures[0] > 0):
+            stand_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient cleanup start failure")
+        return real_start_cleanup(
+            self, generation,
+            preserve_failed=preserve_failed)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_maybe_start_cleanup_monitor",
+        flaky_start_cleanup)
+    monitor_release = threading.Event()
+    blocked_monitor = threading.Thread(
+        target=lambda: monitor_release.wait(timeout=60.0),
+        name="dual-engine-sidecar-monitor", daemon=True)
+    try:
+        with sup._lock:
+            sup._survivors.append(_Child(
+                proc=orphan, token="",
+                pump_threads=(pump,)))
+            blocked_monitor.start()
+            sup._monitor = blocked_monitor
+        with pytest.raises(SidecarError):
+            sup.start()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["orphaned_pids"] == [orphan.pid], (
+            sup.status())
+        assert blocked_monitor.is_alive()
+        # The fenced monitor exits; the handoff aux reaches
+        # its post-join stand and burns the transient
+        # failures there. The orphan is still held
+        # unkillable, so only a cleanup reaper stood by a
+        # retried stand can own it once it becomes killable.
+        monitor_release.set()
+        assert wait_until(
+            lambda: stand_failures[0] < 3,
+            timeout_s=10.0), sup.status()
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), (
+            "handoff aux retired on its transient stand "
+            f"failure; orphan never reaped: {sup.status()}")
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [],
+            timeout_s=10.0), sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        monkeypatch.undo()
+        if "_spawn_and_handshake" in sup.__dict__:
+            del sup.__dict__["_spawn_and_handshake"]
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        monitor_release.set()
+        held.clear()
+        monkeypatch.undo()
+        for attr in ("_signal_process_group",
+                     "_spawn_and_handshake"):
+            if attr in sup.__dict__:
+                del sup.__dict__[attr]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=10.0)

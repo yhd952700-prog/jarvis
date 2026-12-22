@@ -371,6 +371,14 @@ FRONTEND_COMPONENTS = (
      "pkg:npm/@tanstack/react-table@8.21.3",
      _FRONTEND_ISLANDS_DESC, "https://github.com/TanStack/table",
      None),
+    # ci-l 2026-12-22: @tanstack/table-core (react-table transitive,
+    # package-lock 8.21.3 MIT) was unregistered, so the committed
+    # SBOM omitted a shipped frontend component (virtual-core is
+    # the registered precedent for transitive cores).
+    ("@tanstack/table-core", "8.21.3", "MIT",
+     "pkg:npm/%40tanstack/table-core@8.21.3",
+     _FRONTEND_ISLANDS_DESC, "https://github.com/TanStack/table",
+     None),
     # ci-i 2026-12-21: xterm terminal + file-preview chunk deps were
     # registered in oss-registry/package-lock but missing here, so the
     # committed SBOM silently omitted shipped frontend components.

@@ -294,7 +294,8 @@ runtime style injection is disabled.
 Data table + calendar timeline (2026-12-19, fe-suggest-b): the sole
 workbench data table (`frontend/src/workbench/data-table.tsx`, shared by
 task / usage / audit) is built on TanStack Table
-`@tanstack/react-table` 8.21.3 (npm dependency, MIT License, Copyright
+`@tanstack/react-table` 8.21.3 (with `@tanstack/table-core` 8.21.3;
+npm dependencies, MIT License, Copyright
 (c) 2016 Tanner Linsley); the calendar timeline
 (`frontend/src/workbench/calendar-island.tsx`) is built on FullCalendar
 `@fullcalendar/react` / `@fullcalendar/daygrid` / `@fullcalendar/list`
@@ -419,10 +420,3 @@ agent-desktop (Apache License 2.0, optional computer-control engine):
 Copyright vercel-labs contributors. Used only as an external CLI
 subprocess for semantic desktop observation/actions; not bundled.
 See oss-registry.yaml entry agent-desktop.
-
-LGPL-2.1 组件例外（明示）：本软件对反向工程的限制（无论见于 LICENSE
-还是随附的最终用户许可文本）不适用于 LGPL-2.1 组件（adodbapi、
-libiconv）。您有权修改 libiconv 并按
-packaging/licenses/LGPL-SOURCE-OFFER.txt 的步骤重新链接、替换使用；
-为调试此类修改而进行的反向工程、反编译或反汇编不受本软件许可限制。
-LGPL-2.1 组件的源码获取方式见同一 SOURCE-OFFER 文件。

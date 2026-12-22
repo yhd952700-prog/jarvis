@@ -2915,7 +2915,7 @@ class SidecarSupervisor:
                         monitor, generation,
                         (SupervisorState.FAILED,)):
                     return
-                self._stand_cleanup_reaper_after_handoff(
+                self._stand_cleanup_reaper_after_handoff_resilient(
                     monitor, generation,
                     preserve_failed=(
                         was_failed and preserve_failed),
@@ -5017,7 +5017,8 @@ class SidecarSupervisor:
             assert proc.stdout is not None
             total = 0
             while True:
-                chunk = proc.stdout.read1(4096)
+                chunk = self._read_pipe_resilient(
+                    lambda: proc.stdout.read1(4096))
                 if not chunk:
                     return
                 total += len(chunk)
@@ -5681,6 +5682,41 @@ class SidecarSupervisor:
                 "dual-engine sidecar diagnostic record "
                 "failed; pump keeps draining")
 
+    @staticmethod
+    def _read_pipe_resilient(read):
+        """One pipe read, surviving a transient failure (162B).
+
+        158B-161B guarded the aux ticks, the spawn pumps'
+        diagnostic segment, the monitor owner tick and the
+        capture verdict/signal faces, but the pipe
+        readers' own read segment stayed unguarded: a
+        transient OSError from readline/read1 killed the
+        spawn stdout/stderr pumps and the node-verify
+        reader silently. Their blocked state is the
+        95B/98B/99B pipe-holder survivor truth, so a
+        spawn/verify that failed after an uncaptured
+        setsid grandchild inherited the pipe was then
+        contained kill-clean (empty group, empty
+        snapshot, reader already dead), retained nowhere
+        with no cleanup reaper, and manual restart
+        spawned RUNNING beside the live pipe-holding
+        orphan (orphaned=[], is_fully_stopped clean).
+        Log and retry the read on a bounded cadence; EOF
+        still returns through the read itself, and a
+        BaseException propagates untouched. A pipe that
+        never heals keeps its reader standing -- the
+        fail-closed survivor truth, never a clean
+        landing over a holder nobody can prove gone.
+        """
+        while True:
+            try:
+                return read()
+            except Exception:
+                logger.exception(
+                    "dual-engine sidecar pipe read failed; "
+                    "reader keeps draining")
+                time.sleep(0.25)
+
     def _pump_stdout(
         self, child: _Child, ready_queue: queue.Queue[str]
     ) -> None:
@@ -5688,8 +5724,11 @@ class SidecarSupervisor:
         # Bounded chunks, not whole lines: one huge newline-less
         # line was read whole into memory before diagnostic
         # truncation. A ready line is far below the chunk cap.
-        for line in iter(
-                lambda: child.proc.stdout.readline(65536), ""):
+        while True:
+            line = self._read_pipe_resilient(
+                lambda: child.proc.stdout.readline(65536))
+            if not line:
+                return
             self._record_diagnostic_from_pump(child, line)
             # Only actual ready events enter the ready queue:
             # queueing every stdout line (18B), then every
@@ -5721,8 +5760,11 @@ class SidecarSupervisor:
 
     def _pump_stderr(self, child: _Child) -> None:
         assert child.proc.stderr is not None
-        for line in iter(
-                lambda: child.proc.stderr.readline(65536), ""):
+        while True:
+            line = self._read_pipe_resilient(
+                lambda: child.proc.stderr.readline(65536))
+            if not line:
+                return
             self._record_diagnostic_from_pump(child, line)
 
     def _estop_escalation_requested(self) -> bool:
@@ -6260,7 +6302,7 @@ class SidecarSupervisor:
             self, monitor: threading.Thread | None,
             generation: int,
             *, preserve_failed: bool,
-            landed_states: tuple[SupervisorState, ...]) -> None:
+            landed_states: tuple[SupervisorState, ...]) -> bool:
         """Stand the cleanup reaper once the fenced monitor
         exited (154B/155B), or land its terminal truth
         when the 156B join tick already reaped everything.
@@ -6276,11 +6318,19 @@ class SidecarSupervisor:
         here: preserved FAILED stays FAILED, otherwise
         STOPPED, child/survivor registries cleared as the
         cleanup landing clears them.
+
+        True when settled (163B): the reaper stood, the
+        terminal truth landed, a successor monitor owns
+        recovery, or the fence moved to a later lifecycle
+        action. False when a survivor / blocked pump still
+        stands but no reaper stood -- the handoff aux
+        retries the stand instead of retiring over an
+        ownerless orphan.
         """
         with self._lock:
             if (generation != self._generation
                     or self._state not in landed_states):
-                return
+                return True
             if self._monitor is monitor:
                 self._monitor = None
             spawning = self._spawning_child
@@ -6296,20 +6346,20 @@ class SidecarSupervisor:
             if self._maybe_start_cleanup_monitor(
                     generation,
                     preserve_failed=preserve_failed):
-                return
+                return True
         changed = False
         with self._lock:
             if (generation != self._generation
                     or self._state not in landed_states
                     or (self._monitor is not None
                         and self._monitor.is_alive())):
-                return
+                return True
             candidates = [self._child, self._spawning_child,
                           *self._survivors]
             if any(self._survivor_alive(candidate)
                    for candidate in candidates) or (
                     self._pump_threads_alive(candidates)):
-                return
+                return False
             self._cleanup_survivor_only = False
             self._recovery_blocked_by_survivor = False
             self._child = None
@@ -6321,6 +6371,45 @@ class SidecarSupervisor:
                     SupervisorState.STOPPED)
         if changed:
             self._notify_state(SupervisorState.STOPPED)
+        return True
+
+    def _stand_cleanup_reaper_after_handoff_resilient(
+            self, monitor: threading.Thread | None,
+            generation: int,
+            *, preserve_failed: bool,
+            landed_states: tuple[SupervisorState, ...]) -> None:
+        """Handoff aux post-join stand, retrying (163B).
+
+        158B guarded the handoff aux threads' join tick,
+        but the stand after the join ran exactly once: a
+        transient cleanup-monitor start failure (suppressed
+        inside the stand) retired the aux over a standing
+        orphan, and a transient survivor-verdict failure
+        killed it -- the fenced monitor had already
+        exited, so nobody ever stood the cleanup reaper
+        and the orphan stayed alive and unsupervised after
+        becoming killable until a manual restart happened
+        to retry the kill. Retry on a bounded cadence
+        until the stand settles; the generation /
+        landed-state fence inside it ends the retry when
+        a later lifecycle action takes ownership, and a
+        BaseException propagates untouched. A stand that
+        never heals keeps this aux standing -- the
+        fail-closed truth, never a clean landing over an
+        orphan nobody owns.
+        """
+        while True:
+            try:
+                if self._stand_cleanup_reaper_after_handoff(
+                        monitor, generation,
+                        preserve_failed=preserve_failed,
+                        landed_states=landed_states):
+                    return
+            except Exception:
+                logger.exception(
+                    "dual-engine cleanup handoff stand "
+                    "failed; retrying")
+            time.sleep(0.25)
 
     def _stand_cleanup_reaper_or_handoff(
             self, generation: int, *,
@@ -6388,7 +6477,7 @@ class SidecarSupervisor:
             if not self._join_fenced_monitor_with_owner_tick(
                     monitor, generation, landed_states):
                 return
-            self._stand_cleanup_reaper_after_handoff(
+            self._stand_cleanup_reaper_after_handoff_resilient(
                 monitor, generation,
                 preserve_failed=preserve_failed,
                 landed_states=landed_states)
