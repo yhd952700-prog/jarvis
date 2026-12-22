@@ -9309,8 +9309,19 @@ def test_verify_pipe_holder_blocks_spawn_and_manual_restart(
         "#!/bin/sh\n"
         'if [ "$1" = "--version" ]; then\n'
         f"  if [ ! -f {flag} ]; then\n"
-        "    setsid sleep 60 >&1 &\n"
-        f"    echo $! > {gc_pid_file}\n"
+        # gc.pid is written by the grandchild only after
+        # setsid, and the fake waits for it before exiting:
+        # without this sync the containment killpg could
+        # land while the grandchild was still in the verify
+        # group (setsid not yet executed), legitimately
+        # killing it -- reader EOF, verify passing, and
+        # start() spawning beside nobody (CI DID NOT RAISE
+        # on the verify pipe-holder faces). The wait is on
+        # the post-setsid readiness file, not a fixed sleep.
+        f"    setsid sh -c 'echo $$ > {gc_pid_file}; "
+        "exec sleep 60' >&1 &\n"
+        f"    while [ ! -s {gc_pid_file} ]; do "
+        "sleep 0.01; done\n"
         f"    touch {flag}\n"
         "  fi\n"
         "  echo v24.24.0\n"
@@ -9383,8 +9394,19 @@ def test_verify_overflow_pipe_holder_blocks_spawn_and_manual_restart(
         "#!/bin/sh\n"
         'if [ "$1" = "--version" ]; then\n'
         f"  if [ ! -f {flag} ]; then\n"
-        "    setsid sleep 60 >&1 &\n"
-        f"    echo $! > {gc_pid_file}\n"
+        # gc.pid is written by the grandchild only after
+        # setsid, and the fake waits for it before exiting:
+        # without this sync the containment killpg could
+        # land while the grandchild was still in the verify
+        # group (setsid not yet executed), legitimately
+        # killing it -- reader EOF, verify passing, and
+        # start() spawning beside nobody (CI DID NOT RAISE
+        # on the verify pipe-holder faces). The wait is on
+        # the post-setsid readiness file, not a fixed sleep.
+        f"    setsid sh -c 'echo $$ > {gc_pid_file}; "
+        "exec sleep 60' >&1 &\n"
+        f"    while [ ! -s {gc_pid_file} ]; do "
+        "sleep 0.01; done\n"
         f"    touch {flag}\n"
         "    head -c 16384 /dev/zero | tr '\\0' 'x'\n"
         "    echo\n"
@@ -16278,13 +16300,24 @@ def test_spawn_pump_survives_transient_diagnostic_failure(
         'import * as fs from "node:fs";\n'
         'const flag = new URL("./failed-once", import.meta.url);\n'
         'if (!fs.existsSync(flag)) {\n'
+        # Post-setsid sync (verify faces twin): the
+        # grandchild writes gc.ready only once running
+        # detached, and the parent waits for it before
+        # exiting, so containment killpg cannot land while
+        # the grandchild is still in the spawn group and
+        # legitimately kill it into a clean verdict.
+        '  const ready = new URL("./gc.ready", import.meta.url);\n'
         '  const gc = spawn(process.execPath,'
-        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' ["-e", "require(\'fs\').writeFileSync(process.argv[1],\'1\');'
+        'setTimeout(()=>{},60000)", ready.pathname],'
         ' {stdio: ["ignore", "inherit", "ignore"],'
         ' detached: true});\n'
         '  gc.unref();\n'
         '  fs.writeFileSync(new URL("./gc.pid", import.meta.url),'
         ' String(gc.pid));\n'
+        '  while (!fs.existsSync(ready)) {'
+        ' Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),'
+        ' 0, 0, 10); }\n'
         '  fs.writeFileSync(flag, "1");\n'
         '  console.log("diagnostic one");\n'
         '  console.log("diagnostic two");\n'
@@ -16610,8 +16643,19 @@ def test_pipe_reader_aux_survives_transient_read_failure(
         "#!/bin/sh\n"
         'if [ "$1" = "--version" ]; then\n'
         f"  if [ ! -f {flag} ]; then\n"
-        "    setsid sleep 60 >&1 &\n"
-        f"    echo $! > {gc_pid_file}\n"
+        # gc.pid is written by the grandchild only after
+        # setsid, and the fake waits for it before exiting:
+        # without this sync the containment killpg could
+        # land while the grandchild was still in the verify
+        # group (setsid not yet executed), legitimately
+        # killing it -- reader EOF, verify passing, and
+        # start() spawning beside nobody (CI DID NOT RAISE
+        # on the verify pipe-holder faces). The wait is on
+        # the post-setsid readiness file, not a fixed sleep.
+        f"    setsid sh -c 'echo $$ > {gc_pid_file}; "
+        "exec sleep 60' >&1 &\n"
+        f"    while [ ! -s {gc_pid_file} ]; do "
+        "sleep 0.01; done\n"
         f"    touch {flag}\n"
         "  fi\n"
         "  echo v24.24.0\n"
@@ -16695,13 +16739,24 @@ def test_pipe_reader_aux_survives_transient_read_failure(
         'import * as fs from "node:fs";\n'
         'const flag = new URL("./failed-once", import.meta.url);\n'
         'if (!fs.existsSync(flag)) {\n'
+        # Post-setsid sync (verify faces twin): the
+        # grandchild writes gc.ready only once running
+        # detached, and the parent waits for it before
+        # exiting, so containment killpg cannot land while
+        # the grandchild is still in the spawn group and
+        # legitimately kill it into a clean verdict.
+        '  const ready = new URL("./gc.ready", import.meta.url);\n'
         '  const gc = spawn(process.execPath,'
-        ' ["-e", "setTimeout(()=>{},60000)"],'
+        ' ["-e", "require(\'fs\').writeFileSync(process.argv[1],\'1\');'
+        'setTimeout(()=>{},60000)", ready.pathname],'
         ' {stdio: ["ignore", "inherit", "ignore"],'
         ' detached: true});\n'
         '  gc.unref();\n'
         '  fs.writeFileSync(new URL("./gc.pid", import.meta.url),'
         ' String(gc.pid));\n'
+        '  while (!fs.existsSync(ready)) {'
+        ' Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),'
+        ' 0, 0, 10); }\n'
         '  fs.writeFileSync(flag, "1");\n'
         '  console.log("diagnostic one");\n'
         '  process.exit(1);\n'
@@ -18848,6 +18903,127 @@ def test_stop_landing_verdict_survives_transient_failure():
         held[0] = False
         for name in ("_kill_child", "_shutdown_child",
                      "_survivor_alive"):
+            if name in sup.__dict__:
+                del sup.__dict__[name]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_monitor_death_landing_verdict_survives_transient_failure():
+    # 179B: 176B unified the monitor loop's survivor
+    # verdicts, 177B the manual start landings and 178B
+    # the manual stop landings under _survivor_standing,
+    # but the monitor death landing itself stayed bare:
+    # its reaper_needed / orphan_reaper_needed reads call
+    # _survivor_alive unguarded inside the except handler.
+    # A transient verdict failure there propagated out of
+    # the handler, so no FAILED truth landed and no
+    # cleanup/orphan reaper ever stood -- the monitor died
+    # with the state still RUNNING beside the live orphan
+    # nobody owned. Doubt must read standing (164B/175B/
+    # 176B terms): land FAILED, hand the orphan to its
+    # reaper/handoff, and let the retry re-measure once
+    # the verdict heals.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    class _MonitorKill(BaseException):
+        pass
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    real_kill = sup._kill_child
+    real_alive = sup._survivor_alive
+    real_probe = sup._probe_health
+    held = [True]
+    armed = [False]
+    probe_kill = [False]
+    verdict_failures = [0]
+
+    def held_kill(child, wait_s=5.0):
+        if held[0] and child.proc is orphan:
+            return False
+        return real_kill(child, wait_s=wait_s)
+
+    def flaky_alive(child):
+        if (armed[0] and child is not None
+                and child.proc is orphan):
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient death-landing verdict "
+                "failure")
+        return real_alive(child)
+
+    def killing_probe(child, generation):
+        if probe_kill[0]:
+            probe_kill[0] = False
+            raise _MonitorKill()
+        return real_probe(child, generation)
+
+    sup._kill_child = held_kill  # type: ignore[method-assign]
+    sup._survivor_alive = flaky_alive  # type: ignore[method-assign]
+    sup._probe_health = killing_probe  # type: ignore[method-assign]
+    try:
+        assert sup.health()["status"] == "ok"
+        serving_pid = sup.pid
+        assert serving_pid is not None
+        with sup._lock:
+            sup._survivors.append(_Child(proc=orphan, token="<redacted>"))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # The death-landing verdict now fails on every
+        # orphan read and the monitor dies on its probe
+        # tick: FAILED must still land over the retained
+        # orphan, not RUNNING over a dead monitor. (No
+        # status() while armed: its orphaned_pids read is
+        # a separate surface.)
+        armed[0] = True
+        probe_kill[0] = True
+        assert wait_until(
+            lambda: sup.state is SupervisorState.FAILED,
+            timeout_s=10.0), sup.state
+        assert verdict_failures[0] >= 1
+        assert orphan.poll() is None
+        assert sup.pid == serving_pid
+        # Verdict heals and the orphan becomes killable:
+        # the handed-off orphan reaper reaps it under the
+        # FAILED truth without touching the serving child.
+        armed[0] = False
+        held[0] = False
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=15.0), sup.status()
+        assert sup.pid == serving_pid, sup.status()
+        assert sup.state is SupervisorState.FAILED, sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        # Manual restart recovers a healthy child.
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        armed[0] = False
+        held[0] = False
+        probe_kill[0] = False
+        for name in ("_kill_child", "_survivor_alive",
+                     "_probe_health"):
             if name in sup.__dict__:
                 del sup.__dict__[name]
         if orphan.poll() is None:

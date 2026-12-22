@@ -945,6 +945,21 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\.eclipse"
     StrCpy $R0 1
   ${EndIf}
+  ; 跨平台工具家目录根精确同拒（第一百七十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.config（多款跨平台 CLI/终端工具的
+  ; 配置根）、$PROFILE\.local（本地数据/状态/bin
+  ; 根）、$PROFILE\.cache（跨平台工具缓存根）与
+  ; $PROFILE\.deno（Deno 家目录：bin 与模块缓存）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删全部跨平台
+  ; 工具配置、本地数据、缓存与 Deno 运行时/模块
+  ; 缓存，再无恢复。精确相等即拒；专用子目录放行。
+  ${If} ${DIR} == "$PROFILE\.config"
+  ${OrIf} ${DIR} == "$PROFILE\.local"
+  ${OrIf} ${DIR} == "$PROFILE\.cache"
+  ${OrIf} ${DIR} == "$PROFILE\.deno"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

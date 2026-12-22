@@ -3803,6 +3803,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated task priority verdict)",
+      "jarvis_path": "src/dual_engine/task_priority_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/task_priority_judgement.py",
+        "sidecar/src/task-priority-judgement.ts",
+        "src/common/task_priority.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 179th batch A (2026-12-22): task priority judgement (normalize None/bool gate and two strict error shapes, numeric tiers >=9/7/4, text four tiers plus urgent/normal aliases, effective base fallback, created truthiness gate, now source selection, float conversion order, max(0, wait) clamp, 4h aging floor-division promotion capped at critical, sort key negated rank/epoch-or-inf/tie selection) moved to TS sole authority sidecar/src/task-priority-judgement.ts (IPC task.priority, global_legacy envelope); Python judgement in src/common/task_priority.py deleted, adapter executes TS phase steps and extracts typed facts only, exported constants/SQL ordering mirrors/clock stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/task-priority-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/task_priority.py"
+      ],
+      "wiring_status": "wired default on: task-priority judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated reminder settings verdict)",
       "jarvis_path": "src/dual_engine/reminder_settings_judgement.py",
       "jarvis_paths": [

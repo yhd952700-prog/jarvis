@@ -371,6 +371,7 @@ export const METHOD_SCHEMAS: Record<
   "intel.weekly": opMethod(1),
   "cost.anomaly_job": opMethod(1),
   "scheduler.tick_trigger": opMethod(1),
+  "task.priority": opMethod(1),
   "reminder.settings": opMethod(1),
   "scheduler.daily_run": opMethod(1),
   "scheduler.interval_chain": opMethod(1),

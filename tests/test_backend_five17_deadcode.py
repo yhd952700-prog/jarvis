@@ -99,8 +99,16 @@ def test_env_str_and_truthy_single_authority():
         assert env_str("FIVE17_MISSING") == ""
     finally:
         del os.environ["FIVE17_ENV"]
-    for mod in (startup_profile, reminders):
-        assert mod._truthy.func is truthy_in
+    assert startup_profile._truthy.func is truthy_in
+    # reminders 真值词表随判定移入 TS 核（双引擎 178A
+    # reminder-settings）：Python _truthy 只剩薄适配器，
+    # 归一化后交 _settings_judge 裁定，不再绑 truthy_in
+    # 词表副本；恢复 partial 会重造已删的 Python 判定。
+    import inspect
+
+    truthy_src = inspect.getsource(reminders._truthy)
+    assert re.search(r'_settings_judge\(\s*"truthy"', truthy_src)
+    assert "truthy_in" not in truthy_src
     # automation gate 装配闸词表随判定移入 TS 核（双引擎第四十批 A），
     # Python 不再留 _truthy 判定副本。
     assert not hasattr(gate, "_truthy")

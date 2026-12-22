@@ -220,6 +220,7 @@ import { dispatchIntelWeekly } from "./intel-weekly-judgement.ts";
 import { dispatchCostAnomalyJob } from "./cost-anomaly-job-judgement.ts";
 import { dispatchTickTrigger } from "./tick-trigger-judgement.ts";
 import { dispatchIntervalChain } from "./interval-chain-judgement.ts";
+import { dispatchTaskPriority } from "./task-priority-judgement.ts";
 import { dispatchReminderSettings } from "./reminder-settings-judgement.ts";
 import { dispatchDailyRun } from "./daily-run-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
@@ -674,6 +675,7 @@ async function dispatch(
     case "system.jobs":
     case "intel.weekly":
     case "cost.anomaly_job":
+    case "task.priority":
     case "reminder.settings":
     case "scheduler.daily_run":
     case "scheduler.interval_chain":
@@ -1717,6 +1719,12 @@ async function dispatch(
                                               })
                                           : method === "cost.anomaly_job"
                                             ? dispatchCostAnomalyJob({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "task.priority"
+                                            ? dispatchTaskPriority({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

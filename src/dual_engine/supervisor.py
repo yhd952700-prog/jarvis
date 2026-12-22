@@ -8302,6 +8302,16 @@ class SidecarSupervisor:
                 # cleanup ownership or a non-RUNNING state
                 # (respawn containment, survivor-blocked
                 # FAILED) counts as survivor ownership.
+                # Doubt reads standing (179B): 176B unified
+                # the loop's own verdicts, 177B/178B the
+                # manual start/stop landings, but this death
+                # landing still read _survivor_alive bare --
+                # a transient verdict failure propagated out
+                # of the handler, so no FAILED truth landed
+                # and no reaper stood over the orphan. The
+                # guarded authority keeps the survivor
+                # standing and the reaper/handoff retry
+                # re-measures it once the verdict heals.
                 reaper_needed = (
                     not terminal
                     and (self._recovery_blocked_by_survivor
@@ -8309,7 +8319,7 @@ class SidecarSupervisor:
                          or self._state
                          is not SupervisorState.RUNNING)
                     and any(
-                        self._survivor_alive(candidate)
+                        self._survivor_standing(candidate)
                         for candidate in (
                             self._child, *self._survivors)))
                 reaper_preserve_failed = (
@@ -8350,7 +8360,7 @@ class SidecarSupervisor:
                              and self._child.proc.poll()
                              is None))
                     and any(
-                        self._survivor_alive(candidate)
+                        self._survivor_standing(candidate)
                         for candidate in self._survivors))
                 if orphan_reaper_needed:
                     reaper_needed = False

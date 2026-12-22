@@ -2596,6 +2596,25 @@ begin
       '\.trae') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.eclipse') or
+    { 跨平台工具家目录根精确同拒（第一百七十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.config
+      （多款跨平台 CLI/终端工具的配置根）、
+      %USERPROFILE%\.local（本地数据/状态/bin 根）、
+      %USERPROFILE%\.cache（跨平台工具缓存根）与
+      %USERPROFILE%\.deno（Deno 家目录：bin 与模块
+      缓存）本身三面零覆盖——卸载递归删连带删全部
+      跨平台工具配置、本地数据、缓存与 Deno
+      运行时/模块缓存，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.config') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.local') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.cache') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.deno') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3392,6 +3411,25 @@ begin
       '\.trae') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.eclipse') or
+    { 跨平台工具家目录根精确同拒（第一百七十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.config
+      （多款跨平台 CLI/终端工具的配置根）、
+      %USERPROFILE%\.local（本地数据/状态/bin 根）、
+      %USERPROFILE%\.cache（跨平台工具缓存根）与
+      %USERPROFILE%\.deno（Deno 家目录：bin 与模块
+      缓存）本身三面零覆盖——卸载递归删连带删全部
+      跨平台工具配置、本地数据、缓存与 Deno
+      运行时/模块缓存，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.config') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.local') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.cache') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.deno') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

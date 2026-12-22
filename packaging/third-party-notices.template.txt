@@ -224,7 +224,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 205 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 206 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3421,6 +3421,24 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （Python 适配 src/dual_engine/tick_trigger_judgement.py，
   仅 typed facts 进 IPC，
   float/getattr/真值/isinstance/isoformat探针/APScheduler本体/callback/on_error留Python数据面，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine task priority judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/task-priority-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  任务优先级判定（normalize None/bool门与strict两式文案、
+  数值档>=9/7/4、文本四档+urgent/normal别名、effective
+  基础档回落、created真值门、now源选择、float转换序、
+  max(0,wait)钳制、4h aging floor除升档封顶critical、
+  sort_key负秩/epoch或inf/tie选取）
+  自 Python common/task_priority.py 移入本核
+  （Python 适配 src/dual_engine/task_priority_judgement.py，
+  仅 typed facts 进 IPC，
+  导出常量/SQL排序镜像/时钟留Python数据面，核心不可用
   fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

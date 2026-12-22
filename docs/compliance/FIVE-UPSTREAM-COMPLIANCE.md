@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `672a98c0e504698d4b3d951ec8a0394e`, 141224 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `fee5fe1d407275cd5d2469bc7bf46cd9`, 141797 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4396,6 +4396,17 @@ SOFTWARE.
   refused); JARVIS tick-trigger-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/task-priority-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC task.priority
+  under the global_legacy envelope (payload
+  space_id/task_priority_space_id cross-space claim
+  refused); JARVIS task-priority-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/reminder-settings-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -4431,7 +4442,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1a564f615200980290c198c57d5dfa2c`, 322808 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `738c5af1b0f2e4f2787959e4315b0d40`, 324722 bytes, verbatim)
 
 ````json
 {
@@ -8236,6 +8247,29 @@ SOFTWARE.
         "src/tasks/reminder_time.py"
       ],
       "wiring_status": "wired default on: daily-run judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated task priority verdict)",
+      "jarvis_path": "src/dual_engine/task_priority_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/task_priority_judgement.py",
+        "sidecar/src/task-priority-judgement.ts",
+        "src/common/task_priority.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 179th batch A (2026-12-22): task priority judgement (normalize None/bool gate and two strict error shapes, numeric tiers >=9/7/4, text four tiers plus urgent/normal aliases, effective base fallback, created truthiness gate, now source selection, float conversion order, max(0, wait) clamp, 4h aging floor-division promotion capped at critical, sort key negated rank/epoch-or-inf/tie selection) moved to TS sole authority sidecar/src/task-priority-judgement.ts (IPC task.priority, global_legacy envelope); Python judgement in src/common/task_priority.py deleted, adapter executes TS phase steps and extracts typed facts only, exported constants/SQL ordering mirrors/clock stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/task-priority-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/task_priority.py"
+      ],
+      "wiring_status": "wired default on: task-priority judgement"
     },
     {
       "dependencies_introduced": [],

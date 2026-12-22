@@ -2826,6 +2826,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/task_priority.py Python judgement deleted (task priority judgement (normalize None/bool gate and two strict error shapes, numeric tiers >=9/7/4, text four tiers plus urgent/normal aliases, effective base fallback, created truthiness gate, now source selection, float conversion order, max(0, wait) clamp, 4h aging floor-division promotion capped at critical, sort key negated rank/epoch-or-inf/tie selection) moved to TS sole authority; adapter executes TS phase steps and extracts typed facts only, exported constants and SQL ordering mirrors stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-task-priority-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS task-priority judgement preserved (bool unknown not numeric, NaN numeric low, strict alias suffix only for text, falsy created skips aging, max(0.0, NaN wait) is 0.0, infinite wait floor-divides to NaN).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/task-priority-judgement.ts (IPC task.priority; Python adapter src/dual_engine/task_priority_judgement.py + src/common/task_priority.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-task-priority-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/tasks/reminders.py Python judgement deleted (reminder settings judgement (validation step order, quiet_enabled truthy word table, minutes range, HH:MM format and valid-time range, hhmm formatting, missed_threshold_hours range and Python round-to-minutes, unknown-key rejection, dual-source overwrite order, settings shape and noop/updated outcome) moved to TS sole authority; adapter executes TS plan steps and extracts typed facts only, SQLite settings store/audit/scheduler/notification stay Python data plane, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

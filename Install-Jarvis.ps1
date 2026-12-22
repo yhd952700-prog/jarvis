@@ -702,6 +702,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 全部已装扩展与插件，再无恢复。精确相等即拒；
   # 专用子目录（.vscode\JarvisData、
   # .eclipse\JarvisData）与普通同名目录照常放行。
+  # 跨平台工具家目录根精确同拒（第一百七十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 178C 拒编辑器扩展家目录根，但跨平台工具
+  # 家目录根 %USERPROFILE%\.config（多款跨平台
+  # CLI/终端工具的配置根）、%USERPROFILE%\.local
+  # （本地数据/状态/bin 根）、
+  # %USERPROFILE%\.cache（跨平台工具缓存根）与
+  # %USERPROFILE%\.deno（Deno 家目录：bin 与
+  # 模块缓存）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 全部跨平台工具配置、本地数据、缓存与 Deno
+  # 运行时/模块缓存，再无恢复。精确相等即拒；
+  # 专用子目录（.config\JarvisData、
+  # .deno\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -870,7 +884,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".vscode" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".windsurf" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".trae" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".eclipse" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".eclipse" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".config" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".local" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".cache" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".deno" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1620,6 +1638,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 全部已装扩展与插件，再无恢复。精确相等即拒；
   # 专用子目录（.vscode\JarvisData、
   # .eclipse\JarvisData）与普通同名目录照常放行。
+  # 跨平台工具家目录根精确同拒（第一百七十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 178C 拒编辑器扩展家目录根，但跨平台工具
+  # 家目录根 %USERPROFILE%\.config（多款跨平台
+  # CLI/终端工具的配置根）、%USERPROFILE%\.local
+  # （本地数据/状态/bin 根）、
+  # %USERPROFILE%\.cache（跨平台工具缓存根）与
+  # %USERPROFILE%\.deno（Deno 家目录：bin 与
+  # 模块缓存）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 全部跨平台工具配置、本地数据、缓存与 Deno
+  # 运行时/模块缓存，再无恢复。精确相等即拒；
+  # 专用子目录（.config\JarvisData、
+  # .deno\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -1788,7 +1820,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".vscode" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".windsurf" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".trae" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".eclipse" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".eclipse" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".config" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".local" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".cache" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".deno" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

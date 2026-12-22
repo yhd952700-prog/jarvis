@@ -20,6 +20,7 @@ on:
       - "src/gateway/workbench.py"
       - "src/workflow/definition.py"
       - "src/tasks/natural_schedule.py"
+      - "src/common/task_priority.py"
       - "src/tasks/reminders.py"
       - "src/tasks/reminder_time.py"
       - "src/ai/bot_patrol.py"
@@ -276,6 +277,7 @@ on:
       - "src/gateway/workbench.py"
       - "src/workflow/definition.py"
       - "src/tasks/natural_schedule.py"
+      - "src/common/task_priority.py"
       - "src/tasks/reminders.py"
       - "src/tasks/reminder_time.py"
       - "src/ai/bot_patrol.py"
@@ -763,6 +765,7 @@ jobs:
             tests/test_dual_engine_intel_weekly.py \
             tests/test_dual_engine_cost_anomaly_job.py \
             tests/test_dual_engine_tick_trigger.py \
+            tests/test_dual_engine_task_priority.py \
             tests/test_dual_engine_reminder_settings.py \
             tests/test_dual_engine_daily_run.py \
             tests/test_dual_engine_interval_chain.py \
