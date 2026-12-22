@@ -6441,6 +6441,20 @@ class SidecarSupervisor:
         never a respawn). A failed aux start keeps the
         pre-155B landing, never a landing refused over its
         own handoff thread.
+
+        The synchronous face retries too (164B): 163B made
+        the handoff aux retry its post-join stand, but with
+        no fenced monitor alive this landing stood the
+        reaper itself exactly once and ignored the stand's
+        False, so a transient cleanup-monitor start failure
+        (suppressed inside the stand) retired it over a
+        standing orphan handed to nobody -- no monitor, no
+        aux, no reaper ever stood. An unsettled synchronous
+        stand (False, or the survivor verdict raising out
+        of it) hands off to the same resilient aux retry;
+        the generation / landed-state fence inside the
+        stand ends that retry when a later lifecycle action
+        takes ownership.
         """
         with contextlib.suppress(Exception):
             if self._maybe_start_cleanup_monitor(
@@ -6454,28 +6468,53 @@ class SidecarSupervisor:
             monitor = self._monitor
             candidates = [self._child, self._spawning_child,
                           *self._survivors]
-        if not any(self._survivor_alive(candidate)
-                   for candidate in candidates):
+        try:
+            survivor_stands = any(
+                self._survivor_alive(candidate)
+                for candidate in candidates)
+        except Exception:
+            # A transient verdict failure must not retire
+            # the landing either (164B): treat the survivor
+            # as standing and let the stand / aux retry
+            # re-measure it under the fence.
+            logger.exception(
+                "dual-engine cleanup survivor verdict "
+                "failed; handing off")
+            survivor_stands = True
+        if not survivor_stands:
             return
         if monitor is None or not monitor.is_alive():
             # The fenced monitor exited between the stood-
             # down start and this check: retry once with
             # only its pointer cleared, never a successor's
             # (156B terminal truth included: the survivor
-            # may have died in that same window).
-            self._stand_cleanup_reaper_after_handoff(
-                monitor, generation,
-                preserve_failed=preserve_failed,
-                landed_states=landed_states)
-            return
+            # may have died in that same window). Unsettled
+            # -- a transient start failure suppressed inside
+            # the stand, or its verdict raising -- falls
+            # through to the resilient aux hand-off below
+            # instead of retiring over the orphan (164B).
+            try:
+                if self._stand_cleanup_reaper_after_handoff(
+                        monitor, generation,
+                        preserve_failed=preserve_failed,
+                        landed_states=landed_states):
+                    return
+            except Exception:
+                logger.exception(
+                    "dual-engine synchronous cleanup stand "
+                    "failed; handing off")
 
         def handoff_cleanup_reaper() -> None:
             # Owner tick through the join (156B): a bare
             # join left the standing orphan capture/reap-
             # ownerless while the fenced monitor blocked
-            # in observer user code.
-            if not self._join_fenced_monitor_with_owner_tick(
-                    monitor, generation, landed_states):
+            # in observer user code. No monitor (or a dead
+            # one) needs no join: the resilient stand below
+            # re-checks the fence itself (164B).
+            if monitor is not None and monitor.is_alive() \
+                    and not self \
+                    ._join_fenced_monitor_with_owner_tick(
+                        monitor, generation, landed_states):
                 return
             self._stand_cleanup_reaper_after_handoff_resilient(
                 monitor, generation,

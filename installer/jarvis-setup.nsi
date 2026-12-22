@@ -698,6 +698,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R7\Microsoft\Windows\RetailDemo"
     StrCpy $R0 1
   ${EndIf}
+  ; 每用户外壳状态根精确同拒（第一百六十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4=LOCALAPPDATA\Microsoft\Windows\Fonts（每用户
+  ; 字体）、\Microsoft\Windows\Notifications（通知
+  ; 数据库）、\Microsoft\Windows\Clipboard（剪贴板
+  ; 历史）与 \Microsoft\Windows\Themes（每用户主题）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删每用户字体、
+  ; 通知历史、剪贴板历史与主题，字体、通知、剪贴板与
+  ; 主题状态断裂。精确相等即拒；专用子目录照常放行。
+  ; $R4 空串不误拒。
+  ${If} ${DIR} == "$R4\Microsoft\Windows\Fonts"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\Notifications"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\Clipboard"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\Themes"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

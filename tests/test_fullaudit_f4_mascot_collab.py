@@ -208,9 +208,11 @@ def test_frontend_honesty_contract():
     assert 'rawFetch("/v1/chat/stream"' in adapter
     # sendCore 单份（重复定义已删，监听不重复注册）。
     assert index.count("function sendCore(t)") == 1
-    # 工位点击进独立聊天。
+    # 工位点击进独立聊天（175ea7702 起经 pick 包装：先记 picked
+    # 吉祥物跳跃反馈，再 bridge.onPick 进聊天；两段都须在位）。
     islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text()
-    assert "onClick={() => bridge.onPick(e.id)}" in islands  # ci-i
+    assert "onClick={() => pick(e.id)}" in islands
+    assert "const pick = (id: string) => { setPickedId(id); bridge.onPick(id); };" in islands
     # reduced-motion：CSS 全关动画 + rig 关闭整图降级 + 变化监听。
     assert "prefers-reduced-motion:reduce" in index
     # fe9: reduced-motion 保证在 guarantees 顶层，无 important 优先级

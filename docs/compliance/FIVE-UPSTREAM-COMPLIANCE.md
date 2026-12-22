@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `02cfafb2d1dbdfdafa5038b9aabb91da`, 132244 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `f95381b427768d7a15898e0e192a156e`, 132817 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4227,9 +4227,20 @@ SOFTWARE.
   refused); JARVIS suggest-c-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/github-digest-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC github.digest
+  under the global_legacy envelope (payload
+  space_id/github_digest_space_id cross-space claim
+  refused); JARVIS github-digest-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e2e3c2d420eed790abe69673dbd0fe2a`, 293266 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `25a8184947db4c7ae8e6de65a50d2c9c`, 295225 bytes, verbatim)
 
 ````json
 {
@@ -7683,6 +7694,29 @@ SOFTWARE.
         "src/gateway/be_suggest_c.py"
       ],
       "wiring_status": "wired default on: suggest-C judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated github-digest verdict)",
+      "jarvis_path": "src/dual_engine/github_digest_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/github_digest_judgement.py",
+        "sidecar/src/github-digest-judgement.ts",
+        "src/integrations/github_digest.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 164th batch A (2026-12-22): github-digest judgement (configured two-route selection with PAT short-circuit, status source/missing selection, digest target selection, per-repo error entries with last-error overwrite and ok/partial/error status, open counts and per-repo slice, Python int(number or 0) conversion, 300-char error cap) moved to TypeScript sole authority sidecar/src/github-digest-judgement.ts (IPC github.digest, global_legacy envelope); Python judgement deleted, src/integrations/github_digest.py is an adapter extracting typed facts only (probe outcomes, counts, lengths, per-char classes), repo names/titles/urls/error text never cross IPC and are refilled locally, probe exceptions re-raised locally from the TS-selected source; core unavailable fails closed. Narrowing: PAT/centre token, adapter network probes, shared centre-connected probe and status-dict skeleton stay Python.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/github-digest-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/integrations/github_digest.py"
+      ],
+      "wiring_status": "wired default on: github-digest judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

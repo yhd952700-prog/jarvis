@@ -81,6 +81,22 @@ def test_build_report_has_every_required_field():
     assert "boom" in report["diagnosis"]["cause"]
 
 
+def test_build_report_ignores_reused_pid_of_unrelated_live_process():
+    # CI 2026-12-22: fictional pid 4242 was a live unrelated process on
+    # the runner and its VmHWM (690064) was max()-merged over the
+    # caller-supplied peak. A live /proc entry whose start time does
+    # not match the reported process is a reused pid, not evidence.
+    report = _base_report(
+        pid=os.getpid(),
+        rss_peak_kb=123456,
+        rss_last_kb=120000,
+    )
+    assert report["rss"]["peak_kb"] == 123456
+    assert report["rss"]["last_kb"] == 120000
+    assert report["command"] == ["python3", "-m", "src.workers.runner"]
+    assert report["cwd"] == "/opt/jarvis"
+
+
 def test_build_report_defaults_survive_without_optional_fields():
     report = dr.build_report(kind="gateway", name="gw-18991")
     assert dr.validate_report(report) == []

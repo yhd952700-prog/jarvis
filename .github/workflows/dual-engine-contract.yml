@@ -121,6 +121,7 @@ on:
       - "src/reliability/chaos_drill.py"
       - "src/cost/metering.py"
       - "src/gateway/be_suggest_c.py"
+      - "src/integrations/github_digest.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
       - "src/ai/l10k.py"
@@ -363,6 +364,7 @@ on:
       - "src/reliability/chaos_drill.py"
       - "src/cost/metering.py"
       - "src/gateway/be_suggest_c.py"
+      - "src/integrations/github_digest.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
       - "src/ai/l10k.py"
@@ -723,6 +725,7 @@ jobs:
             tests/test_dual_engine_chaos_drill.py \
             tests/test_dual_engine_cost_metering.py \
             tests/test_dual_engine_suggest_c.py \
+            tests/test_dual_engine_github_digest.py \
             tests/test_dual_engine_content_patrol.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \

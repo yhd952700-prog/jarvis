@@ -491,6 +491,19 @@ function Assert-SafeInstallDir([string]$Path) {
   # 精确相等即拒；专用子目录（Containers\JarvisData、
   # Ringtones\JarvisData）与普通同名目录照常放行。环境变量
   # 缺失为空值不误拒。
+  # 每用户外壳状态根精确同拒（第一百六十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 163C 拒系统容器与外壳内容根，但每用户外壳状态根
+  # %LOCALAPPDATA%\Microsoft\Windows\Fonts（每用户字体）、
+  # %LOCALAPPDATA%\Microsoft\Windows\Notifications（通知
+  # 数据库）、%LOCALAPPDATA%\Microsoft\Windows\Clipboard
+  # （剪贴板历史）与 %LOCALAPPDATA%\Microsoft\Windows\
+  # Themes（每用户主题）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落每用户外壳状态整树，卸载递归删连带
+  # 删每用户字体、通知历史、剪贴板历史与主题，字体、通知、
+  # 剪贴板与主题状态断裂。精确相等即拒；专用子目录
+  # （Fonts\JarvisData、Themes\JarvisData）与普通同名目录
+  # 照常放行。环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -598,7 +611,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Containers" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\GameExplorer" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Ringtones" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\RetailDemo" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\RetailDemo" },
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Fonts" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Notifications" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Clipboard" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Themes" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1137,6 +1154,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 精确相等即拒；专用子目录（Containers\JarvisData、
   # Ringtones\JarvisData）与普通同名目录照常放行。环境变量
   # 缺失为空值不误拒。
+  # 每用户外壳状态根精确同拒（第一百六十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 163C 拒系统容器与外壳内容根，但每用户外壳状态根
+  # %LOCALAPPDATA%\Microsoft\Windows\Fonts（每用户字体）、
+  # %LOCALAPPDATA%\Microsoft\Windows\Notifications（通知
+  # 数据库）、%LOCALAPPDATA%\Microsoft\Windows\Clipboard
+  # （剪贴板历史）与 %LOCALAPPDATA%\Microsoft\Windows\
+  # Themes（每用户主题）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落每用户外壳状态整树，卸载递归删连带
+  # 删每用户字体、通知历史、剪贴板历史与主题，字体、通知、
+  # 剪贴板与主题状态断裂。精确相等即拒；专用子目录
+  # （Fonts\JarvisData、Themes\JarvisData）与普通同名目录
+  # 照常放行。环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -1244,7 +1274,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Containers" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\GameExplorer" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Ringtones" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\RetailDemo" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\RetailDemo" },
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Fonts" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Notifications" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Clipboard" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Themes" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

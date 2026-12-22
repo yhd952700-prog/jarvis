@@ -16904,3 +16904,129 @@ def test_cleanup_handoff_aux_retries_transient_stand_failure(
             orphan.wait(timeout=5)
         sup.stop()
         wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+@pytest.mark.skipif(os.name != "posix",
+                    reason="descendant capture is POSIX")
+def test_sync_cleanup_stand_hands_off_after_transient_failure(
+        monkeypatch):
+    # 164B: 163B made the cleanup-handoff aux retry its
+    # post-join stand, but the synchronous landing face --
+    # no fenced monitor alive, so _stand_cleanup_reaper_
+    # or_handoff stands the reaper itself -- still ran the
+    # stand exactly once and ignored its False. A transient
+    # cleanup-monitor start failure there (suppressed
+    # inside the stand) retired the landing over a standing
+    # orphan handed to nobody: no monitor, no aux, no
+    # cleanup reaper ever stood, and the orphan stayed
+    # alive and unsupervised after becoming killable until
+    # a manual restart happened to retry the kill. The
+    # unsettled synchronous stand must hand off to the
+    # same resilient aux retry the handoff faces use.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=15.0, shutdown_grace_s=0.5,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        start_new_session=True)
+    pump = threading.Thread(
+        target=lambda: orphan.stdout.read(), daemon=True)
+    pump.start()
+    held: list[bool] = [True]
+    real_signal = sup._signal_process_group
+
+    def held_signal(proc, sig):
+        if held and proc.pid == orphan.pid:
+            return
+        return real_signal(proc, sig)
+
+    sup._signal_process_group = held_signal  # type: ignore[method-assign]
+
+    def failing_spawn():
+        raise SidecarError(
+            ErrorCode.SIDECAR_STARTUP_FAILED,
+            "sidecar startup failed: injected spawn failure")
+
+    sup._spawn_and_handshake = failing_spawn  # type: ignore[method-assign]
+    # Transient cleanup-monitor start failure: the first
+    # four stand attempts raise -- more than the two the
+    # synchronous landing makes on its own -- then the
+    # real start resumes.
+    real_start_cleanup = (
+        SidecarSupervisor._maybe_start_cleanup_monitor)
+    stand_failures = [4]
+
+    def flaky_start_cleanup(self, generation, *,
+                            preserve_failed):
+        if stand_failures[0] > 0:
+            stand_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient cleanup start failure")
+        return real_start_cleanup(
+            self, generation,
+            preserve_failed=preserve_failed)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_maybe_start_cleanup_monitor",
+        flaky_start_cleanup)
+    try:
+        with sup._lock:
+            sup._survivors.append(_Child(
+                proc=orphan, token="",
+                pump_threads=(pump,)))
+        with pytest.raises(SidecarError):
+            sup.start()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["orphaned_pids"] == [orphan.pid], (
+            sup.status())
+        # The synchronous stand burned its attempts on the
+        # transient failure; only a handed-off resilient
+        # retry can still stand the cleanup reaper. The
+        # orphan is held unkillable until the failures are
+        # exhausted, so the reaper -- not this test -- is
+        # what owns it once it becomes killable.
+        assert wait_until(
+            lambda: stand_failures[0] == 0,
+            timeout_s=10.0), sup.status()
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), (
+            "synchronous stand retired on its transient "
+            f"failure; orphan never reaped: {sup.status()}")
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [],
+            timeout_s=10.0), sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        monkeypatch.undo()
+        if "_spawn_and_handshake" in sup.__dict__:
+            del sup.__dict__["_spawn_and_handshake"]
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        held.clear()
+        monkeypatch.undo()
+        for attr in ("_signal_process_group",
+                     "_spawn_and_handshake"):
+            if attr in sup.__dict__:
+                del sup.__dict__[attr]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=10.0)

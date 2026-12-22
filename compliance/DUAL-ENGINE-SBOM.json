@@ -2614,6 +2614,21 @@
       "sbom_component_name": "paperclip/dual-engine-suggest-c-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/integrations/github_digest.py Python judgement deleted (github-digest judgement (configured two-route selection with PAT short-circuit, status source/missing selection, digest target selection, per-repo error entries with last-error overwrite and ok/partial/error status, open counts and per-repo slice, Python int(number or 0) conversion, 300-char error cap)); adapter extracts typed facts only (probe outcomes, counts, lengths, per-char classes), repo names/titles/urls/error text never cross IPC; PAT/centre token, adapter network probes, shared centre-connected probe and status-dict skeleton stay Python data plane",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-github-digest-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS github-digest judgement (configured two-route selection with PAT short-circuit, status source/missing selection, digest target selection, per-repo error entries with last-error overwrite and ok/partial/error status, open counts and per-repo slice, Python int(number or 0) conversion, 300-char error cap) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/github-digest-judgement.ts (IPC github.digest; Python adapter src/dual_engine/github_digest_judgement.py + src/integrations/github_digest.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-github-digest-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

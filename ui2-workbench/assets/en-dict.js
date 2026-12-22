@@ -1354,6 +1354,7 @@ const e = {
   "可见员工，逗号分隔": "Visible employees, comma-separated",
   "可运行（已授权）": "Runnable (authorized)",
   可连接: "Connectable",
+  "可选部门，例如：销售部": "Optional department, e.g. Sales",
   "台 · 令牌机器绑定": "devices · token machine-bound",
   "台 · 传输 X25519+AES-GCM 信封）": "devices · X25519+AES-GCM envelope transport)",
   "台 · 明文旧令牌": "devices · legacy plaintext token",

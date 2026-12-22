@@ -2310,6 +2310,23 @@ begin
       '\Microsoft\Windows\Ringtones') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\Microsoft\Windows\RetailDemo') or
+    { 每用户外壳状态根精确同拒（第一百六十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%LOCALAPPDATA%\Microsoft\
+      Windows\Fonts（每用户字体）、\Microsoft\Windows\
+      Notifications（通知数据库）、\Microsoft\Windows\
+      Clipboard（剪贴板历史）与 \Microsoft\Windows\Themes
+      （每用户主题）本身三面零覆盖——卸载递归删连带删每用户
+      字体、通知历史、剪贴板历史与主题，字体、通知、剪贴板
+      与主题状态断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Fonts') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Notifications') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Clipboard') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Themes') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -2820,6 +2837,23 @@ begin
       '\Microsoft\Windows\Ringtones') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\Microsoft\Windows\RetailDemo') or
+    { 每用户外壳状态根精确同拒（第一百六十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%LOCALAPPDATA%\Microsoft\
+      Windows\Fonts（每用户字体）、\Microsoft\Windows\
+      Notifications（通知数据库）、\Microsoft\Windows\
+      Clipboard（剪贴板历史）与 \Microsoft\Windows\Themes
+      （每用户主题）本身三面零覆盖——卸载递归删连带删每用户
+      字体、通知历史、剪贴板历史与主题，字体、通知、剪贴板
+      与主题状态断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Fonts') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Notifications') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Clipboard') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Themes') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

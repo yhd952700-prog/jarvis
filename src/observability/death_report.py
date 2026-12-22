@@ -405,6 +405,17 @@ def build_report(
         raise ValueError(f"unknown process kind: {kind!r}")
     died_at = died_at or _now_iso()
     proc = read_proc_snapshot(pid) if pid is not None else None
+    if proc is not None and started_at:
+        # pid 复用防护：调用方已给出本进程启动时间，而 /proc 里同 pid
+        # 活进程的启动时间相差悬殊时，那是另一个进程（死者 pid 被
+        # 复用），其 command/cwd/RSS 峰值都不是死者的证据，整段忽略。
+        # 监管器记录的 spawn 时刻与 /proc tick 推算的启动时间同进程
+        # 内只差秒级，10 秒阈值不会误伤真同进程补齐。
+        claimed_start = _parse_iso(started_at)
+        proc_start = _parse_iso(proc["started_at"])
+        if (claimed_start is not None and proc_start is not None
+                and abs((claimed_start - proc_start).total_seconds()) > 10):
+            proc = None
     if proc is not None:
         command = command if command is not None else proc["command"]
         cwd = cwd or proc["cwd"]
