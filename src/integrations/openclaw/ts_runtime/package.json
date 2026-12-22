@@ -1,0 +1,24 @@
+{
+  "dependencies": {
+    "libphonenumber-js": "1.13.17",
+    "typebox": "1.4.5"
+  },
+  "description": "Node sidecar TS runtime candidate: vendored OpenClaw agent-core+llm-core+normalization-core + @openclaw/ai four-symbol seam (MIT 66c4daa). Not wired into sidecar/default-off; agent.step still 503 runtime_not_wired pending host provider/tool callback ruling.",
+  "engines": {
+    "node": ">=24"
+  },
+  "name": "jarvis-ts-runtime",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "workspaces": [
+    "vendor/openclaw/agent-core",
+    "vendor/openclaw/llm-core",
+    "vendor/openclaw/normalization-core",
+    "vendor/openclaw/ai"
+  ],
+  "devDependencies": {
+    "vitest": "5.0.5",
+    "ws": "8.23.0"
+  }
+}

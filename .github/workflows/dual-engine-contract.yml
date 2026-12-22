@@ -130,6 +130,7 @@ on:
       - "src/common/barcode_decode.py"
       - "src/intel/models.py"
       - "src/tasks/system_jobs.py"
+      - "src/intel/scheduling.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
       - "src/ai/l10k.py"
@@ -381,6 +382,7 @@ on:
       - "src/common/barcode_decode.py"
       - "src/intel/models.py"
       - "src/tasks/system_jobs.py"
+      - "src/intel/scheduling.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
       - "src/ai/l10k.py"
@@ -750,6 +752,7 @@ jobs:
             tests/test_dual_engine_barcode.py \
             tests/test_dual_engine_intel_budget.py \
             tests/test_dual_engine_system_jobs.py \
+            tests/test_dual_engine_intel_weekly.py \
             tests/test_dual_engine_content_patrol.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \

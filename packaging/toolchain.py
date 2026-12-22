@@ -130,10 +130,14 @@ TOOLCHAIN: Tuple[ToolSpec, ...] = (
                 "或官方安装器。锁文件 uv.lock 由 uv 解，版本一变锁行为可变。",
         check="`uv --version`",
         note="requirements.txt 由 `uv pip compile --universal --extra google "
+             "--extra codegraph --extra context-compression "
              "--constraint requirements.txt "
-             "--constraint packaging/google-extra-constraints.txt pyproject.toml` "
-             "生成（google extra 正式纳入发行锁、版本与 uv.lock 对齐），"
-             "194 个 == 钉死；发布 venv 须按锁建（见 prepare_release_venv.ps1）",
+             "--constraint packaging/google-extra-constraints.txt "
+             "--constraint packaging/codegraph-context-extra-constraints.txt "
+             "pyproject.toml` 生成（google/codegraph/context-compression "
+             "extra 正式纳入发行锁、版本与 uv.lock 对齐；headroom-ai 本体 "
+             "--no-deps 钉版由 prepare_release_venv.ps1 装入），"
+             "275 个 == 钉死；发布 venv 须按锁建（见 prepare_release_venv.ps1）",
     ),
     ToolSpec(
         name="makensis",

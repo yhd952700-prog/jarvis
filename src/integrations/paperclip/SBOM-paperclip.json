@@ -3656,6 +3656,57 @@
         "src/tasks/system_jobs.py"
       ],
       "wiring_status": "wired default on: system-jobs judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated intel weekly verdict)",
+      "jarvis_path": "src/dual_engine/intel_weekly_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_weekly_judgement.py",
+        "sidecar/src/intel-weekly-judgement.ts",
+        "src/intel/scheduling.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 173rd batch A (2026-12-22): intel weekly scheduling judgement (+7 day next run, ISO-week job key, seed/execute now-source choice, scheduler clock branch, allow-network explicit/environment gate, report stamp filename, no-tracked-repos skipped summary shape) moved to sidecar/src/intel-weekly-judgement.ts (IPC intel.weekly, global_legacy envelope); Python judgement in src/intel/scheduling.py deleted, adapter extracts typed facts only, datetime probes/scheduler/scan body/budget/store/report rendering counts stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, enterprise/ee untouched.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-weekly-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intel/scheduling.py"
+      ],
+      "wiring_status": "wired default on: intel-weekly judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_PAPERCLIP_DISPATCH_ENABLED (default on; explicit 0/false/off/no rolls back: wiring pass-through, direct calls raise)",
+      "jarvis_path": "src/integrations/paperclip/task_dispatch.py",
+      "jarvis_paths": [
+        "src/integrations/paperclip/task_dispatch.py",
+        "src/gateway/tasks_api.py",
+        "src/gateway/team.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Tier1-C (2026-12-22): wake queue + atomic execution claim + admission/settlement + silent-run watchdog behaviour re-implemented in Python/SQLite (no verbatim copy, no upstream code executed, no Postgres/company/task/chat body, Board UI, account auth, CLI/telemetry or cloud paths taken). Upstream companyId adapted to Jarvis space_id on every row (empty = explicitly unbound global_legacy); approval gate added (pending/human_hold claim refused, wake stays queued, dispatch never bypasses approval); process run-admission close gate re-checked inside the claim transaction with rollback; predecessor-still-executing defers instead of double-running; wake coalescing with force_fresh boundary; task-retry idempotency keys stay unique after settlement. Wired into tasks retry endpoint (concurrent double retry 409), team market claim/claim-next/auto-assign wake enqueue, and tasks wake/dispatch/status endpoints.",
+      "notice_file": null,
+      "port_type": "Python/SQLite mechanism port; no verbatim copy",
+      "upstream_paths": [
+        "packages/db/src/schema/agent_wakeup_requests.ts",
+        "packages/db/src/schema/execution_admissions.ts",
+        "server/src/services/heartbeat/queue.ts",
+        "server/src/services/heartbeat/run-admission.ts",
+        "server/src/services/task-admission.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/tasks_api.py",
+        "src/gateway/team.py"
+      ],
+      "wiring_status": "wired default on: task wake/dispatch anti-duplicate execution"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

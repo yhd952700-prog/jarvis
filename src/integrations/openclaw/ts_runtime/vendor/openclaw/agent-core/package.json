@@ -1,0 +1,70 @@
+{
+  "name": "@openclaw/agent-core",
+  "version": "0.0.0-private",
+  "private": true,
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./agent": {
+      "types": "./src/agent.ts",
+      "default": "./src/agent.ts"
+    },
+    "./agent-loop": {
+      "types": "./src/agent-loop.ts",
+      "default": "./src/agent-loop.ts"
+    },
+    "./llm": {
+      "types": "./src/llm.ts",
+      "default": "./src/llm.ts"
+    },
+    "./runtime-deps": {
+      "types": "./src/runtime-deps.ts",
+      "default": "./src/runtime-deps.ts"
+    },
+    "./validation": {
+      "types": "./src/validation.ts",
+      "default": "./src/validation.ts"
+    },
+    "./types": {
+      "types": "./src/types.ts",
+      "default": "./src/types.ts"
+    },
+    "./harness/messages": {
+      "types": "./src/harness/messages.ts",
+      "default": "./src/harness/messages.ts"
+    },
+    "./harness/env/kill-tree": {
+      "types": "./src/harness/env/kill-tree.ts",
+      "default": "./src/harness/env/kill-tree.ts"
+    },
+    "./harness/compaction": {
+      "types": "./src/harness/compaction/compaction.ts",
+      "default": "./src/harness/compaction/compaction.ts"
+    },
+    "./harness/branch-summarization": {
+      "types": "./src/harness/compaction/branch-summarization.ts",
+      "default": "./src/harness/compaction/branch-summarization.ts"
+    },
+    "./harness/prompt-template-arguments": {
+      "types": "./src/harness/prompt-template-arguments.ts",
+      "default": "./src/harness/prompt-template-arguments.ts"
+    },
+    "./harness/utils/truncate": {
+      "types": "./src/harness/utils/truncate.ts",
+      "default": "./src/harness/utils/truncate.ts"
+    }
+  },
+  "dependencies": {
+    "@openclaw/llm-core": "file:../llm-core",
+    "@openclaw/normalization-core": "file:../normalization-core",
+    "typebox": "1.4.5"
+  }
+}

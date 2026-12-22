@@ -368,6 +368,7 @@ export const METHOD_SCHEMAS: Record<
   "barcode.decode": opMethod(1),
   "intel.budget": opMethod(1),
   "system.jobs": opMethod(1),
+  "intel.weekly": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

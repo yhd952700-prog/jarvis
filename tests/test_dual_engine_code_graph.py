@@ -74,6 +74,7 @@ def test_gates_through_core(tmp_path, monkeypatch):
         cg.explain("space-a", " () ", tmp_path)
     assert cg.status("space-b", tmp_path)["built"] is False
     monkeypatch.setattr(shutil, "which", lambda _: None)
+    monkeypatch.setattr(cg.importlib.util, "find_spec", lambda _: None)
     root = tmp_path / "repo"
     root.mkdir()
     with pytest.raises(cg.CodeGraphError, match="not a directory"):

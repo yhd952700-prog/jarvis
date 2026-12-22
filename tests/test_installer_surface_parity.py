@@ -10152,3 +10152,103 @@ def test_cloud_container_credential_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，云/容器凭证根"
         "数据目录被绕过")
+
+
+def test_package_registry_credential_roots_rejected_all_faces() -> None:
+    """173C: package-registry credential roots rejected all faces.
+
+    %APPDATA%\\GitHub CLI (gh hosts.yml/config.yml),
+    %USERPROFILE%\\.cargo (Cargo credentials.toml registry
+    tokens and bin), %USERPROFILE%\\.m2 (Maven settings.xml
+    server credentials, settings-security.xml master
+    password and local repository) and %APPDATA%\\NuGet
+    (NuGet.Config package-source credentials) are in no
+    exact set on any face.  Chosen as program, data or
+    backup dir, recursive deletion removes registry and
+    GitHub tokens, with no recovery.  Reject exactly on
+    all faces; dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百七十三批 C" in text, (
+            f"{face} 包注册表凭证根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\github cli",
+        "c:\\users\\u\\.cargo",
+        "c:\\users\\u\\.m2",
+        "c:\\users\\u\\appdata\\roaming\\nuget",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\GitHub CLI")
+    assert is_root("C:\\Users\\u\\.cargo\\")
+    assert is_root("C:\\Users\\u\\.m2")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\NuGet")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\GitHub CLI\\JarvisData")
+    assert not is_root("C:\\Users\\u\\.cargo\\JarvisData")
+    assert not is_root("D:\\.m2")
+    assert not is_root("D:\\NuGet")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "GitHub CLI"),
+        ("{%USERPROFILE}", ".cargo"),
+        ("{%USERPROFILE}", ".m2"),
+        ("{userappdata}", "NuGet"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺包注册表凭证根 "
+                f"{const} {leaf}")
+        assert "包注册表凭证根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "GitHub CLI"),
+        ("USERPROFILE", ".cargo"),
+        ("USERPROFILE", ".m2"),
+        ("APPDATA", "NuGet"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺包注册表凭证根 "
+                f"{env} {leaf}")
+        assert "包注册表凭证根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百七十三批 C" in macro
+    for var, leaf in (
+            ("$R3", "GitHub CLI"),
+            ("$PROFILE", ".cargo"),
+            ("$PROFILE", ".m2"),
+            ("$R3", "NuGet")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 包注册表凭证根宏缺 {var} {leaf}")
+    assert "包注册表凭证根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，包注册表凭证根"
+        "数据目录被绕过")

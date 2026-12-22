@@ -351,3 +351,115 @@ async def stream_events(
 
     return EventSourceResponse(gen(), headers={
         "cache-control": "no-cache", "x-accel-buffering": "no"})
+
+
+# ---------------------------------------------------------------------- #
+# Rakazo 无轮询通知信号（tier1-e）：kind-only 失效信号流。
+# 机制移植自 Rakazo roster-signals（Apache-2.0，@1cf4ae33）：
+# 一条长连信号流替代客户端轮询；信号只带 kind（失效哪类读），
+# 不带 payload，客户端收到后按 kind 刷新对应读面；每条连接打开
+# 先发 catchup 信号，重连即补齐错过的刷新。可见性与 /stream
+# 完全同门（Space 成员、审批仅 sovereign、归属），信号不泄漏
+# 跨 Space 存在性。前端接线归界面单一负责人线，本面先行。
+# ---------------------------------------------------------------------- #
+_SIGNAL_KIND_PREFIXES = (
+    ("approval.", "approvals"), ("workflow.approval.", "approvals"),
+    ("push.approval.", "approvals"), ("task.", "tasks"),
+    ("chat.", "chat"), ("message.", "chat"), ("skill.", "skills"),
+    ("memory.", "memory"), ("reminder.", "reminders"),
+    ("push.", "notifications"), ("notification.", "notifications"),
+    ("employee.", "roster"), ("bot.", "roster"), ("space.", "spaces"),
+    ("company.", "spaces"), ("model.", "models"),
+    ("preferences.", "preferences"), ("settings.", "preferences"),
+)
+
+
+def signal_kind(event_type: str) -> str:
+    """Event type -> invalidation kind (closed map, else first segment)."""
+    text = str(event_type or "")
+    for prefix, kind in _SIGNAL_KIND_PREFIXES:
+        if text.startswith(prefix):
+            return kind
+    head = text.split(".", 1)[0].strip()
+    return head if head and all(c.isalnum() or c in "_-" for c in head) \
+        else "events"
+
+
+def coalesce_signals(events) -> list:
+    """Merge consecutive same (kind, space) signals; keep latest seq."""
+    out: list = []
+    for event in events:
+        kind = signal_kind(event.type)
+        if out and out[-1]["kind"] == kind and \
+                out[-1]["space_id"] == event.space_id:
+            out[-1]["seq"] = event.seq
+            out[-1]["count"] += 1
+        else:
+            out.append({"kind": kind, "space_id": event.space_id,
+                        "seq": event.seq, "count": 1})
+    return out
+
+
+@router.get("/signals/stream")
+async def stream_signals(
+    request: Request,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+    payload=Depends(require_bearer_payload),
+):
+    """Kind-only notification signals; first frame is catchup."""
+    from sse_starlette.sse import EventSourceResponse, ServerSentEvent
+
+    subject, sovereign = _caller(payload)
+    if space_id and not sovereign:
+        from ..company_space import IsolationError, resolve_space_context
+        try:
+            resolve_space_context(space_id, subject)
+        except IsolationError:
+            raise HTTPException(status_code=404, detail={
+                "code": "company_or_space_not_found",
+                "message": "找不到该 Space"}) from None
+    bus = get_event_bus()
+    q: "queue.Queue[Event]" = queue.Queue(maxsize=1024)
+    overflow = {"hit": False}
+
+    def _push(event: Event) -> None:
+        if not _visible(event, subject, sovereign, space_id):
+            return
+        try:
+            q.put_nowait(event)
+        except queue.Full:
+            overflow["hit"] = True  # disconnect -> reconnect catchup
+
+    sub_id = bus.subscribe("*", _push, space_id=space_id,
+                           approval_authority=sovereign)
+    heartbeat = stream_heartbeat_ms(
+        os.environ.get("JARVIS_EVENT_STREAM_HEARTBEAT_MS")) / 1000.0
+
+    async def gen():
+        try:
+            yield ServerSentEvent(
+                data=json.dumps({"kind": "catchup",
+                                 "space_id": space_id}),
+                event="signal")
+            while not overflow["hit"]:
+                try:
+                    first = await asyncio.to_thread(q.get, True, heartbeat)
+                except queue.Empty:
+                    yield ServerSentEvent(
+                        data=json.dumps({"kind": "ping"}), event="ping")
+                    continue
+                batch = [first]
+                while True:
+                    try:
+                        batch.append(q.get_nowait())
+                    except queue.Empty:
+                        break
+                for signal in coalesce_signals(batch):
+                    yield ServerSentEvent(
+                        data=json.dumps(signal, ensure_ascii=False),
+                        event="signal")
+        finally:
+            bus.unsubscribe(sub_id)
+
+    return EventSourceResponse(gen(), headers={
+        "cache-control": "no-cache", "x-accel-buffering": "no"})

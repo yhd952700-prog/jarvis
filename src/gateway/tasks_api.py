@@ -55,6 +55,20 @@ class RetryRequest(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
 
 
+class WakeRequest(BaseModel):
+    agent_id: str = Field(default="", max_length=128)
+    source: str = Field(default="manual", max_length=64)
+    reason: str = Field(default="", max_length=500)
+    idempotency_key: Optional[str] = Field(default=None, max_length=256)
+    force_fresh: bool = False
+
+
+class DispatchClaimRequest(BaseModel):
+    agent_id: str = Field(default="", max_length=128)
+    wake_id: Optional[str] = Field(default=None, max_length=128)
+    approval_state: str = Field(default="approved", max_length=32)
+
+
 class ReviewVote(BaseModel):
     reviewer_id: str = Field(min_length=1, max_length=128)
     score: Optional[int] = Field(default=None, ge=1, le=10)
@@ -558,6 +572,41 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     },
                 )
         principal = real.principal if real is not None else ""
+        # Paperclip 防重复派发（tier1-C）：并发双 retry 都见 failed 步时，
+        # 唤醒幂等键 + 执行认领只放行一个，另一个 409 不双跑。开关关
+        # 时透传旧行为（回滚）。认领失败/执行抛错结算释放，下一次
+        # 真重试（attempt 已变）可再派。
+        dispatch_run_id = ""
+        from src.integrations.paperclip.task_dispatch import (
+            dispatch_enabled, get_dispatch_store)
+        if dispatch_enabled():
+            store = get_dispatch_store()
+            task_space = str(task.get("space_id") or "")
+            assignee = task.get("assignee") or {}
+            wake = store.request_wake(
+                task_id=task_id, space_id=task_space,
+                agent_id=str(assignee.get("id") or ""),
+                source="task_retry", reason=body.reason or "",
+                idempotency_key=(
+                    f"task-retry:{task_id}:{step['step_key']}:"
+                    f"{int(step.get('attempt_count') or 0)}"),
+                actor=principal)
+            claimed = store.claim_dispatch(
+                task_id=task_id, space_id=task_space,
+                agent_id=str(assignee.get("id") or ""),
+                wake_id=wake["wake_id"],
+                approval_state=("human_hold" if task.get("human_hold")
+                                else "approved"))
+            if not claimed["claimed"]:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "task_retry_already_dispatched",
+                        "message": "这件任务的重试已在执行中，不能重复派发",
+                        "reason": claimed["reason"],
+                    },
+                )
+            dispatch_run_id = claimed["claim"]["run_id"]
         try:
             ledger.record_retry_request(
                 task_id, step_key=step["step_key"],
@@ -569,9 +618,17 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 principal=principal,
                 viewer=real,
             )
-        except LedgerError as exc:
-            raise _http_from_ledger(exc) from exc
-        except GoalWorkError as exc:
+        except (LedgerError, GoalWorkError) as exc:
+            if dispatch_run_id:
+                try:
+                    get_dispatch_store().settle(
+                        run_id=dispatch_run_id,
+                        space_id=str(task.get("space_id") or ""),
+                        outcome="failed", error="retry dispatch failed")
+                except Exception:  # noqa: BLE001 - 结算失败不掩盖原错
+                    logger.exception("dispatch settle failed %s", task_id)
+            if isinstance(exc, LedgerError):
+                raise _http_from_ledger(exc) from exc
             raise _http_from_goal(exc) from exc
         _emit_task_lifecycle(
             task_id, "running", title=str(task.get("title") or ""),
@@ -583,6 +640,78 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "goal_state": entry.get("state"),
             "task": ledger.get_task(task_id),
         }
+
+    # ── Paperclip 唤醒/派发防重复（tier1-C）──────────────────
+
+    @router.post("/{task_id}/wake")
+    def wake_task_endpoint(
+        task_id: str,
+        req: WakeRequest = Body(...),
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """请求唤醒一件任务：重复唤醒合并，不产生第二次执行。"""
+        from src.integrations.paperclip.task_dispatch import (
+            DispatchError, get_dispatch_store)
+
+        ledger = _ledger()
+        task = _require_visible_space(ledger, viewer, task_id, space_id)
+        try:
+            wake = get_dispatch_store().request_wake(
+                task_id=task_id,
+                space_id=str(task.get("space_id") or ""),
+                agent_id=req.agent_id, source=req.source,
+                reason=req.reason, idempotency_key=req.idempotency_key,
+                force_fresh=req.force_fresh)
+        except DispatchError as exc:
+            raise HTTPException(status_code=exc.status_code,
+                                detail=exc.detail()) from exc
+        return {"wake": wake}
+
+    @router.post("/{task_id}/dispatch")
+    def dispatch_task_endpoint(
+        task_id: str,
+        req: DispatchClaimRequest = Body(...),
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """原子认领执行权：一件任务同时只有一个活运行。
+
+        前任仍在跑/审批未批/人工保持/准入关闭时 claimed=False
+        并给稳定 reason，唤醒留队不丢、不双跑。
+        """
+        from src.integrations.paperclip.task_dispatch import (
+            DispatchError, get_dispatch_store)
+
+        ledger = _ledger()
+        task = _require_visible_space(ledger, viewer, task_id, space_id)
+        approval = ("human_hold" if task.get("human_hold")
+                    else req.approval_state)
+        try:
+            result = get_dispatch_store().claim_dispatch(
+                task_id=task_id,
+                space_id=str(task.get("space_id") or ""),
+                agent_id=req.agent_id, wake_id=req.wake_id,
+                approval_state=approval)
+        except DispatchError as exc:
+            raise HTTPException(status_code=exc.status_code,
+                                detail=exc.detail()) from exc
+        return result
+
+    @router.get("/{task_id}/dispatch")
+    def dispatch_status_endpoint(
+        task_id: str,
+        space_id: Optional[str] = Query(default=None, max_length=128),
+        viewer: Any = Depends(dependency),
+    ) -> Dict[str, Any]:
+        """活执行认领 + 活动唤醒（本 Space 内）。"""
+        from src.integrations.paperclip.task_dispatch import (
+            get_dispatch_store)
+
+        ledger = _ledger()
+        task = _require_visible_space(ledger, viewer, task_id, space_id)
+        return get_dispatch_store().status(
+            task_id=task_id, space_id=str(task.get("space_id") or ""))
 
     @router.post("/{task_id}/review")
     def review_task_endpoint(

@@ -1,0 +1,162 @@
+{
+  "name": "@openclaw/normalization-core",
+  "version": "0.0.0-private",
+  "private": true,
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./agent-id": {
+      "types": "./src/agent-id.ts",
+      "import": "./src/agent-id.ts",
+      "default": "./src/agent-id.ts"
+    },
+    "./agent-run-terminal-outcome": {
+      "types": "./src/agent-run-terminal-outcome.ts",
+      "import": "./src/agent-run-terminal-outcome.ts",
+      "default": "./src/agent-run-terminal-outcome.ts"
+    },
+    "./boolean-coercion": {
+      "types": "./src/boolean-coercion.ts",
+      "import": "./src/boolean-coercion.ts",
+      "default": "./src/boolean-coercion.ts"
+    },
+    "./cjk-chars": {
+      "types": "./src/cjk-chars.ts",
+      "import": "./src/cjk-chars.ts",
+      "default": "./src/cjk-chars.ts"
+    },
+    "./code-points": {
+      "types": "./src/code-points.ts",
+      "import": "./src/code-points.ts",
+      "default": "./src/code-points.ts"
+    },
+    "./error-coercion": {
+      "types": "./src/error-coercion.ts",
+      "import": "./src/error-coercion.ts",
+      "default": "./src/error-coercion.ts"
+    },
+    "./expect": {
+      "types": "./src/expect.ts",
+      "import": "./src/expect.ts",
+      "default": "./src/expect.ts"
+    },
+    "./grapheme": {
+      "types": "./src/grapheme.ts",
+      "import": "./src/grapheme.ts",
+      "default": "./src/grapheme.ts"
+    },
+    "./home-dir": {
+      "types": "./src/home-dir.ts",
+      "import": "./src/home-dir.ts",
+      "default": "./src/home-dir.ts"
+    },
+    "./json-coercion": {
+      "types": "./src/json-coercion.ts",
+      "import": "./src/json-coercion.ts",
+      "default": "./src/json-coercion.ts"
+    },
+    "./json-schema": {
+      "types": "./src/json-schema.ts",
+      "import": "./src/json-schema.ts",
+      "default": "./src/json-schema.ts"
+    },
+    "./json-schema-validator": {
+      "types": "./src/json-schema-validator.ts",
+      "import": "./src/json-schema-validator.ts",
+      "default": "./src/json-schema-validator.ts"
+    },
+    "./markdown-plain-text": {
+      "types": "./src/markdown-plain-text.ts",
+      "import": "./src/markdown-plain-text.ts",
+      "default": "./src/markdown-plain-text.ts"
+    },
+    "./mountinfo-path": {
+      "types": "./src/mountinfo-path.ts",
+      "import": "./src/mountinfo-path.ts",
+      "default": "./src/mountinfo-path.ts"
+    },
+    "./node-crypto": {
+      "types": "./src/node-crypto.ts",
+      "import": "./src/node-crypto.ts",
+      "default": "./src/node-crypto.ts"
+    },
+    "./number-coercion": {
+      "types": "./src/number-coercion.ts",
+      "import": "./src/number-coercion.ts",
+      "default": "./src/number-coercion.ts"
+    },
+    "./phone-presentation": {
+      "types": "./src/phone-presentation.ts",
+      "import": "./src/phone-presentation.ts",
+      "default": "./src/phone-presentation.ts"
+    },
+    "./promise-like": {
+      "types": "./src/promise-like.ts",
+      "import": "./src/promise-like.ts",
+      "default": "./src/promise-like.ts"
+    },
+    "./record-coerce": {
+      "types": "./src/record-coerce.ts",
+      "import": "./src/record-coerce.ts",
+      "default": "./src/record-coerce.ts"
+    },
+    "./result": {
+      "types": "./src/result.ts",
+      "import": "./src/result.ts",
+      "default": "./src/result.ts"
+    },
+    "./string-coerce": {
+      "types": "./src/string-coerce.ts",
+      "import": "./src/string-coerce.ts",
+      "default": "./src/string-coerce.ts"
+    },
+    "./string-normalization": {
+      "types": "./src/string-normalization.ts",
+      "import": "./src/string-normalization.ts",
+      "default": "./src/string-normalization.ts"
+    },
+    "./stringified-error": {
+      "types": "./src/stringified-error.ts",
+      "import": "./src/stringified-error.ts",
+      "default": "./src/stringified-error.ts"
+    },
+    "./session-key-comparison": {
+      "types": "./src/session-key-comparison.ts",
+      "import": "./src/session-key-comparison.ts",
+      "default": "./src/session-key-comparison.ts"
+    },
+    "./stable-node-path": {
+      "types": "./src/stable-node-path.ts",
+      "import": "./src/stable-node-path.ts",
+      "default": "./src/stable-node-path.ts"
+    },
+    "./stable-stringify": {
+      "types": "./src/stable-stringify.ts",
+      "import": "./src/stable-stringify.ts",
+      "default": "./src/stable-stringify.ts"
+    },
+    "./utf16-slice": {
+      "types": "./src/utf16-slice.ts",
+      "import": "./src/utf16-slice.ts",
+      "default": "./src/utf16-slice.ts"
+    },
+    "./uuid": {
+      "types": "./src/uuid.ts",
+      "import": "./src/uuid.ts",
+      "default": "./src/uuid.ts"
+    }
+  },
+  "dependencies": {
+    "libphonenumber-js": "1.13.17",
+    "typebox": "1.4.5"
+  }
+}

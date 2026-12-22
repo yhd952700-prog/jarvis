@@ -332,6 +332,46 @@ EXPLICIT_DISTS: Tuple[str, ...] = (
     "more-itertools",    # src/common/chunking.py、windowing.py 函数体内导入
     "requests-toolbelt",  # src/common/multipart_form.py 顶层导入（非启动链）
     "portalocker",       # src/common/atomic_write.py 等顶层导入（非启动链）
+    # 第一梯队A（2026-12-22）默认随包两引擎：启动 import 图测不到
+    # （graphify 子进程 CLI、headroom 函数体内受保护导入），显式登记
+    # 带上发行包。graphifyy 及其 tree-sitter 语言包/networkx 与
+    # headroom 9 最小依赖中的 tiktoken/tomlkit/filelock 均在发行锁
+    # （codegraph/context-compression extra）；headroom-ai 本体按裁剪
+    # 设计不进声明面，由 prepare_release_venv.ps1 --no-deps 钉版
+    # 0.46.0 装入发布 venv，钉版真相在
+    # packaging/headroom-minimal-requirements.txt，SBOM trimmed 登记。
+    "graphifyy",         # src/ai/code_graph.py 子进程 CLI（-m graphify）
+    "networkx",          # graphifyy 传递依赖
+    "tree-sitter",       # graphifyy 传递依赖（语言包基座）
+    "tree-sitter-bash",
+    "tree-sitter-c",
+    "tree-sitter-c-sharp",
+    "tree-sitter-cpp",
+    "tree-sitter-elixir",
+    "tree-sitter-fortran",
+    "tree-sitter-go",
+    "tree-sitter-groovy",
+    "tree-sitter-java",
+    "tree-sitter-javascript",
+    "tree-sitter-json",
+    "tree-sitter-julia",
+    "tree-sitter-kotlin",
+    "tree-sitter-lua",
+    "tree-sitter-objc",
+    "tree-sitter-php",
+    "tree-sitter-powershell",
+    "tree-sitter-python",
+    "tree-sitter-ruby",
+    "tree-sitter-rust",
+    "tree-sitter-scala",
+    "tree-sitter-swift",
+    "tree-sitter-typescript",
+    "tree-sitter-verilog",
+    "tree-sitter-zig",
+    "headroom-ai",       # src/ai/context_compression.py 受保护导入本体
+    "tiktoken",          # headroom 最小依赖
+    "tomlkit",           # headroom 最小依赖
+    "filelock",          # headroom 最小依赖
 )
 
 #: 不属于任何发行包的伪模块（Cython 注入、Windows 解释器垫片、本仓库根模块）。

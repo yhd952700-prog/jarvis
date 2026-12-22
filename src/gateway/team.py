@@ -16,6 +16,7 @@ Jarvis 拆成子任务派给内部 worker；``GET /v1/team/tasks/{id}`` 看每
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -27,6 +28,8 @@ from .account_context import (
     require_write_account_principal,
 )
 from .policy import require_human_principal, require_write_principal
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/team", tags=["team"])
 
@@ -319,7 +322,7 @@ def _claim(context, task_id: str, member: Dict[str, Any], *,
         raise HTTPException(status_code=404, detail={
             "code": "task_not_found", "message": f"任务不存在：{task_id}"})
     try:
-        return get_task_ledger().claim_task(
+        task = get_task_ledger().claim_task(
             task_id, assignee_id=member["id"],
             assignee_name=member["name"],
             claimant_space_id=member["space_id"],
@@ -327,6 +330,26 @@ def _claim(context, task_id: str, member: Dict[str, Any], *,
     except LedgerError as exc:
         raise HTTPException(status_code=exc.status_code,
                             detail=exc.detail()) from exc
+    _enqueue_claim_wake(context, task, member, via=via)
+    return task
+
+
+def _enqueue_claim_wake(context, task, member, *, via: str) -> None:
+    """Paperclip 唤醒队列（tier1-C）：认领成功落一条唤醒，重复
+    唤醒合并；执行认领在 dispatch/retry 时原子取得，防多 Bot
+    双跑。唤醒落盘失败不回滚已成立的认领（如实记日志）。"""
+    try:
+        from src.integrations.paperclip.task_dispatch import (
+            dispatch_enabled, get_dispatch_store)
+        if dispatch_enabled():
+            get_dispatch_store().request_wake(
+                task_id=str(task["task_id"]),
+                space_id=str(task.get("space_id")
+                             or member["space_id"] or ""),
+                agent_id=member["id"], source="task_claimed",
+                reason=via, actor=context.principal)
+    except Exception:  # noqa: BLE001 - 认领已成立，唤醒失败留痕
+        logger.exception("task wake enqueue failed %s", task.get("task_id"))
 
 
 @router.get("/market", response_model=Dict[str, Any])
@@ -407,6 +430,7 @@ def claim_next_market_task(req: MarketClaimNextRequest, context=Depends(require_
     if task is None:
         return {"claimed": False, "task": None,
                 "assignee": {"id": member["id"], "name": member["name"]}}
+    _enqueue_claim_wake(context, task, member, via="claim_next")
     _push_refresh(context.principal)
     return {"claimed": True, "task": task,
             "assignee": {"id": member["id"], "name": member["name"]}}

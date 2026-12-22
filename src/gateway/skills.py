@@ -59,6 +59,7 @@ from .skill_packages import (
     SkillPackageError,
     _rollback_record as _rollback_record_impl,
     dependency_problems,
+    enforce_skill_guard,
     find_dependents,
     inspect_upload as _inspect_skill_upload,
 )
@@ -1121,6 +1122,11 @@ def _install_parsed(
         spec.permission_manifest, confirmed=confirm_permissions)
     if perm_problems:
         raise HTTPException(status_code=400, detail="；".join(perm_problems))
+    try:
+        enforce_skill_guard(
+            spec, staged, confirm_permissions=confirm_permissions)
+    except SkillPackageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     capability_index, _ = _load_capability_index()
     missing = [cap for cap in capabilities if cap not in capability_index]
     risk = "low" if not missing else "unknown"
@@ -2113,6 +2119,14 @@ async def upgrade_skill(
                     status_code=400,
                     detail="；".join(perm_problems) + "（旧版保持不变）",
                 )
+            try:
+                enforce_skill_guard(
+                    spec, staged, confirm_permissions=confirm_permissions)
+            except SkillPackageError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=str(exc) + "（旧版保持不变）",
+                ) from exc
             entrypoints = list((spec.runtime or {}).get("entrypoints") or [])
             staged.finalize(entrypoints)
             install_dir = staged.commit(skill_id, overwrite=True)

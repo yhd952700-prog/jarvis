@@ -33,7 +33,6 @@ def _budget_err(exc):
     return type(exc).__name__ if exc is not None else None
 
 
-
 class LicenseCategory(StrEnum):
     """许可证落点：必须在哪种使用场景下判定。"""
 

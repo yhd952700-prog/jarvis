@@ -18282,3 +18282,95 @@ def test_spawn_verify_aux_start_retries_transient_failure(monkeypatch):
             monkeypatch.undo()
             sup.stop()
             wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+def test_bounded_wait_thread_start_retries_transient_failure(
+        monkeypatch):
+    # 173B: 172B made the spawn/verify contained aux starts
+    # retry transient thread-start failures, but the
+    # bounded-wait threads themselves still started exactly
+    # once: _run_bounded (health / handshake / shutdown RPC
+    # / watchdog health probe) and _call_client_bounded
+    # (decision calls). A can't-start-new-thread failure at
+    # any of those moments was never a verdict on the
+    # child, yet the shutdown drain suppresses SidecarError
+    # only, so the bare RuntimeError aborted the drain
+    # before stdin close / group sweep and leaked the
+    # child in STOPPING; the watchdog probe counted it as
+    # a wedged-child health failure toward killing a
+    # healthy child; and health / handshake / decision
+    # callers got an untyped RuntimeError instead of the
+    # healed result. Every bounded-wait start must retry
+    # on the bounded cadence inside the caller's own
+    # deadline (never extending it), ticking the owner
+    # between attempts; a start that never heals, one that
+    # raised after truly starting, and a BaseException
+    # keep the existing handling.
+    import dataclasses
+    import threading
+
+    real_thread_start = threading.Thread.start
+    probe_config = dataclasses.replace(
+        FAST, health_probe_interval_s=0.2,
+        health_probe_max_failures=1)
+    for thread_name, config in (
+            ("dual-engine-health", FAST),
+            ("dual-engine-handshake", FAST),
+            ("dual-engine-call", FAST),
+            ("dual-engine-health probe", probe_config),
+            ("dual-engine-shutdown", FAST)):
+        failures = [3]
+
+        def flaky_thread_start(
+                self, _failures=failures,
+                _name=thread_name):
+            if self.name == _name and _failures[0] > 0:
+                _failures[0] -= 1
+                raise RuntimeError(
+                    "injected transient bounded-wait "
+                    "start failure")
+            return real_thread_start(self)
+
+        monkeypatch.setattr(
+            threading.Thread, "start", flaky_thread_start)
+        sup = SidecarSupervisor(config)
+        try:
+            sup.start()
+            pid = sup.pid
+            assert pid is not None
+            assert _pid_alive(pid)
+            if thread_name == "dual-engine-health":
+                assert sup.health()["status"] == "ok"
+            elif thread_name == "dual-engine-handshake":
+                assert sup.handshake()
+            elif thread_name == "dual-engine-call":
+                assert sup.call(
+                    "health", {})["status"] == "ok"
+            elif thread_name == "dual-engine-health probe":
+                assert wait_until(
+                    lambda _f=failures: _f[0] == 0,
+                    timeout_s=6.0), sup.status()
+                # Give a wrongly-counted failure its kill /
+                # respawn window, then prove the same
+                # healthy child still serves.
+                time.sleep(1.0)
+                assert sup.pid == pid, sup.status()
+                assert sup.health()["status"] == "ok"
+            else:
+                sup.stop()
+                assert wait_until(
+                    sup.is_fully_stopped, timeout_s=10.0), \
+                    sup.status()
+                assert not _pid_alive(pid)
+            assert failures[0] == 0, (
+                f"{thread_name} start retired on its "
+                f"transient failure: {sup.status()}")
+            if thread_name != "dual-engine-shutdown":
+                assert sup.state is SupervisorState.RUNNING
+                assert sup.pid == pid
+                assert sup.status()[
+                    "needs_manual_restart"] is False
+        finally:
+            monkeypatch.undo()
+            sup.stop()
+            wait_until(sup.is_fully_stopped, timeout_s=10.0)

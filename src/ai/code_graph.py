@@ -6,7 +6,10 @@ AST/调用图解析（实查 src 无手写代码图谱重复可删）。与文�
 划界：代码图谱按 Space 分目录落盘，不写入知识库、不双写。
 
 依赖裁剪：graphifyy 核心依赖含 25 个 tree-sitter 语言包不可拆，
-故只进 pyproject ``codegraph`` optional extra，不进运行期默认安装；
+声明面只进 pyproject ``codegraph`` optional extra；2026-12-22 起
+纳入发行锁默认随包。CLI 发现：PATH 的 ``graphify`` 优先，缺失回退
+``sys.executable -m graphify``（安装版 payload 无 Scripts/graphify.exe、
+PATH 不含 runtime 时仍可用，graphifyy 0.9.131 实测有 __main__）；
 未装时诚实 ``available=False``，绝不冒充已建图。
 
 判定唯一权威：``sidecar/src/code-graph-judgement.ts``（双引擎
@@ -19,14 +22,32 @@ Python 数据面。
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 _TIMEOUT = 600
+
+
+def _graphify_cmd() -> Optional[List[str]]:
+    """Graphify CLI 命令：PATH 入口优先，缺失回退解释器 -m 入口。
+
+    安装版 payload 只复制 site-packages 发行包、不复制 venv 的
+    Scripts/graphify.exe，且运行期 PATH 不保证含 runtime 目录；
+    graphifyy 包自带 __main__，``sys.executable -m graphify`` 与
+    console script 同一 CLI。两者皆无才诚实不可用。
+    """
+    exe = shutil.which("graphify")
+    if exe:
+        return [exe]
+    if importlib.util.find_spec("graphify") is not None:
+        return [sys.executable, "-m", "graphify"]
+    return None
 
 
 class CodeGraphError(ValueError):
@@ -132,7 +153,7 @@ def status(space_id: str, base: Optional[Path] = None) -> Dict[str, Any]:
     gp = _graph_file(space_id, base)
     errors: dict = {}
     available, available_error = _probe(
-        lambda: shutil.which("graphify") is not None,
+        lambda: _graphify_cmd() is not None,
         errors, "available_error")
     built, built_error = _probe(gp.is_file, errors, "built_error")
     facts = {
@@ -191,8 +212,7 @@ def build(space_id: str, root: str,
     space_nonempty = False
     space_error = None
     if root_is_dir:
-        exe, exe_error = _probe(
-            lambda: shutil.which("graphify"), errors, "exe_error")
+        exe, exe_error = _probe(_graphify_cmd, errors, "exe_error")
         if exe is not None:
             space_nonempty, space_error = _space_probe(space_id, errors)
     verdict = _judge("build_preflight", space_id, {
@@ -213,7 +233,7 @@ def build(space_id: str, root: str,
     out_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, GRAPHIFY_OUT=str(out_dir / "graphify-out"))
     proc = subprocess.run(
-        [exe, "update", str(root_path), "--no-cluster"],
+        [*exe, "update", str(root_path), "--no-cluster"],
         cwd=str(root_path), env=env, capture_output=True, text=True,
         timeout=_TIMEOUT)
     gp = _graph_file(space_id, base)

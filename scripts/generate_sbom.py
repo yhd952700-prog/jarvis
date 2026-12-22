@@ -49,6 +49,15 @@ and verifies the result component-by-component:
   + ``liuhao:category=dev-gate`` so the SBOM records them without claiming
   they ship in the product; ``verify`` cross-checks version + license
   against ``oss-registry.yaml`` (category ``security``).
+* trimmed components — bundled engines installed ``--no-deps`` outside
+  the declaration surface (``TRIMMED_COMPONENTS`` below: headroom-ai,
+  whose declared litellm dependency is deliberately trimmed; its 9
+  minimal dependencies are in the release lock via the
+  ``context-compression`` extra and the body is pinned by
+  ``packaging/prepare_release_venv.ps1``). Registered with
+  ``liuhao:category=trimmed`` (shipped, no ``scope: excluded``);
+  ``verify`` cross-checks version + license against
+  ``oss-registry.yaml`` (category ``context-compression``).
 * cross-check — ``uv.lock``: reported, not fatal. The lockfile and the
   compiled requirements currently disagree (packages only in the lock,
   version diffs); that is a pre-existing repo inconsistency, recorded
@@ -507,6 +516,50 @@ def dev_gate_components() -> list:
     return components
 
 
+#: 裁剪式随包引擎本体（2026-12-22 第一梯队A）：headroom-ai 声明硬依赖
+#: litellm（69 包）而 compress 管线实测不需要，故本体绝不进 pyproject
+#: 声明面/requirements.txt，由 prepare_release_venv.ps1 按锁装后
+#: --no-deps 钉版 0.46.0 装入发布 venv、stage_payload EXPLICIT_DISTS
+#: 带进 payload。cyclonedx-py 从 requirements 看不到它，SBOM 以
+#: trimmed 登记（随包分发，不标 excluded）；版本/许可证依据
+#: oss-registry.yaml context-compression 登记，verify 交叉核对。
+#: (name, version, spdx license id, purl, description, source)
+TRIMMED_COMPONENTS = (
+    ("headroom-ai", "0.46.0", "Apache-2.0",
+     "pkg:pypi/headroom-ai@0.46.0",
+     "Tool-output context compression engine, bundled trimmed: "
+     "installed --no-deps (declared litellm dependency trimmed, "
+     "9 minimal dependencies in the release lock); proxy/wrap/MCP "
+     "surfaces not used",
+     "https://github.com/headroomlabs-ai/headroom"),
+)
+
+
+def trimmed_components() -> list:
+    """CycloneDX components for the trimmed bundled engines.
+
+    Deterministic, same contract as :func:`dev_gate_components`
+    minus ``scope: excluded``: these ship in the product.
+    """
+    components = []
+    for name, version, license_id, purl, description, source \
+            in TRIMMED_COMPONENTS:
+        components.append({
+            "type": "library",
+            "bom-ref": purl,
+            "name": name,
+            "version": version,
+            "description": description,
+            "purl": purl,
+            "licenses": [{"license": {"id": license_id}}],
+            "externalReferences": [
+                {"type": "vcs", "url": source}],
+            "properties": [
+                {"name": "liuhao:category", "value": "trimmed"}],
+        })
+    return components
+
+
 def oss_registry_category(category: str) -> dict:
     """``{name: (version, license)}`` for oss-registry entries in a category.
 
@@ -837,6 +890,25 @@ def append_dev_gate_components(path: Path) -> None:
     _write_sbom(path, data)
 
 
+def append_trimmed_components(path: Path) -> None:
+    """Append the trimmed bundled engines cyclonedx-py cannot see.
+
+    Deterministic and idempotent, same contract as
+    :func:`append_dev_gate_components`: existing trimmed entries are
+    replaced from ``TRIMMED_COMPONENTS``, never duplicated.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    trimmed = trimmed_components()
+    trimmed_names = {c["name"] for c in trimmed}
+    components = [
+        c for c in data.get("components") or []
+        if str(c.get("name") or "") not in trimmed_names
+    ]
+    components.extend(trimmed)
+    data["components"] = components
+    _write_sbom(path, data)
+
+
 def generate(output: Path) -> None:
     """Run cyclonedx-py (requirements input, never an env snapshot)."""
     cmd = [
@@ -861,6 +933,7 @@ def generate(output: Path) -> None:
     append_dual_engine_components(output)
     append_frontend_components(output)
     append_dev_gate_components(output)
+    append_trimmed_components(output)
     pin_requirements_licenses(output)
 
 
@@ -882,6 +955,8 @@ def verify(sbom_path: Path) -> int:
                 for c in frontend_components()}
     dev_gate = {_norm(c["name"]): c["version"]
                 for c in dev_gate_components()}
+    trimmed = {_norm(c["name"]): c["version"]
+               for c in trimmed_components()}
     errors: list = []
     if duplicate_names:
         errors.append(f"duplicate SBOM component names: {duplicate_names}")
@@ -966,9 +1041,43 @@ def verify(sbom_path: Path) -> int:
             "dev-gate components drift from oss-registry.yaml "
             "(name, table version, table license, registry "
             f"(version, license)): {dev_gate_registry_drift}")
+    trimmed_missing = sorted(set(trimmed) - set(sbom))
+    trimmed_diff = sorted(
+        (name, trimmed[name], sbom[name])
+        for name in set(trimmed) & set(sbom)
+        if trimmed[name] != sbom[name]
+    )
+    if trimmed_missing:
+        errors.append(
+            f"trimmed components missing from SBOM: {trimmed_missing}")
+    if trimmed_diff:
+        errors.append(
+            f"trimmed component version mismatch: {trimmed_diff}")
+    trimmed_overlap = sorted(
+        set(trimmed) & (set(req) | set(native) | set(ported)
+                        | set(dual) | set(frontend) | set(dev_gate)))
+    if trimmed_overlap:
+        errors.append(
+            "trimmed components duplicate other registrations: "
+            f"{trimmed_overlap}")
+    # Single-ledger cross-check: trimmed table entries must be
+    # registered in oss-registry.yaml as category
+    # context-compression with the same version + license.
+    registry_trimmed = oss_registry_category("context-compression")
+    trimmed_registry_drift = sorted(
+        (name, version, license_id, registry_trimmed.get(name))
+        for name, version, license_id, *_ in TRIMMED_COMPONENTS
+        if registry_trimmed.get(name) != (version, license_id)
+    )
+    if trimmed_registry_drift:
+        errors.append(
+            "trimmed components drift from oss-registry.yaml "
+            "(name, table version, table license, registry "
+            f"(version, license)): {trimmed_registry_drift}")
     missing = sorted(set(req) - set(sbom))
     extra = sorted(set(sbom) - set(req) - set(native) - set(ported)
-                   - set(dual) - set(frontend) - set(dev_gate))
+                   - set(dual) - set(frontend) - set(dev_gate)
+                   - set(trimmed))
     ported_missing = sorted(set(ported) - set(sbom))
     ported_diff = sorted(
         (name, ported[name], sbom[name])
@@ -1038,13 +1147,14 @@ def verify(sbom_path: Path) -> int:
           f"ported upstream components: {len(ported)}; "
           f"dual-engine components: {len(dual)}; "
           f"frontend components: {len(frontend)}; "
-          f"dev-gate components: {len(dev_gate)}")
+          f"dev-gate components: {len(dev_gate)}; "
+          f"trimmed components: {len(trimmed)}")
     if errors:
         for error in errors:
             print(f"FAIL: {error}", file=sys.stderr)
         return 1
     print("SBOM matches requirements.txt + native + ported upstream + "
-          "dual-engine + frontend + dev-gate components exactly "
+          "dual-engine + frontend + dev-gate + trimmed components exactly "
           "(names + versions, no duplicates).")
     # Cross-check vs uv.lock: pre-existing drift, reported not fatal.
     if UV_LOCK.exists():

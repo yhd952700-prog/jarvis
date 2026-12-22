@@ -216,6 +216,7 @@ import { dispatchLlmJson } from "./llm-json-judgement.ts";
 import { dispatchBarcode } from "./barcode-judgement.ts";
 import { dispatchIntelBudget } from "./intel-budget-judgement.ts";
 import { dispatchSystemJobs } from "./system-jobs-judgement.ts";
+import { dispatchIntelWeekly } from "./intel-weekly-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -665,7 +666,8 @@ async function dispatch(
     case "llm.json":
     case "barcode.decode":
     case "intel.budget":
-    case "system.jobs": {
+    case "system.jobs":
+    case "intel.weekly": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1693,6 +1695,12 @@ async function dispatch(
                                               })
                                           : method === "system.jobs"
                                             ? dispatchSystemJobs({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "intel.weekly"
+                                            ? dispatchIntelWeekly({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

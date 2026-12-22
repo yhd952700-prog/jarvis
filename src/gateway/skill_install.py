@@ -206,6 +206,11 @@ class StagedPackage:
             self.rollback()
         return False
 
+    @property
+    def root(self) -> str:
+        """Staged package directory (read-only; for install-time scans)."""
+        return self._staging_root
+
     # ---------------------------------------------------------------- #
     def read_text(self) -> str:
         path = os.path.join(self._staging_root, self.main_file)

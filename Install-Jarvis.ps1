@@ -611,6 +611,21 @@ function Assert-SafeInstallDir([string]$Path) {
   # 相等即拒；专用子目录（.azure\JarvisData、
   # gcloud\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
+  # 包注册表凭证根精确同拒（第一百七十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 172C 拒云/容器凭证根，但包注册表凭证根
+  # %APPDATA%\GitHub CLI（gh hosts.yml/config.yml
+  # 账户与 token 条目）、%USERPROFILE%\.cargo
+  # （Cargo credentials.toml 注册表 token 与 bin）、
+  # %USERPROFILE%\.m2（Maven settings.xml 服务器
+  # 凭证/settings-security.xml 主密码/本地仓库）与
+  # %APPDATA%\NuGet（NuGet.Config 包源凭证）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 凭证整树，卸载递归删连带删注册表/GitHub token，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （GitHub CLI\JarvisData、.cargo\JarvisData）与
+  # 普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -754,7 +769,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".azure" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "gcloud" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".docker" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "terraform.d" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "terraform.d" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GitHub CLI" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".cargo" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".m2" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NuGet" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1413,6 +1432,21 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 相等即拒；专用子目录（.azure\JarvisData、
   # gcloud\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
+  # 包注册表凭证根精确同拒（第一百七十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 172C 拒云/容器凭证根，但包注册表凭证根
+  # %APPDATA%\GitHub CLI（gh hosts.yml/config.yml
+  # 账户与 token 条目）、%USERPROFILE%\.cargo
+  # （Cargo credentials.toml 注册表 token 与 bin）、
+  # %USERPROFILE%\.m2（Maven settings.xml 服务器
+  # 凭证/settings-security.xml 主密码/本地仓库）与
+  # %APPDATA%\NuGet（NuGet.Config 包源凭证）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 凭证整树，卸载递归删连带删注册表/GitHub token，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （GitHub CLI\JarvisData、.cargo\JarvisData）与
+  # 普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -1556,7 +1590,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".azure" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "gcloud" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".docker" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "terraform.d" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "terraform.d" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GitHub CLI" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".cargo" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".m2" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NuGet" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

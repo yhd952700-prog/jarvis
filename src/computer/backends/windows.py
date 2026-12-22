@@ -85,6 +85,99 @@ def _bgra_to_png(raw: bytes, width: int, height: int) -> bytes:
     return out.getvalue()
 
 
+#: 定位面单次返回的元素上限（前台窗口子控件通常远少于此；超限如实标 truncated）。
+_MAX_LOCATOR_ELEMENTS = 200
+
+
+def _bounds_dict(rect: Any) -> Optional[Dict[str, int]]:
+    """uiautomation BoundingRectangle -> {left,top,right,bottom}；无效矩形回 None。
+
+    零面积/反转矩形（隐藏控件常见）不编造坐标，定位时跳过。
+    """
+    try:
+        left, top = int(rect.left), int(rect.top)
+        right, bottom = int(rect.right), int(rect.bottom)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if right <= left or bottom <= top:
+        return None
+    return {"left": left, "top": top, "right": right, "bottom": bottom}
+
+
+def element_locator(child: Any, index: int) -> Dict[str, Any]:
+    """单个控件的屏幕定位记录：类型 + AutomationId + 边界 + 中心点。
+
+    刻意不读 Name/Value（可能是用户输入/聊天内容，沿用既有隐私口径）；
+    AutomationId 是开发者写死的标识符，足够按名定位。中心点即键鼠面
+    mouse_click 的落点坐标。
+    """
+    bounds = _bounds_dict(getattr(child, "BoundingRectangle", None))
+    center = None
+    if bounds is not None:
+        center = {
+            "x": (bounds["left"] + bounds["right"]) // 2,
+            "y": (bounds["top"] + bounds["bottom"]) // 2,
+        }
+    return {
+        "index": index,
+        "control_type": str(getattr(child, "ControlTypeName", "") or ""),
+        "automation_id": str(getattr(child, "AutomationId", "") or ""),
+        "bounds": bounds,
+        "center": center,
+        "offscreen": bool(getattr(child, "IsOffscreen", False)),
+    }
+
+
+def foreground_elements_payload(control: Any) -> Dict[str, Any]:
+    """前台控件 -> 观察载荷（计数 + 类型集 + 可定位元素表）。
+
+    纯函数（只读控件属性），非 Windows 也可单测；真读面在
+    read_foreground_elements 做平台/依赖闸门后调用本函数。
+    """
+    children = [child for child in (control.GetChildren() or []) if child]
+    elements = [
+        element_locator(child, index)
+        for index, child in enumerate(children[:_MAX_LOCATOR_ELEMENTS])
+    ]
+    return {
+        "supported": True,
+        "count": len(children),
+        "reason": "",
+        "control_types": sorted(
+            {element["control_type"] for element in elements if element["control_type"]}
+        )[:20],
+        "elements": elements,
+        "truncated": len(children) > _MAX_LOCATOR_ELEMENTS,
+    }
+
+
+def locate_element(
+    elements: Any,
+    *,
+    automation_id: str = "",
+    control_type: str = "",
+    index: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """在定位元素表里找第一个可点击落点（有中心点且不在屏外）。
+
+    automation_id / control_type 给了就必须全等匹配，index 给了就必须
+    同序号；都不给等于取第一个可定位元素。找不到回 None，不编造坐标。
+    """
+    for element in elements or []:
+        if not isinstance(element, dict):
+            continue
+        if element.get("center") is None or element.get("offscreen"):
+            continue
+        if automation_id and element.get("automation_id") != automation_id:
+            continue
+        if control_type and element.get("control_type") != control_type:
+            continue
+        if index is not None and element.get("index") != index:
+            continue
+        return element
+    return None
+
+
 class WindowsComputerBackend(AutomationBackend):
     """唯一 Windows 真后端：AutomationBackend（看/开）+ DesktopBackend（键鼠/截图）。
 
@@ -139,10 +232,13 @@ class WindowsComputerBackend(AutomationBackend):
         return observation
 
     def read_foreground_elements(self) -> Dict[str, Any]:
-        """用 uiautomation 只读前台窗口的控件结构（不读控件文本）。
+        """用 uiautomation 只读前台窗口的控件结构与屏幕定位（不读控件文本）。
 
-        返回 ``{"supported": bool, "count": int, "reason": str}``；读不到就
-        如实报原因，不编造元素。控件文本刻意不读（可能是用户输入/聊天内容）。
+        返回 ``{"supported", "count", "reason", "control_types",
+        "elements", "truncated"}``；elements 每项含 control_type /
+        automation_id / bounds / center / offscreen，可经 locate_element
+        找点击落点。读不到就如实报原因，不编造元素。控件 Name/Value
+        刻意不读（可能是用户输入/聊天内容）。
         """
         self._require_windows()
         try:
@@ -157,15 +253,7 @@ class WindowsComputerBackend(AutomationBackend):
             control = auto.GetForegroundControl()
             if control is None:
                 return {"supported": False, "count": 0, "reason": "no_foreground_control"}
-            children = list(control.GetChildren() or [])
-            return {
-                "supported": True,
-                "count": len(children),
-                "reason": "",
-                "control_types": sorted(
-                    {str(child.ControlTypeName or "") for child in children if child}
-                )[:20],
-            }
+            return foreground_elements_payload(control)
         except Exception as exc:  # noqa: BLE001 - 读不到如实报
             return {
                 "supported": False,

@@ -6,7 +6,9 @@ upstream code copied verbatim, no upstream code executed) from:
 - Project: Hermes Agent (NousResearch/hermes-agent)
 - Pinned upstream commit: f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785
 - Upstream paths: tools/memory_tool.py, tools/memory_tool_store.py
-  (bounded_memory.py); tools/skill_manager_tool.py (skill_draft.py)
+  (bounded_memory.py); tools/skill_manager_tool.py (skill_draft.py);
+  tools/skills_guard.py + tools/skills_guard_credentials.py +
+  approval/threat_patterns.py (skills_guard.py, tier1-e)
 - Upstream NOTICE: none present at repository root at the pinned commit
   (recorded as "none"; if upstream adds one, retain it verbatim here).
 - Trademark: the Hermes name is used only for source attribution, not

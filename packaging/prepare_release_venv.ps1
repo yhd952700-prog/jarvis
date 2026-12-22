@@ -1,8 +1,14 @@
 ﻿# 创建/更新一个严格按 requirements.txt 安装的独立发布 venv。
 # requirements.txt 为发行锁，已正式包含 google extra（google-genai，
-# 版本与 uv.lock 对齐，见 packaging/google-extra-constraints.txt）；
+# 版本与 uv.lock 对齐，见 packaging/google-extra-constraints.txt）与
+# codegraph/context-compression extra（graphifyy/tree-sitter*/headroom
+# 9 最小依赖，见 packaging/codegraph-context-extra-constraints.txt）；
 # 构建现场禁止再临时 pip install 补装任何包——实装集合必须等于锁，
 # 否则 THIRD-PARTY-NOTICES 与现场不一致、合规门禁失败。
+# 唯一例外：headroom-ai 本体按裁剪设计不进声明面/发行锁（声明即拉
+# litellm 全家桶），本脚本在按锁安装 + pip check 后 --no-deps 钉版
+# 0.46.0 装入（钉版真相 packaging/headroom-minimal-requirements.txt，
+# SBOM trimmed 登记）；除此之外不得补装。
 #
 # 目的：随包依赖必须等于受审锁。仓库里的 .venv 同时被开发/测试使用，版本
 # 常与锁漂移（例如 protobuf 5.x vs 6.x），不能直接拿它组装 payload。
@@ -73,6 +79,16 @@ Write-Host "==> pip check" -ForegroundColor Cyan
 & $EnvPython -m pip check
 if ($LASTEXITCODE -ne 0) {
     throw "依赖冲突（见上面的 pip check 输出）。不要降级绕过：先检查冲突链。"
+}
+
+# headroom-ai 本体 --no-deps 钉版装入（默认随包，2026-12-22）。
+# 必须在 pip check 之后：本体声明硬依赖 litellm 等裁剪掉的包，
+# pip check 会把裁剪面报成冲突；锁内集合的完整性已由上面的
+# pip check 验完。9 个最小依赖已在发行锁内，此处只装本体。
+Write-Host "==> headroom-ai==0.46.0 本体（--no-deps 裁剪式随包）" -ForegroundColor Cyan
+& $EnvPython -m pip install --disable-pip-version-check --no-cache-dir --no-deps "headroom-ai==0.46.0"
+if ($LASTEXITCODE -ne 0) {
+    throw "headroom-ai 本体安装失败（exit $LASTEXITCODE）。"
 }
 
 Write-Host ""

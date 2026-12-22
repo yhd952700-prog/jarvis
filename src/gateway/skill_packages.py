@@ -404,6 +404,71 @@ def find_dependents(
     return [local[i] for i in verdict.get("indices") or []]
 
 
+
+# ---------------------------------------------------------------------- #
+# Hermes skills_guard 安装防护（tier1-e）：全包文件扫描 + 信任策略。
+# 包自声明的 source_tier 是自报身份，绝不作信任依据——导入包一律按
+# community 扫：dangerous 硬拦（confirm 也不能放行），caution 须
+# confirm_permissions（审批确认）才放行，safe 放行。扫描器不可用
+# fail-closed 拒装，绝不 fail-open。
+# ---------------------------------------------------------------------- #
+def _guard_scan(spec: ImportedSkill, staged: Optional[StagedPackage]):
+    from src.integrations.hermes.skills_guard import (
+        scan_staged_package,
+        scan_text_package,
+    )
+
+    if staged is not None:
+        return scan_staged_package(staged.root, name=spec.name)
+    return scan_text_package(spec.name, spec.content or "")
+
+
+def skills_guard_payload(
+    spec: ImportedSkill, staged: Optional[StagedPackage]
+) -> Dict[str, Any]:
+    """Preview payload; scanner failure is shown, never hidden as clean."""
+    try:
+        from src.integrations.hermes.skills_guard import scan_result_payload
+
+        return scan_result_payload(_guard_scan(spec, staged))
+    except Exception as exc:  # noqa: BLE001 - honest unavailable state
+        return {"verdict": "unavailable", "trust_level": "community",
+                "findings": [], "summary": f"技能安全扫描不可用：{exc}"}
+
+
+def enforce_skill_guard(
+    spec: ImportedSkill,
+    staged: Optional[StagedPackage],
+    *,
+    confirm_permissions: bool = False,
+) -> Dict[str, Any]:
+    """Install gate. Raises SkillPackageError when policy blocks."""
+    try:
+        from src.integrations.hermes.skills_guard import (
+            scan_result_payload,
+            should_allow_install,
+        )
+
+        result = _guard_scan(spec, staged)
+    except SkillPackageError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - fail closed
+        raise SkillPackageError(
+            f"技能安全扫描不可用，已拒绝安装：{exc}") from exc
+    allowed, reason = should_allow_install(
+        result, force=bool(confirm_permissions))
+    payload = scan_result_payload(result)
+    if allowed is not True:
+        top = "; ".join(
+            f"{f['pattern_id']}({f['file']}:{f['line']})"
+            for f in payload["findings"][:5])
+        hint = ("危险 verdict 不可确认放行，请移除危险内容后重试。"
+                if result.verdict == "dangerous"
+                else "确认权限后可放行 caution。")
+        raise SkillPackageError(
+            f"技能安全扫描拦截安装：{reason} {top}。{hint}")
+    return payload
+
 # ---------------------------------------------------------------------- #
 # 预览（安装前展示权限声明）
 # ---------------------------------------------------------------------- #
@@ -494,6 +559,8 @@ def declaration_summary(
             )
     except Exception:  # noqa: BLE001 - advisory port; preview stands
         summary.pop("hermes_risk_findings", None)
+    # tier1-e: full-package Hermes skills_guard verdict for the approver.
+    summary["skills_guard"] = skills_guard_payload(spec, staged)
     return summary
 
 
@@ -538,6 +605,7 @@ def _install_parsed(
     principal: str,
     origin: str,
     confirm_permissions: bool = False,
+    guard_staged: Optional[StagedPackage] = None,
 ) -> Dict[str, Any]:
     """与 HTTP ``_install_parsed`` 同语义的落盘（聊天面用，不抛 HTTP 异常）。
 
@@ -554,6 +622,9 @@ def _install_parsed(
         spec.permission_manifest, confirmed=confirm_permissions)
     if perm_problems:
         raise SkillPackageError("；".join(perm_problems))
+    enforce_skill_guard(
+        spec, guard_staged if guard_staged is not None else staged,
+        confirm_permissions=confirm_permissions)
     record: Optional[Dict[str, Any]] = None
     try:
         record = store.create(
@@ -677,6 +748,7 @@ def install_from_upload(
                 spec, staged if materialize else None,
                 principal=principal, origin=filename,
                 confirm_permissions=confirm_permissions,
+                guard_staged=staged,
             )
     except (SkillInstallError, SkillImportError) as exc:
         raise SkillPackageError(str(exc)) from exc
@@ -714,6 +786,8 @@ def _upgrade_parsed(
     if perm_problems:
         raise SkillPackageError(
             "；".join(perm_problems) + "（旧版保持不变）")
+    enforce_skill_guard(
+        spec, staged, confirm_permissions=confirm_permissions)
     entrypoints = list((spec.runtime or {}).get("entrypoints") or [])
     try:
         staged.finalize(entrypoints)

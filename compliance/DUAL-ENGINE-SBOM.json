@@ -2749,6 +2749,21 @@
       "sbom_component_name": "paperclip/dual-engine-system-jobs-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/intel/scheduling.py Python judgement deleted (intel weekly scheduling judgement (+7 day next run, ISO-week job key, seed/execute now-source choice, scheduler clock branch, allow-network explicit/environment gate, report stamp filename, no-tracked-repos skipped summary shape) moved to sidecar/src/intel-weekly-judgement.ts, IPC intel.weekly; datetime probes, scheduler, scan body, budget, store and report rendering counts stay Python data plane)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-intel-weekly-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS intel weekly scheduling judgement (+7 day next run, ISO-week job key, seed/execute now-source choice, scheduler clock branch, allow-network explicit/environment gate, report stamp filename, no-tracked-repos skipped summary shape) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/intel-weekly-judgement.ts (IPC intel.weekly; Python adapter src/dual_engine/intel_weekly_judgement.py + src/intel/scheduling.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-intel-weekly-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

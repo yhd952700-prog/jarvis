@@ -11,7 +11,7 @@
 ## Hermes Agent (NousResearch/hermes-agent)
 移植包：`src/integrations/hermes/`
 
-#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `a865a8a4c19abd21abb60e59b59c66c3`, 13748 bytes, verbatim)
+#### `src/integrations/hermes/THIRD_PARTY_NOTICES.md` (md5 `7045875991510736dde0c4d6ef2e2b5b`, 13868 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Hermes Agent ports (F line)
@@ -22,7 +22,9 @@ upstream code copied verbatim, no upstream code executed) from:
 - Project: Hermes Agent (NousResearch/hermes-agent)
 - Pinned upstream commit: f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785
 - Upstream paths: tools/memory_tool.py, tools/memory_tool_store.py
-  (bounded_memory.py); tools/skill_manager_tool.py (skill_draft.py)
+  (bounded_memory.py); tools/skill_manager_tool.py (skill_draft.py);
+  tools/skills_guard.py + tools/skills_guard_credentials.py +
+  approval/threat_patterns.py (skills_guard.py, tier1-e)
 - Upstream NOTICE: none present at repository root at the pinned commit
   (recorded as "none"; if upstream adds one, retain it verbatim here).
 - Trademark: the Hermes name is used only for source attribution, not
@@ -265,7 +267,7 @@ reuse Nous Research's registered client credentials.
   (80000-case differential parity vs deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/hermes/SBOM-hermes.json` (md5 `ef31e88f43ea0f1384c791f303c25f3d`, 31737 bytes, verbatim)
+#### `src/integrations/hermes/SBOM-hermes.json` (md5 `77b891d7c3f1dd8b482bd8e0ba015b4d`, 33385 bytes, verbatim)
 
 ````json
 {
@@ -734,6 +736,33 @@ reuse Nous Research's registered client credentials.
         "src/ai/delegation_registry.py"
       ],
       "wiring_status": "wired default on: delegation registry"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (always on; scanner failure fails closed, dangerous hard-block even when confirmed, caution requires confirm_permissions)",
+      "jarvis_path": "src/integrations/hermes/skills_guard.py",
+      "jarvis_paths": [
+        "src/integrations/hermes/skills_guard.py",
+        "src/integrations/hermes/skills_guard_credentials.py",
+        "src/integrations/hermes/threat_patterns.py",
+        "src/gateway/skill_packages.py",
+        "src/gateway/skills.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/hermes/LICENSE.txt (verbatim upstream LICENSE, md5 c7de7da4ec9c9467918a90ba7d616e98)",
+      "modifications": "Tier1-E (2026-12-22): tools/skills_guard.py + tools/skills_guard_credentials.py + approval/threat_patterns.py ported with relative imports; provider-key env names adapted to Jarvis model-key names; gateway enforces community trust for imported packages (declared source_tier never trusted), dangerous hard-block, caution requires confirm_permissions, scanner failure fail-closed. Wired into skill preview/install/upgrade/chat/local/share gates via src/gateway/skill_packages.py and src/gateway/skills.py.",
+      "notice_file": null,
+      "port_type": "Python direct port with Jarvis trust-policy adaptation",
+      "upstream_paths": [
+        "tools/skills_guard.py",
+        "tools/skills_guard_credentials.py",
+        "approval/threat_patterns.py"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_packages.py"
+      ],
+      "wiring_status": "wired default on: skill install guard"
     }
   ]
 }
@@ -1792,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2235ab2692575d3905cd6405b97cdd66`, 137308 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6bf8da4a4c9059b08b44c8a5ac690351`, 138317 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -1804,7 +1833,15 @@ upstream code copied verbatim, no upstream code executed) from:
 - Pinned upstream commit: 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77
 - Upstream paths: packages/shared/src/types/budget.ts,
   packages/shared/src/validators/budget.ts,
-  packages/shared/src/constants.ts (budget enums)
+  packages/shared/src/constants.ts (budget enums);
+  task_dispatch.py (tier1-C, 2026-12-22) additionally adapts
+  packages/db/src/schema/agent_wakeup_requests.ts,
+  packages/db/src/schema/execution_admissions.ts,
+  server/src/services/heartbeat/queue.ts,
+  server/src/services/heartbeat/run-admission.ts and
+  server/src/services/task-admission.ts (wake queue, atomic
+  execution claim, admission/settlement, watchdog behaviour;
+  companyId adapted to Jarvis space_id, approval gate added)
 - Upstream NOTICE: none present at repository root at the pinned commit
   (recorded as "none"; if upstream adds one, retain it verbatim here).
 - Trademark: the Paperclip name is used only for source attribution,
@@ -4326,9 +4363,20 @@ SOFTWARE.
   refused); JARVIS system-jobs-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/intel-weekly-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC intel.weekly
+  under the global_legacy envelope (payload
+  space_id/intel_weekly_space_id cross-space claim
+  refused); JARVIS intel-weekly-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b84e8ee70dc6082b2a6e3d048cd2566d`, 309914 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `d97bd3b25ac2fa950b34e52fc720c0b7`, 313791 bytes, verbatim)
 
 ````json
 {
@@ -7989,6 +8037,57 @@ SOFTWARE.
         "src/tasks/system_jobs.py"
       ],
       "wiring_status": "wired default on: system-jobs judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated intel weekly verdict)",
+      "jarvis_path": "src/dual_engine/intel_weekly_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_weekly_judgement.py",
+        "sidecar/src/intel-weekly-judgement.ts",
+        "src/intel/scheduling.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 173rd batch A (2026-12-22): intel weekly scheduling judgement (+7 day next run, ISO-week job key, seed/execute now-source choice, scheduler clock branch, allow-network explicit/environment gate, report stamp filename, no-tracked-repos skipped summary shape) moved to sidecar/src/intel-weekly-judgement.ts (IPC intel.weekly, global_legacy envelope); Python judgement in src/intel/scheduling.py deleted, adapter extracts typed facts only, datetime probes/scheduler/scan body/budget/store/report rendering counts stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, enterprise/ee untouched.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-weekly-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intel/scheduling.py"
+      ],
+      "wiring_status": "wired default on: intel-weekly judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "JARVIS_PAPERCLIP_DISPATCH_ENABLED (default on; explicit 0/false/off/no rolls back: wiring pass-through, direct calls raise)",
+      "jarvis_path": "src/integrations/paperclip/task_dispatch.py",
+      "jarvis_paths": [
+        "src/integrations/paperclip/task_dispatch.py",
+        "src/gateway/tasks_api.py",
+        "src/gateway/team.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Tier1-C (2026-12-22): wake queue + atomic execution claim + admission/settlement + silent-run watchdog behaviour re-implemented in Python/SQLite (no verbatim copy, no upstream code executed, no Postgres/company/task/chat body, Board UI, account auth, CLI/telemetry or cloud paths taken). Upstream companyId adapted to Jarvis space_id on every row (empty = explicitly unbound global_legacy); approval gate added (pending/human_hold claim refused, wake stays queued, dispatch never bypasses approval); process run-admission close gate re-checked inside the claim transaction with rollback; predecessor-still-executing defers instead of double-running; wake coalescing with force_fresh boundary; task-retry idempotency keys stay unique after settlement. Wired into tasks retry endpoint (concurrent double retry 409), team market claim/claim-next/auto-assign wake enqueue, and tasks wake/dispatch/status endpoints.",
+      "notice_file": null,
+      "port_type": "Python/SQLite mechanism port; no verbatim copy",
+      "upstream_paths": [
+        "packages/db/src/schema/agent_wakeup_requests.ts",
+        "packages/db/src/schema/execution_admissions.ts",
+        "server/src/services/heartbeat/queue.ts",
+        "server/src/services/heartbeat/run-admission.ts",
+        "server/src/services/task-admission.ts"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/tasks_api.py",
+        "src/gateway/team.py"
+      ],
+      "wiring_status": "wired default on: task wake/dispatch anti-duplicate execution"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

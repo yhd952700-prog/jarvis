@@ -1,0 +1,23 @@
+# codegraph / context-compression extra 纳入发行锁时的版本约束
+# （与 uv.lock 对齐，2026-12-22 第一梯队A）。
+#
+# 背景：pyproject.toml 的 codegraph extra 只声明 graphifyy>=0.9.0,<1.0.0、
+# context-compression extra 只声明 headroom 的 9 个最小依赖（本体
+# headroom-ai 按裁剪设计绝不声明，见 packaging/headroom-minimal-
+# requirements.txt）；uv.lock 精确锁定 graphifyy 0.9.131 / filelock 4.3.3。
+# 两引擎已真接生产路径（src/ai/code_graph.py、src/ai/context_compression.py），
+# 默认随包：requirements.txt（发行锁）必须包含两 extra 的解析集合，
+# 且版本与 uv.lock 一致——否则构建现场临时补装会改变实装集合，
+# THIRD-PARTY-NOTICES 与现场不一致（google extra 先例同式）。
+# headroom-ai 本体由 packaging/prepare_release_venv.ps1 在按锁安装后
+# --no-deps 钉版 0.46.0 装入（声明面不进锁，SBOM 以 trimmed 登记）。
+#
+# 重新生成发行锁（仓库根执行，幂等）：
+#   uv pip compile --universal --extra google --extra codegraph \
+#       --extra context-compression \
+#       --constraint requirements.txt \
+#       --constraint packaging/google-extra-constraints.txt \
+#       --constraint packaging/codegraph-context-extra-constraints.txt \
+#       pyproject.toml -o requirements.txt
+graphifyy==0.9.131
+filelock==4.3.3

@@ -2475,6 +2475,25 @@ begin
       '\.docker') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\terraform.d') or
+    { 包注册表凭证根精确同拒（第一百七十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\GitHub CLI
+      （gh hosts.yml/config.yml 账户与 token 条目）、
+      %USERPROFILE%\.cargo（Cargo credentials.toml
+      注册表 token 与 bin）、%USERPROFILE%\.m2（Maven
+      settings.xml 服务器凭证/settings-security.xml
+      主密码/本地仓库）与 %APPDATA%\NuGet
+      （NuGet.Config 包源凭证）本身三面零覆盖——卸载
+      递归删连带删注册表/GitHub token，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GitHub CLI') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.cargo') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.m2') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NuGet') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3150,6 +3169,25 @@ begin
       '\.docker') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\terraform.d') or
+    { 包注册表凭证根精确同拒（第一百七十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\GitHub CLI
+      （gh hosts.yml/config.yml 账户与 token 条目）、
+      %USERPROFILE%\.cargo（Cargo credentials.toml
+      注册表 token 与 bin）、%USERPROFILE%\.m2（Maven
+      settings.xml 服务器凭证/settings-security.xml
+      主密码/本地仓库）与 %APPDATA%\NuGet
+      （NuGet.Config 包源凭证）本身三面零覆盖——卸载
+      递归删连带删注册表/GitHub token，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GitHub CLI') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.cargo') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.m2') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NuGet') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

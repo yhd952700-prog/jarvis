@@ -25,11 +25,11 @@ entries keyring / nh3 / tantivy / duckdb.
 ddgs (MIT) and primp (MIT): general web search runs through the
 unmodified upstream wheels. See oss-registry.yaml entries ddgs / primp.
 
-graphifyy (Apache-2.0 AND MIT, optional codegraph extra): code
-knowledge graph runs through the unmodified upstream CLI. See
-oss-registry.yaml entry graphifyy.
+graphifyy (Apache-2.0 AND MIT, codegraph extra, bundled in the
+release lock): code knowledge graph runs through the unmodified
+upstream CLI. See oss-registry.yaml entry graphifyy.
 
-headroom-ai (Apache License 2.0, optional context-compression):
+headroom-ai (Apache License 2.0, context-compression, bundled):
 tool-output context compression runs through the unmodified upstream
 wheel (pinned 0.46.0, installed --no-deps with an explicit minimal
 dependency manifest; proxy/wrap/MCP surfaces are not used). Headroom

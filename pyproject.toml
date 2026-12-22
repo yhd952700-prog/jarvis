@@ -3,8 +3,8 @@ name = "jarvis-ai-os"
 version = "2.0.2"
 description = "Jarvis · 贾维斯 - Y1 Implementation"
 readme = "README.md"
-# 开源快照：MIT，条款见仓库根 LICENSE。
-license = { text = "MIT" }
+# 专有软件（非开源）：条款见仓库根 LICENSE，与 SBOM 里的 license 名称 Proprietary 一致。
+license = { text = "Proprietary" }
 # 上界 <3.13 是**有意**的：3.13 尚未验证通过（本轮不扩解释器范围），
 # 下界 3.12 与 .python-version / Dockerfile / CI 矩阵单腿 3.12 一致
 # （B组第二轮统一：不再维护 3.11 腿）。注意：旧注释称“numpy 1.26.4 /
@@ -769,8 +769,12 @@ security = [
 ]
 # 代码知识图谱 Graphify（2026-12-20 热门审查 POC 通过）：核心依赖含
 # 25 个 tree-sitter 语言包不可拆（实查 graphifyy 0.9.131 元数据），
-# 故裁剪为 optional extra 不进默认安装；src.ai.code_graph 子进程调用，
-# 未装诚实 available=False。Apache-2.0 + MIT 双许可文件实查。
+# 故声明面为 optional extra（不进核心依赖）；2026-12-22 起正式纳入
+# 发行锁默认随包（requirements compile --extra codegraph，版本约束
+# packaging/codegraph-context-extra-constraints.txt 与 uv.lock 对齐，
+# google extra 先例同式）。src.ai.code_graph 子进程调用（PATH 的
+# graphify 优先，缺失回退 sys.executable -m graphify），未装诚实
+# available=False。Apache-2.0 + MIT 双许可文件实查。
 codegraph = [
     "graphifyy>=0.9.0,<1.0.0",
 ]
@@ -781,7 +785,11 @@ codegraph = [
 # 冲突），改走 packaging/headroom-minimal-requirements.txt 显式
 # 最小依赖清单锁版 + scripts/install_context_compression.py
 # （本体 --no-deps + 下列 9 项，与清单同步；约束抄 0.46.0
-# METADATA 实查）。src.ai.context_compression 单出口，离线写死、
+# METADATA 实查）。2026-12-22 起默认随包：下列 9 项经
+# --extra context-compression 纳入发行锁，本体由
+# packaging/prepare_release_venv.ps1 按锁装后 --no-deps 钉版装入，
+# SBOM 以 trimmed 登记（scripts/generate_sbom.py）。
+# src.ai.context_compression 单出口，离线写死、
 # 禁止子包 stub 裁剪、Space 隔离原文存储；未装诚实 available=False
 # 回退原文截断。升级须重跑裁剪审
 # docs/compliance/headroom-trim-audit-20261220.md。

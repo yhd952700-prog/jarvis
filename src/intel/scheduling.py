@@ -9,6 +9,18 @@
 
 真实网络默认关闭（与阶段一一致）；周报要真正联网，需要显式设置
 ``JARVIS_INTEL_ALLOW_NETWORK=1``，否则本轮会如实记为「未获取」。
+
+排程判定（+7 天次跑、ISO 周 job_key、seed/execute 的 now 源选择、
+scheduler 时钟分支、allow_network 显式/环境开关门、报告 stamp 文件名、
+无跟踪仓库 skipped 摘要形状）归 TS 唯一权威
+``sidecar/src/intel-weekly-judgement.ts``（IPC ``intel.weekly``，
+global_legacy 信封，173A），Python 旧判定已删。本模块只做薄适配：
+按旧求值序提取 typed facts（探针异常有无、年/周数值事实、真值、
+归一化开关值）送 TS 裁定，探针异常按 TS 选定的来源本地重抛；
+datetime 探针、排程器、扫描本体、预算、存储与报告渲染计数留
+Python 数据面。核心不可用 fail-closed 抛错，绝不本地编造
+run_at / job_key / allow_network（宁可链停响亮报错，不双 seed、
+不猜网络门）。
 """
 
 from __future__ import annotations
@@ -21,6 +33,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from src._time import utc_now
+from src.dual_engine import intel_weekly_judgement as _contract
 from src.intel.github_client import GitHubClient
 from src.intel.models import ScanBudget
 from src.intel.osv_client import OsvClient
@@ -33,6 +46,45 @@ DEFAULT_INTERVAL_DAYS = 7
 DEFAULT_MAX_REPOS = 20
 DEFAULT_MAX_API_CALLS = 150
 DEFAULT_MAX_TOKENS = 20000
+
+
+def _weekly_judge(method, params):
+    """One judgement call to the TS sole authority; fail closed."""
+    return _contract.judge(method, params)
+
+
+def _weekly_err(exc):
+    return type(exc).__name__ if exc is not None else None
+
+
+def _value_fact(value, spec):
+    """Exact int/bool/float fact; other types keep their
+    Python format probe locally (data plane) and only the
+    formatted text or the probe error crosses."""
+    if type(value) is bool:
+        return {"kind": "bool", "value": value}, None
+    if type(value) is int:
+        return {"kind": "int", "value": str(value)}, None
+    if type(value) is float:
+        if value != value:
+            return {"kind": "nan"}, None
+        if value == float("inf"):
+            return {"kind": "inf"}, None
+        if value == float("-inf"):
+            return {"kind": "neg_inf"}, None
+        return {"kind": "float", "value": value}, None
+    try:
+        return {"kind": "probed", "text": format(value, spec)}, None
+    except BaseException as exc:  # probe outcome; TS selects
+        return None, exc
+
+
+def _raise_verdict(verdict, sources):
+    if verdict.get("action") == "raise":
+        raise sources[verdict["source"]]
+    if verdict.get("action") == "raise_error":
+        raise {"ValueError": ValueError}[verdict["error_type"]](
+            verdict["message"])
 
 
 @dataclass
@@ -63,7 +115,8 @@ def default_scan_context(budget: ScanBudget, allow_network: bool) -> ScanContext
 
 
 def next_weekly_run(now: datetime) -> datetime:
-    return now + timedelta(days=DEFAULT_INTERVAL_DAYS)
+    verdict = _weekly_judge("next_run", {})
+    return now + timedelta(days=verdict["days"])
 
 
 def weekly_job_key(run_at: datetime) -> str:
@@ -71,9 +124,39 @@ def weekly_job_key(run_at: datetime) -> str:
 
     原来按 ``run_at.date()`` 取键：重启后 ``now + 7 天`` 会滑到不同日期，
     同一周能 seed 出两条扫描。ISO 周把"同一周"钉死，重启/重复 seed 都幂等。
+    判定（前缀、年/周格式）在 TS 核心；isocalendar/年/周探针留本地，
+    按旧求值序提取、异常按 TS 选定来源重抛。
     """
-    iso = run_at.isocalendar()
-    return f"{WEEKLY_JOB_KEY_PREFIX}:{iso.year}-W{iso.week:02d}"
+    iso_exc = year_exc = week_exc = None
+    year_fact = week_fact = None
+    try:
+        iso = run_at.isocalendar()
+    except BaseException as exc:  # probe outcome; TS selects
+        iso_exc = exc
+    if iso_exc is None:
+        try:
+            year_value = iso.year
+        except BaseException as exc:
+            year_exc = exc
+        if year_exc is None:
+            year_fact, year_exc = _value_fact(year_value, "")
+        if year_exc is None:
+            try:
+                week_value = iso.week
+            except BaseException as exc:
+                week_exc = exc
+            if week_exc is None:
+                week_fact, week_exc = _value_fact(week_value, "02d")
+    verdict = _weekly_judge("job_key", {
+        "iso_error": _weekly_err(iso_exc),
+        "year_error": _weekly_err(year_exc),
+        "week_error": _weekly_err(week_exc),
+        "year": year_fact,
+        "week": week_fact,
+    })
+    _raise_verdict(verdict, {
+        "iso": iso_exc, "year": year_exc, "week": week_exc})
+    return verdict["job_key"]
 
 
 def register_weekly_jobs(scheduler: Any) -> list[str]:
@@ -92,7 +175,7 @@ def seed_weekly_jobs(
     now: datetime | None = None,
 ) -> int:
     """预约下一周的一次扫描（不是立刻跑）；同一周重复调用幂等。"""
-    run_at = next_weekly_run(now or scheduler_now(scheduler))
+    run_at = next_weekly_run(_resolve_now(now, scheduler))
     return scheduler.enqueue(
         WEEKLY_SCAN_JOB,
         run_at=run_at,
@@ -101,22 +184,97 @@ def seed_weekly_jobs(
     )
 
 
+def _resolve_now(now: Any, scheduler: Any) -> datetime:
+    """旧 ``now or scheduler_now(scheduler)``：真值探针留本地，
+    源选择判定在 TS 核心。"""
+    bool_exc = None
+    truthy = False
+    try:
+        truthy = bool(now)
+    except BaseException as exc:  # probe outcome; TS selects
+        bool_exc = exc
+    verdict = _weekly_judge("now_source", {
+        "bool_error": _weekly_err(bool_exc),
+        "now_truthy": truthy,
+    })
+    _raise_verdict(verdict, {"bool": bool_exc})
+    if verdict["action"] == "given":
+        return now
+    return scheduler_now(scheduler)
+
+
 def scheduler_now(scheduler: Any) -> datetime:
-    now_fn = getattr(scheduler, "_now", None)
-    if callable(now_fn):
+    getattr_exc = callable_exc = None
+    now_fn = None
+    try:
+        now_fn = getattr(scheduler, "_now", None)
+    except AttributeError:
+        now_fn = None
+    except BaseException as exc:  # probe outcome; TS selects
+        getattr_exc = exc
+    now_fn_callable = False
+    if getattr_exc is None:
+        try:
+            now_fn_callable = callable(now_fn)
+        except BaseException as exc:
+            callable_exc = exc
+    verdict = _weekly_judge("scheduler_now", {
+        "getattr_error": _weekly_err(getattr_exc),
+        "callable_error": _weekly_err(callable_exc),
+        "now_fn_callable": now_fn_callable,
+    })
+    _raise_verdict(verdict, {
+        "getattr": getattr_exc, "callable": callable_exc})
+    if verdict["action"] == "call":
         return now_fn()
     return utc_now()
 
 
 def _allow_network(explicit: bool | None) -> bool:
     if explicit is not None:
+        _weekly_judge("allow_network", {"explicit_present": True})
         return explicit
-    return os.environ.get("JARVIS_INTEL_ALLOW_NETWORK", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
+    normalized = os.environ.get(
+        "JARVIS_INTEL_ALLOW_NETWORK", "").strip().lower()
+    verdict = _weekly_judge("allow_network", {
+        "explicit_present": False,
+        "env_normalized": normalized,
+    })
+    return verdict["allow"]
+
+
+def _report_path(report_dir: Any, timestamp: Any) -> str | None:
+    """旧 report_dir 真值分支 + stamp 文件名派生：判定在 TS
+    核心；非 exact-str timestamp 的 replace/slice 探针留本地。"""
+    bool_exc = stamp_exc = None
+    truthy = False
+    try:
+        truthy = bool(report_dir)
+    except BaseException as exc:  # probe outcome; TS selects
+        bool_exc = exc
+    probed_filename = None
+    timestamp_fact = None
+    if bool_exc is None and truthy:
+        if type(timestamp) is str:
+            timestamp_fact = timestamp
+        else:
+            try:
+                stamp = timestamp.replace(
+                    ":", "").replace("-", "")[:15]
+                probed_filename = f"osi-weekly-{stamp}.md"
+            except BaseException as exc:
+                stamp_exc = exc
+    verdict = _weekly_judge("report_stamp", {
+        "bool_error": _weekly_err(bool_exc),
+        "report_dir_truthy": truthy,
+        "stamp_error": _weekly_err(stamp_exc),
+        "probed_filename": probed_filename,
+        "timestamp": timestamp_fact,
+    })
+    _raise_verdict(verdict, {"bool": bool_exc, "stamp": stamp_exc})
+    if verdict["action"] == "none":
+        return None
+    return os.path.join(report_dir, verdict["filename"])
 
 
 def execute_weekly_scan(
@@ -136,7 +294,7 @@ def execute_weekly_scan(
         max_repos=max_repos, max_api_calls=max_api_calls, max_tokens=max_tokens
     )
     context = (context_factory or default_scan_context)(budget, allow)
-    run_now = now or scheduler_now(scheduler)
+    run_now = _resolve_now(now, scheduler)
     timestamp = run_now.isoformat()
     summary: dict[str, Any] = {
         "job": WEEKLY_SCAN_JOB,
@@ -149,21 +307,12 @@ def execute_weekly_scan(
 
     try:
         tracked = [str(row["repo_url"]) for row in context.store.list_candidates()]
-        if not tracked:
-            summary.update(
-                {
-                    "skipped": "no_tracked_repos",
-                    "repos_requested": 0,
-                    "repos_reserved": 0,
-                    "tokens_used": 0,
-                    "report_path": None,
-                }
-            )
+        branch = _weekly_judge(
+            "summary_branch", {"tracked_count": len(tracked)})
+        if branch["action"] == "skipped":
+            summary.update(branch["patch"])
         else:
-            report_path = None
-            if report_dir:
-                stamp = timestamp.replace(":", "").replace("-", "")[:15]
-                report_path = os.path.join(report_dir, f"osi-weekly-{stamp}.md")
+            report_path = _report_path(report_dir, timestamp)
             result: ScanResult = context.scanner.scan(
                 tracked,
                 budget=budget,

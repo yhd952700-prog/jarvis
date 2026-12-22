@@ -1,0 +1,67 @@
+{
+  "modules": [
+    {
+      "dependencies_introduced": [
+        {
+          "name": "typebox",
+          "version": "1.4.5",
+          "license": "MIT",
+          "license_file": "src/integrations/openclaw/ts_runtime/vendor/licenses/typebox-LICENSE.txt",
+          "note": "upstream-pinned exact; dev/test install verified 2026-12-22; NOT yet in sidecar bundle (node_modules does not ship; packaging gate decision pending)"
+        },
+        {
+          "name": "libphonenumber-js",
+          "version": "1.13.17",
+          "license": "MIT (metadata Apache-2.0)",
+          "license_file": "src/integrations/openclaw/ts_runtime/vendor/licenses/libphonenumber-js-LICENSE.txt + libphonenumber-js-LICENSE.Apache.txt",
+          "note": "upstream-pinned exact via normalization-core; NOT yet in sidecar bundle"
+        }
+      ],
+      "feature_flag": "none (not wired into sidecar, not default-on; agent.step 503 runtime_not_wired pending host provider/tool callback ruling + sidecar bundle packaging decision)",
+      "jarvis_path": "src/integrations/openclaw/ts_runtime/",
+      "license": "MIT",
+      "license_file": "src/integrations/openclaw/ts_runtime/vendor/LICENSE (verbatim upstream)",
+      "notice_file": "src/integrations/openclaw/ts_runtime/vendor/THIRD_PARTY_NOTICES.md (verbatim upstream)",
+      "port_type": "verbatim vendor (direct-run TS core) with mechanical adaptation only: package.json exports dist->src, workspace:*->file:../, relative .js->.ts specifiers; no logic changes; tier1-b seam faces internal/shared+diagnostics+transports+event-stream are JARVIS-written re-export shims over verbatim upstream files (assistant-output import retargeted to seam transports face, same function)",
+      "upstream": "openclaw/openclaw",
+      "upstream_commit": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "upstream_paths": [
+        "packages/agent-core",
+        "packages/llm-core",
+        "packages/normalization-core",
+        "standalone-runtime-profile.mjs",
+        "standalone-runtime-profile.d.mts",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "packages/ai/src/provider-options.ts",
+        "packages/ai/src/utils/system-prompt-cache-boundary.ts",
+        "packages/ai/src/utils/prompt-cache-stability.ts",
+        "packages/ai/src/utils/sanitize-unicode.ts",
+        "packages/ai/src/utils/usage.ts",
+        "packages/ai/src/providers/openai-responses-terminal-usage.ts",
+        "packages/ai/src/providers/openai-cache-split.ts",
+        "packages/ai/src/providers/provider-model.test-support.ts",
+        "packages/ai/src/transports/assistant-output.ts",
+        "packages/ai/src/usage.test-support.ts",
+        "test/helpers/async-iterable.ts",
+        "test/helpers/promise.ts",
+        "src/shared/deferred.ts",
+        "scripts/lib/workspace-package-entries.mts",
+        "scripts/lib/record-shared.mjs"
+      ],
+      "wiring_status": "vendored in-tree tier1-b 2026-12-22 with @openclaw/ai four-symbol seam (verbatim small closure, not stub); smoke.mjs green incl agent-loop entry; upstream vitest runnable subset 48/56 files 883 tests passed, 1 repo-layout test failed (package-exports), 8 suites need gateway/provider/run-node-script deps not vendored",
+      "dev_dependencies": [
+        {
+          "name": "vitest",
+          "version": "5.0.5",
+          "note": "upstream-pinned, test only"
+        },
+        {
+          "name": "ws",
+          "version": "8.23.0",
+          "note": "upstream-pinned, agent-core async-tools test only"
+        }
+      ]
+    }
+  ]
+}

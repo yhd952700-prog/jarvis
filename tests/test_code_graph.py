@@ -1,5 +1,7 @@
+import importlib.util
 import json
 import shutil
+import sys
 
 import pytest
 
@@ -47,6 +49,7 @@ def test_callers_and_space_isolation(tmp_path):
 
 def test_build_unavailable_honest(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda _: None)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _: None)
     root = tmp_path / "repo"
     root.mkdir()
     with pytest.raises(cg.CodeGraphError, match="not installed"):
@@ -57,3 +60,12 @@ def test_build_unavailable_honest(tmp_path, monkeypatch):
 def test_build_rejects_bad_root(tmp_path):
     with pytest.raises(cg.CodeGraphError):
         cg.build("space-a", str(tmp_path / "nope"), tmp_path)
+
+
+def test_graphify_cmd_falls_back_to_module_entry(monkeypatch):
+    """payload 无 Scripts/graphify.exe 时回退 sys.executable -m graphify。"""
+    monkeypatch.setattr(shutil, "which", lambda _: None)
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _: object())
+    assert cg._graphify_cmd() == [sys.executable, "-m", "graphify"]
+    monkeypatch.setattr(shutil, "which", lambda _: "/bin/graphify")
+    assert cg._graphify_cmd() == ["/bin/graphify"]

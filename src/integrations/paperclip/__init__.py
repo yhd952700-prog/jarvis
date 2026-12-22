@@ -12,7 +12,11 @@ employee/cost/a2a-cap/voice-TTS surfaces are adapters over the same
 TS engine, fail-closed when the core is unavailable) and
 account_handle is
 wired into Model Hub account handling (advisory + insert guard,
-fail-open). See THIRD_PARTY_NOTICES.md and SBOM-paperclip.json.
+fail-open). task_dispatch (tier1-C, 2026-12-22) ports the wake
+queue + atomic execution claim + admission/watchdog mechanism
+(default ON, JARVIS_PAPERCLIP_DISPATCH_ENABLED rollback), wired
+into the tasks retry/dispatch endpoints and team market claim.
+See THIRD_PARTY_NOTICES.md and SBOM-paperclip.json.
 """
 
 from .account_handle import (
@@ -43,7 +47,26 @@ from .budget_policy import (
     window_bounds,
 )
 
+from .task_dispatch import (
+    DispatchError,
+    PaperclipDispatchDisabled,
+    TaskDispatchStore,
+    close_process_run_admission,
+    dispatch_enabled,
+    get_dispatch_store,
+    is_process_run_admission_closed,
+    open_process_run_admission,
+)
+
 __all__ = [
+    "DispatchError",
+    "PaperclipDispatchDisabled",
+    "TaskDispatchStore",
+    "close_process_run_admission",
+    "dispatch_enabled",
+    "get_dispatch_store",
+    "is_process_run_admission_closed",
+    "open_process_run_admission",
     "BudgetEvaluation",
     "BudgetIncident",
     "BudgetIncidentResolutionAction",

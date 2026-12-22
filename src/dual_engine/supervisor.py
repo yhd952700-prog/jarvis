@@ -3480,6 +3480,10 @@ class SidecarSupervisor:
         thread = threading.Thread(
             target=run, name="dual-engine-call", daemon=True)
         entry = (child, thread)
+        # The caller's hard deadline runs from here (173B):
+        # a start retry below spends this same window, it
+        # never extends the bound the caller was promised.
+        deadline = time.monotonic() + timeout + 0.5
         # Cap check and reservation in the one lock segment
         # (92B, 91B twin): checking abandoned alone and
         # registering only at abandon time let a concurrent
@@ -3506,7 +3510,67 @@ class SidecarSupervisor:
                         "abandoned/in-flight calls already "
                         "at the bound")
                 self._inflight_calls.append(entry)
-            thread.start()
+            # Transient start retry (173B): 172B made the
+            # spawn/verify contained aux starts retry, but
+            # this bounded-wait thread still started exactly
+            # once, so a can't-start-new-thread failure
+            # leaked a bare RuntimeError to the decision
+            # caller instead of the healed result although
+            # it heals on the next cadence tick. Retry a
+            # never-started plain failure on the bounded
+            # 5s / 0.25s cadence inside the caller's own
+            # deadline, polling the same estop / stop /
+            # cancel fences the wait polls; the reservation
+            # entry swaps to the fresh thread under the
+            # lock so the cap count never doubles and no
+            # second call thread stands beside the first.
+            # A start that raised after truly starting, a
+            # BaseException, and a start that never heals
+            # keep the cleanup / re-raise below untouched.
+            start_deadline = min(
+                deadline, time.monotonic() + 5.0)
+            while True:
+                try:
+                    thread.start()
+                    break
+                except Exception:
+                    if thread.ident is not None:
+                        raise
+                    remaining = (
+                        start_deadline - time.monotonic())
+                    if remaining <= 0:
+                        raise
+                    logger.exception(
+                        "dual-engine sidecar call thread "
+                        "failed to start; retrying")
+                    slice_end = time.monotonic() + min(
+                        0.25, remaining)
+                    while True:
+                        self._raise_if_emergency_inflight()
+                        self._raise_if_call_stop(
+                            stop_generation_at_entry)
+                        if cancel_event is not None \
+                                and cancel_event.is_set():
+                            raise SidecarCancelled() from None
+                        slice_remaining = (
+                            slice_end - time.monotonic())
+                        if slice_remaining <= 0:
+                            break
+                        time.sleep(min(
+                            0.05, slice_remaining))
+                    fresh = threading.Thread(
+                        target=run, name="dual-engine-call",
+                        daemon=True)
+                    fresh_entry = (child, fresh)
+                    with self._lock:
+                        self._inflight_calls = [
+                            fresh_entry
+                            if candidate is entry
+                            else candidate
+                            for candidate
+                            in self._inflight_calls]
+                    thread = fresh
+                    entry = fresh_entry
         except BaseException:
             # Interrupted start (106B): a Ctrl-C in
             # Thread.start() bypassed the Exception-only
@@ -3549,7 +3613,6 @@ class SidecarSupervisor:
         # stayed blocked and held its slot behind a wedged
         # client. The abandoned thread's late result is
         # discarded exactly as at the hard deadline.
-        deadline = time.monotonic() + timeout + 0.5
         try:
             self._await_call_thread(
                 thread, deadline, cancel_event,
@@ -6480,7 +6543,86 @@ class SidecarSupervisor:
                             f"breaker open: {in_flight} "
                             "concurrent calls already in flight")
                 entries.append(entry)
-            thread.start()
+            # Transient start retry (173B): 172B made the
+            # spawn/verify contained aux starts retry, but
+            # this bounded-wait thread still started exactly
+            # once. A can't-start-new-thread failure was
+            # never a verdict on the child, yet the shutdown
+            # drain suppresses SidecarError only, so the
+            # bare RuntimeError aborted the drain before
+            # stdin close / group sweep and leaked the
+            # child in STOPPING; the watchdog probe counted
+            # it toward killing a healthy wedged verdict;
+            # health / handshake callers got the untyped
+            # failure instead of the healed result. Retry a
+            # never-started plain failure on the bounded
+            # 5s / 0.25s cadence inside the caller's own
+            # deadline (the entry deadline, never extended),
+            # ticking the owner and polling the same estop
+            # / stop / cancel fences the wait polls; the
+            # breaker entry swaps to the fresh thread under
+            # the lock so no second bounded thread stands
+            # beside the first. A start that raised after
+            # truly starting, a BaseException, and a start
+            # that never heals keep the cleanup / re-raise
+            # below untouched.
+            start_deadline = min(
+                now + timeout_s, time.monotonic() + 5.0)
+            while True:
+                try:
+                    thread.start()
+                    break
+                except Exception:
+                    if thread.ident is not None:
+                        raise
+                    remaining = (
+                        start_deadline - time.monotonic())
+                    if remaining <= 0:
+                        raise
+                    logger.exception(
+                        "dual-engine sidecar %s thread "
+                        "failed to start; retrying", label)
+                    slice_end = time.monotonic() + min(
+                        0.25, remaining)
+                    while True:
+                        if tick is not None:
+                            try:
+                                tick()
+                            except Exception:
+                                logger.exception(
+                                    "dual-engine sidecar "
+                                    "%s start retry tick "
+                                    "failed; retrying",
+                                    label)
+                        if estop_abandon:
+                            self._raise_if_emergency_inflight()
+                        if stop_generation is not None:
+                            self._raise_if_call_stop(
+                                stop_generation)
+                        if cancel_event is not None \
+                                and cancel_event.is_set():
+                            raise SidecarCancelled() from None
+                        slice_remaining = (
+                            slice_end - time.monotonic())
+                        if slice_remaining <= 0:
+                            break
+                        time.sleep(min(
+                            0.05, slice_remaining))
+                    fresh = threading.Thread(
+                        target=run,
+                        name=f"dual-engine-{label}",
+                        daemon=True)
+                    fresh_entry = (
+                        child, fresh, now + timeout_s)
+                    with self._lock:
+                        self._bounded_calls[slot] = [
+                            fresh_entry
+                            if candidate is entry
+                            else candidate
+                            for candidate in
+                            self._bounded_calls.get(slot, [])]
+                    thread = fresh
+                    entry = fresh_entry
         except BaseException:
             # Interrupted start (106B): Exception-only
             # cleanup left the unstarted entry standing
@@ -6513,7 +6655,11 @@ class SidecarSupervisor:
         # the stop generation captured at health/handshake
         # entry moves (60B decision-call twin), estop first;
         # the probe passes no generation and is unchanged.
-        deadline = time.monotonic() + timeout_s
+        # The wait spends the entry deadline (173B): a
+        # start retry above already spent part of it, and
+        # re-arming a fresh timeout here would extend the
+        # bound past what the caller was promised.
+        deadline = now + timeout_s
         while thread.is_alive():
             if tick is not None:
                 # Owner tick through the bounded wait (140B):

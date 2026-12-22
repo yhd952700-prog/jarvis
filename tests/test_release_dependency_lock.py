@@ -94,8 +94,51 @@ def test_explicit_payload_dists_all_pinned_in_release_lock():
         "stage_payload_lock_test", ROOT / "packaging" / "stage_payload.py"
     )
     pins = _requirements_pins()
-    missing = [d for d in stage.EXPLICIT_DISTS if _normalize(d) not in pins]
+    # headroom-ai 本体按裁剪设计不进声明面/发行锁（声明即拉 litellm），
+    # 钉版真相在 headroom-minimal-requirements.txt + prepare 脚本
+    # --no-deps 装入；其余显式发行包必须全部在发行锁内。
+    missing = [d for d in stage.EXPLICIT_DISTS
+               if _normalize(d) not in pins and d != "headroom-ai"]
     assert missing == [], f"payload 显式发行包未进发行锁：{missing}"
+    assert "headroom-ai" in stage.EXPLICIT_DISTS
+    manifest = (ROOT / "packaging"
+                / "headroom-minimal-requirements.txt").read_text(
+                    encoding="utf-8")
+    assert "headroom-ai==0.46.0" in manifest
+    prepare = (ROOT / "packaging" / "prepare_release_venv.ps1").read_text(
+        encoding="utf-8-sig")
+    assert '--no-deps "headroom-ai==0.46.0"' in prepare
+
+
+def test_codegraph_context_extras_in_release_lock_at_uv_lock_versions():
+    """第一梯队A：两引擎 extra 保持可选语义但纳入发行锁默认随包。"""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    core = pyproject["project"]["dependencies"]
+    assert not any("graphifyy" in dep for dep in core)
+    extras = pyproject["project"]["optional-dependencies"]
+    assert any(dep.startswith("graphifyy") for dep in extras["codegraph"])
+    assert any(dep.startswith("tiktoken")
+               for dep in extras["context-compression"])
+    # headroom 本体绝不进声明面（声明即拉 litellm 全家桶）。
+    assert not any("headroom" in dep for dep in core)
+    assert not any("headroom" in dep
+                   for dep in extras["context-compression"])
+
+    pins = _requirements_pins()
+    for package in ("graphifyy", "networkx", "tree-sitter",
+                    "tree-sitter-python", "tree-sitter-typescript",
+                    "tiktoken", "tomlkit", "filelock"):
+        assert pins[package] == _uv_lock_version(package), package
+    header = (ROOT / "requirements.txt").read_text(
+        encoding="utf-8").splitlines()[:2]
+    assert any("--extra codegraph" in line
+               and "--extra context-compression" in line
+               for line in header), header
+    constraints = (ROOT / "packaging"
+                   / "codegraph-context-extra-constraints.txt").read_text(
+                       encoding="utf-8")
+    assert f"graphifyy=={_uv_lock_version('graphifyy')}" in constraints
+    assert f"filelock=={_uv_lock_version('filelock')}" in constraints
 
 
 def test_compliance_script_resolves_release_lock_path(tmp_path, monkeypatch):
@@ -227,7 +270,8 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
         "generate_sbom_registry", ROOT / "scripts" / "generate_sbom.py")
     expected = dict(_requirements_pins())
     for registry in (gen.NATIVE_COMPONENTS, gen.FRONTEND_COMPONENTS,
-                     gen.DEV_GATE_COMPONENTS):
+                     gen.DEV_GATE_COMPONENTS,
+                     gen.TRIMMED_COMPONENTS):
         for entry in registry:
             expected[_normalize(entry[0])] = entry[1]
     for family in ("hermes", "paperclip", "openclaw", "rakazo",

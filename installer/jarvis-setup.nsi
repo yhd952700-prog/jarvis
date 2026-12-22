@@ -840,6 +840,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\terraform.d"
     StrCpy $R0 1
   ${EndIf}
+  ; 包注册表凭证根精确同拒（第一百七十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\GitHub CLI（gh hosts.yml/config.yml 账户与
+  ; token 条目）、$PROFILE\.cargo（Cargo
+  ; credentials.toml 注册表 token 与 bin）、
+  ; $PROFILE\.m2（Maven settings.xml 服务器凭证/
+  ; settings-security.xml 主密码/本地仓库）与
+  ; $R3\NuGet（NuGet.Config 包源凭证）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删注册表/GitHub
+  ; token，再无恢复。精确相等即拒；专用子目录照常
+  ; 放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\GitHub CLI"
+  ${OrIf} ${DIR} == "$PROFILE\.cargo"
+  ${OrIf} ${DIR} == "$PROFILE\.m2"
+  ${OrIf} ${DIR} == "$R3\NuGet"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -7,7 +7,15 @@ upstream code copied verbatim, no upstream code executed) from:
 - Pinned upstream commit: 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77
 - Upstream paths: packages/shared/src/types/budget.ts,
   packages/shared/src/validators/budget.ts,
-  packages/shared/src/constants.ts (budget enums)
+  packages/shared/src/constants.ts (budget enums);
+  task_dispatch.py (tier1-C, 2026-12-22) additionally adapts
+  packages/db/src/schema/agent_wakeup_requests.ts,
+  packages/db/src/schema/execution_admissions.ts,
+  server/src/services/heartbeat/queue.ts,
+  server/src/services/heartbeat/run-admission.ts and
+  server/src/services/task-admission.ts (wake queue, atomic
+  execution claim, admission/settlement, watchdog behaviour;
+  companyId adapted to Jarvis space_id, approval gate added)
 - Upstream NOTICE: none present at repository root at the pinned commit
   (recorded as "none"; if upstream adds one, retain it verbatim here).
 - Trademark: the Paperclip name is used only for source attribution,
@@ -2527,5 +2535,16 @@ SOFTWARE.
   under the global_legacy envelope (payload
   space_id/system_jobs_space_id cross-space claim
   refused); JARVIS system-jobs-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/intel-weekly-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC intel.weekly
+  under the global_legacy envelope (payload
+  space_id/intel_weekly_space_id cross-space claim
+  refused); JARVIS intel-weekly-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
