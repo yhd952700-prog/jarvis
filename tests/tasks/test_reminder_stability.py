@@ -24,7 +24,6 @@ from pathlib import Path
 
 from src.tasks.local_scheduler import (
     PENDING,
-    RUNNING,
     LocalScheduler,
 )
 from src.tasks.reminder_notify import NotifyResult
@@ -104,21 +103,23 @@ def _open_worker(tmp_path: Path, clock: FakeClock, notifier: RecordingNotifier):
 
 
 async def _drain(scheduler: LocalScheduler, clock: FakeClock) -> None:
-    """把当前假时刻所有到期任务跑完，避免下一跳把正常任务算成迟到。"""
+    """把当前假时刻所有到期任务跑完，避免下一跳把正常任务算成迟到。
+
+    轮询只用 due_counts 单条计数 SQL：旧实现每 2ms list_jobs(500)
+    整形全部 pending 行（每行多次 TS 判定 IPC，单次轮询 60-90ms
+    堵事件循环+排程器锁），10:00 重启 missed 批量串行排空时轮询
+    本身把排程器饿死，5s 内排不完（CI due=1 running=1、本地
+    due=10 running=0 实红）。等待语义与 5s 上限不变，真卡死仍红。
+    """
     deadline = time.monotonic() + 5.0
+    counts = {"due": -1, "running": -1}
     while time.monotonic() < deadline:
-        now_iso = clock().isoformat()
-        due = [
-            job
-            for job in scheduler.list_jobs(PENDING, 500)
-            if job["run_at"] <= now_iso
-        ]
-        running = scheduler.list_jobs(RUNNING, 500)
-        if not due and not running:
+        counts = scheduler.due_counts(clock().isoformat())
+        if not counts["due"] and not counts["running"]:
             return
         await asyncio.sleep(0.002)
     raise AssertionError(
-        f"drain timeout: due={len(due)} running={len(running)}"
+        f"drain timeout: due={counts['due']} running={counts['running']}"
     )
 
 

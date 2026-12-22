@@ -159,11 +159,17 @@ class TestAesGcmCipher:
         key = os.urandom(32)
         cipher = AesGcmCipher(key)
         encrypted = cipher.encrypt(b"test data")
-        # Tamper with ciphertext
+        # Tamper with ciphertext: flip every bit of the last byte so the
+        # tampered bytes are guaranteed to differ. (Replacing it with a
+        # fixed b"X" left the ciphertext unchanged whenever the random
+        # last byte already was 0x58 -- 1/256 of runs -- and decrypt
+        # then correctly succeeded, failing this test spuriously.)
         tampered = EncryptedData(
-            ciphertext=encrypted.ciphertext[:-1] + b"X",
+            ciphertext=encrypted.ciphertext[:-1]
+            + bytes([encrypted.ciphertext[-1] ^ 0xFF]),
             nonce=encrypted.nonce,
         )
+        assert tampered.ciphertext != encrypted.ciphertext
         from cryptography.exceptions import InvalidTag
         with pytest.raises(InvalidTag):
             cipher.decrypt(tampered)

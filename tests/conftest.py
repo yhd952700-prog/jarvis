@@ -4228,3 +4228,66 @@ def _task_priority_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _voice_translate_ts_core(monkeypatch):
+    """Voice translate judgement sole authority
+    is the TS core (dual180 A): inject the explicit
+    resident test transport so voice translate
+    tests judge through
+    sidecar/src/voice-translate-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.voice_translate_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _ocr_ts_core(monkeypatch):
+    """OCR judgement sole authority
+    is the TS core (dual181 A): inject the explicit
+    resident test transport so OCR
+    tests judge through
+    sidecar/src/ocr-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ocr_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _diarization_ts_core(monkeypatch):
+    """Diarization judgement sole authority
+    is the TS core (dual182 A): inject the explicit
+    resident test transport so diarization
+    tests judge through
+    sidecar/src/diarization-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.diarization_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

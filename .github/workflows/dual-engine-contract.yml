@@ -20,6 +20,9 @@ on:
       - "src/gateway/workbench.py"
       - "src/workflow/definition.py"
       - "src/tasks/natural_schedule.py"
+      - "src/voice/translate.py"
+      - "src/ocr/__init__.py"
+      - "src/voice/diarization.py"
       - "src/common/task_priority.py"
       - "src/tasks/reminders.py"
       - "src/tasks/reminder_time.py"
@@ -277,6 +280,9 @@ on:
       - "src/gateway/workbench.py"
       - "src/workflow/definition.py"
       - "src/tasks/natural_schedule.py"
+      - "src/voice/translate.py"
+      - "src/ocr/__init__.py"
+      - "src/voice/diarization.py"
       - "src/common/task_priority.py"
       - "src/tasks/reminders.py"
       - "src/tasks/reminder_time.py"
@@ -765,6 +771,9 @@ jobs:
             tests/test_dual_engine_intel_weekly.py \
             tests/test_dual_engine_cost_anomaly_job.py \
             tests/test_dual_engine_tick_trigger.py \
+            tests/test_dual_engine_voice_translate.py \
+            tests/test_dual_engine_ocr.py \
+            tests/test_dual_engine_diarization.py \
             tests/test_dual_engine_task_priority.py \
             tests/test_dual_engine_reminder_settings.py \
             tests/test_dual_engine_daily_run.py \

@@ -716,6 +716,48 @@ function Assert-SafeInstallDir([string]$Path) {
   # 运行时/模块缓存，再无恢复。精确相等即拒；
   # 专用子目录（.config\JarvisData、
   # .deno\JarvisData）与普通同名目录照常放行。
+  # 基础设施工具家目录根精确同拒（第一百八十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 179C 拒跨平台工具家目录根，但基础设施工具
+  # 家目录根 %USERPROFILE%\.minikube（本地
+  # Kubernetes 集群/证书/配置）、
+  # %USERPROFILE%\.vagrant.d（Vagrant boxes/
+  # 密钥/机器状态）、%USERPROFILE%\.ansible
+  # （Ansible roles/collections/配置）与
+  # %USERPROFILE%\.terraform.d（Terraform 插件
+  # 缓存与凭证文件）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 本地集群、虚拟机镜像与状态、自动化资产、插件
+  # 缓存与凭证，再无恢复。精确相等即拒；
+  # 专用子目录（.minikube\JarvisData、
+  # .terraform.d\JarvisData）与普通同名目录照常放行。
+  # 部署平台工具家目录根精确同拒（第一百八十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 180C 拒基础设施工具家目录根，但部署平台工具
+  # 家目录根 %USERPROFILE%\.pulumi（Pulumi 凭证/
+  # stack 状态/插件）、%USERPROFILE%\.fly（Fly.io
+  # CLI 配置与登录态）、%USERPROFILE%\.wrangler
+  # （Cloudflare Wrangler 配置/登录态/缓存）与
+  # %USERPROFILE%\.supabase（Supabase CLI 配置与
+  # 访问令牌）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删部署凭证、
+  # stack 状态、平台配置与缓存，再无恢复。精确相等
+  # 即拒；专用子目录（.pulumi\JarvisData、
+  # .supabase\JarvisData）与普通同名目录照常放行。
+  # 云厂商 CLI 凭证根精确同拒（第一百八十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 181C 拒部署平台工具家目录根，但云厂商 CLI 凭证根
+  # %USERPROFILE%\.oci（Oracle Cloud CLI 配置与 API
+  # 签名私钥）、%USERPROFILE%\.aliyun（Alibaba Cloud
+  # CLI config.json AccessKey）、%USERPROFILE%\.tccli
+  # （Tencent Cloud CLI default.credential
+  # SecretId/SecretKey）与 %USERPROFILE%\.hcloud
+  # （Huawei Cloud KooCLI config.json 加密 AK/SK）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删云厂商凭证与 CLI
+  # 配置，再无恢复。精确相等即拒；专用子目录
+  # （.oci\JarvisData、.hcloud\JarvisData）与普通
+  # 同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -888,7 +930,19 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".config" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".local" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".cache" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".deno" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".deno" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".minikube" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".vagrant.d" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".ansible" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".terraform.d" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".pulumi" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".fly" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".wrangler" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".supabase" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".oci" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".aliyun" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".tccli" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".hcloud" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1652,6 +1706,48 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 运行时/模块缓存，再无恢复。精确相等即拒；
   # 专用子目录（.config\JarvisData、
   # .deno\JarvisData）与普通同名目录照常放行。
+  # 基础设施工具家目录根精确同拒（第一百八十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 179C 拒跨平台工具家目录根，但基础设施工具
+  # 家目录根 %USERPROFILE%\.minikube（本地
+  # Kubernetes 集群/证书/配置）、
+  # %USERPROFILE%\.vagrant.d（Vagrant boxes/
+  # 密钥/机器状态）、%USERPROFILE%\.ansible
+  # （Ansible roles/collections/配置）与
+  # %USERPROFILE%\.terraform.d（Terraform 插件
+  # 缓存与凭证文件）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 本地集群、虚拟机镜像与状态、自动化资产、插件
+  # 缓存与凭证，再无恢复。精确相等即拒；
+  # 专用子目录（.minikube\JarvisData、
+  # .terraform.d\JarvisData）与普通同名目录照常放行。
+  # 部署平台工具家目录根精确同拒（第一百八十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 180C 拒基础设施工具家目录根，但部署平台工具
+  # 家目录根 %USERPROFILE%\.pulumi（Pulumi 凭证/
+  # stack 状态/插件）、%USERPROFILE%\.fly（Fly.io
+  # CLI 配置与登录态）、%USERPROFILE%\.wrangler
+  # （Cloudflare Wrangler 配置/登录态/缓存）与
+  # %USERPROFILE%\.supabase（Supabase CLI 配置与
+  # 访问令牌）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删部署凭证、
+  # stack 状态、平台配置与缓存，再无恢复。精确相等
+  # 即拒；专用子目录（.pulumi\JarvisData、
+  # .supabase\JarvisData）与普通同名目录照常放行。
+  # 云厂商 CLI 凭证根精确同拒（第一百八十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 181C 拒部署平台工具家目录根，但云厂商 CLI 凭证根
+  # %USERPROFILE%\.oci（Oracle Cloud CLI 配置与 API
+  # 签名私钥）、%USERPROFILE%\.aliyun（Alibaba Cloud
+  # CLI config.json AccessKey）、%USERPROFILE%\.tccli
+  # （Tencent Cloud CLI default.credential
+  # SecretId/SecretKey）与 %USERPROFILE%\.hcloud
+  # （Huawei Cloud KooCLI config.json 加密 AK/SK）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删云厂商凭证与 CLI
+  # 配置，再无恢复。精确相等即拒；专用子目录
+  # （.oci\JarvisData、.hcloud\JarvisData）与普通
+  # 同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -1824,7 +1920,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".config" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".local" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".cache" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".deno" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".deno" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".minikube" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".vagrant.d" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".ansible" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".terraform.d" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".pulumi" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".fly" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".wrangler" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".supabase" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".oci" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".aliyun" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".tccli" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".hcloud" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -19030,3 +19030,308 @@ def test_monitor_death_landing_verdict_survives_transient_failure():
             orphan.kill()
             orphan.wait(timeout=5)
         sup.stop()
+
+
+def test_containment_stand_verdict_survives_transient_failure():
+    # 180B: 176B unified the monitor loop's survivor
+    # verdicts, 177B/178B the manual start/stop landings
+    # and 179B the monitor death landing under
+    # _survivor_standing, but the containment registration
+    # itself stayed bare: _stand_containment_survivor
+    # reads _survivor_alive unguarded before the kill
+    # (108B stand-before-kill, 135B restart install
+    # segment, verify containment). A transient verdict
+    # failure there raised before registration and before
+    # the kill, so the live containment target stood in
+    # no registry -- FAILED beside a live unsupervised
+    # orphan (orphaned=[]) no reaper could ever own.
+    # Doubt must read standing (164B/175B/176B terms):
+    # register the target, run the containment kill, and
+    # let the reap cadence re-measure once it heals.
+    import subprocess
+    import sys
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    real_kill = sup._kill_child
+    real_alive = sup._survivor_alive
+    held = [True]
+    armed = [True]
+    verdict_failures = [0]
+
+    def held_kill(child, wait_s=5.0):
+        if held[0] and child.proc is orphan:
+            return False
+        return real_kill(child, wait_s=wait_s)
+
+    def flaky_alive(child):
+        if (armed[0] and child is not None
+                and child.proc is orphan):
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient containment-stand "
+                "verdict failure")
+        return real_alive(child)
+
+    sup._kill_child = held_kill  # type: ignore[method-assign]
+    sup._survivor_alive = flaky_alive  # type: ignore[method-assign]
+    try:
+        assert sup.health()["status"] == "ok"
+        serving_pid = sup.pid
+        assert serving_pid is not None
+        # Containment of the held orphan while its stand
+        # verdict fails on every read: registration must
+        # still land (doubt stands), the kill must still
+        # run (held: survivor stands), and containment
+        # honestly reports not-contained instead of
+        # raising over an unregistered live orphan.
+        contained = sup._contain_verify_proc(orphan)
+        assert contained is False
+        assert verdict_failures[0] >= 1
+        assert orphan.poll() is None
+        assert sup.pid == serving_pid
+        # Verdict heals and the orphan becomes killable:
+        # the monitor's reap cadence owns the registered
+        # survivor beside the untouched serving child.
+        armed[0] = False
+        held[0] = False
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"]
+            == [orphan.pid],
+            timeout_s=10.0), sup.status()
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=15.0), sup.status()
+        assert sup.pid == serving_pid, sup.status()
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        armed[0] = False
+        held[0] = False
+        for name in ("_kill_child", "_survivor_alive"):
+            if name in sup.__dict__:
+                del sup.__dict__[name]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_promotion_verdict_survives_transient_failure():
+    # 181B: 180B guarded the containment stand verdict,
+    # but the promotion verdict behind it stayed bare on
+    # both faces that install a containment survivor as
+    # the reported child -- verify containment
+    # (_contain_verify_proc) and the spawn-failure
+    # landing (_spawn_and_handshake except segment) both
+    # read _survivor_alive(self._child) unguarded to
+    # decide whether promoting over the reported child
+    # is safe (108B/83B). A transient verdict failure
+    # there raised out of the containment instead of
+    # returning its honest not-contained truth (verify:
+    # the caller's SidecarError never landed; spawn:
+    # the original spawn error was masked), even though
+    # the survivor already stood registered. Doubt must
+    # read standing (176B terms): never promote over a
+    # reported child that may still live, keep the
+    # containment survivor tracked beside it, and let
+    # the reap cadence re-measure once the verdict
+    # heals.
+    import subprocess
+    import sys
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    real_kill = sup._kill_child
+    real_alive = sup._survivor_alive
+    held = [True]
+    armed = [True]
+    verdict_failures = [0]
+
+    def held_kill(child, wait_s=5.0):
+        if held[0] and child.proc is orphan:
+            return False
+        return real_kill(child, wait_s=wait_s)
+
+    def flaky_alive(child):
+        if (armed[0] and child is not None
+                and child.proc is not orphan
+                and child.proc.pid == sup.pid):
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient promotion "
+                "verdict failure")
+        return real_alive(child)
+
+    sup._kill_child = held_kill  # type: ignore[method-assign]
+    sup._survivor_alive = flaky_alive  # type: ignore[method-assign]
+    try:
+        assert sup.health()["status"] == "ok"
+        serving_pid = sup.pid
+        assert serving_pid is not None
+        # Containment of the held orphan while the
+        # promotion verdict on the serving child fails
+        # on every read: containment must honestly
+        # report not-contained instead of raising, the
+        # serving child must not be promoted over, and
+        # the orphan must stand tracked beside it.
+        contained = sup._contain_verify_proc(orphan)
+        assert contained is False
+        assert verdict_failures[0] >= 1
+        assert orphan.poll() is None
+        assert sup.pid == serving_pid
+        assert sup.status()["orphaned_pids"] == [orphan.pid]
+        # Verdict heals and the orphan becomes killable:
+        # the monitor's reap cadence owns the tracked
+        # survivor beside the untouched serving child.
+        armed[0] = False
+        held[0] = False
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=15.0), sup.status()
+        assert sup.pid == serving_pid, sup.status()
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        armed[0] = False
+        held[0] = False
+        for name in ("_kill_child", "_survivor_alive"):
+            if name in sup.__dict__:
+                del sup.__dict__[name]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_status_orphan_verdict_survives_transient_failure():
+    # 182B: 176B-181B converged the monitor, landing,
+    # containment and promotion verdicts onto
+    # _survivor_standing (doubt reads standing), but
+    # status() -- the single snapshot ready /
+    # system-health / frontend read -- still read
+    # _survivor_alive bare to build orphaned_pids. A
+    # transient verdict failure there raised out of
+    # status() instead of reporting the orphan beside
+    # the serving child, so every health surface
+    # crashed over exactly the standing orphan it
+    # exists to surface (161B named status() raising
+    # on a verdict failure as the defect, fixed then
+    # only at the scan level). Doubt must read
+    # standing here too: the unmeasured survivor
+    # stays in orphaned_pids, survivor_auto_recovery
+    # / needs_manual_restart keep deriving from it,
+    # and the reap cadence re-measures once the
+    # verdict heals.
+    import subprocess
+    import sys
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    real_kill = sup._kill_child
+    real_alive = sup._survivor_alive
+    held = [True]
+    armed = [False]
+    verdict_failures = [0]
+
+    def held_kill(child, wait_s=5.0):
+        if held[0] and child.proc is orphan:
+            return False
+        return real_kill(child, wait_s=wait_s)
+
+    def flaky_alive(child):
+        if (armed[0] and child is not None
+                and child.proc is orphan):
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient status "
+                "verdict failure")
+        return real_alive(child)
+
+    sup._kill_child = held_kill  # type: ignore[method-assign]
+    sup._survivor_alive = flaky_alive  # type: ignore[method-assign]
+    try:
+        assert sup.health()["status"] == "ok"
+        serving_pid = sup.pid
+        assert serving_pid is not None
+        # Register the held orphan beside the serving
+        # child while the verdict still reads true.
+        contained = sup._contain_verify_proc(orphan)
+        assert contained is False
+        assert orphan.poll() is None
+        assert sup.status()["orphaned_pids"] == [orphan.pid]
+        # The orphan verdict now fails on every read:
+        # status() must report the unmeasured survivor
+        # standing instead of raising, with the
+        # auto-recovery truth derived from it intact.
+        armed[0] = True
+        failures_before = verdict_failures[0]
+        snapshot = sup.status()
+        assert verdict_failures[0] > failures_before
+        assert snapshot["state"] == "running", snapshot
+        assert snapshot["pid"] == serving_pid, snapshot
+        assert snapshot["orphaned_pids"] == [orphan.pid], (
+            snapshot)
+        assert snapshot["survivor_auto_recovery"] is True, (
+            snapshot)
+        assert snapshot["needs_manual_restart"] is False, (
+            snapshot)
+        assert sup.health()["status"] == "ok"
+        assert sup.pid == serving_pid
+        # Verdict heals and the orphan becomes killable:
+        # the monitor's reap cadence owns the tracked
+        # survivor beside the untouched serving child.
+        armed[0] = False
+        held[0] = False
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=15.0), sup.status()
+        assert sup.pid == serving_pid, sup.status()
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        armed[0] = False
+        held[0] = False
+        for name in ("_kill_child", "_survivor_alive"):
+            if name in sup.__dict__:
+                del sup.__dict__[name]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()

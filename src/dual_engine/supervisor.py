@@ -801,10 +801,22 @@ class SidecarSupervisor:
             # beside a live orphan -- while the reap paths and
             # is_fully_stopped already counted it alive. One
             # survivor-aliveness truth everywhere; the /proc
-            # scan only runs while survivors stand.
+            # scan only runs while survivors stand. Doubt
+            # reads standing (182B): this read stayed bare
+            # after 176B-181B converged the monitor,
+            # landing, containment and promotion verdicts
+            # onto _survivor_standing, so a transient
+            # verdict failure raised out of status() --
+            # every health surface crashed over exactly
+            # the standing orphan it exists to surface
+            # (161B terms) instead of reporting it in
+            # orphaned_pids with the auto-recovery truth
+            # derived below. The unmeasured survivor
+            # stays listed; the reap cadence re-measures
+            # it once the verdict heals.
             orphaned_pids = [
                 survivor.proc.pid for survivor in self._survivors
-                if self._survivor_alive(survivor)]
+                if self._survivor_standing(survivor)]
             # Automatic survivor recovery is actually owned by a
             # live monitor (not merely hoped for): a recovery-
             # blocked FAILED will respawn under the same restart
@@ -4997,8 +5009,22 @@ class SidecarSupervisor:
         target already dead with its pumps done stands
         nowhere: interrupting its no-op kill leaves
         nothing alive to own.
+
+        Doubt reads standing (180B): 176B unified the
+        loop's own verdicts, 177B/178B the manual
+        start/stop landings and 179B the monitor death
+        landing, but this registration still read
+        _survivor_alive bare -- a transient verdict
+        failure raised before registration and before
+        the kill on every face (spawn containment,
+        verify containment, the restart install
+        segment), leaving the live target in no registry
+        for any reaper to own. The guarded authority
+        keeps it standing and the reap cadence
+        re-measures it once the verdict heals; a target
+        measured dead still stands nowhere.
         """
-        if not self._survivor_alive(child):
+        if not self._survivor_standing(child):
             return
         with self._lock:
             if self._child is not child \
@@ -5074,7 +5100,18 @@ class SidecarSupervisor:
             # dead-proc pump survivor read group-dead here,
             # so promoting the verify survivor over it
             # dropped the pipe holder from every registry.
-            if not self._survivor_alive(self._child):
+            # Doubt reads standing (181B): this promotion
+            # verdict still read _survivor_alive bare after
+            # 180B guarded the stand, so a transient
+            # failure raised out of the containment
+            # instead of returning its honest
+            # not-contained truth for the caller's own
+            # error to land over the registered survivor.
+            # The guarded authority never promotes over a
+            # reported child that may still live; the
+            # verify survivor stays tracked beside it and
+            # the reap cadence re-measures once it heals.
+            if not self._survivor_standing(self._child):
                 self._child = child
                 self._survivors = [
                     candidate for candidate in self._survivors
@@ -6055,9 +6092,18 @@ class SidecarSupervisor:
                 # Survivor-aware, not poll/group-only (83B,
                 # 81B truth): installing over a standing
                 # survivor dropped it from every report
-                # while its orphan lived.
+                # while its orphan lived. Doubt reads
+                # standing (181B verify-promotion twin):
+                # this spawn-failure promotion verdict
+                # stayed bare too, so a transient failure
+                # masked the original spawn error on its
+                # way to the landing. The guarded
+                # authority keeps the failed spawn tracked
+                # as a survivor beside a reported child
+                # that may still live, and the original
+                # error re-raises untouched below.
                 with self._lock:
-                    if not self._survivor_alive(self._child):
+                    if not self._survivor_standing(self._child):
                         self._child = child
                         self._survivors = [
                             candidate

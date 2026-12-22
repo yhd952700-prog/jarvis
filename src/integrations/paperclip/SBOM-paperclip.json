@@ -3826,6 +3826,75 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated OCR verdict)",
+      "jarvis_path": "src/dual_engine/ocr_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/ocr_judgement.py",
+        "sidecar/src/ocr-judgement.ts",
+        "src/ocr/__init__.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 181st batch A (2026-12-22): OCR judgement (status engine/install-hint/note selection, image empty/size/probe/pixel gate order, engine-absent gate, decode-failure gate, per-line empty skip, privacy-count accumulation, phone_available short-circuit source, box bounding-rect index selection, confidence error source, result engine/needs_review constants) moved to TS sole authority sidecar/src/ocr-judgement.ts (IPC ocr.judgement, global_legacy envelope); Python judgement in src/ocr/__init__.py deleted, adapter probes in old order and extracts typed facts only, RapidOCR engine/probe_image/screen-privacy masking stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ocr-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ocr/__init__.py"
+      ],
+      "wiring_status": "wired default on: ocr judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated diarization verdict)",
+      "jarvis_path": "src/dual_engine/diarization_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/diarization_judgement.py",
+        "sidecar/src/diarization-judgement.ts",
+        "src/voice/diarization.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 182nd batch A (2026-12-22): diarization judgement (model-path env/default selection with is_file/non-empty gates, engine presence, status available/engine/hint/note selection, diarize empty/size/num_speakers/available gate order, turn end>start keep/drop, assign overlap-max first-wins with honest None speaker) moved to TS sole authority sidecar/src/diarization-judgement.ts (IPC voice.diarization, global_legacy envelope); Python judgement in src/voice/diarization.py deleted, adapter probes in old order and extracts typed facts only, sherpa-onnx engine/audio decode/model files stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/diarization-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/voice/diarization.py"
+      ],
+      "wiring_status": "wired default on: diarization judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated voice translate verdict)",
+      "jarvis_path": "src/dual_engine/voice_translate_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/voice_translate_judgement.py",
+        "sidecar/src/voice-translate-judgement.ts",
+        "src/voice/translate.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 180th batch A (2026-12-22): voice translate judgement (cleaned-text empty gate and 5000-char cap, target empty gate, source auto fallback, provider resolution order, provider absent/mock-class gate, empty chat reply gate, model fallback, tier constant, segments resolve-provider-before-iterating gate) moved to TS sole authority sidecar/src/voice-translate-judgement.ts (IPC voice.translate, global_legacy envelope); Python judgement in src/voice/translate.py deleted, adapter executes TS phase steps and extracts typed facts only, provider resolution/chat probe/message assembly/TranscriptSegment stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/voice-translate-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/voice/translate.py"
+      ],
+      "wiring_status": "wired default on: voice-translate judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated reminder settings verdict)",
       "jarvis_path": "src/dual_engine/reminder_settings_judgement.py",
       "jarvis_paths": [

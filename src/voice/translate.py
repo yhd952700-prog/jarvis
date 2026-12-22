@@ -1,5 +1,19 @@
 """语音文本翻译：走既有模型网关唯一权威，不另开翻译通道。
 
+判定（清洗空门/5000 字上限/target 空门/source 回落
+auto/provider 解析序与 None/mock 门/chat 空译文门/
+model 回落/tier/segments 先解析 provider）唯一权威
+是 TS 核心 ``sidecar/src/voice-translate-judgement.ts``
+（IPC ``voice.translate``，global_legacy 信封，双引擎
+第 180 批 A）；本模块旧判定已删，只做适配：按 TS
+phase 步进提取 typed facts（清洗后长度/空布尔、
+provider 在位与类名小写、探针 outcome），用户文本/
+译文/语言原文/agent_id/model 原文本地回填不进 IPC，
+探针异常按 TS 选定来源旧序本地重抛，核心不可用
+fail-closed 绝不编造译文结论。provider 解析（Model
+Hub 凭证引用）、provider.chat 网络探针、消息组装与
+TranscriptSegment 数据面留 Python。
+
 诚实分档（不造假）：
 
 * **模型网关档**（本模块唯一实现）：经
@@ -17,6 +31,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from src.common.engines import EngineUnavailableError
 from src.voice.stt import TranscriptSegment
@@ -38,9 +53,28 @@ class TranslateResult:
     model: str
 
 
-def _is_mock_provider(provider) -> bool:
-    name = type(provider).__name__.lower()
-    return "mock" in name
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import voice_translate_judgement as _core
+
+    return _core.judge(method, params)
+
+
+def _clean_probe(raw: Any, default: str = "") -> tuple[Any, Any]:
+    """旧 ``str(raw or default).strip()`` 探针：值留本地，只报 outcome。"""
+    try:
+        return str(raw or default).strip(), None
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        return None, exc
+
+
+def _resolve_probe(agent_id: Any) -> tuple[Any, Any]:
+    """旧 provider 解析探针：agent_id 清洗 + provider_for_agent。"""
+    try:
+        from src.model_hub.runtime import provider_for_agent
+
+        return provider_for_agent(str(agent_id or "")), None
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        return None, exc
 
 
 def translate_text(
@@ -51,24 +85,87 @@ def translate_text(
     provider=None,
 ) -> TranslateResult:
     """文本 -> 译文（模型网关档）。``provider`` 仅供测试注入。"""
-    cleaned = str(text or "").strip()
-    if not cleaned:
+    errors: dict[str, Any] = {}
+    cleaned, exc = _clean_probe(text)
+    errors["text"] = exc
+    text_params: dict[str, Any] = {"phase": "text", "error": exc is not None}
+    if exc is None:
+        try:
+            text_params["cleaned_empty"] = not cleaned
+            if cleaned:
+                text_params["cleaned_len"] = len(cleaned)
+        except BaseException as probe_exc:  # noqa: BLE001
+            text_params = {"phase": "text", "error": True}
+            errors["text"] = probe_exc
+    verdict = _judge("translate", text_params)
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    if verdict.get("action") == "raise_empty_text":
         raise ValueError("要翻译的文字是空的。")
-    if len(cleaned) > MAX_TRANSLATE_CHARS:
-        raise ValueError(f"要翻译的文字太长（上限 {MAX_TRANSLATE_CHARS} 字）。")
-    target = str(target_language or "").strip()
-    if not target:
-        raise ValueError("请指定目标语言。")
-    source = str(source_language or "auto").strip() or "auto"
-    if provider is None:
-        from src.model_hub.runtime import provider_for_agent
+    if verdict.get("action") == "raise_too_long":
+        raise ValueError(
+            f"要翻译的文字太长（上限 {verdict['max_chars']} 字）。")
 
-        provider = provider_for_agent(str(agent_id or ""))
-    if provider is None or _is_mock_provider(provider):
+    target, exc = _clean_probe(target_language)
+    errors["target"] = exc
+    target_params: dict[str, Any] = {
+        "phase": "target", "error": exc is not None}
+    if exc is None:
+        try:
+            target_params["target_empty"] = not target
+        except BaseException as probe_exc:  # noqa: BLE001
+            target_params = {"phase": "target", "error": True}
+            errors["target"] = probe_exc
+    verdict = _judge("translate", target_params)
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    if verdict.get("action") == "raise_empty_target":
+        raise ValueError("请指定目标语言。")
+
+    source, exc = _clean_probe(source_language, "auto")
+    errors["source"] = exc
+    source_params: dict[str, Any] = {
+        "phase": "source",
+        "error": exc is not None,
+        "provider_arg_present": provider is not None,
+    }
+    if exc is None:
+        try:
+            source_params["source_empty"] = not source
+        except BaseException as probe_exc:  # noqa: BLE001
+            source_params = {
+                "phase": "source", "error": True,
+                "provider_arg_present": provider is not None,
+            }
+            errors["source"] = probe_exc
+    verdict = _judge("translate", source_params)
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    if verdict.get("source_fallback"):
+        source = "auto"
+
+    provider_params: dict[str, Any] = {"phase": "provider"}
+    if verdict.get("action") == "resolve_provider":
+        provider, exc = _resolve_probe(agent_id)
+        errors["resolve"] = exc
+        provider_params["resolve_error"] = exc is not None
+    provider_params["provider_present"] = provider is not None
+    if provider is not None and not provider_params.get("resolve_error"):
+        try:
+            provider_params["class_name_lower"] = \
+                type(provider).__name__.lower()
+        except BaseException as probe_exc:  # noqa: BLE001
+            provider_params["class_error"] = True
+            errors["class_name"] = probe_exc
+    verdict = _judge("translate", provider_params)
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    if verdict.get("action") == "raise_unavailable":
         raise EngineUnavailableError(
             "还没配置可用的真实模型，翻译不了（不拿演示模型编译文）。",
             _HINT,
         )
+
     messages = [
         {
             "role": "system",
@@ -80,17 +177,39 @@ def translate_text(
         },
         {"role": "user", "content": cleaned},
     ]
-    translated = str(provider.chat(messages) or "").strip()
-    if not translated:
+    chat_params: dict[str, Any] = {"phase": "chat"}
+    try:
+        translated = str(provider.chat(messages) or "").strip()
+        chat_params["translated_empty"] = not translated
+    except BaseException as probe_exc:  # noqa: BLE001
+        translated = None
+        chat_params["error"] = True
+        errors["chat"] = probe_exc
+    verdict = _judge("translate", chat_params)
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    if verdict.get("action") == "raise_empty_translation":
         raise EngineUnavailableError(
             "模型没有返回译文，请重试一次。", _HINT
         )
+
+    model_params: dict[str, Any] = {"phase": "model"}
+    try:
+        model = str(getattr(provider, "model", "") or "")
+        model_params["model_empty"] = not model
+    except BaseException as probe_exc:  # noqa: BLE001
+        model = None
+        model_params["error"] = True
+        errors["model"] = probe_exc
+    verdict = _judge("translate", model_params)
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
     return TranslateResult(
         text=translated,
         source_language=source,
         target_language=target,
-        tier="model-gateway",
-        model=str(getattr(provider, "model", "") or ""),
+        tier=verdict["tier"],
+        model="" if verdict.get("model_fallback") else model,
     )
 
 
@@ -102,10 +221,17 @@ def translate_segments(
     provider=None,
 ) -> tuple:
     """逐段翻译字幕段：时间/说话人原样保留，只换文本。"""
-    if provider is None:
-        from src.model_hub.runtime import provider_for_agent
-
-        provider = provider_for_agent(str(agent_id or ""))
+    verdict = _judge("segments", {
+        "phase": "start",
+        "provider_arg_present": provider is not None,
+    })
+    if verdict.get("action") == "resolve_provider":
+        provider, exc = _resolve_probe(agent_id)
+        verdict = _judge("segments", {
+            "phase": "resolved", "error": exc is not None,
+        })
+        if verdict.get("action") == "raise":
+            raise exc
     translated_segments = []
     for seg in segments or []:
         result = translate_text(

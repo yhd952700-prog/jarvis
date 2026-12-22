@@ -2615,6 +2615,65 @@ begin
       '\.cache') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.deno') or
+    { 基础设施工具家目录根精确同拒（第一百八十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.minikube
+      （本地 Kubernetes 集群/证书/配置）、
+      %USERPROFILE%\.vagrant.d（Vagrant boxes/密钥/
+      机器状态）、%USERPROFILE%\.ansible（Ansible
+      roles/collections/配置）与
+      %USERPROFILE%\.terraform.d（Terraform 插件缓存
+      与凭证文件）本身三面零覆盖——卸载递归删连带删
+      本地集群、虚拟机镜像与状态、自动化资产、插件
+      缓存与凭证，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.minikube') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.vagrant.d') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.ansible') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.terraform.d') or
+    { 部署平台工具家目录根精确同拒（第一百八十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.pulumi
+      （Pulumi 凭证/stack 状态/插件）、
+      %USERPROFILE%\.fly（Fly.io CLI 配置与登录态）、
+      %USERPROFILE%\.wrangler（Cloudflare Wrangler
+      配置/登录态/缓存）与 %USERPROFILE%\.supabase
+      （Supabase CLI 配置与访问令牌）本身三面零覆盖
+      ——卸载递归删连带删部署凭证、stack 状态、平台
+      配置与缓存，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.pulumi') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.fly') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.wrangler') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.supabase') or
+    { 云厂商 CLI 凭证根精确同拒（第一百八十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.oci
+      （Oracle Cloud CLI 配置与 API 签名私钥）、
+      %USERPROFILE%\.aliyun（Alibaba Cloud CLI
+      config.json AccessKey）、%USERPROFILE%\.tccli
+      （Tencent Cloud CLI default.credential
+      SecretId/SecretKey）与 %USERPROFILE%\.hcloud
+      （Huawei Cloud KooCLI config.json 加密 AK/SK）
+      本身三面零覆盖——卸载递归删连带删云厂商凭证
+      与 CLI 配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.oci') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.aliyun') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.tccli') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.hcloud') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3430,6 +3489,65 @@ begin
       '\.cache') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.deno') or
+    { 基础设施工具家目录根精确同拒（第一百八十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.minikube
+      （本地 Kubernetes 集群/证书/配置）、
+      %USERPROFILE%\.vagrant.d（Vagrant boxes/密钥/
+      机器状态）、%USERPROFILE%\.ansible（Ansible
+      roles/collections/配置）与
+      %USERPROFILE%\.terraform.d（Terraform 插件缓存
+      与凭证文件）本身三面零覆盖——卸载递归删连带删
+      本地集群、虚拟机镜像与状态、自动化资产、插件
+      缓存与凭证，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.minikube') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.vagrant.d') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.ansible') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.terraform.d') or
+    { 部署平台工具家目录根精确同拒（第一百八十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.pulumi
+      （Pulumi 凭证/stack 状态/插件）、
+      %USERPROFILE%\.fly（Fly.io CLI 配置与登录态）、
+      %USERPROFILE%\.wrangler（Cloudflare Wrangler
+      配置/登录态/缓存）与 %USERPROFILE%\.supabase
+      （Supabase CLI 配置与访问令牌）本身三面零覆盖
+      ——卸载递归删连带删部署凭证、stack 状态、平台
+      配置与缓存，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.pulumi') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.fly') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.wrangler') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.supabase') or
+    { 云厂商 CLI 凭证根精确同拒（第一百八十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.oci
+      （Oracle Cloud CLI 配置与 API 签名私钥）、
+      %USERPROFILE%\.aliyun（Alibaba Cloud CLI
+      config.json AccessKey）、%USERPROFILE%\.tccli
+      （Tencent Cloud CLI default.credential
+      SecretId/SecretKey）与 %USERPROFILE%\.hcloud
+      （Huawei Cloud KooCLI config.json 加密 AK/SK）
+      本身三面零覆盖——卸载递归删连带删云厂商凭证
+      与 CLI 配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.oci') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.aliyun') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.tccli') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.hcloud') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

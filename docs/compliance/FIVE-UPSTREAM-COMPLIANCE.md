@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `fee5fe1d407275cd5d2469bc7bf46cd9`, 141797 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `56e561a8cd6cf885a6f72f0c325c3bcb`, 143492 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4407,6 +4407,39 @@ SOFTWARE.
   refused); JARVIS task-priority-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/ocr-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC ocr.judgement
+  under the global_legacy envelope (payload
+  space_id/ocr_space_id cross-space claim
+  refused); JARVIS ocr-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/diarization-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC voice.diarization
+  under the global_legacy envelope (payload
+  space_id/diarization_space_id cross-space claim
+  refused); JARVIS diarization-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/voice-translate-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC voice.translate
+  under the global_legacy envelope (payload
+  space_id/voice_translate_space_id cross-space claim
+  refused); JARVIS voice-translate-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/reminder-settings-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -4442,7 +4475,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `738c5af1b0f2e4f2787959e4315b0d40`, 324722 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `bf1f4ffbd1e9b04a6b8620a6e05f3434`, 330152 bytes, verbatim)
 
 ````json
 {
@@ -8270,6 +8303,75 @@ SOFTWARE.
         "src/common/task_priority.py"
       ],
       "wiring_status": "wired default on: task-priority judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated OCR verdict)",
+      "jarvis_path": "src/dual_engine/ocr_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/ocr_judgement.py",
+        "sidecar/src/ocr-judgement.ts",
+        "src/ocr/__init__.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 181st batch A (2026-12-22): OCR judgement (status engine/install-hint/note selection, image empty/size/probe/pixel gate order, engine-absent gate, decode-failure gate, per-line empty skip, privacy-count accumulation, phone_available short-circuit source, box bounding-rect index selection, confidence error source, result engine/needs_review constants) moved to TS sole authority sidecar/src/ocr-judgement.ts (IPC ocr.judgement, global_legacy envelope); Python judgement in src/ocr/__init__.py deleted, adapter probes in old order and extracts typed facts only, RapidOCR engine/probe_image/screen-privacy masking stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ocr-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ocr/__init__.py"
+      ],
+      "wiring_status": "wired default on: ocr judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated diarization verdict)",
+      "jarvis_path": "src/dual_engine/diarization_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/diarization_judgement.py",
+        "sidecar/src/diarization-judgement.ts",
+        "src/voice/diarization.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 182nd batch A (2026-12-22): diarization judgement (model-path env/default selection with is_file/non-empty gates, engine presence, status available/engine/hint/note selection, diarize empty/size/num_speakers/available gate order, turn end>start keep/drop, assign overlap-max first-wins with honest None speaker) moved to TS sole authority sidecar/src/diarization-judgement.ts (IPC voice.diarization, global_legacy envelope); Python judgement in src/voice/diarization.py deleted, adapter probes in old order and extracts typed facts only, sherpa-onnx engine/audio decode/model files stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/diarization-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/voice/diarization.py"
+      ],
+      "wiring_status": "wired default on: diarization judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated voice translate verdict)",
+      "jarvis_path": "src/dual_engine/voice_translate_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/voice_translate_judgement.py",
+        "sidecar/src/voice-translate-judgement.ts",
+        "src/voice/translate.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 180th batch A (2026-12-22): voice translate judgement (cleaned-text empty gate and 5000-char cap, target empty gate, source auto fallback, provider resolution order, provider absent/mock-class gate, empty chat reply gate, model fallback, tier constant, segments resolve-provider-before-iterating gate) moved to TS sole authority sidecar/src/voice-translate-judgement.ts (IPC voice.translate, global_legacy envelope); Python judgement in src/voice/translate.py deleted, adapter executes TS phase steps and extracts typed facts only, provider resolution/chat probe/message assembly/TranscriptSegment stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/voice-translate-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/voice/translate.py"
+      ],
+      "wiring_status": "wired default on: voice-translate judgement"
     },
     {
       "dependencies_introduced": [],

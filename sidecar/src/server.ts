@@ -220,6 +220,9 @@ import { dispatchIntelWeekly } from "./intel-weekly-judgement.ts";
 import { dispatchCostAnomalyJob } from "./cost-anomaly-job-judgement.ts";
 import { dispatchTickTrigger } from "./tick-trigger-judgement.ts";
 import { dispatchIntervalChain } from "./interval-chain-judgement.ts";
+import { dispatchVoiceTranslate } from "./voice-translate-judgement.ts";
+import { dispatchOcr } from "./ocr-judgement.ts";
+import { dispatchDiarization } from "./diarization-judgement.ts";
 import { dispatchTaskPriority } from "./task-priority-judgement.ts";
 import { dispatchReminderSettings } from "./reminder-settings-judgement.ts";
 import { dispatchDailyRun } from "./daily-run-judgement.ts";
@@ -675,6 +678,9 @@ async function dispatch(
     case "system.jobs":
     case "intel.weekly":
     case "cost.anomaly_job":
+    case "voice.translate":
+    case "ocr.judgement":
+    case "voice.diarization":
     case "task.priority":
     case "reminder.settings":
     case "scheduler.daily_run":
@@ -1719,6 +1725,24 @@ async function dispatch(
                                               })
                                           : method === "cost.anomaly_job"
                                             ? dispatchCostAnomalyJob({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "voice.translate"
+                                            ? dispatchVoiceTranslate({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ocr.judgement"
+                                            ? dispatchOcr({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "voice.diarization"
+                                            ? dispatchDiarization({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

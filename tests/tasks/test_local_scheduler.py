@@ -994,3 +994,69 @@ async def test_migrated_queue_db_keeps_schema_and_runs_pending_job(tmp_path, mon
         assert jobs["legacy:done"]["status"] == COMPLETED, "已完成的历史行必须还在"
     finally:
         dest.close()
+
+
+def test_list_jobs_snapshot_shape_and_priority_judgement_deduped(
+    tmp_path, monkeypatch
+):
+    """list_jobs 单快照整形与 get_job 同形；同 (priority, created_at)
+    行的 TS 判定按精确输入去重（列 500 行不再上千次判定 IPC）。"""
+    clock = FakeClock()
+    sched = _scheduler(tmp_path, clock)
+    ids = [
+        sched.enqueue("jarvis.other", run_at=clock(), job_key=f"bulk-{i}")
+        for i in range(5)
+    ]
+    original = local_scheduler_module.effective_priority
+    calls: list = []
+
+    def counting(priority, created_epoch, *, now=None):
+        calls.append((priority, created_epoch, now))
+        return original(priority, created_epoch, now=now)
+
+    monkeypatch.setattr(
+        local_scheduler_module, "effective_priority", counting
+    )
+    jobs = sched.list_jobs(None, 10)
+    assert [job["id"] for job in jobs] == sorted(ids, reverse=True)
+    assert len(calls) == 1  # 5 行判定输入逐字相同，只判一次
+    monkeypatch.undo()
+    assert jobs[0] == sched.get_job(ids[-1])
+    assert [job["id"] for job in sched.list_jobs(PENDING, 3)] == sorted(
+        ids, reverse=True
+    )[:3]
+    sched.close()
+
+
+def test_due_counts_counts_due_and_running_only(tmp_path):
+    """due_counts 单条计数：到期 pending/retry_wait 与 running 分开数，
+    未来行与终态行不算（排空轮询的轻量口径）。"""
+    clock = FakeClock()
+    sched = _scheduler(tmp_path, clock)
+    due_id = sched.enqueue("jarvis.other", run_at=clock(), job_key="due-1")
+    sched.enqueue(
+        "jarvis.other",
+        run_at=clock() + timedelta(hours=1),
+        job_key="future-1",
+    )
+    running_id = sched.enqueue(
+        "jarvis.other", run_at=clock(), job_key="running-1"
+    )
+    done_id = sched.enqueue("jarvis.other", run_at=clock(), job_key="done-1")
+    conn = sqlite3.connect(str(tmp_path / "sched.db"))
+    conn.execute(
+        "UPDATE local_jobs SET status = ? WHERE id = ?", (RUNNING, running_id)
+    )
+    conn.execute(
+        "UPDATE local_jobs SET status = ? WHERE id = ?", (COMPLETED, done_id)
+    )
+    conn.commit()
+    conn.close()
+    assert sched.due_counts(clock().isoformat()) == {
+        "due": 1,
+        "running": 1,
+    }
+    clock.advance(3600)
+    assert sched.due_counts() == {"due": 2, "running": 1}
+    assert sched.get_job(due_id)["status"] == PENDING
+    sched.close()

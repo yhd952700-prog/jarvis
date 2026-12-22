@@ -306,10 +306,20 @@ async def test_heartbeat_runs_chains_and_restart_keeps_pending(tmp_path):
     def beats() -> int:
         return sum(1 for e in events if e[0] == "local_scheduler.heartbeat")
 
-    assert await _drive(sched, lambda: beats() == 1)
+    # 等静默态而非只等 beats：audit 事件在 handler 内先于下一跳入队与
+    # 本跳终态落盘发出，只等 beats==1 就 stop 会在终态提交前取消
+    # _execute，排程器按停机口径把本跳 release 回 pending，与下一跳
+    # 并存成两条链（CI 实红 pending==2）。断言不变，等待条件加严到
+    # 本跳已终态、只剩下一 slot 链行。
+    next_slot = heartbeat_slot(clock(), 300.0) + 1
+    assert await _drive(
+        sched,
+        lambda: beats() == 1
+        and [j["job_key"] for j in _active_heartbeats(sched)]
+        == [heartbeat_job_key(300.0, next_slot)],
+    )
     pending = _active_heartbeats(sched)
     assert len(pending) == 1  # 恰好一条下一 slot 链行
-    next_slot = heartbeat_slot(clock(), 300.0) + 1
     assert pending[0]["job_key"] == heartbeat_job_key(300.0, next_slot)
     assert pending[0]["run_at"] == heartbeat_slot_start(next_slot, 300.0).isoformat()
 
@@ -318,7 +328,12 @@ async def test_heartbeat_runs_chains_and_restart_keeps_pending(tmp_path):
     assert len(_active_heartbeats(sched)) == 1
 
     clock.advance(300)
-    assert await _drive(sched, lambda: beats() == 2)
+    assert await _drive(
+        sched,
+        lambda: beats() == 2
+        and [j["job_key"] for j in _active_heartbeats(sched)]
+        == [heartbeat_job_key(300.0, heartbeat_slot(clock(), 300.0) + 1)],
+    )
     assert len(_active_heartbeats(sched)) == 1  # 第二跳又续上恰好一条
     sched.close()
 
@@ -337,7 +352,15 @@ async def test_converged_legacy_chain_runs_and_transitions_to_slot_key(tmp_path)
     def beats() -> int:
         return sum(1 for e in events if e[0] == "local_scheduler.heartbeat")
 
-    assert await _drive(sched, lambda: beats() == 1)
+    # 同上：等 legacy 本跳终态落盘、只剩 slot 下一跳的静默态再 stop，
+    # 否则 stop 取消 _execute 会把 legacy 行 release 回 pending 与
+    # slot 行并存（CI 实红 assert len(pending)==1 实 2）。断言不变。
+    assert await _drive(
+        sched,
+        lambda: beats() == 1
+        and [j["job_key"] for j in _active_heartbeats(sched)]
+        == [heartbeat_job_key(300.0, heartbeat_slot(clock(), 300.0) + 1)],
+    )
     pending = _active_heartbeats(sched)
     assert len(pending) == 1
     # 保留的 legacy 链跑完后，下一跳已是 slot key，链完成迁移。

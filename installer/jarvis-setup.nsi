@@ -960,6 +960,53 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\.deno"
     StrCpy $R0 1
   ${EndIf}
+  ; 基础设施工具家目录根精确同拒（第一百八十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.minikube（本地 Kubernetes 集群/证书/
+  ; 配置）、$PROFILE\.vagrant.d（Vagrant boxes/密钥/
+  ; 机器状态）、$PROFILE\.ansible（Ansible roles/
+  ; collections/配置）与 $PROFILE\.terraform.d
+  ; （Terraform 插件缓存与凭证文件）本身三面零覆盖
+  ; ——卸载 RMDir /r 连带删本地集群、虚拟机镜像与
+  ; 状态、自动化资产、插件缓存与凭证，再无恢复。
+  ; 精确相等即拒；专用子目录放行。
+  ${If} ${DIR} == "$PROFILE\.minikube"
+  ${OrIf} ${DIR} == "$PROFILE\.vagrant.d"
+  ${OrIf} ${DIR} == "$PROFILE\.ansible"
+  ${OrIf} ${DIR} == "$PROFILE\.terraform.d"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 部署平台工具家目录根精确同拒（第一百八十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.pulumi（Pulumi 凭证/stack 状态/插件）、
+  ; $PROFILE\.fly（Fly.io CLI 配置与登录态）、
+  ; $PROFILE\.wrangler（Cloudflare Wrangler 配置/
+  ; 登录态/缓存）与 $PROFILE\.supabase（Supabase CLI
+  ; 配置与访问令牌）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删部署凭证、stack 状态、平台配置与缓存，
+  ; 再无恢复。精确相等即拒；专用子目录放行。
+  ${If} ${DIR} == "$PROFILE\.pulumi"
+  ${OrIf} ${DIR} == "$PROFILE\.fly"
+  ${OrIf} ${DIR} == "$PROFILE\.wrangler"
+  ${OrIf} ${DIR} == "$PROFILE\.supabase"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 云厂商 CLI 凭证根精确同拒（第一百八十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.oci（Oracle Cloud CLI 配置与 API 签名
+  ; 私钥）、$PROFILE\.aliyun（Alibaba Cloud CLI
+  ; config.json AccessKey）、$PROFILE\.tccli
+  ; （Tencent Cloud CLI default.credential
+  ; SecretId/SecretKey）与 $PROFILE\.hcloud（Huawei
+  ; Cloud KooCLI config.json 加密 AK/SK）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删云厂商凭证与 CLI
+  ; 配置，再无恢复。精确相等即拒；专用子目录放行。
+  ${If} ${DIR} == "$PROFILE\.oci"
+  ${OrIf} ${DIR} == "$PROFILE\.aliyun"
+  ${OrIf} ${DIR} == "$PROFILE\.tccli"
+  ${OrIf} ${DIR} == "$PROFILE\.hcloud"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -2132,21 +2132,35 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         except Exception:  # noqa: BLE001
             logger.exception("local scheduler audit write failed (action=%s)", action)
 
-    def get_job(
-        self, job_id: int, *, space_id: Any = UNSCOPED
-    ) -> Optional[Dict[str, Any]]:
-        scope_sql, scope_params = _scope_clause(space_id)
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT id, job_key, job_name, payload, status, run_at, attempts,"
-                " max_attempts, last_error, result, created_at, completed_at,"
-                " dead_lettered_at, concurrency_key, timeout_seconds, reentrant,"
-                " space_id, priority"
-                " FROM local_jobs WHERE id = ?" + scope_sql,
-                (job_id, *scope_params),
-            ).fetchone()
-        if row is None:
-            return None
+    _JOB_COLUMNS = (
+        "id, job_key, job_name, payload, status, run_at, attempts,"
+        " max_attempts, last_error, result, created_at, completed_at,"
+        " dead_lettered_at, concurrency_key, timeout_seconds, reentrant,"
+        " space_id, priority"
+    )
+
+    def _job_from_row(
+        self,
+        row: Any,
+        *,
+        now_epoch: float,
+        priority_cache: Optional[Dict[Any, Any]] = None,
+    ) -> Dict[str, Any]:
+        # priority/effective_priority 每行都要走 TS 判定核（多次 IPC）；
+        # 同一次 list 里 (priority, created_at, now) 完全相同的行判定
+        # 输入逐字相同、结论必然相同，按精确输入去重不改变语义，
+        # 避免列 500 行时上千次判定 IPC 把调用方（轮询/界面）堵死。
+        cache_key = (row[17], row[10], now_epoch)
+        cached = priority_cache.get(cache_key) if priority_cache else None
+        if cached is None:
+            cached = (
+                normalize_priority(row[17]) or DEFAULT_PRIORITY,
+                effective_priority(
+                    row[17], _epoch_of_iso(row[10]), now=now_epoch
+                ),
+            )
+            if priority_cache is not None:
+                priority_cache[cache_key] = cached
         return {
             "id": int(row[0]),
             "job_key": row[1],
@@ -2165,13 +2179,25 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             "timeout_seconds": float(row[14]) if row[14] is not None else None,
             "reentrant": bool(row[15]),
             "space_id": row[16],
-            "priority": normalize_priority(row[17]) or DEFAULT_PRIORITY,
-            "effective_priority": effective_priority(
-                row[17],
-                _epoch_of_iso(row[10]),
-                now=_epoch_of_dt(self._now()),
-            ),
+            "priority": cached[0],
+            "effective_priority": cached[1],
         }
+
+    def get_job(
+        self, job_id: int, *, space_id: Any = UNSCOPED
+    ) -> Optional[Dict[str, Any]]:
+        scope_sql, scope_params = _scope_clause(space_id)
+        with self._lock:
+            row = self._conn.execute(
+                f"SELECT {self._JOB_COLUMNS}"
+                " FROM local_jobs WHERE id = ?" + scope_sql,
+                (job_id, *scope_params),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._job_from_row(
+            row, now_epoch=_epoch_of_dt(self._now())
+        )
 
     def list_jobs(
         self,
@@ -2180,7 +2206,13 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         *,
         space_id: Any = UNSCOPED,
     ) -> List[Dict[str, Any]]:
-        """Inspect jobs by status (``None`` = any), newest first."""
+        """Inspect jobs by status (``None`` = any), newest first.
+
+        单条 SQL 取整行快照（旧实现先查 id 再逐行 get_job：N+1 查询
+        且每行多次判定 IPC，轮询方每 2ms 列 500 行会把事件循环与
+        排程器锁一起堵死，到期作业反而领不走）。形状/顺序/limit
+        与旧实现一致，状态取同一快照只会更一致。
+        """
         scope_sql, scope_params = _scope_clause(space_id)
         where = " WHERE 1=1" + scope_sql
         params: List[Any] = list(scope_params)
@@ -2189,15 +2221,43 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             params.append(status)
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id FROM local_jobs" + where
+                f"SELECT {self._JOB_COLUMNS} FROM local_jobs" + where
                 + " ORDER BY id DESC LIMIT ?",
                 (*params, int(limit)),
             ).fetchall()
+        now_epoch = _epoch_of_dt(self._now())
+        priority_cache: Dict[Any, Any] = {}
         return [
-            job
+            self._job_from_row(
+                row, now_epoch=now_epoch, priority_cache=priority_cache
+            )
             for row in rows
-            if (job := self.get_job(int(row[0]), space_id=space_id))
         ]
+
+    def due_counts(
+        self,
+        now_iso: Optional[str] = None,
+        *,
+        space_id: Any = UNSCOPED,
+    ) -> Dict[str, int]:
+        """到期未领 + 运行中计数（单条 SQL，不整形行、不走判定核）。
+
+        给排空/健康轮询用：轮询方只需要计数时绝不能用 list_jobs
+        整形几百行——那会反过来堵住被轮询的排程器本身。
+        """
+        scope_sql, scope_params = _scope_clause(space_id)
+        now = now_iso or self._now().isoformat()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT"
+                " COALESCE(SUM(CASE WHEN status IN ('pending','retry_wait')"
+                "   AND run_at <= ? THEN 1 ELSE 0 END), 0),"
+                " COALESCE(SUM(CASE WHEN status = 'running'"
+                "   THEN 1 ELSE 0 END), 0)"
+                " FROM local_jobs WHERE 1=1" + scope_sql,
+                (now, *scope_params),
+            ).fetchone()
+        return {"due": int(row[0]), "running": int(row[1])}
 
     def list_dead_letters(
         self, limit: int = 100, *, space_id: Any = UNSCOPED
