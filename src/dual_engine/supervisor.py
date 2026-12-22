@@ -1962,9 +1962,16 @@ class SidecarSupervisor:
                 latched = self._emergency_stopped
                 candidates = [self._child, self._spawning_child,
                               *self._survivors]
+            # Landing verdict guard (177B): a transient
+            # verdict failure here propagated out of
+            # start() in place of the true abort, landed
+            # no truth and handed the survivor to nobody.
+            # Doubt reads standing (176B authority): the
+            # cleanup reaper re-measures it on cadence.
             survivor = next(
                 (c for c in candidates
-                 if self._survivor_alive(c)), None)
+                 if c is not None
+                 and self._survivor_standing(c)), None)
             if survivor is not None:
                 with self._lock:
                     self._child = survivor
@@ -2000,9 +2007,16 @@ class SidecarSupervisor:
             with self._lock:
                 candidates = [self._child, self._spawning_child,
                               *self._survivors]
+            # Landing verdict guard (177B): a transient
+            # verdict failure here propagated out of
+            # start() in place of the true abort, landed
+            # no truth and handed the survivor to nobody.
+            # Doubt reads standing (176B authority): the
+            # cleanup reaper re-measures it on cadence.
             survivor = next(
                 (c for c in candidates
-                 if self._survivor_alive(c)), None)
+                 if c is not None
+                 and self._survivor_standing(c)), None)
             if survivor is not None:
                 with self._lock:
                     self._child = survivor
@@ -2101,11 +2115,14 @@ class SidecarSupervisor:
                 monitor_alive = (
                     self._monitor is not None
                     and self._monitor.is_alive())
-                survivor_standing = any(
-                    self._survivor_alive(candidate)
-                    for candidate in (
+                # Landing verdict guard (177B twin): doubt
+                # reads standing, so a transient failure
+                # takes the FAILED + cleanup landing below
+                # instead of escaping over an orphan.
+                survivor_standing = (
+                    self._any_survivor_standing((
                         self._child, self._spawning_child,
-                        *self._survivors))
+                        *self._survivors)))
                 landed = (
                     (self._state is SupervisorState.RUNNING
                      and self._child is child
@@ -2740,11 +2757,14 @@ class SidecarSupervisor:
                          or not self._monitor.is_alive()
                          or self._monitor
                          is threading.current_thread())
-                    and not any(
-                        self._survivor_alive(candidate)
-                        for candidate in (
-                            self._child, self._spawning_child,
-                            *self._survivors)))
+                    # Doubt reads standing (176B authority,
+                    # 178B stop face): a transient verdict
+                    # failure here re-raised raw in place
+                    # of the interruption and no FAILED
+                    # truth or cleanup owner ever landed.
+                    and not self._any_survivor_standing((
+                        self._child, self._spawning_child,
+                        *self._survivors)))
                 generation = self._generation
             if terminal:
                 raise
@@ -2775,9 +2795,15 @@ class SidecarSupervisor:
             # captured setsid grandchild still lived read as
             # fully stopped here, so stop() returned success
             # without ever sweeping the orphan.
+            # Doubt reads standing (176B authority, 178B
+            # stop face): a transient verdict failure at
+            # this gate propagated raw out of stop(), the
+            # serving child kept running beside the stop
+            # intent and no truth landed; standing doubt
+            # proceeds into the kill sweep below instead.
             live_candidates = [
                 c for c in (self._child, *self._survivors)
-                if self._survivor_alive(c)]
+                if self._survivor_standing(c)]
             if (self._state is SupervisorState.STOPPED
                     and not live_candidates
                     and self._spawning_child is None):
@@ -2898,24 +2924,12 @@ class SidecarSupervisor:
                         "failed; retrying")
             with self._lock:
                 if generation == self._generation:
-                    kept = []
-                    for candidate in self._survivors:
-                        # A transient verdict failure must
-                        # not prune the survivor either
-                        # (164B orphan-stands twin): doubt
-                        # reads standing, the next tick
-                        # re-measures it under the fence.
-                        try:
-                            alive = self._survivor_alive(
-                                candidate)
-                        except Exception:
-                            logger.exception(
-                                "dual-engine stop survivor "
-                                "verdict failed; retrying")
-                            alive = True
-                        if alive:
-                            kept.append(candidate)
-                    self._survivors = kept
+                    # A transient verdict failure must not
+                    # prune the survivor either (164B
+                    # orphan-stands twin, 176B authority):
+                    # doubt reads standing, the next tick
+                    # re-measures it under the fence.
+                    self._prune_survivors_locked()
 
         def with_reap_tick(fn, target):
             previous_tick = getattr(
@@ -3046,9 +3060,12 @@ class SidecarSupervisor:
                     candidates = [self._child,
                                   self._spawning_child,
                                   *self._survivors]
-                return any(
-                    self._survivor_alive(candidate)
-                    for candidate in candidates)
+                # Doubt reads standing (176B authority,
+                # 178B stop face): the handoff aux must
+                # not read a transient verdict failure as
+                # nothing owed and drop the survivor.
+                return self._any_survivor_standing(
+                    candidates)
 
             self._start_handoff_aux_resilient(
                 "dual-engine-sidecar-stop-monitor-handoff",
@@ -3086,9 +3103,16 @@ class SidecarSupervisor:
             # whose captured grandchild still lived -- the
             # cleanup monitor then landed STOPPED over the
             # orphan it never knew about.
+            # Doubt reads standing (176B authority, 178B
+            # stop face): a transient verdict failure
+            # here aborted the stop mid-landing into the
+            # interrupted-stop handler, whose own bare
+            # terminal read re-raised it; standing doubt
+            # takes the honest FAILED landing below with
+            # the cleanup reaper owning the survivor.
             retained = [
                 c for c in self._survivors
-                if self._survivor_alive(c)]
+                if self._survivor_standing(c)]
         if not (shutdown_ok and spawning_ok and survivors_ok
                 and pumps_ok) \
                 or retained:
@@ -3107,7 +3131,7 @@ class SidecarSupervisor:
                 # retries the sweep instead of StopIteration.
                 next(
                     (c for c in candidates
-                     if self._survivor_alive(c)),
+                     if self._survivor_standing(c)),
                     next(c for c in candidates if c is not None)))
             with self._lock:
                 self._child = survivor
@@ -3115,7 +3139,7 @@ class SidecarSupervisor:
                 self._survivors = [
                     c for c in self._survivors
                     if c is not survivor
-                    and self._survivor_alive(c)]
+                    and self._survivor_standing(c)]
                 # Pump-only failure (95B): every process sweep
                 # read clean, so "did not die" would be the
                 # wrong cause -- the pipes are still held.
@@ -3146,6 +3170,13 @@ class SidecarSupervisor:
             # current (48B; 20B recovery-clear twin, stop face).
             self.cold_start_ms = None
             self._node_version = None
+            # This prune stays bare on purpose (178B):
+            # the retained gate above already read doubt
+            # as standing, so a verdict failure starting
+            # only here must not land STOPPED over an
+            # unmeasured survivor -- it falls into the
+            # interrupted-stop handler, which lands
+            # FAILED with the cleanup reaper owning it.
             self._survivors = [
                 c for c in self._survivors
                 if self._survivor_alive(c)]
@@ -7548,7 +7579,8 @@ class SidecarSupervisor:
                 previous_tick)
             self._capture_supervised_trees()
 
-    def _survivor_standing(self, candidate: _Child) -> bool:
+    def _survivor_standing(
+            self, candidate: _Child | None) -> bool:
         """One survivor verdict, doubt reads standing (176B).
 
         The monitor loop's own verdicts -- the orphan-only
@@ -7561,7 +7593,16 @@ class SidecarSupervisor:
         One guarded authority for every loop verdict: a
         failed read keeps the survivor standing and the
         next cadence re-measures it (164B/175B terms)."""
-        try:
+        # 结辩（jarvis-swallow-exception-return-success）：下方
+        # except 的 return True 不是谎报成功——_survivor_standing
+        # 的 True 语义是「存活者仍在 / 存疑按在」（见 docstring
+        # "doubt reads standing"），不是「事情做成了」。存活判定
+        # 抛错时无法证明存活者已死，按仍在处理是 fail-closed
+        # 保守默认（orphan_stands / pid_probe 同口径）；此时
+        # return False 会把可能活着的孤儿从 _survivors 剪掉、
+        # 让它无人拥有，或让 monitor 误判清理完成。异常记日志
+        # 不静默吞，下一 cadence 重新测量。
+        try:  # nosemgrep: jarvis-swallow-exception-return-success
             return self._survivor_alive(candidate)
         except Exception:
             logger.exception(

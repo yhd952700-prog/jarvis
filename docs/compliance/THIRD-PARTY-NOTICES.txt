@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 203 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 205 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3522,6 +3522,39 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （Python 适配 src/dual_engine/tick_trigger_judgement.py，
   仅 typed facts 进 IPC，
   float/getattr/真值/isinstance/isoformat探针/APScheduler本体/callback/on_error留Python数据面，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine reminder settings judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/reminder-settings-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  提醒设置判定（校验步序、quiet_enabled真值词表、分钟范围、
+  HH:MM格式与有效时刻范围、hhmm格式化、missed小时范围与
+  Python round、未知键拒绝、双源覆盖序、settings形状与
+  noop/updated结局）
+  自 Python tasks/reminders.py 移入本核
+  （Python 适配 src/dual_engine/reminder_settings_judgement.py，
+  仅 typed facts 进 IPC，
+  SQLite设置存储/audit/scheduler/通知留Python数据面，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine daily run judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/daily-run-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  每日作业次跑判定（naive按UTC、转本地时区、当日hour:minute
+  已过含恰到点顺延次日、hour/minute转换后范围校验序、
+  按日job_key日期后缀、seed now源选择）
+  自 Python tasks/local_handlers.py + tasks/reminder_time.py 移入本核
+  （Python 适配 src/dual_engine/daily_run_judgement.py，
+  仅 typed facts 进 IPC，
+  local_timezone/datetime/tzinfo/date探针/scheduler/enqueue/作业本体留Python数据面，核心不可用
   fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

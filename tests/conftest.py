@@ -4166,3 +4166,44 @@ def _interval_chain_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _daily_run_ts_core(monkeypatch):
+    """Daily run judgement sole authority
+    is the TS core (dual177 A): inject the explicit
+    resident test transport so daily run tests
+    judge through sidecar/src/daily-run-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.daily_run_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _reminder_settings_ts_core(monkeypatch):
+    """Reminder settings judgement sole authority
+    is the TS core (dual178 A): inject the explicit
+    resident test transport so reminder settings
+    tests judge through
+    sidecar/src/reminder-settings-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.reminder_settings_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

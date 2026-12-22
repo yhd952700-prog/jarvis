@@ -674,6 +674,34 @@ function Assert-SafeInstallDir([string]$Path) {
   # 注册表凭证，再无恢复。精确相等即拒；专用子目录
   # （Composer\JarvisData、pnpm\JarvisData）与
   # 普通同名目录照常放行。
+  # AI助手与本地模型家目录根精确同拒（第一百七十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 176C 拒包管理器全局家目录根，但 AI 助手与本地模型
+  # 家目录根 %USERPROFILE%\.claude（Claude Code 家目录：
+  # settings、会话历史、skills/plugins 与登录状态）、
+  # %USERPROFILE%\.codex（Codex 家目录：config.toml、
+  # auth.json 凭证、history 与 logs）、
+  # %USERPROFILE%\.cursor（Cursor 用户家目录：扩展与
+  # MCP 配置）与 %USERPROFILE%\.ollama（Ollama 家目录：
+  # 已下载本地模型 blobs 与 manifests）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删登录状态、会话历史、扩展与数 GB 已下载模型，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （.claude\JarvisData、.ollama\JarvisData）与
+  # 普通同名目录照常放行。
+  # 编辑器扩展家目录根精确同拒（第一百七十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 177C 拒 AI 助手与本地模型家目录根，但编辑器扩展
+  # 家目录根 %USERPROFILE%\.vscode（VS Code 用户
+  # 家目录：已装扩展）、%USERPROFILE%\.windsurf
+  # （Windsurf 用户家目录：扩展）、
+  # %USERPROFILE%\.trae（Trae 用户家目录：扩展）与
+  # %USERPROFILE%\.eclipse（Eclipse 用户家目录：
+  # p2 pool 与 plugins）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 全部已装扩展与插件，再无恢复。精确相等即拒；
+  # 专用子目录（.vscode\JarvisData、
+  # .eclipse\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -834,7 +862,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Composer" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "npm" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "pnpm" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gem" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gem" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".claude" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".codex" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".cursor" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".ollama" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".vscode" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".windsurf" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".trae" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".eclipse" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1556,6 +1592,34 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 注册表凭证，再无恢复。精确相等即拒；专用子目录
   # （Composer\JarvisData、pnpm\JarvisData）与
   # 普通同名目录照常放行。
+  # AI助手与本地模型家目录根精确同拒（第一百七十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 176C 拒包管理器全局家目录根，但 AI 助手与本地模型
+  # 家目录根 %USERPROFILE%\.claude（Claude Code 家目录：
+  # settings、会话历史、skills/plugins 与登录状态）、
+  # %USERPROFILE%\.codex（Codex 家目录：config.toml、
+  # auth.json 凭证、history 与 logs）、
+  # %USERPROFILE%\.cursor（Cursor 用户家目录：扩展与
+  # MCP 配置）与 %USERPROFILE%\.ollama（Ollama 家目录：
+  # 已下载本地模型 blobs 与 manifests）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删登录状态、会话历史、扩展与数 GB 已下载模型，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （.claude\JarvisData、.ollama\JarvisData）与
+  # 普通同名目录照常放行。
+  # 编辑器扩展家目录根精确同拒（第一百七十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 177C 拒 AI 助手与本地模型家目录根，但编辑器扩展
+  # 家目录根 %USERPROFILE%\.vscode（VS Code 用户
+  # 家目录：已装扩展）、%USERPROFILE%\.windsurf
+  # （Windsurf 用户家目录：扩展）、
+  # %USERPROFILE%\.trae（Trae 用户家目录：扩展）与
+  # %USERPROFILE%\.eclipse（Eclipse 用户家目录：
+  # p2 pool 与 plugins）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 全部已装扩展与插件，再无恢复。精确相等即拒；
+  # 专用子目录（.vscode\JarvisData、
+  # .eclipse\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -1716,7 +1780,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Composer" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "npm" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "pnpm" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gem" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gem" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".claude" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".codex" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".cursor" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".ollama" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".vscode" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".windsurf" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".trae" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".eclipse" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

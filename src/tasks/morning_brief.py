@@ -42,7 +42,7 @@ from zoneinfo import ZoneInfo
 
 from src.common.engines import data_dir
 from src.common.env_parse import env_hour
-from src.tasks.reminder_time import register_daily_job, seed_daily_job
+from src.tasks.reminder_time import daily_job_key, register_daily_job, seed_daily_job
 from src.tasks.briefing import BRIEFING_TIMEZONE
 from src.tasks.dated_archive import DatedArchive
 
@@ -577,7 +577,7 @@ def next_morning_brief_run(now: Optional[datetime] = None) -> datetime:
 
 def morning_brief_job_key(run_at: datetime) -> str:
     """按目标日期派生幂等键：同一天重复 seed 只留一条。"""
-    return f"{MORNING_BRIEF_KEY_PREFIX}:{run_at.date().isoformat()}"
+    return daily_job_key(MORNING_BRIEF_KEY_PREFIX, run_at)
 
 
 async def execute_morning_brief(scheduler: Any, **payload: Any) -> Dict[str, Any]:

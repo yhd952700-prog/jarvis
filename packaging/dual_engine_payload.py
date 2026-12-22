@@ -983,6 +983,8 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-intel-weekly-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-intel-weekly-judgement'),
     ('paperclip-cost-anomaly-job-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-cost-anomaly-job-judgement'),
     ('paperclip-tick-trigger-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-tick-trigger-judgement'),
+    ('paperclip-reminder-settings-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-reminder-settings-judgement'),
+    ('paperclip-daily-run-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-daily-run-judgement'),
     ('paperclip-interval-chain-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-interval-chain-judgement'),
     ('paperclip-morning-briefing-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-morning-briefing-judgement'),
     ('paperclip-content-patrol-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-content-patrol-judgement'),

@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d84cb0dd85fe00129f53271ad56a7b30`, 140068 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `672a98c0e504698d4b3d951ec8a0394e`, 141224 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4396,6 +4396,28 @@ SOFTWARE.
   refused); JARVIS tick-trigger-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/reminder-settings-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC reminder.settings
+  under the global_legacy envelope (payload
+  space_id/reminder_settings_space_id cross-space claim
+  refused); JARVIS reminder-settings-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/daily-run-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC scheduler.daily_run
+  under the global_legacy envelope (payload
+  space_id/daily_run_space_id cross-space claim
+  refused); JARVIS daily-run-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/interval-chain-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -4409,7 +4431,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `67a0e1369e35022036b1b169790854c8`, 319177 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1a564f615200980290c198c57d5dfa2c`, 322808 bytes, verbatim)
 
 ````json
 {
@@ -8190,6 +8212,53 @@ SOFTWARE.
         "src/tasks/local_handlers.py"
       ],
       "wiring_status": "wired default on: interval-chain judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated daily run verdict)",
+      "jarvis_path": "src/dual_engine/daily_run_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/daily_run_judgement.py",
+        "sidecar/src/daily-run-judgement.ts",
+        "src/tasks/reminder_time.py",
+        "src/tasks/local_handlers.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 177th batch A (2026-12-22): daily run judgement (next local hour:minute run with naive-as-UTC and exactly-at-target rollover, hour/minute conversion-then-range validation order, per-day job_key date suffix, seed now-source choice) moved to TS sole authority sidecar/src/daily-run-judgement.ts (IPC scheduler.daily_run, global_legacy envelope); Python judgement in src/tasks/local_handlers.py and src/tasks/reminder_time.py deleted, adapter extracts typed facts only, probes/scheduler/enqueue/job bodies stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/daily-run-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/reminder_time.py"
+      ],
+      "wiring_status": "wired default on: daily-run judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated reminder settings verdict)",
+      "jarvis_path": "src/dual_engine/reminder_settings_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/reminder_settings_judgement.py",
+        "sidecar/src/reminder-settings-judgement.ts",
+        "src/tasks/reminders.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 178th batch A (2026-12-22): reminder settings judgement (validation step order, quiet_enabled truthy word table, minutes range, HH:MM format and valid-time range, hhmm formatting, missed_threshold_hours range and Python round-to-minutes, unknown-key rejection, dual-source overwrite order, settings shape and noop/updated outcome) moved to TS sole authority sidecar/src/reminder-settings-judgement.ts (IPC reminder.settings, global_legacy envelope); Python judgement in src/tasks/reminders.py deleted, adapter executes TS plan steps and extracts typed facts only, SQLite settings store/audit/scheduler/notification stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/reminder-settings-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/reminders.py"
+      ],
+      "wiring_status": "wired default on: reminder-settings judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

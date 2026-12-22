@@ -912,6 +912,39 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\.gem"
     StrCpy $R0 1
   ${EndIf}
+  ; AI助手与本地模型家目录根精确同拒（第一百七十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.claude（Claude Code 家目录：settings、
+  ; 会话历史、skills/plugins 与登录状态）、
+  ; $PROFILE\.codex（Codex 家目录：config.toml、
+  ; auth.json 凭证、history 与 logs）、
+  ; $PROFILE\.cursor（Cursor 用户家目录：扩展与
+  ; MCP 配置）与 $PROFILE\.ollama（Ollama 家目录：
+  ; 已下载本地模型 blobs 与 manifests）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删登录状态、会话
+  ; 历史、扩展与数 GB 已下载模型，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\.claude"
+  ${OrIf} ${DIR} == "$PROFILE\.codex"
+  ${OrIf} ${DIR} == "$PROFILE\.cursor"
+  ${OrIf} ${DIR} == "$PROFILE\.ollama"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 编辑器扩展家目录根精确同拒（第一百七十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.vscode（VS Code 用户家目录：已装扩展）、
+  ; $PROFILE\.windsurf（Windsurf 用户家目录：扩展）、
+  ; $PROFILE\.trae（Trae 用户家目录：扩展）与
+  ; $PROFILE\.eclipse（Eclipse 用户家目录：p2 pool
+  ; 与 plugins）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删全部已装扩展与插件，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\.vscode"
+  ${OrIf} ${DIR} == "$PROFILE\.windsurf"
+  ${OrIf} ${DIR} == "$PROFILE\.trae"
+  ${OrIf} ${DIR} == "$PROFILE\.eclipse"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

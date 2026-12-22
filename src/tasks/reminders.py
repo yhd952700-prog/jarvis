@@ -60,8 +60,6 @@ from src.tasks.reminder_time import (
     parse_reminder,
     warm_reminder_core,
 )
-from functools import partial
-from src.common.env_parse import truthy_in
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
 
@@ -222,37 +220,104 @@ def _iso(value: Any) -> str:
     return str(value)
 
 
-_truthy = partial(truthy_in, values=frozenset({"1", "true", "yes", "on", "enabled"}))
+# -- reminder settings judgement adapter (178A) -------------------------
+# Judgement sole authority is the TS core
+# sidecar/src/reminder-settings-judgement.ts (IPC reminder.settings,
+# global_legacy envelope): validation step order, truthy word table,
+# minutes range, HH:MM format/range, hhmm formatting, missed-hours
+# range + Python round, unknown keys, dual-source overwrite order,
+# settings shape and noop/updated outcome. This adapter only
+# executes the TS plan steps, extracts typed facts (conversion
+# outcomes, numeric facts, normalized switch word, key
+# allowed-index probes) and refills key names / raw values locally
+# for error text; they never cross IPC. Core unavailable raises
+# fail-closed; no settings verdict is fabricated locally.
+
+_SETTINGS_ALLOWED = [
+    "quiet_enabled",
+    "quiet_start",
+    "quiet_end",
+    "quiet_start_minutes",
+    "quiet_end_minutes",
+    "missed_threshold_minutes",
+    "missed_threshold_hours",
+    "snooze_minutes",
+]
+
+
+def _settings_judge(method, params):
+    from src.dual_engine import reminder_settings_judgement as _core
+
+    return _core.judge(method, params)
+
+
+def _int_fact(raw, catch):
+    try:
+        return {"value": str(int(raw))}, None
+    except catch:
+        return {"error": "int"}, None
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        return {"error": "other"}, exc
+
+
+def _normalized(value):
+    return str(value or "").strip().lower()
+
+
+def _truthy(value):
+    verdict = _settings_judge(
+        "truthy", {"normalized": _normalized(value)})
+    return bool(verdict["value"])
 
 
 def _hhmm(minutes: int) -> str:
-    return f"{int(minutes) // 60:02d}:{int(minutes) % 60:02d}"
+    fact, exc = _int_fact(minutes, ())
+    verdict = _settings_judge("hhmm", {"fact": fact})
+    if verdict.get("action") == "raise":
+        raise exc
+    return verdict["text"]
 
 
 def _setting_minutes(
     raw: Any, key: str, *, minimum: int = 0, maximum: int = 24 * 60 - 1
 ) -> int:
-    try:
-        value = int(raw)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{key} 必须是整数分钟，收到 {raw!r}") from exc
-    if not minimum <= value <= maximum:
-        raise ValueError(f"{key} 必须在 {minimum}–{maximum} 之间，收到 {value}")
-    return value
+    fact, exc = _int_fact(raw, (TypeError, ValueError))
+    verdict = _settings_judge("setting_minutes", {
+        "fact": fact, "minimum": minimum, "maximum": maximum})
+    action = verdict.get("action")
+    if action == "raise":
+        raise exc
+    if action == "raise_int":
+        raise ValueError(f"{key} 必须是整数分钟，收到 {raw!r}")
+    if action == "raise_range":
+        raise ValueError(
+            f"{key} 必须在 {minimum}–{maximum} 之间，"
+            f"收到 {verdict['value']}")
+    return verdict["value"]
 
 
 def _parse_hhmm(raw: Any, key: str) -> int:
     text = str(raw).strip()
     parts = text.replace("：", ":").split(":")
-    if len(parts) != 2:
+    params: dict[str, Any] = {"parts": len(parts)}
+    errors = {}
+    if len(parts) == 2:
+        fact, exc = _int_fact(parts[0], (ValueError,))
+        params["hour"] = fact
+        errors["hour_int"] = exc
+        if not fact.get("error"):
+            fact, exc = _int_fact(parts[1], (ValueError,))
+            params["minute"] = fact
+            errors["minute_int"] = exc
+    verdict = _settings_judge("parse_hhmm", params)
+    action = verdict.get("action")
+    if action == "raise":
+        raise errors[verdict["source"]]
+    if action == "raise_format":
         raise ValueError(f"{key} 需要 HH:MM 格式，收到 {raw!r}")
-    try:
-        hour, minute = int(parts[0]), int(parts[1])
-    except ValueError as exc:
-        raise ValueError(f"{key} 需要 HH:MM 格式，收到 {raw!r}") from exc
-    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+    if action == "raise_invalid":
         raise ValueError(f"{key} 不是有效时刻：{raw!r}")
-    return hour * 60 + minute
+    return verdict["value"]
 
 
 class ReminderStore(SqliteCloseMixin):
@@ -1393,116 +1458,172 @@ class ReminderService:
     # -- settings ---------------------------------------------------------
 
     def settings(self) -> Dict[str, Any]:
-        """当前配置（全部落 SQLite，重启后保持）。"""
+        """当前配置（全部落 SQLite，重启后保持）。
+
+        判定唯一权威 TS 核心（178A）：本方法只按 TS plan 步进
+        提取 facts 并回填形状，核心不可用 fail-closed 抛错。
+        """
         raw = self.store.get_settings()
-        quiet_enabled = _truthy(raw.get("quiet_enabled"))
-        start = _setting_minutes(
-            raw.get("quiet_start_minutes"), "quiet_start_minutes"
-        )
-        end = _setting_minutes(raw.get("quiet_end_minutes"), "quiet_end_minutes")
-        threshold = _setting_minutes(
-            raw.get("missed_threshold_minutes"),
-            "missed_threshold_minutes",
-            minimum=1,
-            maximum=7 * 24 * 60,
-        )
-        snooze = _setting_minutes(
-            raw.get("snooze_minutes"), "snooze_minutes", minimum=1, maximum=24 * 60
-        )
-        return {
-            "quiet_enabled": quiet_enabled,
-            "quiet_start": _hhmm(start),
-            "quiet_end": _hhmm(end),
-            "quiet_start_minutes": start,
-            "quiet_end_minutes": end,
-            "missed_threshold_minutes": threshold,
-            "missed_threshold_hours": round(threshold / 60, 2),
-            "snooze_minutes": snooze,
-            "quiet_text": (
-                f"勿扰 {_hhmm(start)}–{_hhmm(end)}" if quiet_enabled else "勿扰已关闭"
-            ),
-        }
+        values: dict[str, Any] = {}
+        for step in _settings_judge("settings_plan", {})["steps"]:
+            if step == "quiet_enabled":
+                values[step] = _truthy(raw.get("quiet_enabled"))
+            elif step == "quiet_start":
+                values["start"] = _setting_minutes(
+                    raw.get("quiet_start_minutes"), "quiet_start_minutes")
+            elif step == "quiet_end":
+                values["end"] = _setting_minutes(
+                    raw.get("quiet_end_minutes"), "quiet_end_minutes")
+            elif step == "threshold":
+                values[step] = _setting_minutes(
+                    raw.get("missed_threshold_minutes"),
+                    "missed_threshold_minutes",
+                    minimum=1, maximum=7 * 24 * 60)
+            elif step == "snooze":
+                values[step] = _setting_minutes(
+                    raw.get("snooze_minutes"), "snooze_minutes",
+                    minimum=1, maximum=24 * 60)
+            elif step == "shape":
+                verdict = _settings_judge("shape", values)
+                return {
+                    "quiet_enabled": verdict["quiet_enabled"],
+                    "quiet_start": verdict["quiet_start"],
+                    "quiet_end": verdict["quiet_end"],
+                    "quiet_start_minutes":
+                        verdict["quiet_start_minutes"],
+                    "quiet_end_minutes": verdict["quiet_end_minutes"],
+                    "missed_threshold_minutes":
+                        verdict["missed_threshold_minutes"],
+                    "missed_threshold_hours":
+                        float(verdict["missed_threshold_hours"]),
+                    "snooze_minutes": verdict["snooze_minutes"],
+                    "quiet_text": verdict["quiet_text"],
+                }
+        raise RuntimeError("reminder settings core unavailable: bad plan")
 
     def update_settings(self, changes: Dict[str, Any]) -> Dict[str, Any]:
-        """更新配置；非法值直接报错，不静默改成"差不多"的值。"""
-        updates: Dict[str, str] = {}
-        allowed = {
-            "quiet_enabled",
-            "quiet_start",
-            "quiet_end",
-            "quiet_start_minutes",
-            "quiet_end_minutes",
-            "missed_threshold_minutes",
-            "missed_threshold_hours",
-            "snooze_minutes",
-        }
-        unknown = [key for key in changes if key not in allowed]
-        if unknown:
-            return {
-                "status": "error",
-                "error": f"不支持的设置项：{', '.join(unknown)}；可用：{', '.join(sorted(allowed))}。",
-            }
+        """更新配置；非法值直接报错，不静默改成"差不多"的值。
 
-        if changes.get("quiet_enabled") is not None:
-            value = changes["quiet_enabled"]
-            if isinstance(value, bool):
-                updates["quiet_enabled"] = "1" if value else "0"
-            elif str(value).strip().lower() in {"0", "false", "no", "off", "disabled"}:
-                updates["quiet_enabled"] = "0"
-            elif _truthy(value):
-                updates["quiet_enabled"] = "1"
-            else:
-                return {
-                    "status": "error",
-                    "error": f"quiet_enabled 应是开启/关闭，收到 {value!r}。",
-                }
+        判定唯一权威 TS 核心（178A）：校验序由 TS plan 定，
+        每步 verdict 由 TS 核裁定，核心不可用 fail-closed。
+        """
+        updates: dict[str, str] = {}
+        for step in _settings_judge("update_plan", {})["steps"]:
+            if step == "unknown":
+                keys = list(changes)
+                allowed_index = []
+                for key in keys:
+                    hash(key)
+                    index = -1
+                    for pos, allowed in enumerate(_SETTINGS_ALLOWED):
+                        if key == allowed:
+                            index = pos
+                            break
+                    allowed_index.append(index)
+                verdict = _settings_judge(
+                    "unknown", {"allowed_index": allowed_index})
+                if verdict.get("action") == "error":
+                    unknown = [keys[i] for i in verdict["unknown"]]
+                    allowed_names = [
+                        _SETTINGS_ALLOWED[i]
+                        for i in verdict["allowed_sorted"]]
+                    return {
+                        "status": "error",
+                        "error": (
+                            f"不支持的设置项：{', '.join(unknown)}；"
+                            f"可用：{', '.join(allowed_names)}。"),
+                    }
+            elif step == "quiet_enabled":
+                value = changes.get("quiet_enabled")
+                if value is None:
+                    _settings_judge(
+                        "quiet_enabled", {"present": False})
+                elif isinstance(value, bool):
+                    verdict = _settings_judge("quiet_enabled", {
+                        "present": True, "is_bool": True,
+                        "bool_value": bool(value)})
+                    updates["quiet_enabled"] = verdict["value"]
+                else:
+                    verdict = _settings_judge("quiet_enabled", {
+                        "present": True, "is_bool": False,
+                        "normalized": str(value).strip().lower()})
+                    if verdict.get("action") == "set":
+                        updates["quiet_enabled"] = verdict["value"]
+                    elif _truthy(value):
+                        updates["quiet_enabled"] = "1"
+                    else:
+                        return {
+                            "status": "error",
+                            "error": (
+                                "quiet_enabled 应是开启/关闭，"
+                                f"收到 {value!r}。"),
+                        }
+            elif step in ("quiet_start", "quiet_end"):
+                if changes.get(step) is not None:
+                    updates[f"{step}_minutes"] = str(
+                        _parse_hhmm(changes[step], step))
+            elif step in ("quiet_start_minutes", "quiet_end_minutes"):
+                if changes.get(step) is not None:
+                    updates[step] = str(
+                        _setting_minutes(changes[step], step))
+            elif step == "missed_threshold_minutes":
+                if changes.get(step) is not None:
+                    updates[step] = str(_setting_minutes(
+                        changes[step], step,
+                        minimum=1, maximum=7 * 24 * 60))
+            elif step == "missed_threshold_hours":
+                if changes.get(step) is not None:
+                    raw_hours = changes[step]
+                    try:
+                        hours = float(raw_hours)
+                    except (TypeError, ValueError):
+                        fact, exc = {"error": "float"}, None
+                    except BaseException as err:  # noqa: BLE001
+                        fact, exc = {"error": "other"}, err
+                    else:
+                        import math
 
-        for key in ("quiet_start", "quiet_end"):
-            if changes.get(key) is not None:
-                updates[f"{key}_minutes"] = str(_parse_hhmm(changes[key], key))
-        for source in ("quiet_start_minutes", "quiet_end_minutes"):
-            if changes.get(source) is not None:
-                updates[source] = str(
-                    _setting_minutes(changes[source], source)
-                )
-
-        if changes.get("missed_threshold_minutes") is not None:
-            updates["missed_threshold_minutes"] = str(
-                _setting_minutes(
-                    changes["missed_threshold_minutes"],
-                    "missed_threshold_minutes",
-                    minimum=1,
-                    maximum=7 * 24 * 60,
-                )
-            )
-        if changes.get("missed_threshold_hours") is not None:
-            try:
-                hours = float(changes["missed_threshold_hours"])
-            except (TypeError, ValueError) as exc:
-                raise ValueError(
-                    "missed_threshold_hours 必须是数字，"
-                    f"收到 {changes['missed_threshold_hours']!r}"
-                ) from exc
-            if not 0 < hours <= 7 * 24:
-                raise ValueError("missed_threshold_hours 必须在 0–168 之间（不含 0）")
-            updates["missed_threshold_minutes"] = str(max(1, int(round(hours * 60))))
-
-        if changes.get("snooze_minutes") is not None:
-            updates["snooze_minutes"] = str(
-                _setting_minutes(
-                    changes["snooze_minutes"],
-                    "snooze_minutes",
-                    minimum=1,
-                    maximum=24 * 60,
-                )
-            )
-
-        if not updates:
-            return {"status": "noop", "settings": self.settings()}
-
-        self.store.set_settings(updates, _iso(self.scheduler.now()))
-        self._audit("reminder.settings_updated", "success", updates)
-        return {"status": "updated", "settings": self.settings()}
+                        if math.isnan(hours):
+                            fact = {"special": "nan"}
+                        elif math.isinf(hours):
+                            fact = {"special":
+                                    "inf" if hours > 0 else "-inf"}
+                        else:
+                            fact = {"value": hours}
+                        exc = None
+                    verdict = _settings_judge(
+                        "missed_hours", {"fact": fact})
+                    action = verdict.get("action")
+                    if action == "raise":
+                        raise exc
+                    if action == "raise_float":
+                        raise ValueError(
+                            "missed_threshold_hours 必须是数字，"
+                            f"收到 {raw_hours!r}")
+                    if action == "raise_range":
+                        raise ValueError(
+                            "missed_threshold_hours 必须在 "
+                            "0–168 之间（不含 0）")
+                    updates["missed_threshold_minutes"] = str(
+                        verdict["value"])
+            elif step == "snooze_minutes":
+                if changes.get(step) is not None:
+                    updates[step] = str(_setting_minutes(
+                        changes[step], step,
+                        minimum=1, maximum=24 * 60))
+            elif step == "outcome":
+                verdict = _settings_judge(
+                    "outcome", {"updates": len(updates)})
+                if verdict.get("action") == "noop":
+                    return {"status": "noop",
+                            "settings": self.settings()}
+                self.store.set_settings(
+                    updates, _iso(self.scheduler.now()))
+                self._audit(
+                    "reminder.settings_updated", "success", updates)
+                return {"status": "updated",
+                        "settings": self.settings()}
+        raise RuntimeError("reminder settings core unavailable: bad plan")
 
     # -- acknowledge ------------------------------------------------------
 

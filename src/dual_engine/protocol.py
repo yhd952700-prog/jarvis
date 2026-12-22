@@ -409,6 +409,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "intel.weekly": _op_method(1),
     "cost.anomaly_job": _op_method(1),
     "scheduler.tick_trigger": _op_method(1),
+    "reminder.settings": _op_method(1),
+    "scheduler.daily_run": _op_method(1),
     "scheduler.interval_chain": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in

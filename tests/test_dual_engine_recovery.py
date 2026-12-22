@@ -18650,3 +18650,207 @@ def test_failed_orphan_gate_verdict_survives_transient_failure():
             orphan.kill()
             orphan.wait(timeout=5)
         sup.stop()
+
+
+def test_start_abort_landing_verdict_survives_transient_failure():
+    # 177B: 176B unified the monitor loop's survivor
+    # verdicts under _survivor_standing, but the manual
+    # start landing faces stayed bare: the estop-abort and
+    # plain-stop-abort branches and the interrupted-install
+    # landing all read _survivor_alive unguarded. A
+    # transient verdict failure there propagated out of
+    # start() in place of the true abort, no FAILED/STOPPED
+    # truth landed, and the kill survivor was handed to no
+    # cleanup reaper. Doubt must read standing (164B/175B/
+    # 176B terms): retain the survivor, land FAILED with
+    # the cleanup reaper owning it, re-raise the abort.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child, _SpawnAbortedByStop
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=0,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    real_kill = sup._kill_child
+    real_alive = sup._survivor_alive
+    real_spawn = sup._spawn_and_handshake
+    held = [True]
+    armed = [True]
+    verdict_failures = [0]
+
+    def held_kill(child, wait_s=5.0):
+        if held[0] and child.proc is orphan:
+            return False
+        return real_kill(child, wait_s=wait_s)
+
+    def flaky_alive(child):
+        if (armed[0] and child is not None
+                and child.proc is orphan):
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient landing verdict failure")
+        return real_alive(child)
+
+    def aborted_spawn():
+        # The spawn containment registered its kill
+        # survivor, then the plain stop aborted the spawn.
+        survivor = _Child(proc=orphan, token="<redacted>")
+        with sup._lock:
+            sup._spawning_child = survivor
+            sup._survivors.append(survivor)
+        raise _SpawnAbortedByStop(
+            ErrorCode.SIDECAR_UNAVAILABLE,
+            "sidecar_stopped: stop requested during "
+            "startup; manual restart required",
+            retryable=True)
+
+    sup._kill_child = held_kill  # type: ignore[method-assign]
+    sup._survivor_alive = flaky_alive  # type: ignore[method-assign]
+    sup._spawn_and_handshake = aborted_spawn  # type: ignore[method-assign]
+    try:
+        # The true abort surfaces, not the verdict error,
+        # and FAILED lands over the retained survivor.
+        with pytest.raises(SidecarError, match="sidecar_stopped"):
+            sup.start()
+        assert verdict_failures[0] >= 1
+        assert sup.state is SupervisorState.FAILED
+        assert orphan.poll() is None
+        # Verdict heals and the orphan becomes killable:
+        # the cleanup owner reaps it and, preserve_failed
+        # being False on the stop-abort face, lands STOPPED.
+        armed[0] = False
+        held[0] = False
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.state is SupervisorState.STOPPED,
+            timeout_s=15.0), sup.state
+        assert sup.status()["orphaned_pids"] == []
+        # Manual restart recovers a healthy child.
+        sup._spawn_and_handshake = real_spawn  # type: ignore[method-assign]
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        armed[0] = False
+        held[0] = False
+        for name in ("_kill_child", "_survivor_alive",
+                     "_spawn_and_handshake"):
+            if name in sup.__dict__:
+                del sup.__dict__[name]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_stop_landing_verdict_survives_transient_failure():
+    # 178B: 176B unified the monitor loop's survivor
+    # verdicts and 177B the manual start landing faces
+    # under _survivor_standing, but the manual stop faces
+    # stayed bare: the live-candidate gate, the retained
+    # survivor check, the survivor selection/prune, the
+    # monitor-handoff still-owed read and the interrupted-
+    # stop terminal check all read _survivor_alive
+    # unguarded. A transient verdict failure at the gate
+    # propagated raw out of stop() (the terminal check
+    # re-raised it), no STOPPING/FAILED truth landed, and
+    # the serving child kept running beside the standing
+    # stop intent. Doubt must read standing (164B/175B/
+    # 176B terms): proceed with the kill sweep, retain the
+    # survivor, land FAILED with the cleanup reaper
+    # owning it until the verdict heals.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=0,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    real_kill = sup._kill_child
+    real_shutdown = sup._shutdown_child
+    real_alive = sup._survivor_alive
+    held = [True]
+    armed = [False]
+    verdict_failures = [0]
+
+    def held_kill(child, wait_s=5.0):
+        if held[0] and child.proc is orphan:
+            return False
+        return real_kill(child, wait_s=wait_s)
+
+    def held_shutdown(child):
+        if held[0] and child.proc is orphan:
+            return False
+        return real_shutdown(child)
+
+    def flaky_alive(child):
+        if (armed[0] and child is not None
+                and child.proc is orphan):
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient stop verdict failure")
+        return real_alive(child)
+
+    sup._kill_child = held_kill  # type: ignore[method-assign]
+    sup._shutdown_child = held_shutdown  # type: ignore[method-assign]
+    sup._survivor_alive = flaky_alive  # type: ignore[method-assign]
+    try:
+        assert sup.health()["status"] == "ok"
+        with sup._lock:
+            sup._survivors.append(_Child(proc=orphan, token="orphan"))
+        # The stop verdict now fails on every orphan read:
+        # stop() must still sweep the serving child, retain
+        # the survivor and land FAILED, not raise raw.
+        armed[0] = True
+        sup.stop()
+        assert verdict_failures[0] >= 1
+        assert sup.state is SupervisorState.FAILED, sup.status()
+        assert orphan.poll() is None
+        # The retained survivor is the reported child.
+        assert sup.pid == orphan.pid, sup.status()
+        # Verdict heals and the orphan becomes killable:
+        # the cleanup owner reaps it and lands STOPPED
+        # (the stop was not preserving a FAILED truth).
+        armed[0] = False
+        held[0] = False
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.state is SupervisorState.STOPPED,
+            timeout_s=15.0), sup.status()
+        assert sup.status()["orphaned_pids"] == []
+        # Manual restart recovers a healthy child.
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        armed[0] = False
+        held[0] = False
+        for name in ("_kill_child", "_shutdown_child",
+                     "_survivor_alive"):
+            if name in sup.__dict__:
+                del sup.__dict__[name]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()

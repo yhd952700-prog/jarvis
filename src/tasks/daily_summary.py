@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.engines import data_dir
 from src.common.env_parse import env_hour
-from src.tasks.reminder_time import register_daily_job, seed_daily_job
+from src.tasks.reminder_time import daily_job_key, register_daily_job, seed_daily_job
 from src.tasks.dated_archive import DatedArchive
 
 logger = logging.getLogger("jarvis.tasks.daily_summary")
@@ -220,7 +220,7 @@ def next_daily_summary_run(now: Optional[datetime] = None) -> datetime:
 
 
 def daily_summary_job_key(run_at: datetime) -> str:
-    return f"{DAILY_SUMMARY_KEY_PREFIX}:{run_at.date().isoformat()}"
+    return daily_job_key(DAILY_SUMMARY_KEY_PREFIX, run_at)
 
 
 async def execute_daily_summary(scheduler: Any, **payload: Any) -> Dict[str, Any]:

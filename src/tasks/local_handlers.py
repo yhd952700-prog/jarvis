@@ -66,7 +66,7 @@ from src.tasks.cost_anomaly_job import (
     seed_cost_anomaly,
 )
 from src.tasks.local_scheduler import LocalScheduler
-from src.tasks.reminder_time import local_timezone
+from src.tasks.reminder_time import daily_job_key, local_timezone, next_local_run
 from src.tasks.reminders import (
     REMINDER_DIGEST_JOB,
     REMINDER_FIRE_JOB,
@@ -124,7 +124,6 @@ BOT_PATROL_JOB = "jarvis.bot.patrol"
 BOT_PATROL_KEY_PREFIX = "jarvis.bot.patrol"
 DEFAULT_BOT_PATROL_SECONDS = 300.0
 MIN_BOT_PATROL_SECONDS = 30.0
-
 
 
 # --- interval chain judgement adapter (dual-engine 176A) ---
@@ -322,6 +321,7 @@ def _check_min_interval(
         raise ValueError(
             f"interval_seconds must be >= {verdict['segment']}{suffix}"
         )
+
 
 def heartbeat_interval_seconds() -> float:
     """``JARVIS_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
@@ -779,20 +779,12 @@ def seed_bot_patrol(scheduler: LocalScheduler) -> int:
 
 def _next_daily_run(hour: int, minute: int,
                     now: Optional[datetime] = None) -> datetime:
-    """下一个本地时间 hour:minute 唯一判定（backend-five22）：
-    backup/retention/memory_sleep 三处此前逐字复制；naive now
-    按 UTC 理解（排程器时钟口径），已过点顺延一天。"""
-    tz = local_timezone()
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(tz)
-    target = current.replace(
-        hour=hour, minute=minute, second=0, microsecond=0
-    )
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+    """下一个本地时间 hour:minute（判定在 TS 核心，双引擎
+    177A，与 reminder_time.next_local_hour_run 同一权威）：
+    backup/retention/memory_sleep 共用；naive now 按 UTC
+    理解（排程器时钟口径），已过点顺延一天。本函数只提取
+    事实，local_timezone 探针缝不变。"""
+    return next_local_run(hour, minute, now, tz_probe=local_timezone)
 
 
 def next_daily_backup_run(now: Optional[datetime] = None) -> datetime:
@@ -807,7 +799,7 @@ def next_daily_backup_run(now: Optional[datetime] = None) -> datetime:
 def _daily_backup_job_key(run_at: datetime) -> str:
     """按目标日期派生的 job_key：种子与自调度用同一个 key，重启后重复
     入队会返回已有的 job id，不会同一天备两次。"""
-    return f"{BACKUP_JOB_KEY_PREFIX}:{run_at.date().isoformat()}"
+    return daily_job_key(BACKUP_JOB_KEY_PREFIX, run_at)
 
 
 async def daily_backup(
@@ -863,7 +855,7 @@ def next_daily_retention_run(now: Optional[datetime] = None) -> datetime:
 def _retention_job_key(run_at: datetime) -> str:
     """按目标日期派生的 job_key：种子与自调度用同一个 key，重启后重复
     入队会返回已有的 job id，不会同一天清两次。"""
-    return f"{RETENTION_JOB_KEY_PREFIX}:{run_at.date().isoformat()}"
+    return daily_job_key(RETENTION_JOB_KEY_PREFIX, run_at)
 
 
 async def retention_daily(
@@ -950,7 +942,7 @@ def next_daily_memory_sleep_run(now: Optional[datetime] = None) -> datetime:
 
 
 def _memory_sleep_job_key(run_at: datetime) -> str:
-    return f"{MEMORY_SLEEP_JOB_KEY_PREFIX}:{run_at.date().isoformat()}"
+    return daily_job_key(MEMORY_SLEEP_JOB_KEY_PREFIX, run_at)
 
 
 def run_memory_sleep_all_spaces() -> Dict[str, Any]:

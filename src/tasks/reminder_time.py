@@ -232,27 +232,197 @@ __all__ = [
 ]
 
 
-def next_local_hour_run(hour: int, now=None):
-    """下一个本地时间整点运行时刻唯一权威（backend-five15）。
+# --- daily run judgement adapter (dual-engine 177A) ---
+# Judgement sole authority is the TS core
+# sidecar/src/daily-run-judgement.ts (IPC
+# scheduler.daily_run, global_legacy envelope); the
+# former Python copies here (next_local_hour_run)
+# and in local_handlers (_next_daily_run) were
+# deleted. This adapter only extracts typed facts
+# (local wall-clock fields, fold, __index__ numeric
+# facts, probe error presence) in the old
+# evaluation order and refills datetimes / job_key
+# prefixes / exception text locally. Core
+# unavailable fails closed: no run_at, job_key or
+# seed verdict is fabricated. Narrowing registered:
+# non-datetime now operands and datetime subclasses
+# overriding field attributes keep their Python
+# probes locally; the TS core selects the error
+# source and verdict. A non-int minute operand's
+# __index__ probe is deferred until the hour
+# conversion has been judged, as datetime.replace
+# converts hour, then minute, then range-validates
+# hour, then minute.
 
-    content_patrol / daily_summary / morning_brief 此前逐字复制
-    同一判定：naive 入参按 UTC 解释、转本地时区、当日整点已过
-    （含恰在整点，``<=``）则顺延次日。各作业只保留自己的小时
-    来源（env 配置）与幂等键前缀。
+
+def _daily_judge(method, params):
+    from src.dual_engine import daily_run_judgement as _daily_run
+
+    return _daily_run.judge(method, params)
+
+
+def _raise_daily_verdict(verdict, sources):
+    """Raise the exception the TS verdict selects;
+    returns only when it is not an error verdict."""
+    action = verdict.get("action")
+    if action == "raise":
+        source = str(verdict.get("source"))
+        exc = sources.get(source)
+        if exc is not None:
+            raise exc
+        from src.dual_engine import daily_run_judgement as _daily_run
+
+        raise _daily_run.DailyRunContractError(
+            f"daily run probe source missing: {source}")
+    if action == "raise_value":
+        messages = {
+            "hour_range": "hour must be in 0..23",
+            "minute_range": "minute must be in 0..59",
+        }
+        raise ValueError(
+            messages.get(str(verdict.get("message_kind")), "value error"))
+    if action == "raise_overflow":
+        messages = {
+            "int_too_large_c_long": (
+                "Python int too large to convert to C long"),
+            "greater_maximum": "signed integer is greater than maximum",
+            "less_minimum": "signed integer is less than minimum",
+            "date_out_of_range": "date value out of range",
+        }
+        raise OverflowError(
+            messages.get(str(verdict.get("message_kind")), "overflow"))
+
+
+def _index_fact(value, sources, errors, key):
+    import operator
+
+    try:
+        return {"value": str(operator.index(value))}
+    except Exception as exc:  # noqa: BLE001 - probe, TS selects source
+        sources[key] = exc
+        errors[key] = "x"
+        return None
+
+
+def next_local_run(hour, minute, now=None, *, tz_probe=None):
+    """下一个本地时间 hour:minute（判定在 TS 核心，双引擎 177A）。
+
+    naive 入参按 UTC 解释、转本地时区、当日目标已过（含恰在
+    目标时刻）顺延次日；六个每日作业共用这一判定。
     """
-    from datetime import datetime, timedelta, timezone
+    sources = {}
+    errors = {}
+    params = {"errors": errors}
+    local = None
+    try:
+        tz = (tz_probe or local_timezone)()
+    except Exception as exc:  # noqa: BLE001 - probe, TS selects source
+        sources["tz"] = exc
+        errors["tz"] = "x"
+        tz = None
+    if tz is not None:
+        truthy = False
+        if now is not None:
+            try:
+                truthy = bool(now)
+            except Exception as exc:  # noqa: BLE001
+                sources["now_bool"] = exc
+                errors["now_bool"] = "x"
+        if "now_bool" not in errors:
+            current = now if truthy else datetime.now(timezone.utc)
+            try:
+                naive = current.tzinfo is None
+            except Exception as exc:  # noqa: BLE001
+                sources["tzinfo"] = exc
+                errors["tzinfo"] = "x"
+                naive = False
+                current = None
+            if current is not None and naive:
+                try:
+                    current = current.replace(tzinfo=timezone.utc)
+                except Exception as exc:  # noqa: BLE001
+                    sources["replace_tz"] = exc
+                    errors["replace_tz"] = "x"
+                    current = None
+            if current is not None:
+                try:
+                    local = current.astimezone(tz)
+                except Exception as exc:  # noqa: BLE001
+                    sources["astimezone"] = exc
+                    errors["astimezone"] = "x"
+    if local is not None:
+        try:
+            fields = {
+                "year": local.year, "month": local.month,
+                "day": local.day, "hour": local.hour,
+                "minute": local.minute, "second": local.second,
+                "microsecond": local.microsecond, "fold": local.fold,
+            }
+            if not all(type(v) is int for v in fields.values()):
+                raise TypeError("datetime fields must be int")
+            params["local"] = fields
+        except Exception as exc:  # noqa: BLE001
+            sources["fields"] = exc
+            errors["fields"] = "x"
+            local = None
+    if not errors:
+        params["hour"] = _index_fact(hour, sources, errors, "hour_index")
+    minute_deferred = type(minute) not in (int, bool)
+    if not errors and not minute_deferred:
+        params["minute"] = _index_fact(
+            minute, sources, errors, "minute_index")
+    elif not errors:
+        params["minute_pending"] = True
+    verdict = _daily_judge("next_run", params)
+    if verdict.get("action") == "need_minute":
+        params.pop("minute_pending", None)
+        params["minute"] = _index_fact(
+            minute, sources, errors, "minute_index")
+        verdict = _daily_judge("next_run", params)
+    _raise_daily_verdict(verdict, sources)
+    return datetime(
+        verdict["year"], verdict["month"], verdict["day"],
+        verdict["hour"], verdict["minute"],
+        tzinfo=local.tzinfo, fold=verdict["fold"])
 
-    tz = local_timezone()
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
-    current = current.astimezone(tz)
-    target = current.replace(
-        hour=hour, minute=0, second=0, microsecond=0
-    )
-    if target <= current:
-        target += timedelta(days=1)
-    return target
+
+def next_local_hour_run(hour: int, now=None):
+    """下一个本地时间整点运行时刻（判定在 TS 核心，双引擎 177A）。
+
+    content_patrol / daily_summary / morning_brief 共用：naive
+    入参按 UTC 解释、转本地时区、当日整点已过（含恰在整点）
+    顺延次日。各作业只保留小时来源与幂等键前缀。
+    """
+    return next_local_run(hour, 0, now)
+
+
+def daily_job_key(prefix, run_at) -> str:
+    """按目标日期派生幂等键（日期判定在 TS 核心，双引擎 177A）；
+    前缀是 Python 侧标识，本地回填不进 IPC。"""
+    sources = {}
+    errors = {}
+    params = {"errors": errors}
+    try:
+        date_value = run_at.date()
+    except Exception as exc:  # noqa: BLE001 - probe, TS selects source
+        sources["date"] = exc
+        errors["date"] = "x"
+        date_value = None
+    if date_value is not None:
+        try:
+            fields = {
+                "year": date_value.year, "month": date_value.month,
+                "day": date_value.day,
+            }
+            if not all(type(v) is int for v in fields.values()):
+                raise TypeError("date fields must be int")
+            params["date"] = fields
+        except Exception as exc:  # noqa: BLE001
+            sources["date_fields"] = exc
+            errors["date_fields"] = "x"
+    verdict = _daily_judge("job_key", params)
+    _raise_daily_verdict(verdict, sources)
+    return f"{prefix}:{verdict['suffix']}"
 
 
 def register_daily_job(scheduler, job_name: str, execute):
@@ -268,8 +438,22 @@ def register_daily_job(scheduler, job_name: str, execute):
 
 
 def seed_daily_job(scheduler, job_name: str, next_run, job_key, now=None) -> int:
-    """每日作业播种唯一判定（backend-five23）：同上三处此前各写
-    一份 next_run+enqueue+job_key；同一天重复调用靠 job_key 幂等。"""
-    run_at = next_run(now or scheduler.now())
+    """每日作业播种（now 源判定在 TS 核心，双引擎 177A）：
+    显式 now 优先、否则排程器时钟；同一天重复调用靠
+    job_key 幂等。"""
+    sources = {}
+    errors = {}
+    truthy = False
+    if now is not None:
+        try:
+            truthy = bool(now)
+        except Exception as exc:  # noqa: BLE001 - probe, TS selects
+            sources["now_bool"] = exc
+            errors["now_bool"] = "x"
+    verdict = _daily_judge(
+        "seed_source", {"errors": errors, "now_truthy": truthy})
+    _raise_daily_verdict(verdict, sources)
+    moment = now if verdict.get("source") == "now" else scheduler.now()
+    run_at = next_run(moment)
     return scheduler.enqueue(
         job_name, run_at=run_at, job_key=job_key(run_at), payload={})

@@ -2809,6 +2809,36 @@
       "sbom_component_name": "paperclip/dual-engine-interval-chain-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/local_handlers.py + src/tasks/reminder_time.py Python judgement deleted (daily run judgement (next local hour:minute run with naive-as-UTC and exactly-at-target rollover, hour/minute conversion-then-range validation order, per-day job_key date suffix, seed now-source choice) moved to TS sole authority; adapter extracts typed facts only, local_timezone/datetime/tzinfo/date probes, scheduler, enqueue and job bodies stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-daily-run-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS daily-run judgement preserved (naive now read as UTC, exactly-at-target rolls to tomorrow, same-day fold preserved and rollover fold reset, CPython replace conversion-then-range order, 4-digit year job_key suffix).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/daily-run-judgement.ts (IPC scheduler.daily_run; Python adapter src/dual_engine/daily_run_judgement.py + src/tasks/reminder_time.py + src/tasks/local_handlers.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-daily-run-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/reminders.py Python judgement deleted (reminder settings judgement (validation step order, quiet_enabled truthy word table, minutes range, HH:MM format and valid-time range, hhmm formatting, missed_threshold_hours range and Python round-to-minutes, unknown-key rejection, dual-source overwrite order, settings shape and noop/updated outcome) moved to TS sole authority; adapter executes TS plan steps and extracts typed facts only, SQLite settings store/audit/scheduler/notification stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-reminder-settings-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS reminder-settings judgement preserved (bool before word tables, falsy word before truthy re-probe, None skips, minutes source wins over HH:MM, hours win over minutes, Python half-even round).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/reminder-settings-judgement.ts (IPC reminder.settings; Python adapter src/dual_engine/reminder_settings_judgement.py + src/tasks/reminders.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-reminder-settings-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

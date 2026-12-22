@@ -77,7 +77,7 @@ from zoneinfo import ZoneInfo
 
 from src.common.engines import data_dir
 from src.common.env_parse import env_hour
-from src.tasks.reminder_time import register_daily_job, seed_daily_job
+from src.tasks.reminder_time import daily_job_key, register_daily_job, seed_daily_job
 from src.common.xml_parse import XmlParseError, parse_xml
 from src.tasks.briefing import BRIEFING_TIMEZONE
 from src.tasks.dated_archive import DatedArchive
@@ -1074,7 +1074,7 @@ def next_content_patrol_run(now: Optional[datetime] = None) -> datetime:
 
 def content_patrol_job_key(run_at: datetime) -> str:
     """按目标日期派生幂等键：同一天重复 seed 只留一条。"""
-    return f"{CONTENT_PATROL_KEY_PREFIX}:{run_at.date().isoformat()}"
+    return daily_job_key(CONTENT_PATROL_KEY_PREFIX, run_at)
 
 
 async def execute_content_patrol(scheduler: Any, **payload: Any) -> Dict[str, Any]:

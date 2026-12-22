@@ -2557,6 +2557,45 @@ begin
       '\pnpm') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.gem') or
+    { AI助手与本地模型家目录根精确同拒（第一百七十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.claude
+      （Claude Code 家目录：settings、会话历史、
+      skills/plugins 与登录状态）、%USERPROFILE%\.codex
+      （Codex 家目录：config.toml、auth.json 凭证、
+      history 与 logs）、%USERPROFILE%\.cursor
+      （Cursor 用户家目录：扩展与 MCP 配置）与
+      %USERPROFILE%\.ollama（Ollama 家目录：已下载
+      本地模型 blobs 与 manifests）本身三面零覆盖——
+      卸载递归删连带删登录状态、会话历史、扩展与
+      数 GB 已下载模型，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.claude') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.codex') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.cursor') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.ollama') or
+    { 编辑器扩展家目录根精确同拒（第一百七十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.vscode
+      （VS Code 用户家目录：已装扩展）、
+      %USERPROFILE%\.windsurf（Windsurf 用户家目录：
+      扩展）、%USERPROFILE%\.trae（Trae 用户家目录：
+      扩展）与 %USERPROFILE%\.eclipse（Eclipse 用户
+      家目录：p2 pool 与 plugins）本身三面零覆盖——
+      卸载递归删连带删全部已装扩展与插件，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.vscode') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.windsurf') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.trae') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.eclipse') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3314,6 +3353,45 @@ begin
       '\pnpm') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.gem') or
+    { AI助手与本地模型家目录根精确同拒（第一百七十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.claude
+      （Claude Code 家目录：settings、会话历史、
+      skills/plugins 与登录状态）、%USERPROFILE%\.codex
+      （Codex 家目录：config.toml、auth.json 凭证、
+      history 与 logs）、%USERPROFILE%\.cursor
+      （Cursor 用户家目录：扩展与 MCP 配置）与
+      %USERPROFILE%\.ollama（Ollama 家目录：已下载
+      本地模型 blobs 与 manifests）本身三面零覆盖——
+      卸载递归删连带删登录状态、会话历史、扩展与
+      数 GB 已下载模型，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.claude') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.codex') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.cursor') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.ollama') or
+    { 编辑器扩展家目录根精确同拒（第一百七十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.vscode
+      （VS Code 用户家目录：已装扩展）、
+      %USERPROFILE%\.windsurf（Windsurf 用户家目录：
+      扩展）、%USERPROFILE%\.trae（Trae 用户家目录：
+      扩展）与 %USERPROFILE%\.eclipse（Eclipse 用户
+      家目录：p2 pool 与 plugins）本身三面零覆盖——
+      卸载递归删连带删全部已装扩展与插件，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.vscode') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.windsurf') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.trae') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.eclipse') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

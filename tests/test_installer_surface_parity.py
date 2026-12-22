@@ -10554,3 +10554,200 @@ def test_package_manager_global_home_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，包管理器全局家目录根"
         "数据目录被绕过")
+
+
+def test_ai_assistant_local_model_home_roots_rejected_all_faces() -> None:
+    """177C: AI assistant / local model home roots rejected all faces.
+
+    %USERPROFILE%\\.claude (Claude Code home: settings,
+    session history, skills/plugins and sign-in state),
+    %USERPROFILE%\\.codex (Codex home: config.toml,
+    auth.json credentials, history and logs),
+    %USERPROFILE%\\.cursor (Cursor user home: extensions
+    and MCP config) and %USERPROFILE%\\.ollama (Ollama
+    home: downloaded local model blobs and manifests) are
+    in no exact set on any face.  Chosen as program, data
+    or backup dir, recursive deletion removes sign-in
+    state, session history, extensions and gigabytes of
+    downloaded models, with no recovery.  Reject exactly
+    on all faces; dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百七十七批 C" in text, (
+            f"{face} AI助手与本地模型家目录根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.claude",
+        "c:\\users\\u\\.codex",
+        "c:\\users\\u\\.cursor",
+        "c:\\users\\u\\.ollama",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\.claude")
+    assert is_root("C:\\Users\\u\\.codex\\")
+    assert is_root("C:\\Users\\u\\.cursor")
+    assert is_root("C:\\Users\\u\\.ollama")
+    assert not is_root("C:\\Users\\u\\.claude\\JarvisData")
+    assert not is_root("C:\\Users\\u\\.ollama\\JarvisData")
+    assert not is_root("D:\\.claude")
+    assert not is_root("D:\\.ollama")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", ".claude"),
+        ("{%USERPROFILE}", ".codex"),
+        ("{%USERPROFILE}", ".cursor"),
+        ("{%USERPROFILE}", ".ollama"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺AI助手与本地模型家目录根 "
+                f"{const} {leaf}")
+        assert "AI助手与本地模型家目录根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("USERPROFILE", ".claude"),
+        ("USERPROFILE", ".codex"),
+        ("USERPROFILE", ".cursor"),
+        ("USERPROFILE", ".ollama"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺AI助手与本地模型家目录根 "
+                f"{env} {leaf}")
+        assert "AI助手与本地模型家目录根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百七十七批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", ".claude"),
+            ("$PROFILE", ".codex"),
+            ("$PROFILE", ".cursor"),
+            ("$PROFILE", ".ollama")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI AI助手与本地模型家目录根宏缺 {var} {leaf}")
+    assert "AI助手与本地模型家目录根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，AI助手与本地模型家目录根"
+        "数据目录被绕过")
+
+
+def test_editor_extension_home_roots_rejected_all_faces() -> None:
+    """178C: editor extension home roots rejected all faces.
+
+    %USERPROFILE%\\.vscode (VS Code user home: installed
+    extensions), %USERPROFILE%\\.windsurf (Windsurf user
+    home: extensions), %USERPROFILE%\\.trae (Trae user
+    home: extensions) and %USERPROFILE%\\.eclipse
+    (Eclipse user home: p2 pool and plugins) are in no
+    exact set on any face.  Chosen as program, data or
+    backup dir, recursive deletion removes every
+    installed extension and plugin, with no recovery.
+    Reject exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百七十八批 C" in text, (
+            f"{face} 编辑器扩展家目录根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.vscode",
+        "c:\\users\\u\\.windsurf",
+        "c:\\users\\u\\.trae",
+        "c:\\users\\u\\.eclipse",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\.vscode")
+    assert is_root("C:\\Users\\u\\.windsurf\\")
+    assert is_root("C:\\Users\\u\\.trae")
+    assert is_root("C:\\Users\\u\\.eclipse")
+    assert not is_root("C:\\Users\\u\\.vscode\\JarvisData")
+    assert not is_root("C:\\Users\\u\\.eclipse\\JarvisData")
+    assert not is_root("D:\\.vscode")
+    assert not is_root("D:\\.eclipse")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", ".vscode"),
+        ("{%USERPROFILE}", ".windsurf"),
+        ("{%USERPROFILE}", ".trae"),
+        ("{%USERPROFILE}", ".eclipse"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺编辑器扩展家目录根 "
+                f"{const} {leaf}")
+        assert "编辑器扩展家目录根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("USERPROFILE", ".vscode"),
+        ("USERPROFILE", ".windsurf"),
+        ("USERPROFILE", ".trae"),
+        ("USERPROFILE", ".eclipse"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺编辑器扩展家目录根 "
+                f"{env} {leaf}")
+        assert "编辑器扩展家目录根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百七十八批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", ".vscode"),
+            ("$PROFILE", ".windsurf"),
+            ("$PROFILE", ".trae"),
+            ("$PROFILE", ".eclipse")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 编辑器扩展家目录根宏缺 {var} {leaf}")
+    assert "编辑器扩展家目录根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，编辑器扩展家目录根"
+        "数据目录被绕过")
