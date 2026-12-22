@@ -1,6 +1,9 @@
 """Diarization judgement sole authority is TS core (182A)."""
 from __future__ import annotations
 
+import sys
+import types
+
 import pytest
 
 from src.common.engines import EngineUnavailableError
@@ -16,13 +19,26 @@ from src.voice.stt import TranscriptSegment
 
 
 def test_status_and_gates(monkeypatch, tmp_path):
+    # engine 只报引擎装没装（sherpa-onnx 是随包运行期依赖，CI 里
+    # 在位），与模型文件无关；available 才要求引擎+双模型齐。
+    # 显式控制引擎在/不在，钉满真值表，不依赖跑测环境装没装包。
     monkeypatch.setenv(
         "JARVIS_DIARIZATION_SEGMENTATION_MODEL", str(tmp_path / "nope.onnx"))
     monkeypatch.setenv(
         "JARVIS_DIARIZATION_EMBEDDING_MODEL", str(tmp_path / "nope2.onnx"))
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", None)
     status = diarization_status()
     assert status["available"] is False
     assert status["engine"] is None
+    assert status["segmentation_model_ready"] is False
+    assert status["embedding_model_ready"] is False
+    assert "说话人分离模型还没放好" in status["install_hint"]
+    fake_engine = types.ModuleType("sherpa_onnx")
+    fake_engine.OfflineSpeakerDiarization = object
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", fake_engine)
+    status = diarization_status()
+    assert status["available"] is False
+    assert status["engine"] == "sherpa-onnx"
     assert status["segmentation_model_ready"] is False
     assert status["embedding_model_ready"] is False
     assert "说话人分离模型还没放好" in status["install_hint"]
@@ -37,6 +53,24 @@ def test_status_and_gates(monkeypatch, tmp_path):
     monkeypatch.setattr(diarization, "MAX_AUDIO_BYTES", 4)
     with pytest.raises(ValueError, match="太大"):
         diarize_audio(b"12345")
+    seg = tmp_path / "seg.onnx"
+    seg.write_bytes(b"x")
+    emb = tmp_path / "emb.onnx"
+    emb.write_bytes(b"y")
+    monkeypatch.setenv("JARVIS_DIARIZATION_SEGMENTATION_MODEL", str(seg))
+    monkeypatch.setenv("JARVIS_DIARIZATION_EMBEDDING_MODEL", str(emb))
+    status = diarization_status()
+    assert status["available"] is True
+    assert status["engine"] == "sherpa-onnx"
+    assert status["segmentation_model_ready"] is True
+    assert status["embedding_model_ready"] is True
+    assert status["install_hint"] == ""
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", None)
+    status = diarization_status()
+    assert status["available"] is False
+    assert status["engine"] is None
+    assert status["segmentation_model_ready"] is True
+    assert status["embedding_model_ready"] is True
 
 
 def test_model_path_env_and_default(monkeypatch, tmp_path):

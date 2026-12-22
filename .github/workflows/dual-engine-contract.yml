@@ -23,6 +23,7 @@ on:
       - "src/voice/translate.py"
       - "src/ocr/__init__.py"
       - "src/voice/diarization.py"
+      - "src/voice/audio_decode.py"
       - "src/common/task_priority.py"
       - "src/tasks/reminders.py"
       - "src/tasks/reminder_time.py"
@@ -283,6 +284,7 @@ on:
       - "src/voice/translate.py"
       - "src/ocr/__init__.py"
       - "src/voice/diarization.py"
+      - "src/voice/audio_decode.py"
       - "src/common/task_priority.py"
       - "src/tasks/reminders.py"
       - "src/tasks/reminder_time.py"
@@ -774,6 +776,7 @@ jobs:
             tests/test_dual_engine_voice_translate.py \
             tests/test_dual_engine_ocr.py \
             tests/test_dual_engine_diarization.py \
+            tests/test_dual_engine_audio_decode.py \
             tests/test_dual_engine_task_priority.py \
             tests/test_dual_engine_reminder_settings.py \
             tests/test_dual_engine_daily_run.py \

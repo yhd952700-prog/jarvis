@@ -223,6 +223,7 @@ import { dispatchIntervalChain } from "./interval-chain-judgement.ts";
 import { dispatchVoiceTranslate } from "./voice-translate-judgement.ts";
 import { dispatchOcr } from "./ocr-judgement.ts";
 import { dispatchDiarization } from "./diarization-judgement.ts";
+import { dispatchAudioDecode } from "./audio-decode-judgement.ts";
 import { dispatchTaskPriority } from "./task-priority-judgement.ts";
 import { dispatchReminderSettings } from "./reminder-settings-judgement.ts";
 import { dispatchDailyRun } from "./daily-run-judgement.ts";
@@ -681,6 +682,7 @@ async function dispatch(
     case "voice.translate":
     case "ocr.judgement":
     case "voice.diarization":
+    case "voice.audio_decode":
     case "task.priority":
     case "reminder.settings":
     case "scheduler.daily_run":
@@ -1743,6 +1745,12 @@ async function dispatch(
                                               })
                                           : method === "voice.diarization"
                                             ? dispatchDiarization({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "voice.audio_decode"
+                                            ? dispatchAudioDecode({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

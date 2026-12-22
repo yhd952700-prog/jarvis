@@ -11146,3 +11146,102 @@ def test_cloud_provider_cli_credential_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，云厂商 CLI 凭证根"
         "数据目录被绕过")
+
+
+def test_ai_coding_assistant_home_roots_rejected_all_faces() -> None:
+    """183C: AI coding assistant home roots rejected all faces.
+
+    %USERPROFILE%\\.gemini (Gemini CLI settings.json,
+    oauth_creds.json and .env API keys),
+    %USERPROFILE%\\.continue (Continue config.yaml and
+    .env secrets), %USERPROFILE%\\.codeium (Codeium /
+    Windsurf windsurf\\mcp_config.json and auth state)
+    and %USERPROFILE%\\.augment (Augment Auggie CLI
+    settings.json and session.json auth) are in no exact
+    set on any face.  Chosen as program, data or backup
+    dir, recursive deletion removes AI assistant
+    credentials and config, with no recovery.  Reject
+    exactly on all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百八十三批 C" in text, (
+            f"{face} AI 编程助手家目录根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.gemini",
+        "c:\\users\\u\\.continue",
+        "c:\\users\\u\\.codeium",
+        "c:\\users\\u\\.augment",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\.gemini")
+    assert is_root("C:\\Users\\u\\.continue\\")
+    assert is_root("C:\\Users\\u\\.codeium")
+    assert is_root("C:\\Users\\u\\.augment")
+    assert not is_root("C:\\Users\\u\\.gemini\\JarvisData")
+    assert not is_root("C:\\Users\\u\\.augment\\JarvisData")
+    assert not is_root("D:\\.gemini")
+    assert not is_root("D:\\.augment")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", ".gemini"),
+        ("{%USERPROFILE}", ".continue"),
+        ("{%USERPROFILE}", ".codeium"),
+        ("{%USERPROFILE}", ".augment"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺 AI 编程助手家目录根 "
+                f"{const} {leaf}")
+        assert "AI 编程助手家目录根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("USERPROFILE", ".gemini"),
+        ("USERPROFILE", ".continue"),
+        ("USERPROFILE", ".codeium"),
+        ("USERPROFILE", ".augment"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺 AI 编程助手家目录根 "
+                f"{env} {leaf}")
+        assert "AI 编程助手家目录根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百八十三批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", ".gemini"),
+            ("$PROFILE", ".continue"),
+            ("$PROFILE", ".codeium"),
+            ("$PROFILE", ".augment")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI AI 编程助手家目录根宏缺 {var} {leaf}")
+    assert "AI 编程助手家目录根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，AI 编程助手家目录根"
+        "数据目录被绕过")

@@ -758,6 +758,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 配置，再无恢复。精确相等即拒；专用子目录
   # （.oci\JarvisData、.hcloud\JarvisData）与普通
   # 同名目录照常放行。
+  # AI 编程助手家目录根精确同拒（第一百八十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 182C 拒云厂商 CLI 凭证根，但 AI 编程助手家目录根
+  # %USERPROFILE%\.gemini（Gemini CLI settings.json、
+  # oauth_creds.json 与 .env API Key）、
+  # %USERPROFILE%\.continue（Continue config.yaml 与
+  # .env secrets）、%USERPROFILE%\.codeium（Codeium /
+  # Windsurf windsurf\mcp_config.json 与登录状态）与
+  # %USERPROFILE%\.augment（Augment Auggie CLI
+  # settings.json 与 session.json 登录会话）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删 AI 助手凭证与配置，再无恢复。
+  # 精确相等即拒；专用子目录（.gemini\JarvisData、
+  # .augment\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -942,7 +956,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".oci" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".aliyun" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".tccli" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".hcloud" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".hcloud" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gemini" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".continue" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".codeium" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".augment" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1748,6 +1766,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 配置，再无恢复。精确相等即拒；专用子目录
   # （.oci\JarvisData、.hcloud\JarvisData）与普通
   # 同名目录照常放行。
+  # AI 编程助手家目录根精确同拒（第一百八十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 182C 拒云厂商 CLI 凭证根，但 AI 编程助手家目录根
+  # %USERPROFILE%\.gemini（Gemini CLI settings.json、
+  # oauth_creds.json 与 .env API Key）、
+  # %USERPROFILE%\.continue（Continue config.yaml 与
+  # .env secrets）、%USERPROFILE%\.codeium（Codeium /
+  # Windsurf windsurf\mcp_config.json 与登录状态）与
+  # %USERPROFILE%\.augment（Augment Auggie CLI
+  # settings.json 与 session.json 登录会话）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删 AI 助手凭证与配置，再无恢复。
+  # 精确相等即拒；专用子目录（.gemini\JarvisData、
+  # .augment\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -1932,7 +1964,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".oci" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".aliyun" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".tccli" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".hcloud" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".hcloud" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gemini" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".continue" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".codeium" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".augment" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -4666,9 +4666,28 @@ class SidecarSupervisor:
                     logger.exception(
                         "dual-engine descendant capture scan "
                         "failed; retrying")
-                if proc.poll() is not None and (
+                # The exit verdict gets the scan's guard
+                # too (183B): it stayed bare after 158B, so
+                # once the root died a transient verdict
+                # failure killed this loop silently and a
+                # setsid descendant the captured grandchild
+                # spawned after the root's death was never
+                # captured while its ppid chain existed.
+                # Doubt reads standing (164B/176B terms):
+                # keep capturing and re-measure on the next
+                # cadence; the 119B exit below still lands
+                # once the verdict heals and the group /
+                # captured tree are all dead.
+                try:
+                    root_dead = proc.poll() is not None and (
                         not until_stopped
-                        or not cls._process_group_alive(proc)):
+                        or not cls._process_group_alive(proc))
+                except Exception:
+                    logger.exception(
+                        "dual-engine descendant capture "
+                        "exit verdict failed; retrying")
+                    root_dead = False
+                if root_dead:
                     # An until_stopped loop whose group and
                     # captured tree are all dead has nothing
                     # left to capture (119B): every root it

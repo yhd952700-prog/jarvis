@@ -19335,3 +19335,163 @@ def test_status_orphan_verdict_survives_transient_failure():
             orphan.kill()
             orphan.wait(timeout=5)
         sup.stop()
+
+
+@pytest.mark.skipif(os.name != "posix",
+                    reason="descendant capture is POSIX")
+def test_capture_loop_exit_verdict_survives_transient_failure(
+        tmp_path, monkeypatch):
+    # 183B: 158B guarded the descendant-capture loop's
+    # scan, but its exit verdict stayed bare -- once the
+    # root died, a transient _process_group_alive failure
+    # killed the until-stopped loop silently (no monitor
+    # death landing, 117B), so a setsid descendant the
+    # captured grandchild spawned after the root's death
+    # was never captured while its ppid chain existed and
+    # the sweep reported clean beside it. Doubt must read
+    # standing here too (164B/176B terms): keep capturing
+    # and re-measure on the next cadence; the 119B
+    # lost-handle exit still lands once the verdict heals
+    # and the group / captured tree are all dead.
+    import subprocess
+    import sys
+    import threading
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    trigger1 = tmp_path / "spawn-child"
+    trigger2 = tmp_path / "spawn-grandchild"
+    child_pid_file = tmp_path / "child-pid"
+    grandchild_pid_file = tmp_path / "grandchild-pid"
+    child_script = (
+        "import os, subprocess, sys, time\n"
+        f"trigger = {str(trigger2)!r}\n"
+        f"pid_file = {str(grandchild_pid_file)!r}\n"
+        "while not os.path.exists(trigger):\n"
+        "    time.sleep(0.02)\n"
+        "grandchild = subprocess.Popen(\n"
+        "    [sys.executable, '-c',\n"
+        "     'import time; time.sleep(60)'],\n"
+        "    start_new_session=True)\n"
+        "with open(pid_file, 'w') as handle:\n"
+        "    handle.write(str(grandchild.pid))\n"
+        "time.sleep(60)\n")
+    root_script = (
+        "import os, subprocess, sys, time\n"
+        f"trigger = {str(trigger1)!r}\n"
+        f"pid_file = {str(child_pid_file)!r}\n"
+        f"child_script = {child_script!r}\n"
+        "while not os.path.exists(trigger):\n"
+        "    time.sleep(0.02)\n"
+        "child = subprocess.Popen(\n"
+        "    [sys.executable, '-c', child_script],\n"
+        "    start_new_session=True)\n"
+        "with open(pid_file, 'w') as handle:\n"
+        "    handle.write(str(child.pid))\n"
+        "time.sleep(60)\n")
+    root = subprocess.Popen(
+        [sys.executable, "-c", root_script],
+        start_new_session=True)
+    real_group_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    armed = [False]
+    verdict_failures = [0]
+
+    def flaky_group_alive(cls, proc):
+        if (armed[0] and proc is root
+                and threading.current_thread().name
+                == "dual-engine-descendant-capture"):
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient capture exit "
+                "verdict failure")
+        return real_group_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_group_alive))
+    capture = None
+    child_pid: list[int] = []
+    grandchild_pid: list[int] = []
+
+    def snapshot_pids() -> set[int]:
+        return {
+            pid for pid, _start
+            in sup._descendant_snapshot(root)}
+
+    def pid_alive(pid: int) -> bool:
+        try:
+            with open(
+                    f"/proc/{pid}/stat",
+                    encoding="utf-8") as handle:
+                state = handle.read().rsplit(") ", 1)[-1][0]
+        except OSError:
+            return False
+        return state not in ("Z", "X", "x")
+
+    try:
+        capture = sup._start_descendant_capture(
+            root, until_stopped=True)
+        assert capture is not None
+        _stop_event, capture_thread = capture
+        trigger1.touch()
+        assert wait_until(
+            child_pid_file.exists, timeout_s=10.0)
+        child_pid.append(
+            int(child_pid_file.read_text(encoding="utf-8")))
+        assert wait_until(
+            lambda: child_pid[0] in snapshot_pids(),
+            timeout_s=10.0), snapshot_pids()
+        # Root dies; the exit verdict now fails on every
+        # read. The loop must keep owning capture instead
+        # of dying silently over the standing child.
+        armed[0] = True
+        os.kill(root.pid, signal.SIGKILL)
+        root.wait(timeout=5)
+        assert wait_until(
+            lambda: verdict_failures[0] > 0, timeout_s=10.0)
+        assert capture_thread.is_alive(), (
+            "capture loop died on its transient exit "
+            "verdict failure")
+        # The captured child spawns its own setsid
+        # descendant inside the failure window: only a
+        # living capture loop records it.
+        trigger2.touch()
+        assert wait_until(
+            grandchild_pid_file.exists, timeout_s=10.0)
+        grandchild_pid.append(int(
+            grandchild_pid_file.read_text(encoding="utf-8")))
+        assert pid_alive(grandchild_pid[0])
+        assert wait_until(
+            lambda: grandchild_pid[0] in snapshot_pids(),
+            timeout_s=10.0), (
+            "setsid descendant spawned inside the verdict "
+            f"failure window was never captured: "
+            f"{snapshot_pids()}")
+        assert capture_thread.is_alive()
+        # Verdict heals and the whole tree dies: the 119B
+        # lost-handle exit still lands on its own.
+        armed[0] = False
+        for pid in (grandchild_pid[0], child_pid[0]):
+            os.kill(pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: not capture_thread.is_alive(),
+            timeout_s=10.0), (
+            "capture loop never exited after the tree "
+            "died and the verdict healed")
+    finally:
+        armed[0] = False
+        monkeypatch.undo()
+        if capture is not None:
+            sup._stop_descendant_capture(capture)
+        for pid in (*grandchild_pid, *child_pid):
+            if pid_alive(pid):
+                os.kill(pid, signal.SIGKILL)
+        if root.poll() is None:
+            root.kill()
+            root.wait(timeout=5)
+        sup.stop()

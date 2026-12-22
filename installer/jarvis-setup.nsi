@@ -1007,6 +1007,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\.hcloud"
     StrCpy $R0 1
   ${EndIf}
+  ; AI 编程助手家目录根精确同拒（第一百八十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.gemini（Gemini CLI settings.json、
+  ; oauth_creds.json 与 .env API Key）、
+  ; $PROFILE\.continue（Continue config.yaml 与
+  ; .env secrets）、$PROFILE\.codeium（Codeium /
+  ; Windsurf windsurf\mcp_config.json 与登录状态）与
+  ; $PROFILE\.augment（Augment Auggie CLI
+  ; settings.json 与 session.json 登录会话）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删 AI 助手凭证与
+  ; 配置，再无恢复。精确相等即拒；专用子目录放行。
+  ${If} ${DIR} == "$PROFILE\.gemini"
+  ${OrIf} ${DIR} == "$PROFILE\.continue"
+  ${OrIf} ${DIR} == "$PROFILE\.codeium"
+  ${OrIf} ${DIR} == "$PROFILE\.augment"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

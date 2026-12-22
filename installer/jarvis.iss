@@ -2674,6 +2674,27 @@ begin
       '\.tccli') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.hcloud') or
+    { AI 编程助手家目录根精确同拒（第一百八十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.gemini
+      （Gemini CLI settings.json、oauth_creds.json 与
+      .env API Key）、%USERPROFILE%\.continue
+      （Continue config.yaml 与 .env secrets）、
+      %USERPROFILE%\.codeium（Codeium / Windsurf
+      windsurf\mcp_config.json 与登录状态）与
+      %USERPROFILE%\.augment（Augment Auggie CLI
+      settings.json 与 session.json 登录会话）本身
+      三面零覆盖——卸载递归删连带删 AI 助手凭证与
+      配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.gemini') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.continue') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.codeium') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.augment') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3548,6 +3569,27 @@ begin
       '\.tccli') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.hcloud') or
+    { AI 编程助手家目录根精确同拒（第一百八十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.gemini
+      （Gemini CLI settings.json、oauth_creds.json 与
+      .env API Key）、%USERPROFILE%\.continue
+      （Continue config.yaml 与 .env secrets）、
+      %USERPROFILE%\.codeium（Codeium / Windsurf
+      windsurf\mcp_config.json 与登录状态）与
+      %USERPROFILE%\.augment（Augment Auggie CLI
+      settings.json 与 session.json 登录会话）本身
+      三面零覆盖——卸载递归删连带删 AI 助手凭证与
+      配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.gemini') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.continue') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.codeium') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.augment') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
