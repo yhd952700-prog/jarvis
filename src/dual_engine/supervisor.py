@@ -9105,10 +9105,8 @@ class SidecarSupervisor:
                 # beside it.
                 survivor = (
                     candidate is not None
-                    and (self._process_group_standing(
-                        candidate.proc)
-                         or self._pump_threads_alive(
-                             (candidate,))))
+                    and (self._process_group_standing(candidate.proc)
+                         or self._pump_threads_alive((candidate,))))
                 survivor_pid = (
                     candidate.proc.pid if survivor else None)
                 logger.warning(
