@@ -270,16 +270,6 @@ export function chainOfCommand<T extends OrgEmployeeRef>(
   return chain;
 }
 
-/** The JARVIS chief header is hidden only when a structural root
- *  already carries the chief role; a member whose role merely
- *  mentions the title no longer suppresses the header. */
-export function showJarvisRoot<T extends OrgEmployeeRef>(
-  employees: T[], jarvisId: string): boolean {
-  const byId = new Map(employees.map(e => [e.id, e]));
-  return !employees.some(e =>
-    isOrgRoot(e, byId, jarvisId) && /总负责人/.test(e.role || ""));
-}
-
 /** Workbench card geometry: equal tiers keep the protected morphology
  *  (same values the host used before this module became the authority). */
 export const ORG_GEOMETRY: ChartGeometry = {

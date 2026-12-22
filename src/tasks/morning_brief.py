@@ -106,6 +106,23 @@ class DailyBrief:
 
 
 # ==================== 四源采集（每节独立降级，绝不编造） ====================
+# 判定唯一权威在 TS 核心（sidecar/src/daily-brief-judgement.ts，IPC
+# brief.daily）：邮箱未接通门/未读前5与溢出、日历空日、热点开关门/
+# 无来源降级/前5、待办标题剥离与双源错误优先级/空兜底、四节组装序。
+# 本模块只做薄适配：采 typed facts（真值/错误 outcome/计数/标题探针/
+# 行索引）进 IPC，原文（发件人/主题/摘要/日程/热点/待办/错误）不进
+# IPC、本地回填；核心不可用 fail-closed，绝不本地猜判定。
+
+
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import daily_brief_judgement as contract
+
+    return contract.judge(method, params)
+
+
+def _elapsed(section: BriefSection, started: float) -> BriefSection:
+    section.elapsed_ms = int((time.monotonic() - started) * 1000)
+    return section
 
 
 def _email_section(
@@ -120,22 +137,26 @@ def _email_section(
     try:
         status = status_fn()
     except Exception as exc:  # noqa: BLE001 - 状态都读不到，如实写
-        section.status = STATUS_ERROR
+        verdict = _judge("email_gate",
+                         {"status_error": True, "connected": False})
+        section.status = verdict["status"]
         section.detail = f"{type(exc).__name__}: {exc}"
         section.lines = ["邮箱：暂时读不到接入状态，本节跳过。"]
-        section.elapsed_ms = int((time.monotonic() - started) * 1000)
-        return section
-    if not status.get("connected"):
+        return _elapsed(section, started)
+    verdict = _judge("email_gate", {
+        "status_error": False,
+        "connected": bool(status.get("connected")),
+    })
+    if verdict["action"] == "not_connected":
         # 未接通路径：只写未接通，绝不拉邮件、绝不编未读数。
-        section.status = STATUS_DEGRADED
-        section.detail = "mailbox_not_connected"
+        section.status = verdict["status"]
+        section.detail = verdict["detail"]
         section.lines = [
             "邮箱未接通：还没接上 Gmail，这一节没有内容可汇总"
             "——不是没有新邮件，是邮箱还没接通。",
             f"接通入口：{status.get('config_entry') or '设置 → 邮件接入'}。",
         ]
-        section.elapsed_ms = int((time.monotonic() - started) * 1000)
-        return section
+        return _elapsed(section, started)
     lister = unread_lister
     if lister is None:
         from src.integrations.google_workspace import GmailClient
@@ -144,17 +165,22 @@ def _email_section(
     try:
         messages = lister(10)
     except Exception as exc:  # noqa: BLE001 - 接通了但读失败，如实降级
-        section.status = STATUS_ERROR
+        verdict = _judge("email_messages",
+                         {"fetch_error": True, "count": 0})
+        section.status = verdict["status"]
         section.detail = f"{type(exc).__name__}: {exc}"
         section.lines = ["邮箱：暂时读不到未读邮件（读取失败），本节跳过。"]
-        section.elapsed_ms = int((time.monotonic() - started) * 1000)
-        return section
+        return _elapsed(section, started)
     messages = list(messages or [])
-    if not messages:
+    verdict = _judge("email_messages",
+                     {"fetch_error": False, "count": len(messages)})
+    section.status = verdict["status"]
+    if verdict["action"] == "empty":
         section.lines = ["未读邮件 0 封，邮箱是干净的。"]
     else:
         section.lines = [f"未读邮件 {len(messages)} 封，重要的先看："]
-        for message in messages[:5]:
+        for index in verdict["selected"]:
+            message = messages[index]
             sender = str(message.get("from") or "未知发件人")
             subject = str(message.get("subject") or "（无主题）")
             snippet = str(message.get("snippet") or "").strip()
@@ -162,10 +188,10 @@ def _email_section(
             if snippet:
                 line += f"——{snippet[:60]}"
             section.lines.append(line)
-        if len(messages) > 5:
-            section.lines.append(f"· 其余 {len(messages) - 5} 封未读，打开邮箱看全文。")
-    section.elapsed_ms = int((time.monotonic() - started) * 1000)
-    return section
+        if verdict["overflow"]:
+            section.lines.append(
+                f"· 其余 {verdict['overflow']} 封未读，打开邮箱看全文。")
+    return _elapsed(section, started)
 
 
 def _calendar_section(
@@ -181,18 +207,22 @@ def _calendar_section(
             start=start, end=start + timedelta(days=1), account_ids=[owner]
         )
     except Exception as exc:  # noqa: BLE001
-        section.status = STATUS_ERROR
+        verdict = _judge("calendar", {"error": True, "count": 0})
+        section.status = verdict["status"]
         section.detail = f"{type(exc).__name__}: {exc}"
         section.lines = ["日程：暂时读不到（日历台账读取失败），本节跳过。"]
-        section.elapsed_ms = int((time.monotonic() - started) * 1000)
-        return section
+        return _elapsed(section, started)
     items = [
         f"· {event.start.astimezone(tz).strftime('%H:%M')} {event.title}"
         for event in (events or [])
     ]
-    section.lines = items if items else ["今天没有日程。"]
-    section.elapsed_ms = int((time.monotonic() - started) * 1000)
-    return section
+    verdict = _judge("calendar", {"error": False, "count": len(items)})
+    section.status = verdict["status"]
+    section.lines = (
+        ["今天没有日程。"] if verdict["action"] == "empty"
+        else [items[index] for index in verdict["selected"]]
+    )
+    return _elapsed(section, started)
 
 
 def _hot_section(
@@ -207,44 +237,52 @@ def _hot_section(
     try:
         is_enabled = bool(enabled_fn())
     except Exception as exc:  # noqa: BLE001
-        section.status = STATUS_ERROR
+        verdict = _judge("hot_gate",
+                         {"enabled_error": True, "enabled": False})
+        section.status = verdict["status"]
         section.detail = f"{type(exc).__name__}: {exc}"
         section.lines = ["热点：暂时读不到检索开关状态，本节跳过。"]
-        section.elapsed_ms = int((time.monotonic() - started) * 1000)
-        return section
-    if not is_enabled:
-        section.status = STATUS_DEGRADED
-        section.detail = "web_research_disabled"
+        return _elapsed(section, started)
+    verdict = _judge("hot_gate",
+                     {"enabled_error": False, "enabled": is_enabled})
+    if verdict["action"] == "disabled":
+        section.status = verdict["status"]
+        section.detail = verdict["detail"]
         section.lines = [
             "热点检索没开：联网检索开关是关着的，这一节今天没有内容"
             "——不是没有热点，是还没打开检索。想看热点，去设置里打开联网检索。"
         ]
-        section.elapsed_ms = int((time.monotonic() - started) * 1000)
-        return section
+        return _elapsed(section, started)
     try:
         report = search_fn(HOT_TOPICS_QUERY, limit=5)
     except Exception as exc:  # noqa: BLE001 - search 本应不抛错，兜底如实写
-        section.status = STATUS_ERROR
+        verdict = _judge("hot_report", {
+            "search_error": True, "ok": False, "count": 0})
+        section.status = verdict["status"]
         section.detail = f"{type(exc).__name__}: {exc}"
         section.lines = ["热点：检索出了问题，这一节今天没有内容。"]
-        section.elapsed_ms = int((time.monotonic() - started) * 1000)
-        return section
+        return _elapsed(section, started)
     sources = list(getattr(report, "sources", []) or [])
-    if not getattr(report, "ok", False) or not sources:
-        section.status = STATUS_DEGRADED
+    verdict = _judge("hot_report", {
+        "search_error": False,
+        "ok": bool(getattr(report, "ok", False)),
+        "count": len(sources),
+    })
+    section.status = verdict["status"]
+    if verdict["action"] == "no_sources":
         section.detail = str(getattr(report, "error", "") or "no_sources")
         section.lines = [
             "热点：这一轮检索没有拿到可用来源"
             f"（{section.detail}），本节如实留空，不编热点。"
         ]
-        section.elapsed_ms = int((time.monotonic() - started) * 1000)
-        return section
+        return _elapsed(section, started)
     section.lines = [
-        f"· {item.title}（{item.site}）" if getattr(item, "site", "") else f"· {item.title}"
-        for item in sources[:5]
+        f"· {sources[index].title}（{sources[index].site}）"
+        if getattr(sources[index], "site", "")
+        else f"· {sources[index].title}"
+        for index in verdict["selected"]
     ]
-    section.elapsed_ms = int((time.monotonic() - started) * 1000)
-    return section
+    return _elapsed(section, started)
 
 
 def _todos_section(
@@ -256,12 +294,15 @@ def _todos_section(
     reminder_store: Any,
 ) -> BriefSection:
     """今日待办：例程今日项走 daily_digest 现算口径（不改其行为），
-    提醒走 U4 简报同一现算口径（``briefing._reminder_section``）。"""
+    提醒走 U4 简报同一现算口径（``briefing._reminder_section``）。
+    标题剥离/错误优先级/空兜底判定在 TS 核心。"""
     started = time.monotonic()
     section = BriefSection(
         key="todos", title="今日待办", source="例程台账 + 提醒", status=STATUS_OK
     )
-    lines: List[str] = []
+    digest_lines: list[str] = []
+    digest_error: Exception | None = None
+    digest_title_first = False
     try:
         from src.tasks.routines import build_daily_digest_text
 
@@ -270,27 +311,67 @@ def _todos_section(
             line for line in str(digest).splitlines() if line.strip()
         ]
         # daily_digest 自带标题行「今天的待办汇总：」，简报里只留正文。
-        if digest_lines and digest_lines[0].startswith("今天的待办汇总"):
-            digest_lines = digest_lines[1:]
-        lines.extend(digest_lines)
+        digest_title_first = bool(
+            digest_lines and digest_lines[0].startswith("今天的待办汇总"))
     except Exception as exc:  # noqa: BLE001
-        section.status = STATUS_ERROR
-        section.detail = f"{type(exc).__name__}: {exc}"
-        lines.append("待办：例程台账暂时读不到，待办部分跳过。")
+        digest_error = exc
+        digest_lines = []
+    reminder_lines: list[str] = []
+    reminder_error: Exception | None = None
     try:
-        from src.tasks.briefing import _reminder_section
+        # 159 批删 briefing._reminder_section 时漏改本调用方（基线待办
+        # 节恒报提醒读不到）；现改走 _reminder_facts + 159 TS 核心
+        # reminder 选取判定，渲染口径与旧 _reminder_section 逐字一致：
+        # store 读失败只回错误行（节状态不降级），有选中才拼今日提醒行。
+        from src.dual_engine import morning_briefing_judgement as _mb
+        from src.tasks.briefing import _reminder_facts
 
-        lines.extend(_reminder_section(owner, today, now_local, reminder_store))
+        facts, items = _reminder_facts(owner, today, reminder_store)
+        if facts["reminders_error"]:
+            reminder_lines.append("提醒：暂时读不到（提醒库读取失败）。")
+        else:
+            selected = _mb.judge("briefing", {
+                "weekday": today.weekday(),
+                "routines_error": True, "routines": [],
+                "reminders_error": False,
+                "reminders": facts["reminders"],
+                "calendar_error": True, "calendar_count": 0,
+                "approvals_error": True,
+                "approvals_count_truthy": False,
+                "approvals_titles_truthy": False,
+            })["reminder_selected"]
+            if selected:
+                reminder_lines.append(
+                    "今日提醒：" + "；".join(items[i] for i in selected))
     except Exception as exc:  # noqa: BLE001
-        if section.status == STATUS_OK:
-            section.status = STATUS_ERROR
-            section.detail = f"{type(exc).__name__}: {exc}"
-        lines.append("提醒：暂时读不到（提醒库读取失败）。")
-    if not lines:
-        lines = ["今天没有待办。"]
+        reminder_error = exc
+    verdict = _judge("todos", {
+        "digest_error": digest_error is not None,
+        "digest_count": len(digest_lines),
+        "digest_title_first": digest_title_first,
+        "reminder_error": reminder_error is not None,
+        "reminder_count": len(reminder_lines),
+    })
+    section.status = verdict["status"]
+    errors = {"digest": digest_error, "reminder": reminder_error}
+    chosen = errors.get(verdict["detail_source"] or "")
+    if chosen is not None:
+        section.detail = f"{type(chosen).__name__}: {chosen}"
+    lines: list[str] = []
+    for step in verdict["plan"]:
+        kind = step["kind"]
+        if kind == "digest":
+            lines.append(digest_lines[step["index"]])
+        elif kind == "reminder":
+            lines.append(reminder_lines[step["index"]])
+        elif kind == "digest_error":
+            lines.append("待办：例程台账暂时读不到，待办部分跳过。")
+        elif kind == "reminder_error":
+            lines.append("提醒：暂时读不到（提醒库读取失败）。")
+        else:  # empty
+            lines.append("今天没有待办。")
     section.lines = lines
-    section.elapsed_ms = int((time.monotonic() - started) * 1000)
-    return section
+    return _elapsed(section, started)
 
 
 # ==================== 聚合 ====================
@@ -358,10 +439,13 @@ def build_daily_brief(
         ),
     ]
 
+    assembled = _judge("assemble", {"weekday": today.weekday()})
+    by_key = {section.key: section for section in sections}
+    sections = [by_key[key] for key in assembled["section_order"]]
     stamp = moment.strftime("%H:%M")
     lines = [
         f"晨间简报 · {today.month}月{today.day}日 "
-        f"周{_WEEKDAYS[today.weekday()]}（{stamp} 生成）"
+        f"周{_WEEKDAYS[assembled['weekday']]}（{stamp} 生成）"
     ]
     for section in sections:
         lines.append("")

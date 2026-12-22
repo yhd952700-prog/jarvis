@@ -13,6 +13,11 @@
   （python-dateutil 唯一 ISO8601 出口）。
 * 任务停滞：既有 ``bot-patrol.ts goal_watch`` 判定（巡检链传入
   verdict），overdue/stalled 转风险发现的过滤判定在 TS 核心。
+* ingest 校验判定唯一权威：
+  ``sidecar/src/radar-ingest-judgement.ts``（双引擎
+  第一百五十六批真移植，Python 判定已删；适配只送
+  typed facts，space/label/kind/file_path 原文不进
+  IPC，核心不可用 fail-closed 不入账）。
 * verdict 判定唯一权威：``sidecar/src/radar-assessment.ts``
   （双引擎第三十三批真移植，Python 判定已删；本模块只做适配：
   账本/指纹/发现构造/方案文案留 Python，label/Space/goal id/
@@ -84,11 +89,115 @@ def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
     atomic_write_json(_store_path(path), state)
 
 
+def _radar_ingest_judge(method, space, params):
+    from src.dual_engine import radar_ingest as contract
+
+    return contract.judge(method, space, params)
+
+
+def _probe(fn, errors, key):
+    """Run one fact probe; capture its exception for refill."""
+    try:
+        return fn(), None
+    except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+        errors[key] = exc
+        return None, key
+
+
+def _text_fact(value, errors, key):
+    text, error = _probe(
+        lambda: str(value or "").strip(), errors, key)
+    return (text or ""), error
+
+
+def _match_fact(value, options, errors, key):
+    def probe():
+        for index, option in enumerate(options):
+            if value == option:
+                return index
+        return -1
+
+    match, error = _probe(probe, errors, key)
+    return (-1 if match is None else match), error
+
+
 def _require_space(space_id: Any) -> str:
-    space = str(space_id or "").strip()
-    if not space:
-        raise RadarError("信号必须带 space_id（Space 隔离，fail-closed）")
+    """Space 非空判定唯一权威 TS 核心（dual156 A）。
+
+    本函数只提取转换 outcome 并本地回填 space 原文，
+    space 原文不进 IPC（信封走实际 space，空走
+    global_legacy 由核心判拒）；核心不可用
+    fail-closed 抛错，绝不编造放行。
+    """
+    errors: dict[str, BaseException] = {}
+    space, error = _text_fact(space_id, errors, "space_error")
+    verdict = _radar_ingest_judge(
+        "require_space", space or "global_legacy",
+        {"space_error": error,
+         "space_nonempty": bool(space)})
+    if verdict.get("error"):
+        raise errors[verdict["error"]]
+    if verdict.get("code"):
+        raise RadarError(
+            "信号必须带 space_id（Space 隔离，fail-closed）")
     return space
+
+
+def _interval_facts(row: Any, errors, prefix):
+    """Extract one interval row's typed facts (old order)."""
+    from src.common.iso_time import parse_iso_datetime
+
+    fact: dict[str, Any] = {
+        "is_dict": isinstance(row, dict),
+        "get_error": None, "parse_error": None,
+        "parse_valid": False, "compare_error": None,
+        "end_after_start": False, "label_error": None,
+    }
+    local: dict[str, Any] = {}
+    if not fact["is_dict"]:
+        return fact, local
+
+    def read_row():
+        return row.get("start"), row.get("end")
+
+    pair, fact["get_error"] = _probe(
+        read_row, errors, f"{prefix}get_error")
+    if pair is None:
+        return fact, local
+    start_raw, end_raw = pair
+
+    def parse_both():
+        return (parse_iso_datetime(str(start_raw or "")),
+                parse_iso_datetime(str(end_raw or "")))
+
+    try:
+        start, end = parse_both()
+    except (TypeError, ValueError) as exc:
+        errors[f"{prefix}parse_invalid"] = exc
+        return fact, local
+    except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+        errors[f"{prefix}parse_error"] = exc
+        fact["parse_error"] = f"{prefix}parse_error"
+        return fact, local
+    fact["parse_valid"] = True
+    after, fact["compare_error"] = _probe(
+        lambda: bool(end > start), errors,
+        f"{prefix}compare_error")
+    fact["end_after_start"] = bool(after)
+
+    def refill_row():
+        return {
+            "label": str(row.get("label") or "日程")[:80],
+            "start": str(start_raw),
+            "end": str(end_raw),
+            "_start_ts": start.timestamp(),
+            "_end_ts": end.timestamp(),
+        }
+
+    refilled, fact["label_error"] = _probe(
+        refill_row, errors, f"{prefix}label_error")
+    local.update(refilled or {})
+    return fact, local
 
 
 def ingest_signal(
@@ -96,83 +205,152 @@ def ingest_signal(
     space_id: str,
     kind: str,
     label: str,
-    values: Optional[List[Any]] = None,
-    intervals: Optional[List[Dict[str, Any]]] = None,
+    values: Optional[list[Any]] = None,
+    intervals: Optional[List[dict[str, Any]]] = None,
     file_path: Optional[str] = None,
     favorable: str = "down",
     path: Optional[Path] = None,
     hasher: Optional[Callable[..., str]] = None,
-) -> Dict[str, Any]:
-    """登记一条盯守信号进单一账本。非法输入 fail-closed 拒绝。"""
-    space = _require_space(space_id)
-    kind = str(kind or "").strip()
-    if kind not in SIGNAL_KINDS:
-        raise RadarError(f"未知信号种类：{kind!r}")
-    label = str(label or "").strip()
-    if not label:
-        raise RadarError("信号必须有 label")
-    if favorable not in ("up", "down"):
-        raise RadarError("favorable 只能是 up/down")
-    signal: Dict[str, Any] = {
+) -> dict[str, Any]:
+    """登记一条盯守信号进单一账本。非法输入 fail-closed 拒绝。
+
+    校验判定唯一权威是 TS 核心
+    ``sidecar/src/radar-ingest-judgement.ts``（IPC
+    ``radar.ingest``，dual-engine 156A）；本函数只
+    提取 typed facts（转换/等值探针 outcome、长度、
+    样本与时间解析 outcome、区间比较探针）并按
+    verdict 本地回填 space/label/kind/file_path 与
+    区间标签原文——原文不进 IPC。账本存储、uuid/
+    时间戳、文件指纹、zscore/ISO 解析成熟委托留
+    Python。核心不可用 fail-closed 抛错，绝不
+    编造放行、绝不入账。Python 旧判定已删。
+    """
+    errors: dict[str, BaseException] = {}
+    space, space_error = _text_fact(
+        space_id, errors, "space_error")
+    kind_text, kind_error = _text_fact(kind, errors, "kind_error")
+    kind_match, kind_match_error = _match_fact(
+        kind_text, SIGNAL_KINDS, errors, "kind_error")
+    if kind_error is None:
+        kind_error = kind_match_error
+    label_text, label_error = _text_fact(
+        label, errors, "label_error")
+    favorable_match, favorable_error = _match_fact(
+        favorable, ("up", "down"), errors, "favorable_error")
+    params: dict[str, Any] = {
+        "space_error": space_error,
+        "space_nonempty": bool(space),
+        "kind_error": kind_error,
+        "kind_match": kind_match,
+        "label_error": label_error,
+        "label_nonempty": bool(label_text),
+        "favorable_error": favorable_error,
+        "favorable_match": favorable_match,
+        "series_list_error": None, "series_length": 0,
+        "sample_error": None, "sample_valid": False,
+        "float_error": None,
+        "intervals_list_error": None, "intervals_length": 0,
+        "intervals": [],
+        "target_error": None, "target_nonempty": False,
+    }
+    series: list[Any] = []
+    floats: list[float] = []
+    interval_locals: List[dict[str, Any]] = []
+    target = ""
+    if kind_match in (0, 1):
+        listed, params["series_list_error"] = _probe(
+            lambda: list(values or []), errors,
+            "series_list_error")
+        series = listed or []
+        params["series_length"] = len(series)
+        if 1 <= len(series) <= _MAX_SERIES:
+            from src.common.descriptive_stats import (
+                zscore_outlier_indices,
+            )
+
+            try:
+                zscore_outlier_indices(series)
+            except ValueError as exc:
+                errors["sample_invalid"] = exc
+            except BaseException as exc:  # noqa: BLE001
+                errors["sample_error"] = exc
+                params["sample_error"] = "sample_error"
+            else:
+                params["sample_valid"] = True
+                converted, params["float_error"] = _probe(
+                    lambda: [float(v) for v in series],
+                    errors, "float_error")
+                floats = converted or []
+    elif kind_match == 3:
+        listed, params["intervals_list_error"] = _probe(
+            lambda: list(intervals or []), errors,
+            "intervals_list_error")
+        rows = listed or []
+        params["intervals_length"] = len(rows)
+        if 1 <= len(rows) <= _MAX_INTERVALS:
+            for index, row in enumerate(rows):
+                fact, local = _interval_facts(
+                    row, errors, f"interval{index}_")
+                params["intervals"].append(fact)
+                interval_locals.append(local)
+    elif kind_match == 2:
+        target, params["target_error"] = _text_fact(
+            file_path, errors, "target_error")
+        params["target_nonempty"] = bool(target)
+    verdict = _radar_ingest_judge(
+        "validate", space or "global_legacy", params)
+    if verdict.get("error"):
+        raise errors[verdict["error"]]
+    code = verdict.get("code")
+    if code:
+        index = verdict.get("index") or 0
+        messages = {
+            "space_empty":
+                "信号必须带 space_id（Space 隔离，fail-closed）",
+            "unknown_kind": f"未知信号种类：{kind_text!r}",
+            "label_empty": "信号必须有 label",
+            "bad_favorable": "favorable 只能是 up/down",
+            "series_empty": "价格/库存信号必须带 values 序列",
+            "series_too_long": f"序列超上限 {_MAX_SERIES}",
+            "intervals_empty": "日程信号必须带 intervals",
+            "intervals_too_many": f"区间超上限 {_MAX_INTERVALS}",
+            "interval_not_dict": "日程区间必须是对象",
+            "interval_end_not_after_start":
+                "日程区间 end 必须晚于 start",
+            "file_path_empty": "文件信号必须带 file_path",
+        }
+        if code == "sample_invalid":
+            exc = errors["sample_invalid"]
+            raise RadarError(f"序列样本非法：{exc}") from exc
+        if code == "interval_time_invalid":
+            exc = errors[f"interval{index}_parse_invalid"]
+            raise RadarError(f"日程时间非法：{exc}") from exc
+        raise RadarError(messages.get(code, code))
+    signal: dict[str, Any] = {
         "id": uuid.uuid4().hex[:16],
         "space_id": space,
-        "kind": kind,
-        "label": label[:80],
+        "kind": kind_text,
+        "label": label_text[:80],
         "favorable": favorable,
         "created_at": time.time(),
     }
-    if kind in _SERIES_KINDS:
-        from src.common.descriptive_stats import zscore_outlier_indices
-
-        series = list(values or [])
-        if not series:
-            raise RadarError("价格/库存信号必须带 values 序列")
-        if len(series) > _MAX_SERIES:
-            raise RadarError(f"序列超上限 {_MAX_SERIES}")
-        try:
-            zscore_outlier_indices(series)  # 校验样本合法（fail-closed）
-        except ValueError as exc:
-            raise RadarError(f"序列样本非法：{exc}") from exc
-        signal["values"] = [float(v) for v in series]
-    elif kind == "schedule":
-        rows = list(intervals or [])
-        if not rows:
-            raise RadarError("日程信号必须带 intervals")
-        if len(rows) > _MAX_INTERVALS:
-            raise RadarError(f"区间超上限 {_MAX_INTERVALS}")
-        signal["intervals"] = [_validate_interval(r) for r in rows]
-    elif kind == "file":
-        target = str(file_path or "").strip()
-        if not target:
-            raise RadarError("文件信号必须带 file_path")
+    if kind_match in (0, 1):
+        signal["values"] = floats
+    elif kind_match == 3:
+        signal["intervals"] = [{
+            "label": local["label"],
+            "start": local["start"],
+            "end": local["end"],
+            "_start_ts": local["_start_ts"],
+            "_end_ts": local["_end_ts"],
+        } for local in interval_locals]
+    elif kind_match == 2:
         signal["file_path"] = target
         signal["fingerprint"] = _fingerprint(target, space, hasher)
     state = _load(path)
     state["signals"].append(signal)
     _save(state, path)
     return signal
-
-
-def _validate_interval(row: Any) -> Dict[str, Any]:
-    from src.common.iso_time import parse_iso_datetime
-
-    if not isinstance(row, dict):
-        raise RadarError("日程区间必须是对象")
-    start_raw, end_raw = row.get("start"), row.get("end")
-    try:
-        start = parse_iso_datetime(str(start_raw or ""))
-        end = parse_iso_datetime(str(end_raw or ""))
-    except (TypeError, ValueError) as exc:
-        raise RadarError(f"日程时间非法：{exc}") from exc
-    if end <= start:
-        raise RadarError("日程区间 end 必须晚于 start")
-    return {
-        "label": str(row.get("label") or "日程")[:80],
-        "start": str(start_raw),
-        "end": str(end_raw),
-        "_start_ts": start.timestamp(),
-        "_end_ts": end.timestamp(),
-    }
 
 
 def _fingerprint(

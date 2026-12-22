@@ -38,147 +38,300 @@ retrospective_completed 事件——校验（Hermes/分级/风险扫描）、
   review_linked_source_ids（工作流步骤 outputs 的 goal_id）；
   同证据/同关联目标只产一份，第二来源并入既有草稿
   review_merged_sources（见 skill_draft_auto）。
+
+判定权威（dual145 A）：可复盘终态门、子任务/步骤分区、outcome
+推导、证据选取序与错误去重、400 字证据截断上限、id 去重与
+20 上限、员工归属键优先、步骤证据键优先，唯一权威在 TS 核心
+sidecar/src/skill-draft-review-judgement.ts（IPC
+skill.draft_review，global_legacy 信封）；本模块只抽 typed
+facts（等值事实/存在布尔/长度/等值 token），标题/证据/错误/
+名称/id 原文不进 IPC、本地回填。核心不可用 fail-closed 抛错、
+不编造复盘（on_* wrapper 照旧转 status=failed，不拖垮终态）。
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: 可复盘的目标终态；其余（cancelled/interrupted/running/…）不触发。
+#: 可复盘的目标终态（登记名；判定在 TS 核心）。
 REVIEWABLE_GOAL_STATES = {"completed", "failed"}
-#: 可复盘的工作流运行终态；cancelled（取消/拒绝/超时）无结局证据不触发。
+#: 可复盘的工作流运行终态（登记名；判定在 TS 核心）。
 REVIEWABLE_WORKFLOW_STATUSES = {"completed", "failed"}
-_DONE_STEP_STATUSES = {"completed"}
-_BAD_STEP_STATUSES = {"failed", "rejected", "cancelled"}
-#: 步骤 outputs 里可作复盘证据的文本键（id/状态类键不作证据）。
+# 状态/键词表：adapter 只按词表抽等值/存在事实，集合判定在 TS。
+_TERMINAL_VALUES = ("completed", "failed")
+_DONE_TASK_VALUES = ("completed", "completed_unattributed", "skipped")
+_DONE_STEP_VALUES = ("completed",)
+_BAD_STEP_VALUES = ("failed", "rejected", "cancelled")
 _STEP_EVIDENCE_KEYS = ("summary", "result", "message", "output",
                        "text", "conclusion")
-#: completed 目标里出现这些评估结论时，复盘 outcome 降为 partial。
-_PARTIAL_EVAL_OUTCOMES = {"partial", "off_track", "needs_human", "failed"}
-_DONE_TASK_STATUSES = {"completed", "completed_unattributed", "skipped"}
+_PARTIAL_EVAL_VALUES = ("partial", "off_track", "needs_human", "failed")
+_EMPLOYEE_KEYS = ("bot_id", "from_bot", "agent_id", "employee_id")
 _OUTCOME_LABELS = {
     "succeeded": "成功复盘",
     "partial": "部分复盘",
     "failed": "失败复盘",
 }
-_MAX_EVIDENCE_CHARS = 400
 
 
 def _text(value: Any) -> str:
     return str(value or "").strip()
 
 
-def _clip(value: Any) -> str:
-    text = " ".join(_text(value).split())
-    return text[:_MAX_EVIDENCE_CHARS]
+def _collapsed(value: Any) -> str:
+    return " ".join(_text(value).split())
 
 
 def _iso(epoch: Any) -> str:
     try:
         return datetime.fromtimestamp(
-            float(epoch), tz=timezone.utc).isoformat()
+            float(epoch), tz=UTC).isoformat()
     except (TypeError, ValueError, OSError):
         return datetime.fromtimestamp(
-            time.time(), tz=timezone.utc).isoformat()
+            time.time(), tz=UTC).isoformat()
+
+
+class _Facts:
+    """Typed-fact extraction: captured conversion errors
+    replay only when the TS core reaches them in the old
+    evaluation order; equality tokens keep text local."""
+
+    def __init__(self) -> None:
+        self.errors: list[BaseException] = []
+        self.tokens: dict[str, int] = {}
+
+    def capture(self, produce: Callable[[], Any]) -> tuple[int | None, Any]:
+        try:
+            return None, produce()
+        except BaseException as exc:  # replayed verbatim by TS order
+            self.errors.append(exc)
+            return len(self.errors) - 1, None
+
+    def token(self, text: str) -> int:
+        if text not in self.tokens:
+            self.tokens[text] = len(self.tokens)
+        return self.tokens[text]
+
+    def replay(self, verdict: dict[str, Any]) -> None:
+        if verdict.get("outcome") == "replay":
+            raise self.errors[int(verdict["ref"])]
+
+
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import skill_draft_review as contract
+
+    return contract.judge(method, "", params)
+
+
+def _status_fact(facts: _Facts, produce: Callable[[], Any],
+                 values: tuple[str, ...]) -> tuple[dict[str, Any], str]:
+    ref, text = facts.capture(lambda: _text(produce()).lower())
+    text = text or ""
+    return {"conv_ref": ref, "eq": [text == v for v in values],
+            "present": bool(text)}, text
+
+
+def _text_fact(facts: _Facts,
+               produce: Callable[[], Any]) -> tuple[dict[str, Any], str]:
+    ref, text = facts.capture(lambda: _text(produce()))
+    text = text or ""
+    return {"conv_ref": ref, "present": bool(text)}, text
+
+
+def _clip_fact(facts: _Facts,
+               produce: Callable[[], Any]) -> tuple[dict[str, Any], str]:
+    ref, text = facts.capture(lambda: _collapsed(produce()))
+    text = text or ""
+    return {"conv_ref": ref, "length": len(text)}, text
+
+
+def _id_facts(facts: _Facts, row: dict[str, Any],
+              key: str) -> tuple[dict[str, Any], dict[str, Any], str]:
+    cond, cond_text = _text_fact(facts, lambda: row.get(key))
+    if cond_text:
+        value, value_text = _text_fact(facts, lambda: row.get(key))
+    else:
+        value, value_text = {"conv_ref": None, "present": False}, ""
+    return cond, value, value_text
 
 
 def build_goal_retrospective(
-    entry: Dict[str, Any],
-) -> Optional[Dict[str, Any]]:
+    entry: dict[str, Any],
+) -> dict[str, Any] | None:
     """目标终态条目 → 复盘记录；不满足触发口径返回 None。
 
-    只用条目里已有的真实证据组装，不编结论：没有评估摘要、子任务
-    result/error/verification 任何一项时返回 None（薄证据不编草稿，
-    入口的薄结果守卫是第二道）。
+    判定在 TS 核心（见模块头）；本函数只抽 typed facts 并按
+    核心证据计划本地回填原文。核心不可用抛错（fail-closed）。
     """
+    facts = _Facts()
     if not isinstance(entry, dict):
+        verdict = _judge("goal", {"is_dict": False})
+        facts.replay(verdict)
         return None
-    state = _text(entry.get("state")).lower()
-    if state not in REVIEWABLE_GOAL_STATES:
+    state_fact, state = _status_fact(
+        facts, lambda: entry.get("state"), _TERMINAL_VALUES)
+    eval_ref, raw_eval = facts.capture(
+        lambda: entry.get("evaluation") or {})
+    evaluation = raw_eval if isinstance(raw_eval, dict) else {}
+    outcome_fact, eval_outcome = _status_fact(
+        facts, lambda: evaluation.get("outcome"), _PARTIAL_EVAL_VALUES)
+    tasks_ref, rows = facts.capture(
+        lambda: [t for t in (entry.get("tasks") or [])
+                 if isinstance(t, dict)])
+    rows = rows or []
+    row_facts: list[dict[str, Any]] = []
+    local: list[dict[str, Any]] = []
+    for row in rows:
+        done_fact, _ = _status_fact(
+            facts, lambda row=row: row.get("status"), _DONE_TASK_VALUES)
+        row_facts.append({
+            "done_ref": done_fact["conv_ref"],
+            "done_eq_fact": {"eq": done_fact["eq"]},
+        })
+        local.append({})
+    for i, row in enumerate(rows):
+        failed_fact, _ = _status_fact(
+            facts, lambda row=row: row.get("status"), _DONE_TASK_VALUES)
+        row_facts[i]["failed_ref"] = failed_fact["conv_ref"]
+        row_facts[i]["failed_eq_fact"] = {"eq": failed_fact["eq"]}
+    summary_fact, summary = _clip_fact(
+        facts, lambda: evaluation.get("summary"))
+    for i, row in enumerate(rows):
+        result_fact, result = _clip_fact(
+            facts, lambda row=row: row.get("result"))
+        name_fact, name = _text_fact(facts, lambda row=row: row.get("name"))
+        row_facts[i]["result"] = result_fact
+        row_facts[i]["name_done"] = name_fact
+        local[i]["result"] = result
+        local[i]["name_done"] = name
+    for i, row in enumerate(rows):
+        error_fact, error = _clip_fact(
+            facts, lambda row=row: row.get("error"))
+        name_fact, name = _text_fact(facts, lambda row=row: row.get("name"))
+        row_facts[i]["error"] = error_fact
+        row_facts[i]["name_failed"] = name_fact
+        local[i]["error"] = error
+        local[i]["name_failed"] = name
+    for i, row in enumerate(rows):
+        verif_fact, verification = _text_fact(
+            facts, lambda row=row: row.get("verification"))
+        score_ref, score = facts.capture(lambda row=row: row.get("score"))
+        name_fact, name = _text_fact(facts, lambda row=row: row.get("name"))
+        row_facts[i]["verification"] = verif_fact
+        row_facts[i]["score"] = {
+            "conv_ref": score_ref,
+            "numeric": isinstance(score, (int, float)),
+        }
+        row_facts[i]["name_verification"] = name_fact
+        local[i]["verification"] = verification
+        local[i]["score"] = score
+        local[i]["name_verification"] = name
+    natural_fact, natural = _text_fact(
+        facts, lambda: entry.get("natural_language"))
+    replan_ref, replan = facts.capture(
+        lambda: bool(evaluation.get("replan_required")))
+    natural_value_fact, natural_value = _text_fact(
+        facts, lambda: entry.get("natural_language"))
+    goal_id_fact, goal_id = _text_fact(facts, lambda: entry.get("goal_id"))
+    employee_fact, employee = _text_fact(
+        facts, lambda: entry.get("assigned_agent"))
+    occurred_ref, occurred = facts.capture(
+        lambda: _iso(entry.get("completed_at")))
+    for i, row in enumerate(rows):
+        cond, value, id_text = _id_facts(facts, row, "id")
+        row_facts[i]["id"] = cond
+        row_facts[i]["id_value"] = value
+        local[i]["id"] = id_text
+
+    verdict = _judge("goal", {
+        "is_dict": True,
+        "state": state_fact,
+        "evaluation": {
+            "conv_ref": eval_ref,
+            "outcome": outcome_fact,
+            "summary": summary_fact,
+            "replan": {"conv_ref": replan_ref, "truthy": bool(replan)},
+        },
+        "tasks": {"conv_ref": tasks_ref, "rows": row_facts},
+        "natural": natural_fact,
+        "natural_value": natural_value_fact,
+        "goal_id": goal_id_fact,
+        "employee": employee_fact,
+        "occurred": {"conv_ref": occurred_ref},
+    })
+    facts.replay(verdict)
+    if verdict.get("outcome") != "review":
         return None
-    evaluation = entry.get("evaluation") or {}
-    if not isinstance(evaluation, dict):
-        evaluation = {}
-    eval_outcome = _text(evaluation.get("outcome")).lower()
-    tasks = [t for t in (entry.get("tasks") or []) if isinstance(t, dict)]
-    done = [t for t in tasks
-            if _text(t.get("status")).lower() in _DONE_TASK_STATUSES]
-    failed = [t for t in tasks
-              if _text(t.get("status")).lower() not in _DONE_TASK_STATUSES]
 
-    if state == "failed":
-        outcome = "failed"
-    elif eval_outcome in _PARTIAL_EVAL_OUTCOMES or failed:
-        outcome = "partial"
-    else:
-        outcome = "succeeded"
-
-    evidence: List[str] = []
-    # 原始证据载荷（跨源指纹用；验证结论等短泛化文本不入，
-    # 防「verified」这类词把无关复盘误合并）。
-    evidence_texts: List[str] = []
-    summary = _clip(evaluation.get("summary"))
-    if summary:
-        evidence.append(f"评估摘要：{summary}")
-        evidence_texts.append(summary)
-    for task in done:
-        result = _clip(task.get("result"))
-        if result:
-            evidence.append(
-                f"成功做法（子任务「{_text(task.get('name')) or '未命名'}」）："
-                f"{result}")
-            evidence_texts.append(result)
-    for task in failed:
-        error = _clip(task.get("error"))
-        if error:
-            evidence.append(
-                f"失败教训（子任务「{_text(task.get('name')) or '未命名'}」）："
-                f"{error}——下次同类任务先避开这个失败点，再动手。")
-            evidence_texts.append(error)
-    for task in tasks:
-        verification = _text(task.get("verification"))
-        if verification:
-            score = task.get("score")
-            score_text = f"，得分 {score}" if isinstance(
-                score, (int, float)) else ""
-            evidence.append(
-                f"验证结论（子任务「{_text(task.get('name')) or '未命名'}」）："
-                f"{verification}{score_text}。")
-    if not evidence:
-        return None
-
+    outcome = str(verdict["review_outcome"])
     label = _OUTCOME_LABELS[outcome]
+
+    def evidence_line(entry_plan: dict[str, Any]) -> str:
+        kind = entry_plan["kind"]
+        index = int(entry_plan["index"])
+        take = int(entry_plan.get("take") or 0)
+        if kind == "summary":
+            return f"评估摘要：{summary[:take]}"
+        if kind == "done_result":
+            name = local[index]["name_done"] or "未命名"
+            return (f"成功做法（子任务「{name}」）："
+                    f"{local[index]['result'][:take]}")
+        if kind == "failed_error":
+            name = local[index]["name_failed"] or "未命名"
+            return (f"失败教训（子任务「{name}」）："
+                    f"{local[index]['error'][:take]}"
+                    "——下次同类任务先避开这个失败点，再动手。")
+        name = local[index]["name_verification"] or "未命名"
+        score_text = (f"，得分 {local[index]['score']}"
+                      if entry_plan.get("numeric_score") else "")
+        return (f"验证结论（子任务「{name}」）："
+                f"{local[index]['verification']}{score_text}。")
+
+    def evidence_text(entry_plan: dict[str, Any]) -> str:
+        kind = entry_plan["kind"]
+        index = int(entry_plan["index"])
+        take = int(entry_plan.get("take") or 0)
+        if kind == "summary":
+            return summary[:take]
+        if kind == "done_result":
+            return local[index]["result"][:take]
+        return local[index]["error"][:take]
+
+    evidence = [evidence_line(p) for p in verdict["evidence"]]
     lines = [
-        f"复盘结论：目标{_text(entry.get('natural_language')) or '（未命名）'}"
+        f"复盘结论：目标{natural or '（未命名）'}"
         f"结局为{label}（终态 {state}"
-        + (f"，评估 {eval_outcome}" if eval_outcome else "")
-        + f"，子任务完成 {len(done)}/{len(tasks)}，未完成 {len(failed)}）。",
+        + (f"，评估 {eval_outcome}"
+           if verdict.get("eval_outcome_present") else "")
+        + f"，子任务完成 {verdict['completed_count']}"
+          f"/{verdict['total_count']}，未完成 {verdict['failed_count']}）。",
         *evidence,
     ]
-    if evaluation.get("replan_required"):
+    if verdict.get("replan"):
         lines.append("复盘提醒：评估标记需要重新规划，下次先调整计划再执行。")
     return {
         "outcome": outcome,
-        "title": f"{label}：{_text(entry.get('natural_language')) or '未命名目标'}",
+        "title": f"{label}：{natural_value or '未命名目标'}",
         "text": "\n".join(lines),
-        "goal_id": _text(entry.get("goal_id")),
-        "employee_id": _text(entry.get("assigned_agent")),
-        "occurred_at": _iso(entry.get("completed_at")),
-        "task_ids": [_text(t.get("id")) for t in tasks if _text(t.get("id"))][:20],
+        "goal_id": goal_id,
+        "employee_id": employee,
+        "occurred_at": occurred,
+        "task_ids": [local[i]["id"] for i in verdict["id_indices"]],
         "evaluation_outcome": eval_outcome,
-        "completed_task_count": len(done),
-        "failed_task_count": len(failed),
-        "evidence_texts": evidence_texts,
+        "completed_task_count": verdict["completed_count"],
+        "failed_task_count": verdict["failed_count"],
+        "evidence_texts": [evidence_text(p)
+                           for p in verdict["evidence_texts"]],
     }
 
 
 def on_goal_retrospective(
-    entry: Dict[str, Any],
+    entry: dict[str, Any],
     *,
     submitted_by: str = "",
     owner_account_id: str = "",
@@ -186,7 +339,7 @@ def on_goal_retrospective(
     role: str = "",
     store: Any = None,
     approval_store: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """目标终态复盘 → 草稿漏斗。永不抛异常，返回 outcome dict。"""
     try:
         review = build_goal_retrospective(entry)
@@ -237,18 +390,26 @@ def on_team_task_failure_retrospective(
     owner_account_id: str = "",
     store: Any = None,
     approval_store: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """队员任务失败终态 → 失败复盘草稿。永不抛异常。
 
-    只记真实错误原文与通用避坑提醒，不编失败原因之外的结论。
+    跳过/截断判定在 TS 核心；核心不可用转 status=failed
+    （fail-closed，不编造复盘），不拖垮派活。
     """
     try:
-        error = _clip(error_text)
-        if not error:
+        facts = _Facts()
+        error_fact, collapsed = _clip_fact(facts, lambda: error_text)
+        title_fact, title_text = _text_fact(facts, lambda: task_title)
+        verdict = _judge("team_failure", {
+            "error": error_fact, "title": title_fact,
+        })
+        facts.replay(verdict)
+        if verdict.get("outcome") != "review":
             return {"status": "skipped", "reason": "no failure evidence"}
+        error = collapsed[:int(verdict["take"])]
         from . import skill_draft_auto
 
-        title = _text(task_title) or "未命名任务"
+        title = title_text or "未命名任务"
         text = "\n".join([
             f"复盘结论：队员任务「{title}」失败，未交付结果。",
             f"失败教训：{error}——下次同类任务先避开这个失败点，再动手。",
@@ -281,125 +442,203 @@ def on_team_task_failure_retrospective(
         return {"status": "failed", "reason": f"{type(exc).__name__}: {exc}"}
 
 
-def _workflow_employee_id(run: Dict[str, Any]) -> str:
-    """员工归属只认 inputs 盖章/写明键（与吉祥物归属同一口径）。"""
-    inputs = run.get("inputs") if isinstance(run, dict) else None
-    if not isinstance(inputs, dict):
-        return ""
-    for key in ("bot_id", "from_bot", "agent_id", "employee_id"):
-        value = inputs.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return ""
-
-
-def _step_evidence_text(step: Dict[str, Any]) -> str:
-    outputs = step.get("outputs")
-    if not isinstance(outputs, dict):
-        return ""
-    for key in _STEP_EVIDENCE_KEYS:
-        text = _clip(outputs.get(key))
-        if text:
-            return text
-    return ""
-
-
 def build_workflow_retrospective(
-    run: Dict[str, Any],
+    run: dict[str, Any],
     steps: Any = None,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     """工作流运行终态 + 步骤 → 复盘记录；不满足触发口径返回 None。
 
-    只用已落盘的真实证据组装：步骤 outputs 文本 / 步骤 error /
-    run error 全无时返回 None（空跑/只有 end 节点不编草稿）。
+    判定在 TS 核心（见模块头）；本函数只抽 typed facts 并按
+    核心证据计划本地回填原文。核心不可用抛错（fail-closed）。
     """
+    facts = _Facts()
     if not isinstance(run, dict):
+        verdict = _judge("workflow", {"is_dict": False})
+        facts.replay(verdict)
         return None
-    status = _text(run.get("status")).lower()
-    if status not in REVIEWABLE_WORKFLOW_STATUSES:
-        return None
-    step_rows = [s for s in (steps or []) if isinstance(s, dict)]
-    done = [s for s in step_rows
-            if _text(s.get("status")).lower() in _DONE_STEP_STATUSES]
-    bad = [s for s in step_rows
-           if _text(s.get("status")).lower() in _BAD_STEP_STATUSES]
-
-    if status == "failed":
-        outcome = "failed"
-    elif bad:
-        outcome = "partial"
-    else:
-        outcome = "succeeded"
-
-    evidence: List[str] = []
-    evidence_texts: List[str] = []
-    # agent/task 节点步骤 outputs 带 goal_id：与目标复盘的跨源关联键
-    # （同一目标在流程里跑完，目标复盘与流程复盘只产一份）。
-    goal_ids: List[str] = []
-    for step in step_rows:
-        outputs = step.get("outputs")
+    status_fact, status = _status_fact(
+        facts, lambda: run.get("status"), _TERMINAL_VALUES)
+    steps_ref, rows = facts.capture(
+        lambda: [s for s in (steps or []) if isinstance(s, dict)])
+    rows = rows or []
+    row_facts: list[dict[str, Any]] = []
+    local: list[dict[str, Any]] = []
+    for row in rows:
+        done_fact, _ = _status_fact(
+            facts, lambda row=row: row.get("status"), _DONE_STEP_VALUES)
+        row_facts.append({
+            "done_ref": done_fact["conv_ref"],
+            "done_eq_fact": {"eq": done_fact["eq"]},
+        })
+        local.append({})
+    for i, row in enumerate(rows):
+        bad_fact, _ = _status_fact(
+            facts, lambda row=row: row.get("status"), _BAD_STEP_VALUES)
+        row_facts[i]["bad_ref"] = bad_fact["conv_ref"]
+        row_facts[i]["bad_eq_fact"] = {"eq": bad_fact["eq"]}
+    for i, row in enumerate(rows):
+        outputs_ref, outputs = facts.capture(
+            lambda row=row: row.get("outputs"))
         if isinstance(outputs, dict):
-            goal_id = _text(outputs.get("goal_id"))
-            if goal_id and goal_id not in goal_ids:
-                goal_ids.append(goal_id)
-    for step in done:
-        text = _step_evidence_text(step)
-        if text:
-            evidence.append(
-                f"成功做法（步骤「{_text(step.get('name')) or _text(step.get('node_id')) or '未命名'}」）："
-                f"{text}")
-            evidence_texts.append(text)
-    seen_errors = set()
-    for step in bad:
-        error = _clip(step.get("error"))
-        if error and error not in seen_errors:
-            seen_errors.add(error)
-            evidence.append(
-                f"失败教训（步骤「{_text(step.get('name')) or _text(step.get('node_id')) or '未命名'}」）："
-                f"{error}——下次同类流程先避开这个失败点，再动手。")
-            evidence_texts.append(error)
-    run_error = _clip(run.get("error"))
-    if run_error and run_error not in seen_errors:
-        evidence.append(
-            f"失败教训（运行终态）：{run_error}"
-            "——下次同类流程先避开这个失败点，再动手。")
-        evidence_texts.append(run_error)
-    if not evidence:
+            goal_fact, goal_id = _text_fact(
+                facts, lambda outputs=outputs: outputs.get("goal_id"))
+        else:
+            goal_fact, goal_id = {"conv_ref": None, "present": False}, ""
+        goal_fact = dict(goal_fact)
+        goal_fact["token"] = facts.token(goal_id)
+        row_facts[i]["outputs_ref"] = outputs_ref
+        row_facts[i]["goal_id"] = goal_fact
+        local[i]["goal_id"] = goal_id
+    for i, row in enumerate(rows):
+        outputs_ref, outputs = facts.capture(
+            lambda row=row: row.get("outputs"))
+        key_facts: list[dict[str, Any]] = []
+        key_texts: list[str] = []
+        for key in _STEP_EVIDENCE_KEYS:
+            if isinstance(outputs, dict):
+                key_fact, key_text = _clip_fact(
+                    facts,
+                    lambda outputs=outputs, key=key: outputs.get(key))
+            else:
+                key_fact, key_text = {"conv_ref": None, "length": 0}, ""
+            key_facts.append(key_fact)
+            key_texts.append(key_text)
+        name_fact, name = _text_fact(facts, lambda row=row: row.get("name"))
+        node_fact, node = _text_fact(
+            facts, lambda row=row: row.get("node_id"))
+        row_facts[i]["evidence_outputs_ref"] = outputs_ref
+        row_facts[i]["evidence_keys"] = key_facts
+        row_facts[i]["name_done"] = name_fact
+        row_facts[i]["node_done"] = node_fact
+        local[i]["evidence_keys"] = key_texts
+        local[i]["name_done"] = name
+        local[i]["node_done"] = node
+    for i, row in enumerate(rows):
+        error_fact, error = _clip_fact(
+            facts, lambda row=row: row.get("error"))
+        error_fact = dict(error_fact)
+        error_fact["token"] = facts.token(error[:400])
+        name_fact, name = _text_fact(facts, lambda row=row: row.get("name"))
+        node_fact, node = _text_fact(
+            facts, lambda row=row: row.get("node_id"))
+        row_facts[i]["error"] = error_fact
+        row_facts[i]["name_bad"] = name_fact
+        row_facts[i]["node_bad"] = node_fact
+        local[i]["error"] = error
+        local[i]["name_bad"] = name
+        local[i]["node_bad"] = node
+    run_error_fact, run_error = _clip_fact(facts, lambda: run.get("error"))
+    run_error_fact = dict(run_error_fact)
+    run_error_fact["token"] = facts.token(run_error[:400])
+    name_fact, name_text = _text_fact(facts, lambda: run.get("name"))
+    run_id_fact, run_id = _text_fact(facts, lambda: run.get("run_id"))
+    def_id_fact, definition_id = _text_fact(facts, lambda: run.get("def_id"))
+    inputs_ref, inputs = facts.capture(lambda: run.get("inputs"))
+    employee_key_facts: list[dict[str, Any]] = []
+    employee_values: list[str] = []
+    for key in _EMPLOYEE_KEYS:
+        if isinstance(inputs, dict):
+            key_ref, value = facts.capture(
+                lambda inputs=inputs, key=key: inputs.get(key))
+        else:
+            key_ref, value = None, None
+        is_str = isinstance(value, str)
+        stripped = value.strip() if is_str else ""
+        employee_key_facts.append({
+            "conv_ref": key_ref, "is_str": is_str,
+            "present": bool(stripped),
+        })
+        employee_values.append(stripped)
+    occurred_ref, occurred = facts.capture(
+        lambda: _iso(run.get("finished_at")))
+    for i, row in enumerate(rows):
+        cond, value, id_text = _id_facts(facts, row, "step_id")
+        row_facts[i]["id"] = cond
+        row_facts[i]["id_value"] = value
+        local[i]["id"] = id_text
+
+    verdict = _judge("workflow", {
+        "is_dict": True,
+        "status": status_fact,
+        "steps": {"conv_ref": steps_ref, "rows": row_facts},
+        "run_error": run_error_fact,
+        "name": name_fact,
+        "run_id": run_id_fact,
+        "definition_id": def_id_fact,
+        "employee": {"conv_ref": inputs_ref, "keys": employee_key_facts},
+        "occurred": {"conv_ref": occurred_ref},
+    })
+    facts.replay(verdict)
+    if verdict.get("outcome") != "review":
         return None
 
-    name = _text(run.get("name")) or "未命名流程"
+    outcome = str(verdict["review_outcome"])
     label = _OUTCOME_LABELS[outcome]
+    name = name_text or "未命名流程"
+
+    def step_name(index: int, suffix: str) -> str:
+        return (local[index][f"name_{suffix}"]
+                or local[index][f"node_{suffix}"] or "未命名")
+
+    def evidence_text(entry_plan: dict[str, Any]) -> str:
+        kind = entry_plan["kind"]
+        index = int(entry_plan["index"])
+        take = int(entry_plan.get("take") or 0)
+        if kind == "done_step":
+            return local[index]["evidence_keys"][
+                int(entry_plan["key_index"])][:take]
+        if kind == "bad_error":
+            return local[index]["error"][:take]
+        return run_error[:take]
+
+    def evidence_line(entry_plan: dict[str, Any]) -> str:
+        kind = entry_plan["kind"]
+        index = int(entry_plan["index"])
+        text = evidence_text(entry_plan)
+        if kind == "done_step":
+            return f"成功做法（步骤「{step_name(index, 'done')}」）：{text}"
+        if kind == "bad_error":
+            return (f"失败教训（步骤「{step_name(index, 'bad')}」）：{text}"
+                    "——下次同类流程先避开这个失败点，再动手。")
+        return (f"失败教训（运行终态）：{text}"
+                "——下次同类流程先避开这个失败点，再动手。")
+
+    evidence = [evidence_line(p) for p in verdict["evidence"]]
     lines = [
         f"复盘结论：工作流「{name}」结局为{label}（终态 {status}"
-        f"，步骤完成 {len(done)}/{len(step_rows)}，失败 {len(bad)}）。",
+        f"，步骤完成 {verdict['completed_count']}"
+        f"/{verdict['total_count']}，失败 {verdict['failed_count']}）。",
         *evidence,
     ]
+    employee_index = int(verdict["employee_key_index"])
     return {
         "outcome": outcome,
         "title": f"{label}：{name}",
         "text": "\n".join(lines),
-        "run_id": _text(run.get("run_id")),
-        "definition_id": _text(run.get("def_id")),
-        "employee_id": _workflow_employee_id(run),
-        "occurred_at": _iso(run.get("finished_at")),
-        "step_ids": [_text(s.get("step_id")) for s in step_rows
-                     if _text(s.get("step_id"))][:20],
-        "completed_step_count": len(done),
-        "failed_step_count": len(bad),
-        "evidence_texts": evidence_texts,
-        "goal_ids": goal_ids[:20],
+        "run_id": run_id,
+        "definition_id": definition_id,
+        "employee_id": (employee_values[employee_index]
+                        if employee_index >= 0 else ""),
+        "occurred_at": occurred,
+        "step_ids": [local[i]["id"] for i in verdict["id_indices"]],
+        "completed_step_count": verdict["completed_count"],
+        "failed_step_count": verdict["failed_count"],
+        "evidence_texts": [evidence_text(p)
+                           for p in verdict["evidence_texts"]],
+        "goal_ids": [local[i]["goal_id"]
+                     for i in verdict["goal_id_indices"]],
     }
 
 
 def on_workflow_run_retrospective(
-    run: Dict[str, Any],
+    run: dict[str, Any],
     steps: Any = None,
     *,
     submitted_by: str = "",
     owner_account_id: str = "",
     store: Any = None,
     approval_store: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """工作流运行终态复盘 → 草稿漏斗。永不抛异常，返回 outcome dict。
 
     flag 先行：自动产出关时不组装、不读库，关时零影响（引擎钩子

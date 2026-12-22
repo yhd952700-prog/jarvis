@@ -16,6 +16,10 @@
   无 Space 归属的行不进任何 Space 汇总（fail-closed）。
 * 凭证只给引用：本模块不收任何 API Key（本地指标不需要）。
 * opik 缺失即 fail-closed 报错，绝不回落手写指标冒充。
+* 校验判定唯一权威：``sidecar/src/llm-evaluation-judgement.ts``
+  （双引擎第一百五十七批真移植，Python 判定已删；适配只送
+  typed facts，metric/output/reference/regex/结果与记录字段
+  原文不进 IPC，核心不可用 fail-closed 不编分数）。
 """
 from __future__ import annotations
 
@@ -53,7 +57,40 @@ class LlmEvalError(ValueError):
     """评估入参/指标不可用（fail-closed，不编分数）。"""
 
 
-def _metric_instance(metric: str, regex: Optional[str]):
+def _llm_eval_judge(method, space, params):
+    from src.dual_engine import llm_eval_judgement as contract
+
+    return contract.judge(method, space, params)
+
+
+def _probe(fn, errors, key):
+    """Run one fact probe; capture its exception for refill."""
+    try:
+        return fn(), None
+    except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+        errors[key] = exc
+        return None, key
+
+
+def _match_fact(value, options, errors, key):
+    def probe():
+        for index, option in enumerate(options):
+            if value == option:
+                return index
+        return -1
+
+    match, error = _probe(probe, errors, key)
+    return (-1 if match is None else match), error
+
+
+def _import_metric_classes(errors):
+    """Opik import outcome fact (mature delegation stays Python).
+
+    Returns (classes, import_error_key, import_failed): an
+    ImportError is judged by the TS core in old order (after the
+    reference gate, before the regex gate) and refilled locally;
+    any other import failure replays raw at the same point.
+    """
     try:
         from opik.evaluation.metrics import (
             Contains,
@@ -62,23 +99,129 @@ def _metric_instance(metric: str, regex: Optional[str]):
             LevenshteinRatio,
             RegexMatch,
         )
-    except ImportError as exc:  # 缺包即报错，不回落手写
-        raise LlmEvalError(f"opik 评估包不可用: {exc}") from exc
-    if metric == "equals":
-        return Equals(track=False)
-    if metric == "contains":
-        return Contains(track=False)
-    if metric == "levenshtein":
-        return LevenshteinRatio(track=False)
-    if metric == "is_json":
-        return IsJson(track=False)
-    if metric == "regex":
-        if not regex:
-            raise LlmEvalError("regex 指标必须给 regex 模式")
-        return RegexMatch(regex=regex, track=False)
-    raise LlmEvalError(
-        f"不支持的评估指标 {metric!r}，只认 {', '.join(SUPPORTED_METRICS)}"
-    )
+    except ImportError as exc:
+        errors["import_failed"] = exc
+        return None, None, True
+    except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+        errors["import_error"] = exc
+        return None, "import_error", False
+    return (Equals, Contains, LevenshteinRatio, IsJson,
+            RegexMatch), None, False
+
+
+def _construct_metric(match, classes, regex):
+    """Construct the Opik metric the TS verdict selected.
+
+    Construction failures replay raw, exactly as the deleted
+    Python dispatch left them unwrapped.
+    """
+    cls = classes[match]
+    if match == 4:
+        return cls(regex=regex, track=False)
+    return cls(track=False)
+
+
+def _score_local(metric, output, reference, regex, envelope_space):
+    errors: dict = {}
+    metric_text, metric_error = _probe(
+        lambda: str(metric or "").strip().lower(),
+        errors, "metric_error")
+    metric_text = metric_text or ""
+    metric_match, match_error = _match_fact(
+        metric_text, SUPPORTED_METRICS, errors, "metric_error")
+    if metric_error is None:
+        metric_error = match_error
+    classes, import_error, import_failed = _import_metric_classes(
+        errors)
+    regex_present, regex_error = _probe(
+        lambda: bool(regex), errors, "regex_error")
+    verdict = _llm_eval_judge("validate", envelope_space, {
+        "metric_error": metric_error,
+        "metric_match": metric_match,
+        "output_is_str": isinstance(output, str),
+        "reference_is_str": isinstance(reference, str),
+        "import_error": import_error,
+        "import_failed": import_failed,
+        "regex_error": regex_error,
+        "regex_present": bool(regex_present),
+    })
+    if verdict.get("error"):
+        raise errors[verdict["error"]]
+    code = verdict.get("code")
+    if code:
+        messages = {
+            "unsupported_metric": (
+                f"不支持的评估指标 {metric_text!r}，"
+                f"只认 {', '.join(SUPPORTED_METRICS)}"),
+            "output_not_str": "output 必须是字符串",
+            "reference_required": (
+                f"{metric_text} 指标必须给 reference 字符串"),
+            "regex_required": "regex 指标必须给 regex 模式",
+        }
+        if code == "opik_unavailable":
+            exc = errors["import_failed"]
+            raise LlmEvalError(
+                f"opik 评估包不可用: {exc}") from exc
+        raise LlmEvalError(messages.get(code, code))
+    match = verdict["metric_match"]
+    kwargs: Dict[str, Any] = {"output": output}
+    if match in (0, 1, 2):
+        kwargs["reference"] = reference
+    instance = _construct_metric(match, classes, regex)
+    result = None
+    score_failed = False
+    try:
+        result = instance.score(**kwargs)
+    except Exception as exc:  # noqa: BLE001 - 旧序包装判定在 TS
+        errors["score_failed"] = exc
+        score_failed = True
+    value = None
+    value_error = None
+    name_fact = None
+    name_error = None
+    reason = None
+    reason_error = None
+    if not score_failed:
+        value, value_error = _probe(
+            lambda: float(result.value), errors, "value_error")
+        def name_probe():
+            raw = getattr(result, "name", "")
+            present = bool(raw)
+            return present, str(raw) if present else ""
+
+        name_fact, name_error = _probe(
+            name_probe, errors, "name_error")
+        reason, reason_error = _probe(
+            lambda: getattr(result, "reason", None),
+            errors, "reason_error")
+    verdict = _llm_eval_judge("finalize", envelope_space, {
+        "score_failed": score_failed,
+        "value_error": value_error,
+        "value_is_nan": bool(
+            value is not None and value != value),
+        "value_is_inf": bool(
+            value is not None
+            and value in (float("inf"), float("-inf"))),
+        "name_error": name_error,
+        "name_present": bool(name_fact and name_fact[0]),
+        "reason_error": reason_error,
+    })
+    if verdict.get("error"):
+        raise errors[verdict["error"]]
+    code = verdict.get("code")
+    if code == "score_failed":
+        exc = errors["score_failed"]
+        raise LlmEvalError(f"评估计算失败: {exc}") from exc
+    if code:
+        raise LlmEvalError("评估分数非有限值，拒绝落账")
+    return {
+        "metric": metric_text,
+        "value": value,
+        "name": name_fact[1] if verdict.get("use_name")
+        else metric_text,
+        "reason": reason,
+        "engine": "opik-local",
+    }
 
 
 def score_local(
@@ -88,34 +231,20 @@ def score_local(
     reference: Optional[str] = None,
     regex: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """本进程内算一个启发式评估分数（无网络、无追踪、无上报）。"""
-    metric = str(metric or "").strip().lower()
-    if metric not in SUPPORTED_METRICS:
-        raise LlmEvalError(
-            f"不支持的评估指标 {metric!r}，只认 {', '.join(SUPPORTED_METRICS)}"
-        )
-    if not isinstance(output, str):
-        raise LlmEvalError("output 必须是字符串")
-    kwargs: Dict[str, Any] = {"output": output}
-    if metric in ("equals", "contains", "levenshtein"):
-        if not isinstance(reference, str):
-            raise LlmEvalError(f"{metric} 指标必须给 reference 字符串")
-        kwargs["reference"] = reference
-    instance = _metric_instance(metric, regex)
-    try:
-        result = instance.score(**kwargs)
-    except Exception as exc:
-        raise LlmEvalError(f"评估计算失败: {exc}") from exc
-    value = float(result.value)
-    if value != value or value in (float("inf"), float("-inf")):
-        raise LlmEvalError("评估分数非有限值，拒绝落账")
-    return {
-        "metric": metric,
-        "value": value,
-        "name": str(getattr(result, "name", "") or metric),
-        "reason": getattr(result, "reason", None),
-        "engine": "opik-local",
-    }
+    """本进程内算一个启发式评估分数（无网络、无追踪、无上报）。
+
+    校验判定唯一权威是 TS 核心
+    ``sidecar/src/llm-evaluation-judgement.ts``（IPC
+    ``evaluation.llm_eval``，dual-engine 157A）；本函数只
+    提取 typed facts（转换/等值探针 outcome、类型标志、
+    import outcome、有限探针）并按 verdict 本地回填
+    metric/output/reference/regex/结果原文——原文不进
+    IPC。Opik 指标计算（成熟委托）留 Python。裸调用无
+    自有 Space，信封走 global_legacy；核心不可用
+    fail-closed 抛错，绝不编造分数。Python 旧判定已删。
+    """
+    return _score_local(
+        metric, output, reference, regex, "global_legacy")
 
 
 def _connect() -> sqlite3.Connection:
@@ -150,15 +279,41 @@ def record_score(
     actor: str = "",
 ) -> Dict[str, Any]:
     """算分并落单一账本。space_id 必填（无归属不落账，fail-closed）。"""
-    space_id = str(space_id or "").strip()
-    if not space_id:
+    errors: dict = {}
+    space_text, space_error = _probe(
+        lambda: str(space_id or "").strip(), errors, "space_error")
+    space_id = space_text or ""
+    verdict = _llm_eval_judge(
+        "require_space", space_id or "global_legacy",
+        {"space_error": space_error,
+         "space_nonempty": bool(space_id)})
+    if verdict.get("error"):
+        raise errors[verdict["error"]]
+    if verdict.get("code"):
         raise LlmEvalError("space_id 必填：评估分数必须有 Space 归属")
-    scored = score_local(metric, output, reference=reference, regex=regex)
+    scored = _score_local(
+        metric, output, reference, regex, space_id)
     from src._time import utc_now
 
     created_at = utc_now().isoformat()
     connection = _connect()
     try:
+        field_errors: dict = {}
+        field_texts = {}
+        field_params: Dict[str, Any] = {}
+        for field, raw in (("dataset", dataset), ("model", model),
+                           ("actor", actor)):
+            text, error = _probe(
+                lambda raw=raw: str(raw or ""),
+                field_errors, f"{field}_error")
+            field_texts[field] = text or ""
+            field_params[f"{field}_error"] = error
+            field_params[f"{field}_length"] = len(field_texts[field])
+        verdict = _llm_eval_judge(
+            "record_fields", space_id, field_params)
+        if verdict.get("error"):
+            raise field_errors[verdict["error"]]
+        cuts = verdict["cuts"]
         with _lock:
             cursor = connection.execute(
                 "INSERT INTO llm_eval_scores "
@@ -169,9 +324,9 @@ def record_score(
                     space_id,
                     scored["metric"],
                     scored["value"],
-                    str(dataset or "")[:128],
-                    str(model or "")[:128],
-                    str(actor or "")[:128],
+                    field_texts["dataset"][:cuts[0]],
+                    field_texts["model"][:cuts[1]],
+                    field_texts["actor"][:cuts[2]],
                 ),
             )
             connection.commit()

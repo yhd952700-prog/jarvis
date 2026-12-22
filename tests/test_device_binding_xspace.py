@@ -53,8 +53,14 @@ def test_pair_logic_via_node(tmp_path):
     pair_err = INDEX[INDEX.index("function pairErr"):
                      INDEX.index("/* 系统推送订阅登记")]
     start = INDEX.index("async function pairLoad")
+    # pairSnapshot/pairSyncText 在 cross-device-final 段之后（结构化
+    # 快照段），旧抽段止于该标记会漏掉它们，harness 里 pairSnapshot
+    # 未定义。补抽 pairSyncText..pairAction（不含 pairSyncStart 的
+    # 定时器/document 依赖），断言不变。
+    snapshot = INDEX[INDEX.index("function pairSyncText"):
+                     INDEX.index("function pairAction")]
     segment = decl + "\n" + pair_err + INDEX[
-        start:INDEX.index("/* cross-device-final", start)]
+        start:INDEX.index("/* cross-device-final", start)] + snapshot
     harness = tmp_path / "harness.mjs"
     harness.write_text(
         """

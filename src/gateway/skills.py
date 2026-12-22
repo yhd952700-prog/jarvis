@@ -2018,7 +2018,10 @@ def export_skill(
             read_installed_files(skill_id, space_id),
             skill_id=skill_id,
             name=str(record.get("name") or skill_id),
-            version=str(record.get("version") or ""),
+            # SKILL.md 的 version 是可选字段：未声明版本的已安装技能
+            # 同样能导出，清单里如实记 0.0.0（未版本化）；声明了非法
+            # 版本仍由 build_share_package 拒绝，不静默改写。
+            version=str(record.get("version") or "").strip() or "0.0.0",
             space_id=space_id,
             signer=signer,
             exported_at=_dt.datetime.now(_dt.timezone.utc).isoformat(),

@@ -385,9 +385,11 @@ def require_model_manager(payload=Depends(require_bearer_payload)):
     # 仅真实账号节点享有账号作用域；合成节点（老工具令牌）不得因此提权。
     if ctx.node.source != "standalone" and ctx.has_scope(_accounts.SCOPE_MODEL_MANAGE):
         return payload
+    # 定稿契约：权限拒绝一律中性文案（NEUTRAL_FORBIDDEN_MESSAGE），
+    # 不泄露角色/层级/授权路径信息；可读性由中性文案本身承担。
     raise HTTPException(
         status_code=403,
-        detail="只有管理员或获授权账号可以修改模型配置，请联系管理员后重试",
+        detail=_accounts.NEUTRAL_FORBIDDEN_MESSAGE,
     )
 
 

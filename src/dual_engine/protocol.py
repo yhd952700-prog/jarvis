@@ -378,6 +378,23 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "org.template": _op_method(1),
     "skill.dependency": _op_method(1),
     "skill.record": _op_method(1),
+    "skill.draft_review": _op_method(1),
+    "knowledge.chunk": _op_method(1),
+    "upgrade.file_manifest": _op_method(1),
+    "markdown.structure": _op_method(1),
+    "content.patrol": _op_method(1),
+    "research.deep": _op_method(1),
+    "cost.cli": _op_method(1),
+    "org.cli": _op_method(1),
+    "solution.cli": _op_method(1),
+    "reminders.cli": _op_method(1),
+    "plan.steps": _op_method(1),
+    "radar.ingest": _op_method(1),
+    "evaluation.llm_eval": _op_method(1),
+    "code.graph": _op_method(1),
+    "briefing.morning": _op_method(1),
+    "brief.daily": _op_method(1),
+    "chaos.drill": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

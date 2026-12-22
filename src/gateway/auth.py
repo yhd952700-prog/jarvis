@@ -1330,6 +1330,9 @@ def _issue_token_pair(principal, identity, client, permissions, scope, auth_meth
         "scope": scope,
         # 认证方式随令牌走：本机会话（回环直达）免离席锁墙，密码登录不变。
         "auth_method": auth_method,
+        # 签发来源：登录/激活签发是新鲜认证（离席锁 iat 基线），
+        # refresh 换发会被 jwt 层改写为 grant=refresh，不破锁。
+        "grant": auth_method,
         # 账号树 epoch：权限/停用/Key 归属变化会 +1，刷新时比对，旧 refresh
         # 因此"下一次刷新即失效"，不需要等重新登录。
         "account_epoch": _account_epoch(principal),

@@ -987,13 +987,15 @@ class JWTHandler:
             if not claimed:
                 raise jwt.InvalidTokenError("Refresh token has been revoked")
 
-        # Create new token pair
+        # Create new token pair. grant=refresh 标记刷新签发：离席锁
+        # 的新鲜认证基线只认非 refresh 令牌的 iat，刷新不是再认证、
+        # 不破锁（idle_lock.check_locked）。
         return self.create_token_pair(
             subject=payload.sub,
             scopes=payload.scopes,
             roles=payload.roles,
             permissions=payload.permissions,
-            metadata=payload.metadata,
+            metadata={**(payload.metadata or {}), "grant": "refresh"},
             device_id=payload.device_id,
             session_id=payload.session_id,
             ip_address=payload.ip_address,

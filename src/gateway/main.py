@@ -78,8 +78,15 @@ from ..version import APP_VERSION  # noqa: E402
 # 延迟导入：``import prometheus_client`` 会在导入期构造 PlatformCollector，
 # 其中的 ``platform.system()`` 在 Windows 上要拉起一次 ``cmd /c ver``，实测
 # 单独吃掉 0.5–1.1s（高负载下更久），而它只服务 /v1/metrics/prometheus。
-# 改为后台预热（见 ``_warm_chat_stack``）：就绪前不付这笔成本；预热完成前
-# 的极短窗口内请求不被计数，但请求处理本身完全不受影响。
+# 改为后台预热（见 ``_warm_chat_stack``）：就绪前不付这笔成本。
+# 但 /v1/metrics 的 http 段（计数+延迟窗）不依赖 prometheus：轻量
+# http_latency 模块顶层导入，中间件从第一个请求起如实计数——此前
+# 延迟窗随 prometheus 一起推迟，预热未完成时 http 段恒 0（监控失明）。
+from ..observability.http_latency import (  # noqa: E402
+    endpoint_template as _http_endpoint_template,
+    record_http_latency as _record_http_latency,
+)
+
 _RECORD_HTTP_REQUEST = None
 _get_metric_collector = None
 _metrics_import_attempted = False
@@ -92,7 +99,7 @@ def _ensure_http_metrics() -> None:
         return
     _metrics_import_attempted = True
     try:  # pragma: no cover - depends on the optional prometheus_client package
-        from ..observability.metrics import record_http_request as _recorder
+        from ..observability.metrics import record_http_prometheus as _recorder
     except Exception:  # metrics unavailable here; the endpoint 503s anyway
         _recorder = None
     _RECORD_HTTP_REQUEST = _recorder
@@ -3410,8 +3417,18 @@ def get_app() -> FastAPI:
         # idle window (H片F). Never import it inline here: this runs on
         # the event loop, and waiting on the import lock while a
         # background thread imports the same chain freezes every
-        # request (Windows L06 HTTP 0). Requests before warmup are
-        # simply not counted; request handling is unaffected.
+        # request (Windows L06 HTTP 0).
+        # 延迟窗不依赖 prometheus 预热：轻量模块已顶层导入，每请求
+        # 无条件计数（/v1/metrics http 段从第一个请求起如实反映）；
+        # prometheus 家族预热完成后才喂，且只喂家族不重复记延迟窗。
+        try:
+            _record_http_latency(
+                _http_endpoint_template(request.scope),
+                response.status_code,
+                process_time,
+            )
+        except Exception as exc:  # pragma: no cover - never fail a request
+            logger.warning(f"http latency instrumentation failed: {exc}")
         if _RECORD_HTTP_REQUEST is not None:
             try:
                 _RECORD_HTTP_REQUEST(

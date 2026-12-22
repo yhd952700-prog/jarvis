@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 169 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 186 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3039,6 +3039,296 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   global_legacy 信封），
   Python 判定已删、核心不可用 fail-closed
   （不编造记录判定、不落盘）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine skill draft review judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/skill-draft-review-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  技能草稿复盘判定（可复盘终态门、子任务/步骤分区、
+  outcome 推导、证据选取序与错误去重、400 字证据截断上限、
+  id 去重与 20 上限、员工归属键优先、步骤证据键优先、
+  含转换错误重放）
+  自 Python gateway/skill_draft_review.py 移入本核
+  （Python 适配 src/dual_engine/skill_draft_review.py，
+  仅 typed facts 与等值令牌进 IPC，
+  标题、证据、错误、名称与 id 原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造复盘、wrapper 转 failed）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine knowledge chunk judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/knowledge-chunk-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  知识摄入分块判定（固定窗偏移与 overlap 归一、句界分组、
+  标题层级栈、段落/表格/代码块划分、分组上限、超长硬切、
+  短父级导语并入、跨页句拼接、含转换错误重放）
+  自 Python knowledge/chunker.py 移入本核
+  （Python 适配 src/dual_engine/knowledge_chunk.py，
+  仅 typed facts 与字符类串进 IPC，
+  正文与标题原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造分块、不摄入）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine upgrade file manifest judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/upgrade-file-manifest-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  升级包文件级清单判定（条目形状、path 在位、safe-relpath 结果、
+  sha256 六十四位十六进制、size 有效性、空/重复清单、
+  缺失/多出/大小/哈希 problems 序与截断、checked_bytes 摘要、
+  含转换错误重放）
+  自 Python upgrade/filemanifest.py 移入本核
+  （Python 适配 src/dual_engine/upgrade_file_manifest.py，
+  仅 typed facts 进 IPC，
+  路径与 sha 原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造清单判定、拒绝升级）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine markdown structure judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/markdown-structure-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  Markdown 结构判定（顶层标题/段落选取、空标题跳过与分类重置、
+  图片-only 段不作首段、行内去标记组装、无序条目嵌套扁平收、
+  有序/引用内不收、条目首段正文、空条目过滤）
+  自 Python common/markdown_structure.py 移入本核
+  （Python 适配 src/dual_engine/markdown_structure.py，
+  仅 typed facts 进 IPC，
+  原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造结构判定）
+  （80000 例差分对拍 0 不一致）。
++ Paperclip dual-engine deep research judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/deep-research-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  深度研究判定（子问题选取、轮次/结果数钳制、跟进词排序与
+  首个未含选取、来源去重计数、深读数钳制、终局聚合）
+  自 Python ai/deep_research.py 移入本核
+  （Python 适配 src/dual_engine/deep_research.py，
+  仅 typed facts 进 IPC，
+  问题/标题/词/URL 原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造研究判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine cost CLI judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/cost-cli-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  成本CLI判定（overview/breakdown/daily/period聚合、
+  预算remaining/pct_used与存在判定、告警展平、
+  forecast日总计排序与投影round聚合、Python
+  round-half-even语义）
+  自 Python cli/cost_commands.py 移入本核
+  （Python 适配 src/dual_engine/cost_cli.py，
+  仅 typed facts 进 IPC，
+  日期/分类/预算名原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine solution CLI judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/solution-cli-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  方案CLI判定（模板list category/search过滤、
+  name.lower排序、offset/limit切片分页、
+  info/deploy/status/configure/metrics存在门、
+  deploy config真值选取、status uptime
+  max/round与Python语义、metrics键选取序）
+  自 Python cli/solution_commands.py 移入本核
+  （Python 适配 src/dual_engine/solution_cli.py，
+  仅 typed facts 进 IPC，
+  方案名/描述/标签/config/metrics值原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine reminders CLI judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/reminders-cli-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  提醒CLI判定（list收集排序reverse、状态标签
+  missed/completed区分、重复标签、active门、
+  计数聚合、failures合并排序截limit、
+  dead-letter过滤回落排序、history排序
+  ack/status标签、--limit正整数门）
+  自 Python tasks/reminders_cli.py 移入本核
+  （Python 适配 src/dual_engine/reminders_cli.py，
+  仅 typed facts 进 IPC，
+  提醒标题/用户/错误原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine plan steps judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/plan-steps-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  计划步骤校验判定（空/超50步门、逐条dict形状、
+  title/what非空、assignee五角色集、risk三档集、
+  targets字符串列表门、reversible/approval_required
+  真值判定）
+  自 Python gateway/plans.py 移入本核
+  （Python 适配 src/dual_engine/plan_steps.py，
+  仅 typed facts 进 IPC，
+  步骤标题/内容/目标/bot_id原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine radar ingest judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/radar-ingest-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  雷达信号登记校验判定（space非空、kind五类集、
+  label非空、favorable up/down集、series空/超500/
+  样本合法门、schedule空/超200/区间dict形状、
+  区间时间解析与end晚于start门、file路径非空）
+  自 Python ai/opportunity_radar.py 移入本核
+  （Python 适配 src/dual_engine/radar_ingest.py，
+  仅 typed facts 进 IPC，
+  space/label/kind/file_path与区间标签原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine llm eval judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/llm-evaluation-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  LLM评估校验判定（metric五类白名单、output字符串门、
+  equals/contains/levenshtein必填reference、
+  opik import门先于regex模式门、算分失败包装、
+  有限值门、结果name回落、记录space非空、
+  dataset/model/actor 128字记录字段截断）
+  自 Python evaluation/llm_eval.py 移入本核
+  （Python 适配 src/dual_engine/llm_eval_judgement.py，
+  仅 typed facts 进 IPC，
+  metric/output/reference/regex/结果与记录字段原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine code graph judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/code-graph-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  代码图谱判定（space非空门、status built/available/计数纳入、
+  未建图门、concept非空门、节点按id去重末位胜首位序、
+  label/id子串匹配、链接source/target选取、
+  callers calls关系+target过滤、build root-exe-space门序与
+  成功/回落/失败结局）
+  自 Python ai/code_graph.py 移入本核
+  （Python 适配 src/dual_engine/code_graph_judgement.py，
+  仅 typed facts 进 IPC，
+  concept/节点label-id/链接/root/路径原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine morning briefing judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/morning-briefing-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  晨间简报判定（昨日例程成功/失败计数与失败前5选取、
+  今日例程启用/窗口/排序、今日提醒daily/weekly/once选取与排序、
+  日历段存在、待审批计数/标题后缀、各数据源降级段序与空日兜底、
+  例程模板匹配/状态/启用停用结局）
+  自 Python tasks/briefing.py 移入本核
+  （Python 适配 src/dual_engine/morning_briefing_judgement.py，
+  仅 typed facts 进 IPC，
+  owner/例程名/提醒标题/日程标题/审批标题/错误原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine daily brief judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/daily-brief-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  四源每日简报判定（邮箱未接通门/未读前5与溢出、日历空日、
+  热点开关门/无来源降级/前5、待办标题剥离与双源错误优先级/空兜底、
+  四节组装序）
+  自 Python tasks/morning_brief.py 移入本核
+  （Python 适配 src/dual_engine/daily_brief_judgement.py，
+  仅 typed facts 进 IPC，
+  owner/发件人/主题/摘要/日程标题/热点标题/待办原文/错误原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine chaos drill judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/chaos-drill-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  故障自愈演练判定（替身就绪/计数递增、断网错误与队列保留、
+  恢复ok、磁盘分类与原文件完好、锁busy与行数完整性、
+  场景成败/detail来源/错误300截断/duration取整、报告counts与分档）
+  自 Python reliability/chaos_drill.py 移入本核
+  （Python 适配 src/dual_engine/chaos_drill_judgement.py，
+  仅 typed facts 进 IPC，
+  错误/detail原文/路径/队列内容不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine org CLI judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/org-cli-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  组织CLI判定（组织树根/子队选取与递归序、经理存在与
+  成员计数、队/成员名称排序、成员过滤、增删门、角色
+  层级计数、容量过滤/求和/均值与Python
+  round-half-even语义、绩效scope选取）
+  自 Python cli/org_commands.py 移入本核
+  （Python 适配 src/dual_engine/org_cli.py，
+  仅 typed facts 进 IPC，
+  队名/人名/邮箱/描述原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine content patrol judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/content-patrol-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  内容巡检判定（条目完成判定、编号重复/完成超计划/逾期/停摆/
+  自报汇总不符异常判定与顺序、进度与分组聚合）
+  自 Python tasks/content_patrol.py 移入本核
+  （Python 适配 src/dual_engine/content_patrol.py，
+  仅 typed facts 进 IPC，
+  条目编号/标题/分组/状态原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造巡检判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 

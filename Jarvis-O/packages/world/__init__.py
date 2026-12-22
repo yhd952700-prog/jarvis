@@ -10,7 +10,6 @@ from src.ai.world_interface import (
     WorldRequest,
     WorldAdapter,
     FilesystemAdapter,
-    ShellAdapter,
 )
 
 __all__ = [
@@ -18,5 +17,4 @@ __all__ = [
     "WorldRequest",
     "WorldAdapter",
     "FilesystemAdapter",
-    "ShellAdapter",
 ]

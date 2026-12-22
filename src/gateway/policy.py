@@ -210,7 +210,16 @@ def _idle_lock_precheck(payload) -> None:
     except Exception:  # noqa: BLE001 - 离席锁模块不可用时不阻断既有认证面
         return
     try:
-        state = check_locked(subject)
+        # 新鲜认证基线：非 refresh 令牌的 iat 是一次认证活动（见
+        # idle_lock.check_locked）；refresh 令牌 grant=refresh 不破锁。
+        grant = ""
+        if isinstance(metadata, dict):
+            grant = str(metadata.get("grant") or "")
+        state = check_locked(
+            subject,
+            token_iat=getattr(payload, "iat", None),
+            token_grant=grant,
+        )
     except Exception:  # noqa: BLE001 - 锁状态读取失败按未锁定处理，不炸请求
         return
     if state is None:

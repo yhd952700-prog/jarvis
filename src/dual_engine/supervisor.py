@@ -612,7 +612,23 @@ class SidecarSupervisor:
             if candidate is None or id(candidate) in seen:
                 continue
             seen.add(id(candidate))
-            self._capture_descendants(candidate.proc)
+            # Owner tick must survive a transient scan
+            # failure (160B): 158B guarded the aux threads
+            # running this same tick, but the monitor loop
+            # and every wait segment (137B-157B) still took
+            # the Exception -- the monitor died over a
+            # healthy RUNNING child (FAILED/manual-restart,
+            # crash recovery gone) and a wait segment
+            # aborted, for a failure the next cadence tick
+            # heals. Guard per candidate so one tree's
+            # failure never skips the rest; log and rescan
+            # on cadence, fences unchanged.
+            try:
+                self._capture_descendants(candidate.proc)
+            except Exception:
+                logger.exception(
+                    "dual-engine supervised-tree capture "
+                    "failed; retrying")
 
     # -- introspection ----------------------------------------------------
 
@@ -1893,6 +1909,10 @@ class SidecarSupervisor:
             # must not keep reporting the previous child's value
             # beside FAILED/no child.
             self.cold_start_ms = None
+        with self._manual_start_owner_tick(generation):
+            self._start_locked_inner(generation)
+
+    def _start_locked_inner(self, generation: int) -> None:
         try:
             # Inside the landing (109B): STARTING was set --
             # and the state observer notified, user code
@@ -1903,7 +1923,17 @@ class SidecarSupervisor:
             # only timed out, plain start refuses STARTING).
             # The BaseException landing below owns it
             # exactly as an interrupted verify/spawn.
-            self._set_state(SupervisorState.STARTING)
+            # Owner through the STARTING notify (151B):
+            # 150B's tick is cooperative on this thread, so
+            # an observer blocking in this notify -- user
+            # code, the 127B-131B blocking-notify faces --
+            # suspended capture/reap for exactly its block
+            # while the generation bump already fenced the
+            # old reaper. Land, stand the tick on its own
+            # thread for the notify, then notify.
+            if self._land_state(SupervisorState.STARTING):
+                self._notify_with_manual_start_owner(
+                    SupervisorState.STARTING)
             # One startup deadline for verify + spawn: verifying
             # first with its own up-to-startup_timeout budget let
             # a single start take ~2x the configured bound.
@@ -2182,7 +2212,10 @@ class SidecarSupervisor:
             # the monitor respawn path already makes.
             killed = self._kill_child(child)
             if not killed or not self._join_pump_threads(
-                    (child,)):
+                    (child,),
+                    tick=getattr(
+                        self._spawn_stop_local,
+                        "shutdown_reap_tick", None)):
                 # Survivor under the latch (kill survivor, or
                 # pumps blocked on a pipe-holding descendant,
                 # 98B): keep it as the reported child in
@@ -2202,7 +2235,39 @@ class SidecarSupervisor:
                 self._land_failed_with_cleanup(
                     generation, preserve_failed=False)
             else:
-                self._set_state(SupervisorState.STOPPED)
+                # Owner through the STOPPED notify (152B):
+                # this fence never checks for a standing
+                # survivor before landing STOPPED over it,
+                # and the notify is observer user code on
+                # the one owner thread -- blocking there
+                # suspended the cooperative tick while a
+                # standing orphan spawned a setsid
+                # descendant and died uncaptured, STOPPED
+                # beside the live descendant with
+                # orphaned=[] (the 151B STARTING face on
+                # the install fence). Land, stand the tick
+                # independently for the notify, then raise.
+                # Owner after the notify too (153B): the
+                # tick leaves with the start segment, so a
+                # survivor still standing through the fence
+                # (held/unkillable) was left with no reaper
+                # once the start raised -- every other
+                # survivor landing hands it to the cleanup
+                # reaper (127B). Stand that reaper in the
+                # notify's finally (an observer
+                # BaseException keeps the handoff too); it
+                # reaps only, under the STOPPED truth.
+                try:
+                    if self._land_state(
+                            SupervisorState.STOPPED):
+                        self._notify_with_manual_start_owner(
+                            SupervisorState.STOPPED)
+                finally:
+                    self._stand_cleanup_reaper_or_handoff(
+                        generation,
+                        preserve_failed=False,
+                        landed_states=(
+                            SupervisorState.STOPPED,))
             raise SidecarError(
                 ErrorCode.SIDECAR_UNAVAILABLE,
                 "sidecar_emergency_stopped: restart required",
@@ -2216,7 +2281,10 @@ class SidecarSupervisor:
             # as the mid-spawn abort does.
             killed = self._kill_child(child)
             if not killed or not self._join_pump_threads(
-                    (child,)):
+                    (child,),
+                    tick=getattr(
+                        self._spawn_stop_local,
+                        "shutdown_reap_tick", None)):
                 with self._lock:
                     self._child = child
                     self._ever_started = True
@@ -2238,14 +2306,39 @@ class SidecarSupervisor:
                     self._last_error = (
                         "sidecar stopped during startup; "
                         "manual restart required")
-                self._set_state(SupervisorState.STOPPED)
+                # Plain-stop twin of the latched fence
+                # above (152B/153B): same unchecked
+                # standing survivor, same blocking STOPPED
+                # notify on the one owner thread, same
+                # cleanup-reaper handoff in its finally.
+                try:
+                    if self._land_state(
+                            SupervisorState.STOPPED):
+                        self._notify_with_manual_start_owner(
+                            SupervisorState.STOPPED)
+                finally:
+                    self._stand_cleanup_reaper_or_handoff(
+                        generation,
+                        preserve_failed=False,
+                        landed_states=(
+                            SupervisorState.STOPPED,))
             raise _SpawnAbortedByStop(
                 ErrorCode.SIDECAR_UNAVAILABLE,
                 "sidecar_stopped: stop requested during "
                 "startup; manual restart required",
                 retryable=True,
             )
-        self._capture_descendants(child.proc)
+        # Best-effort (161B): a transient scan failure
+        # aborted the install of a healthy child; the
+        # monitor capture cadence records the tree.
+        # Inline, not the classmethod helper: this face
+        # calls through the instance, as before.
+        try:
+            self._capture_descendants(child.proc)
+        except Exception:
+            logger.exception(
+                "dual-engine install descendant capture "
+                "failed; continuing")
         with self._lock:
             # Bless this install under the current stop
             # generation (63B): a stop intent landing after
@@ -2332,7 +2425,11 @@ class SidecarSupervisor:
                 self._monitor = None
             killed = self._kill_child(child)
             if killed:
-                self._join_pump_threads((child,))
+                self._join_pump_threads(
+                    (child,),
+                    tick=getattr(
+                        self._spawn_stop_local,
+                        "shutdown_reap_tick", None))
             with self._lock:
                 self._last_error = (
                     f"sidecar monitor failed to start: {exc}"
@@ -2678,6 +2775,14 @@ class SidecarSupervisor:
             next_reap[0] = (
                 time.monotonic()
                 + self._orphan_reap_interval_s)
+            # Capture before the reap kill/prune below
+            # (148B), not only on the capture cadence: a
+            # descendant spawned since the last capture
+            # tick would otherwise be orphaned uncaptured
+            # by this very kill of its parent.
+            next_capture[0] = (
+                time.monotonic() + self._capture_interval_s)
+            self._capture_supervised_trees()
             target = getattr(
                 self._spawn_stop_local,
                 "shutdown_reap_target", None)
@@ -2774,6 +2879,57 @@ class SidecarSupervisor:
                     "sidecar monitor/respawn did not exit after "
                     "stop; manual restart required")[:300]
             changed = self._land_state(SupervisorState.FAILED)
+            # Survivor handoff (154B): 153B stood a cleanup
+            # reaper for the install fence's STOPPED
+            # standing orphan and 127B stands the reaper
+            # before the notify on every FAILED survivor
+            # landing, but this landing only landed FAILED,
+            # notified and returned -- a cleanup start here
+            # necessarily stands down while the fenced
+            # monitor still lives (blocked in observer user
+            # code past the join bound), and when that
+            # monitor later exits through the generation
+            # fence nobody handed the standing
+            # survivor/orphan to a reaper, so it stayed
+            # alive and unsupervised after becoming
+            # killable, is_fully_stopped never clean, until
+            # a manual restart happened to retry the kill.
+            # Stand the handoff before the notifies (an
+            # observer block or BaseException keeps it, the
+            # 127B order): a tracked aux waits the fenced
+            # monitor out, then -- only while this stop's
+            # generation and FAILED truth still stand, a
+            # later lifecycle action owns its own landing
+            # -- clears only that monitor's pointer and
+            # stands the cleanup reaper (reap only, never
+            # a respawn, the stop survivor landing's
+            # preserve terms). A failed aux start keeps
+            # the pre-154B landing, never a stop refused
+            # over its own handoff thread.
+            def handoff_cleanup_reaper() -> None:
+                # Owner tick through the join (156B): a
+                # bare join left the standing orphan
+                # capture/reap-ownerless while the fenced
+                # monitor blocked in observer user code.
+                if not self._join_fenced_monitor_with_owner_tick(
+                        monitor, generation,
+                        (SupervisorState.FAILED,)):
+                    return
+                self._stand_cleanup_reaper_after_handoff(
+                    monitor, generation,
+                    preserve_failed=(
+                        was_failed and preserve_failed),
+                    landed_states=(SupervisorState.FAILED,))
+
+            try:
+                self._start_aux_thread(
+                    "dual-engine-sidecar-stop-monitor-handoff",
+                    handoff_cleanup_reaper)
+            except Exception:
+                logger.exception(
+                    "dual-engine sidecar stop monitor "
+                    "handoff failed to start; survivor "
+                    "stays manual-restart")
             notify_stopping()
             if changed:
                 self._notify_state(SupervisorState.FAILED)
@@ -2785,8 +2941,20 @@ class SidecarSupervisor:
         # it reported fully-stopped clean beside the live
         # orphan. Still-alive pumps take the honest FAILED
         # landing below with the child retained.
-        pumps_ok = self._join_pump_threads(
-            (child, spawning, *survivors))
+        # Owner tick through the pump join too (148B):
+        # 141B/143B freed the kill/drain/monitor-join
+        # waits above, but this final bounded join still
+        # waited tickless -- a held orphan spawning a
+        # setsid descendant and dying inside it left the
+        # descendant uncaptured holding the orphan's
+        # pipe, the cleanup sweep blind to it and the
+        # stop never clean. No drain target stands here:
+        # every standing survivor is the stop's to reap.
+        pumps_ok = with_reap_tick(
+            lambda: self._join_pump_threads(
+                (child, spawning, *survivors),
+                tick=reap_tick),
+            None)
         with self._lock:
             # Survivors standing now, group-aware (81B): the
             # snapshot above can miss one the monitor appended
@@ -4194,6 +4362,36 @@ class SidecarSupervisor:
             captured.update(found)
 
     @classmethod
+    def _capture_descendants_best_effort(
+            cls, proc: subprocess.Popen) -> bool:
+        """Capture, surviving a transient scan failure (161B).
+
+        158B-160B guarded the aux ticks, spawn pumps and
+        the monitor owner tick, but the scan's direct
+        faces stayed unguarded: the verdict refresh in
+        _process_group_alive raised out of status() /
+        is_fully_stopped() / the reap prune / the
+        monitor's FAILED and cleanup branches, the
+        pre-signal capture in _signal_process_group meant
+        the kill signal was never sent, and the install /
+        shutdown-drain entry captures aborted a healthy
+        install or a stop before its sweep. A transient
+        failure heals on the next cadence scan (0.25s
+        capture tick); log it and let the caller proceed
+        on the snapshot already held. False on failure so
+        verdict callers can fail closed instead of
+        reading clean over an unscanned tree.
+        BaseException is not swallowed."""
+        try:
+            cls._capture_descendants(proc)
+        except Exception:
+            logger.exception(
+                "dual-engine descendant capture scan "
+                "failed; continuing on held snapshot")
+            return False
+        return True
+
+    @classmethod
     def _descendant_snapshot(
             cls, proc: subprocess.Popen) -> tuple[tuple[int, int], ...]:
         with cls._descendant_lock:
@@ -4223,7 +4421,22 @@ class SidecarSupervisor:
 
         def _loop() -> None:
             while not stop.is_set():
-                cls._capture_descendants(proc)
+                # Aux ownership must survive a transient
+                # scan failure (158B): this loop has no
+                # monitor-style death landing (117B), so an
+                # Exception here killed capture silently
+                # for the rest of the spawn / shutdown /
+                # verify wait and a setsid descendant
+                # spawned after it died uncaptured beside
+                # a clean-reported sweep. Log and rescan
+                # on the same cadence; the stop / dead
+                # exits below are unchanged.
+                try:
+                    cls._capture_descendants(proc)
+                except Exception:
+                    logger.exception(
+                        "dual-engine descendant capture scan "
+                        "failed; retrying")
                 if proc.poll() is not None and (
                         not until_stopped
                         or not cls._process_group_alive(proc)):
@@ -4266,15 +4479,42 @@ class SidecarSupervisor:
             raise
         return stop, thread
 
-    @staticmethod
     def _stop_descendant_capture(
+            self,
             capture: tuple[threading.Event, threading.Thread] | None,
     ) -> None:
+        """Stop a capture loop, ticking the standing owner
+        through the join (157B).
+
+        Every wait segment around the reap ticks its owner
+        (137B-156B), but this join still waited bare: a
+        capture loop blocked in its /proc scan holds the
+        full 2s bound while the one owner thread -- manual
+        start (verify/spawn finally), monitor respawn
+        (spawn finally), plain stop (shutdown finally) --
+        sits tickless, so a standing orphan spawning a
+        setsid descendant and dying inside the join was
+        never captured while its ppid chain existed and
+        the landing behind the join pruned it beside the
+        live descendant (orphaned=[] over it). Slice the
+        join and tick the thread-local owner exactly as
+        the pump join does (148B); it throttles itself,
+        and caller faces that never stand one join exactly
+        as before."""
         if capture is None:
             return
         stop, thread = capture
         stop.set()
-        thread.join(timeout=2.0)
+        tick = getattr(
+            self._spawn_stop_local, "shutdown_reap_tick", None)
+        deadline = time.monotonic() + 2.0
+        while thread.is_alive():
+            if tick is not None:
+                tick()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(timeout=min(0.05, remaining))
 
     @classmethod
     def _descendants_alive(cls, proc: subprocess.Popen) -> bool:
@@ -4305,7 +4545,12 @@ class SidecarSupervisor:
         group/root signal at all -- that group is innocent;
         only the identity-verified captured descendants below
         are still signalled individually."""
-        cls._capture_descendants(proc)
+        # Best-effort capture (161B): a transient scan
+        # failure here meant the signal below was never
+        # sent and the kill raised over a live orphan.
+        # Signal the group and the held snapshot anyway;
+        # the next cadence scan heals the capture.
+        cls._capture_descendants_best_effort(proc)
         if os.name == "posix":
             if not cls._root_pid_reused(proc):
                 try:
@@ -4355,7 +4600,15 @@ class SidecarSupervisor:
             # (88B): its uncaptured in-group grandchild roots
             # capture now, before it can spawn a setsid
             # descendant and exit into a clean verdict.
-            cls._capture_descendants(proc)
+            # Fail closed on a transient scan failure
+            # (161B): the refresh raising here crashed
+            # status()/is_fully_stopped() and killed the
+            # monitor's FAILED/cleanup branches over a
+            # standing orphan; an unscanned tree is doubt,
+            # and doubt reads alive (the _group_alive
+            # probe-failure rule), never clean.
+            if not cls._capture_descendants_best_effort(proc):
+                return True
         return (cls._group_alive(proc)
                 or cls._descendants_alive(proc))
 
@@ -4498,8 +4751,27 @@ class SidecarSupervisor:
             proc=proc, token="",
             pump_threads=(reader,) if reader is not None else ())
         self._stand_containment_survivor(child)
-        if self._kill_child(child, wait_s=2.0) \
-                and self._join_pump_threads((child,)):
+        # The standing owner tick (150B manual start) must
+        # not reap this containment child from inside its
+        # own kill wait -- it registered as a survivor
+        # before the kill (108B), so exclude it exactly
+        # as the spawn containment does (146B); capture
+        # still covers its tree, and the pump join ticks
+        # on the same cadence.
+        previous_exclude = getattr(
+            self._spawn_stop_local, "reap_exclude_child", None)
+        self._spawn_stop_local.reap_exclude_child = child
+        try:
+            contained = self._kill_child(child, wait_s=2.0) \
+                and self._join_pump_threads(
+                    (child,),
+                    tick=getattr(
+                        self._spawn_stop_local,
+                        "shutdown_reap_tick", None))
+        finally:
+            self._spawn_stop_local.reap_exclude_child = (
+                previous_exclude)
+        if contained:
             self._clear_containment_survivor(child)
             return True
         with self._lock:
@@ -4778,6 +5050,16 @@ class SidecarSupervisor:
         try:
             deadline = time.monotonic() + verify_timeout
             while proc.poll() is None and not overflow:
+                # Owner tick through the verify wait (150B):
+                # a manual start beside a standing orphan
+                # stands it on the thread-local; caller
+                # faces that never stand it verify exactly
+                # as before. It throttles itself.
+                tick = getattr(
+                    self._spawn_stop_local,
+                    "shutdown_reap_tick", None)
+                if tick is not None:
+                    tick()
                 if time.monotonic() >= deadline:
                     break
                 try:
@@ -4929,7 +5211,9 @@ class SidecarSupervisor:
         # reap generation (thread-local, signature
         # unchanged); the spawning child itself stands in no
         # survivor registry yet, so the tick can only reap
-        # the orphan beside the dead child. Reap on the
+        # the orphan beside the dead child (a manual start
+        # stands the same generation for its segment,
+        # 150B). Reap on the
         # health-probe tick without shortening the startup
         # bound or installing early.
         reap_generation = getattr(
@@ -5148,8 +5432,59 @@ class SidecarSupervisor:
             # leaving the live child in no registry for the
             # start landing's cleanup reaper.
             self._stand_containment_survivor(child)
-            killed = self._kill_child(child)
-            if killed and self._join_pump_threads((child,)):
+            # Owner tick through the containment kill wait
+            # (146B), as through the ready/handshake waits
+            # above (139B) and the wedged-probe kill (145B):
+            # those waits freed, but a failed monitor
+            # respawn still blocked the one monitor thread
+            # in this containment -- the fixed 5s group
+            # sweep while the failed spawn's group is
+            # unkillable, plus the bounded pump join behind
+            # it -- with no tick, while the reap and capture
+            # cadences live in the loop it suspended. An
+            # orphan standing beside the crashed child that
+            # spawned a setsid descendant during the
+            # containment and then died was never captured
+            # while its ppid chain existed, so the
+            # survivor-blocked FAILED landing behind it
+            # pruned it beside the live descendant
+            # (orphaned=[] over it, the 143B loss on the
+            # spawn's own containment segment). Stand this
+            # spawn's reap tick on the thread-local
+            # _kill_child already reads (signature and
+            # injection faces unchanged, cadences the spawn
+            # wait's own) for exactly the kill and the join,
+            # without shortening either. The containment
+            # child itself stands as a survivor before its
+            # kill (108B), so the tick's reap must exclude
+            # it -- reaping it here would nest a second
+            # kill wait inside this one; capture still
+            # covers its tree. A manual start stands the
+            # same generation for its segment (150B).
+            previous_tick = getattr(
+                self._spawn_stop_local,
+                "shutdown_reap_tick", None)
+            previous_exclude = getattr(
+                self._spawn_stop_local,
+                "reap_exclude_child", None)
+            if reap_generation is not None:
+                self._spawn_stop_local.shutdown_reap_tick = (
+                    reap_tick)
+                self._spawn_stop_local.reap_exclude_child = (
+                    child)
+            try:
+                killed = self._kill_child(child)
+                pumps_ok = killed and self._join_pump_threads(
+                    (child,),
+                    tick=(reap_tick
+                          if reap_generation is not None
+                          else None))
+            finally:
+                self._spawn_stop_local.shutdown_reap_tick = (
+                    previous_tick)
+                self._spawn_stop_local.reap_exclude_child = (
+                    previous_exclude)
+            if pumps_ok:
                 # Pumps EOF-exit once the pipes close (95B):
                 # join boundedly so the FAILED landing that
                 # follows does not race a still-exiting pump
@@ -5191,7 +5526,24 @@ class SidecarSupervisor:
                 with self._lock:
                     if self._spawning_child is child:
                         self._spawning_child = None
-                self._stop_descendant_capture(capture)
+                # Owner tick through the capture-stop join
+                # (157B): a manual start already stands its
+                # tick on the thread-local (150B); a monitor
+                # respawn stands none there outside the
+                # containment segment, so stand this spawn's
+                # reap tick for exactly the join.
+                previous_tick = getattr(
+                    self._spawn_stop_local,
+                    "shutdown_reap_tick", None)
+                if previous_tick is None \
+                        and reap_generation is not None:
+                    self._spawn_stop_local.shutdown_reap_tick = (
+                        reap_tick)
+                try:
+                    self._stop_descendant_capture(capture)
+                finally:
+                    self._spawn_stop_local.shutdown_reap_tick = (
+                        previous_tick)
             except BaseException:
                 # Interrupted finally (134B): the success
                 # exit stood nothing above (spawned=True,
@@ -5303,6 +5655,32 @@ class SidecarSupervisor:
         with self._lock:
             self._diagnostics.append((child.diagnostic_seq, redacted))
 
+    def _record_diagnostic_from_pump(
+            self, child: _Child, line: str) -> None:
+        # A pump must survive a transient diagnostic
+        # failure (159B): 158B guarded the tick/scan
+        # segments of the handoff, notify-owner and
+        # descendant-capture aux threads, but the spawn
+        # stdout/stderr pumps -- aux threads whose blocked
+        # state is the 95B/98B pipe-holder survivor truth
+        # -- still died silently on an Exception here.
+        # A spawn that failed after its uncaptured setsid
+        # grandchild inherited the pipe was then contained
+        # kill-clean (empty group, empty snapshot, pump
+        # already dead), retained nowhere with no cleanup
+        # reaper, and manual restart spawned RUNNING
+        # beside the live pipe-holding orphan
+        # (orphaned=[], is_fully_stopped clean). Log and
+        # keep draining; the ready-line handling behind
+        # the record and the EOF exit are unchanged, and
+        # a BaseException still propagates untouched.
+        try:
+            self._record_diagnostic(child, line)
+        except Exception:
+            logger.exception(
+                "dual-engine sidecar diagnostic record "
+                "failed; pump keeps draining")
+
     def _pump_stdout(
         self, child: _Child, ready_queue: queue.Queue[str]
     ) -> None:
@@ -5312,7 +5690,7 @@ class SidecarSupervisor:
         # truncation. A ready line is far below the chunk cap.
         for line in iter(
                 lambda: child.proc.stdout.readline(65536), ""):
-            self._record_diagnostic(child, line)
+            self._record_diagnostic_from_pump(child, line)
             # Only actual ready events enter the ready queue:
             # queueing every stdout line (18B), then every
             # ready-shaped line ({"x":"ready"}), let a flooding
@@ -5345,7 +5723,7 @@ class SidecarSupervisor:
         assert child.proc.stderr is not None
         for line in iter(
                 lambda: child.proc.stderr.readline(65536), ""):
-            self._record_diagnostic(child, line)
+            self._record_diagnostic_from_pump(child, line)
 
     def _estop_escalation_requested(self) -> bool:
         """Emergency latch or global stop active (59B drain poll)."""
@@ -5415,7 +5793,18 @@ class SidecarSupervisor:
         # stand it drain exactly as before.
         reap_tick = getattr(
             self._spawn_stop_local, "shutdown_reap_tick", None)
-        self._capture_descendants(proc)
+        # Best-effort (161B): a transient scan failure
+        # aborted the drain before the shutdown RPC /
+        # stdin close / sweep, leaking the child in
+        # STOPPING; the until-stopped capture loop
+        # (158B-guarded) keeps scanning through the wait.
+        # Inline: instance face, as before.
+        try:
+            self._capture_descendants(proc)
+        except Exception:
+            logger.exception(
+                "dual-engine shutdown descendant capture "
+                "failed; continuing")
         if self._estop_escalation_requested():
             return self._kill_child(child)
         if proc.poll() is None and child.client is not None:
@@ -5692,10 +6081,10 @@ class SidecarSupervisor:
         propagates untouched once ownership is handed over.
         """
         changed = self._land_state(SupervisorState.FAILED)
-        with contextlib.suppress(Exception):
-            self._maybe_start_cleanup_monitor(
-                generation,
-                preserve_failed=preserve_failed)
+        self._stand_cleanup_reaper_or_handoff(
+            generation,
+            preserve_failed=preserve_failed,
+            landed_states=(SupervisorState.FAILED,))
         # A deferred earlier-state notify (the stop's
         # STOPPING, 128B) runs only now, with the reaper
         # already standing; its BaseException propagates
@@ -5784,6 +6173,236 @@ class SidecarSupervisor:
             raise
         return True
 
+    def _join_fenced_monitor_with_owner_tick(
+            self, monitor: threading.Thread, generation: int,
+            landed_states: tuple[SupervisorState, ...]) -> bool:
+        """Wait a fenced monitor out, ticking ownership (156B).
+
+        154B/155B stood the cleanup handoff auxes, but both
+        waited in a bare monitor.join(): while the fenced
+        monitor blocked in observer user code -- unbounded
+        -- the standing survivor/orphan had no capture or
+        reap owner at all, staying alive after becoming
+        killable although status promised
+        survivor_auto_recovery, and a setsid descendant it
+        spawned and then died beside in that window was
+        never captured while its ppid chain existed, so
+        the cleanup reaper stood behind the join swept
+        blind to it. Tick the cleanup reaper's own
+        semantics through the join -- capture on its
+        cadence, reap on the orphan cadence, never a
+        respawn: the FAILED face reaps child + survivors
+        (the cleanup loop's blocked reap), the STOPPED
+        face reaps the survivors beside the reported
+        child (its loop-top orphan reap). The generation /
+        landed-state fence and the child snapshot share
+        one lock segment, so a later lifecycle action
+        (which bumps the generation before it can install
+        anything) abandons this tick instead of the tick
+        reaping its fresh child. True when the monitor
+        exited with this landing still current, so the
+        caller stands the cleanup reaper as before.
+        """
+        next_capture = time.monotonic()
+        next_reap = time.monotonic()
+        while monitor.is_alive():
+            with self._lock:
+                if (generation != self._generation
+                        or self._state not in landed_states):
+                    return False
+            now = time.monotonic()
+            # Aux ownership must survive a transient tick
+            # failure (158B): this handoff thread has no
+            # monitor-style death landing (117B), so an
+            # Exception in the capture / reap tick killed
+            # it silently and, when the fenced monitor
+            # later exited, nobody stood the cleanup
+            # reaper -- the standing orphan stayed alive
+            # and unsupervised after becoming killable.
+            # Guard each tick segment, log and keep owning
+            # the join on the same cadences; the
+            # generation / landed-state fences above and
+            # below are outside the guards and unchanged.
+            if now >= next_capture:
+                next_capture = (
+                    now + self._capture_interval_s)
+                try:
+                    self._capture_supervised_trees()
+                except Exception:
+                    logger.exception(
+                        "dual-engine cleanup handoff capture "
+                        "tick failed; retrying")
+            if now >= next_reap:
+                next_reap = (
+                    now + self._orphan_reap_interval_s)
+                with self._lock:
+                    if (generation != self._generation
+                            or self._state
+                            not in landed_states):
+                        return False
+                    state = self._state
+                    child = self._child
+                try:
+                    if state is SupervisorState.FAILED:
+                        self._reap_blocked_survivor(child)
+                    else:
+                        self._reap_orphans(generation)
+                except Exception:
+                    logger.exception(
+                        "dual-engine cleanup handoff reap "
+                        "tick failed; retrying")
+            monitor.join(timeout=0.05)
+        with self._lock:
+            return (generation == self._generation
+                    and self._state in landed_states)
+
+    def _stand_cleanup_reaper_after_handoff(
+            self, monitor: threading.Thread | None,
+            generation: int,
+            *, preserve_failed: bool,
+            landed_states: tuple[SupervisorState, ...]) -> None:
+        """Stand the cleanup reaper once the fenced monitor
+        exited (154B/155B), or land its terminal truth
+        when the 156B join tick already reaped everything.
+
+        The tick can finish the reap before the monitor
+        exits; the cleanup start then stands down because
+        no survivor stands, and nobody lands the terminal
+        truth the cleanup loop would have landed -- FAILED
+        rested forever over a fully dead supervisor where
+        the stop intent owed STOPPED. When nothing stands
+        (no live survivor, no blocked pump, no other
+        monitor owning recovery) land exactly that truth
+        here: preserved FAILED stays FAILED, otherwise
+        STOPPED, child/survivor registries cleared as the
+        cleanup landing clears them.
+        """
+        with self._lock:
+            if (generation != self._generation
+                    or self._state not in landed_states):
+                return
+            if self._monitor is monitor:
+                self._monitor = None
+            spawning = self._spawning_child
+            if (spawning is not None
+                    and spawning is not self._child
+                    and spawning not in self._survivors
+                    and self._survivor_alive(spawning)):
+                # A held in-flight spawn is a standing
+                # survivor too; the cleanup candidates
+                # read child + survivors.
+                self._survivors.append(spawning)
+        with contextlib.suppress(Exception):
+            if self._maybe_start_cleanup_monitor(
+                    generation,
+                    preserve_failed=preserve_failed):
+                return
+        changed = False
+        with self._lock:
+            if (generation != self._generation
+                    or self._state not in landed_states
+                    or (self._monitor is not None
+                        and self._monitor.is_alive())):
+                return
+            candidates = [self._child, self._spawning_child,
+                          *self._survivors]
+            if any(self._survivor_alive(candidate)
+                   for candidate in candidates) or (
+                    self._pump_threads_alive(candidates)):
+                return
+            self._cleanup_survivor_only = False
+            self._recovery_blocked_by_survivor = False
+            self._child = None
+            self._survivors = []
+            self._monitor = None
+            if not preserve_failed:
+                self._last_error = None
+                changed = self._land_state(
+                    SupervisorState.STOPPED)
+        if changed:
+            self._notify_state(SupervisorState.STOPPED)
+
+    def _stand_cleanup_reaper_or_handoff(
+            self, generation: int, *,
+            preserve_failed: bool,
+            landed_states: tuple[SupervisorState, ...]) -> None:
+        """Stand the cleanup reaper, or hand off past a live
+        fenced monitor (155B).
+
+        154B stood an aux handoff on the stop monitor-join-
+        timeout FAILED landing, but the shared FAILED
+        landing above (manual-start spawn failure,
+        interrupted stop, install-fence survivor) and the
+        install fence's STOPPED finally only tried the
+        cleanup reaper once: while a fenced monitor still
+        lived (blocked in observer / probe user code) that
+        start necessarily stood down, and when the monitor
+        later exited through the generation fence nobody
+        handed the standing survivor/orphan to a reaper,
+        so it stayed alive and unsupervised after becoming
+        killable, is_fully_stopped never clean, until a
+        manual restart happened to retry the kill. Stand
+        the handoff before the landing's notify (an
+        observer block or BaseException keeps it, the 127B
+        order): a tracked aux waits the fenced monitor
+        out, then -- only while this landing's generation
+        and truth still stand, a later lifecycle action
+        owns its own landing -- clears only that monitor's
+        pointer and stands the cleanup reaper (reap only,
+        never a respawn). A failed aux start keeps the
+        pre-155B landing, never a landing refused over its
+        own handoff thread.
+        """
+        with contextlib.suppress(Exception):
+            if self._maybe_start_cleanup_monitor(
+                    generation,
+                    preserve_failed=preserve_failed):
+                return
+        with self._lock:
+            if (generation != self._generation
+                    or self._state not in landed_states):
+                return
+            monitor = self._monitor
+            candidates = [self._child, self._spawning_child,
+                          *self._survivors]
+        if not any(self._survivor_alive(candidate)
+                   for candidate in candidates):
+            return
+        if monitor is None or not monitor.is_alive():
+            # The fenced monitor exited between the stood-
+            # down start and this check: retry once with
+            # only its pointer cleared, never a successor's
+            # (156B terminal truth included: the survivor
+            # may have died in that same window).
+            self._stand_cleanup_reaper_after_handoff(
+                monitor, generation,
+                preserve_failed=preserve_failed,
+                landed_states=landed_states)
+            return
+
+        def handoff_cleanup_reaper() -> None:
+            # Owner tick through the join (156B): a bare
+            # join left the standing orphan capture/reap-
+            # ownerless while the fenced monitor blocked
+            # in observer user code.
+            if not self._join_fenced_monitor_with_owner_tick(
+                    monitor, generation, landed_states):
+                return
+            self._stand_cleanup_reaper_after_handoff(
+                monitor, generation,
+                preserve_failed=preserve_failed,
+                landed_states=landed_states)
+
+        try:
+            self._start_aux_thread(
+                "dual-engine-sidecar-cleanup-handoff",
+                handoff_cleanup_reaper)
+        except Exception:
+            logger.exception(
+                "dual-engine sidecar cleanup handoff "
+                "failed to start; survivor stays "
+                "manual-restart")
+
     def _maybe_start_orphan_reaper(self, generation: int) -> bool:
         """Start the monitor as an orphan-only reaper (122B).
 
@@ -5845,17 +6464,246 @@ class SidecarSupervisor:
             raise
         return True
 
+    @contextlib.contextmanager
+    def _manual_start_owner_tick(
+            self, generation: int) -> Iterator[None]:
+        """Capture/reap ownership through a manual start (150B).
+
+        137B-149B kept the orphan reap tick and the
+        descendant-capture cadence running through every
+        monitor-side wait and the reap's own kill waits,
+        but the manual start face still waited tickless:
+        a start entered beside a standing orphan (a
+        stale-respawn survivor appended after a completed
+        stop) fences the old reaper by the generation
+        bump above, then sits in the verify wait and the
+        spawn ready/handshake wait -- startup_timeout_s
+        default 10s, configurable to 3600s; the 139B
+        spawn tick only ran when a monitor respawn set
+        the reap generation -- and the install fence
+        kills behind them, with nobody capturing or
+        reaping the orphan. An orphan spawning a setsid
+        descendant during the long spawn and then dying
+        was never captured while its ppid chain existed,
+        so the monitor installed behind the start pruned
+        the dead orphan beside the live descendant:
+        RUNNING with orphaned=[] over it. Stand the same
+        cadences for exactly the start segment -- the
+        reap generation rides the thread-local into the
+        spawn (139B), the tick itself on the thread-local
+        the kill waits already read -- until the
+        installed monitor takes over; a nested start
+        restores the outer segment's standing tick.
+        """
+        next_reap = [time.monotonic()]
+        next_capture = [time.monotonic()]
+        # RLock, not Lock: a cooperative tick inside a
+        # kill wait re-enters owner_tick on the same
+        # thread (the reap's own kill reads the standing
+        # shutdown tick), where the cadence gates above
+        # make the nested pass a no-op -- a plain Lock
+        # deadlocked that face against itself.
+        tick_lock = threading.RLock()
+
+        def run_tick() -> None:
+            if time.monotonic() >= next_capture[0]:
+                next_capture[0] = (
+                    time.monotonic()
+                    + self._capture_interval_s)
+                self._capture_supervised_trees()
+            if time.monotonic() < next_reap[0]:
+                return
+            next_reap[0] = (
+                time.monotonic()
+                + self._orphan_reap_interval_s)
+            with self._lock:
+                if (generation != self._generation
+                        or not self._survivors
+                        or self._state
+                        is SupervisorState.STOPPING):
+                    return
+            self._reap_orphans(generation)
+
+        def owner_tick() -> None:
+            # Serialized (151B): the STARTING-notify aux
+            # thread runs this same tick while the owner
+            # thread blocks in the observer, and the
+            # cooperative faces resume it after -- one
+            # cadence state, never two reap passes at once.
+            with tick_lock:
+                run_tick()
+
+        previous_tick = getattr(
+            self._spawn_stop_local, "shutdown_reap_tick", None)
+        previous_reap_generation = getattr(
+            self._spawn_stop_local, "reap_generation", None)
+        previous_owner_tick = getattr(
+            self._spawn_stop_local,
+            "manual_start_owner_tick", None)
+        self._spawn_stop_local.shutdown_reap_tick = owner_tick
+        self._spawn_stop_local.reap_generation = generation
+        self._spawn_stop_local.manual_start_owner_tick = (
+            owner_tick)
+        try:
+            yield
+        finally:
+            self._spawn_stop_local.shutdown_reap_tick = (
+                previous_tick)
+            self._spawn_stop_local.reap_generation = (
+                previous_reap_generation)
+            self._spawn_stop_local.manual_start_owner_tick = (
+                previous_owner_tick)
+
+    def _notify_with_manual_start_owner(
+            self, state: SupervisorState) -> None:
+        """Manual-start notify with independent ownership
+        (151B STARTING, 152B install-fence STOPPED).
+
+        The 150B owner tick runs cooperatively on the
+        start thread's waits, but this notify is observer
+        user code on that same thread: while it blocks,
+        no wait polls the tick, the generation bump has
+        already fenced the old reaper, and a standing
+        orphan spawning a setsid descendant and dying
+        inside the block was never captured while its
+        ppid chain existed -- the monitor installed
+        behind the start then pruned it beside the live
+        descendant, RUNNING with orphaned=[] over it.
+        Every monitor-side blocking notify already stands
+        an independent owner first (127B-131B); stand the
+        start tick itself on a tracked aux thread for
+        exactly this notify, joined before the start
+        segment resumes the cooperative faces. The
+        install fence's STOPPED landing is the same shape
+        (152B): it never checks for a standing survivor
+        before landing STOPPED over it, so its notify
+        needs the same independent owner. A failed aux
+        start keeps the pre-151B notify, never a start
+        refused over its own ownership thread."""
+        tick = getattr(
+            self._spawn_stop_local,
+            "manual_start_owner_tick", None)
+        if tick is None:
+            self._notify_state(state)
+            return
+        done = threading.Event()
+
+        def run() -> None:
+            while True:
+                # Aux ownership must survive a transient
+                # tick failure (158B handoff twin): this
+                # owner thread has no death landing, so an
+                # Exception in the tick killed it silently
+                # and capture / reap stood ownerless for
+                # the rest of the observer block. Log and
+                # keep ticking until the notify returns.
+                try:
+                    tick()
+                except Exception:
+                    logger.exception(
+                        "dual-engine manual-start notify "
+                        "owner tick failed; retrying")
+                if done.wait(0.05):
+                    return
+
+        try:
+            aux = self._start_aux_thread(
+                "dual-engine-sidecar-manual-start-notify-owner",
+                run)
+        except Exception:
+            logger.exception(
+                "dual-engine sidecar manual-start notify "
+                "owner failed to start; notify runs "
+                "tickless")
+            self._notify_state(state)
+            return
+        try:
+            self._notify_state(state)
+        finally:
+            done.set()
+            aux.join()
+
+    @contextlib.contextmanager
+    def _capture_through_reap_kills(self) -> Iterator[None]:
+        """Capture cadence through the reap kill waits (149B).
+
+        137B-148B kept capture running through every wait
+        segment around the reap, but the reap's own kill
+        waits still suspended it: survivors are killed one
+        by one (0.25s group sweep each while unkillable) on
+        the one owner thread, and _kill_child only ticks
+        when a caller stood a tick on the thread-local --
+        the monitor-loop, backoff, estop and probe reap
+        faces stand none. A later orphan spawning a setsid
+        descendant and dying during the earlier survivors'
+        kill waits was never captured while its ppid chain
+        existed, so the reap reached it dead with an empty
+        snapshot and pruned it beside the live descendant.
+        Stand a capture-only tick for exactly the kill loop
+        when no tick already stands (a standing tick --
+        stop, fence, containment -- already captures on
+        its own cadence and keeps its reap semantics);
+        capture again before the prune, as the stop tick
+        does (148B), so a descendant spawned during the
+        waits by a survivor that outlived its kill is
+        recorded before any prune verdict.
+        """
+        previous_tick = getattr(
+            self._spawn_stop_local, "shutdown_reap_tick", None)
+        if previous_tick is not None:
+            yield
+            return
+        next_capture = [time.monotonic()]
+
+        def capture_tick() -> None:
+            if time.monotonic() >= next_capture[0]:
+                next_capture[0] = (
+                    time.monotonic()
+                    + self._capture_interval_s)
+                self._capture_supervised_trees()
+
+        self._spawn_stop_local.shutdown_reap_tick = capture_tick
+        try:
+            yield
+        finally:
+            self._spawn_stop_local.shutdown_reap_tick = (
+                previous_tick)
+            self._capture_supervised_trees()
+
     def _reap_orphans(self, generation: int) -> None:
         """Retry the kill of survivors beside the reported child.
 
         Short wait per attempt: an unkillable orphan must not
         stall the monitor's probe tick for the full kill wait.
+        A containment child the calling thread is already
+        killing stands excluded on the thread-local (146B):
+        it registered as a survivor before its kill (108B),
+        and reaping it from the tick inside that kill would
+        nest a second kill wait in the first. The prune
+        below still reads its true survivor state.
         """
+        exclude = getattr(
+            self._spawn_stop_local, "reap_exclude_child", None)
         with self._lock:
-            survivors = list(self._survivors)
-        for survivor in survivors:
-            if self._process_group_alive(survivor.proc):
-                self._kill_child(survivor, wait_s=0.25)
+            survivors = [
+                candidate for candidate in self._survivors
+                if candidate is not exclude]
+        with self._capture_through_reap_kills():
+            for survivor in survivors:
+                # Reap tick twin of the capture guard
+                # (160B): a transient kill failure killed
+                # the owning monitor / wait segment and
+                # dropped the orphan's one reaper, where
+                # the next reap cadence would have healed
+                # it. Guard per survivor; the prune below
+                # keeps a still-live survivor standing.
+                try:
+                    if self._process_group_alive(survivor.proc):
+                        self._kill_child(survivor, wait_s=0.25)
+                except Exception:
+                    logger.exception(
+                        "dual-engine orphan reap failed; "
+                        "retrying")
         with self._lock:
             if generation != self._generation:
                 return
@@ -5882,12 +6730,21 @@ class SidecarSupervisor:
         with self._lock:
             candidates = [child, *self._survivors]
         seen: set[int] = set()
-        for candidate in candidates:
-            if candidate is None or id(candidate) in seen:
-                continue
-            seen.add(id(candidate))
-            if self._process_group_alive(candidate.proc):
-                self._kill_child(candidate, wait_s=0.25)
+        with self._capture_through_reap_kills():
+            for candidate in candidates:
+                if candidate is None or id(candidate) in seen:
+                    continue
+                seen.add(id(candidate))
+                # Blocked-reap twin of the orphan reap
+                # guard (160B): same transient kill
+                # failure, same dropped owner.
+                try:
+                    if self._process_group_alive(candidate.proc):
+                        self._kill_child(candidate, wait_s=0.25)
+                except Exception:
+                    logger.exception(
+                        "dual-engine blocked-survivor reap "
+                        "failed; retrying")
         with self._lock:
             self._survivors = [
                 c for c in self._survivors
@@ -6020,7 +6877,14 @@ class SidecarSupervisor:
             # thread is neither the pointer nor tracked.
             if current not in self._handed_off_monitors:
                 self._handed_off_monitors.append(current)
-        try:
+        # 结辩（jarvis-swallow-exception-return-success）：下方
+        # except 中 ident 非 None 的 return True 不是谎报成功——
+        # successor 线程确已启动并拥有 recovery，True 是「已
+        # 交接」的事实判定；此时 return False 会让本线程与
+        # successor 双重拥有 respawn。ident 为 None（真没起来）
+        # 已走 return False 并恢复本线程所有权，BaseException
+        # 仍原样冒泡。异常本身记日志，不静默吞。
+        try:  # nosemgrep: jarvis-swallow-exception-return-success
             successor.start()
         except BaseException as exc:
             if successor.ident is None:
@@ -6042,6 +6906,11 @@ class SidecarSupervisor:
                         'recovery ownership')
                     return False
             elif isinstance(exc, Exception):
+                logger.exception(
+                    'dual-engine sidecar successor monitor '
+                    'start raised after the successor thread '
+                    'had started; successor keeps recovery '
+                    'ownership')
                 return True
             raise
         return True
@@ -6280,6 +7149,36 @@ class SidecarSupervisor:
                         time.monotonic()
                         + self._config.health_probe_interval_s)
                     continue
+                if cleanup and state is SupervisorState.STOPPED:
+                    # Cleanup reaper under a STOPPED truth
+                    # (153B install fence): the survivor
+                    # reap tick at the loop top owns the
+                    # standing orphan, and this loop must
+                    # never fall through to the crash
+                    # respawn below over a dead reported
+                    # child -- the stop intent stands, reap
+                    # only. Exit once every survivor and
+                    # pump is gone, clearing only our own
+                    # pointer/flags.
+                    if any(
+                            self._survivor_alive(candidate)
+                            for candidate in survivors) or (
+                            self._pump_threads_alive(
+                                (child, *survivors))):
+                        self._stop_event.wait(0.05)
+                        continue
+                    with self._lock:
+                        if generation != self._generation:
+                            return
+                        self._cleanup_survivor_only = False
+                        self._survivors = [
+                            candidate
+                            for candidate in self._survivors
+                            if self._survivor_alive(candidate)]
+                        if self._monitor is (
+                                threading.current_thread()):
+                            self._monitor = None
+                    return
                 if child is None:
                     return
                 if child.proc.poll() is None:
@@ -6572,7 +7471,42 @@ class SidecarSupervisor:
                 "dual-engine sidecar wedged (health probe x%s), "
                 "killing pid=%s for bounded restart",
                 failures, child.proc.pid)
-            killed = self._kill_child(child)
+            # Owner tick through the wedged kill wait
+            # (145B), as through the probe wait above
+            # (140B) and the restart-entry sweep (144B):
+            # those waits freed, but this kill -- the fixed
+            # 5s process-group sweep while the wedged
+            # child's group is unkillable -- still blocked
+            # the one monitor thread with no tick, while
+            # the reap and capture cadences live in the
+            # loop it suspended (_kill_child only reads
+            # the shutdown reap tick the stop thread
+            # stands; the monitor never stood one). An
+            # orphan standing beside the wedged child that
+            # spawned a setsid descendant during the kill
+            # wait and then died was never captured while
+            # its ppid chain existed, so the
+            # survivor-blocked FAILED landing below pruned
+            # it beside the live descendant (orphaned=[]
+            # over it, the 143B loss on the probe's own
+            # kill segment). Stand this segment's reap
+            # tick on the thread-local _kill_child already
+            # reads (signature and injection faces
+            # unchanged, cadences and fences the probe
+            # wait's own) for exactly the kill, without
+            # shortening it; the tick excludes nothing
+            # here -- the wedged child is the reported
+            # child, never a survivor the tick reaps.
+            previous_tick = getattr(
+                self._spawn_stop_local,
+                "shutdown_reap_tick", None)
+            self._spawn_stop_local.shutdown_reap_tick = (
+                reap_tick)
+            try:
+                killed = self._kill_child(child)
+            finally:
+                self._spawn_stop_local.shutdown_reap_tick = (
+                    previous_tick)
             if not killed:
                 # Survivor: respawning beside it would orphan it
                 # while status reported the new child running ok.
@@ -6625,18 +7559,24 @@ class SidecarSupervisor:
         # _restart wait before the backoff). Capture and
         # reap on their own cadences through both waits,
         # generation-fenced, without shortening either.
-        next_reap = [time.monotonic()]
-        next_capture = [time.monotonic()]
+        # Distinct names: the attempt loop below reuses
+        # next_reap/next_capture as plain floats for its
+        # own waits, and owner_tick now also runs from
+        # the post-spawn fence kills inside that loop
+        # (147B) -- shared names would corrupt its
+        # cadence cells mid-recovery.
+        owner_next_reap = [time.monotonic()]
+        owner_next_capture = [time.monotonic()]
 
         def owner_tick() -> None:
-            if time.monotonic() >= next_capture[0]:
-                next_capture[0] = (
+            if time.monotonic() >= owner_next_capture[0]:
+                owner_next_capture[0] = (
                     time.monotonic()
                     + self._capture_interval_s)
                 self._capture_supervised_trees()
-            if time.monotonic() < next_reap[0]:
+            if time.monotonic() < owner_next_reap[0]:
                 return
-            next_reap[0] = (
+            owner_next_reap[0] = (
                 time.monotonic()
                 + self._orphan_reap_interval_s)
             with self._lock:
@@ -6646,6 +7586,57 @@ class SidecarSupervisor:
                         is SupervisorState.STOPPING):
                     return
             self._reap_orphans(generation)
+
+        def fence_kill(child: _Child) -> tuple[bool, bool]:
+            # Owner tick through the post-spawn fence kills
+            # (147B), as through the entry sweep above
+            # (144B) and the spawn containment kill (146B):
+            # those waits freed, but a respawn that spawns
+            # successfully and then fences a global stop
+            # landing post-spawn (global_stale, and its
+            # stale / post-install global twins below)
+            # still blocked the one monitor thread in that
+            # fence's kill -- the fixed 5s group sweep
+            # while the fresh child's group is unkillable,
+            # plus the bounded pump join behind it -- with
+            # no tick, while the reap and capture cadences
+            # live in the loop it suspended, and a global
+            # stop has no other kill actor. An orphan
+            # standing beside the crashed child that
+            # spawned a setsid descendant during the fence
+            # kill and then died was never captured while
+            # its ppid chain existed, so the
+            # survivor-blocked FAILED landing behind the
+            # fence pruned it beside the live descendant
+            # (orphaned=[] over it, the 143B loss on the
+            # post-spawn segment). Stand this recovery's
+            # owner tick on the thread-local _kill_child
+            # already reads (signature and injection faces
+            # unchanged) for exactly the kill and the join,
+            # without shortening either. The fresh child
+            # stands as a survivor before its kill (135B),
+            # so the tick's reap excludes it -- reaping it
+            # here would nest a second kill wait inside
+            # this one; capture still covers its tree.
+            previous_tick = getattr(
+                self._spawn_stop_local,
+                "shutdown_reap_tick", None)
+            previous_exclude = getattr(
+                self._spawn_stop_local,
+                "reap_exclude_child", None)
+            self._spawn_stop_local.shutdown_reap_tick = (
+                owner_tick)
+            self._spawn_stop_local.reap_exclude_child = child
+            try:
+                killed = self._kill_child(child)
+                pumps_ok = killed and self._join_pump_threads(
+                    (child,), tick=owner_tick)
+            finally:
+                self._spawn_stop_local.shutdown_reap_tick = (
+                    previous_tick)
+                self._spawn_stop_local.reap_exclude_child = (
+                    previous_exclude)
+            return killed, pumps_ok
 
         if self._process_group_alive(dead.proc):
             # The crashed child's grandchildren (same group or
@@ -6843,8 +7834,8 @@ class SidecarSupervisor:
             # Orphan reap ownership rides into the spawn
             # segment (139B) on the same thread-local: the
             # spawn signature stays the one wrappers bind
-            # to, and a manual start (which never sets it)
-            # spawns exactly as before.
+            # to; a manual start stands its own segment
+            # generation the same way (150B).
             self._spawn_stop_local.reap_generation = generation
             try:
                 child = self._spawn_and_handshake()
@@ -6961,8 +7952,7 @@ class SidecarSupervisor:
                 # (97B): a group-clean kill whose pipes an
                 # uncaptured descendant still holds is a
                 # survivor block, not a clean abort.
-                if self._kill_child(child) \
-                        and self._join_pump_threads((child,)):
+                if fence_kill(child)[1]:
                     # Clean kill: the 135B standing entry has
                     # nothing left to own.
                     self._clear_containment_survivor(child)
@@ -7026,9 +8016,8 @@ class SidecarSupervisor:
                 # overwrite the current one and orphan it. A
                 # survivor stays tracked/reported and the next
                 # stop/restart retries its kill.
-                killed = self._kill_child(child)
-                if not killed or not self._join_pump_threads(
-                        (child,)):
+                killed, pumps_ok = fence_kill(child)
+                if not pumps_ok:
                     # Kill survivor, or pumps blocked on a
                     # pipe-holding descendant (98B): tracked
                     # either way, never dropped beside the
@@ -7071,8 +8060,18 @@ class SidecarSupervisor:
             # and only then notify; this thread exits
             # instead of double-owning beside the successor.
             # No successor standing keeps ownership here
-            # after the notify as before.
-            self._capture_descendants(child.proc)
+            # after the notify as before. Best-effort
+            # capture (161B): a transient scan failure
+            # killed the monitor over the healthy respawn
+            # before the fence/successor below; the
+            # successor's capture cadence records the tree.
+            # Inline: instance face, as before.
+            try:
+                self._capture_descendants(child.proc)
+            except Exception:
+                logger.exception(
+                    "dual-engine respawn descendant "
+                    "capture failed; continuing")
             if self._global_estop_active():
                 # Global stop landed in the post-install
                 # segment (77B): the pre-install global_stale
@@ -7102,13 +8101,11 @@ class SidecarSupervisor:
                              == self._stop_generation))
                 if not current:
                     return False
-                killed = self._kill_child(child)
                 # Pump-blocked is a survivor too (98B):
                 # refunding and respawning beside a
                 # pipe-holding descendant is the 97B orphan
                 # on the global-stop face.
-                pumps_ok = killed and self._join_pump_threads(
-                    (child,))
+                killed, pumps_ok = fence_kill(child)
                 with self._lock:
                     if (generation != self._generation
                             or self._child is not child):

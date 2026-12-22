@@ -277,6 +277,191 @@ function Assert-SafeInstallDir([string]$Path) {
   # Key 对本机所有用户可读可写，卸载递归删连带删全用户桌面
   # 与共享媒体。精确相等即拒；专用子目录
   # （Public\Documents\JarvisData 等）照常放行。
+  # 用户已知文件夹剩余根精确同拒（第一百四十五批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：124C/125C 拒
+  # profile/Documents/Desktop/AppData 根、140C 拒 Downloads/
+  # Pictures/Music/Videos、144C 拒 Public 六子根，但 USERPROFILE
+  # 下 Contacts/Favorites/Links/Saved Games/Searches/3D Objects
+  # 已知文件夹剩余根本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落联系人/收藏夹/存档整树、账号库与 Key 混进用户内容，
+  # 卸载递归删连带删全部联系人、收藏夹与游戏存档。精确相等即
+  # 拒；专用子目录（Favorites\JarvisData 等）照常放行。
+  # shell状态根精确同拒（第一百四十六批 C，同 ISS 两危险根
+  # 判定、NSI JarvisRejectSharedRootExact）：143C 拒开始菜单/
+  # 启动 shell 根、145C 拒已知文件夹剩余根，但漫游 shell 状态
+  # 已知文件夹根 APPDATA\Microsoft\Windows 下 SendTo/Recent/
+  # Templates/Network Shortcuts/Printer Shortcuts、APPDATA\
+  # Microsoft\Internet Explorer\Quick Launch 与全用户
+  # ProgramData\Microsoft\Windows\Templates 本身三面零覆盖
+  # ——选作程序/数据/备份目录，文件散落发送到/最近文档/模板/
+  # 网络与打印机快捷方式/快速启动整树、账号库与 Key 混进漫游
+  # shell 状态，卸载递归删连带删全部最近文档快捷方式、模板、
+  # 发送到目标与任务栏固定项。精确相等即拒；专用子目录
+  # （SendTo\JarvisData 等）照常放行。
+  # 本地shell缓存根精确同拒（第一百四十七批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：146C 拒漫游 shell
+  # 状态根、143C 拒开始菜单根，但本地 shell/浏览器缓存已知文件
+  # 夹根 LOCALAPPDATA\Microsoft\Windows 下 INetCache/INetCookies/
+  # History/WebCache/Explorer/Temporary Internet Files 与漫游
+  # APPDATA\Microsoft\Windows\Cookies 本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落浏览器缓存/历史/cookies/缩略图
+  # 缓存整树、账号库与 Key 落在磁盘清理与缓存清除例行清空的树
+  # 里，卸载递归删连带删全部浏览历史、cookies 与缓存。精确相等
+  # 即拒；专用子目录（INetCache\JarvisData 等）照常放行。
+  # per-user应用容器根精确同拒（第一百五十批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：147C 拒本地
+  # shell 缓存根、124C/125C 拒 LOCALAPPDATA 本身，但其下
+  # per-user 应用容器根 Programs（per-user 版 Program
+  # Files、默认回退程序目录的父目录）/Packages（MSIX/UWP
+  # per-user 包数据容器）/Microsoft\WindowsApps（应用执行
+  # 别名根）本身三面零覆盖——选作程序/数据/备份目录，文件散
+  # 落全部 per-user 应用与 Store 包数据整树，卸载递归删连带
+  # 全部 per-user 程序与包数据。精确相等即拒；专用子目录
+  # （Programs\Jarvis 默认回退、Packages\JarvisData 等）
+  # 照常放行。LOCALAPPDATA 缺失为空值不误拒。
+  # Microsoft厂商容器根精确同拒（第一百五十一批 C，同 ISS 两
+  # 危险根判定、NSI JarvisRejectSharedRootExact）：历批拒厂商
+  # 容器下的 shell 根（开始菜单143C、shell状态146C、本地
+  # shell缓存147C、WindowsApps150C）与 AppData/ProgramData
+  # 容器本身，但 Microsoft厂商容器根 %APPDATA%\Microsoft
+  # （漫游）/%LOCALAPPDATA%\Microsoft（本地）/
+  # %ProgramData%\Microsoft（全用户）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落 Office/Teams/Edge/shell
+  # 状态等全部 Microsoft 应用数据整树，卸载递归删连带删
+  # 全部。精确相等即拒；专用子目录（Microsoft\JarvisData）
+  # 照常放行。环境变量缺失为空值不误拒。
+  # Windows凭据密钥库根精确同拒（第一百五十二批 C，同 ISS 两
+  # 危险根判定、NSI JarvisRejectSharedRootExact）：151C 拒
+  # Microsoft厂商容器根本身，但其下凭据密钥库根
+  # %APPDATA%\Microsoft\Credentials 与
+  # %LOCALAPPDATA%\Microsoft\Credentials（凭据管理器）、
+  # %APPDATA%\Microsoft\Protect（DPAPI 主密钥）、
+  # %APPDATA%\Microsoft\Crypto 与
+  # %ProgramData%\Microsoft\Crypto（RSA/DSS 用户与机器
+  # 密钥）、%LOCALAPPDATA%\Microsoft\Vault 与
+  # %ProgramData%\Microsoft\Vault（Windows Vault）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落凭据/
+  # 密钥库，卸载递归删连带删全部保存凭据、DPAPI 主密钥与
+  # 机器密钥，加密数据再无恢复路径。精确相等即拒；专用
+  # 子目录（Credentials\JarvisData）照常放行。环境变量
+  # 缺失为空值不误拒。
+  # 证书/CNG密钥库根精确同拒（第一百五十三批 C，同 ISS 两
+  # 危险根判定、NSI JarvisRejectSharedRootExact）：152C 拒
+  # 凭据密钥库根七处，但证书库根
+  # %APPDATA%\Microsoft\SystemCertificates、
+  # %LOCALAPPDATA%\Microsoft\SystemCertificates、
+  # %ProgramData%\Microsoft\SystemCertificates 与 CNG 用户
+  # 密钥根 %LOCALAPPDATA%\Microsoft\Crypto（152C 只覆盖
+  # Roaming/ProgramData Crypto，漏 Local 变体）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落证书/CNG
+  # 密钥库，卸载递归删连带删用户/机器证书与 CNG 私钥，
+  # 签名/加密数据再无恢复。精确相等即拒；专用子目录
+  # （SystemCertificates\JarvisData）照常放行。环境变量
+  # 缺失为空值不误拒。
+  # 安装包缓存根精确同拒（第一百五十四批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：153C 拒证书/
+  # CNG 密钥库根，但 Burn/WiX 安装包缓存根
+  # %ProgramData%\Package Cache（全用户）与
+  # %LOCALAPPDATA%\Package Cache（per-user）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落缓存整树，
+  # 卸载递归删连带删全部 Burn 应用修复/修改/卸载所需的
+  # 缓存安装包，无关应用修复卸载随之断裂。精确相等即拒；
+  # 专用子目录（Package Cache\JarvisData）照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 崩溃转储根精确同拒（第一百五十五批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：154C 拒安装
+  # 包缓存根，但崩溃转储/错误报告根
+  # %LOCALAPPDATA%\CrashDumps（per-user 应用崩溃转储）、
+  # %LOCALAPPDATA%\Microsoft\Windows\WER（per-user 错误
+  # 报告）与 %ProgramData%\Microsoft\Windows\WER（全用户
+  # 错误报告）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落进程内存转储与错误报告整树，磁盘清理/WER
+  # 清理例行处置，卸载递归删连带删全部转储与报告。精确
+  # 相等即拒；专用子目录（CrashDumps\JarvisData、
+  # WER\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 身份令牌缓存根精确同拒（第一百五十六批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：155C 拒崩溃
+  # 转储根、152C/153C 拒凭据/证书/CNG 密钥库根，但身份
+  # 令牌缓存根 %LOCALAPPDATA%\Microsoft\TokenBroker（WAM
+  # 令牌代理缓存）、%LOCALAPPDATA%\Microsoft\IdentityCache
+  # （Azure AD 身份缓存）与 %LOCALAPPDATA%\Microsoft\OneAuth
+  # （OneAuth 账号缓存）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落登录令牌缓存整树，卸载递归删连带删
+  # 全部 Microsoft/工作账号登录令牌与身份缓存，全应用被迫
+  # 重新登录。精确相等即拒；专用子目录
+  # （TokenBroker\JarvisData、OneAuth\JarvisData）与普通
+  # 同名目录照常放行。环境变量缺失为空值不误拒。
+  # 全用户系统服务数据根精确同拒（第一百五十七批 C，同 ISS
+  # 两危险根判定、NSI JarvisRejectSharedRootExact）：156C
+  # 拒身份令牌缓存根、152C/153C 拒凭据/证书/CNG 密钥库
+  # 根，但全用户系统服务数据根 %ProgramData%\Microsoft\Ngc
+  # （Windows Hello PIN 容器）、%ProgramData%\Microsoft\
+  # Windows Defender（Defender 定义/隔离区）与
+  # %ProgramData%\Microsoft\Search（Windows 搜索索引）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 系统服务数据整树，卸载递归删连带删 Hello PIN 容器、
+  # Defender 隔离区与搜索索引，PIN 登录失效、隔离样本
+  # 丢失。精确相等即拒；专用子目录
+  # （Ngc\JarvisData、Search\JarvisData）与普通同名目录
+  # 照常放行。环境变量缺失为空值不误拒。
+  # Windows更新编排/下载队列根精确同拒（第一百五十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 157C 拒 Ngc/Defender/Search 全用户服务数据根，但
+  # Windows更新编排/下载队列根 %ProgramData%\USOShared
+  # （更新编排共享状态/日志）、%ProgramData%\USOPrivate
+  # （更新存储 UpdateStore）与 %ProgramData%\Microsoft\
+  # Network\Downloader（BITS 后台传输队列 qmgr）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落更新
+  # 状态整树，卸载递归删连带删更新编排状态、已下载更新
+  # 存储与 BITS 传输队列，Windows 更新与后台下载断裂。
+  # 精确相等即拒；专用子目录（USOShared\JarvisData、
+  # Downloader\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 网络连接配置文件根精确同拒（第一百五十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 158C 拒更新编排/下载队列根，但网络连接配置文件根
+  # %ProgramData%\Microsoft\Wlansvc（WLAN 自动配置保存的
+  # Wi-Fi 配置文件）、%ProgramData%\Microsoft\WwanSvc
+  # （移动宽带配置文件）、%ProgramData%\Microsoft\Network\
+  # Connections（全用户 RAS/VPN 电话簿 Pbk）与 %APPDATA%\
+  # Microsoft\Network\Connections（当前用户 RAS/VPN 电话簿）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落网络
+  # 配置文件整树，卸载递归删连带删全部保存的 Wi-Fi/移动
+  # 宽带配置文件与 RAS/VPN 电话簿，网络连接断裂。精确相等
+  # 即拒；专用子目录（Wlansvc\JarvisData、Connections\
+  # JarvisData）与普通同名目录照常放行。环境变量缺失为
+  # 空值不误拒。
+  # 系统状态数据库根精确同拒（第一百六十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 159C 拒网络连接配置文件根，但系统状态数据库根
+  # %ProgramData%\Microsoft\Windows\AppRepository（应用
+  # 部署 StateRepository）、%ProgramData%\Microsoft\Windows\
+  # CapabilityAccessManager（隐私能力授权同意数据库）、
+  # %LOCALAPPDATA%\Microsoft\Windows\CloudStore（shell/
+  # 设置 CloudStore）与 %LOCALAPPDATA%\
+  # ConnectedDevicesPlatform（活动历史/CDP 缓存）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落系统状态
+  # 数据库整树，卸载递归删连带删应用部署状态、能力授权
+  # 记录、shell 设置状态与活动历史，Store/应用部署与隐私
+  # 授权状态断裂。精确相等即拒；专用子目录
+  # （AppRepository\JarvisData、CloudStore\JarvisData）与
+  # 普通同名目录照常放行。环境变量缺失为空值不误拒。
+  # 系统交付与安全状态根精确同拒（第一百六十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 160C 拒系统状态数据库根，但系统交付与安全状态根
+  # %ProgramData%\Microsoft\Windows\DeliveryOptimization
+  # （传递优化更新缓存）、%ProgramData%\Microsoft\
+  # Provisioning（配置包）、%ProgramData%\Microsoft\
+  # Diagnosis（诊断数据/DiagTrack ETL 日志）与
+  # %ProgramData%\Microsoft\Windows Security（Windows
+  # 安全中心状态）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落系统交付与安全状态整树，卸载递归删
+  # 连带删更新交付缓存、已应用配置包、诊断数据与安全
+  # 中心状态，更新交付、设备配置与安全状态断裂。精确
+  # 相等即拒；专用子目录（DeliveryOptimization\
+  # JarvisData、Windows Security\JarvisData）与普通同名
+  # 目录照常放行。环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -313,10 +498,103 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Downloads" }),
     $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Pictures" }),
     $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Music" }),
-    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Videos" })
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Videos" }),
+    (Join-Path $env:USERPROFILE "Contacts"),
+    (Join-Path $env:USERPROFILE "Favorites"),
+    (Join-Path $env:USERPROFILE "Links"),
+    (Join-Path $env:USERPROFILE "Saved Games"),
+    (Join-Path $env:USERPROFILE "Searches"),
+    (Join-Path $env:USERPROFILE "3D Objects"),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\SendTo" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Recent" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Templates" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Network Shortcuts" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Printer Shortcuts" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Internet Explorer\Quick Launch" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Templates" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\INetCache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\INetCookies" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\History" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\WebCache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Explorer" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Temporary Internet Files" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Cookies" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Programs" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Packages" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Credentials" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Credentials" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Protect" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Crypto" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Vault" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Vault" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Crypto" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\SystemCertificates" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\SystemCertificates" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\SystemCertificates" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Crypto" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Package Cache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Package Cache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CrashDumps" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\WER" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\WER" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\TokenBroker" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\IdentityCache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\OneAuth" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Ngc" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows Defender" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Search" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "USOShared" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "USOPrivate" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Network\Downloader" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Wlansvc" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\WwanSvc" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Network\Connections" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Network\Connections" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\AppRepository" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\CapabilityAccessManager" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\CloudStore" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ConnectedDevicesPlatform" },
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\DeliveryOptimization" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Provisioning" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Diagnosis" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows Security" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
+  }
+  # 盘根系统托管根精确同拒（第一百四十八批 C，同 ISS 两危险根
+  # 判定、NSI JarvisRejectSharedRootExact）：147C 拒本地 shell
+  # 缓存根、138C 至 146C 拒共享/别名/内容/容器/同步/shell 根，
+  # 但盘根系统托管根三面零覆盖——任意盘直子的 $Recycle.Bin/
+  # System Volume Information/Config.Msi/MSOCache 与系统盘
+  # 直子的 PerfLogs/Recovery/Boot/EFI 本身可选作程序/数据/
+  # 备份目录：账号库与 Key 落进回收站/还原点/MSI 缓存/恢复
+  # 与引导树，清空回收站、磁盘清理与系统还原例行处置，卸载
+  # 递归删连带整棵托管树。精确相等即拒；专用子目录
+  # （$Recycle.Bin\JarvisData 等）与非系统盘同名普通目录
+  # （D:\Recovery、D:\Boot）照常放行。
+  # 系统盘升级暂存根精确同拒（第一百四十九批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：148C 拒盘根系统
+  # 托管根，但系统盘直子的 Windows.old/$WINDOWS.~BT/
+  # $WINDOWS.~WS/$WinREAgent/$GetCurrent/$SysReset/ESD/
+  # Windows10Upgrade 升级暂存与旧系统回滚根三面零覆盖——选作
+  # 程序/数据/备份目录，账号库与 Key 落进磁盘清理/存储感知/
+  # 升级完成例行整树删除的树（Windows.old 约十日后自动清），
+  # 卸载递归删连带回滚与暂存整树。只认系统盘根直子精确相等
+  # （$-名用单引号防插值）；专用子目录（Windows.old\JarvisData
+  # 等）与非系统盘同名普通目录（D:\Windows.old、D:\ESD）放行。
+  if ($full -match '^[A-Za-z]:\\(\$Recycle\.Bin|System Volume Information|Config\.Msi|MSOCache)$') { throw $reject }
+  if ($env:SystemRoot) {
+    $sysDriveRoot = [System.IO.Path]::GetPathRoot($env:SystemRoot)
+    foreach ($managed in @("PerfLogs", "Recovery", "Boot", "EFI",
+        "Windows.old", '$WINDOWS.~BT', '$WINDOWS.~WS', '$WinREAgent',
+        '$GetCurrent', '$SysReset', "ESD", "Windows10Upgrade")) {
+      if ($full -ieq ($sysDriveRoot + $managed)) { throw $reject }
+    }
   }
 }
 
@@ -608,6 +886,191 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # Key 对本机所有用户可读可写，卸载递归删连带删全用户桌面
   # 与共享媒体。精确相等即拒；专用子目录
   # （Public\Documents\JarvisData 等）照常放行。
+  # 用户已知文件夹剩余根精确同拒（第一百四十五批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：124C/125C 拒
+  # profile/Documents/Desktop/AppData 根、140C 拒 Downloads/
+  # Pictures/Music/Videos、144C 拒 Public 六子根，但 USERPROFILE
+  # 下 Contacts/Favorites/Links/Saved Games/Searches/3D Objects
+  # 已知文件夹剩余根本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落联系人/收藏夹/存档整树、账号库与 Key 混进用户内容，
+  # 卸载递归删连带删全部联系人、收藏夹与游戏存档。精确相等即
+  # 拒；专用子目录（Favorites\JarvisData 等）照常放行。
+  # shell状态根精确同拒（第一百四十六批 C，同 ISS 两危险根
+  # 判定、NSI JarvisRejectSharedRootExact）：143C 拒开始菜单/
+  # 启动 shell 根、145C 拒已知文件夹剩余根，但漫游 shell 状态
+  # 已知文件夹根 APPDATA\Microsoft\Windows 下 SendTo/Recent/
+  # Templates/Network Shortcuts/Printer Shortcuts、APPDATA\
+  # Microsoft\Internet Explorer\Quick Launch 与全用户
+  # ProgramData\Microsoft\Windows\Templates 本身三面零覆盖
+  # ——选作程序/数据/备份目录，文件散落发送到/最近文档/模板/
+  # 网络与打印机快捷方式/快速启动整树、账号库与 Key 混进漫游
+  # shell 状态，卸载递归删连带删全部最近文档快捷方式、模板、
+  # 发送到目标与任务栏固定项。精确相等即拒；专用子目录
+  # （SendTo\JarvisData 等）照常放行。
+  # 本地shell缓存根精确同拒（第一百四十七批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：146C 拒漫游 shell
+  # 状态根、143C 拒开始菜单根，但本地 shell/浏览器缓存已知文件
+  # 夹根 LOCALAPPDATA\Microsoft\Windows 下 INetCache/INetCookies/
+  # History/WebCache/Explorer/Temporary Internet Files 与漫游
+  # APPDATA\Microsoft\Windows\Cookies 本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落浏览器缓存/历史/cookies/缩略图
+  # 缓存整树、账号库与 Key 落在磁盘清理与缓存清除例行清空的树
+  # 里，卸载递归删连带删全部浏览历史、cookies 与缓存。精确相等
+  # 即拒；专用子目录（INetCache\JarvisData 等）照常放行。
+  # per-user应用容器根精确同拒（第一百五十批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：147C 拒本地
+  # shell 缓存根、124C/125C 拒 LOCALAPPDATA 本身，但其下
+  # per-user 应用容器根 Programs（per-user 版 Program
+  # Files、默认回退程序目录的父目录）/Packages（MSIX/UWP
+  # per-user 包数据容器）/Microsoft\WindowsApps（应用执行
+  # 别名根）本身三面零覆盖——选作程序/数据/备份目录，文件散
+  # 落全部 per-user 应用与 Store 包数据整树，卸载递归删连带
+  # 全部 per-user 程序与包数据。精确相等即拒；专用子目录
+  # （Programs\Jarvis 默认回退、Packages\JarvisData 等）
+  # 照常放行。LOCALAPPDATA 缺失为空值不误拒。
+  # Microsoft厂商容器根精确同拒（第一百五十一批 C，同 ISS 两
+  # 危险根判定、NSI JarvisRejectSharedRootExact）：历批拒厂商
+  # 容器下的 shell 根（开始菜单143C、shell状态146C、本地
+  # shell缓存147C、WindowsApps150C）与 AppData/ProgramData
+  # 容器本身，但 Microsoft厂商容器根 %APPDATA%\Microsoft
+  # （漫游）/%LOCALAPPDATA%\Microsoft（本地）/
+  # %ProgramData%\Microsoft（全用户）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落 Office/Teams/Edge/shell
+  # 状态等全部 Microsoft 应用数据整树，卸载递归删连带删
+  # 全部。精确相等即拒；专用子目录（Microsoft\JarvisData）
+  # 照常放行。环境变量缺失为空值不误拒。
+  # Windows凭据密钥库根精确同拒（第一百五十二批 C，同 ISS 两
+  # 危险根判定、NSI JarvisRejectSharedRootExact）：151C 拒
+  # Microsoft厂商容器根本身，但其下凭据密钥库根
+  # %APPDATA%\Microsoft\Credentials 与
+  # %LOCALAPPDATA%\Microsoft\Credentials（凭据管理器）、
+  # %APPDATA%\Microsoft\Protect（DPAPI 主密钥）、
+  # %APPDATA%\Microsoft\Crypto 与
+  # %ProgramData%\Microsoft\Crypto（RSA/DSS 用户与机器
+  # 密钥）、%LOCALAPPDATA%\Microsoft\Vault 与
+  # %ProgramData%\Microsoft\Vault（Windows Vault）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落凭据/
+  # 密钥库，卸载递归删连带删全部保存凭据、DPAPI 主密钥与
+  # 机器密钥，加密数据再无恢复路径。精确相等即拒；专用
+  # 子目录（Credentials\JarvisData）照常放行。环境变量
+  # 缺失为空值不误拒。
+  # 证书/CNG密钥库根精确同拒（第一百五十三批 C，同 ISS 两
+  # 危险根判定、NSI JarvisRejectSharedRootExact）：152C 拒
+  # 凭据密钥库根七处，但证书库根
+  # %APPDATA%\Microsoft\SystemCertificates、
+  # %LOCALAPPDATA%\Microsoft\SystemCertificates、
+  # %ProgramData%\Microsoft\SystemCertificates 与 CNG 用户
+  # 密钥根 %LOCALAPPDATA%\Microsoft\Crypto（152C 只覆盖
+  # Roaming/ProgramData Crypto，漏 Local 变体）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落证书/CNG
+  # 密钥库，卸载递归删连带删用户/机器证书与 CNG 私钥，
+  # 签名/加密数据再无恢复。精确相等即拒；专用子目录
+  # （SystemCertificates\JarvisData）照常放行。环境变量
+  # 缺失为空值不误拒。
+  # 安装包缓存根精确同拒（第一百五十四批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：153C 拒证书/
+  # CNG 密钥库根，但 Burn/WiX 安装包缓存根
+  # %ProgramData%\Package Cache（全用户）与
+  # %LOCALAPPDATA%\Package Cache（per-user）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落缓存整树，
+  # 卸载递归删连带删全部 Burn 应用修复/修改/卸载所需的
+  # 缓存安装包，无关应用修复卸载随之断裂。精确相等即拒；
+  # 专用子目录（Package Cache\JarvisData）照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 崩溃转储根精确同拒（第一百五十五批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：154C 拒安装
+  # 包缓存根，但崩溃转储/错误报告根
+  # %LOCALAPPDATA%\CrashDumps（per-user 应用崩溃转储）、
+  # %LOCALAPPDATA%\Microsoft\Windows\WER（per-user 错误
+  # 报告）与 %ProgramData%\Microsoft\Windows\WER（全用户
+  # 错误报告）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落进程内存转储与错误报告整树，磁盘清理/WER
+  # 清理例行处置，卸载递归删连带删全部转储与报告。精确
+  # 相等即拒；专用子目录（CrashDumps\JarvisData、
+  # WER\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 身份令牌缓存根精确同拒（第一百五十六批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：155C 拒崩溃
+  # 转储根、152C/153C 拒凭据/证书/CNG 密钥库根，但身份
+  # 令牌缓存根 %LOCALAPPDATA%\Microsoft\TokenBroker（WAM
+  # 令牌代理缓存）、%LOCALAPPDATA%\Microsoft\IdentityCache
+  # （Azure AD 身份缓存）与 %LOCALAPPDATA%\Microsoft\OneAuth
+  # （OneAuth 账号缓存）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落登录令牌缓存整树，卸载递归删连带删
+  # 全部 Microsoft/工作账号登录令牌与身份缓存，全应用被迫
+  # 重新登录。精确相等即拒；专用子目录
+  # （TokenBroker\JarvisData、OneAuth\JarvisData）与普通
+  # 同名目录照常放行。环境变量缺失为空值不误拒。
+  # 全用户系统服务数据根精确同拒（第一百五十七批 C，同 ISS
+  # 两危险根判定、NSI JarvisRejectSharedRootExact）：156C
+  # 拒身份令牌缓存根、152C/153C 拒凭据/证书/CNG 密钥库
+  # 根，但全用户系统服务数据根 %ProgramData%\Microsoft\Ngc
+  # （Windows Hello PIN 容器）、%ProgramData%\Microsoft\
+  # Windows Defender（Defender 定义/隔离区）与
+  # %ProgramData%\Microsoft\Search（Windows 搜索索引）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 系统服务数据整树，卸载递归删连带删 Hello PIN 容器、
+  # Defender 隔离区与搜索索引，PIN 登录失效、隔离样本
+  # 丢失。精确相等即拒；专用子目录
+  # （Ngc\JarvisData、Search\JarvisData）与普通同名目录
+  # 照常放行。环境变量缺失为空值不误拒。
+  # Windows更新编排/下载队列根精确同拒（第一百五十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 157C 拒 Ngc/Defender/Search 全用户服务数据根，但
+  # Windows更新编排/下载队列根 %ProgramData%\USOShared
+  # （更新编排共享状态/日志）、%ProgramData%\USOPrivate
+  # （更新存储 UpdateStore）与 %ProgramData%\Microsoft\
+  # Network\Downloader（BITS 后台传输队列 qmgr）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落更新
+  # 状态整树，卸载递归删连带删更新编排状态、已下载更新
+  # 存储与 BITS 传输队列，Windows 更新与后台下载断裂。
+  # 精确相等即拒；专用子目录（USOShared\JarvisData、
+  # Downloader\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 网络连接配置文件根精确同拒（第一百五十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 158C 拒更新编排/下载队列根，但网络连接配置文件根
+  # %ProgramData%\Microsoft\Wlansvc（WLAN 自动配置保存的
+  # Wi-Fi 配置文件）、%ProgramData%\Microsoft\WwanSvc
+  # （移动宽带配置文件）、%ProgramData%\Microsoft\Network\
+  # Connections（全用户 RAS/VPN 电话簿 Pbk）与 %APPDATA%\
+  # Microsoft\Network\Connections（当前用户 RAS/VPN 电话簿）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落网络
+  # 配置文件整树，卸载递归删连带删全部保存的 Wi-Fi/移动
+  # 宽带配置文件与 RAS/VPN 电话簿，网络连接断裂。精确相等
+  # 即拒；专用子目录（Wlansvc\JarvisData、Connections\
+  # JarvisData）与普通同名目录照常放行。环境变量缺失为
+  # 空值不误拒。
+  # 系统状态数据库根精确同拒（第一百六十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 159C 拒网络连接配置文件根，但系统状态数据库根
+  # %ProgramData%\Microsoft\Windows\AppRepository（应用
+  # 部署 StateRepository）、%ProgramData%\Microsoft\Windows\
+  # CapabilityAccessManager（隐私能力授权同意数据库）、
+  # %LOCALAPPDATA%\Microsoft\Windows\CloudStore（shell/
+  # 设置 CloudStore）与 %LOCALAPPDATA%\
+  # ConnectedDevicesPlatform（活动历史/CDP 缓存）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落系统状态
+  # 数据库整树，卸载递归删连带删应用部署状态、能力授权
+  # 记录、shell 设置状态与活动历史，Store/应用部署与隐私
+  # 授权状态断裂。精确相等即拒；专用子目录
+  # （AppRepository\JarvisData、CloudStore\JarvisData）与
+  # 普通同名目录照常放行。环境变量缺失为空值不误拒。
+  # 系统交付与安全状态根精确同拒（第一百六十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 160C 拒系统状态数据库根，但系统交付与安全状态根
+  # %ProgramData%\Microsoft\Windows\DeliveryOptimization
+  # （传递优化更新缓存）、%ProgramData%\Microsoft\
+  # Provisioning（配置包）、%ProgramData%\Microsoft\
+  # Diagnosis（诊断数据/DiagTrack ETL 日志）与
+  # %ProgramData%\Microsoft\Windows Security（Windows
+  # 安全中心状态）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落系统交付与安全状态整树，卸载递归删
+  # 连带删更新交付缓存、已应用配置包、诊断数据与安全
+  # 中心状态，更新交付、设备配置与安全状态断裂。精确
+  # 相等即拒；专用子目录（DeliveryOptimization\
+  # JarvisData、Windows Security\JarvisData）与普通同名
+  # 目录照常放行。环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -644,10 +1107,103 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Downloads" }),
     $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Pictures" }),
     $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Music" }),
-    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Videos" })
+    $(if ($env:PUBLIC) { Join-Path $env:PUBLIC "Videos" }),
+    (Join-Path $env:USERPROFILE "Contacts"),
+    (Join-Path $env:USERPROFILE "Favorites"),
+    (Join-Path $env:USERPROFILE "Links"),
+    (Join-Path $env:USERPROFILE "Saved Games"),
+    (Join-Path $env:USERPROFILE "Searches"),
+    (Join-Path $env:USERPROFILE "3D Objects"),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\SendTo" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Recent" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Templates" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Network Shortcuts" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Printer Shortcuts" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Internet Explorer\Quick Launch" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\Templates" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\INetCache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\INetCookies" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\History" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\WebCache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Explorer" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Temporary Internet Files" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Cookies" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Programs" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Packages" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Credentials" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Credentials" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Protect" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Crypto" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Vault" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Vault" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Crypto" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\SystemCertificates" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\SystemCertificates" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\SystemCertificates" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Crypto" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Package Cache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Package Cache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CrashDumps" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\WER" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\WER" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\TokenBroker" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\IdentityCache" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\OneAuth" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Ngc" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows Defender" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Search" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "USOShared" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "USOPrivate" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Network\Downloader" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Wlansvc" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\WwanSvc" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Network\Connections" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Network\Connections" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\AppRepository" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\CapabilityAccessManager" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\CloudStore" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ConnectedDevicesPlatform" },
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows\DeliveryOptimization" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Provisioning" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Diagnosis" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Microsoft\Windows Security" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
+  }
+  # 盘根系统托管根精确同拒（第一百四十八批 C，同 ISS 两危险根
+  # 判定、NSI JarvisRejectSharedRootExact）：147C 拒本地 shell
+  # 缓存根、138C 至 146C 拒共享/别名/内容/容器/同步/shell 根，
+  # 但盘根系统托管根三面零覆盖——任意盘直子的 $Recycle.Bin/
+  # System Volume Information/Config.Msi/MSOCache 与系统盘
+  # 直子的 PerfLogs/Recovery/Boot/EFI 本身可选作程序/数据/
+  # 备份目录：账号库与 Key 落进回收站/还原点/MSI 缓存/恢复
+  # 与引导树，清空回收站、磁盘清理与系统还原例行处置，卸载
+  # 递归删连带整棵托管树。精确相等即拒；专用子目录
+  # （$Recycle.Bin\JarvisData 等）与非系统盘同名普通目录
+  # （D:\Recovery、D:\Boot）照常放行。
+  # 系统盘升级暂存根精确同拒（第一百四十九批 C，同 ISS 两危险
+  # 根判定、NSI JarvisRejectSharedRootExact）：148C 拒盘根系统
+  # 托管根，但系统盘直子的 Windows.old/$WINDOWS.~BT/
+  # $WINDOWS.~WS/$WinREAgent/$GetCurrent/$SysReset/ESD/
+  # Windows10Upgrade 升级暂存与旧系统回滚根三面零覆盖——选作
+  # 程序/数据/备份目录，账号库与 Key 落进磁盘清理/存储感知/
+  # 升级完成例行整树删除的树（Windows.old 约十日后自动清），
+  # 卸载递归删连带回滚与暂存整树。只认系统盘根直子精确相等
+  # （$-名用单引号防插值）；专用子目录（Windows.old\JarvisData
+  # 等）与非系统盘同名普通目录（D:\Windows.old、D:\ESD）放行。
+  if ($full -match '^[A-Za-z]:\\(\$Recycle\.Bin|System Volume Information|Config\.Msi|MSOCache)$') { throw $reject }
+  if ($env:SystemRoot) {
+    $sysDriveRoot = [System.IO.Path]::GetPathRoot($env:SystemRoot)
+    foreach ($managed in @("PerfLogs", "Recovery", "Boot", "EFI",
+        "Windows.old", '$WINDOWS.~BT', '$WINDOWS.~WS', '$WinREAgent',
+        '$GetCurrent', '$SysReset', "ESD", "Windows10Upgrade")) {
+      if ($full -ieq ($sysDriveRoot + $managed)) { throw $reject }
+    }
   }
 }
 

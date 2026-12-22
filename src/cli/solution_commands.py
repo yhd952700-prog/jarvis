@@ -19,19 +19,129 @@ from typing import Any, Dict, List, Optional
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 
 
-def _uptime_seconds(deployed_at: Optional[str]) -> Optional[float]:
-    """Real uptime: seconds between deployment time and now.
+# Dual-engine 153A: SolutionManager judgement sole
+# authority is the TS core
+# sidecar/src/solution-cli-judgement.ts (IPC
+# solution.cli, global_legacy envelope); this module
+# only extracts typed facts (truthiness/equality/
+# containment/lookup probe outcomes, lowered-name
+# lexicographic ranks, slice index probes, uptime
+# numeric facts) and refills template names,
+# descriptions, tags, config and metrics values
+# locally -- original text and config never cross
+# IPC. Argparse registration/dispatch, demo seed
+# data, SolutionTemplate/SolutionDeployment
+# dataclasses and in-memory storage, uuid/timestamp
+# generation and the config.update data-plane
+# mutation stay Python data plane; core unavailable
+# fails closed, no solution verdict is fabricated.
 
-    Returns None if the deployment time is missing/unparseable
-    instead of a fabricated constant.
+_ERROR_TYPES = {
+    "TypeError": TypeError,
+    "ValueError": ValueError,
+    "KeyError": KeyError,
+    "AttributeError": AttributeError,
+    "OverflowError": OverflowError,
+    "ZeroDivisionError": ZeroDivisionError,
+    "RecursionError": RecursionError,
+    "RuntimeError": RuntimeError,
+    "IndexError": IndexError,
+    "LookupError": LookupError,
+    "ArithmeticError": ArithmeticError,
+}
+
+
+def _judge(method: str, params: dict[str, Any],
+           gate_errors: dict[str, Exception] | None = None,
+           ) -> dict[str, Any]:
+    from src.dual_engine import solution_cli as contract
+
+    verdict = contract.judge(method, contract.GLOBAL_SPACE, params)
+    error = verdict.get("error")
+    if error:
+        if gate_errors and error in gate_errors:
+            raise gate_errors[error]
+        raise _ERROR_TYPES.get(error, ValueError)(
+            f"solution cli judgement: {error} in solution data")
+    return verdict
+
+
+def _truthy(value: Any) -> Any:
+    try:
+        return bool(value), None
+    except Exception as exc:
+        return False, type(exc).__name__
+
+
+def _probe(fn: Any) -> Any:
+    """Run one typed-fact probe; capture outcome, never judge."""
+    try:
+        return fn(), None
+    except Exception as exc:
+        return None, type(exc).__name__
+
+
+def _amount_fact(value: Any) -> dict[str, Any]:
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": "1" if value else "0"}
+    if isinstance(value, int):
+        return {"kind": "int", "value": str(value)}
+    if isinstance(value, float):
+        return {"kind": "float", "value": repr(value)}
+    return {"kind": "bad", "value": ""}
+
+
+def _name_fact(lowered: Any, ranks: dict) -> dict[str, Any]:
+    if isinstance(lowered, str):
+        return {"name_kind": "str", "name_rank": ranks[lowered],
+                "name_num": None}
+    if isinstance(lowered, (bool, int, float)):
+        return {"name_kind": "num", "name_rank": 0,
+                "name_num": _amount_fact(lowered)}
+    if lowered is None:
+        return {"name_kind": "none", "name_rank": 0, "name_num": None}
+    return {"name_kind": "other", "name_rank": 0, "name_num": None}
+
+
+def _uptime_probe(deployed_at: Any) -> dict[str, Any]:
+    """Typed uptime facts: none / error kind / delta seconds.
+
+    The max(0.0, round(x, 2)) judgement is the TS
+    core's; parsing and the clock read stay local.
     """
-    if not deployed_at:
-        return None
+    truthy, error = _truthy(deployed_at)
+    if error:
+        return {"uptime_kind": "error", "uptime_delta": None,
+                "uptime_error": error}
+    if not truthy:
+        return {"uptime_kind": "none", "uptime_delta": None,
+                "uptime_error": None}
     try:
         deployed = datetime.fromisoformat(deployed_at)
     except ValueError:
-        return None
-    return max(0.0, round((datetime.utcnow() - deployed).total_seconds(), 2))
+        return {"uptime_kind": "none", "uptime_delta": None,
+                "uptime_error": None}
+    except Exception as exc:
+        return {"uptime_kind": "error", "uptime_delta": None,
+                "uptime_error": type(exc).__name__}
+    delta, error = _probe(
+        lambda: (datetime.utcnow() - deployed).total_seconds())
+    if error:
+        return {"uptime_kind": "error", "uptime_delta": None,
+                "uptime_error": error}
+    return {"uptime_kind": "delta",
+            "uptime_delta": _amount_fact(delta),
+            "uptime_error": None}
+
+
+def _lookup_probe(store: Any, key: Any) -> Any:
+    """Dict .get probe: (value, present, truthy, error, truthy_error)."""
+    value, error = _probe(lambda: store.get(key))
+    if error:
+        return None, False, False, error, None
+    truthy, truthy_error = _truthy(value)
+    return value, value is not None, truthy, None, truthy_error
+
 
 
 class SolutionStatus(str, Enum):
@@ -168,64 +278,119 @@ class SolutionManager:
         limit: int = 20,
         offset: int = 0,
     ) -> Dict[str, Any]:
-        """List available solution templates.
-
-        Args:
-            category: Filter by category.
-            search: Search keyword.
-            limit: Result limit.
-            offset: Pagination offset.
-
-        Returns:
-            Dict with paginated solution list.
-        """
+        """List available solution templates (TS judgement)."""
         solutions = list(self._templates.values())
-        if category:
-            solutions = [s for s in solutions if s.category == category]
-        if search:
-            search_lower = search.lower()
-            solutions = [
-                s for s in solutions
-                if search_lower in s.name.lower()
-                or search_lower in s.description.lower()
-                or any(search_lower in t.lower() for t in s.tags)
-            ]
-        solutions.sort(key=lambda s: s.name.lower())
-        total = len(solutions)
-        solutions = solutions[offset: offset + limit]
+        category_truthy, category_error = _truthy(category)
+        search_truthy, search_error = _truthy(search)
+        search_lower = None
+        search_lower_error = None
+        if search_truthy and not search_error:
+            search_lower, search_lower_error = _probe(
+                lambda: search.lower())
+        lowered_names = []
+        sort_errors = []
+        for solution in solutions:
+            lowered, error = _probe(lambda s=solution: s.name.lower())
+            lowered_names.append(lowered)
+            sort_errors.append(error)
+        str_names = sorted({
+            name for name in lowered_names if isinstance(name, str)})
+        ranks = {name: index for index, name in enumerate(str_names)}
+        facts = []
+        for index, solution in enumerate(solutions):
+            category_eq, category_eq_error = (None, None)
+            if category_truthy and not category_error:
+                category_eq, category_eq_error = _probe(
+                    lambda s=solution: bool(s.category == category))
+            contains = {}
+            if search_truthy and not search_error \
+                    and not search_lower_error:
+                name_hit, name_hit_error = _probe(
+                    lambda s=solution: bool(
+                        search_lower in s.name.lower()))
+                desc_hit, desc_hit_error = _probe(
+                    lambda s=solution: bool(
+                        search_lower in s.description.lower()))
+                tags_hit, tags_hit_error = _probe(
+                    lambda s=solution: bool(any(
+                        search_lower in t.lower() for t in s.tags)))
+                contains = {
+                    "name_contains": bool(name_hit),
+                    "name_contains_error": name_hit_error,
+                    "desc_contains": bool(desc_hit),
+                    "desc_contains_error": desc_hit_error,
+                    "tags_contains": bool(tags_hit),
+                    "tags_contains_error": tags_hit_error,
+                }
+            else:
+                contains = {
+                    "name_contains": False,
+                    "name_contains_error": None,
+                    "desc_contains": False,
+                    "desc_contains_error": None,
+                    "tags_contains": False,
+                    "tags_contains_error": None,
+                }
+            facts.append({
+                "category_eq": bool(category_eq),
+                "category_error": category_eq_error,
+                **contains,
+                "sort_error": sort_errors[index],
+                **_name_fact(lowered_names[index], ranks),
+            })
+        import operator
+
+        offset_index, offset_index_error = _probe(
+            lambda: operator.index(offset))
+        total_index, add_error = _probe(lambda: offset + limit)
+        sum_index, sum_index_error = (None, None)
+        if not add_error:
+            sum_index, sum_index_error = _probe(
+                lambda: operator.index(total_index))
+        verdict = _judge("list", {
+            "category_truthy": category_truthy,
+            "category_truthy_error": category_error,
+            "search_truthy": search_truthy,
+            "search_truthy_error": search_error,
+            "search_lower_error": search_lower_error,
+            "items": facts,
+            "offset_index": (str(offset_index)
+                             if offset_index is not None else None),
+            "offset_index_error": offset_index_error,
+            "sum_index": (str(sum_index)
+                          if sum_index is not None else None),
+            "sum_index_error": sum_index_error,
+            "add_error": add_error,
+        })
         return {
-            "total": total,
+            "total": verdict["total"],
             "limit": limit,
             "offset": offset,
             "items": [
                 {
-                    "id": s.solution_id,
-                    "name": s.name,
-                    "description": s.description,
-                    "category": s.category,
-                    "version": s.version,
-                    "author": s.author,
-                    "tags": s.tags,
+                    "id": solutions[i].solution_id,
+                    "name": solutions[i].name,
+                    "description": solutions[i].description,
+                    "category": solutions[i].category,
+                    "version": solutions[i].version,
+                    "author": solutions[i].author,
+                    "tags": solutions[i].tags,
                 }
-                for s in solutions
+                for i in verdict["indices"]
             ],
         }
 
     def get_solution_info(self, solution_id: str) -> Dict[str, Any]:
-        """Get detailed info about a solution template.
-
-        Args:
-            solution_id: Solution identifier.
-
-        Returns:
-            Dict with solution details.
-
-        Raises:
-            ValueError: If solution not found.
-        """
-        solution = self._templates.get(solution_id)
-        if not solution:
-            raise ValueError(f"Solution not found: {solution_id}")
+        """Get detailed info about a solution template (TS gate)."""
+        solution, present, truthy, error, truthy_error = \
+            _lookup_probe(self._templates, solution_id)
+        _judge("info", {
+            "lookup_error": error, "present": present,
+            "truthy": truthy, "truthy_error": truthy_error,
+        }, gate_errors={
+            "solution_not_found": ValueError(
+                f"Solution not found: {solution_id}"),
+        })
         return {
             "id": solution.solution_id,
             "name": solution.name,
@@ -246,32 +411,29 @@ class SolutionManager:
         name: str,
         config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """Deploy a solution template.
-
-        Args:
-            solution_id: Solution template ID.
-            name: Deployment name.
-            config: Optional configuration.
-
-        Returns:
-            Dict with deployment details.
-
-        Raises:
-            ValueError: If solution not found.
-        """
-        if solution_id not in self._templates:
-            raise ValueError(f"Solution not found: {solution_id}")
+        """Deploy a solution template (TS gate)."""
+        contains, contains_error = _probe(
+            lambda: bool(solution_id in self._templates))
+        config_truthy, config_error = _truthy(config)
+        verdict = _judge("deploy", {
+            "contains_error": contains_error,
+            "contains": bool(contains),
+            "config_truthy": config_truthy,
+            "config_truthy_error": config_error,
+        }, gate_errors={
+            "solution_not_found": ValueError(
+                f"Solution not found: {solution_id}"),
+        })
         deployment_id = f"dep-{uuid.uuid4().hex[:8]}"
         deployment = SolutionDeployment(
             deployment_id=deployment_id,
             solution_id=solution_id,
             name=name,
             status=SolutionStatus.DEPLOYING,
-            config=config or {},
+            config=config if verdict["use_config"] else {},
         )
         self._deployments[deployment_id] = deployment
-        # Simulate deployment completion
-        deployment.status = SolutionStatus.DEPLOYED
+        deployment.status = SolutionStatus(verdict["status"])
         return {
             "deployment_id": deployment.deployment_id,
             "solution_id": deployment.solution_id,
@@ -282,20 +444,40 @@ class SolutionManager:
         }
 
     def get_deployment_status(self, deployment_id: str) -> Dict[str, Any]:
-        """Get the status of a deployed solution.
-
-        Args:
-            deployment_id: Deployment identifier.
-
-        Returns:
-            Dict with deployment status.
-
-        Raises:
-            ValueError: If deployment not found.
-        """
-        deployment = self._deployments.get(deployment_id)
-        if not deployment:
-            raise ValueError(f"Deployment not found: {deployment_id}")
+        """Get the status of a deployed solution (TS gate)."""
+        deployment, present, truthy, error, truthy_error = \
+            _lookup_probe(self._deployments, deployment_id)
+        uptime = {"uptime_kind": "none", "uptime_delta": None,
+                  "uptime_error": None}
+        field_errors = []
+        if present and truthy and not error and not truthy_error:
+            for access in (
+                    lambda: deployment.deployment_id,
+                    lambda: deployment.solution_id,
+                    lambda: deployment.name,
+                    lambda: deployment.status.value,
+                    lambda: deployment.deployed_at,
+                    lambda: deployment.last_updated):
+                _, field_error = _probe(access)
+                field_errors.append({"error": field_error})
+            deployed_at, deployed_error = _probe(
+                lambda: deployment.deployed_at)
+            if deployed_error:
+                uptime = {"uptime_kind": "error",
+                          "uptime_delta": None,
+                          "uptime_error": deployed_error}
+            else:
+                uptime = _uptime_probe(deployed_at)
+        verdict = _judge("status", {
+            "lookup_error": error, "present": present,
+            "truthy": truthy, "truthy_error": truthy_error,
+            "field_errors": field_errors,
+            **uptime,
+        }, gate_errors={
+            "deployment_not_found": ValueError(
+                f"Deployment not found: {deployment_id}"),
+        })
+        encoded = verdict["uptime_seconds"]
         return {
             "deployment_id": deployment.deployment_id,
             "solution_id": deployment.solution_id,
@@ -303,7 +485,9 @@ class SolutionManager:
             "status": deployment.status.value,
             "deployed_at": deployment.deployed_at,
             "last_updated": deployment.last_updated,
-            "uptime_seconds": _uptime_seconds(deployment.deployed_at),
+            "uptime_seconds": (
+                None if encoded is None
+                else float(encoded["value"])),
         }
 
     def configure_solution(
@@ -311,63 +495,65 @@ class SolutionManager:
         deployment_id: str,
         config: Dict[str, Any],
     ) -> Dict[str, Any]:
-        """Update configuration of a deployed solution.
-
-        Args:
-            deployment_id: Deployment identifier.
-            config: New configuration values.
-
-        Returns:
-            Dict with updated configuration.
-
-        Raises:
-            ValueError: If deployment not found.
-        """
-        deployment = self._deployments.get(deployment_id)
-        if not deployment:
-            raise ValueError(f"Deployment not found: {deployment_id}")
+        """Update configuration of a deployed solution (TS gate)."""
+        deployment, present, truthy, error, truthy_error = \
+            _lookup_probe(self._deployments, deployment_id)
+        verdict = _judge("configure", {
+            "lookup_error": error, "present": present,
+            "truthy": truthy, "truthy_error": truthy_error,
+        }, gate_errors={
+            "deployment_not_found": ValueError(
+                f"Deployment not found: {deployment_id}"),
+        })
         deployment.config.update(config)
         deployment.last_updated = datetime.utcnow().isoformat()
-        deployment.status = SolutionStatus.UPDATING
+        deployment.status = SolutionStatus(verdict["status"])
         return {
             "deployment_id": deployment_id,
-            "status": "updating",
+            "status": verdict["status"],
             "config": deployment.config,
             "updated_at": deployment.last_updated,
         }
 
     def get_solution_metrics(self, deployment_id: str) -> Dict[str, Any]:
-        """Get metrics for a deployed solution.
+        """Get metrics for a deployed solution (TS gate).
 
         success_rate, avg_response_time_ms and cost_estimate are null
         (with a note): the deployment records no success/failure
         counts, latency observations or cost data, so no real values
         can be computed for them.
-
-        Args:
-            deployment_id: Deployment identifier.
-
-        Returns:
-            Dict with metrics data.
-
-        Raises:
-            ValueError: If deployment not found.
         """
-        deployment = self._deployments.get(deployment_id)
-        if not deployment:
-            raise ValueError(f"Deployment not found: {deployment_id}")
+        deployment, present, truthy, error, truthy_error = \
+            _lookup_probe(self._deployments, deployment_id)
+        tasks = satisfaction = None
+        tasks_error = satisfaction_error = None
+        solution_id_error = None
+        if present and truthy and not error and not truthy_error:
+            _, solution_id_error = _probe(
+                lambda: deployment.solution_id)
+            tasks, tasks_error = _probe(
+                lambda: deployment.metrics.get("tickets_handled"))
+            satisfaction, satisfaction_error = _probe(
+                lambda: deployment.metrics.get("satisfaction_score"))
+        _judge("metrics", {
+            "lookup_error": error, "present": present,
+            "truthy": truthy, "truthy_error": truthy_error,
+            "solution_id_error": solution_id_error,
+            "tasks_error": tasks_error,
+            "satisfaction_error": satisfaction_error,
+        }, gate_errors={
+            "deployment_not_found": ValueError(
+                f"Deployment not found: {deployment_id}"),
+        })
         return {
             "deployment_id": deployment_id,
             "solution_id": deployment.solution_id,
             "period": "last_30_days",
             "metrics": {
-                # 种子键名以客服方案的语义为准：部署的是客服方案，记录的是
-                # tickets_handled（工单数），不是 tasks_handled。B组第二轮
-                # 统一：读方改成 tickets_handled，种子不动。
-                "tasks_completed": deployment.metrics.get("tickets_handled"),
+                "tasks_completed": tasks,
                 "success_rate": None,
                 "avg_response_time_ms": None,
-                "user_satisfaction": deployment.metrics.get("satisfaction_score"),
+                "user_satisfaction": satisfaction,
                 "cost_estimate": None,
             },
             "note": (

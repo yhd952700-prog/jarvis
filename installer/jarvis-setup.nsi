@@ -340,6 +340,331 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R8\Videos"
     StrCpy $R0 1
   ${EndIf}
+  ; 用户已知文件夹剩余根精确同拒（第一百四十五批 C，同 ISS 两危险
+  ; 根判定、zip PS1 两 Assert 精确根集）：124C/125C 拒 profile/
+  ; Documents/Desktop/AppData 根、140C 拒 Downloads/Pictures/
+  ; Music/Videos、144C 拒 Public 六子根，但 $PROFILE 下 Contacts/
+  ; Favorites/Links/Saved Games/Searches/3D Objects 已知文件夹
+  ; 剩余根本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  ; 联系人/收藏夹/存档整树、账号库与 Key 混进用户内容，登记/
+  ; marker 指剩余根时卸载照常询问并 RMDir /r 连带删全部联系人、
+  ; 收藏夹与游戏存档。精确相等即拒（MSG 非空弹框中止、为空不问
+  ; 保留）；专用子目录（Favorites\JarvisData 等）照常放行。
+  ${If} ${DIR} == "$PROFILE\Contacts"
+  ${OrIf} ${DIR} == "$PROFILE\Favorites"
+  ${OrIf} ${DIR} == "$PROFILE\Links"
+  ${OrIf} ${DIR} == "$PROFILE\Saved Games"
+  ${OrIf} ${DIR} == "$PROFILE\Searches"
+  ${OrIf} ${DIR} == "$PROFILE\3D Objects"
+    StrCpy $R0 1
+  ${EndIf}
+  ; shell状态根精确同拒（第一百四十六批 C，同 ISS 两危险根
+  ; 判定、zip PS1 两 Assert 精确根集）：143C 拒开始菜单/启动
+  ; shell 根、145C 拒已知文件夹剩余根，但漫游 shell 状态已知
+  ; 文件夹根 $R3=APPDATA 下 Microsoft\Windows\SendTo/Recent/
+  ; Templates/Network Shortcuts/Printer Shortcuts、Microsoft\
+  ; Internet Explorer\Quick Launch 与全用户 $R7=ProgramData\
+  ; Microsoft\Windows\Templates 本身三面零覆盖——选作程序/
+  ; 数据/备份目录，文件散落发送到/最近文档/模板/网络与打印机
+  ; 快捷方式/快速启动整树、账号库与 Key 混进漫游 shell 状态，
+  ; 登记/marker 指状态根时卸载照常询问并 RMDir /r 连带删全部
+  ; 最近文档快捷方式、模板、发送到目标与任务栏固定项。精确
+  ; 相等即拒（MSG 非空弹框中止、为空不问保留）；专用子目录
+  ; （SendTo\JarvisData 等）照常放行。APPDATA/ProgramData
+  ; 缺失时 $R3/$R7 为空串、子根不误拒绝对路径。
+  ${If} ${DIR} == "$R3\Microsoft\Windows\SendTo"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Windows\Recent"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Windows\Templates"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Windows\Network Shortcuts"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Windows\Printer Shortcuts"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Internet Explorer\Quick Launch"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Windows\Templates"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 本地shell缓存根精确同拒（第一百四十七批 C，同 ISS 两危险根
+  ; 判定、zip PS1 两 Assert 精确根集）：146C 拒漫游 shell 状态
+  ; 根、143C 拒开始菜单根，但本地 shell/浏览器缓存已知文件夹根
+  ; $R4=LOCALAPPDATA 下 Microsoft\Windows\INetCache/
+  ; INetCookies/History/WebCache/Explorer/Temporary Internet
+  ; Files 与漫游 $R3=APPDATA\Microsoft\Windows\Cookies 本身
+  ; 三面零覆盖——选作程序/数据/备份目录，文件散落浏览器缓存/
+  ; 历史/cookies/缩略图缓存整树、账号库与 Key 落在磁盘清理与
+  ; 缓存清除例行清空的树里，登记/marker 指缓存根时卸载照常
+  ; 询问并 RMDir /r 连带删全部浏览历史、cookies 与缓存。精确
+  ; 相等即拒（MSG 非空弹框中止、为空不问保留）；专用子目录
+  ; （INetCache\JarvisData 等）照常放行。LOCALAPPDATA/APPDATA
+  ; 缺失时 $R4/$R3 为空串、子根不误拒绝对路径。
+  ReadEnvStr $R4 "LOCALAPPDATA"
+  ${If} ${DIR} == "$R4\Microsoft\Windows\INetCache"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\INetCookies"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\History"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\WebCache"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\Explorer"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\Temporary Internet Files"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Windows\Cookies"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 盘根系统托管根精确同拒（第一百四十八批 C，同 ISS 两危险根
+  ; 判定、zip PS1 两 Assert 精确根集）：147C 拒本地 shell 缓存
+  ; 根、138C 至 146C 拒共享/别名/内容/容器/同步/shell 根，但
+  ; 盘根系统托管根三面零覆盖——任意盘直子的 $Recycle.Bin/
+  ; System Volume Information/Config.Msi/MSOCache 与系统盘
+  ; （$R1）直子的 PerfLogs/Recovery/Boot/EFI 本身可选作程序/
+  ; 数据/备份目录：账号库与 Key 落进回收站/还原点/MSI 缓存/
+  ; 恢复与引导树，清空回收站、磁盘清理与系统还原例行处置，
+  ; 登记/marker 指之时卸载照常询问并 RMDir /r 整棵托管树。
+  ; 精确相等即拒（MSG 非空弹框中止、为空不问保留）；专用子
+  ; 目录（$Recycle.Bin\JarvisData 等）与非系统盘同名普通目录
+  ; （D:\Recovery、D:\Boot）照常放行。任意盘判定只认盘符加
+  ; 反斜杠加叶名精确相等，叶名含反斜杠即子目录不误拒。
+  StrCpy $R5 ${DIR} 1 1
+  StrCpy $R6 ${DIR} 1 2
+  StrCpy $R2 ${DIR} "" 3
+  ${If} $R5 == ":"
+  ${AndIf} $R6 == "\"
+    ${If} $R2 == "$Recycle.Bin"
+    ${OrIf} $R2 == "System Volume Information"
+    ${OrIf} $R2 == "Config.Msi"
+    ${OrIf} $R2 == "MSOCache"
+      StrCpy $R0 1
+    ${EndIf}
+  ${EndIf}
+  ${If} ${DIR} == "$R1\PerfLogs"
+  ${OrIf} ${DIR} == "$R1\Recovery"
+  ${OrIf} ${DIR} == "$R1\Boot"
+  ${OrIf} ${DIR} == "$R1\EFI"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 系统盘升级暂存根精确同拒（第一百四十九批 C，同 ISS 两危险
+  ; 根判定、zip PS1 两 Assert 精确根集）：148C 拒盘根系统托管
+  ; 根，但系统盘（$R1）直子的 Windows.old/$$WINDOWS.~BT/
+  ; $$WINDOWS.~WS/$$WinREAgent/$$GetCurrent/$$SysReset/ESD/
+  ; Windows10Upgrade 升级暂存与旧系统回滚根三面零覆盖——选作
+  ; 程序/数据/备份目录，账号库与 Key 落进磁盘清理/存储感知/
+  ; 升级完成例行整树删除的树（Windows.old 约十日后自动清），
+  ; 登记/marker 指之时卸载照常询问并 RMDir /r 回滚与暂存整
+  ; 树。精确相等即拒（MSG 非空弹框中止、为空不问保留，$$ 转
+  ; 义字面 $ 防 makensis 读变量）；专用子目录
+  ; （Windows.old\JarvisData 等）与非系统盘同名普通目录
+  ; （D:\Windows.old、D:\ESD）照常放行。
+  ${If} ${DIR} == "$R1\Windows.old"
+  ${OrIf} ${DIR} == "$R1\$$WINDOWS.~BT"
+  ${OrIf} ${DIR} == "$R1\$$WINDOWS.~WS"
+  ${OrIf} ${DIR} == "$R1\$$WinREAgent"
+  ${OrIf} ${DIR} == "$R1\$$GetCurrent"
+  ${OrIf} ${DIR} == "$R1\$$SysReset"
+  ${OrIf} ${DIR} == "$R1\ESD"
+  ${OrIf} ${DIR} == "$R1\Windows10Upgrade"
+    StrCpy $R0 1
+  ${EndIf}
+  ; per-user应用容器根精确同拒（第一百五十批 C，同 ISS 两危险
+  ; 根判定、zip PS1 两 Assert 精确根集）：147C 拒本地 shell
+  ; 缓存根、124C/125C 拒 LOCALAPPDATA 本身，但其下（$R4）
+  ; per-user 应用容器根 Programs（per-user 版 Program
+  ; Files、默认回退程序目录的父目录）/Packages（MSIX/UWP
+  ; per-user 包数据容器）/Microsoft\WindowsApps（应用执行
+  ; 别名根）本身三面零覆盖——选作程序/数据/备份目录，文件散
+  ; 落全部 per-user 应用与 Store 包数据整树，登记/marker 指
+  ; 之时卸载照常询问并 RMDir /r 连带删全部 per-user 程序与
+  ; 包数据。精确相等即拒（MSG 非空弹框中止、为空不问保留）；
+  ; 专用子目录（Programs\Jarvis 默认回退、Packages\
+  ; JarvisData 等）照常放行。LOCALAPPDATA 缺失时 $R4 为空
+  ; 串、子根不误拒绝对路径。
+  ${If} ${DIR} == "$R4\Programs"
+  ${OrIf} ${DIR} == "$R4\Packages"
+  ${OrIf} ${DIR} == "$R4\Microsoft\WindowsApps"
+    StrCpy $R0 1
+  ${EndIf}
+  ; Microsoft厂商容器根精确同拒（第一百五十一批 C，同 ISS 两
+  ; 危险根判定、zip PS1 两 Assert 精确根集）：历批拒厂商容器
+  ; 下的 shell 根（开始菜单143C、shell状态146C、本地shell
+  ; 缓存147C、WindowsApps150C）与 AppData/ProgramData 容器
+  ; 本身，但 Microsoft厂商容器根 $R3=APPDATA\Microsoft
+  ; （漫游）/$R4=LOCALAPPDATA\Microsoft（本地）/
+  ; $R7=ProgramData\Microsoft（全用户）本身三面零覆盖——选
+  ; 作程序/数据/备份目录，文件散落 Office/Teams/Edge/shell
+  ; 状态等全部 Microsoft 应用数据整树，登记/marker 指之时
+  ; 卸载照常询问并 RMDir /r 连带删全部。精确相等即拒（MSG
+  ; 非空弹框中止、为空不问保留）；专用子目录
+  ; （Microsoft\JarvisData）照常放行。环境根缺失时
+  ; $R3/$R4/$R7 为空串、子根不误拒绝对路径。
+  ${If} ${DIR} == "$R3\Microsoft"
+  ${OrIf} ${DIR} == "$R4\Microsoft"
+  ${OrIf} ${DIR} == "$R7\Microsoft"
+    StrCpy $R0 1
+  ${EndIf}
+  ; Windows凭据密钥库根精确同拒（第一百五十二批 C，同 ISS 两
+  ; 危险根判定、zip PS1 两 Assert 精确根集）：151C 拒
+  ; Microsoft厂商容器根本身，但其下凭据密钥库根
+  ; $R3=APPDATA\Microsoft\Credentials 与
+  ; $R4=LOCALAPPDATA\Microsoft\Credentials（凭据管理器）、
+  ; $R3\Microsoft\Protect（DPAPI 主密钥）、
+  ; $R3\Microsoft\Crypto 与 $R7=ProgramData\Microsoft\Crypto
+  ; （RSA/DSS 用户与机器密钥）、$R4\Microsoft\Vault 与
+  ; $R7\Microsoft\Vault（Windows Vault）本身三面零覆盖
+  ; ——选作程序/数据/备份目录，文件散落凭据/密钥库，登记
+  ; /marker 指之时卸载照常询问并 RMDir /r 连带删全部保存
+  ; 凭据、DPAPI 主密钥与机器密钥，加密数据再无恢复路径。
+  ; 精确相等即拒（MSG 非空弹框中止、为空不问保留）；专用
+  ; 子目录（Credentials\JarvisData）照常放行。环境根缺失
+  ; 时 $R3/$R4/$R7 为空串、子根不误拒绝对路径。
+  ${If} ${DIR} == "$R3\Microsoft\Credentials"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Credentials"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Protect"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Crypto"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Vault"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Vault"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Crypto"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 证书/CNG密钥库根精确同拒（第一百五十三批 C，同 ISS 两
+  ; 危险根判定、zip PS1 两 Assert 精确根集）：152C 拒凭据
+  ; 密钥库根七处，但证书库根
+  ; $R3=APPDATA\Microsoft\SystemCertificates、
+  ; $R4=LOCALAPPDATA\Microsoft\SystemCertificates、
+  ; $R7=ProgramData\Microsoft\SystemCertificates 与 CNG
+  ; 用户密钥根 $R4\Microsoft\Crypto（152C 只覆盖
+  ; Roaming/ProgramData Crypto，漏 Local 变体）本身三面
+  ; 零覆盖——选作程序/数据/备份目录，文件散落证书/CNG
+  ; 密钥库，登记/marker 指之时卸载照常询问并 RMDir /r
+  ; 连带删用户/机器证书与 CNG 私钥，签名/加密数据再无
+  ; 恢复。精确相等即拒（MSG 非空弹框中止、为空不问
+  ; 保留）；专用子目录（SystemCertificates\JarvisData）
+  ; 照常放行。环境根缺失时 $R3/$R4/$R7 为空串、子根不
+  ; 误拒绝对路径。
+  ${If} ${DIR} == "$R3\Microsoft\SystemCertificates"
+  ${OrIf} ${DIR} == "$R4\Microsoft\SystemCertificates"
+  ${OrIf} ${DIR} == "$R7\Microsoft\SystemCertificates"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Crypto"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 安装包缓存根精确同拒（第一百五十四批 C，同 ISS 两
+  ; 危险根判定、zip PS1 两 Assert 精确根集）：153C 拒
+  ; 证书/CNG 密钥库根，但 Burn/WiX 安装包缓存根
+  ; $R7=ProgramData\Package Cache（全用户）与
+  ; $R4=LOCALAPPDATA\Package Cache（per-user）本身三面
+  ; 零覆盖——选作程序/数据/备份目录，文件散落缓存整树，
+  ; 登记/marker 指之时卸载照常询问并 RMDir /r 连带删
+  ; 全部 Burn 应用修复/修改/卸载所需的缓存安装包，无关
+  ; 应用修复卸载随之断裂。精确相等即拒（MSG 非空弹框
+  ; 中止、为空不问保留）；专用子目录
+  ; （Package Cache\JarvisData）照常放行。环境根缺失
+  ; 时 $R4/$R7 为空串、子根不误拒绝对路径。
+  ${If} ${DIR} == "$R7\Package Cache"
+  ${OrIf} ${DIR} == "$R4\Package Cache"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 崩溃转储根精确同拒（第一百五十五批 C，同 ISS 两
+  ; 危险根判定、zip PS1 两 Assert 精确根集）：154C 拒
+  ; 安装包缓存根，但崩溃转储/错误报告根
+  ; $R4=LOCALAPPDATA\CrashDumps（per-user 应用崩溃
+  ; 转储）、$R4\Microsoft\Windows\WER（per-user 错误
+  ; 报告）与 $R7=ProgramData\Microsoft\Windows\WER
+  ; （全用户错误报告）本身三面零覆盖——选作程序/数据/
+  ; 备份目录，文件散落进程内存转储与错误报告整树，磁盘
+  ; 清理/WER 清理例行处置，登记/marker 指之时卸载照常
+  ; 询问并 RMDir /r 连带删全部转储与报告。精确相等即拒
+  ; （MSG 非空弹框中止、为空不问保留）；专用子目录
+  ; （CrashDumps\JarvisData、WER\JarvisData）与普通
+  ; 同名目录照常放行。环境根缺失时 $R4/$R7 为空串、
+  ; 子根不误拒绝对路径。
+  ${If} ${DIR} == "$R4\CrashDumps"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\WER"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Windows\WER"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 身份令牌缓存根精确同拒（第一百五十六批 C，同 ISS 两
+  ; 危险根判定、zip PS1 两 Assert 精确根集）：155C 拒
+  ; 崩溃转储根、152C/153C 拒凭据/证书/CNG 密钥库根，
+  ; 但身份令牌缓存根 $R4=LOCALAPPDATA\Microsoft\TokenBroker
+  ; （WAM 令牌代理缓存）、$R4\Microsoft\IdentityCache
+  ; （Azure AD 身份缓存）与 $R4\Microsoft\OneAuth
+  ; （OneAuth 账号缓存）本身三面零覆盖——选作程序/数据/
+  ; 备份目录，文件散落登录令牌缓存整树，登记/marker 指之
+  ; 时卸载照常询问并 RMDir /r 连带删全部 Microsoft/工作
+  ; 账号登录令牌与身份缓存，全应用被迫重新登录。精确
+  ; 相等即拒（MSG 非空弹框中止、为空不问保留）；专用
+  ; 子目录（TokenBroker\JarvisData、OneAuth\JarvisData）
+  ; 与普通同名目录照常放行。环境根缺失时 $R4 为空串、
+  ; 子根不误拒绝对路径。
+  ${If} ${DIR} == "$R4\Microsoft\TokenBroker"
+  ${OrIf} ${DIR} == "$R4\Microsoft\IdentityCache"
+  ${OrIf} ${DIR} == "$R4\Microsoft\OneAuth"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 全用户系统服务数据根精确同拒（第一百五十七批 C，同 ISS
+  ; 两危险根判定、zip PS1 两 Assert 精确根集）：$R7=ProgramData
+  ; \Microsoft\Ngc（Hello PIN 容器）、\Microsoft\Windows
+  ; Defender（定义/隔离区）与 \Microsoft\Search（搜索索引）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删 PIN 容器/隔离区/
+  ; 索引。精确相等即拒；专用子目录照常放行。$R7 空串不误拒。
+  ${If} ${DIR} == "$R7\Microsoft\Ngc"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Windows Defender"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Search"
+    StrCpy $R0 1
+  ${EndIf}
+  ; Windows更新编排/下载队列根精确同拒（第一百五十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R7=ProgramData\USOShared（更新编排共享状态）、
+  ; \USOPrivate（更新存储）与 \Microsoft\Network\Downloader
+  ; （BITS 传输队列）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 更新编排状态/已下载更新存储/BITS 队列，Windows 更新与
+  ; 后台下载断裂。精确相等即拒；专用子目录照常放行。
+  ; $R7 空串不误拒。
+  ${If} ${DIR} == "$R7\USOShared"
+  ${OrIf} ${DIR} == "$R7\USOPrivate"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Network\Downloader"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 网络连接配置文件根精确同拒（第一百五十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R7=ProgramData\Microsoft\Wlansvc（Wi-Fi 配置文件）、
+  ; \Microsoft\WwanSvc（移动宽带配置文件）、\Microsoft\
+  ; Network\Connections（全用户 RAS/VPN 电话簿）与
+  ; $R3=APPDATA\Microsoft\Network\Connections（当前用户
+  ; RAS/VPN 电话簿）本身三面零覆盖——卸载 RMDir /r 连带
+  ; 删保存的 Wi-Fi/移动宽带配置文件与 RAS/VPN 电话簿，
+  ; 网络连接断裂。精确相等即拒；专用子目录照常放行。
+  ; $R7/$R3 空串不误拒。
+  ${If} ${DIR} == "$R7\Microsoft\Wlansvc"
+  ${OrIf} ${DIR} == "$R7\Microsoft\WwanSvc"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Network\Connections"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Network\Connections"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 系统状态数据库根精确同拒（第一百六十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R7=ProgramData\Microsoft\Windows\AppRepository（应用
+  ; 部署 StateRepository）、\Microsoft\Windows\
+  ; CapabilityAccessManager（隐私能力授权同意数据库）、
+  ; $R4=LOCALAPPDATA\Microsoft\Windows\CloudStore（shell/
+  ; 设置 CloudStore）与 $R4\ConnectedDevicesPlatform（活动
+  ; 历史/CDP 缓存）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 应用部署状态、能力授权记录、shell 设置状态与活动
+  ; 历史，Store/应用部署与隐私授权状态断裂。精确相等即
+  ; 拒；专用子目录照常放行。$R7/$R4 空串不误拒。
+  ${If} ${DIR} == "$R7\Microsoft\Windows\AppRepository"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Windows\CapabilityAccessManager"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\CloudStore"
+  ${OrIf} ${DIR} == "$R4\ConnectedDevicesPlatform"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 系统交付与安全状态根精确同拒（第一百六十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R7=ProgramData\Microsoft\Windows\DeliveryOptimization
+  ; （传递优化更新缓存）、\Microsoft\Provisioning（配置
+  ; 包）、\Microsoft\Diagnosis（诊断数据/DiagTrack ETL
+  ; 日志）与 \Microsoft\Windows Security（Windows 安全
+  ; 中心状态）本身三面零覆盖——卸载 RMDir /r 连带删更新
+  ; 交付缓存、已应用配置包、诊断数据与安全中心状态，
+  ; 更新交付、设备配置与安全状态断裂。精确相等即拒；
+  ; 专用子目录照常放行。$R7 空串不误拒。
+  ${If} ${DIR} == "$R7\Microsoft\Windows\DeliveryOptimization"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Provisioning"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Diagnosis"
+  ${OrIf} ${DIR} == "$R7\Microsoft\Windows Security"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

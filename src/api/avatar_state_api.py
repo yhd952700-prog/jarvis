@@ -51,6 +51,7 @@ from src.avatar_state import (
 )
 from src.avatar_state_adapters import (
     CUSTOM_AVATAR_ID,
+    JARVIS_MASTER_AVATAR_ID,
     VALID_AVATAR_IDS,
     adapter_status,
     avatar_asset_url,
@@ -338,6 +339,14 @@ def put_avatar_id(
     只动 bots.avatar_id 一列，不影响聊天/记忆/任务/模型/权限。
     jarvis-family-00 只许 chief/JARVIS 本体；非法值 422；Bot 不可见 404。
     """
+    # Jarvis 本体不是员工行：给本体选本体头像 00 是「不可选」422，
+    # 不是「找不到」404；给本体选其它头像仍 404（本体头像恒定不可换）。
+    if bot_id == JARVIS_AGENT_ID:
+        if str(body.avatar_id or "").strip() == JARVIS_MASTER_AVATAR_ID:
+            raise HTTPException(
+                status_code=422,
+                detail="jarvis-family-00 是 Jarvis 本体，不能选作员工头像")
+        raise HTTPException(status_code=404, detail="找不到该内容")
     store = get_workbench_store()
     if store.get_bot(_principals(context), bot_id) is None or not _space_ok(
             context, bot_id):

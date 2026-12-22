@@ -27,12 +27,16 @@ TOKEN = "pairing-token-for-test-0123456789"
 
 def test_transport_pull_roundtrip_and_tamper():
     client = ClientSession(TOKEN)
+    # 明文标记须长且带连字符：短标记 "o1" 会随机出现在 base64
+    # 密文/pub 里（CI 实证 'o1' in ct），那不是明文泄漏。长标记
+    # 若以明文上网必逐字出现，base64 字母表无连字符故永不误报。
+    marker = "owner-plaintext-marker-o1-do-not-send"
     envelope = seal_response(
         client.pub_b64, "GET", "/v1/sync/peer/bundle",
-        {"bundle": {"owner": "o1", "entities": [1, 2]}})
-    assert "o1" not in json.dumps(envelope)  # 明文不上网
+        {"bundle": {"owner": marker, "entities": [1, 2]}})
+    assert marker not in json.dumps(envelope)  # 明文不上网
     opened = client.open_response("GET", "/v1/sync/peer/bundle", envelope)
-    assert opened["bundle"]["owner"] == "o1"
+    assert opened["bundle"]["owner"] == marker
     bad = dict(envelope)
     raw = bytearray(__import__("base64").b64decode(bad["ct"]))
     raw[-1] ^= 1
@@ -382,11 +386,16 @@ def test_real_browser_tabs_download_select_wait_heal(tmp_path):
         assert opened["title"] == "home"
         assert sess.wait_for(text="迟到", timeout_ms=5000)["state"] == "visible"
         assert sess.select_option("#city", "gz")["selected"] == ["gz"]
-        # 编号快照后重构 DOM 使 cssPath 断裂，语义自愈仍点中
+        # 编号快照后重构 DOM 使 cssPath 断裂，语义自愈仍点中。
+        # cssPath 对有 id 的元素是 '#go'，只搬 DOM 不断裂（healed
+        # 正确为 False）；须同时改 id（框架重渲染换 id 的形态）
+        # 才真断裂，语义自愈按 role/name 找回同一按钮。
         elements = sess.elements()["elements"]
         go = next(e for e in elements if e["text"] == "点我")
+        assert go["selector"] == "#go"
         sess._page.evaluate(
             "() => { const b=document.getElementById('go');"
+            " b.id='go-rerendered';"
             " const w=document.createElement('section');"
             " document.body.appendChild(w); w.appendChild(b);"
             " document.getElementById('wrap').remove(); }")

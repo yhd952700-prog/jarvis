@@ -7,6 +7,16 @@
 * 真浏览器（``browser_navigate`` + ``browser_read``），第二轮深读排前
   的来源全文。
 
+双引擎 150A：编排判定（子问题选取、轮次/结果数钳制、跟进词
+排序与首个未含选取、来源去重计数、深读数钳制、终局聚合）
+唯一权威在 TS 核心 sidecar/src/deep-research-judgement.ts
+（IPC research.deep，global_legacy 信封），本模块只提取
+typed facts（等值码/长度/字典序秩/停用数字含入探针/转换
+outcome/计数）并本地回填原文——问题、标题、词、URL 不进
+IPC。正则切分/词提取、搜索深读 IO、来源归一、报告组装
+留 Python 数据面；核心不可用 fail-closed 抛错，不编造
+研究结论（搜索/深读腿级失败仍如实记 trace 不抛）。
+
 X 实时（``x_search_recent``）**未提供**：须走 X 官方 API（pay-per-use，
 无免费层），开户/充值待 Hughes 裁定；Phase 4 stubs 线已删 DeepSearch
 的 X 腿与 ``include_x`` 入口，报告里的 ``x_status`` 恒为 ``skipped``、
@@ -54,36 +64,107 @@ _STOPWORDS = frozenset(
 )
 
 
+def _conversion_fact(value) -> dict[str, Any]:
+    """int 转换 outcome 事实（钳制/回落判定归 TS 核心）。"""
+    try:
+        return {"kind": "ok", "value": str(int(value))}
+    except OverflowError:
+        return {"kind": "overflow"}
+    except (TypeError, ValueError):
+        return {"kind": "type_value_error"}
+
+
+def _codes(values) -> tuple:
+    """等值码提取：同文同码，原文不进 IPC。"""
+    codes: dict[str, int] = {}
+    out = []
+    for value in values:
+        if value not in codes:
+            codes[value] = len(codes)
+        out.append(codes[value])
+    return out, codes
+
+
+def _plan(question, sub_questions, max_rounds, max_results):
+    """子问题选取 + 参数钳制判定归 TS 核心；只提取事实。"""
+    from src.dual_engine import deep_research as contract
+
+    q = (question or "").strip().rstrip("？?。.")
+    explicit = bool(sub_questions)
+    if explicit:
+        extra = [str(s).strip() for s in sub_questions]
+    else:
+        extra = [part.strip() for part in _SPLIT_RE.split(q)]
+    candidates = [q] + extra
+    codes, _ = _codes(candidates)
+    verdict = contract.judge("plan_research", contract.GLOBAL_SPACE, {
+        "question_present": bool(q),
+        "explicit": explicit,
+        "candidates": [
+            {"key": code, "length": len(text)}
+            for code, text in zip(codes, candidates, strict=True)
+        ],
+        "rounds": _conversion_fact(max_rounds),
+        "limit": _conversion_fact(max_results),
+    })
+    if verdict["error_kind"] == "overflow":
+        raise OverflowError("cannot convert float infinity to integer")
+    subs = [candidates[index] for index in verdict["selected"]]
+    return subs, verdict["rounds_wanted"], verdict["limit"]
+
+
 def decompose(question: str, sub_questions: Optional[Sequence[str]] = None) -> List[str]:
     """确定性拆子问题：问题本身恒为第 0 个；其余按显式分隔符切分或取调用方给的。
 
     上限 ``MAX_SUB_QUESTIONS`` 个，去重保序；空问题返回空列表。
+    选取判定归 TS 核心，核心不可用 fail-closed。
     """
-    q = (question or "").strip().rstrip("？?。.")
-    out: List[str] = []
-    if q:
-        out.append(q)
-    if sub_questions:
-        extra = [str(s).strip() for s in sub_questions if str(s).strip()]
-    else:
-        extra = [p.strip() for p in _SPLIT_RE.split(q) if p.strip() and len(p.strip()) >= 2]
-    for item in extra:
-        if item not in out:
-            out.append(item)
-    return out[:MAX_SUB_QUESTIONS]
+    subs, _, _ = _plan(question, sub_questions, 2, DEFAULT_MAX_RESULTS)
+    return subs
+
+
+def _word_facts(titles, contained_in: str | None = None):
+    """跟进词事实提取：词等值码/字典序秩/停用数字含入探针。"""
+    words: list[str] = []
+    for title in titles:
+        for word in _WORD_RE.findall(title or ""):
+            words.append(word.lower() if word.isascii() else word)
+    codes, by_word = _codes(words)
+    rank = {word: index for index, word in enumerate(sorted(by_word))}
+    haystack = contained_in.lower() if contained_in is not None else None
+    facts = [
+        {
+            "code": code,
+            "rank": rank[word],
+            "is_digit": word.isdigit(),
+            "is_stopword": word in _STOPWORDS,
+            "contained": bool(
+                haystack is not None and word.lower() in haystack),
+        }
+        for code, word in zip(codes, words, strict=True)
+    ]
+    by_code = {code: word for word, code in by_word.items()}
+    return facts, by_code
 
 
 def _follow_up_terms(titles: Sequence[str], limit: int = 3) -> List[str]:
-    """从一批标题里提炼高频实词（去停用词），供第二轮跟进查询用。"""
-    counts: Dict[str, int] = {}
-    for title in titles:
-        for word in _WORD_RE.findall(title or ""):
-            w = word.lower() if word.isascii() else word
-            if w.isdigit() or w in _STOPWORDS:
-                continue
-            counts[w] = counts.get(w, 0) + 1
-    ranked = sorted(counts, key=lambda w: (-counts[w], w))
-    return ranked[:limit]
+    """从一批标题里提炼高频实词（去停用词），供第二轮跟进查询用。
+
+    排除/频次排序/截取判定归 TS 核心，核心不可用 fail-closed。
+    """
+    import operator
+
+    from src.dual_engine import deep_research as contract
+
+    facts, by_code = _word_facts(titles)
+    verdict = contract.judge("pick_followups", contract.GLOBAL_SPACE, {
+        "gate_applies": False,
+        "rounds_wanted": 0,
+        "source_count": 0,
+        "limit": operator.index(limit),
+        "groups": [{"words": facts}],
+    })
+    return [by_code[code] for code in verdict["groups"][0]["ranked"]]
 
 
 def _as_source_dicts(result: Any, kind: str = "web") -> List[Dict[str, Any]]:
@@ -187,28 +268,31 @@ def run(
     search_fn: Optional[Callable[[str, int], Any]] = None,
     read_fn: Optional[Callable[[str, Dict[str, Any]]]] = None,
 ) -> DeepResearchReport:
-    """跑一轮 DeepSearch。永不抛错：腿级失败记进 round trace 与 error。"""
+    """跑一轮 DeepSearch。搜索/深读腿级失败记进 round trace 与
+    error 不抛；判定核心不可用 fail-closed 抛错，不编造报告。"""
+    from src.dual_engine import deep_research as contract
+
     fetched_at = _now_iso()
     q = (question or "").strip()
-    subs = decompose(q, sub_questions)
-    try:
-        rounds_wanted = int(max_rounds)
-    except (TypeError, ValueError):
-        rounds_wanted = 2
-    rounds_wanted = max(1, min(MAX_ROUNDS, rounds_wanted))
-    try:
-        limit = int(max_results)
-    except (TypeError, ValueError):
-        limit = DEFAULT_MAX_RESULTS
-    limit = max(1, min(12, limit))
+    subs, rounds_wanted, limit = _plan(
+        q, sub_questions, max_rounds, max_results)
 
     search = search_fn or _default_search
     read = read_fn or _default_read
 
-    by_url: Dict[str, Dict[str, Any]] = {}
-    found_for: Dict[str, List[str]] = {sq: [] for sq in subs}
-    rounds: List[Dict[str, Any]] = []
-    errors: List[str] = []
+    by_url: dict[str, dict[str, Any]] = {}
+    found_for: dict[str, list[str]] = {sq: [] for sq in subs}
+    url_codes: dict[str, int] = {}
+    code_urls: dict[int, str] = {}
+    round_queries: list[list[str]] = []
+    round_counts: list[list[int]] = []
+    errors: list[str] = []
+
+    def _code(url: str) -> int:
+        if url not in url_codes:
+            url_codes[url] = len(url_codes)
+            code_urls[url_codes[url]] = url
+        return url_codes[url]
 
     def _collect(query_text: str, sub_q: str, round_no: int) -> int:
         try:
@@ -217,48 +301,76 @@ def run(
             errors.append(f"R{round_no} 搜「{query_text}」失败：{exc}"[:200])
             return 0
         new_items = _as_source_dicts(result, kind="web")
-        count = 0
-        for item in new_items:
-            url = item["url"]
-            if url not in by_url:
-                by_url[url] = dict(item)
-                by_url[url]["deep_read"] = False
-                by_url[url]["deep_read_excerpt"] = ""
-            if url not in found_for.setdefault(sub_q, []):
-                found_for[sub_q].append(url)
-            count += 1
-        return count
+        verdict = contract.judge(
+            "collect_sources", contract.GLOBAL_SPACE, {
+                "existing": [_code(url) for url in by_url],
+                "found": [_code(url)
+                          for url in found_for.setdefault(sub_q, [])],
+                "items": [_code(item["url"]) for item in new_items],
+            })
+        for index in verdict["insert_indices"]:
+            item = new_items[index]
+            by_url[item["url"]] = dict(item)
+            by_url[item["url"]]["deep_read"] = False
+            by_url[item["url"]]["deep_read_excerpt"] = ""
+        for code in verdict["found_append"]:
+            found_for[sub_q].append(code_urls[code])
+        return verdict["count"]
 
     # R1：问题 + 每个子问题各搜一次。
     r1_queries = list(subs)
-    r1_counts: Dict[str, int] = {}
-    for sq in r1_queries:
-        r1_counts[sq] = _collect(sq, sq, 1)
-    rounds.append(
-        {"round": 1, "queries": r1_queries, "new_sources": sum(r1_counts.values())}
-    )
+    round_queries.append(r1_queries)
+    round_counts.append([_collect(sq, sq, 1) for sq in r1_queries])
 
     # R2：跟进查询（R1 标题提炼的实词）+ 深读排前的来源全文。
-    if rounds_wanted >= 2 and by_url:
-        followups: Dict[str, str] = {}
-        for sq in subs:
-            titles = [by_url[u]["title"] for u in found_for.get(sq, [])]
-            for term in _follow_up_terms(titles):
-                if term.lower() not in sq.lower():
-                    followups[sq] = f"{sq} {term}"
-                    break
-        r2_counts: Dict[str, int] = {}
-        for sq, fq in followups.items():
-            r2_counts[fq] = _collect(fq, sq, 2)
-        rounds.append(
-            {
-                "round": 2,
-                "queries": list(followups.values()),
-                "new_sources": sum(r2_counts.values()),
+    # 门与跟进词选取判定归 TS 核心。
+    groups = []
+    group_words = []
+    for sq in subs:
+        titles = [by_url[u]["title"] for u in found_for.get(sq, [])]
+        facts, by_code = _word_facts(titles, contained_in=sq)
+        groups.append({"words": facts})
+        group_words.append(by_code)
+    verdict = contract.judge("pick_followups", contract.GLOBAL_SPACE, {
+        "gate_applies": True,
+        "rounds_wanted": rounds_wanted,
+        "source_count": len(by_url),
+        "limit": 3,
+        "groups": groups,
+    })
+    if verdict["run_round2"]:
+        followups: dict[str, str] = {}
+        for sq, group, by_code in zip(
+                subs, verdict["groups"], group_words, strict=True):
+            if group["selected"] >= 0:
+                followups[sq] = f"{sq} {by_code[group['selected']]}"
+        round_queries.append(list(followups.values()))
+        round_counts.append([
+            _collect(fq, sq, 2) for sq, fq in followups.items()])
+        try:
+            deep_fact: dict[str, Any] = {
+                "kind": "ok", "value": str(int(deep_read_top))}
+        except (TypeError, ValueError, OverflowError) as exc:
+            deep_fact = {
+                "kind": "error",
+                "error_kind": {
+                    "TypeError": "type",
+                    "ValueError": "value",
+                    "OverflowError": "overflow",
+                }[type(exc).__name__],
             }
-        )
-        deep_read_errors: List[str] = []
-        for url in list(by_url)[: max(0, int(deep_read_top))]:
+        deep_verdict = contract.judge(
+            "deep_read_limit", contract.GLOBAL_SPACE,
+            {"value": deep_fact})
+        if deep_verdict["error_kind"] is not None:
+            raise {
+                "type": TypeError,
+                "value": ValueError,
+                "overflow": OverflowError,
+            }[deep_verdict["error_kind"]](
+                f"invalid deep_read_top: {deep_read_top!r}")
+        deep_read_errors: list[str] = []
+        for url in list(by_url)[:deep_verdict["limit"]]:
             try:
                 page = read(url)
                 text = str((page or {}).get("text") or "").strip()
@@ -278,6 +390,18 @@ def run(
     x_cost = 0.0
 
     sources = list(by_url.values())
+    final = contract.judge("judge_finalize", contract.GLOBAL_SPACE, {
+        "found_counts": [len(found_for.get(sq, [])) for sq in subs],
+        "source_count": len(sources),
+        "error_count": len(errors),
+        "round_counts": round_counts,
+    })
+    rounds = [
+        {"round": index + 1, "queries": queries,
+         "new_sources": total}
+        for index, (queries, total) in enumerate(
+            zip(round_queries, final["round_totals"], strict=True))
+    ]
     findings = [
         {
             "sub_question": sq,
@@ -286,9 +410,8 @@ def run(
         }
         for sq in subs
     ]
-    unconfirmed = [sq for sq in subs if not found_for.get(sq)]
-
-    ok = bool(sources)
+    unconfirmed = [subs[index] for index in final["unconfirmed"]]
+    ok = final["ok"]
     return DeepResearchReport(
         question=q,
         sub_questions=subs,
@@ -300,7 +423,11 @@ def run(
         estimated_cost_usd=round(x_cost, 4),
         fetched_at=fetched_at,
         ok=ok,
-        error="" if ok else ("；".join(errors) or "多轮检索没有返回任何来源"),
+        error={
+            "none": "",
+            "joined": "；".join(errors),
+            "default": "多轮检索没有返回任何来源",
+        }[final["error_kind"]],
     )
 
 

@@ -146,8 +146,9 @@ function FlowView({ props, bridge }: { props: FlowProps; bridge: FlowBridge }) {
         id: n.id, type: "org", position: { x: n.x, y: n.y },
         data: {
           emp: n.emp, onPick: bridge.onPick,
-          boss: chain.length ? chain.map((c) => c.name).join(" ← ")
-            : "JARVIS 总负责人",
+          boss: chain.length
+            ? chain.map((c) => c.name).join(" ← ") + " ← Hughes"
+            : "Hughes",
         } satisfies OrgNodeData,
       };
     });

@@ -1998,7 +1998,7 @@ def _metrics_payload_sync(trace_id: str, loop_watchdog: Any = None) -> Dict[str,
     }
     metrics_data["host"] = _host_cpu_memory()
     try:
-        from ..observability.metrics import http_latency_snapshot
+        from ..observability.http_latency import http_latency_snapshot
 
         metrics_data["http"] = http_latency_snapshot()
     except Exception:  # pragma: no cover - 指标缺失不能让端点失败

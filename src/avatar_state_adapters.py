@@ -1273,6 +1273,7 @@ def attach_kernel_event_bus(
         if _attached["kernel"] and _attached_bus is bus:
             return False
         previous_bus = _attached_bus
+        previous_attached = _attached["kernel"]
         _attached["kernel"] = True
         _attached_bus = bus
     try:
@@ -1294,7 +1295,10 @@ def attach_kernel_event_bus(
         # 接线失败回滚到此前状态，允许下次 ensure 重试，不假装已接。
         with _attach_lock:
             _attached_bus = previous_bus
-            _attached["kernel"] = previous_bus is not None
+            # 回滚到接线前的真实标志，而不是按 previous_bus 是否存在推导：
+            # 标志被复位（如 reset/测试）而旧总线引用残留时，推导会把
+            # 「未接」误报成「已接」，ensure 永不再重试。
+            _attached["kernel"] = previous_attached
         raise
     logger.info("avatar_state adapter attached to kernel EventBus")
     return True

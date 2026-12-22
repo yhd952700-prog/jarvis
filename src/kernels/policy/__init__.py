@@ -252,6 +252,11 @@ INTERNAL_SERVICE_DENIED_ACTIONS: frozenset = frozenset({
     # 只有 require_human_principal 的 DELETE /v1/profile/facts|preferences/{key}；
     # 不因为"只删一条"就放给内部服务自动执行。
     "memory.delete_by_key",
+    # claim_global_legacy 把 global_legacy 记忆认领进目标 Space：跨 Space
+    # 归属/可见性变更（HIGH，见 _risk_classification），不预批准内部服务；
+    # 外部入口经账号/Space 门后由人类主体触发，default_deny +
+    # human_sovereignty 正是 intended gate。
+    "memory.claim_global_legacy",
     # network: topology mutations (add_route is now service-operational).
     "network.register_adapter",
     "network.remove_route",

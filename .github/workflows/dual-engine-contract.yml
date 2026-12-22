@@ -114,6 +114,11 @@ on:
       - "src/ai/eval_report.py"
       - "src/ai/fleet_status.py"
       - "src/ai/opportunity_radar.py"
+      - "src/evaluation/llm_eval.py"
+      - "src/ai/code_graph.py"
+      - "src/tasks/briefing.py"
+      - "src/tasks/morning_brief.py"
+      - "src/reliability/chaos_drill.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
       - "src/ai/l10k.py"
@@ -210,6 +215,17 @@ on:
       - "src/gateway/skill_import.py"
       - "src/gateway/skill_packages.py"
       - "src/gateway/skill_store.py"
+      - "src/gateway/skill_draft_review.py"
+      - "src/knowledge/chunker.py"
+      - "src/upgrade/filemanifest.py"
+      - "src/common/markdown_structure.py"
+      - "src/ai/deep_research.py"
+      - "src/cli/cost_commands.py"
+      - "src/cli/org_commands.py"
+      - "src/cli/solution_commands.py"
+      - "src/tasks/reminders_cli.py"
+      - "src/gateway/plans.py"
+      - "src/tasks/content_patrol.py"
       - "src/integrations/rakazo/email_typo.py"
       - "src/integrations/rakazo/organization_domains.py"
       - "src/integrations/rakazo/message_pages.py"
@@ -338,6 +354,11 @@ on:
       - "src/ai/eval_report.py"
       - "src/ai/fleet_status.py"
       - "src/ai/opportunity_radar.py"
+      - "src/evaluation/llm_eval.py"
+      - "src/ai/code_graph.py"
+      - "src/tasks/briefing.py"
+      - "src/tasks/morning_brief.py"
+      - "src/reliability/chaos_drill.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
       - "src/ai/l10k.py"
@@ -434,6 +455,17 @@ on:
       - "src/gateway/skill_import.py"
       - "src/gateway/skill_packages.py"
       - "src/gateway/skill_store.py"
+      - "src/gateway/skill_draft_review.py"
+      - "src/knowledge/chunker.py"
+      - "src/upgrade/filemanifest.py"
+      - "src/common/markdown_structure.py"
+      - "src/ai/deep_research.py"
+      - "src/cli/cost_commands.py"
+      - "src/cli/org_commands.py"
+      - "src/cli/solution_commands.py"
+      - "src/tasks/reminders_cli.py"
+      - "src/gateway/plans.py"
+      - "src/tasks/content_patrol.py"
       - "src/integrations/rakazo/email_typo.py"
       - "src/integrations/rakazo/organization_domains.py"
       - "src/integrations/rakazo/message_pages.py"
@@ -669,6 +701,23 @@ jobs:
             tests/test_dual_engine_org_template.py \
             tests/test_dual_engine_skill_dependency.py \
             tests/test_dual_engine_skill_record.py \
+            tests/test_dual_engine_skill_draft_review.py \
+            tests/test_dual_engine_knowledge_chunk.py \
+            tests/test_dual_engine_upgrade_file_manifest.py \
+            tests/test_dual_engine_markdown_structure.py \
+            tests/test_dual_engine_deep_research.py \
+            tests/test_dual_engine_cost_cli.py \
+            tests/test_dual_engine_org_cli.py \
+            tests/test_dual_engine_solution_cli.py \
+            tests/test_dual_engine_reminders_cli.py \
+            tests/test_dual_engine_plan_steps.py \
+            tests/test_dual_engine_radar_ingest.py \
+            tests/test_dual_engine_llm_eval.py \
+            tests/test_dual_engine_code_graph.py \
+            tests/test_dual_engine_morning_briefing.py \
+            tests/test_dual_engine_daily_brief.py \
+            tests/test_dual_engine_chaos_drill.py \
+            tests/test_dual_engine_content_patrol.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

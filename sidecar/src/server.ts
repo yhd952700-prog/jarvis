@@ -188,6 +188,23 @@ import { dispatchSeoStructure } from "./seo-structure-judgement.ts";
 import { dispatchOrgTemplate } from "./org-template-judgement.ts";
 import { dispatchSkillDependency } from "./skill-dependency-judgement.ts";
 import { dispatchSkillRecord } from "./skill-record-judgement.ts";
+import { dispatchSkillDraftReview } from "./skill-draft-review-judgement.ts";
+import { dispatchKnowledgeChunk } from "./knowledge-chunk-judgement.ts";
+import { dispatchUpgradeFileManifest } from "./upgrade-file-manifest-judgement.ts";
+import { dispatchMarkdownStructure } from "./markdown-structure-judgement.ts";
+import { dispatchContentPatrol } from "./content-patrol-judgement.ts";
+import { dispatchDeepResearch } from "./deep-research-judgement.ts";
+import { dispatchCostCli } from "./cost-cli-judgement.ts";
+import { dispatchOrgCli } from "./org-cli-judgement.ts";
+import { dispatchSolutionCli } from "./solution-cli-judgement.ts";
+import { dispatchRemindersCli } from "./reminders-cli-judgement.ts";
+import { dispatchPlanSteps } from "./plan-steps-judgement.ts";
+import { dispatchRadarIngest } from "./radar-ingest-judgement.ts";
+import { dispatchLlmEval } from "./llm-evaluation-judgement.ts";
+import { dispatchCodeGraph } from "./code-graph-judgement.ts";
+import { dispatchMorningBriefing } from "./morning-briefing-judgement.ts";
+import { dispatchDailyBrief } from "./daily-brief-judgement.ts";
+import { dispatchChaosDrill } from "./chaos-drill-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -609,7 +626,24 @@ async function dispatch(
     case "seo.structure":
     case "org.template":
     case "skill.dependency":
-    case "skill.record": {
+    case "skill.record":
+    case "skill.draft_review":
+    case "knowledge.chunk":
+    case "upgrade.file_manifest":
+    case "markdown.structure":
+    case "content.patrol":
+    case "research.deep":
+    case "cost.cli":
+    case "org.cli":
+    case "solution.cli":
+    case "reminders.cli":
+    case "plan.steps":
+    case "radar.ingest":
+    case "evaluation.llm_eval":
+    case "code.graph":
+    case "briefing.morning":
+    case "brief.daily":
+    case "chaos.drill": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1469,6 +1503,108 @@ async function dispatch(
                                               })
                                           : method === "skill.record"
                                             ? dispatchSkillRecord({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "skill.draft_review"
+                                            ? dispatchSkillDraftReview({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "knowledge.chunk"
+                                            ? dispatchKnowledgeChunk({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "upgrade.file_manifest"
+                                            ? dispatchUpgradeFileManifest({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "markdown.structure"
+                                            ? dispatchMarkdownStructure({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "content.patrol"
+                                            ? dispatchContentPatrol({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "research.deep"
+                                            ? dispatchDeepResearch({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "cost.cli"
+                                            ? dispatchCostCli({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "org.cli"
+                                            ? dispatchOrgCli({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "solution.cli"
+                                            ? dispatchSolutionCli({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "reminders.cli"
+                                            ? dispatchRemindersCli({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "plan.steps"
+                                            ? dispatchPlanSteps({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "radar.ingest"
+                                            ? dispatchRadarIngest({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "evaluation.llm_eval"
+                                            ? dispatchLlmEval({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "code.graph"
+                                            ? dispatchCodeGraph({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "briefing.morning"
+                                            ? dispatchMorningBriefing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "brief.daily"
+                                            ? dispatchDailyBrief({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "chaos.drill"
+                                            ? dispatchChaosDrill({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

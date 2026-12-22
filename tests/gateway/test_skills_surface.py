@@ -25,6 +25,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.gateway.skills import router as skills_router
+from src.gateway.spaces import router as spaces_router
 
 
 @pytest.fixture(autouse=True)
@@ -34,7 +35,15 @@ def _isolate(tmp_path, monkeypatch):
     workspace.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("JARVIS_WORKSPACE_ROOT", str(workspace))
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    # 技能分享导出绑 Space：公司/Space 权威库单例同样隔离到用例 tmp，
+    # 否则建空间会落到共享单例指向的旧库（跨用例串扰）。
+    monkeypatch.setenv(
+        "JARVIS_COMPANY_SPACE_DB", str(tmp_path / "company_space.db"))
+    import src.company_space.store as company_space_store
+
+    monkeypatch.setattr(company_space_store, "_store", None)
     yield workspace
+    monkeypatch.setattr(company_space_store, "_store", None)
 
 
 def _token(scope: str = "L0") -> str:
@@ -54,6 +63,7 @@ def _headers(scope: str = "L0") -> dict:
 def client():
     app = FastAPI()
     app.include_router(skills_router)
+    app.include_router(spaces_router)
     with TestClient(app) as test_client:
         yield test_client
 
@@ -316,9 +326,22 @@ def test_import_zip_installs_skill_with_runtime(client):
     listing = {row["path"] for row in files.json()["files"]}
     assert listing == {"SKILL.md", "scripts/run.py"}
 
-    exported = client.get(f"/v1/skills/{body['id']}/export", headers=_headers())
-    assert exported.status_code == 200
+    # 导出已收敛为签名分享包（绑 Space，无签名 zip 已删除）：须带
+    # space_id 且调用者是该 Space 可行动成员；缺 space_id 回 422。
+    missing_space = client.get(
+        f"/v1/skills/{body['id']}/export", headers=_headers())
+    assert missing_space.status_code == 422, missing_space.text
+    space = client.post(
+        "/v1/spaces", json={"name": "技能分享空间"}, headers=_headers())
+    assert space.status_code == 201, space.text
+    space_id = space.json()["space"]["space_id"]
+    exported = client.get(
+        f"/v1/skills/{body['id']}/export?space_id={space_id}",
+        headers=_headers())
+    assert exported.status_code == 200, exported.text
     assert exported.content[:2] == b"PK"
+    assert exported.headers["X-Jarvis-Space-Id"] == space_id
+    assert exported.headers["X-Jarvis-Signer-Fingerprint"]
 
 
 def test_zip_path_traversal_is_rejected_and_names_the_entry(client):

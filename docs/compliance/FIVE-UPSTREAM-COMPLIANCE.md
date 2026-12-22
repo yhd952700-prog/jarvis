@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `f976e1f41d5456479d337aff88c52ee3`, 121245 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `bde6332eeb33850f403acc2d5b1c6f38`, 131114 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4016,9 +4016,198 @@ SOFTWARE.
   refused); JARVIS skill-record-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/skill-draft-review-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC skill.draft_review
+  under the global_legacy envelope (payload
+  space_id/skill_draft_review_space_id cross-space claim
+  refused); JARVIS skill-draft-review-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/knowledge-chunk-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC knowledge.chunk
+  under the global_legacy envelope (payload
+  space_id/knowledge_chunk_space_id cross-space claim
+  refused); JARVIS knowledge-chunk-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/upgrade-file-manifest-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC upgrade.file_manifest
+  under the global_legacy envelope (payload
+  space_id/upgrade_file_manifest_space_id cross-space claim
+  refused); JARVIS upgrade-file-manifest-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/markdown-structure-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC markdown.structure
+  under the global_legacy envelope (payload
+  space_id/markdown_structure_space_id cross-space claim
+  refused); JARVIS markdown-structure-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/deep-research-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC research.deep
+  under the global_legacy envelope (payload
+  space_id/deep_research_space_id cross-space claim
+  refused); JARVIS deep-research-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/cost-cli-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC cost.cli
+  under the global_legacy envelope (payload
+  space_id/cost_cli_space_id cross-space claim
+  refused); JARVIS cost-cli-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/solution-cli-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC solution.cli
+  under the global_legacy envelope (payload
+  space_id/solution_cli_space_id cross-space claim
+  refused); JARVIS solution-cli-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/reminders-cli-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC reminders.cli
+  under the global_legacy envelope (payload
+  space_id/reminders_cli_space_id cross-space claim
+  refused); JARVIS reminders-cli-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/plan-steps-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC plan.steps
+  under the global_legacy envelope (payload
+  space_id/plan_steps_space_id cross-space claim
+  refused); JARVIS plan-steps-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/radar-ingest-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC radar.ingest
+  under the own-space envelope (empty space under global_legacy) (payload
+  space_id/radar_ingest_space_id cross-space claim
+  refused); JARVIS radar-ingest-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/org-cli-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC org.cli
+  under the global_legacy envelope (payload
+  space_id/org_cli_space_id cross-space claim
+  refused); JARVIS org-cli-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/content-patrol-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC content.patrol
+  under the global_legacy envelope (payload
+  space_id/content_patrol_space_id cross-space claim
+  refused); JARVIS content-patrol-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/llm-evaluation-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC evaluation.llm_eval
+  under the record own-space envelope (empty space and bare score
+  under global_legacy) (payload
+  space_id/llm_eval_space_id cross-space claim
+  refused); JARVIS llm-evaluation-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/code-graph-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC code.graph
+  under the call own-space envelope (empty space
+  under global_legacy) (payload
+  space_id/code_graph_space_id cross-space claim
+  refused); JARVIS code-graph-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/morning-briefing-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC briefing.morning
+  under the global_legacy envelope (payload
+  space_id/morning_briefing_space_id cross-space claim
+  refused); JARVIS morning-briefing-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/daily-brief-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC brief.daily
+  under the global_legacy envelope (payload
+  space_id/daily_brief_space_id cross-space claim
+  refused); JARVIS daily-brief-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/chaos-drill-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC chaos.drill
+  under the global_legacy envelope (payload
+  space_id/chaos_drill_space_id cross-space claim
+  refused); JARVIS chaos-drill-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `fb80f11ab97498b4d3cb7aed0b689b6d`, 256404 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3a1d513ff8c907d7359432e8064b9b4a`, 289286 bytes, verbatim)
 
 ````json
 {
@@ -7035,6 +7224,397 @@ SOFTWARE.
         "src/gateway/skill_store.py"
       ],
       "wiring_status": "wired default on: skill record judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated retrospective, wrappers report failed)",
+      "jarvis_path": "src/dual_engine/skill_draft_review.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_draft_review.py",
+        "sidecar/src/skill-draft-review-judgement.ts",
+        "src/gateway/skill_draft_review.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 145th batch A (2026-12-21): skill draft review judgement (reviewable terminal gates, done/failed partition, outcome derivation, evidence selection and de-duplication, 400-char evidence clip cap, id de-duplication with first-20 slice, employee attribution and step evidence key priority, in deleted Python order, incl. conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/skill-draft-review-judgement.ts (IPC skill.draft_review, global_legacy envelope); Python judgement deleted, src/gateway/skill_draft_review.py is an adapter extracting typed facts and equality tokens; titles, evidence, errors, names and ids never cross IPC; core unavailable fails closed, no fabricated retrospective, wrappers report failed.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-draft-review-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_draft_review.py"
+      ],
+      "wiring_status": "wired default on: skill draft review judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated chunks, nothing ingested)",
+      "jarvis_path": "src/dual_engine/knowledge_chunk.py",
+      "jarvis_paths": [
+        "src/dual_engine/knowledge_chunk.py",
+        "sidecar/src/knowledge-chunk-judgement.ts",
+        "src/knowledge/chunker.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 146th batch A (2026-12-21): knowledge chunk judgement (fixed-window offsets with overlap normalisation, sentence-boundary grouping, heading hierarchy stack, paragraph/table/code block division, grouping size cap, overlong hard cut, short parent-body merge, cross-page sentence stitching, in deleted Python order, incl. conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/knowledge-chunk-judgement.ts (IPC knowledge.chunk, global_legacy envelope); Python judgement deleted, src/knowledge/chunker.py is an adapter extracting typed facts (lengths, line-prefix probes, heading character-class strings, equality tokens, suffix character classes), document text and heading titles never cross IPC, chunk bodies and titles refilled locally; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-draft-review-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/knowledge/chunker.py"
+      ],
+      "wiring_status": "wired default on: knowledge chunk judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated manifest verdict, upgrade refused)",
+      "jarvis_path": "src/dual_engine/upgrade_file_manifest.py",
+      "jarvis_paths": [
+        "src/dual_engine/upgrade_file_manifest.py",
+        "sidecar/src/upgrade-file-manifest-judgement.ts",
+        "src/upgrade/filemanifest.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 147th batch A (2026-12-21): upgrade file manifest judgement (entry shape, path presence, safe-relpath outcome, sha256 hex shape, size validity, empty/duplicate manifest, missing/extra/size/hash problems in deleted Python order with short-list and problem truncation, checked-bytes summary, incl. conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/upgrade-file-manifest-judgement.ts (IPC upgrade.file_manifest, global_legacy envelope); Python judgement deleted, src/upgrade/filemanifest.py is an adapter extracting typed facts (entry shape, path state, equality tokens, sort ranks, sha regex probe, size type/value, conversion-error outcomes), paths and sha values never cross IPC, messages refilled locally; safe_relpath stays in src/upgrade/archive.py, manifest digest / zip reading stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/upgrade-file-manifest-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/upgrade/filemanifest.py"
+      ],
+      "wiring_status": "wired default on: upgrade file manifest judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated structure verdict)",
+      "jarvis_path": "src/dual_engine/markdown_structure.py",
+      "jarvis_paths": [
+        "src/dual_engine/markdown_structure.py",
+        "sidecar/src/markdown-structure-judgement.ts",
+        "src/common/markdown_structure.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 148th batch A (2026-12-21): markdown structure judgement (top-level heading/paragraph selection, empty-heading skip and category reset, image-only paragraph rejection, inline de-marking assembly, bullet-item collection with ordered/blockquote exclusion and nested flattening, first-paragraph body, empty-item filtering) moved to TypeScript sole authority sidecar/src/markdown-structure-judgement.ts (IPC markdown.structure, global_legacy envelope); Python judgement deleted, src/common/markdown_structure.py is an adapter extracting typed facts (token type/level, inline child kind tree, opaque word-piece indices, whitespace/strip booleans), original text never crosses IPC, words refilled locally; markdown-it-py parsing and word-piece extraction stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/markdown-structure-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/markdown_structure.py"
+      ],
+      "wiring_status": "wired default on: markdown structure judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated research verdict)",
+      "jarvis_path": "src/dual_engine/deep_research.py",
+      "jarvis_paths": [
+        "src/dual_engine/deep_research.py",
+        "sidecar/src/deep-research-judgement.ts",
+        "src/ai/deep_research.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 150th batch A (2026-12-21): deep research judgement (sub-question selection, round/result clamps, follow-up term ranking and first-not-contained selection behind the round-2 gate, source collect dedupe/count, deep-read limit clamp, finalize aggregation) moved to TypeScript sole authority sidecar/src/deep-research-judgement.ts (IPC research.deep, global_legacy envelope); Python judgement deleted, src/ai/deep_research.py is an adapter extracting typed facts (equality codes, lengths, lexicographic ranks, stopword/digit/contained probes, conversion outcomes, counts), question/titles/terms/URLs never cross IPC; regex splitting/word extraction, search/read IO, source normalisation and Markdown assembly stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/deep-research-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/deep_research.py"
+      ],
+      "wiring_status": "wired default on: deep research judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated cost verdict)",
+      "jarvis_path": "src/dual_engine/cost_cli.py",
+      "jarvis_paths": [
+        "src/dual_engine/cost_cli.py",
+        "sidecar/src/cost-cli-judgement.ts",
+        "src/cli/cost_commands.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 151st batch A (2026-12-21): cost CLI judgement (overview / breakdown / daily / period aggregation, budget remaining / pct_used and existence verdicts, alert flattening, forecast daily-total ordering and projected rounding aggregation, Python round-half-even semantics) moved to TypeScript sole authority sidecar/src/cost-cli-judgement.ts (IPC cost.cli, global_legacy envelope); Python judgement deleted, src/cli/cost_commands.py is an adapter extracting typed facts (amount kind + decimal string, equality codes, lexicographic ranks, strptime/ISO probes, truthiness/hashability probes, index outcomes), dates/category/budget names never cross IPC; argparse registration/dispatch, demo seed data, Budget dataclass/in-memory storage and forecast_series least-squares stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/cost-cli-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/cli/cost_commands.py"
+      ],
+      "wiring_status": "wired default on: cost CLI judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated solution verdict)",
+      "jarvis_path": "src/dual_engine/solution_cli.py",
+      "jarvis_paths": [
+        "src/dual_engine/solution_cli.py",
+        "sidecar/src/solution-cli-judgement.ts",
+        "src/cli/solution_commands.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 153rd batch A (2026-12-21): solution CLI judgement (template list category/search filtering, name.lower() ordering and offset/limit slice pagination, info/deploy/status/configure/metrics existence gates, deploy config truthiness selection, status uptime max(0.0, round(x, 2)) with Python semantics, metrics key selection order) moved to TypeScript sole authority sidecar/src/solution-cli-judgement.ts (IPC solution.cli, global_legacy envelope); Python judgement deleted, src/cli/solution_commands.py is an adapter extracting typed facts (truthiness/equality/containment/lookup probe outcomes, lowered-name lexicographic ranks, slice index probes, uptime numeric facts), template names/descriptions/tags/config/metrics values never cross IPC; argparse registration/dispatch, demo seed data, SolutionTemplate/SolutionDeployment dataclass/in-memory storage, uuid/timestamp generation and config.update mutation stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/solution-cli-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/cli/solution_commands.py"
+      ],
+      "wiring_status": "wired default on: solution CLI judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated reminder verdict)",
+      "jarvis_path": "src/dual_engine/reminders_cli.py",
+      "jarvis_paths": [
+        "src/dual_engine/reminders_cli.py",
+        "sidecar/src/reminders-cli-judgement.ts",
+        "src/tasks/reminders_cli.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 154th batch A (2026-12-21): reminders CLI judgement (list collection ordering sort-then-reverse, status labels with missed-vs-completed delivery-count distinction, repeat labels, active gate, counts aggregate, failures failed+unknown merge ordering by delivery id descending with limit slice and status/title-source labels, dead-letter job/user filtering, title fallback and ordering by dead-lettered time descending with limit slice, history ordering by id descending with limit slice and status/ack labels, --limit positive-int gate) moved to TypeScript sole authority sidecar/src/reminders-cli-judgement.ts (IPC reminders.cli, global_legacy envelope); Python judgement deleted, src/tasks/reminders_cli.py is an adapter extracting typed facts (equality/truthiness/lookup probe outcomes, sort-key ranks and numeric facts, int conversion outcomes, limit index probes), reminder titles/user ids/error text never cross IPC; argparse registration/dispatch, SQLite store queries, local timezone formatting and text/JSON rendering stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/reminders-cli-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/reminders_cli.py"
+      ],
+      "wiring_status": "wired default on: reminders CLI judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated plan verdict)",
+      "jarvis_path": "src/dual_engine/plan_steps.py",
+      "jarvis_paths": [
+        "src/dual_engine/plan_steps.py",
+        "sidecar/src/plan-steps-judgement.ts",
+        "src/gateway/plans.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 155th batch A (2026-12-21): plan steps validation judgement (empty/over-50 steps gate, per-step dict shape, title/what non-empty, assignee five-role set, risk three-tier set, targets string-list gate, output reversible/approval_required truth judgement) moved to TypeScript sole authority sidecar/src/plan-steps-judgement.ts (IPC plan.steps, global_legacy envelope); Python judgement deleted, src/gateway/plans.py _validate_steps is an adapter extracting typed facts (shape/truthiness/equality probe outcomes, conversion error kinds), step title/what/targets/bot_id text never cross IPC; FastAPI request models, plan storage and approval state machine, bot identity resolution and event/audit emission stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/plan-steps-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/plans.py"
+      ],
+      "wiring_status": "wired default on: plan steps validation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated ingest verdict)",
+      "jarvis_path": "src/dual_engine/radar_ingest.py",
+      "jarvis_paths": [
+        "src/dual_engine/radar_ingest.py",
+        "sidecar/src/radar-ingest-judgement.ts",
+        "src/ai/opportunity_radar.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 156th batch A (2026-12-21): radar ingest validation judgement (space non-empty, kind five-class set, label non-empty, favorable up/down set, series empty/over-500/sample-valid gates, schedule empty/over-200/interval dict shape, interval time-parse and end-after-start gates, file path non-empty) moved to TypeScript sole authority sidecar/src/radar-ingest-judgement.ts (IPC radar.ingest, own-space envelope, empty space under global_legacy); Python judgement deleted, src/ai/opportunity_radar.py ingest_signal/_validate_interval/_require_space is an adapter extracting typed facts (conversion/equality probe outcomes, lengths, sample and time-parse outcomes, interval comparison probe), space/label/kind/file_path and interval label text never cross IPC; ledger storage, uuid/timestamps, file fingerprinting, zscore/ISO-parse mature delegations and finding/notification/audit emission stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/radar-ingest-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/opportunity_radar.py"
+      ],
+      "wiring_status": "wired default on: radar ingest validation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated org verdict)",
+      "jarvis_path": "src/dual_engine/org_cli.py",
+      "jarvis_paths": [
+        "src/dual_engine/org_cli.py",
+        "sidecar/src/org-cli-judgement.ts",
+        "src/cli/org_commands.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 152nd batch A (2026-12-21): org CLI judgement (org tree root/child selection and recursion order with manager presence and member counts, team/member name ordering, member team/role/agent filtering, add/remove member gates, role hierarchy counts, capacity filtering/summation/averaging with Python round-half-even semantics, performance scope selection) moved to TypeScript sole authority sidecar/src/org-cli-judgement.ts (IPC org.cli, global_legacy envelope); Python judgement deleted, src/cli/org_commands.py is an adapter extracting typed facts (id equality codes, name lexicographic ranks, role equality probes, truthiness/lookup/length probe outcomes, capacity numeric facts), team/member names/emails/descriptions never cross IPC; argparse registration/dispatch, demo seed data, Team/Member dataclass/in-memory storage stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/org-cli-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/cli/org_commands.py"
+      ],
+      "wiring_status": "wired default on: org CLI judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated patrol verdict)",
+      "jarvis_path": "src/dual_engine/content_patrol.py",
+      "jarvis_paths": [
+        "src/dual_engine/content_patrol.py",
+        "sidecar/src/content-patrol-judgement.ts",
+        "src/tasks/content_patrol.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 149th batch A (2026-12-21): content patrol judgement (entry completion, duplicate/over-planned/overdue/stalled/declared-total anomaly judgement in written order, progress/group aggregation) moved to TypeScript sole authority sidecar/src/content-patrol-judgement.ts (IPC content.patrol, global_legacy envelope); Python judgement deleted, src/tasks/content_patrol.py is an adapter extracting typed facts (planned/done/declared/threshold numbers, done-marker hit boolean, opaque item/group indices with sort ranks, due/activity day offsets), item ids/titles/group names/status text never cross IPC; ledger parsing, marker extraction, date arithmetic and message assembly stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/content-patrol-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/content_patrol.py"
+      ],
+      "wiring_status": "wired default on: content patrol judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated score verdict)",
+      "jarvis_path": "src/dual_engine/llm_eval_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/llm_eval_judgement.py",
+        "sidecar/src/llm-evaluation-judgement.ts",
+        "src/evaluation/llm_eval.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 157th batch A (2026-12-21): LLM eval validation judgement (metric five-class whitelist, output string gate, reference required for equals/contains/levenshtein, opik import gate before the regex-pattern gate, score failure wrap, finite-value gate, result name fallback, record space non-empty, dataset/model/actor 128-char record-field cuts) moved to TypeScript sole authority sidecar/src/llm-evaluation-judgement.ts (IPC evaluation.llm_eval, record own-space envelope, empty space and bare score under global_legacy); Python judgement deleted, src/evaluation/llm_eval.py score_local/_metric_instance/record_score is an adapter extracting typed facts (conversion/equality probe outcomes, type flags, import outcome, finite probes, lengths), metric/output/reference/regex/result and record-field text never cross IPC; Opik heuristic metric computation (mature delegation), ledger storage, timestamps and eval summary Space-scoped SQL read stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/llm-evaluation-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/evaluation/llm_eval.py"
+      ],
+      "wiring_status": "wired default on: llm eval validation judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated graph verdict)",
+      "jarvis_path": "src/dual_engine/code_graph_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/code_graph_judgement.py",
+        "sidecar/src/code-graph-judgement.ts",
+        "src/ai/code_graph.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 158th batch A (2026-12-21): code graph judgement (space non-empty gate, status built/available/count inclusion, not-built load gate, concept non-empty gate, node dedupe by id last-at-first-position, label/id substring match selection, link source/target selection, callers calls-relation + target filter, build preflight root-executable-space order and success/fallback/failure outcome) moved to TypeScript sole authority sidecar/src/code-graph-judgement.ts (IPC code.graph, own-space envelope, empty space under global_legacy); Python judgement deleted, src/ai/code_graph.py status/explain/callers/build is an adapter extracting typed facts (truthiness/conversion/lookup/hash/contains/membership/relation equality probe outcomes, id equality codes, counts, file-existence and process outcome facts), concept/node label-id/link/root/path text never cross IPC; Graphify CLI build (mature delegation) and subprocess, graph.json read and JSON parse, Space directory hash, meta persistence and fallback move stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/code-graph-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/code_graph.py"
+      ],
+      "wiring_status": "wired default on: code graph judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated briefing verdict)",
+      "jarvis_path": "src/dual_engine/morning_briefing_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/morning_briefing_judgement.py",
+        "sidecar/src/morning-briefing-judgement.ts",
+        "src/tasks/briefing.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 159th batch A (2026-12-22): morning briefing judgement (yesterday routine success/failed counts with failed top-5 selection, due-today routine selection and ordering, today reminder daily/weekly/once selection and ordering, calendar section presence, pending-approval count/title-suffix presence, per-source degraded section order with empty-day fallback, routine-template matching/state/enable-disable outcome) moved to TypeScript sole authority sidecar/src/morning-briefing-judgement.ts (IPC briefing.morning, global_legacy envelope); Python judgement deleted, src/tasks/briefing.py build_morning_briefing/list_template_states/set_template_enabled is an adapter extracting typed facts (truthiness/equality probe outcomes, counts, day-window membership probe outcomes, sort-key ranks, source-error markers), owner/routine name/reminder title/calendar title/approval title/error text never cross IPC; store reads, timezone/day-bound conversion and date parsing, text rendering and routine create/update persistence stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/morning-briefing-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/briefing.py"
+      ],
+      "wiring_status": "wired default on: morning briefing judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated brief verdict)",
+      "jarvis_path": "src/dual_engine/daily_brief_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/daily_brief_judgement.py",
+        "sidecar/src/daily-brief-judgement.ts",
+        "src/tasks/morning_brief.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 160th batch A (2026-12-22): daily brief judgement (email not-connected gate with unread top-5 selection and overflow count, calendar empty-day verdict, hot-topics disabled gate with no-sources degradation and top-5 selection, todos digest title-line stripping with digest/reminder dual-source error precedence and empty-todos fallback, fixed four-section assembly order) moved to TypeScript sole authority sidecar/src/daily-brief-judgement.ts (IPC brief.daily, global_legacy envelope); Python judgement deleted, src/tasks/morning_brief.py build_daily_brief is an adapter extracting typed facts (truthiness/error probe outcomes, counts, title-line probe, line indices), owner/sender/subject/snippet/calendar title/hot title/digest and reminder text/error text never cross IPC; source reads, timezone/day-bound conversion, text rendering, archive/run-record persistence and chat delivery stay Python data plane; validator judgement form, no verbatim copy",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/daily-brief-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/morning_brief.py"
+      ],
+      "wiring_status": "wired default on: daily brief judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated drill verdict)",
+      "jarvis_path": "src/dual_engine/chaos_drill_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/chaos_drill_judgement.py",
+        "sidecar/src/chaos-drill-judgement.ts",
+        "src/reliability/chaos_drill.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 161st batch A (2026-12-22): chaos drill judgement (stand-in ready gate, persisted counter increments across kill/restart, outage error present with pending queue preserved, recovery payload ok, disk-full classification with prior file intact, database lock busy with row count and integrity after release, per-scenario passed/failed with detail source, 300-char error truncation and round-half-even duration, report counts with ready/degraded tier) moved to TypeScript sole authority sidecar/src/chaos-drill-judgement.ts (IPC chaos.drill, global_legacy envelope); Python judgement deleted, src/reliability/chaos_drill.py is an adapter extracting typed facts only (probe outcomes, numeric kind plus decimal string, status enums, elapsed milliseconds), error/detail text and paths never cross IPC and are refilled locally; core unavailable fails closed and a contract failure is never swallowed as a failed scenario. Narrowing: stand-in IO, uuid/timestamps and ops ledger persistence stay Python.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/chaos-drill-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/reliability/chaos_drill.py"
+      ],
+      "wiring_status": "wired default on: chaos drill judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

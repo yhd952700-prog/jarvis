@@ -202,8 +202,13 @@ function ProfileView({ bridge, data, onEdit }: {
   }, [data.id]);
   const c = advCfgOf(data);
   const isChief = c.identity.collaboration_role === "chief";
-  const roleLbl = isChief ? "总负责人"
-    : c.identity.collaboration_role === "lead" ? "空间主管" : "成员";
+  const roleLbl = isChief ? "CEO"
+    : c.identity.collaboration_role === "lead" ? "空间负责人" : "成员";
+  const chainLbl = isChief
+    ? "CEO 管理所有空间负责人，向 Hughes 汇报"
+    : c.identity.collaboration_role === "lead"
+      ? "空间负责人管理本空间成员，向 CEO 汇报"
+      : "成员向空间负责人汇报，再由 CEO 向 Hughes 汇报";
   const mem = c.model_memory.memory;
   const onOff = (v: any) => (v ? "开" : "关");
   const memTxt = "私有 " + onOff(mem.private !== false) + " · 部门共享 " + onOff(mem.department_shared) +
@@ -275,11 +280,12 @@ function ProfileView({ bridge, data, onEdit }: {
       </div>
       <p className="sub" style={{ margin: "var(--spx-10) 0 var(--sp-1)" }}>高级配置来源：{data.configSource}</p>
       <Group n={1} title="1 身份组织">
-        <Row k="岗位" v={isChief ? "JARVIS" : (data.role || "未设置")} />
+        <Row k="身份" v={roleLbl} />
+        <Row k="岗位" v={data.role || roleLbl} />
         <Row k="部门" v={data.dept || "未分部门"} />
         <Row k="归属空间" v={isChief ? "全部空间" : data.spaceLabel} />
         <Row k="汇报对象" v={data.bossLabel} />
-        <Row k="协作角色" v={roleLbl} />
+        <Row k="汇报链" v={"成员 → 空间负责人 → CEO → Hughes（" + chainLbl + "）"} />
       </Group>
       <Group n={2} title="2 模型与记忆">
         <Row k="供应商" v={data.providerId || (bridge.live ? "后端未提供 / 未设置" : "未设置（继承全局默认供应商）")} />
@@ -586,6 +592,14 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           <span className="adv-summary" id="advSummary">{advSummary}</span>
         </summary>
         {sub(0, "身份组织", <>
+          <p className="field-hint" role="status">
+            身份：{advCfgOf(data).identity.collaboration_role === "chief"
+              ? "CEO（管理所有空间负责人，向 Hughes 汇报，归属全部空间）"
+              : advCfgOf(data).identity.collaboration_role === "lead"
+                ? "空间负责人（管理本空间成员，向 CEO 汇报）"
+                : "成员（向空间负责人汇报）"}。
+            汇报链：成员 → 空间负责人 → CEO → Hughes。
+          </p>
           <label>职位
             <input id="fRole" value={f.role} onChange={(e) => set({ role: e.target.value })} />
           </label>

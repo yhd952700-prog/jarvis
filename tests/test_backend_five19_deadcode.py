@@ -324,7 +324,8 @@ def test_feedback_find_by_single_path():
 def test_dead_imports_removed():
     checks = {
         "src/ai/opportunity_radar.py": "import asyncio",
-        "src/common/rate_counting.py": "import time",
+        # rate_counting 的 import time 已被惰性修剪（prune_expired）真用，
+        # 不再是 dead import（2026-12-22 CI K-A 实证 time.monotonic 两处）。
         "src/gateway/be_suggest_c.py": "import time",
     }
     for rel, needle in checks.items():

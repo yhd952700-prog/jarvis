@@ -113,9 +113,14 @@ class RateCounter:
         self._namespace = str(namespace)
         storage = _NoPerHitTimerStorage()
         # 构造期上游已 start 一条 10ms Timer（构造发生在启动期，
-        # 非请求路径）；取消它，此后本 storage 永不建线程。
+        # 非请求路径）；取消并 join 它，此后本 storage 永不建线程。
+        # 只 cancel 不 join 时 Timer 线程异步退出：构造后立刻量
+        # 线程数会把这条将死线程算进基线，它在随后首个请求窗内
+        # 消失，线程数 28->27 误报「新建线程」（CI 实证，本机
+        # 复现同形）。join 后构造返回即无残留线程，确定性成立。
         try:
             storage.timer.cancel()
+            storage.timer.join()
         except Exception:  # noqa: BLE001 - 取消失败只多跑一次修剪
             pass
         self._storage = storage

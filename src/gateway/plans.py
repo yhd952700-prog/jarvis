@@ -135,76 +135,237 @@ def _emit_step_resolved(plan: Dict[str, Any], step: Dict[str, Any]) -> None:
 _audit = make_state_auditor(logger, "plan")
 
 
+# Dual-engine 155A: plan steps validation judgement
+# sole authority is the TS core
+# sidecar/src/plan-steps-judgement.ts (IPC
+# plan.steps, global_legacy envelope); this module
+# only extracts typed facts (shape/truthiness/
+# equality probe outcomes, conversion error kinds)
+# and refills step title/what/targets/bot_id text
+# locally -- original text never crosses IPC.
+# FastAPI request models, plan storage and approval
+# state machine, bot identity resolution and
+# event/audit emission stay Python data plane; core
+# unavailable fails closed, no plan verdict is
+# fabricated.
+
+_PLAN_STEP_ERROR_TYPES = {
+    "TypeError": TypeError,
+    "ValueError": ValueError,
+    "KeyError": KeyError,
+    "AttributeError": AttributeError,
+    "OverflowError": OverflowError,
+    "ZeroDivisionError": ZeroDivisionError,
+    "RecursionError": RecursionError,
+    "RuntimeError": RuntimeError,
+    "IndexError": IndexError,
+    "LookupError": LookupError,
+    "ArithmeticError": ArithmeticError,
+}
+
+
+def _plan_probe(fn: Any) -> tuple[Any, str | None]:
+    """Run one typed-fact probe; capture outcome, never judge."""
+    try:
+        return fn(), None
+    except Exception as exc:  # noqa: BLE001 - outcome is the fact
+        return None, type(exc).__name__
+
+
+def _plan_step_facts(raw: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Extract typed facts + local refill rows; no judgement here."""
+    params: dict[str, Any] = {
+        "is_list": isinstance(raw, list),
+        "truthy_error": None, "truthy": False,
+        "len_error": None, "length": 0,
+        "iter_error": None, "steps": [],
+    }
+    locals_rows: list[dict[str, Any]] = []
+    if not params["is_list"]:
+        return params, locals_rows
+    truthy, error = _plan_probe(lambda: bool(raw))
+    params["truthy"] = bool(truthy)
+    params["truthy_error"] = error
+    if error or not truthy:
+        return params, locals_rows
+    length, error = _plan_probe(lambda: len(raw))
+    params["length"] = length if error is None else 0
+    params["len_error"] = error
+    if error or length > 50:
+        return params, locals_rows
+    iterator, error = _plan_probe(lambda: iter(raw))
+    if error:
+        params["iter_error"] = error
+        return params, locals_rows
+    while True:
+        item, error = _plan_probe(lambda: next(iterator))
+        if error == "StopIteration":
+            break
+        if error:
+            params["iter_error"] = error
+            break
+        fact, local = _plan_one_step_facts(item)
+        params["steps"].append(fact)
+        locals_rows.append(local)
+    return params, locals_rows
+
+
+def _plan_one_step_facts(
+    item: Any,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    fact: dict[str, Any] = {
+        "is_dict": isinstance(item, dict),
+        "title_error": None, "what_error": None,
+        "assignee_error": None, "risk_error": None,
+        "title_nonempty": False, "what_nonempty": False,
+        "assignee_match": -1, "risk_match": -1,
+        "targets_error": None, "targets_is_list": False,
+        "targets_all_str": False,
+        "bot_id_error": None, "tool_error": None,
+        "expected_error": None, "targets_str_error": None,
+        "reversible_error": None, "reversible_value": False,
+        "rollback_error": None,
+        "approval_error": None, "approval_value": False,
+    }
+    local: dict[str, Any] = {
+        "title": "", "what": "", "assignee": "", "risk": "",
+        "bot_id": "", "tool": "", "expected_impact": "",
+        "targets": [], "rollback_note": "",
+    }
+    if not fact["is_dict"]:
+        return fact, local
+    head = (
+        ("title", lambda: str(item.get("title") or "").strip()),
+        ("what", lambda: str(item.get("what") or "").strip()),
+        ("assignee", lambda: str(item.get("assignee") or "").strip()),
+        ("risk", lambda: str(item.get("risk") or "low").strip()),
+    )
+    for name, probe in head:
+        value, error = _plan_probe(probe)
+        fact[f"{name}_error"] = error
+        if error:
+            return fact, local
+        local[name] = value
+    fact["title_nonempty"] = bool(local["title"])
+    fact["what_nonempty"] = bool(local["what"])
+    if local["assignee"] in PLAN_ROLES:
+        fact["assignee_match"] = PLAN_ROLES.index(local["assignee"])
+    if local["risk"] in STEP_RISKS:
+        fact["risk_match"] = STEP_RISKS.index(local["risk"])
+    targets, error = _plan_probe(lambda: item.get("targets") or [])
+    fact["targets_error"] = error
+    if error:
+        return fact, local
+    fact["targets_is_list"] = isinstance(targets, list)
+    if fact["targets_is_list"]:
+        fact["targets_all_str"] = all(
+            isinstance(t, str) for t in targets)
+    output = (
+        ("bot_id", "bot_id_error",
+         lambda: str(item.get("bot_id") or "").strip()),
+        ("tool", "tool_error",
+         lambda: str(item.get("tool") or "").strip()),
+        ("expected_impact", "expected_error",
+         lambda: str(item.get("expected_impact") or "").strip()),
+        ("targets", "targets_str_error",
+         lambda: [str(t) for t in targets]
+         if isinstance(targets, list) else []),
+    )
+    for name, error_key, probe in output:
+        value, error = _plan_probe(probe)
+        fact[error_key] = error
+        if error:
+            return fact, local
+        local[name] = value
+    value, error = _plan_probe(
+        lambda: bool(item.get("reversible", True)))
+    fact["reversible_error"] = error
+    fact["reversible_value"] = bool(value)
+    if error:
+        return fact, local
+    value, error = _plan_probe(
+        lambda: str(item.get("rollback_note") or "").strip())
+    fact["rollback_error"] = error
+    if error:
+        return fact, local
+    local["rollback_note"] = value
+    value, error = _plan_probe(
+        lambda: bool(item.get("approval_required", False)))
+    fact["approval_error"] = error
+    fact["approval_value"] = bool(value)
+    return fact, local
+
+
 def _validate_steps(raw: Any) -> List[Dict[str, Any]]:
-    """校验计划步骤形状。队长只能派给 4 个固定角色 + 自己。"""
-    if not isinstance(raw, list) or not raw:
+    """校验计划步骤形状。队长只能派给 4 个固定角色 + 自己。
+
+    Judgement lives in the TS core (dual155 A); this
+    adapter extracts typed facts, refills step text
+    locally, and maps the verdict back to the exact
+    HTTP 422 codes/messages. Core unavailable raises
+    and fails closed -- no plan is created on a
+    fabricated verdict.
+    """
+    from src.dual_engine import plan_steps as contract
+
+    params, locals_rows = _plan_step_facts(raw)
+    verdict = contract.judge(
+        "validate", contract.GLOBAL_SPACE, params)
+    error = verdict.get("error")
+    if error:
+        raise _PLAN_STEP_ERROR_TYPES.get(error, ValueError)(
+            f"plan steps judgement: {error} in step data")
+    code = verdict.get("code")
+    if code:
+        index = verdict.get("index") or 0
+        assignee = (
+            locals_rows[index]["assignee"]
+            if index < len(locals_rows) else "")
+        messages = {
+            "empty_steps": "计划至少要有一个步骤",
+            "too_many_steps": "计划最多 50 步，先拆小再派",
+            "bad_assignee": (
+                f"第 {index + 1} 步的执行人只能是队长或 "
+                f"4 个固定角色（{assignee} 不在其中）"),
+            "bad_risk": (
+                f"第 {index + 1} 步的风险只能是 low/medium/high"),
+            "bad_targets": (
+                f"第 {index + 1} 步的目标清单必须是字符串列表"),
+        }
+        if code == "bad_step":
+            which = verdict.get("which")
+            if which == "title":
+                message = f"第 {index + 1} 步没有标题"
+            elif which == "what":
+                message = f"第 {index + 1} 步没有写要干什么"
+            else:
+                message = f"第 {index + 1} 步不是一个步骤对象"
+        else:
+            message = messages.get(code, code)
         raise HTTPException(
             status_code=422,
-            detail={"code": "empty_steps", "message": "计划至少要有一个步骤"},
-        )
-    if len(raw) > 50:
-        raise HTTPException(
-            status_code=422,
-            detail={"code": "too_many_steps", "message": "计划最多 50 步，先拆小再派"},
+            detail={"code": code, "message": message},
         )
     steps: List[Dict[str, Any]] = []
-    for index, item in enumerate(raw):
-        if not isinstance(item, dict):
-            raise HTTPException(
-                status_code=422,
-                detail={"code": "bad_step", "message": f"第 {index + 1} 步不是一个步骤对象"},
-            )
-        title = str(item.get("title") or "").strip()
-        what = str(item.get("what") or "").strip()
-        assignee = str(item.get("assignee") or "").strip()
-        risk = str(item.get("risk") or "low").strip()
-        if not title:
-            raise HTTPException(
-                status_code=422,
-                detail={"code": "bad_step", "message": f"第 {index + 1} 步没有标题"},
-            )
-        if not what:
-            raise HTTPException(
-                status_code=422,
-                detail={"code": "bad_step", "message": f"第 {index + 1} 步没有写要干什么"},
-            )
-        if assignee not in PLAN_ROLES:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "code": "bad_assignee",
-                    "message": f"第 {index + 1} 步的执行人只能是队长或 4 个固定角色（{assignee} 不在其中）",
-                },
-            )
-        if risk not in STEP_RISKS:
-            raise HTTPException(
-                status_code=422,
-                detail={"code": "bad_risk", "message": f"第 {index + 1} 步的风险只能是 low/medium/high"},
-            )
-        targets = item.get("targets") or []
-        if not isinstance(targets, list) or any(not isinstance(t, str) for t in targets):
-            raise HTTPException(
-                status_code=422,
-                detail={"code": "bad_targets", "message": f"第 {index + 1} 步的目标清单必须是字符串列表"},
-            )
-        steps.append(
-            {
-                "title": title,
-                "what": what,
-                "assignee": assignee,
-                # 可选 bot_id：步骤真派给某个员工时由派活方写入，是步骤
-                # blocked 归属到员工的唯一确证（assignee 只是固定角色，
-                # 无 role->bot 映射，绝不拿角色猜员工）。不写就是没有。
-                "bot_id": str(item.get("bot_id") or "").strip(),
-                "tool": str(item.get("tool") or "").strip(),
-                "risk": risk,
-                "expected_impact": str(item.get("expected_impact") or "").strip(),
-                "targets": [str(t) for t in targets],
-                "reversible": bool(item.get("reversible", True)),
-                "rollback_note": str(item.get("rollback_note") or "").strip(),
-                "approval_required": bool(item.get("approval_required", False)),
-            }
-        )
+    for local, judged in zip(
+            locals_rows, verdict.get("steps") or [], strict=True):
+        steps.append({
+            "title": local["title"],
+            "what": local["what"],
+            "assignee": local["assignee"],
+            # 可选 bot_id：步骤真派给某个员工时由派活方写入，是步骤
+            # blocked 归属到员工的唯一确证（assignee 只是固定角色，
+            # 无 role->bot 映射，绝不拿角色猜员工）。不写就是没有。
+            "bot_id": local["bot_id"],
+            "tool": local["tool"],
+            "risk": local["risk"],
+            "expected_impact": local["expected_impact"],
+            "targets": local["targets"],
+            "reversible": bool(judged.get("reversible")),
+            "rollback_note": local["rollback_note"],
+            "approval_required": bool(
+                judged.get("approval_required")),
+        })
     return steps
 
 

@@ -54,6 +54,127 @@ class Member:
     joined_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
 
 
+
+# Dual-engine 152A: OrgManager judgement sole authority
+# is the TS core sidecar/src/org-cli-judgement.ts (IPC
+# org.cli, global_legacy envelope); this module only
+# extracts typed facts (id equality codes, name
+# lexicographic ranks, role equality probes,
+# truthiness/lookup/length probe outcomes, capacity
+# numeric facts) and refills team/member names, emails
+# and descriptions locally -- original text never
+# crosses IPC. Argparse registration/dispatch, demo
+# seed data, Team/Member dataclasses and in-memory
+# storage stay Python data plane; core unavailable
+# fails closed, no org verdict is fabricated.
+
+_ERROR_TYPES = {
+    "TypeError": TypeError,
+    "ValueError": ValueError,
+    "KeyError": KeyError,
+    "AttributeError": AttributeError,
+    "OverflowError": OverflowError,
+    "ZeroDivisionError": ZeroDivisionError,
+    "RecursionError": RecursionError,
+}
+
+
+def _judge(method: str, params: dict[str, Any],
+           gate_errors: dict[str, Exception] | None = None,
+           ) -> dict[str, Any]:
+    from src.dual_engine import org_cli as contract
+
+    verdict = contract.judge(method, contract.GLOBAL_SPACE, params)
+    error = verdict.get("error")
+    if error:
+        if gate_errors and error in gate_errors:
+            raise gate_errors[error]
+        raise _ERROR_TYPES.get(error, ValueError)(
+            f"org cli judgement: {error} in org data")
+    return verdict
+
+
+def _amount_fact(value: Any) -> dict[str, Any]:
+    """Numeric fact extraction (not judgement): kind + decimal string."""
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": "1" if value else "0"}
+    if isinstance(value, int):
+        return {"kind": "int", "value": str(value)}
+    if isinstance(value, float):
+        return {"kind": "float", "value": repr(value)}
+    return {"kind": "bad", "value": ""}
+
+
+def _decode_num(fact: dict[str, Any]) -> Any:
+    if fact.get("kind") == "int":
+        return int(fact["value"])
+    return float(fact["value"])
+
+
+def _codes(values: list) -> Any:
+    """Equality codes: equal values share a code; text stays local."""
+    reps: list = []
+    codes: list = []
+    for value in values:
+        for index, rep in enumerate(reps):
+            if rep == value:
+                codes.append(index)
+                break
+        else:
+            reps.append(value)
+            codes.append(len(reps) - 1)
+    return codes, reps
+
+
+def _truthy(value: Any) -> Any:
+    try:
+        return bool(value), None
+    except Exception as exc:
+        return False, type(exc).__name__
+
+
+def _length(value: Any) -> Any:
+    try:
+        return len(value), None
+    except Exception as exc:
+        return 0, type(exc).__name__
+
+
+def _eq(left: Any, right: Any) -> bool:
+    try:
+        return bool(left == right)
+    except Exception:
+        return False
+
+
+def _identity_index(items: list, target: Any) -> int:
+    for index, item in enumerate(items):
+        if item is target:
+            return index
+    return -1
+
+
+def _name_facts(names: list) -> list:
+    """Name ordering facts: str rank, numeric value, or other kind."""
+    str_names = sorted({name for name in names if isinstance(name, str)})
+    ranks = {name: index for index, name in enumerate(str_names)}
+    facts = []
+    for name in names:
+        if isinstance(name, str):
+            facts.append({"name_kind": "str", "name_rank": ranks[name],
+                          "name_num": None})
+        elif isinstance(name, (bool, int, float)):
+            facts.append({"name_kind": "num", "name_rank": 0,
+                          "name_num": _amount_fact(name)})
+        elif name is None:
+            facts.append({"name_kind": "none", "name_rank": 0,
+                          "name_num": None})
+        else:
+            facts.append({"name_kind": "other", "name_rank": 0,
+                          "name_num": None})
+    return facts
+
+
 class OrgManager:
     """In-memory organization manager for CLI operations.
 
@@ -123,23 +244,66 @@ class OrgManager:
         self._teams["team-platform"].manager_id = "m-008"
         self._teams["team-product"].manager_id = "m-010"
 
-    def get_org_tree(self, root: Optional[str] = None) -> Dict[str, Any]:
-        """Get the organizational tree structure.
+    def get_org_tree(self, root: str | None = None) -> dict[str, Any]:
+        """Get the organizational tree structure (TS judgement)."""
+        teams = list(self._teams.values())
+        members = list(self._members.values())
+        codes, _ = _codes(
+            [root] + [t.team_id for t in teams]
+            + [t.parent_id for t in teams])
+        root_code = codes[0]
+        team_codes = codes[1:1 + len(teams)]
+        parent_codes = codes[1 + len(teams):]
+        root_truthy, root_error = _truthy(root)
+        facts = []
+        for index, team in enumerate(teams):
+            try:
+                looked = self._teams[team.team_id]
+                lookup_index = _identity_index(teams, looked)
+                lookup_error = None
+            except Exception as exc:  # probe outcome; core judges order
+                lookup_index, lookup_error = -1, type(exc).__name__
+            manager_truthy, manager_truthy_error = _truthy(team.manager_id)
+            manager_index, manager_error = -1, None
+            manager_role_error = None
+            if manager_truthy:
+                try:
+                    manager = self._members.get(team.manager_id)
+                    manager_index = _identity_index(members, manager)
+                    if manager is not None:
+                        try:
+                            _ = manager.role.value
+                        except Exception as exc:
+                            manager_role_error = type(exc).__name__
+                except Exception as exc:
+                    manager_error = type(exc).__name__
+            count, count_error = _length(team.member_ids)
+            facts.append({
+                "team_code": team_codes[index],
+                "parent_code": parent_codes[index],
+                "lookup_index": lookup_index,
+                "lookup_error": lookup_error,
+                "manager_truthy": manager_truthy,
+                "manager_truthy_error": manager_truthy_error,
+                "manager_index": manager_index,
+                "manager_error": manager_error,
+                "manager_role_error": manager_role_error,
+                "member_count": count,
+                "member_count_error": count_error,
+            })
+        verdict = _judge("tree", {
+            "root_code": root_code,
+            "root_truthy": root_truthy,
+            "root_truthy_error": root_error,
+            "teams": facts,
+            "total_members": len(members),
+        })
 
-        Args:
-            root: Optional root team ID (default: top-level teams).
-
-        Returns:
-            Dict with org tree structure.
-        """
-        def build_team_tree(team_id: str) -> Dict[str, Any]:
-            team = self._teams[team_id]
-            children = [
-                build_team_tree(t.team_id)
-                for t in self._teams.values()
-                if t.parent_id == team_id
-            ]
-            manager = self._members.get(team.manager_id) if team.manager_id else None
+        def refill(node: dict[str, Any]) -> dict[str, Any]:
+            team = teams[node["index"]]
+            manager = (
+                members[node["manager_index"]]
+                if node["manager_index"] >= 0 else None)
             return {
                 "team_id": team.team_id,
                 "name": team.name,
@@ -149,109 +313,129 @@ class OrgManager:
                     "name": manager.name,
                     "role": manager.role.value,
                 } if manager else None,
-                "member_count": len(team.member_ids),
-                "children": children,
+                "member_count": node["member_count"],
+                "children": [refill(child) for child in node["children"]],
             }
 
-        roots = [t for t in self._teams.values() if t.parent_id == root]
-        tree = [build_team_tree(t.team_id) for t in roots]
         return {
-            "root": root or "top",
-            "teams": tree,
-            "total_teams": len(self._teams),
-            "total_members": len(self._members),
+            "root": "top" if verdict["root_is_top"] else root,
+            "teams": [refill(node) for node in verdict["roots"]],
+            "total_teams": verdict["total_teams"],
+            "total_members": verdict["total_members"],
         }
 
-    def list_teams(self) -> Dict[str, Any]:
-        """List all teams.
-
-        Returns:
-            Dict with team list.
-        """
+    def list_teams(self) -> dict[str, Any]:
+        """List all teams (TS ordering judgement)."""
+        teams = list(self._teams.values())
+        name_facts = _name_facts([t.name for t in teams])
+        facts = []
+        for index, team in enumerate(teams):
+            count, count_error = _length(team.member_ids)
+            facts.append({**name_facts[index],
+                          "member_count": count,
+                          "member_count_error": count_error})
+        verdict = _judge("teams", {"teams": facts})
         return {
             "teams": [
                 {
-                    "team_id": t.team_id,
-                    "name": t.name,
-                    "parent_id": t.parent_id,
-                    "description": t.description,
-                    "manager_id": t.manager_id,
-                    "member_count": len(t.member_ids),
+                    "team_id": teams[i].team_id,
+                    "name": teams[i].name,
+                    "parent_id": teams[i].parent_id,
+                    "description": teams[i].description,
+                    "manager_id": teams[i].manager_id,
+                    "member_count": count,
                 }
-                for t in sorted(self._teams.values(), key=lambda t: t.name)
+                for i, count in zip(
+                    verdict["indices"], verdict["member_counts"], strict=True)
             ],
-            "total": len(self._teams),
+            "total": verdict["total"],
         }
 
     def list_members(
         self,
-        team_id: Optional[str] = None,
-        role: Optional[str] = None,
-        is_agent: Optional[bool] = None,
-    ) -> Dict[str, Any]:
-        """List organization members.
-
-        Args:
-            team_id: Filter by team.
-            role: Filter by role.
-            is_agent: Filter by agent/human.
-
-        Returns:
-            Dict with member list.
-        """
+        team_id: str | None = None,
+        role: str | None = None,
+        is_agent: bool | None = None,
+    ) -> dict[str, Any]:
+        """List organization members (TS filter/sort judgement)."""
         members = list(self._members.values())
-        if team_id:
-            members = [m for m in members if m.team_id == team_id]
-        if role:
-            members = [m for m in members if m.role.value == role]
-        if is_agent is not None:
-            members = [m for m in members if m.is_agent == is_agent]
+        team_truthy, team_error = _truthy(team_id)
+        role_truthy, role_truthy_error = _truthy(role)
+        name_facts = _name_facts([m.name for m in members])
+        facts = []
+        for index, member in enumerate(members):
+            try:
+                role_eq = bool(member.role.value == role)
+                role_error = None
+            except Exception as exc:
+                role_eq, role_error = False, type(exc).__name__
+            facts.append({
+                **name_facts[index],
+                "team_eq": _eq(member.team_id, team_id),
+                "role_eq": role_eq,
+                "role_error": role_error,
+                "is_agent_eq": _eq(member.is_agent, is_agent),
+            })
+        verdict = _judge("members", {
+            "team_truthy": team_truthy,
+            "team_truthy_error": team_error,
+            "role_truthy": role_truthy,
+            "role_truthy_error": role_truthy_error,
+            "is_agent_present": is_agent is not None,
+            "members": facts,
+        })
         return {
             "members": [
                 {
-                    "member_id": m.member_id,
-                    "name": m.name,
-                    "role": m.role.value,
-                    "email": m.email,
-                    "team_id": m.team_id,
-                    "is_agent": m.is_agent,
-                    "capacity_pct": m.capacity_pct,
+                    "member_id": members[i].member_id,
+                    "name": members[i].name,
+                    "role": members[i].role.value,
+                    "email": members[i].email,
+                    "team_id": members[i].team_id,
+                    "is_agent": members[i].is_agent,
+                    "capacity_pct": members[i].capacity_pct,
                 }
-                for m in sorted(members, key=lambda m: m.name)
+                for i in verdict["indices"]
             ],
-            "total": len(members),
+            "total": verdict["total"],
         }
 
     def add_member(
         self,
         name: str,
         role: str,
-        team_id: Optional[str] = None,
+        team_id: str | None = None,
         email: str = "",
         is_agent: bool = False,
-    ) -> Dict[str, Any]:
-        """Add a member to the organization.
-
-        Args:
-            name: Member name.
-            role: Member role.
-            team_id: Optional team assignment.
-            email: Optional email.
-            is_agent: Whether this is an AI agent.
-
-        Returns:
-            Dict with new member details.
-
-        Raises:
-            ValueError: If team not found.
-        """
-        if team_id and team_id not in self._teams:
-            raise ValueError(f"Team not found: {team_id}")
+    ) -> dict[str, Any]:
+        """Add a member (TS gate judgement; storage stays local)."""
+        team_truthy, team_truthy_error = _truthy(team_id)
+        try:
+            team_present = team_id in self._teams
+            team_error = None
+        except Exception as exc:
+            team_present, team_error = False, type(exc).__name__
+        try:
+            role_value: str | None = OrgRole(role).value
+            role_error = None
+        except Exception as exc:
+            role_value, role_error = None, type(exc).__name__
+        verdict = _judge("add_gate", {
+            "team_truthy": team_truthy,
+            "team_truthy_error": team_truthy_error,
+            "team_present": team_present,
+            "team_error": team_error,
+            "role_error": role_error,
+            "role_value": role_value,
+        }, gate_errors={
+            "team_not_found": ValueError(f"Team not found: {team_id}"),
+            "ValueError": ValueError(f"{role!r} is not a valid OrgRole"),
+        })
         member_id = f"m-{uuid.uuid4().hex[:6]}"
         member = Member(
             member_id=member_id,
             name=name,
-            role=OrgRole(role),
+            role=OrgRole(verdict["role_value"]),
             email=email,
             team_id=team_id,
             is_agent=is_agent,
@@ -269,92 +453,151 @@ class OrgManager:
             "joined_at": member.joined_at,
         }
 
-    def remove_member(self, member_id: str) -> Dict[str, Any]:
-        """Remove a member from the organization.
-
-        Args:
-            member_id: Member identifier.
-
-        Returns:
-            Dict confirming removal.
-
-        Raises:
-            ValueError: If member not found.
-        """
-        member = self._members.get(member_id)
-        if not member:
-            raise ValueError(f"Member not found: {member_id}")
-        if member.team_id and member_id in self._teams[member.team_id].member_ids:
-            self._teams[member.team_id].member_ids.remove(member_id)
+    def remove_member(self, member_id: str) -> dict[str, Any]:
+        """Remove a member (TS gate judgement; storage stays local)."""
+        try:
+            member = self._members.get(member_id)
+            member_error = None
+        except Exception as exc:
+            member, member_error = None, type(exc).__name__
+        member_truthy, member_truthy_error = _truthy(member)
+        team_truthy, team_truthy_error = _truthy(
+            member.team_id if member is not None else None)
+        team = None
+        team_lookup_error = None
+        contains, contains_error = False, None
+        if member is not None and team_truthy:
+            try:
+                team = self._teams[member.team_id]
+            except Exception as exc:
+                team_lookup_error = type(exc).__name__
+            if team is not None:
+                try:
+                    contains = member_id in team.member_ids
+                except Exception as exc:
+                    contains_error = type(exc).__name__
+        verdict = _judge("remove_gate", {
+            "member_error": member_error,
+            "member_present": member is not None,
+            "member_truthy": member_truthy,
+            "member_truthy_error": member_truthy_error,
+            "team_truthy": team_truthy,
+            "team_truthy_error": team_truthy_error,
+            "team_lookup_error": team_lookup_error,
+            "contains": contains,
+            "contains_error": contains_error,
+        }, gate_errors={
+            "member_not_found": ValueError(
+                f"Member not found: {member_id}"),
+        })
+        if verdict["remove_from_team"] and team is not None:
+            team.member_ids.remove(member_id)
         del self._members[member_id]
         return {"status": "removed", "member_id": member_id}
 
-    def list_roles(self) -> Dict[str, Any]:
-        """List all organizational roles.
-
-        Returns:
-            Dict with role hierarchy.
-        """
+    def list_roles(self) -> dict[str, Any]:
+        """List all organizational roles (TS counting judgement)."""
+        members = list(self._members.values())
+        verdict = _judge("roles", {
+            "members": [
+                {"role_eq": [_eq(member.role, role) for role in OrgRole]}
+                for member in members
+            ],
+        })
+        role_values = [role.value for role in OrgRole]
         return {
             "roles": [
                 {
-                    "name": r.value,
-                    "level": i,
-                    "member_count": sum(1 for m in self._members.values() if m.role == r),
+                    "name": role_values[row["level"]],
+                    "level": row["level"],
+                    "member_count": row["count"],
                 }
-                for i, r in enumerate(OrgRole)
+                for row in verdict["roles"]
             ],
         }
 
-    def get_capacity(self, team_id: Optional[str] = None) -> Dict[str, Any]:
-        """Get team/member capacity information.
-
-        Args:
-            team_id: Optional team filter.
-
-        Returns:
-            Dict with capacity data.
-        """
+    def get_capacity(self, team_id: str | None = None) -> dict[str, Any]:
+        """Get team/member capacity information (TS aggregation)."""
         members = list(self._members.values())
-        if team_id:
-            members = [m for m in members if m.team_id == team_id]
-        total_capacity = sum(m.capacity_pct for m in members)
+        team_items = list(self._teams.items())
+        team_truthy, team_error = _truthy(team_id)
+        member_facts = []
+        for member in members:
+            agent_truthy, agent_error = _truthy(member.is_agent)
+            member_facts.append({
+                "team_eq": _eq(member.team_id, team_id),
+                "is_agent_truthy": agent_truthy,
+                "is_agent_truthy_error": agent_error,
+                "capacity": _amount_fact(member.capacity_pct),
+            })
+        team_facts = []
+        for tid, team in team_items:
+            count, count_error = _length(team.member_ids)
+            ids_truthy, ids_error = _truthy(team.member_ids)
+            try:
+                member_ids = list(team.member_ids)
+                capacities_error = None
+            except Exception as exc:
+                member_ids, capacities_error = [], type(exc).__name__
+            slots = []
+            for mid in member_ids:
+                try:
+                    slot_member = self._members[mid]
+                    slots.append({
+                        "present": True, "error": None,
+                        "capacity": _amount_fact(slot_member.capacity_pct),
+                    })
+                except Exception as exc:
+                    slots.append({
+                        "present": False, "error": type(exc).__name__,
+                        "capacity": _amount_fact(0),
+                    })
+            team_facts.append({
+                "team_eq": _eq(tid, team_id),
+                "member_count": count,
+                "member_count_error": count_error,
+                "member_ids_truthy": ids_truthy,
+                "member_ids_truthy_error": ids_error,
+                "capacities": slots,
+                "capacities_error": capacities_error,
+            })
+        verdict = _judge("capacity", {
+            "team_truthy": team_truthy,
+            "team_truthy_error": team_error,
+            "members": member_facts,
+            "teams": team_facts,
+        })
         return {
-            "scope": team_id or "organization",
-            "total_members": len(members),
-            "total_capacity_pct": round(total_capacity, 2),
-            "avg_capacity_pct": round(total_capacity / len(members), 2) if members else 0,
-            "agent_count": sum(1 for m in members if m.is_agent),
-            "human_count": sum(1 for m in members if not m.is_agent),
+            "scope": "organization" if verdict["scope_is_org"] else team_id,
+            "total_members": verdict["total_members"],
+            "total_capacity_pct": _decode_num(
+                verdict["total_capacity_pct"]),
+            "avg_capacity_pct": _decode_num(verdict["avg_capacity_pct"]),
+            "agent_count": verdict["agent_count"],
+            "human_count": verdict["human_count"],
             "by_team": {
-                tid: {
-                    "members": len(t.member_ids),
-                    "avg_capacity": round(
-                        sum(self._members[mid].capacity_pct for mid in t.member_ids) / len(t.member_ids), 2
-                    ) if t.member_ids else 0,
+                team_items[row["team_index"]][0]: {
+                    "members": row["members"],
+                    "avg_capacity": _decode_num(row["avg_capacity"]),
                 }
-                for tid, t in self._teams.items()
-                if not team_id or tid == team_id
+                for row in verdict["by_team"]
             },
         }
 
-    def get_performance(self, team_id: Optional[str] = None) -> Dict[str, Any]:
-        """Get team/member performance metrics.
+    def get_performance(self, team_id: str | None = None) -> dict[str, Any]:
+        """Get performance metrics (nulls; TS scope judgement).
 
         NOT AVAILABLE: OrgManager tracks teams, members and capacity
-        only. No task completions, turnaround times, quality ratings
-        or collaboration signals are recorded anywhere it can read,
-        so these metrics are null (with a note) instead of fabricated
-        constants, and no members are ranked as top performers.
-
-        Args:
-            team_id: Optional team filter.
-
-        Returns:
-            Dict with performance data (nulls where not recorded).
+        only, so these metrics are null (with a note) instead of
+        fabricated constants, and no members are ranked.
         """
+        team_truthy, team_error = _truthy(team_id)
+        verdict = _judge("performance", {
+            "team_truthy": team_truthy,
+            "team_truthy_error": team_error,
+        })
         return {
-            "scope": team_id or "organization",
+            "scope": "organization" if verdict["scope_is_org"] else team_id,
             "period": "last_30_days",
             "tasks_completed": None,
             "avg_turnaround_hours": None,

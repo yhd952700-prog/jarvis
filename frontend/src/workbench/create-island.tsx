@@ -30,6 +30,15 @@ export interface CreateBridge {
 const GROUPS = ["身份组织", "模型与记忆", "技能与应用",
   "安全与审批", "协作与通知", "预算与限制"];
 
+const IDENTITY_LABEL: Record<string, string> = {
+  chief: "CEO", lead: "空间负责人", member: "成员",
+};
+const IDENTITY_HINT: Record<string, string> = {
+  chief: "CEO 管理所有空间负责人，向 Hughes 汇报，归属全部空间。",
+  lead: "空间负责人管理本空间成员，向 CEO 汇报。",
+  member: "成员向本空间负责人汇报；本空间暂无负责人时向 CEO 汇报。",
+};
+
 function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean }) {
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
@@ -38,11 +47,20 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
     identity: first ? "chief" : "member",
     companyId: bridge.spaces.some((s) => s.id === bridge.defaultSpaceId)
       ? bridge.defaultSpaceId : "",
-    role: "", dept: "", model: "继承全局默认", memoryScope: "private",
+    role: first ? "CEO" : "成员", dept: "",
+    model: "继承全局默认", memoryScope: "private",
     approval: "ask", budget: "",
   });
   const [openGroup, setOpenGroup] = useState(-1);
   const set = (patch: Partial<CreateAdvanced>) => setAdv({ ...adv, ...patch });
+  // Switching identity re-prefills 职位 only while it still holds a
+  // default label; a title Hughes typed himself is never overwritten.
+  const setIdentity = (v: string) => setAdv({
+    ...adv, identity: v,
+    role: Object.values(IDENTITY_LABEL).includes(adv.role.trim())
+      ? IDENTITY_LABEL[v] : adv.role,
+    companyId: v === "chief" ? "" : adv.companyId,
+  });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const valid = name.trim().length > 0 && desc.trim().length > 0;
@@ -66,15 +84,19 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
         onClick={() => bridge.onClose()}>×</button>
       <h3>{first ? "创建第一位 Bot" : "创建一位 AI 员工"}</h3>
       <p className="sub">名字、一句话职责、吉祥物都由你定。</p>
-      <div className="jc-identity-seg" role="radiogroup" aria-label="身份">
+      <p className="field-hint" id="fIdentityLabel">
+        身份（三选一{first ? "，第一位默认 CEO" : ""}）</p>
+      <div className="jc-identity-seg" role="radiogroup"
+        aria-labelledby="fIdentityLabel">
         {([["chief", "CEO"], ["lead", "空间负责人"], ["member", "成员"]] as const).map(
           ([v, label]) => (
             <button key={v} type="button" role="radio"
               aria-checked={adv.identity === v}
               className={"chip" + (adv.identity === v ? " sel" : "")}
-              onClick={() => set({ identity: v })}>{label}</button>
+              onClick={() => setIdentity(v)}>{label}</button>
           ))}
       </div>
+      <p className="field-hint" role="status">{IDENTITY_HINT[adv.identity]}</p>
       <FormField label="名字" htmlFor="fName">
         <input id="fName" value={name} placeholder="例如：小秘"
           onChange={(e) => setName(e.target.value)} />
@@ -125,18 +147,26 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
             }}>
             <summary>{g}</summary>
             {i === 0 && (<>
-              <FormField label="归属空间" htmlFor="fSpace">
-                <FormSelect id="fSpace" aria-label="归属空间" value={adv.companyId}
-                  onValueChange={(v) => set({ companyId: v })}>
-                  <option value="">暂不归属空间</option>
-                  {bridge.spaces.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
-                </FormSelect>
-              </FormField>
-              {bridge.spaces.length === 0
-                ? <p className="field-hint">还没有已建空间，可先暂不归属，建好空间后再移入。</p>
-                : null}
+              <p className="field-hint" role="status">
+                身份：{IDENTITY_LABEL[adv.identity]}。{IDENTITY_HINT[adv.identity]}
+                汇报链：成员 → 空间负责人 → CEO → Hughes。
+              </p>
+              {adv.identity === "chief" ? (
+                <p className="field-hint">归属空间：全部空间（CEO 不选单个空间）。</p>
+              ) : (<>
+                <FormField label="归属空间" htmlFor="fSpace">
+                  <FormSelect id="fSpace" aria-label="归属空间" value={adv.companyId}
+                    onValueChange={(v) => set({ companyId: v })}>
+                    <option value="">暂不归属空间</option>
+                    {bridge.spaces.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </FormSelect>
+                </FormField>
+                {bridge.spaces.length === 0
+                  ? <p className="field-hint">还没有已建空间，可先暂不归属，建好空间后再移入。</p>
+                  : null}
+              </>)}
               <FormField label="职位" htmlFor="fRole">
                 <input id="fRole" value={adv.role}
                   onChange={(e) => set({ role: e.target.value })} />

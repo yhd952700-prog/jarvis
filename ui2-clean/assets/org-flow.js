@@ -12670,7 +12670,7 @@ function _C({ props: e, bridge: t }) {
         data: {
           emp: u.emp,
           onPick: t.onPick,
-          boss: f.length ? f.map((d) => d.name).join(" ← ") : "JARVIS 总负责人"
+          boss: f.length ? f.map((d) => d.name).join(" ← ") + " ← Hughes" : "Hughes"
         }
       };
     }), r = s.flatMap((u) => u.children.map((f) => ({

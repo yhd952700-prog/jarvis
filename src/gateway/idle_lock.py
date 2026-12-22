@@ -280,7 +280,12 @@ def lock_state(principal: str, now: Optional[float] = None) -> Dict[str, Any]:
         }
 
 
-def check_locked(principal: str) -> Optional[Dict[str, Any]]:
+def check_locked(
+    principal: str,
+    *,
+    token_iat: Optional[float] = None,
+    token_grant: str = "",
+) -> Optional[Dict[str, Any]]:
     """供 policy.require_bearer_payload 调用：先查锁，再记活动。
 
     顺序是关键：必须先按**上次**活动时间判定是否超时，再把本次请求
@@ -289,7 +294,25 @@ def check_locked(principal: str) -> Optional[Dict[str, Any]]:
     锁定时长继续累计）。自动锁跃迁审计由调用方（policy）经
     ``maybe_audit_auto_lock`` 另行处理——本函数保持无审计副作用，
     单元测试可直调。
+
+    新鲜认证基线：非 refresh 签发的令牌，其 iat 本身就是一次认证
+    活动（密码登录/激活/内部签发）。主体闲置超窗后重新登录拿到新
+    令牌，首个请求不该因**登录前**的闲置被 423——那等于登录成功
+    即锁死。refresh 换出的令牌带 grant=refresh，不享此基线：刷新
+    不是再认证，锁定期刷新不破锁（既有口径不变）。显式手动锁不受
+    iat 影响，仍须 unlock 再认证清除。
     """
+    if token_iat and str(token_grant or "") != "refresh":
+        pid = str(principal or "").strip()
+        if pid:
+            with _state_lock:
+                _load_explicit_locks()
+                explicit = pid in _explicit_locks
+                last = _last_activity.get(pid)
+                # last 缺失（重启后首请求）保持既有「重启时刻即活动」
+                # 口径由 lock_state 处理，不用 iat 把它提前。
+                if not explicit and last is not None and float(token_iat) > last:
+                    _last_activity[pid] = float(token_iat)
     state = lock_state(principal)
     if state["locked"]:
         return state

@@ -8,6 +8,13 @@ AST/调用图解析（实查 src 无手写代码图谱重复可删）。与文�
 依赖裁剪：graphifyy 核心依赖含 25 个 tree-sitter 语言包不可拆，
 故只进 pyproject ``codegraph`` optional extra，不进运行期默认安装；
 未装时诚实 ``available=False``，绝不冒充已建图。
+
+判定唯一权威：``sidecar/src/code-graph-judgement.ts``（双引擎
+第一百五十八批 A 真移植，Python 判定已删；适配只送 typed facts，
+concept/节点 label-id/链接/root/路径原文不进 IPC，核心不可用
+fail-closed 不编图谱结论）。Graphify CLI 建图与子进程、graph.json
+读写与 JSON 解析、Space 目录哈希、meta 落盘、fallback 搬移留
+Python 数据面。
 """
 from __future__ import annotations
 
@@ -26,6 +33,56 @@ class CodeGraphError(ValueError):
     """代码图谱契约非法（fail-closed）。"""
 
 
+def _judge(method, space_id, params):
+    from src.dual_engine import code_graph_judgement as contract
+
+    return contract.judge(method, _envelope(space_id), params)
+
+
+def _envelope(space_id):
+    try:
+        text = str(space_id or "").strip()
+    except BaseException:  # noqa: BLE001 - 空信封走 global 判拒
+        text = ""
+    return text or "global_legacy"
+
+
+def _probe(fn, errors, key):
+    """Run one fact probe; capture its exception for refill."""
+    try:
+        return fn(), None
+    except BaseException as exc:  # noqa: BLE001 - 按旧序重放
+        errors[key] = exc
+        return None, key
+
+
+def _raise_verdict(verdict, errors, messages):
+    if verdict.get("error"):
+        raise errors[verdict["error"]]
+    code = verdict.get("code")
+    if code:
+        raise CodeGraphError(messages.get(code, code))
+
+
+def _space_probe(space_id, errors, key="space_error"):
+    def probe():
+        if not space_id:
+            return False
+        return bool(str(space_id).strip())
+
+    nonempty, error = _probe(probe, errors, key)
+    return bool(nonempty), error
+
+
+def _judge_space(space_id):
+    errors: dict = {}
+    nonempty, error = _space_probe(space_id, errors)
+    verdict = _judge("space_gate", space_id, {
+        "space_error": error, "space_nonempty": nonempty})
+    _raise_verdict(verdict, errors,
+                   {"space_required": "space_id required"})
+
+
 def _base_dir(base: Optional[Path] = None) -> Path:
     if base is not None:
         return Path(base)
@@ -36,59 +93,159 @@ def _base_dir(base: Optional[Path] = None) -> Path:
     return Path(workspace_store_path("code-graph.json")).parent / "code-graph"
 
 
-def space_dir(space_id: str, base: Optional[Path] = None) -> Path:
-    if not space_id or not str(space_id).strip():
-        raise CodeGraphError("space_id required")
+def _dir_for(space_id, base=None) -> Path:
     digest = hashlib.sha256(str(space_id).encode()).hexdigest()[:32]
     return _base_dir(base) / digest
 
 
+def space_dir(space_id: str, base: Optional[Path] = None) -> Path:
+    _judge_space(space_id)
+    return _dir_for(space_id, base)
+
+
+def _graph_file(space_id, base=None) -> Path:
+    return _dir_for(space_id, base) / "graphify-out" / "graph.json"
+
+
 def graph_path(space_id: str, base: Optional[Path] = None) -> Path:
-    return space_dir(space_id, base) / "graphify-out" / "graph.json"
+    _judge_space(space_id)
+    return _graph_file(space_id, base)
+
+
+def _read_graph_file(gp: Path):
+    return json.loads(gp.read_text(encoding="utf-8"))
+
+
+def _load_facts(gp, errors):
+    """File-existence + read outcome facts for load/status ops."""
+    is_file, file_error = _probe(gp.is_file, errors, "is_file_error")
+    data = None
+    read_error = None
+    if is_file:
+        data, read_error = _probe(
+            lambda: _read_graph_file(gp), errors, "read_error")
+    return bool(is_file), file_error, data, read_error
 
 
 def status(space_id: str, base: Optional[Path] = None) -> Dict[str, Any]:
-    gp = graph_path(space_id, base)
+    _judge_space(space_id)
+    gp = _graph_file(space_id, base)
+    errors: dict = {}
+    available, available_error = _probe(
+        lambda: shutil.which("graphify") is not None,
+        errors, "available_error")
+    built, built_error = _probe(gp.is_file, errors, "built_error")
+    facts = {
+        "available_error": available_error,
+        "built_error": built_error,
+        "built": bool(built),
+        "is_file": False, "is_file_error": None,
+        "read_error": None,
+        "nodes_error": None, "nodes_len": 0,
+        "links_error": None, "links_len": 0,
+    }
+    if built:
+        is_file, file_error, data, read_error = _load_facts(gp, errors)
+        facts.update(is_file=is_file, is_file_error=file_error,
+                     read_error=read_error)
+        if is_file and read_error is None:
+            nodes_len, nodes_error = _probe(
+                lambda: len(data.get("nodes", [])),
+                errors, "nodes_error")
+            facts.update(nodes_error=nodes_error,
+                         nodes_len=nodes_len or 0)
+            if nodes_error is None:
+                links_len, links_error = _probe(
+                    lambda: len(data.get("links", [])),
+                    errors, "links_error")
+                facts.update(links_error=links_error,
+                             links_len=links_len or 0)
+    verdict = _judge("status_finalize", space_id, facts)
+    _raise_verdict(verdict, errors, {
+        "not_built": "code graph not built for this space"})
     out: Dict[str, Any] = {
         "space_id": space_id,
-        "available": shutil.which("graphify") is not None,
+        "available": bool(available),
         "engine": "graphify",
-        "built": gp.is_file(),
+        "built": bool(built),
     }
-    if gp.is_file():
-        data = _load(space_id, base)
-        out["nodes"] = len(data.get("nodes", []))
-        out["links"] = len(data.get("links", []))
+    if verdict.get("include_counts"):
+        out["nodes"] = verdict["nodes"]
+        out["links"] = verdict["links"]
     return out
 
 
 def build(space_id: str, root: str,
           base: Optional[Path] = None) -> Dict[str, Any]:
-    root_path = Path(root).expanduser().resolve()
-    if not root_path.is_dir():
-        raise CodeGraphError(f"root not a directory: {root}")
-    exe = shutil.which("graphify")
-    if exe is None:
-        raise CodeGraphError(
-            "graphify not installed; install the codegraph extra")
-    out_dir = space_dir(space_id, base)
+    errors: dict = {}
+    root_path = None
+
+    def root_probe():
+        nonlocal root_path
+        root_path = Path(root).expanduser().resolve()
+        return root_path.is_dir()
+
+    root_is_dir, root_error = _probe(root_probe, errors, "root_error")
+    exe = None
+    exe_error = None
+    space_nonempty = False
+    space_error = None
+    if root_is_dir:
+        exe, exe_error = _probe(
+            lambda: shutil.which("graphify"), errors, "exe_error")
+        if exe is not None:
+            space_nonempty, space_error = _space_probe(space_id, errors)
+    verdict = _judge("build_preflight", space_id, {
+        "root_error": root_error,
+        "root_is_dir": bool(root_is_dir),
+        "exe_error": exe_error,
+        "exe_present": exe is not None,
+        "space_error": space_error,
+        "space_nonempty": space_nonempty,
+    })
+    _raise_verdict(verdict, errors, {
+        "root_not_dir": f"root not a directory: {root}",
+        "not_installed":
+            "graphify not installed; install the codegraph extra",
+        "space_required": "space_id required",
+    })
+    out_dir = _dir_for(space_id, base)
     out_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, GRAPHIFY_OUT=str(out_dir / "graphify-out"))
     proc = subprocess.run(
         [exe, "update", str(root_path), "--no-cluster"],
         cwd=str(root_path), env=env, capture_output=True, text=True,
         timeout=_TIMEOUT)
-    gp = graph_path(space_id, base)
-    if proc.returncode != 0 or not gp.is_file():
-        # 回落：部分版本忽略 GRAPHIFY_OUT 绝对路径，产物在 root 下，
-        # 搬入 Space 目录保持隔离，不留在用户仓库。
-        fallback = root_path / "graphify-out" / "graph.json"
-        if fallback.is_file():
-            gp.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(fallback), str(gp))
-        else:
-            raise CodeGraphError(
-                f"graphify build failed: {(proc.stderr or proc.stdout)[-500:]}")
+    gp = _graph_file(space_id, base)
+    rc_zero, rc_error = _probe(
+        lambda: proc.returncode == 0, errors, "returncode_error")
+    graph_is_file = False
+    graph_file_error = None
+    if rc_error is None:
+        graph_is_file, graph_file_error = _probe(
+            gp.is_file, errors, "graph_file_error")
+    fallback = root_path / "graphify-out" / "graph.json"
+    fallback_is_file = False
+    fallback_error = None
+    if not (rc_zero and graph_is_file) \
+            and rc_error is None and graph_file_error is None:
+        fallback_is_file, fallback_error = _probe(
+            fallback.is_file, errors, "fallback_error")
+    verdict = _judge("build_outcome", space_id, {
+        "returncode_error": rc_error,
+        "returncode_zero": bool(rc_zero),
+        "graph_file_error": graph_file_error,
+        "graph_is_file": bool(graph_is_file),
+        "fallback_error": fallback_error,
+        "fallback_is_file": bool(fallback_is_file),
+    })
+    _raise_verdict(verdict, errors, {})
+    if verdict.get("outcome") == "fallback":
+        gp.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(fallback), str(gp))
+    elif verdict.get("outcome") != "success":
+        raise CodeGraphError(
+            f"graphify build failed: {(proc.stderr or proc.stdout)[-500:]}")
     meta = {"space_id": space_id, "root": str(root_path)}
     (out_dir / "meta.json").write_text(
         json.dumps(meta, ensure_ascii=False), encoding="utf-8")
@@ -96,25 +253,136 @@ def build(space_id: str, root: str,
 
 
 def _load(space_id: str, base: Optional[Path] = None) -> Dict[str, Any]:
-    gp = graph_path(space_id, base)
-    if not gp.is_file():
-        raise CodeGraphError("code graph not built for this space")
-    return json.loads(gp.read_text(encoding="utf-8"))
+    _judge_space(space_id)
+    gp = _graph_file(space_id, base)
+    errors: dict = {}
+    is_file, file_error, data, read_error = _load_facts(gp, errors)
+    verdict = _judge("load_gate", space_id, {
+        "is_file": is_file, "is_file_error": file_error,
+        "read_error": read_error})
+    _raise_verdict(verdict, errors, {
+        "not_built": "code graph not built for this space"})
+    return data
+
+
+def _iterate(raw, errors, tail_key):
+    """Yield items capturing iteration errors as a tail fact."""
+    iterator, iter_error = _probe(lambda: iter(raw), errors, tail_key)
+    items = []
+    tail_error = iter_error
+    if iter_error is None:
+        while True:
+            try:
+                items.append(next(iterator))
+            except StopIteration:
+                break
+            except BaseException as exc:  # noqa: BLE001
+                errors[tail_key] = exc
+                tail_error = tail_key
+                break
+    return items, tail_error
 
 
 def explain(space_id: str, concept: str,
             base: Optional[Path] = None) -> Dict[str, Any]:
     data = _load(space_id, base)
-    needle = concept.strip().lower().rstrip("()")
-    if not needle:
-        raise CodeGraphError("concept required")
-    nodes = {n.get("id"): n for n in data.get("nodes", [])}
-    matched = [n for n in nodes.values()
-               if needle in str(n.get("label", "")).lower().rstrip("()")
-               or needle in str(n.get("id", "")).lower()]
-    ids = {n.get("id") for n in matched}
-    links = [link for link in data.get("links", [])
-             if link.get("source") in ids or link.get("target") in ids]
+    errors: dict = {}
+    needle, concept_error = _probe(
+        lambda: concept.strip().lower().rstrip("()"),
+        errors, "concept_error")
+    verdict = _judge("concept_gate", space_id, {
+        "concept_error": concept_error,
+        "concept_nonempty": bool(needle)})
+    _raise_verdict(verdict, errors,
+                   {"concept_required": "concept required"})
+
+    nodes_raw, nodes_head_error = _probe(
+        lambda: data.get("nodes", []), errors, "nodes_error")
+    rows = []
+    node_list = []
+    id_codes: dict = {}
+    nodes_error = nodes_head_error
+    if nodes_head_error is None:
+        node_list, nodes_error = _iterate(nodes_raw, errors, "nodes_error")
+        for index, node in enumerate(node_list):
+            key = f"node_{index}"
+            node_id, row_error = _probe(
+                lambda node=node: node.get("id"), errors, key)
+            code = None
+            if row_error is None:
+                def code_probe(node_id=node_id):
+                    if node_id not in id_codes:
+                        id_codes[node_id] = len(id_codes)
+                    return id_codes[node_id]
+
+                code, row_error = _probe(code_probe, errors, key)
+            rows.append({"index": index, "id_code": code,
+                         "error": row_error})
+            if row_error is not None:
+                node_list = node_list[:index + 1]
+                break
+    verdict = _judge("nodes_dedupe", space_id, {
+        "nodes_error": nodes_error, "rows": rows})
+    _raise_verdict(verdict, errors, {})
+    deduped = [node_list[i] for i in verdict["indices"]]
+
+    rows = []
+    for index, node in enumerate(deduped):
+        key = f"match_{index}"
+        label_match, row_error = _probe(
+            lambda node=node: needle in str(
+                node.get("label", "")).lower().rstrip("()"),
+            errors, key)
+        id_match = None
+        if row_error is None and not label_match:
+            id_match, row_error = _probe(
+                lambda node=node: needle in str(
+                    node.get("id", "")).lower(),
+                errors, key)
+        rows.append({"index": index, "error": row_error,
+                     "label_match": bool(label_match),
+                     "id_match": bool(id_match)})
+        if row_error is not None:
+            break
+    verdict = _judge("match_select", space_id, {"rows": rows})
+    _raise_verdict(verdict, errors, {})
+    matched = [deduped[i] for i in verdict["indices"]]
+
+    ids, ids_error = _probe(
+        lambda: {n.get("id") for n in matched}, errors, "ids_error")
+    links_head_error = None
+    rows = []
+    link_list = []
+    tail_error = None
+    if ids_error is None:
+        links_raw, links_head_error = _probe(
+            lambda: data.get("links", []), errors, "links_head_error")
+        if links_head_error is None:
+            link_list, tail_error = _iterate(
+                links_raw, errors, "tail_error")
+            for index, link in enumerate(link_list):
+                key = f"link_{index}"
+                source_in, row_error = _probe(
+                    lambda link=link: link.get("source") in ids,
+                    errors, key)
+                target_in = None
+                if row_error is None and not source_in:
+                    target_in, row_error = _probe(
+                        lambda link=link: link.get("target") in ids,
+                        errors, key)
+                rows.append({"index": index, "error": row_error,
+                             "source_in": bool(source_in),
+                             "target_in": bool(target_in)})
+                if row_error is not None:
+                    link_list = link_list[:index + 1]
+                    break
+    verdict = _judge("link_select", space_id, {
+        "ids_error": ids_error,
+        "links_head_error": links_head_error,
+        "tail_error": tail_error,
+        "rows": rows})
+    _raise_verdict(verdict, errors, {})
+    links = [link_list[i] for i in verdict["indices"]]
     return {"space_id": space_id, "concept": concept,
             "nodes": matched, "links": links,
             "found": bool(matched)}
@@ -123,8 +391,29 @@ def explain(space_id: str, concept: str,
 def callers(space_id: str, concept: str,
             base: Optional[Path] = None) -> Dict[str, Any]:
     result = explain(space_id, concept, base)
-    ids = {n.get("id") for n in result["nodes"]}
-    result["links"] = [link for link in result["links"]
-                       if link.get("target") in ids
-                       and link.get("relation") == "calls"]
+    errors: dict = {}
+    ids, ids_error = _probe(
+        lambda: {n.get("id") for n in result["nodes"]},
+        errors, "ids_error")
+    rows = []
+    if ids_error is None:
+        for index, link in enumerate(result["links"]):
+            key = f"caller_{index}"
+            target_in, row_error = _probe(
+                lambda link=link: link.get("target") in ids,
+                errors, key)
+            relation_calls = None
+            if row_error is None and target_in:
+                relation_calls, row_error = _probe(
+                    lambda link=link: link.get("relation") == "calls",
+                    errors, key)
+            rows.append({"index": index, "error": row_error,
+                         "target_in": bool(target_in),
+                         "relation_calls": bool(relation_calls)})
+            if row_error is not None:
+                break
+    verdict = _judge("callers_filter", space_id, {
+        "ids_error": ids_error, "rows": rows})
+    _raise_verdict(verdict, errors, {})
+    result["links"] = [result["links"][i] for i in verdict["indices"]]
     return result

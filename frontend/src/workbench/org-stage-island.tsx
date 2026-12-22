@@ -34,7 +34,7 @@ import { OwnBadge, OwnPick, StateBadge } from "./cards-island";
 import { NavIcon } from "./icons";
 import {
   buildOrgTree, chainOfCommand, layoutOrganization, routeReportingEdges,
-  showJarvisRoot, ORG_GEOMETRY, type LayoutNode,
+  ORG_GEOMETRY, type LayoutNode,
 } from "./org-layout";
 import { EmptyState, ErrorRetry } from "./state-island";
 
@@ -109,7 +109,7 @@ function OrgNode({
   const e = node.emp;
   const chain = chainOfCommand(snap.employees, e.id, snap.jarvisId);
   const boss = chain.length
-    ? chain.map((c) => c.name).join(" ← ") : "JARVIS 总负责人";
+    ? chain.map((c) => c.name).join(" ← ") + " ← Hughes" : "Hughes";
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: "emp:" + e.id,
     data: { kind: "employee", employeeId: e.id },
@@ -154,12 +154,14 @@ function OrgNode({
 function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge }) {
   const sensors = useJarvisDndSensors();
   const [activeId, setActiveId] = useState("");
-  const root = showJarvisRoot(snap.employees, snap.jarvisId) ? (
+  const root = (
     <div className="org-root" style={{ textAlign: "center", margin: "var(--sp-2) 0 var(--sp-4)" }}>
-      <b>JARVIS 总负责人</b>
-      <div style={{ color: "var(--ink3)", fontSize: "var(--fs-13)" }}>管理所有空间与员工</div>
+      <b>Hughes</b>
+      <div style={{ color: "var(--ink3)", fontSize: "var(--fs-13)" }}>
+        汇报链：成员 → 空间负责人 → CEO → Hughes。CEO 管理所有空间负责人。
+      </div>
     </div>
-  ) : null;
+  );
   const formation = snap.formationText ? (
     <div className="next-steps" role="status">{snap.formationText}</div>
   ) : null;
@@ -167,7 +169,7 @@ function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge 
     return (<>{root}{formation}
       <EmptyState variant="page" text="创建第一位员工后，组织图自动生成。"
         actionLabel="＋ 创建 Bot" onAction={() => bridge.onCreate()}>
-        <div className="next-steps">下一步：<b>1</b> 创建第一位员工 → <b>2</b> 在高级设置里定汇报对象 → <b>3</b> 组织图自动生成。</div>
+        <div className="next-steps">下一步：<b>1</b> 创建第一位 Bot（默认 CEO，向 Hughes 汇报）→ <b>2</b> 再建空间负责人与成员 → <b>3</b> 组织图按汇报链自动生成。</div>
       </EmptyState></>);
   const tree = buildOrgTree(snap.employees, snap.jarvisId);
   const layout = layoutOrganization(
@@ -310,12 +312,14 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
     handleRef.current = null;
   }, []);
   if (!hasEmployees) return <OrgStaticView snap={snap} bridge={bridge} />;
-  const root = showJarvisRoot(snap.employees, snap.jarvisId) ? (
+  const root = (
     <div className="org-root" style={{ textAlign: "center", margin: "8px 0 16px" }}>
-      <b>JARVIS 总负责人</b>
-      <div style={{ color: "var(--ink3)", fontSize: 13 }}>管理所有空间与员工</div>
+      <b>Hughes</b>
+      <div style={{ color: "var(--ink3)", fontSize: 13 }}>
+        汇报链：成员 → 空间负责人 → CEO → Hughes。CEO 管理所有空间负责人。
+      </div>
     </div>
-  ) : null;
+  );
   return (<>{flowState === "ready" ? root : null}
     <div ref={hostRef} className="org-flow-host" data-org-flow={flowState}
       style={{ display: flowState === "ready" ? undefined : "none" }} />

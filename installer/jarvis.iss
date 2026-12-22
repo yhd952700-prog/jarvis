@@ -1746,6 +1746,61 @@ begin
     (Copy(Full, 1, 4) = '\\.\');
 end;
 
+{ 盘根系统托管根判定（第一百四十八批 C，同 zip PS1 两 Assert、
+  NSI JarvisRejectSharedRootExact）：147C 拒本地 shell 缓存根、
+  138C 至 146C 拒共享/别名/内容/容器/同步/shell 根，但盘根
+  系统托管根三面零覆盖——任意盘直子的 $Recycle.Bin/System
+  Volume Information/Config.Msi/MSOCache 与系统盘直子的
+  PerfLogs/Recovery/Boot/EFI 本身可选作程序/数据/备份目录：
+  账号库与 Key 落进回收站/还原点/MSI 缓存/恢复与引导树，
+  清空回收站、磁盘清理与系统还原例行处置，登记/marker 指
+  之时卸载候选摆到 DelTree 确认前连带删整棵托管树。精确
+  相等即危险；专用子目录（$Recycle.Bin\JarvisData 等）与非
+  系统盘同名普通目录（D:\Recovery、D:\Boot）照常放行。
+  系统盘升级暂存根精确同拒（第一百四十九批 C，同 zip PS1 两
+  Assert、NSI JarvisRejectSharedRootExact）：148C 拒盘根系统
+  托管根，但系统盘直子的 Windows.old/$WINDOWS.~BT/
+  $WINDOWS.~WS/$WinREAgent/$GetCurrent/$SysReset/ESD/
+  Windows10Upgrade 升级暂存与旧系统回滚根三面零覆盖——选作
+  程序/数据/备份目录，账号库与 Key 落进磁盘清理/存储感知/
+  升级完成例行整树删除的树（Windows.old 约十日后自动清），
+  登记/marker 指之时卸载候选摆到 DelTree 确认前连带删回滚
+  与暂存整树。只认系统盘根直子精确相等；专用子目录
+  （Windows.old\JarvisData 等）与非系统盘同名普通目录
+  （D:\Windows.old、D:\ESD）照常放行。 }
+function IsDriveRootSystemDir(const Dir: String): Boolean;
+var
+  Full, Leaf: String;
+begin
+  Full := TrimTrailingSlash(Dir);
+  Result := False;
+  if (Length(Full) <= 3) or (Copy(Full, 2, 1) <> ':') or
+     (Copy(Full, 3, 1) <> '\') then
+    Exit;
+  Leaf := Copy(Full, 4, Length(Full));
+  if Pos('\', Leaf) > 0 then
+    Exit;
+  Result := (CompareText(Leaf, '$Recycle.Bin') = 0) or
+    (CompareText(Leaf, 'System Volume Information') = 0) or
+    (CompareText(Leaf, 'Config.Msi') = 0) or
+    (CompareText(Leaf, 'MSOCache') = 0);
+  if (not Result) and
+     (CompareText(Copy(Full, 1, 2),
+        ExtractFileDrive(ExpandConstant('{win}'))) = 0) then
+    Result := (CompareText(Leaf, 'PerfLogs') = 0) or
+      (CompareText(Leaf, 'Recovery') = 0) or
+      (CompareText(Leaf, 'Boot') = 0) or
+      (CompareText(Leaf, 'EFI') = 0) or
+      (CompareText(Leaf, 'Windows.old') = 0) or
+      (CompareText(Leaf, '$WINDOWS.~BT') = 0) or
+      (CompareText(Leaf, '$WINDOWS.~WS') = 0) or
+      (CompareText(Leaf, '$WinREAgent') = 0) or
+      (CompareText(Leaf, '$GetCurrent') = 0) or
+      (CompareText(Leaf, '$SysReset') = 0) or
+      (CompareText(Leaf, 'ESD') = 0) or
+      (CompareText(Leaf, 'Windows10Upgrade') = 0);
+end;
+
 { 数据/备份危险根判定（第一百二十四批 C，同 zip PS1
   Assert-SafeDedicatedDir、NSI 经 PS1 -PreflightOnly 同享，卸载
   删数据护栏同 NSI 95C 精确根集）：程序目录 24C 已拒盘根/系统
@@ -1925,7 +1980,305 @@ begin
     SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Downloads') or
     SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Pictures') or
     SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Music') or
-    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Videos');
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Videos') or
+    { 用户已知文件夹剩余根精确同拒（第一百四十五批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：124C/125C
+      拒 profile/Documents/Desktop/AppData 根、140C 拒 Downloads/
+      Pictures/Music/Videos、144C 拒 Public 六子根，但 {%USERPROFILE}
+      下 Contacts/Favorites/Links/Saved Games/Searches/3D Objects
+      已知文件夹剩余根本身三面零覆盖——选作程序/数据/备份目录，
+      文件散落联系人/收藏夹/存档整树、账号库与 Key 混进用户内容，
+      登记/marker 指剩余根时卸载候选照常摆到 DelTree 确认前连带
+      删全部联系人、收藏夹与游戏存档。精确相等即危险；专用子目录
+      （Favorites\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Contacts') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Favorites') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Links') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Saved Games') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Searches') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\3D Objects') or
+    { shell状态根精确同拒（第一百四十六批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：143C
+      拒开始菜单/启动 shell 根、145C 拒已知文件夹剩余根，但漫游
+      shell 状态已知文件夹根 {userappdata} 下 Microsoft\Windows\
+      SendTo/Recent/Templates/Network Shortcuts/Printer Shortcuts、
+      Microsoft\Internet Explorer\Quick Launch 与全用户
+      {commonappdata}\Microsoft\Windows\Templates 本身三面零
+      覆盖——选作程序/数据/备份目录，文件散落发送到/最近文档/
+      模板/网络与打印机快捷方式/快速启动整树、账号库与 Key 混进
+      漫游 shell 状态，登记/marker 指状态根时卸载候选照常摆到
+      DelTree 确认前连带删全部最近文档快捷方式、模板、发送到
+      目标与任务栏固定项。精确相等即危险；专用子目录
+      （SendTo\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\SendTo') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Recent') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Templates') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Network Shortcuts') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Printer Shortcuts') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Internet Explorer\Quick Launch') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Templates') or
+    { 本地shell缓存根精确同拒（第一百四十七批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：146C
+      拒漫游 shell 状态根、143C 拒开始菜单根，但本地 shell/浏
+      览器缓存已知文件夹根 {localappdata} 下 Microsoft\Windows\
+      INetCache/INetCookies/History/WebCache/Explorer/
+      Temporary Internet Files 与漫游 {userappdata}\Microsoft\
+      Windows\Cookies 本身三面零覆盖——选作程序/数据/备份目
+      录，文件散落浏览器缓存/历史/cookies/缩略图缓存整树、账
+      号库与 Key 落在磁盘清理与缓存清除例行清空的树里，登记/
+      marker 指缓存根时卸载候选照常摆到 DelTree 确认前连带删
+      全部浏览历史、cookies 与缓存。精确相等即危险；专用子目
+      录（INetCache\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\INetCache') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\INetCookies') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\History') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\WebCache') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Explorer') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Temporary Internet Files') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Cookies') or
+    { per-user应用容器根精确同拒（第一百五十批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：147C
+      拒本地 shell 缓存根、124C/125C 拒 LOCALAPPDATA 本身，但其
+      下 per-user 应用容器根 Programs（per-user 版 Program
+      Files、默认回退程序目录的父目录）/Packages（MSIX/UWP
+      per-user 包数据容器）/Microsoft\WindowsApps（应用执行
+      别名根）本身三面零覆盖——选作程序/数据/备份目录，文件散
+      落全部 per-user 应用与 Store 包数据整树，登记/marker 指
+      容器根时卸载候选照常摆到 DelTree 确认前连带删全部
+      per-user 程序与包数据。精确相等即危险；专用子目录
+      （Programs\Jarvis 默认回退、Packages\JarvisData 等）
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Programs') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Packages') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\WindowsApps') or
+    { Microsoft厂商容器根精确同拒（第一百五十一批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      历批拒厂商容器下的 shell 根（开始菜单143C、shell状态
+      146C、本地shell缓存147C、WindowsApps150C）与 AppData/
+      ProgramData 容器本身，但 Microsoft厂商容器根
+      %APPDATA%\Microsoft（漫游）/%LOCALAPPDATA%\Microsoft
+      （本地）/%ProgramData%\Microsoft（全用户）本身三面
+      零覆盖——选作程序/数据/备份目录，文件散落 Office/
+      Teams/Edge/shell 状态等全部 Microsoft 应用数据整树，
+      登记/marker 指容器根时卸载候选照常摆到 DelTree 确认前
+      连带删全部。精确相等即危险；专用子目录
+      （Microsoft\JarvisData）照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft') or
+    { Windows凭据密钥库根精确同拒（第一百五十二批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      151C 拒 Microsoft厂商容器根本身，但其下凭据密钥库根
+      %APPDATA%\Microsoft\Credentials 与
+      %LOCALAPPDATA%\Microsoft\Credentials（凭据管理器）、
+      %APPDATA%\Microsoft\Protect（DPAPI 主密钥）、
+      %APPDATA%\Microsoft\Crypto 与
+      %ProgramData%\Microsoft\Crypto（RSA/DSS 用户与机器
+      密钥）、%LOCALAPPDATA%\Microsoft\Vault 与
+      %ProgramData%\Microsoft\Vault（Windows Vault）本身
+      三面零覆盖——选作程序/数据/备份目录，文件散落凭据/
+      密钥库，登记/marker 指库根时卸载候选照常摆到 DelTree
+      确认前连带删全部保存凭据、DPAPI 主密钥与机器密钥，
+      加密数据再无恢复路径。精确相等即危险；专用子目录
+      （Credentials\JarvisData）照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Credentials') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Credentials') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Protect') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Crypto') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Vault') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Vault') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Crypto') or
+    { 证书/CNG密钥库根精确同拒（第一百五十三批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      152C 拒凭据密钥库根七处，但证书库根
+      %APPDATA%\Microsoft\SystemCertificates、
+      %LOCALAPPDATA%\Microsoft\SystemCertificates、
+      %ProgramData%\Microsoft\SystemCertificates 与 CNG 用户
+      密钥根 %LOCALAPPDATA%\Microsoft\Crypto（152C 只覆盖
+      Roaming/ProgramData Crypto，漏 Local 变体）本身三面
+      零覆盖——选作程序/数据/备份目录，文件散落证书/CNG
+      密钥库，登记/marker 指库根时卸载候选照常摆到 DelTree
+      确认前连带删用户/机器证书与 CNG 私钥，签名/加密数据
+      再无恢复。精确相等即危险；专用子目录
+      （SystemCertificates\JarvisData）照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\SystemCertificates') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\SystemCertificates') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\SystemCertificates') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Crypto') or
+    { 安装包缓存根精确同拒（第一百五十四批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      153C 拒证书/CNG 密钥库根，但 Burn/WiX 安装包缓存根
+      %ProgramData%\Package Cache（全用户）与
+      %LOCALAPPDATA%\Package Cache（per-user）本身三面
+      零覆盖——选作程序/数据/备份目录，文件散落缓存整树，
+      登记/marker 指缓存根时卸载候选照常摆到 DelTree
+      确认前连带删全部 Burn 应用修复/修改/卸载所需的缓存
+      安装包，无关应用修复卸载随之断裂。精确相等即危险；
+      专用子目录（Package Cache\JarvisData）照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Package Cache') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Package Cache') or
+    { 崩溃转储根精确同拒（第一百五十五批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      154C 拒安装包缓存根，但崩溃转储/错误报告根
+      %LOCALAPPDATA%\CrashDumps（per-user 应用崩溃转储）、
+      %LOCALAPPDATA%\Microsoft\Windows\WER（per-user
+      错误报告）与 %ProgramData%\Microsoft\Windows\WER
+      （全用户错误报告）本身三面零覆盖——选作程序/数据/
+      备份目录，文件散落进程内存转储与错误报告整树，
+      磁盘清理/WER 清理例行处置，登记/marker 指转储根时
+      卸载候选照常摆到 DelTree 确认前连带删全部转储与
+      报告。精确相等即危险；专用子目录
+      （CrashDumps\JarvisData、WER\JarvisData）与普通
+      同名目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\CrashDumps') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\WER') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\WER') or
+    { 身份令牌缓存根精确同拒（第一百五十六批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      155C 拒崩溃转储根、152C/153C 拒凭据/证书/CNG 密钥库
+      根，但身份令牌缓存根
+      %LOCALAPPDATA%\Microsoft\TokenBroker（WAM 令牌代理
+      缓存）、%LOCALAPPDATA%\Microsoft\IdentityCache
+      （Azure AD 身份缓存）与
+      %LOCALAPPDATA%\Microsoft\OneAuth（OneAuth 账号缓存）
+      本身三面零覆盖——选作程序/数据/备份目录，文件散落
+      登录令牌缓存整树，登记/marker 指缓存根时卸载候选
+      照常摆到 DelTree 确认前连带删全部 Microsoft/工作
+      账号登录令牌与身份缓存，全应用被迫重新登录、条件
+      访问状态丢失。精确相等即危险；专用子目录
+      （TokenBroker\JarvisData、OneAuth\JarvisData）与
+      普通同名目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\TokenBroker') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\IdentityCache') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\OneAuth') or
+    { 全用户系统服务数据根精确同拒（第一百五十七批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      %ProgramData%\Microsoft\Ngc（Hello PIN 容器）、
+      %ProgramData%\Microsoft\Windows Defender（定义/隔离区）
+      与 %ProgramData%\Microsoft\Search（搜索索引）本身三面
+      零覆盖——卸载递归删连带删 PIN 容器/隔离区/索引。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Ngc') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows Defender') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Search') or
+    { Windows更新编排/下载队列根精确同拒（第一百五十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\USOShared
+      （更新编排共享状态）、%ProgramData%\USOPrivate（更新
+      存储）与 %ProgramData%\Microsoft\Network\Downloader
+      （BITS 传输队列）本身三面零覆盖——卸载递归删连带删
+      更新编排状态/已下载更新存储/BITS 队列，Windows 更新
+      与后台下载断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\USOShared') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\USOPrivate') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Network\Downloader') or
+    { 网络连接配置文件根精确同拒（第一百五十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Wlansvc（Wi-Fi 配置文件）、\Microsoft\WwanSvc（移动
+      宽带配置文件）、\Microsoft\Network\Connections（全
+      用户 RAS/VPN 电话簿）与 %APPDATA%\Microsoft\Network\
+      Connections（当前用户 RAS/VPN 电话簿）本身三面零
+      覆盖——卸载递归删连带删保存的 Wi-Fi/移动宽带配置
+      文件与 RAS/VPN 电话簿，网络连接断裂。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Wlansvc') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\WwanSvc') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Network\Connections') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Network\Connections') or
+    { 系统状态数据库根精确同拒（第一百六十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Windows\AppRepository（应用部署 StateRepository）、
+      \Microsoft\Windows\CapabilityAccessManager（隐私能力
+      授权同意数据库）、%LOCALAPPDATA%\Microsoft\Windows\
+      CloudStore（shell/设置 CloudStore）与 %LOCALAPPDATA%\
+      ConnectedDevicesPlatform（活动历史/CDP 缓存）本身三面
+      零覆盖——卸载递归删连带删应用部署状态、能力授权记录、
+      shell 设置状态与活动历史，Store/应用部署与隐私授权
+      状态断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\AppRepository') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\CapabilityAccessManager') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\CloudStore') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\ConnectedDevicesPlatform') or
+    { 系统交付与安全状态根精确同拒（第一百六十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Windows\DeliveryOptimization（传递优化更新缓存）、
+      \Microsoft\Provisioning（配置包）、\Microsoft\
+      Diagnosis（诊断数据/DiagTrack ETL 日志）与
+      \Microsoft\Windows Security（Windows 安全中心状态）
+      本身三面零覆盖——卸载递归删连带删更新交付缓存、
+      已应用配置包、诊断数据与安全中心状态，更新交付、
+      设备配置与安全状态断裂。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\DeliveryOptimization') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Provisioning') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Diagnosis') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows Security') or
+    { 盘根系统托管根精确同拒（第一百四十八批 C）：见
+      IsDriveRootSystemDir，托管根本身不是专用目录，
+      卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
+      批 C）：同 helper 系统盘支，暂存/回滚根本身不是专用
+      目录，卸载候选同剔。 }
+    IsDriveRootSystemDir(Full);
 end;
 
 { 程序目录危险根判定（第一百二十五批 C，同 zip PS1
@@ -2100,7 +2453,305 @@ begin
     SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Downloads') or
     SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Pictures') or
     SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Music') or
-    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Videos');
+    SameDir(Full, ExpandConstant('{%PUBLIC}') + '\Videos') or
+    { 用户已知文件夹剩余根精确同拒（第一百四十五批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：124C/125C
+      拒 profile/Documents/Desktop/AppData 根、140C 拒 Downloads/
+      Pictures/Music/Videos、144C 拒 Public 六子根，但 {%USERPROFILE}
+      下 Contacts/Favorites/Links/Saved Games/Searches/3D Objects
+      已知文件夹剩余根本身三面零覆盖——选作程序/数据/备份目录，
+      文件散落联系人/收藏夹/存档整树、账号库与 Key 混进用户内容，
+      登记/marker 指剩余根时卸载候选照常摆到 DelTree 确认前连带
+      删全部联系人、收藏夹与游戏存档。精确相等即危险；专用子目录
+      （Favorites\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Contacts') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Favorites') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Links') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Saved Games') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\Searches') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') + '\3D Objects') or
+    { shell状态根精确同拒（第一百四十六批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：143C
+      拒开始菜单/启动 shell 根、145C 拒已知文件夹剩余根，但漫游
+      shell 状态已知文件夹根 {userappdata} 下 Microsoft\Windows\
+      SendTo/Recent/Templates/Network Shortcuts/Printer Shortcuts、
+      Microsoft\Internet Explorer\Quick Launch 与全用户
+      {commonappdata}\Microsoft\Windows\Templates 本身三面零
+      覆盖——选作程序/数据/备份目录，文件散落发送到/最近文档/
+      模板/网络与打印机快捷方式/快速启动整树、账号库与 Key 混进
+      漫游 shell 状态，登记/marker 指状态根时卸载候选照常摆到
+      DelTree 确认前连带删全部最近文档快捷方式、模板、发送到
+      目标与任务栏固定项。精确相等即危险；专用子目录
+      （SendTo\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\SendTo') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Recent') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Templates') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Network Shortcuts') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Printer Shortcuts') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Internet Explorer\Quick Launch') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\Templates') or
+    { 本地shell缓存根精确同拒（第一百四十七批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：146C
+      拒漫游 shell 状态根、143C 拒开始菜单根，但本地 shell/浏
+      览器缓存已知文件夹根 {localappdata} 下 Microsoft\Windows\
+      INetCache/INetCookies/History/WebCache/Explorer/
+      Temporary Internet Files 与漫游 {userappdata}\Microsoft\
+      Windows\Cookies 本身三面零覆盖——选作程序/数据/备份目
+      录，文件散落浏览器缓存/历史/cookies/缩略图缓存整树、账
+      号库与 Key 落在磁盘清理与缓存清除例行清空的树里，登记/
+      marker 指缓存根时卸载候选照常摆到 DelTree 确认前连带删
+      全部浏览历史、cookies 与缓存。精确相等即危险；专用子目
+      录（INetCache\JarvisData 等）照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\INetCache') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\INetCookies') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\History') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\WebCache') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Explorer') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Temporary Internet Files') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Cookies') or
+    { per-user应用容器根精确同拒（第一百五十批 C，同 zip PS1 两
+      Assert 精确根集、NSI JarvisRejectSharedRootExact）：147C
+      拒本地 shell 缓存根、124C/125C 拒 LOCALAPPDATA 本身，但其
+      下 per-user 应用容器根 Programs（per-user 版 Program
+      Files、默认回退程序目录的父目录）/Packages（MSIX/UWP
+      per-user 包数据容器）/Microsoft\WindowsApps（应用执行
+      别名根）本身三面零覆盖——选作程序/数据/备份目录，文件散
+      落全部 per-user 应用与 Store 包数据整树，登记/marker 指
+      容器根时卸载候选照常摆到 DelTree 确认前连带删全部
+      per-user 程序与包数据。精确相等即危险；专用子目录
+      （Programs\Jarvis 默认回退、Packages\JarvisData 等）
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Programs') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Packages') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\WindowsApps') or
+    { Microsoft厂商容器根精确同拒（第一百五十一批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      历批拒厂商容器下的 shell 根（开始菜单143C、shell状态
+      146C、本地shell缓存147C、WindowsApps150C）与 AppData/
+      ProgramData 容器本身，但 Microsoft厂商容器根
+      %APPDATA%\Microsoft（漫游）/%LOCALAPPDATA%\Microsoft
+      （本地）/%ProgramData%\Microsoft（全用户）本身三面
+      零覆盖——选作程序/数据/备份目录，文件散落 Office/
+      Teams/Edge/shell 状态等全部 Microsoft 应用数据整树，
+      登记/marker 指容器根时卸载候选照常摆到 DelTree 确认前
+      连带删全部。精确相等即危险；专用子目录
+      （Microsoft\JarvisData）照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft') or
+    { Windows凭据密钥库根精确同拒（第一百五十二批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      151C 拒 Microsoft厂商容器根本身，但其下凭据密钥库根
+      %APPDATA%\Microsoft\Credentials 与
+      %LOCALAPPDATA%\Microsoft\Credentials（凭据管理器）、
+      %APPDATA%\Microsoft\Protect（DPAPI 主密钥）、
+      %APPDATA%\Microsoft\Crypto 与
+      %ProgramData%\Microsoft\Crypto（RSA/DSS 用户与机器
+      密钥）、%LOCALAPPDATA%\Microsoft\Vault 与
+      %ProgramData%\Microsoft\Vault（Windows Vault）本身
+      三面零覆盖——选作程序/数据/备份目录，文件散落凭据/
+      密钥库，登记/marker 指库根时卸载候选照常摆到 DelTree
+      确认前连带删全部保存凭据、DPAPI 主密钥与机器密钥，
+      加密数据再无恢复路径。精确相等即危险；专用子目录
+      （Credentials\JarvisData）照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Credentials') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Credentials') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Protect') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Crypto') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Vault') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Vault') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Crypto') or
+    { 证书/CNG密钥库根精确同拒（第一百五十三批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      152C 拒凭据密钥库根七处，但证书库根
+      %APPDATA%\Microsoft\SystemCertificates、
+      %LOCALAPPDATA%\Microsoft\SystemCertificates、
+      %ProgramData%\Microsoft\SystemCertificates 与 CNG 用户
+      密钥根 %LOCALAPPDATA%\Microsoft\Crypto（152C 只覆盖
+      Roaming/ProgramData Crypto，漏 Local 变体）本身三面
+      零覆盖——选作程序/数据/备份目录，文件散落证书/CNG
+      密钥库，登记/marker 指库根时卸载候选照常摆到 DelTree
+      确认前连带删用户/机器证书与 CNG 私钥，签名/加密数据
+      再无恢复。精确相等即危险；专用子目录
+      （SystemCertificates\JarvisData）照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\SystemCertificates') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\SystemCertificates') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\SystemCertificates') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Crypto') or
+    { 安装包缓存根精确同拒（第一百五十四批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      153C 拒证书/CNG 密钥库根，但 Burn/WiX 安装包缓存根
+      %ProgramData%\Package Cache（全用户）与
+      %LOCALAPPDATA%\Package Cache（per-user）本身三面
+      零覆盖——选作程序/数据/备份目录，文件散落缓存整树，
+      登记/marker 指缓存根时卸载候选照常摆到 DelTree
+      确认前连带删全部 Burn 应用修复/修改/卸载所需的缓存
+      安装包，无关应用修复卸载随之断裂。精确相等即危险；
+      专用子目录（Package Cache\JarvisData）照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Package Cache') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Package Cache') or
+    { 崩溃转储根精确同拒（第一百五十五批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      154C 拒安装包缓存根，但崩溃转储/错误报告根
+      %LOCALAPPDATA%\CrashDumps（per-user 应用崩溃转储）、
+      %LOCALAPPDATA%\Microsoft\Windows\WER（per-user
+      错误报告）与 %ProgramData%\Microsoft\Windows\WER
+      （全用户错误报告）本身三面零覆盖——选作程序/数据/
+      备份目录，文件散落进程内存转储与错误报告整树，
+      磁盘清理/WER 清理例行处置，登记/marker 指转储根时
+      卸载候选照常摆到 DelTree 确认前连带删全部转储与
+      报告。精确相等即危险；专用子目录
+      （CrashDumps\JarvisData、WER\JarvisData）与普通
+      同名目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\CrashDumps') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\WER') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\WER') or
+    { 身份令牌缓存根精确同拒（第一百五十六批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      155C 拒崩溃转储根、152C/153C 拒凭据/证书/CNG 密钥库
+      根，但身份令牌缓存根
+      %LOCALAPPDATA%\Microsoft\TokenBroker（WAM 令牌代理
+      缓存）、%LOCALAPPDATA%\Microsoft\IdentityCache
+      （Azure AD 身份缓存）与
+      %LOCALAPPDATA%\Microsoft\OneAuth（OneAuth 账号缓存）
+      本身三面零覆盖——选作程序/数据/备份目录，文件散落
+      登录令牌缓存整树，登记/marker 指缓存根时卸载候选
+      照常摆到 DelTree 确认前连带删全部 Microsoft/工作
+      账号登录令牌与身份缓存，全应用被迫重新登录、条件
+      访问状态丢失。精确相等即危险；专用子目录
+      （TokenBroker\JarvisData、OneAuth\JarvisData）与
+      普通同名目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\TokenBroker') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\IdentityCache') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\OneAuth') or
+    { 全用户系统服务数据根精确同拒（第一百五十七批 C，同 zip
+      PS1 两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      %ProgramData%\Microsoft\Ngc（Hello PIN 容器）、
+      %ProgramData%\Microsoft\Windows Defender（定义/隔离区）
+      与 %ProgramData%\Microsoft\Search（搜索索引）本身三面
+      零覆盖——卸载递归删连带删 PIN 容器/隔离区/索引。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Ngc') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows Defender') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Search') or
+    { Windows更新编排/下载队列根精确同拒（第一百五十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\USOShared
+      （更新编排共享状态）、%ProgramData%\USOPrivate（更新
+      存储）与 %ProgramData%\Microsoft\Network\Downloader
+      （BITS 传输队列）本身三面零覆盖——卸载递归删连带删
+      更新编排状态/已下载更新存储/BITS 队列，Windows 更新
+      与后台下载断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\USOShared') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\USOPrivate') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Network\Downloader') or
+    { 网络连接配置文件根精确同拒（第一百五十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Wlansvc（Wi-Fi 配置文件）、\Microsoft\WwanSvc（移动
+      宽带配置文件）、\Microsoft\Network\Connections（全
+      用户 RAS/VPN 电话簿）与 %APPDATA%\Microsoft\Network\
+      Connections（当前用户 RAS/VPN 电话簿）本身三面零
+      覆盖——卸载递归删连带删保存的 Wi-Fi/移动宽带配置
+      文件与 RAS/VPN 电话簿，网络连接断裂。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Wlansvc') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\WwanSvc') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Network\Connections') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Network\Connections') or
+    { 系统状态数据库根精确同拒（第一百六十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Windows\AppRepository（应用部署 StateRepository）、
+      \Microsoft\Windows\CapabilityAccessManager（隐私能力
+      授权同意数据库）、%LOCALAPPDATA%\Microsoft\Windows\
+      CloudStore（shell/设置 CloudStore）与 %LOCALAPPDATA%\
+      ConnectedDevicesPlatform（活动历史/CDP 缓存）本身三面
+      零覆盖——卸载递归删连带删应用部署状态、能力授权记录、
+      shell 设置状态与活动历史，Store/应用部署与隐私授权
+      状态断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\AppRepository') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\CapabilityAccessManager') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\CloudStore') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\ConnectedDevicesPlatform') or
+    { 系统交付与安全状态根精确同拒（第一百六十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%ProgramData%\Microsoft\
+      Windows\DeliveryOptimization（传递优化更新缓存）、
+      \Microsoft\Provisioning（配置包）、\Microsoft\
+      Diagnosis（诊断数据/DiagTrack ETL 日志）与
+      \Microsoft\Windows Security（Windows 安全中心状态）
+      本身三面零覆盖——卸载递归删连带删更新交付缓存、
+      已应用配置包、诊断数据与安全中心状态，更新交付、
+      设备配置与安全状态断裂。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows\DeliveryOptimization') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Provisioning') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Diagnosis') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Microsoft\Windows Security') or
+    { 盘根系统托管根精确同拒（第一百四十八批 C）：见
+      IsDriveRootSystemDir，托管根本身不是专用目录，
+      卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
+      批 C）：同 helper 系统盘支，暂存/回滚根本身不是专用
+      目录，卸载候选同剔。 }
+    IsDriveRootSystemDir(Full);
 end;
 
 { 可移动盘 / 网络盘的数据目录提示（非阻断，用户确认后仍可继续）。 }

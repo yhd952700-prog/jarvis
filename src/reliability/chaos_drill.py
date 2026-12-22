@@ -14,6 +14,14 @@
   ``is_database_busy``（锁分类）、回环 HTTP 真请求、子进程
   重启后读回持久计数。没有第二套账本：报告由调用方写入
   ops 单账本（``OpsStateStore``），本模块不落盘。
+* 演练判定（就绪/计数递增/断网队列/恢复/磁盘分类/
+  锁 busy 与行数完整性/场景成败与 detail 来源/错误
+  300 截断/duration 取整/报告 counts 与分档）唯一
+  权威是 TS 核心 ``sidecar/src/chaos-drill-
+  judgement.ts``（IPC ``chaos.drill``，dual161 A）；
+  本模块只做替身 IO 与 typed facts 提取，错误/detail
+  原文不进 IPC 本地回填，核心不可用 fail-closed
+  不产报告，契约错误绝不吞成 failed 场景。
 """
 from __future__ import annotations
 
@@ -34,6 +42,8 @@ from typing import Any, Callable, Dict, List
 
 from src.common.atomic_write import atomic_write_text, is_database_busy
 from src.common.disk_pressure import is_disk_full_error, probe_write
+from src.dual_engine import chaos_drill_judgement as _contract
+from src.dual_engine.chaos_drill_judgement import judge as _judge
 
 SCENARIO_IDS = ("process_kill", "network_outage", "disk_full", "db_lock")
 
@@ -42,24 +52,82 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _num_fact(value: Any) -> Dict[str, Any]:
+    """Typed numeric fact for IPC; the value itself stays local."""
+    if isinstance(value, bool):
+        return {"kind": "bool", "num": "1" if value else "0"}
+    if isinstance(value, int):
+        return {"kind": "int", "num": str(value)}
+    if isinstance(value, float):
+        return {"kind": "float", "num": repr(value)}
+    if isinstance(value, str):
+        return {"kind": "str", "num": ""}
+    if isinstance(value, list):
+        return {"kind": "list", "num": ""}
+    if isinstance(value, dict):
+        return {"kind": "dict", "num": ""}
+    if value is None:
+        return {"kind": "none", "num": ""}
+    return {"kind": type(value).__name__, "num": ""}
+
+
+def _check(method: str, params: Dict[str, Any],
+           messages: Dict[str, str]) -> None:
+    """One TS verdict; failure raises the original local message."""
+    outcome = _judge(method, params)
+    if outcome.get("error_kind") == "TypeError":
+        kind = str(outcome.get("error_before_kind") or "")
+        if kind in ("str", "list"):
+            raise TypeError(
+                f'can only concatenate {kind} (not "int") to {kind}')
+        py_kind = {"none": "NoneType", "dict": "dict"}.get(kind, kind)
+        raise TypeError(
+            "unsupported operand type(s) for +: "
+            f"'{py_kind}' and 'int'")
+    if outcome.get("ok") is not True:
+        raise RuntimeError(messages[str(outcome.get("failure"))])
+
+
 def _scenario(sid: str, label: str, fn: Callable[[Path], Dict[str, Any]],
               root: Path) -> Dict[str, Any]:
     started = time.monotonic()
+    failed = False
+    error_text = ""
+    detail_present = False
+    detail_value: Any = None
     try:
         evidence = fn(root / sid)
-        status = "passed"
-        detail = str(evidence.pop("detail", "恢复验证通过"))
+        _missing = object()
+        detail_value = evidence.pop("detail", _missing)
+        detail_present = detail_value is not _missing
+        if detail_present:
+            detail_value = str(detail_value)
+    except _contract.ChaosDrillContractError:
+        raise  # 核心不可用 fail-closed，绝不吞成 failed 场景
     except Exception as exc:  # noqa: BLE001 - 演练失败如实入报告，不抛
-        evidence = {"error": f"{type(exc).__name__}: {exc}"[:300]}
-        status = "failed"
-        detail = "演练未通过，见 evidence.error"
+        failed = True
+        error_text = f"{type(exc).__name__}: {exc}"
+        evidence = {}
+    outcome = _judge("scenario", {
+        "failed": failed,
+        "detail_present": detail_present,
+        "error_len": len(error_text),
+        "elapsed_ms": repr((time.monotonic() - started) * 1000),
+    })
+    if failed:
+        evidence = {"error": error_text[:outcome["error_keep"]]}
+    detail = {
+        "evidence": lambda: detail_value,
+        "default": lambda: "恢复验证通过",
+        "failed": lambda: "演练未通过，见 evidence.error",
+    }[outcome["detail_source"]]()
     return {
         "id": sid,
         "label": label,
-        "status": status,
+        "status": outcome["status"],
         "detail": detail,
         "evidence": evidence,
-        "duration_ms": round((time.monotonic() - started) * 1000),
+        "duration_ms": outcome["duration_ms"],
     }
 
 
@@ -80,9 +148,12 @@ def _drill_process_kill(work: Path) -> Dict[str, Any]:
             [sys.executable, "-c", child, str(state)],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         line = proc.stdout.readline() if proc.stdout else ""
-        if "ready" not in line:
+        try:
+            _check("spawn_ready", {"ready_present": "ready" in line},
+                   {"not_ready": "替身子进程未就绪"})
+        except RuntimeError:
             proc.kill()
-            raise RuntimeError("替身子进程未就绪")
+            raise
         return proc
 
     first = spawn()
@@ -95,8 +166,9 @@ def _drill_process_kill(work: Path) -> Dict[str, Any]:
     finally:
         second.kill()
         second.wait(timeout=10)
-    if after != before + 1:
-        raise RuntimeError(f"重启后计数异常 before={before} after={after}")
+    _check("process_count",
+           {"before": _num_fact(before), "after": _num_fact(after)},
+           {"count": f"重启后计数异常 before={before} after={after}"})
     return {"detail": "替身进程被杀后重启，持久计数不丢并继续递增",
             "count_before_kill": before, "count_after_restart": after,
             "killed_pid_was_drill_child": True}
@@ -117,10 +189,13 @@ def _drill_network_outage(work: Path) -> Dict[str, Any]:
             f"http://127.0.0.1:{dead_port}/", timeout=2).read()
     except Exception as exc:  # noqa: BLE001 - 断网期失败即预期
         outage_error = type(exc).__name__
-    if not outage_error:
-        raise RuntimeError("断网替身端口竟然可达，演练前提不成立")
-    if json.loads(queue.read_text(encoding="utf-8"))["pending"] != ["drill-message"]:
-        raise RuntimeError("断网期间待发队列丢失")
+    _check("network_outage", {
+        "error_present": bool(outage_error),
+        "queue_preserved": bool(outage_error) and json.loads(
+            queue.read_text(encoding="utf-8"))["pending"]
+        == ["drill-message"],
+    }, {"reachable": "断网替身端口竟然可达，演练前提不成立",
+        "queue_lost": "断网期间待发队列丢失"})
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 - http.server 约定名
@@ -145,8 +220,9 @@ def _drill_network_outage(work: Path) -> Dict[str, Any]:
     finally:
         server.shutdown()
         server.server_close()
-    if payload.get("ok") is not True:
-        raise RuntimeError("恢复后回环请求未成功")
+    _check("network_recovered",
+           {"ok_is_true": payload.get("ok") is True},
+           {"not_recovered": "恢复后回环请求未成功"})
     atomic_write_text(queue, json.dumps({"pending": []}))
     return {"detail": "断网期请求失败且待发队列保留，恢复后请求成功并清空队列",
             "outage_error": outage_error, "recovered": True,
@@ -164,10 +240,12 @@ def _drill_disk_full(work: Path) -> Dict[str, Any]:
         probe_write(work, min_free_bytes=10**18)
     except OSError as exc:
         classified = is_disk_full_error(exc)
-    if not classified:
-        raise RuntimeError("磁盘满模拟未被 is_disk_full_error 识别")
-    if target.read_text(encoding="utf-8") != "before":
-        raise RuntimeError("磁盘满期间原文件被损坏")
+    _check("disk", {
+        "classified": classified,
+        "intact": classified
+        and target.read_text(encoding="utf-8") == "before",
+    }, {"not_classified": "磁盘满模拟未被 is_disk_full_error 识别",
+        "damaged": "磁盘满期间原文件被损坏"})
     atomic_write_text(target, "after")
     if target.read_text(encoding="utf-8") != "after":
         raise RuntimeError("恢复后原子写未生效")
@@ -194,8 +272,8 @@ def _drill_db_lock(work: Path) -> Dict[str, Any]:
         except sqlite3.OperationalError as exc:
             busy = is_database_busy(exc)
             writer.rollback()
-        if not busy:
-            raise RuntimeError("数据库锁未被 is_database_busy 识别")
+        _check("db_busy", {"busy": busy},
+               {"not_busy": "数据库锁未被 is_database_busy 识别"})
         holder.commit()  # 释放独占锁
         writer.execute("INSERT INTO t VALUES ('after')")
         writer.commit()
@@ -204,8 +282,11 @@ def _drill_db_lock(work: Path) -> Dict[str, Any]:
     finally:
         holder.close()
         writer.close()
-    if rows != 2 or integrity != "ok":
-        raise RuntimeError(f"锁释放后数据异常 rows={rows} integrity={integrity}")
+    _check("db_recovered", {
+        "rows": _num_fact(rows),
+        "integrity_ok": integrity == "ok",
+    }, {"rows_integrity":
+        f"锁释放后数据异常 rows={rows} integrity={integrity}"})
     return {"detail": "临时库锁定期写被拒并分类为 busy，释放后写成功且完整性 ok",
             "classified_busy": True, "rows_after_recovery": rows,
             "integrity_check": integrity}
@@ -226,7 +307,8 @@ def run_chaos_drill() -> Dict[str, Any]:
         root = Path(tmp)
         scenarios = [_scenario(sid, label, fn, root)
                      for sid, label, fn in _DRILLS]
-    passed = sum(1 for s in scenarios if s["status"] == "passed")
+    outcome = _judge("report", {
+        "statuses": [s["status"] for s in scenarios]})
     return {
         "schema": "jarvis.chaos-drill/v1",
         "drill_id": uuid.uuid4().hex[:16],
@@ -236,9 +318,8 @@ def run_chaos_drill() -> Dict[str, Any]:
         "real_data_touched": False,
         "isolation": "temporary directory stand-ins only",
         "scenarios": scenarios,
-        "counts": {"total": len(scenarios), "passed": passed,
-                   "failed": len(scenarios) - passed},
-        "tier": "ready" if passed == len(scenarios) else "degraded",
+        "counts": outcome["counts"],
+        "tier": outcome["tier"],
     }
 
 

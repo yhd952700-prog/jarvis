@@ -97,6 +97,12 @@
 
 ## 4. dist 变更账（护栏 4 留痕）
 
+### 2026-12-22 · CI K-A · I片C theme dist 同步后补签章
+
+- **来源**：公开 CI 50953983765 `test_dist_fingerprint_matches_stamp` 红：I片C（382e04f3）同步 `console/theme/jarvis-i18n.js`/`jarvis-theme.js` 后未重签，签章 `cb994809…` ≠ 实际 `b1f7ef90…`。
+- **变更**：dist 内容零变更，仅 `scripts/resign_console.py` 刷新签章（68 文件，指纹 `b1f7ef909223c0b3b499513ab518cd91d1feaed61680b602ddc5069a8d6449f4`），`api_contract=1`、`frontend_version=0.6.0-a3` 沿用。
+- **验证**：`test_console_dist_contract.py` 目标例 + guardrails fingerprint 复跑（见 JOURNAL-ci-red-20261222）。
+
 ### 2026-12-19 · governance F-04 · theme overlay 源码化 + MutationObserver 注册表
 
 - **来源**：治理分片 F-03~F-07（分支 `governance/f03f07-frontend-20261219`，基 `07e5ba16`）。theme 原只住 dist `console/theme/`，stage.mjs 从旧 dist 回拷，源码树删 dist 即不可重建。

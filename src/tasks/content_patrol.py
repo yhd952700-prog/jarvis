@@ -143,14 +143,16 @@ class LedgerEntry:
 
     @property
     def is_complete(self) -> bool:
-        status = (self.status or "").strip().lower()
-        if any(marker in status for marker in _DONE_MARKERS):
-            return True
-        if self.planned is not None and self.planned > 0 and self.done is not None:
-            return self.done >= self.planned
-        return False
+        """完成判定唯一权威 TS 核心（content-patrol-
+        judgement.ts，IPC content.patrol）；状态标记
+        命中布尔本地提取，核心不可用 fail-closed
+        上抛，绝不本地猜完成结论。"""
+        outcome, _items, _groups = _judge_patrol(
+            LedgerSnapshot(entries=[self]), today=None,
+            threshold=DEFAULT_STALL_DAYS)
+        return bool(outcome["complete"][0])
 
-    def as_dict(self) -> Dict[str, Any]:
+    def as_dict(self, _complete: bool | None = None) -> dict[str, Any]:
         return {
             "item": self.item,
             "group": self.group,
@@ -160,7 +162,7 @@ class LedgerEntry:
             "status": self.status,
             "last_activity": self.last_activity.isoformat() if self.last_activity else None,
             "due": self.due.isoformat() if self.due else None,
-            "complete": self.is_complete,
+            "complete": self.is_complete if _complete is None else _complete,
         }
 
 
@@ -175,13 +177,72 @@ class LedgerSnapshot:
     notes: List[str] = field(default_factory=list)
 
     def as_dict(self) -> Dict[str, Any]:
+        outcome, _items, _groups = _judge_patrol(
+            self, today=None, threshold=DEFAULT_STALL_DAYS)
         return {
             "source": self.source,
-            "entries": [entry.as_dict() for entry in self.entries],
+            "entries": [
+                entry.as_dict(_complete=bool(flag))
+                for entry, flag in zip(self.entries, outcome["complete"], strict=True)
+            ],
             "declared_planned": self.declared_planned,
             "declared_done": self.declared_done,
             "notes": list(self.notes),
         }
+
+
+def _judge_patrol(
+    snapshot: LedgerSnapshot,
+    *,
+    today: date | None,
+    threshold: int,
+) -> Any:
+    """巡检判定唯一权威 TS 核心（content-patrol-
+    judgement.ts，IPC content.patrol，global_legacy
+    信封）；typed facts（planned/done/declared/
+    threshold 数字、状态完成标记命中布尔、条目/
+    分组不透明索引与排序 rank、截止/最后活动相对
+    今日天数偏移）进 IPC，条目编号/标题/分组/状态
+    原文不进、本地按索引回填；核心不可用
+    fail-closed 上抛，绝不本地猜巡检结论。"""
+    from src.dual_engine import content_patrol as contract
+
+    items = list(dict.fromkeys(
+        entry.item for entry in snapshot.entries if entry.item))
+    item_key = {name: index for index, name in enumerate(items)}
+    item_rank = {name: rank for rank, name in enumerate(sorted(items))}
+    groups = list(dict.fromkeys(
+        entry.group or "（未分组）" for entry in snapshot.entries))
+    group_key = {name: index for index, name in enumerate(groups)}
+    group_rank = {name: rank for rank, name in enumerate(sorted(groups))}
+    facts = []
+    for entry in snapshot.entries:
+        status = (entry.status or "").strip().lower()
+        group = entry.group or "（未分组）"
+        facts.append({
+            "item_key": item_key.get(entry.item, -1),
+            "item_rank": item_rank.get(entry.item, -1),
+            "group_key": group_key[group],
+            "group_rank": group_rank[group],
+            "planned": entry.planned,
+            "done": entry.done,
+            "status_done": any(
+                marker in status for marker in _DONE_MARKERS),
+            "due_offset": (
+                (today - entry.due).days
+                if today is not None and entry.due is not None else None),
+            "activity_offset": (
+                (today - entry.last_activity).days
+                if today is not None and entry.last_activity is not None
+                else None),
+        })
+    outcome = contract.judge("judge_patrol", contract.GLOBAL_SPACE, {
+        "threshold": threshold,
+        "declared_planned": snapshot.declared_planned,
+        "declared_done": snapshot.declared_done,
+        "entries": facts,
+    })
+    return outcome, items, groups
 
 
 class LedgerSource(Protocol):
@@ -630,121 +691,121 @@ def _subject(entry: LedgerEntry) -> str:
     return label
 
 
+def _anomalies_from_outcome(
+    snapshot: LedgerSnapshot,
+    outcome: dict[str, Any],
+    items: list[str],
+    threshold: int,
+) -> list[Anomaly]:
+    """TS 异常判定回填本地 subject/message/evidence
+    原文（文案组装是数据面，判定种类与顺序归 TS）。"""
+    anomalies: List[Anomaly] = []
+    for raw in outcome["anomalies"]:
+        kind = raw["kind"]
+        if kind == "duplicate":
+            item = items[raw["item_key"]]
+            count = raw["occurrences"]
+            anomalies.append(Anomaly(
+                kind=ANOMALY_COUNT_MISMATCH,
+                subject=item,
+                message=f"条目编号 {item} 在台账里出现了 {count} 次，编号应当唯一——请核对是不是重复登记。",
+                evidence={"item": item, "occurrences": count},
+            ))
+        elif kind == "over":
+            entry = snapshot.entries[raw["entry_index"]]
+            subject = _subject(entry)
+            anomalies.append(Anomaly(
+                kind=ANOMALY_COUNT_MISMATCH,
+                subject=subject,
+                message=(
+                    f"{subject}：已完成 {entry.done} 比计划 {entry.planned} 还多，"
+                    "计数对不上——请核对计划数或完成数。"
+                ),
+                evidence={"planned": entry.planned, "done": entry.done},
+            ))
+        elif kind == "overdue":
+            entry = snapshot.entries[raw["entry_index"]]
+            subject = _subject(entry)
+            overdue_days = raw["overdue_days"]
+            anomalies.append(Anomaly(
+                kind=ANOMALY_OVERDUE,
+                subject=subject,
+                message=(
+                    f"{subject}：截止日期 {entry.due.isoformat()} 已过 "
+                    f"{overdue_days} 天，还没完成"
+                    f"（已完成 {entry.done if entry.done is not None else '—'}"
+                    f" / 计划 {entry.planned if entry.planned is not None else '—'}）。"
+                ),
+                evidence={
+                    "due": entry.due.isoformat(),
+                    "overdue_days": overdue_days,
+                    "planned": entry.planned,
+                    "done": entry.done,
+                },
+            ))
+        elif kind == "stalled":
+            entry = snapshot.entries[raw["entry_index"]]
+            subject = _subject(entry)
+            idle_days = raw["idle_days"]
+            anomalies.append(Anomaly(
+                kind=ANOMALY_STALLED,
+                subject=subject,
+                message=(
+                    f"{subject}：最后活动是 {entry.last_activity.isoformat()}，"
+                    f"已经 {idle_days} 天没动（停摆阈值 {threshold} 天），"
+                    f"且未完成（已完成 {entry.done if entry.done is not None else '—'}"
+                    f" / 计划 {entry.planned if entry.planned is not None else '—'}）。"
+                ),
+                evidence={
+                    "last_activity": entry.last_activity.isoformat(),
+                    "idle_days": idle_days,
+                    "stall_threshold_days": threshold,
+                    "planned": entry.planned,
+                    "done": entry.done,
+                },
+            ))
+        elif kind == "declared_planned":
+            declared = raw["declared"]
+            summed = raw["summed"]
+            anomalies.append(Anomaly(
+                kind=ANOMALY_COUNT_MISMATCH,
+                subject="台账汇总",
+                message=(
+                    f"台账自报计划总数 {declared}，逐行加总是 "
+                    f"{summed}，对不上（差 {declared - summed}）。"
+                ),
+                evidence={"declared_planned": declared, "summed_planned": summed},
+            ))
+        elif kind == "declared_done":
+            declared = raw["declared"]
+            summed = raw["summed"]
+            anomalies.append(Anomaly(
+                kind=ANOMALY_COUNT_MISMATCH,
+                subject="台账汇总",
+                message=(
+                    f"台账自报完成总数 {declared}，逐行加总是 "
+                    f"{summed}，对不上（差 {declared - summed}）。"
+                ),
+                evidence={"declared_done": declared, "summed_done": summed},
+            ))
+    return anomalies
+
+
 def inspect_snapshot(
     snapshot: LedgerSnapshot,
     *,
     today: date,
     stall_threshold_days: Optional[int] = None,
 ) -> List[Anomaly]:
-    """按成文判据查异常（见模块 docstring「异常判据」一节）。"""
+    """按成文判据查异常（见模块 docstring「异常判据」一节）。
+
+    判定唯一权威 TS 核心（content-patrol-judgement.ts，
+    IPC content.patrol）；核心不可用 fail-closed 上抛，
+    绝不本地猜异常结论。"""
     threshold = DEFAULT_STALL_DAYS if stall_threshold_days is None else stall_threshold_days
-    anomalies: List[Anomaly] = []
-
-    seen: Dict[str, int] = {}
-    for entry in snapshot.entries:
-        if entry.item:
-            seen[entry.item] = seen.get(entry.item, 0) + 1
-    for item, count in sorted(seen.items()):
-        if count > 1:
-            anomalies.append(
-                Anomaly(
-                    kind=ANOMALY_COUNT_MISMATCH,
-                    subject=item,
-                    message=f"条目编号 {item} 在台账里出现了 {count} 次，编号应当唯一——请核对是不是重复登记。",
-                    evidence={"item": item, "occurrences": count},
-                )
-            )
-
-    for entry in snapshot.entries:
-        subject = _subject(entry)
-        if (
-            entry.planned is not None
-            and entry.done is not None
-            and entry.done > entry.planned
-        ):
-            anomalies.append(
-                Anomaly(
-                    kind=ANOMALY_COUNT_MISMATCH,
-                    subject=subject,
-                    message=(
-                        f"{subject}：已完成 {entry.done} 比计划 {entry.planned} 还多，"
-                        "计数对不上——请核对计划数或完成数。"
-                    ),
-                    evidence={"planned": entry.planned, "done": entry.done},
-                )
-            )
-        if entry.is_complete:
-            continue
-        if entry.due is not None and entry.due < today:
-            overdue_days = (today - entry.due).days
-            anomalies.append(
-                Anomaly(
-                    kind=ANOMALY_OVERDUE,
-                    subject=subject,
-                    message=(
-                        f"{subject}：截止日期 {entry.due.isoformat()} 已过 "
-                        f"{overdue_days} 天，还没完成"
-                        f"（已完成 {entry.done if entry.done is not None else '—'}"
-                        f" / 计划 {entry.planned if entry.planned is not None else '—'}）。"
-                    ),
-                    evidence={
-                        "due": entry.due.isoformat(),
-                        "overdue_days": overdue_days,
-                        "planned": entry.planned,
-                        "done": entry.done,
-                    },
-                )
-            )
-        if entry.last_activity is not None:
-            idle_days = (today - entry.last_activity).days
-            if idle_days > threshold:
-                anomalies.append(
-                    Anomaly(
-                        kind=ANOMALY_STALLED,
-                        subject=subject,
-                        message=(
-                            f"{subject}：最后活动是 {entry.last_activity.isoformat()}，"
-                            f"已经 {idle_days} 天没动（停摆阈值 {threshold} 天），"
-                            f"且未完成（已完成 {entry.done if entry.done is not None else '—'}"
-                            f" / 计划 {entry.planned if entry.planned is not None else '—'}）。"
-                        ),
-                        evidence={
-                            "last_activity": entry.last_activity.isoformat(),
-                            "idle_days": idle_days,
-                            "stall_threshold_days": threshold,
-                            "planned": entry.planned,
-                            "done": entry.done,
-                        },
-                    )
-                )
-
-    sum_planned = sum(e.planned or 0 for e in snapshot.entries)
-    sum_done = sum(e.done or 0 for e in snapshot.entries)
-    if snapshot.declared_planned is not None and snapshot.declared_planned != sum_planned:
-        anomalies.append(
-            Anomaly(
-                kind=ANOMALY_COUNT_MISMATCH,
-                subject="台账汇总",
-                message=(
-                    f"台账自报计划总数 {snapshot.declared_planned}，逐行加总是 "
-                    f"{sum_planned}，对不上（差 {snapshot.declared_planned - sum_planned}）。"
-                ),
-                evidence={"declared_planned": snapshot.declared_planned, "summed_planned": sum_planned},
-            )
-        )
-    if snapshot.declared_done is not None and snapshot.declared_done != sum_done:
-        anomalies.append(
-            Anomaly(
-                kind=ANOMALY_COUNT_MISMATCH,
-                subject="台账汇总",
-                message=(
-                    f"台账自报完成总数 {snapshot.declared_done}，逐行加总是 "
-                    f"{sum_done}，对不上（差 {snapshot.declared_done - sum_done}）。"
-                ),
-                evidence={"declared_done": snapshot.declared_done, "summed_done": sum_done},
-            )
-        )
-    return anomalies
+    outcome, items, _groups = _judge_patrol(
+        snapshot, today=today, threshold=threshold)
+    return _anomalies_from_outcome(snapshot, outcome, items, threshold)
 
 
 _KIND_TITLES = {
@@ -771,24 +832,27 @@ def build_patrol_report(
     today = moment.date()
     threshold = stall_days() if stall_threshold_days is None else stall_threshold_days
 
-    anomalies = inspect_snapshot(
-        snapshot, today=today, stall_threshold_days=threshold
-    )
-    total_planned = sum(e.planned or 0 for e in snapshot.entries)
-    total_done = sum(e.done or 0 for e in snapshot.entries)
+    # 进度/分组聚合与异常判定唯一权威 TS 核心
+    # （content-patrol-judgement.ts，IPC
+    # content.patrol）；分组名本地按索引回填，报告
+    # 文案组装留 Python，核心不可用 fail-closed。
+    outcome, items, group_names = _judge_patrol(
+        snapshot, today=today, threshold=threshold)
+    anomalies = _anomalies_from_outcome(
+        snapshot, outcome, items, threshold)
+    total_planned = outcome["total_planned"]
+    total_done = outcome["total_done"]
     progress_pct = (
-        round(total_done * 100.0 / total_planned, 1) if total_planned > 0 else None
-    )
-
-    groups: Dict[str, Dict[str, int]] = {}
-    for entry in snapshot.entries:
-        bucket = groups.setdefault(entry.group or "（未分组）", {"planned": 0, "done": 0, "entries": 0})
-        bucket["planned"] += entry.planned or 0
-        bucket["done"] += entry.done or 0
-        bucket["entries"] += 1
+        float(outcome["progress_pct"])
+        if outcome["progress_pct"] is not None else None)
     group_progress = [
-        {"group": name, **counts}
-        for name, counts in sorted(groups.items())
+        {
+            "group": group_names[raw["group_key"]],
+            "planned": raw["planned"],
+            "done": raw["done"],
+            "entries": raw["entries"],
+        }
+        for raw in outcome["group_progress"]
     ]
 
     stamp = moment.strftime("%H:%M")

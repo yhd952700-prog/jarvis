@@ -226,11 +226,14 @@ class TestServerSurfaceCopy:
     @pytest.mark.parametrize(
         ("rel", "banned", "expected"),
         [
-            # 权限拒绝：不再出现「人类主权 / L0」这类内部层级。
+            # 权限拒绝：不再出现「人类主权 / L0」这类内部层级；且按定稿
+            # 契约一律中性文案（NEUTRAL_FORBIDDEN_MESSAGE=「无权执行该
+            # 操作」），不泄露角色/授权路径——具体化文案与中性契约冲突，
+            # 以中性契约为准（test_gateway_models_api 同钉）。
             (
                 "gateway/models.py",
                 "L0 人类主权）可以修改模型配置",
-                "只有管理员或获授权账号可以修改模型配置",
+                "NEUTRAL_FORBIDDEN_MESSAGE",
             ),
             ("upgrade/api.py", "token has no subject claim", "登录状态已失效"),
             ("upgrade/api.py", "服务/机器人主体", "管理员账号"),
