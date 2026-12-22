@@ -49,12 +49,12 @@ def test_chunk_built_synced_and_exports_mount():
 
 def test_first_screen_zero_xterm_lazy_import_only():
     # 首屏只带 loader，不带 xterm 本体
-    assert "assets/xterm-terminal.js" in INDEX
+    assert '"xterm-terminal.js"' in INDEX  # lazy-chunk bare name (ci-i)
     assert "xterm-viewport" not in INDEX
     assert "FitAddon" not in INDEX
     # 宿主 dynamic import 同源 chunk，失败回落结构化历史
-    assert 'new URL("assets/xterm-terminal.js", document.baseURI)' in HOST
-    assert "import(/* @vite-ignore */ url)" in HOST
+    assert 'lazyImport("xterm-terminal.js")' in HOST
+    assert 'from "./lazy-chunk"' in HOST
     assert "xterm 组件加载失败，已回落结构化历史" in HOST
     # 审批门文案与既有控件不变
     assert "每命令须逐条审批" in HOST

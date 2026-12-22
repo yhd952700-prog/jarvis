@@ -20,6 +20,7 @@
         "src/workbench/advanced_config.py",
         "src/gateway/config_consumption.py",
         "src/ai/budget.py",
+        "src/ai/team_service.py",
         "src/cost/cost_manager.py",
         "src/cost/cost_tracker.py",
         "src/gateway/a2a.py",
@@ -810,9 +811,9 @@
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/upgrade/channels.py"
+        "src/upgrade/autoupdate.py"
       ],
-      "wiring_status": "wired default on: update channel"
+      "wiring_status": "wired default on: update policy"
     },
     {
       "dependencies_introduced": [],
@@ -879,7 +880,7 @@
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/gateway/support_api.py"
+        "src/support/tickets.py"
       ],
       "wiring_status": "wired default on: support ticket"
     },
@@ -1173,8 +1174,7 @@
       "jarvis_paths": [
         "src/dual_engine/usage_grouping.py",
         "sidecar/src/usage-grouping.ts",
-        "src/gateway/usage_summary.py",
-        "src/common/metrics_registry.py"
+        "src/gateway/usage_summary.py"
       ],
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
@@ -1186,8 +1186,7 @@
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/gateway/usage_summary.py",
-        "src/common/metrics_registry.py"
+        "src/gateway/usage_summary.py"
       ],
       "wiring_status": "wired default on: usage grouping"
     },
@@ -2532,11 +2531,11 @@
       "jarvis_paths": [
         "src/dual_engine/plugin_list.py",
         "sidecar/src/plugin-list.ts",
-        "src/gateway/plugin_list.py"
+        "src/gateway/plugins.py"
       ],
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "modifications": "Dual-engine 124th batch A (2026-12-21): plugin list visibility judgement (activatable/active/builtin entries visible in registry order, historical placeholders hidden, total/active/hidden counts) moved to TypeScript sole authority sidecar/src/plugin-list.ts (IPC plugins.list, global_legacy envelope); Python judgement deleted, src/gateway/plugin_list.py is an adapter extracting typed facts (per-plugin activatable/active/builtin booleans) and refilling serialized plugin dicts locally by index; plugin ids, names, versions, capabilities and errors never cross IPC; core unavailable fails closed, no fabricated plugin list verdict.",
+      "modifications": "Dual-engine 124th batch A (2026-12-21): plugin list visibility judgement (activatable/active/builtin entries visible in registry order, historical placeholders hidden, total/active/hidden counts) moved to TypeScript sole authority sidecar/src/plugin-list.ts (IPC plugins.list, global_legacy envelope); Python judgement deleted, src/gateway/plugins.py is an adapter extracting typed facts (per-plugin activatable/active/builtin booleans) and refilling serialized plugin dicts locally by index; plugin ids, names, versions, capabilities and errors never cross IPC; core unavailable fails closed, no fabricated plugin list verdict.",
       "notice_file": null,
       "port_type": "TypeScript core port (sidecar/src/plugin-list.ts) + Python adapter; validator judgement form, no verbatim copy",
       "upstream_paths": [
@@ -2544,7 +2543,7 @@
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/gateway/plugin_list.py"
+        "src/gateway/plugins.py"
       ],
       "wiring_status": "wired default on: plugin list visibility judgement"
     },

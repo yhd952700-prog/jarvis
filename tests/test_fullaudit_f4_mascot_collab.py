@@ -198,7 +198,7 @@ def test_frontend_honesty_contract():
     assert 'var a=id==="jarvis"?jarvisLiveActivity:(emp(id)||{}).activity;' in index
     assert ('if(a.type==="collaborating")return{type:"collaborating",'
             'collaborators:a.collaborators||[]};') in index
-    assert 'var collab=act&&act.type==="collaborating";' in index
+    assert 'var collab=!!(act&&act.type==="collaborating");' in index  # ci-i
     assert "汇报对象同在舞台" not in index
     assert "activity: it.activity || null," in adapter
     assert "blocked_tasks: Array.isArray(it.blocked_tasks)" in adapter
@@ -209,7 +209,8 @@ def test_frontend_honesty_contract():
     # sendCore 单份（重复定义已删，监听不重复注册）。
     assert index.count("function sendCore(t)") == 1
     # 工位点击进独立聊天。
-    assert "onclick=\"pick('${e.id}')\"" in index
+    islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text()
+    assert "onClick={() => bridge.onPick(e.id)}" in islands  # ci-i
     # reduced-motion：CSS 全关动画 + rig 关闭整图降级 + 变化监听。
     assert "prefers-reduced-motion:reduce" in index
     # fe9: reduced-motion 保证在 guarantees 顶层，无 important 优先级

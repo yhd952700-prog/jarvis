@@ -496,7 +496,7 @@ def test_forged_forwarding_headers_cannot_open_new_recovery_buckets(env):
     from fastapi import HTTPException
     from starlette.requests import Request
 
-    from src.gateway import accounts as accounts_module
+    from src.gateway import owner_data as accounts_module
     from src.kernels.identity import _accounts
 
     bucket_key = (

@@ -29,21 +29,25 @@ ORG = (ROOT / "frontend" / "src" / "workbench"
        / "org-stage-island.tsx").read_text(encoding="utf-8")
 MOBILE = (ROOT / "frontend" / "src" / "workbench"
           / "mobile-island.tsx").read_text(encoding="utf-8")
+# ci-i: command palette modularized to lazy global-search asset.
+PALETTE = (ROOT / "ui2-clean" / "assets"
+           / "global-search.js").read_text(encoding="utf-8")
+HOST_ALL = HOST + PALETTE
 
 
 def test_chat_top_merged_into_more_menu():
-    assert 'bm.textContent="更多 ▾"' in HOST
-    assert 'aria-label","更多员工操作"' in HOST
-    # 旧顶栏直达槽不得回潮
-    assert 'b2.textContent="分屏对比"' not in HOST
-    assert 'b3.textContent="打印"' not in HOST
-    # 能力保留：更多菜单双动作 + 右键菜单同动作 + 深链
-    assert '["分屏对比",()=>{if(window.jcSplitPrint)jcSplitPrint.openCompare(e.id,"")}]' in HOST
-    assert '["打印 / 导出 PDF",()=>{if(window.jcSplitPrint)jcSplitPrint.openPrint(e.id)}]' in HOST
+    # ci-i 2026-12-21定版: top-right three keys direct
+    # （员工资料/分屏对比/打印）, never folded into a 更多 menu
+    # (workbench_gate REQUIRED/FORBIDDEN). The old button-opt
+    # merge-into-more shape is superseded and must not return.
+    assert 'b.textContent="员工资料"' in HOST
+    assert 'bc.textContent="分屏对比"' in HOST
+    assert 'bp.textContent="打印"' in HOST
+    assert '"更多 ▾"' not in HOST and "jcChatMoreMenu" not in HOST
+    # 能力保留：split-print bridge + right-click menu + deep links
+    assert "jcSplitPrint" in HOST
     assert 'onAction("compare")' in MENUS and 'onAction("print")' in MENUS
     assert 'q.get("compare")' in HOST and 'q.get("print")' in HOST
-    # 菜单键盘/外点/Esc 关闭在位
-    assert "jcCloseChatMore" in HOST and 'ev.key==="Escape"' in HOST
 
 
 def test_takeover_single_entry_in_computer_island():
@@ -64,28 +68,30 @@ def test_takeover_single_entry_in_computer_island():
 
 
 def test_renames_disambiguate():
-    assert '"恢复员工":"暂停员工"' in HOST
+    # ci-i: pause/resume labels render in the islands bundle;
+    # right-zone refresh is the short定版 label.
+    assert 'e.paused?"恢复员工":"暂停员工"' in AUTHOR
     assert "暂停桌面" in COMPUTER  # 与暂停员工区分
-    assert '"刷新任务与成果","refresh"' in HOST
+    assert '"刷新"' in HOST and "刷新任务与成果" not in HOST
     assert '["files","文件与成果"]' in HOST
-    assert '["保险库条目","vault","查看 / 让员工使用"]' in HOST
-    assert '["保险库设置","vault","锁定 / 新增 / 掩码导出"]' in HOST
+    assert '["保险库条目","vault","查看 / 让员工使用"]' in HOST_ALL
+    assert '["保险库设置","vault","锁定 / 新增 / 掩码导出"]' in HOST_ALL
     assert 'id="appsGridBtn" aria-label="连接应用、工具与技能" ' \
            'title="连接应用、工具与技能"' in HOST
 
 
 def test_command_palette_unified_entries():
-    assert '["创建 Bot","新建员工"' in HOST
-    assert '["派任务","给当前员工派任务"' in HOST
-    assert "JarvisWork.openTab(p[1])" in HOST
+    assert '["创建 Bot","新建员工"' in PALETTE
+    assert '["派任务","给当前员工派任务"' in PALETTE
+    assert "JarvisWork.openTab(p[1])" in PALETTE
     assert 'api.openTab=function(tab)' in HOST
     for tab in ('"tasks"', '"calendar"', '"routines"', '"memory"', '"files"'):
         assert tab in HOST.split("api.openTab=function(tab)", 1)[1][:160]
     for page in ('["连接模型","models",""]', '["连接应用","apps",""]',
                  '["技能","skills",""]', '["工具","tools",""]',
                  '["组织架构","org",""]'):
-        assert page in HOST, page
-    assert '"动作":0' in HOST and '"工作":4' in HOST
+        assert page in PALETTE, page
+    assert '"动作":0' in PALETTE and '"工作":4' in PALETTE
 
 
 def test_menu_four_and_usage_in_settings_only():
@@ -94,7 +100,7 @@ def test_menu_four_and_usage_in_settings_only():
             assert label in src
         assert "用量预算" not in src
     # 用量只在设置组（命令面板用量直达设置组，不建一级页）
-    assert '["用量","usage","设置"]' in HOST
+    assert '["用量","usage","设置"]' in PALETTE
     assert 'id="view-usage"' not in HOST
 
 
@@ -118,4 +124,4 @@ def test_settings_secondary_dedupe_chips_and_palette_missing():
                   '["复制任务深链","复制当前工作页链接"',
                   '["用量下钻","单次调用用量"',
                   '["连接健康全检","逐个检查已连接应用"'):
-        assert entry in HOST, entry
+        assert entry in PALETTE, entry

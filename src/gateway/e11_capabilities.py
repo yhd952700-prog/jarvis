@@ -1,6 +1,6 @@
 """E11 五项产品面能力（Wave 5 D 线，服务端执行）。
 
-1. 用户侧账号注销入口 ``POST /v1/accounts/me/delete-account``；
+1. 账号注销入口已随单人转向删除（无账号可注销，数据擦除走 owner 面）；
 2. 按条目/按时间点恢复 ``POST /v1/accounts/restore/items``（导出清单
    补齐在 data_portability：决定规则/归档目标/Bot/企业知识库）；
 3. 逐调用传输预告 ``POST /v1/privacy/transmission-preview``；
@@ -38,18 +38,6 @@ privacy_router = APIRouter(prefix="/v1/privacy", tags=["privacy"])
 connection_router = APIRouter(
     prefix="/v1/connection-center", tags=["connection-center"]
 )
-
-
-# --------------------------------------------------------------------------- #
-# 1. 用户侧账号注销
-# --------------------------------------------------------------------------- #
-
-class DeleteAccountRequest(BaseModel):
-    confirm: bool = Field(False, description="必须显式传 true")
-    current_password: str = Field("", description="当前密码（有凭据时必填）")
-    erase_data: bool = Field(
-        True, description="注销时一并删除个人数据（默认是）"
-    )
 
 
 # --------------------------------------------------------------------------- #

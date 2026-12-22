@@ -32,6 +32,10 @@ MODAL_TS = (ROOT / "frontend/src/workbench/modal-island.tsx").read_text(
     encoding="utf-8")
 SETTINGS_TS = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
     encoding="utf-8")
+# ci-i 2026-12-21: settings host surface modularized to lazy asset
+# (host-modular); audit-lines assembly lives there, adapter in host.
+HOST_SETTINGS = (ROOT / "ui2-clean/assets/host-settings.js").read_text(
+    encoding="utf-8")
 
 
 def test_log_viewer_dependency_declared_and_locked():
@@ -64,11 +68,11 @@ def test_chunk_built_synced_and_exports_mount():
 
 def test_first_screen_zero_viewer_lazy_import_only():
     # 首屏只带 loader + 行组装，不带虚拟滚动/ANSI 本体
-    assert "assets/log-viewer.js" in INDEX
+    assert '"log-viewer.js"' in INDEX  # lazy-chunk bare name (ci-i)
     assert "ansiToJson" not in INDEX
     assert "useVirtualizer" not in INDEX
-    assert 'new URL("assets/log-viewer.js", document.baseURI)' in LINES_TS
-    assert "import(/* @vite-ignore */ url)" in LINES_TS
+    assert 'lazyImport<LogViewerModule>("log-viewer.js")' in LINES_TS
+    assert 'from "./lazy-chunk"' in LINES_TS
     # 两个日志面共用同一查看器，加载失败诚实回落纯文本行
     assert "loadLogViewer" in MODAL_TS and "stepLogLines" in MODAL_TS
     assert "loadLogViewer" in SETTINGS_TS and "auditLogLines" in SETTINGS_TS
@@ -81,11 +85,11 @@ def test_first_screen_zero_viewer_lazy_import_only():
 
 def test_single_channel_sanitized_lines_no_raw_strings():
     # adapter 单通道：同端点恰好一处调用，limit=500 计数/查看器共用
-    assert AUTHOR.count("A.opsAudit()") == 1
+    assert HOST_SETTINGS.count("A.opsAudit()") == 1
     assert AUTHOR.count('request("/v1/owner/audit?limit=500")') == 1
-    assert "auditLines:opsAuditLines()" in AUTHOR
+    assert "auditLines:opsAuditLines()" in HOST_SETTINGS
     # 脱敏组装：只读 action/created_at/details 键数，不摊原串字段
-    helper = AUTHOR[AUTHOR.index("function opsAuditLines()"):]
+    helper = HOST_SETTINGS[HOST_SETTINGS.index("function opsAuditLines()"):]
     helper = helper[:helper.index("function opsAuditRecordView()")]
     assert "Object.keys(x.details).length" in helper
     for leaked in ("x.actor", "x.target", "JSON.stringify"):

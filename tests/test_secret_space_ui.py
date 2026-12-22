@@ -23,6 +23,15 @@ from _ui2_adapter import write_adapter as _write_adapter
 from _ui2_adapter import adapter_text as _adapter_text
 ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# ci-i: ownership rows render in connect/settings islands, host
+# actions in host-settings asset.
+SURFACE = (INDEX
+           + (ROOT / "ui2-clean/assets/host-settings.js")
+           .read_text(encoding="utf-8")
+           + (ROOT / "frontend/src/workbench/settings-island.tsx")
+           .read_text(encoding="utf-8")
+           + (ROOT / "frontend/src/workbench/connect-island.tsx")
+           .read_text(encoding="utf-8"))
 
 def _page_code(index):
     """清理版 adapter 内嵌同一文件：剥内嵌 adapter 段与注释后查页面代码。
@@ -82,17 +91,17 @@ def test_index_ownership_ui_wired_single_seam():
             "liveSetProviderOwnership",
             "订阅归属空间", "改归属", "保存归属",
             "data-ownership-scope"):
-        assert hook in INDEX, hook
+        assert hook in SURFACE, hook
     # 单接缝纪律：页面零后端路径（剥内嵌 adapter 段，SW 注册除外）
     _code = _page_code(INDEX)
     assert _code.count("/v1/") == _code.count(
         'serviceWorker.register("/v1/push/sw.js"') >= 1
     # 明文不入 localStorage：归属只存 id
-    assert "spaceId:own.spaceId,companyId:own.companyId" in INDEX
+    assert "spaceId:own.spaceId,companyId:own.companyId" in SURFACE
     # 当前空间视图收敛 + 切空间重读三面
-    assert "listVaultEntries({spaceId:curSpaceId()})" in INDEX
-    assert "loadModelHub(curSpaceId())" in INDEX
-    assert "loadConnections(curSpaceId())" in INDEX
+    assert "listVaultEntries({spaceId:curSpaceId()})" in SURFACE
+    assert "loadModelHub(curSpaceId())" in SURFACE
+    assert "loadConnections(curSpaceId())" in SURFACE
 
 
 def test_adapter_ownership_contract_via_mock_fetch(tmp_path):

@@ -36,7 +36,7 @@ def test_frontend_consumes_backup_list_counts():
     # 单通道防重复消费：同端点两 adapter 合计恰好一处调用
     assert page.count("A.opsBackupList()") == 1
     assert page.count("A.backupList()") == 0
-    assert page.count('request("/v1/a2a/backup/list")') == 2
+    assert page.count('request("/v1/a2a/backup/list")') == 1  # ci-i single
     # 计数-only 文案与 warning 如实分档
     for label in ("可恢复备份 ", "恢复前快照 ", "已加密 ",
                   "未加密 ", "暂无可恢复备份", "读不到备份清单",
@@ -44,7 +44,7 @@ def test_frontend_consumes_backup_list_counts():
         assert label in page, label
     # 不读名单明细字段入计数文案（description 不呈现）
     view = page[page.index("function opsBackupSnapView()"):]
-    view = view[:view.index("function opsSubsystemsView()")]
+    view = view[:view.index("function opsSubsystemsView()", 10)]
     assert "description" not in view
     assert "backup_id" not in view
     for item in ("工作", "组织架构", "连接模型", "设置"):

@@ -74,13 +74,28 @@ def test_migrated_flag_sites_equivalent(monkeypatch):
 
 
 def test_data_retention_flag_semantics_kept_separate(monkeypatch):
-    # retention 显式空串=关，与 env_flag 空串回落默认不同，刻意不并入。
+    # retention 判定已迁 TS 核心：Python 不再有 _env_flag，原始 env
+    # 形状（含显式空串）原样交给核心判定，不在 Python 侧回落默认；
+    # 通用 env_flag 空串回落默认的语义与之刻意不同。
     from src.common.env_parse import env_flag
-    from src.data_retention import _env_flag
+    from src import data_retention
 
+    assert not hasattr(data_retention, "_env_flag")
     monkeypatch.setenv("JARVIS_TEST_RETENTION_X", "")
-    assert _env_flag("JARVIS_TEST_RETENTION_X", True) is False
     assert env_flag("JARVIS_TEST_RETENTION_X", True) is True
+    monkeypatch.setenv(data_retention.ENV_ENABLED, "")
+    seen = {}
+
+    class _Core:
+        def call(self, method, space_id, params):
+            seen.update(method=method, params=params)
+            return {"enabled": False, "conversation_days": "365",
+                    "knowledge_days": "365", "workflow_days": "365",
+                    "brief_days": "365", "max_delete": "10000"}
+
+    settings = data_retention.retention_settings(client=_Core())
+    assert seen["params"]["env"][data_retention.ENV_ENABLED] == ""
+    assert settings["enabled"] is False
 
 
 def test_sanitize_no_proxy(monkeypatch):

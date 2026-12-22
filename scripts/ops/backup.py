@@ -24,8 +24,9 @@ from pathlib import Path
 from datetime import datetime, timedelta
 from typing import List, Optional
 
-# Add src to path
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+# Add repo root to path (config.production.config lives at repo root;
+# parent.parent is scripts/, which has no src/ or config/ under it).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from config.production.config import get_config, ProductionConfig
 

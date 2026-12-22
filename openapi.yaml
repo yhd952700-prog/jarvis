@@ -27918,7 +27918,7 @@ paths:
       - ai-management
   /v1/employees/{name}/budget:
     delete:
-      description: 移除预算（回到不限）。
+      description: 移除显式预算（回到默认上限：每天 5 美元、单任务 1 美元）。
       operationId: clear_budget_v1_employees__name__budget_delete
       parameters:
       - in: path
@@ -46737,7 +46737,13 @@ paths:
 
         membership，再因绑定不一致 fail-closed 409，绝不假装 per-Space
 
-        激活成功。'
+        激活成功。判定顺序（CI H片B）：space_id 分支先于全局 admin 门
+
+        ——Space 成员带 space_id 激活应拿到 409 绑定不一致（five6 钉测），
+
+        不是被 root 门先挡成 403；无 space_id 的全局激活仍须
+
+        admin_claim_ok（admin 声称 + 活树 root，policy 单权威）。'
       operationId: activate_plugin_v1_plugins__plugin_id__activate_post
       parameters:
       - in: path
@@ -60077,7 +60083,7 @@ paths:
       - usage-summary
   /v1/usage/spend-gate:
     get:
-      description: 花费硬闸总览：接近提醒/到线暂停清单 + 建议默认上限。
+      description: 花费硬闸总览：接近提醒/到线暂停清单 + 默认上限（每天 5 美元/单任务 1 美元，已自动生效）。
       operationId: get_spend_gate_v1_usage_spend_gate_get
       parameters:
       - in: header

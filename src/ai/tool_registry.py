@@ -343,7 +343,7 @@ class ToolRegistry:
     def register(self, tool: Tool) -> str:
         # 统一 schema 格式（旧版 ``{"path": "str"}`` → JSON Schema），并检测
         # 能力名冲突：同能力多工具会让路由结果依赖注册顺序，这里至少留痕。
-        tool.schema = normalize_tool_schema(tool.schema)
+        tool.schema = normalize_tool_schema(getattr(tool, "schema", None) or {})
         if tool.tool_id in self._tools:
             logger.warning(
                 "工具 %s 被重复注册，旧定义将被覆盖（name=%s）",

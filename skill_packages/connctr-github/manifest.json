@@ -8,11 +8,24 @@
     "github:issues:read",
     "github:pull_requests:read"
   ],
-  "permissions": [
-    "network:api.github.com",
-    "network:github.com",
-    "vault:connctr/github"
-  ],
+  "permissions": {
+    "network": [
+      {
+        "host": "api.github.com",
+        "access": "scoped_network"
+      },
+      {
+        "host": "github.com",
+        "access": "scoped_network"
+      }
+    ],
+    "accounts": [
+      {
+        "provider": "github",
+        "access": "use_authorized_account"
+      }
+    ]
+  },
   "risk": "medium",
   "license": "proprietary",
   "metadata": {

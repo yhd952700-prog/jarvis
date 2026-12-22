@@ -288,6 +288,8 @@ def test_frontend_terminal_and_stream_contract():
     # 段界定到 botconsole 本 script:其后 B/C 组尾段脚本含推送 SW
     # 注册 URL(/v1/push/sw.js,单接缝唯一例外),不属本段
     g1 = INDEX.split('id="botconsole-g1-js"', 1)[1].split('</script>', 1)[0]
-    assert "每命令须逐条审批" in g1
-    assert "delegate 派活返回 423" in g1
+    # ci-i: approval copy lives in the terminal/computer islands
+    # bundle; takeover 423 copy in host author code.
+    assert "每命令须逐条审批" in INDEX
+    assert "delegate 派活返回 423" in INDEX
     assert "/v1/" not in g1 and "/api/v2/" not in g1

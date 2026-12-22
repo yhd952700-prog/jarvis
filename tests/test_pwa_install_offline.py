@@ -84,8 +84,10 @@ def test_settings_secondary_surface_wiring():
     assert 'bridge.onPwa("install")' in SETTINGS
     assert 'bridge.onPwa("check")' in SETTINGS
     assert 'bridge.onPwa("reload")' in SETTINGS
-    assert "pwa:window.pwaSnapshot?pwaSnapshot():null" in INDEX
-    assert "onPwa:function(act){if(window.pwaAction)pwaAction(act)}" in INDEX
+    host = (ROOT / "ui2-clean/assets/host-settings.js").read_text(
+        encoding="utf-8")
+    assert "pwa:window.pwaSnapshot?pwaSnapshot():null" in host
+    assert "onPwa:function(act){if(window.pwaAction)pwaAction(act)}" in host
     # Runtime copy is the synced twin.
     assert COPY == INDEX
 

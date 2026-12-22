@@ -230,7 +230,7 @@ class TestServerSurfaceCopy:
             (
                 "gateway/models.py",
                 "L0 人类主权）可以修改模型配置",
-                "只有管理员可以修改模型配置",
+                "只有管理员或获授权账号可以修改模型配置",
             ),
             ("upgrade/api.py", "token has no subject claim", "登录状态已失效"),
             ("upgrade/api.py", "服务/机器人主体", "管理员账号"),

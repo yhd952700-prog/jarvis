@@ -190,7 +190,10 @@ function Dump-BootLogs([string]$Tag) {
         if (-not (Test-Path -LiteralPath $logDir)) { continue }
         foreach ($f in Get-ChildItem -LiteralPath $logDir -Filter '*.log' -File -ErrorAction SilentlyContinue) {
             Write-Host "--- [$Tag] $($f.FullName) tail ---"
-            try { Get-Content -LiteralPath $f.FullName -Tail 120 -Encoding UTF8 | ForEach-Object { Write-Host $_ } } catch { }
+            # Tail 800：watchdog 全线程栈约 232 行/次，旧 120 行把忙线程段
+            # 截掉（run 50909924529 只剩 identity lane 空闲栈）；800 行覆盖
+            # 线程栈 + request.arrived/slow 计时行，失败时一次取全。
+            try { Get-Content -LiteralPath $f.FullName -Tail 800 -Encoding UTF8 | ForEach-Object { Write-Host $_ } } catch { }
         }
     }
     $procs = Get-Process python,pythonw -ErrorAction SilentlyContinue

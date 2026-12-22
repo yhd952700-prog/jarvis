@@ -99,7 +99,7 @@ def test_frontend_consumes_evolution_counts():
     root = Path(__file__).resolve().parent.parent
     island = (root / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    page = (root / "ui2-clean/index.html").read_text(encoding="utf-8")
+    page = (root / "ui2-clean/index.html").read_text(encoding="utf-8") + (root / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # ci-i
     assert 't="进化中心"' in island
     assert "function opsEvolutionView()" in page
     assert page.count("A.opsEvolution()") == 1

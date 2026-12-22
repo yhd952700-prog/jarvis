@@ -585,7 +585,7 @@ def test_migration_runs_only_once(tmp_path):
     conn = sqlite3.connect(db)
     conn.execute("UPDATE ai_model_configs SET timeout = 30.0 WHERE id = 'old'")
     conn.commit()
-    ModelConfigStore._migrate_schema(conn)
+    ModelConfigStore(db_path=str(db), key_path=str(tmp_path / "k"))._migrate_schema(conn)
     conn.commit()
     rows, _meta = _read_db(db)
     conn.close()
@@ -677,7 +677,7 @@ def test_migration_is_atomic_when_it_fails(tmp_path):
     conn.commit()
 
     with pytest.raises(sqlite3.DatabaseError):
-        ModelConfigStore._migrate_schema(conn)
+        ModelConfigStore(db_path=str(db), key_path=str(tmp_path / "k"))._migrate_schema(conn)
 
     rows, meta = _read_db(db)
     assert rows == {"old": 30.0}, "失败时必须回滚已改的超时"
@@ -686,7 +686,7 @@ def test_migration_is_atomic_when_it_fails(tmp_path):
     # 故障排除后（去掉触发器）重试：改值 + 标记一次完成。
     conn.execute("DROP TRIGGER fail_marker")
     conn.commit()
-    ModelConfigStore._migrate_schema(conn)
+    ModelConfigStore(db_path=str(db), key_path=str(tmp_path / "k"))._migrate_schema(conn)
     conn.commit()
     conn.close()
     rows, meta = _read_db(db)

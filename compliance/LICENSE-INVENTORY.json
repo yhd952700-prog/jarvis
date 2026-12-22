@@ -1,6 +1,48 @@
 {
-  "count": 247,
+  "count": 253,
   "items": [
+    {
+      "license": "MIT",
+      "name": "@fullcalendar/core",
+      "registered": true,
+      "risk": "low",
+      "version": "6.1.15"
+    },
+    {
+      "license": "MIT",
+      "name": "@fullcalendar/daygrid",
+      "registered": true,
+      "risk": "low",
+      "version": "6.1.15"
+    },
+    {
+      "license": "MIT",
+      "name": "@fullcalendar/list",
+      "registered": true,
+      "risk": "low",
+      "version": "6.1.15"
+    },
+    {
+      "license": "MIT",
+      "name": "@fullcalendar/react",
+      "registered": true,
+      "risk": "low",
+      "version": "6.1.15"
+    },
+    {
+      "license": "MIT",
+      "name": "@tanstack/react-table",
+      "registered": true,
+      "risk": "low",
+      "version": "8.21.3"
+    },
+    {
+      "license": "MIT",
+      "name": "@tanstack/table-core",
+      "registered": true,
+      "risk": "low",
+      "version": "8.21.3"
+    },
     {
       "license": "Apache-2.0",
       "name": "a2a-sdk",

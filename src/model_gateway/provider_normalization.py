@@ -85,6 +85,7 @@ CANONICAL_PROVIDER_IDS = frozenset(
         "deepseek",
         "google",
         "lm_studio",
+        "local_weights",
         "mock",
         "moonshot",
         "ollama",

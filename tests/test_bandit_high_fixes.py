@@ -30,25 +30,15 @@ from src.voice.wake import (
 # --------------------------------------------------------------------------- #
 
 
-def test_jarvis_bot_id_suffix_digest_unchanged(monkeypatch):
+def test_jarvis_bot_id_suffix_digest_unchanged():
+    # 预建 Bot 已随单人转向删除（无系统 Bot）：_ensure_jarvis_bot 不得复活；
+    # 现存 sha1 非安全摘要（托盘类名）逐字不变。
+    from src.desktop.tray import tray_class_name
     from src.gateway import workbench
 
-    created = {}
-
-    class FakeStore:
-        def list_bots(self, principals):
-            return []
-
-        def create_bot(self, principal, payload):
-            created["principal"] = principal
-            created["payload"] = payload
-            return payload
-
-    monkeypatch.setattr(workbench, "get_workbench_store", lambda: FakeStore())
-    context = SimpleNamespace(principal="alice@example.com", subtree=[])
-    workbench._ensure_jarvis_bot(context)
+    assert not hasattr(workbench, "_ensure_jarvis_bot")
     # sha1("alice@example.com") = fc2398a73dd54d6237c4fdb58fd7d75347cf5af3
-    assert created["payload"]["id"] == "jarvis-bot-fc2398a73dd5"
+    assert tray_class_name("alice@example.com").endswith("_fc2398a73dd5")
 
 
 def test_missed_digest_occurrence_digest_unchanged():

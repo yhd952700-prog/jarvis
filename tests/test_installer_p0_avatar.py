@@ -67,7 +67,11 @@ def test_frontend_never_letter_placeholder():
     assert "jarvis-family-(0[0-9]|1[0-4])" in adapter  # 00 本体不被滤掉
     assert "defaultAvatarId(bot)" in adapter
     index = (ROOT / "ui2-workbench/index.html").read_text(encoding="utf-8")
-    assert 'class="avph"' not in index.split("function avatarIMG")[1][:600]
+    # ci-i: render entry is avatarAsset; fallback is recommended
+    # family avatar or the egg body, never a letter placeholder.
+    seg = index.split("function avatarAsset")[1][:400]
+    assert 'class="avph"' not in seg and "charAt(0)" not in seg
+    assert "EGG" in seg
     assert "recommendAvatar(e&&e.role,e&&e.desc)" in index
     # 清理版入口：chief 本体 00 映射蛋形本体图、无头像渲染时回落
     # 推荐家族头像——渲染层永不字母占位，不依赖迁移先跑。

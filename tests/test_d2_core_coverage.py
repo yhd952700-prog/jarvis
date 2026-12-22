@@ -325,7 +325,7 @@ class TestBackupEncryption:
     def test_encrypt_decrypt_bytes_round_trip(self):
         key = os.urandom(32)
         blob = encrypt_backup_bytes(b"secret payload", key)
-        assert blob[:6] == b"LHBAK2"
+        assert blob[:6] == b"LHAGE1"  # age 新格式；LHBAK 只读
         assert b"secret payload" not in blob  # 落盘字节里没有明文
         assert decrypt_backup_bytes(blob, key) == b"secret payload"
 

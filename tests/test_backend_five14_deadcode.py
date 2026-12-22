@@ -292,7 +292,9 @@ def test_token_only_adapters_single_authority():
             __import__(cls.__module__, fromlist=["x"]).__file__
         ).read_text(encoding="utf-8")
         assert "_connect_via_token" in source, cls
-        assert "_test_connection_via_token" in source, cls
+        # test_connection 走基类单权威：子类只声明 _probe_via_token。
+        assert "_probe_via_token = True" in source, cls
+        assert cls._probe_via_token is True
     assert hasattr(BaseIntegrationAdapter, "_connect_via_token")
     assert hasattr(BaseIntegrationAdapter, "_test_connection_via_token")
 

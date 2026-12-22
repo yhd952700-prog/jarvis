@@ -28,6 +28,13 @@ from _ui2_adapter import adapter_text as _adapter_text
 from tests.auth_fixture import login_response, register_response
 ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# ci-i: settings rows render in settings-island.tsx, host actions in
+# host-settings.js; hook surface = index + both shipped surfaces.
+SURFACE = (INDEX
+           + (ROOT / "ui2-clean/assets/host-settings.js")
+           .read_text(encoding="utf-8")
+           + (ROOT / "frontend/src/workbench/settings-island.tsx")
+           .read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -180,13 +187,13 @@ def test_tasks_total_enters_version():
 
 
 def test_index_sync_offline_conflict_wired_single_seam():
-    for hook in ("pairSyncCheck", "pairSyncRowHTML", "pairSyncStart",
+    for hook in ("pairSyncCheck", "pairSyncText", "pairSyncStart",  # ci-i RowHTML->snapshot text
                  "crossDeviceVersion", "跨设备同步核对", "核对同步",
                  "当前离线", "degraded", "version_conflict",
                  "另一台设备修改过", "不会自动覆盖",
-                 "expectedUpdatedAt", "addEventListener(\"online\"",
-                 "addEventListener(\"offline\""):
-        assert hook in INDEX, hook
+                 "expectedUpdatedAt", 'JarvisClean.on(window,"online"',
+                 'JarvisClean.on(window,"offline"'):
+        assert hook in SURFACE, hook
     # 单接缝零后端路径（清理版等强口径，同第一批 revoke 先例）：
     # adapter 内嵌同一文件，先剥内嵌 adapter 段与注释再查页面代码；
     # 唯一残留是推送 SW 脚本 URL，逐字枚举钉死，新增任何 /v1/ 即红。

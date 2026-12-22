@@ -21,55 +21,22 @@ def _ctx(principal, subtree, root):
 
 
 def test_delete_account_root_and_unconfirmed_denied():
-    from fastapi import HTTPException
-
-    from src.gateway.e11_capabilities import DeleteAccountRequest, delete_my_account
-
-    root_ctx = _ctx("root1", ("root1", "member1"), True)
-    with pytest.raises(HTTPException) as exc:
-        delete_my_account(DeleteAccountRequest(confirm=True), context=root_ctx)
-    assert exc.value.status_code == 409
-
-    member_ctx = _ctx("member1", ("member1",), False)
-    with pytest.raises(HTTPException) as exc:
-        delete_my_account(DeleteAccountRequest(confirm=False), context=member_ctx)
-    assert exc.value.status_code == 400
-
-
-def test_delete_account_member_flow(monkeypatch):
+    # 单人转向：无账号注销入口（函数/模型/路由全删），不得复活。
     from src.gateway import e11_capabilities as e11
 
-    monkeypatch.setattr(
-        "src.gateway.account_erasure.erase_my_data",
-        lambda ctx, dry_run=False: {"deleted": {"memories": 2}},
-    )
+    assert not hasattr(e11, "delete_my_account")
+    assert not hasattr(e11, "DeleteAccountRequest")
+    routes = {getattr(r, "path", "") for r in e11.accounts_router.routes}
+    assert not any("delete-account" in path for path in routes)
 
-    class _FakeManager:
-        def delete_own_account(self, principal):
-            return principal == "member1"
 
-        def record_event(self, **kwargs):
-            return True
+def test_delete_account_member_flow():
+    # 数据擦除仍在 owner 面（erase_my_data），与注销入口删除无关。
+    from src.gateway import account_erasure
 
-    monkeypatch.setattr(e11, "get_identity_manager", lambda: _FakeManager())
-
-    class _FakeStore:
-        def credential_for(self, principal):
-            return None
-
-        def remove_credential(self, principal):
-            return True
-
-    monkeypatch.setattr(
-        "src.gateway.auth.resolve_secret_store", lambda: _FakeStore()
-    )
-    result = e11.delete_my_account(
-        e11.DeleteAccountRequest(confirm=True),
-        context=_ctx("member1", ("member1",), False),
-    )
-    assert result["status"] == "deleted"
-    assert result["erased"] == {"memories": 2}
-    assert "backups" in result["retained"]
+    assert callable(account_erasure.erase_my_data)
+    routes = {getattr(r, "path", "") for r in account_erasure.owner_router.routes}
+    assert "/v1/owner/delete-my-data" in routes
 
 
 def test_restore_items_filters_by_id_and_time(monkeypatch, tmp_path):

@@ -808,7 +808,8 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
             tags = row.get("tags") if isinstance(row.get("tags"), list) else []
             connection.execute(
                 "INSERT INTO account_memory_entries "
-                "(id, owner, text, source, tags, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                "(id, owner, text, source, tags, created_at, space_id,"
+                " legacy_registered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     str(uuid.uuid4()),
                     context.principal,
@@ -816,6 +817,8 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
                     source,
                     json.dumps([str(tag) for tag in tags], ensure_ascii=False),
                     created_at,
+                    "",
+                    _now_iso(),
                 ),
             )
             imported += 1

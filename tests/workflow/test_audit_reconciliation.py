@@ -6,6 +6,7 @@ The reconciler is READ-ONLY: it REPORTS gaps and never writes audit rows
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 
@@ -212,7 +213,11 @@ def test_cli_exit_codes(tmp_path):
     from src.kernels.audit import AuditStore
 
     repo_root = str(Path(__file__).resolve().parents[2])
-    env = {"PATH": "/usr/bin:/bin", "PYTHONPATH": repo_root, "HOME": str(tmp_path)}
+    # 判定核心是 TS sidecar，子进程须能找到 node：CI 的 setup-node
+    # 把 node 放在 hostedtoolcache，不在 /usr/bin——PATH 不能写死，
+    # 否则核心不可用、CLI 按 fail-closed 退 1 而非缺口退 2。
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+           "PYTHONPATH": repo_root, "HOME": str(tmp_path)}
 
     def _run_cli(wf_db, audit_db, report):
         return subprocess.run(

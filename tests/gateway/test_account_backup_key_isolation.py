@@ -79,8 +79,11 @@ def test_scope_all_includes_member_keys_only_in_vault(env, monkeypatch):
     from src.gateway.account_backup import export_bundle
 
     manager, store = _seed_root_and_member()
-    # 主密钥确实存在（否则"没带主密钥"可能只是因为它本来就没有）。
-    assert store.export_key_material()
+    # 两份 Key 确实已落本机 vault（否则"包里没带 Key"可能只是本来没有）；
+    # 旧 api_key_enc 主密钥材料已不存在，export_key_material 恒为 None。
+    local_secrets = store.export_plaintext_secrets(store.export_encrypted_rows())
+    assert set(local_secrets.values()) == {ROOT_KEY, MEMBER_KEY}
+    assert store.export_key_material() is None
     # 真实落两份凭据哈希：换机后根与成员都要能用原密码登录。
     from src.gateway.auth import rotate_credential
 
@@ -120,6 +123,8 @@ def test_scope_all_includes_member_keys_only_in_vault(env, monkeypatch):
     owners = {str(row.get("owner_principal") or "") for row in payload["models"]["rows"]}
     assert owners == {"root1", "member1"}
     assert len(payload["models"]["rows"]) == 2
+    assert all("credential_ref" not in row and "api_key_enc" not in row
+               for row in payload["models"]["rows"])
 
     # 包内不带任何 Key 材料：保险箱恒空。
     assert payload["models"]["key_vault"] == {}

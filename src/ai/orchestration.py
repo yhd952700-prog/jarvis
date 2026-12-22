@@ -776,6 +776,23 @@ class TeamOrchestrator:
                     f"成员「{task.metadata.get('bot_name') or bot_id}」本月用量已达上限"
                     f"（${status.get('cap_usd')}），这件活先停。要继续，去设置里调高它的上限。"
                 )
+        # Lead 兜底自执行不是委派：成员池含 Lead 本人且选择器把活
+        # 兜底派给 Lead 时，parent==child 是「自己干自己的活」，
+        # 不是互调成环（agent_goal 的成员池恒含 Lead 作兜底）。
+        # 不登记委派，但链上下文仍带上 Lead：执行中再反手派回
+        # Lead 的嵌套编排照样被环检测拒绝。池 Space 一致性照守。
+        if bot_id == self.lead_id and self.lead_id not in current_chain():
+            pool_error = self._pool_space_error()
+            if pool_error:
+                raise DelegationRejected(pool_error)
+            with self._bot_lock(bot_id):
+                return run_with_chain(
+                    current_chain() + (self.lead_id,),
+                    self.runner,
+                    bot_id,
+                    brief,
+                    idempotency_key=f"{self.graph.goal.id if self.graph.goal else 'goal'}:{task.id}:{attempt}",
+                )
         record = task.metadata.pop("_delegation_record", None)
         if record is None or record.child_agent_id != bot_id:
             if record is not None:

@@ -23,6 +23,7 @@ from src.tasks.local_scheduler import COMPLETED, DEAD, PENDING, LocalScheduler
 from src.tasks.system_jobs import (
     AUDIT_RECONCILIATION_JOB,
     RECOVERY_SCAN_JOB,
+    REDTEAM_SELFCHECK_JOB,
     audit_reconciliation_job_key,
     next_audit_reconciliation_run,
     recovery_job_key,
@@ -125,7 +126,7 @@ def test_seed_idempotent_system_space_null(tmp_path, monkeypatch):
     first = seed_system_jobs(sched)
     second = seed_system_jobs(sched)  # 重启重复 seed：同 slot/同日期同 id
     assert first == second
-    assert len(first) == 2
+    assert len(first) == 3  # recovery + audit + redteam selfcheck
     recovery = sched.get_job(first[0])
     audit = sched.get_job(first[1])
     assert recovery["job_name"] == RECOVERY_SCAN_JOB
@@ -136,6 +137,11 @@ def test_seed_idempotent_system_space_null(tmp_path, monkeypatch):
     assert audit["space_id"] is None
     assert audit["job_key"] == "jarvis.system.audit_reconciliation:2026-12-18"
     assert audit["run_at"] == "2026-12-18T03:30:00"
+    redteam = sched.get_job(first[2])
+    assert redteam["job_name"] == REDTEAM_SELFCHECK_JOB
+    assert redteam["space_id"] is None
+    assert redteam["job_key"] == "jarvis.system.redteam_selfcheck:2026-12-18"
+    assert redteam["run_at"] == "2026-12-18T04:10:00"
     # 系统作业对具体 Space 范围不可见
     assert sched.list_jobs(space_id="some-space") == []
     sched.close()

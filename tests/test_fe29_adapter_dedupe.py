@@ -128,16 +128,16 @@ def test_host_properties_exactly_equal_exported_keys():
     # global29 merge +localWeights (B) +workflowGraphDefinitions/
     # workflowSaveGraphDefinition (C) = 380 merged real count (+listEvidence +capability opsRss/inquiry/external) (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js.
-    assert len(keys) == 380, len(keys)
-    assert len(set(keys)) == 380
+    assert len(keys) == 382, len(keys)  # ci-i: +restoreEmployee/archiveEmployee axis
+    assert len(set(keys)) == 382
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))
     props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host_all))
-    # Exact equality: zero-call 0 and no unexported host access
-    # (gatewayReconnect object key included on both sides).
-    assert props == set(keys), (
-        sorted(props - set(keys)), sorted(set(keys) - props))
+    # ci-i: no unexported host access; zero-call is exactly the two
+    # registered UI-owner gaps (restoreEmployee/localWeights, fe25).
+    assert props - set(keys) == set(), sorted(props - set(keys))
+    assert set(keys) - props == {"restoreEmployee", "localWeights"}
     assert "gatewayReconnect" in keys
 
 

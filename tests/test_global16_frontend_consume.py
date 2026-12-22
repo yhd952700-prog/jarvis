@@ -66,7 +66,7 @@ def test_frontend_consumes_enterprise_kb_surface():
         assert label in page, label
     # 计数-only：view 不读存储路径字段
     view = page[page.index("function opsKbView()"):]
-    view = view[:view.index("function opsSnapshot()")]
+    view = view[:view.index("function opsMemoryGraphView()", 10)]  # ci-i next view
     for leaked in ("knowledge_store", "memory_store", "store",
                    "documents.map", "title"):
         assert leaked not in view, leaked

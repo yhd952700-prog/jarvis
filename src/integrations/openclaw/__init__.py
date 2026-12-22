@@ -9,8 +9,10 @@ SBOM-openclaw.json in this package. All flags default ON since
 2026-12-19 core fusion (explicit 0/false/no/off rolls back);
 utf16_slice is wired into channel outbound truncation and
 channel_envelope into inbound dedupe (both src/ai/channels.py,
-fail-open to the pre-wire behaviour on port error). No new
-channel is connected by these ports.
+fail-open to the pre-wire behaviour on port error). balanced_json
+was deleted on 2026-12-19 after its only consumer was removed;
+production JSON extraction is src/ai/llm_support.parse_json_payload.
+No new channel is connected by these ports.
 """
 
 from .utf16_slice import (

@@ -105,14 +105,17 @@ def test_configure_openai_compatible_encrypts_key(isolated_env):
     plaintext = "sk-secret-test-key-12345"
     frw.configure_openai_compatible("https://api.example.com/v1", "gpt-test", plaintext)
 
-    # 直接读 SQLite 行：api_key_enc 非空，且明文 key 不出现在库文件里。
+    # B23 凭证列删除门：表内只留 credential_ref（材料在 vault），
+    # api_key_enc 列已删，明文 key 不出现在库文件里。
     db_path = os.environ["JARVIS_MODEL_CONFIG_DB"]
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
-    row = conn.execute("SELECT api_key_enc FROM ai_model_configs").fetchone()
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(ai_model_configs)")}
+    row = conn.execute("SELECT credential_ref FROM ai_model_configs").fetchone()
     conn.close()
 
-    assert row["api_key_enc"]
+    assert "api_key_enc" not in cols
+    assert row["credential_ref"]
     raw = Path(db_path).read_bytes()
     assert plaintext.encode("utf-8") not in raw
 

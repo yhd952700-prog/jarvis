@@ -13,7 +13,7 @@ WB = ROOT / "frontend/src/workbench"
 
 def test_virtual_core_registered_mit():
     pkg = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
-    assert pkg["dependencies"]["@tanstack/react-virtual"] == "3.15.4"
+    assert pkg["dependencies"]["@tanstack/react-virtual"] == "^3.15.4"
     lock = (ROOT / "frontend/package-lock.json").read_text(encoding="utf-8")
     assert '"node_modules/@tanstack/react-virtual"' in lock
     assert '"node_modules/@tanstack/virtual-core"' in lock
@@ -26,10 +26,13 @@ def test_three_lists_use_sole_virtual_authority():
     islands = (WB / "islands.tsx").read_text(encoding="utf-8")
     task = (WB / "task-island.tsx").read_text(encoding="utf-8")
     assert islands.count("<VirtualRows") == 2  # roster + chat
-    assert task.count("<VirtualRows") == 1
-    # No second virtualization implementation anywhere in workbench.
+    # ci-i: task surface renders via DataTable pagination now;
+    # virtual authority still sole for roster/chat lists.
+    assert 'from "./data-table"' in task
+    # No second virtualization implementation in the islands bundle;
+    # log-viewer is its own lazy chunk with its own virtualizer.
     for path in WB.glob("*.tsx"):
-        if path.name == "virtual-list.tsx":
+        if path.name in ("virtual-list.tsx", "log-viewer.tsx"):
             continue
         assert "useVirtualizer" not in path.read_text(encoding="utf-8"), path.name
 

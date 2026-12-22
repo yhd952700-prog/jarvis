@@ -29,6 +29,8 @@ from fastapi.testclient import TestClient
 from src.ai import governance_control as gov_mod
 from src.ai.desktop_control import service as svc_mod
 from src.ai.governance_control import GovernanceControl
+from src.computer.backends.fake import FakeComputerBackend
+from src.computer.lease import ComputerLeaseRegistry
 from src.gateway.main import get_app
 from src.security.jwt_handler import create_access_token
 from tests.auth_fixture import register_response
@@ -48,12 +50,25 @@ def gov(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def client():
+def client(tmp_path, monkeypatch):
+    # 现行契约：本机桌面逐 Space 默认关，调用方必须显式传已 opt-in
+    # 的 space_id；fake 后端只许测试注入，生产默认仍 fail-closed。
+    registry = ComputerLeaseRegistry(str(tmp_path / "leases.db"))
+    registry.set_space_desktop_enabled(
+        "space-371", True, company_id="company-371")
+    service = svc_mod.DesktopSessionService(
+        whitelist_check=gov_mod.is_tool_allowed,
+        backend_factory=lambda: (FakeComputerBackend(), FakeComputerBackend()),
+        lock_root=tmp_path,
+        computer_registry=registry,
+    )
+    monkeypatch.setattr(svc_mod, "get_default_service", lambda: service)
     svc_mod.reset_default_service()
     try:
         yield TestClient(get_app(), raise_server_exceptions=False)
     finally:
         svc_mod.reset_default_service()
+        registry.close()
 
 
 def _owner_auth(client) -> dict:
@@ -109,13 +124,16 @@ def test_granted_bot_screenshot_full_flow(client, gov):
 
     created = client.post(
         "/v1/desktop-control/sessions",
-        json={"bot_key": BOT, "actor": "owner"},
+        json={"bot_key": BOT, "actor": "owner",
+              "space_id": "space-371", "company_id": "company-371"},
         headers=auth,
     )
     assert created.status_code == 201, created.text
     session = created.json()["session"]
     session_id = session["session_id"]
     assert session["status"] == "active"
+    assert session["space_id"] == "space-371"
+    assert session["company_id"] == "company-371"
 
     listed = client.get("/v1/desktop-control/sessions", headers=auth)
     assert listed.status_code == 200

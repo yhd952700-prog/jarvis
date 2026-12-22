@@ -403,11 +403,11 @@ class TestProductionArmingDecision:
             % (sorted(expected - armed), sorted(armed - expected))
         )
         assert len(CRITICAL_ACTIONS) == 2
-        # HIGH 档在 739d0cd4 有意新增两条（memory.delete_by_key /
-        # memory.delete_by_key_prefix）：两者都是 HIGH + destructive，且被排除在
-        # 内部服务预批准之外（src/kernels/policy/__init__.py 的人工裁决列表）。
-        # 该计数与 tests/kernels/test_enforcement_policy.py 的 17 一致。
-        assert len(HIGH_ACTIONS) == 17
+        # HIGH 档计数来源：风险注册表实数 19（含
+        # memory.claim_global_legacy，跨 Space 归属变更），与
+        # tests/kernels/test_enforcement_policy.py 的 19 一致，
+        # 并由 test_risk_classification 的 AST 扫描交叉核对。
+        assert len(HIGH_ACTIONS) == 19
         # D24: the armed surface is now the CRITICAL tier only (2 actions).
         assert len(expected) == 2
 

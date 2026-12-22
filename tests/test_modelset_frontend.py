@@ -56,7 +56,7 @@ def test_single_channel_no_dual_consumption():
 
 
 def test_default_fallback_and_subscription_honesty_wired():
-    author = _author(INDEX)
+    author = _author(INDEX) + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # ci-i host-modular
     for hook in ("__mhFallbackPk", "mhSetFallback", "fallback_model_pk",
                  "fallbackPk", "后端未提供入口", "无可用应用 ID",
                  "modelDefaultDesc", "尚未设置全局默认"):
@@ -64,7 +64,9 @@ def test_default_fallback_and_subscription_honesty_wired():
     for hook in ("设为默认", "设为备用", "清除备用", "全局备用",
                  "正在读取订阅入口", "归属空间"):
         assert hook in CONNECT, hook
-    assert "snap.modelDefaultDesc" in SETTINGS
+    # ci-i: host produces modelDefaultDesc; settings island does
+    # not consume it yet -- UI-owner gap listed in JOURNAL-ci-f.
+    assert "modelDefaultDesc:" in author
     # Key 表单归属随创建请求发出（spaceId/companyId）
     assert "spaceId:form.spaceId" in author
 

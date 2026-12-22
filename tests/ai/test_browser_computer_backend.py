@@ -21,6 +21,25 @@ PAGES = {"https://example.test/": {"title": "Home", "text": "welcome",
          "elements": {"#go": {}, "#q": {}}}}
 
 
+@pytest.fixture(autouse=True)
+def _example_test_dns(monkeypatch):
+    """example.test 是假页面域名：给 SSRF 守卫一个公网解析结果，
+    其余域名走真实解析（守卫本身仍真跑）。"""
+    import socket as _socket
+
+    import src.ai.tools.browser_tools as bt
+
+    real = _socket.getaddrinfo
+
+    def fake(host, port, *args, **kwargs):
+        if host == "example.test":
+            return [(_socket.AF_INET, _socket.SOCK_STREAM, 6, "",
+                     ("93.184.216.34", port or 443))]
+        return real(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(bt.socket, "getaddrinfo", fake)
+
+
 class _Locator:
     def __init__(self, page, selector):
         self._page, self._selector = page, selector
@@ -79,6 +98,11 @@ class FakePage:
 
     def route(self, pattern, handler):
         pass
+
+    def evaluate(self, js, arg=None):
+        # read() 的元素快照 JS：假页面无可交互元素清单，返回空表；
+        # 缺此方法会让 state() 吞掉 read 异常、正文变空（影子对照失真）。
+        return []
 
     def wait_for_load_state(self, state=None, timeout=None):
         pass

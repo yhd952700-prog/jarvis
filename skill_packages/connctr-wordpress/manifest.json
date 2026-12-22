@@ -8,10 +8,17 @@
     "wordpress:posts:write",
     "wordpress:media:write"
   ],
-  "permissions": [
-    "network:site-configured-wp-json",
-    "vault:connctr/wordpress"
-  ],
+  "permissions": {
+    "actions": [
+      "browser_network.scoped_network"
+    ],
+    "accounts": [
+      {
+        "provider": "wordpress",
+        "access": "use_authorized_account"
+      }
+    ]
+  },
   "risk": "medium",
   "license": "proprietary",
   "metadata": {

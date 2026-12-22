@@ -20,6 +20,7 @@ from __future__ import annotations
 import fnmatch
 import math
 import threading
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -81,14 +82,52 @@ class RateCounter:
         class _PerCentisecond(RateLimitItem):
             GRANULARITY = Granularity(0.01, "centisecond")  # type: ignore[arg-type]
 
+        class _NoPerHitTimerStorage(MemoryStorage):  # type: ignore[misc,valid-type]
+            """limits MemoryStorage，但绝不逐 hit 建 Timer 线程。
+
+            上游 ``__schedule_expiry`` 在每次 acquire/incr 时检查其
+            10ms expiry Timer 是否已死，死了就在**调用线程**上
+            ``threading.Timer(...).start()``。网关限流中间件在事件
+            循环线程上调 hit，于是几乎每个请求都在循环上建一条
+            线程；``Thread.start()`` 末尾 ``_started.wait()`` 无超时，
+            正是 D-1「新线程跑不起来则整站僵死」机制（anyio/默认池/
+            identity lane 已护，此处漏护）。Windows run 50909924529
+            watchdog 栈实证：主线程卡在 rate_limiter ->
+            memory.__schedule_expiry -> threading.start，L04/L06
+            HTTP 0 约 7 分钟，网关 CPU 仅 13s（非算力饥饿）。
+
+            expiry Timer 只做内存修剪，判定本身按事件时间戳计算、
+            不依赖它。修剪改由 RateCounter 在 hit 路径上按间隔
+            惰性执行（纯内存 bisect，key 数有桶上限约束），零新线程。
+            私有方法名按上游 5.8.0 实测；若上游改名，override 失效
+            会被 test_ci_i_win_20261221 的逐 hit 建线程钉子抓住。
+            """
+
+            def _MemoryStorage__schedule_expiry(self) -> None:  # noqa: N802
+                return None
+
+            def prune_expired(self) -> None:
+                self._MemoryStorage__expire_events()
+
         self._item_cls = _PerCentisecond
         self._namespace = str(namespace)
-        storage = MemoryStorage()
+        storage = _NoPerHitTimerStorage()
+        # 构造期上游已 start 一条 10ms Timer（构造发生在启动期，
+        # 非请求路径）；取消它，此后本 storage 永不建线程。
+        try:
+            storage.timer.cancel()
+        except Exception:  # noqa: BLE001 - 取消失败只多跑一次修剪
+            pass
+        self._storage = storage
         self._moving = MovingWindowRateLimiter(storage)
         self._fixed = FixedWindowRateLimiter(storage)
         self._lock = threading.RLock()
         self._items: dict = {}
         self._seen: set = set()  # (strategy, item_key, key) 供 pattern 清理
+        # 惰性修剪间隔：事件只经 hit 增长，hit 时顺带修剪即有界；
+        # 无流量时不修剪也不增长。1s 一次、全 key bisect，成本有界。
+        self._prune_interval_s = 1.0
+        self._last_prune_at = time.monotonic()
 
     # -- 内部 ------------------------------------------------------------
     def _item(self, amount: int, window_seconds: float):
@@ -105,6 +144,10 @@ class RateCounter:
              scale: float = 1.0) -> RateHit:
         item = self._item(amount, window_seconds)
         with self._lock:
+            now = time.monotonic()
+            if now - self._last_prune_at >= self._prune_interval_s:
+                self._last_prune_at = now
+                self._storage.prune_expired()
             self._seen.add((strategy, item, key))
             allowed = strategy.hit(item, key, cost=cost)
             stats = strategy.get_window_stats(item, key)

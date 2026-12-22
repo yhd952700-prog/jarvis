@@ -2016,7 +2016,7 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
-      "delete_old": "src/gateway/plugin_list.py Python judgement deleted (plugin list visibility judgement (activatable/active/builtin entries visible in registry order, historical placeholders hidden, total/active/hidden counts)); module is now an adapter over src/dual_engine/plugin_list.py",
+      "delete_old": "src/gateway/plugins.py Python judgement deleted (plugin list visibility judgement (activatable/active/builtin entries visible in registry order, historical placeholders hidden, total/active/hidden counts)); module is now an adapter over src/dual_engine/plugin_list.py",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
       "name": "paperclip-plugin-list",
@@ -2024,7 +2024,7 @@
       "paths": [
         "packages/shared/src/validators"
       ],
-      "ported_into": "sidecar/src/plugin-list.ts (IPC plugins.list; Python adapter src/dual_engine/plugin_list.py + src/gateway/plugin_list.py)",
+      "ported_into": "sidecar/src/plugin-list.ts (IPC plugins.list; Python adapter src/dual_engine/plugin_list.py + src/gateway/plugins.py)",
       "sbom_action": "append",
       "sbom_component_name": "paperclip/dual-engine-plugin-list",
       "type": "upstream_core_port",

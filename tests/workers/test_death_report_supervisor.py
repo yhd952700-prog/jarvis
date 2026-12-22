@@ -317,7 +317,10 @@ def test_death_report_failure_does_not_break_supervision(tmp_path):
 # -- 接线：supervisor.conf ---------------------------------------------------------
 def test_supervisor_conf_has_death_report_wiring():
     conf = (REPO_ROOT / "config" / "supervisor.conf").read_text(encoding="utf-8")
-    assert "--kind runner" in conf
+    # B-09：taskiq worker/runner 程序已删，supervisor 只监管
+    # scheduler 单宿主；死亡报告接线只剩 scheduler 一路。
+    assert "--kind runner" not in conf
+    assert "jarvis-worker" not in conf
     assert "--kind scheduler" in conf
     assert "--death-report-dir /opt/jarvis/data/death-reports" in conf
 

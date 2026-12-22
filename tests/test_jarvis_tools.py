@@ -74,6 +74,10 @@ def test_make_tools_builtin_set_is_exact():
         "browser_read",
         "browser_click",
         "browser_fill",
+        # gaps-c 新增只读/会话内浏览器工具，默认开（submit 仍默认关）：
+        "browser_wait",
+        "browser_tabs",
+        "browser_select",
     }
     assert {t.name for t in tools} == expected
 
@@ -120,6 +124,7 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # submit 是 C 档默认关 + 每次提交另须审批单 approved）。
         "browser_navigate", "browser_read", "browser_click",
         "browser_fill", "browser_submit",
+        "browser_wait", "browser_tabs", "browser_select",
         # 能力阶段（宪章决定 ④ 第三项）新增：语音（B 档默认关 2 个；
         # 转写只读本机音频、合成只写数据目录 wav）。
         "voice_transcribe", "voice_speak",
@@ -146,7 +151,8 @@ def test_tools_registered_active():
     # + 验收 D4 只读浏览器 4 个默认开（navigate/read/click/fill；
     #   web_search 同默认开但 conftest 强制关，submit 仍默认关）。
     # 其余 B/C 档默认关，不进注册表。
-    assert len(a._tool_list) == 23
+    # + gaps-c 只读浏览器 wait/tabs/select 3 个默认开 = 26。
+    assert len(a._tool_list) == 26
     for t in a._tool_list:
         assert a.tools.status(t.tool_id).value == "active"
 

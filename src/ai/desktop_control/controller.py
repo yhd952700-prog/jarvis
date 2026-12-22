@@ -19,8 +19,9 @@ from contextlib import contextmanager
 from typing import Any, Callable, Dict, Optional
 from src.computer import guard
 from .backend import BrowserBackend, DesktopBackend
-from .models import (ActionResult, AuditEntry, BlockedError, DesktopPausedError,
-                     LockBusyError, VerificationFailedError, make_record_event)
+from .models import (RECORD_KINDS, ActionResult, AuditEntry, BlockedError,
+                     DesktopPausedError, LockBusyError,
+                     VerificationFailedError, make_record_event)
 
 
 class DesktopController:
@@ -112,7 +113,10 @@ class DesktopController:
                 pass
 
     def _emit(self, kind, params):
-        if self._record_hook:
+        # Teach 录制契约只收 RECORD_KINDS 动作；screenshot 等只读
+        # 观察仍进 audit，但绝不喂录制器（否则 make_record_event
+        # 断言会把一次成功的截图打成 500）。
+        if self._record_hook and kind in RECORD_KINDS:
             self._record_hook(make_record_event(kind, params))
 
     def _fail_verify(self, kind, params, msg):

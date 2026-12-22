@@ -1251,21 +1251,31 @@ def apply_push_event(engine: AvatarStateEngine, event: Any) -> bool:
 
 _attach_lock = threading.Lock()
 _attached = {"kernel": False}
+_attached_bus: Any = None
 
 
 def attach_kernel_event_bus(
     engine: Optional[AvatarStateEngine] = None, bus: Any = None
 ) -> bool:
-    """订阅内核 EventBus 全部事件（含 push.*）。本次新接返回 True。"""
-    with _attach_lock:
-        if _attached["kernel"]:
-            return False
-        _attached["kernel"] = True
-    try:
-        if bus is None:
-            from src.kernels.event import get_event_bus
+    """订阅内核 EventBus 全部事件（含 push.*）。本次新接返回 True。
 
-            bus = get_event_bus()
+    网关 lifespan 关闭会停掉内核单例，重启后 ``get_event_bus()``
+    返回新实例；只记一个布尔标志会让适配层永远订在已停的旧总线
+    上（PushHub 发布到新总线、头像快照纹丝不动）。故按总线实例
+    身份判幂等：同一实例不重复订，换了实例必须重订。
+    """
+    global _attached_bus
+    if bus is None:
+        from src.kernels.event import get_event_bus
+
+        bus = get_event_bus()
+    with _attach_lock:
+        if _attached["kernel"] and _attached_bus is bus:
+            return False
+        previous_bus = _attached_bus
+        _attached["kernel"] = True
+        _attached_bus = bus
+    try:
         from src.kernels.event import EventScope
 
         def _handler(event: Any) -> None:
@@ -1281,9 +1291,10 @@ def attach_kernel_event_bus(
         # 收到 kernel 事件（planning 等状态生产者形同未接）。
         bus.subscribe("*", _handler, scope=EventScope.L7)
     except Exception:
-        # 接线失败回滚标志，允许下次 ensure 重试，不假装已接。
+        # 接线失败回滚到此前状态，允许下次 ensure 重试，不假装已接。
         with _attach_lock:
-            _attached["kernel"] = False
+            _attached_bus = previous_bus
+            _attached["kernel"] = previous_bus is not None
         raise
     logger.info("avatar_state adapter attached to kernel EventBus")
     return True

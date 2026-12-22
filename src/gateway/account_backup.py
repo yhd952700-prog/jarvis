@@ -729,6 +729,20 @@ def _existing_columns(db_path: str, table: str) -> set:
         connection.close()
 
 
+def _normalize_account_memory_registration() -> None:
+    """导出快照前把 global_legacy 登记时刻落定。
+
+    存量行/直写行可能 legacy_registered_at 为空，_raw_connect 的
+    _ensure_space_columns 会幂等登记。若等下一次普通连接才登记，
+    full 基线与 diff 会把同一行误判为变化，流式/旧版两路也会不一致。
+    """
+    from . import account_memory
+    from .account_memory import db_path as memory_db_path
+
+    if os.path.exists(memory_db_path()):
+        account_memory._raw_connect().close()  # noqa: SLF001
+
+
 def _snapshot_existing_columns(
     db_path: str, table: str, columns: Tuple[str, ...]
 ) -> List[Dict[str, Any]]:
@@ -1271,6 +1285,7 @@ def _collect_stores(
     allowed = set(principals)
     # 迁移失败会让导出显式失败（而不是静默少带一段记忆）；源库保持原样，可重试。
     migration = account_memory.ensure_legacy_memory_migrated()
+    _normalize_account_memory_registration()
     # 老库可能还没补 space_id 列：按实际列快照、缺列补 ''，不整表丢弃。
     entries = [
         row for row in _snapshot_existing_columns(
@@ -1307,9 +1322,9 @@ def _collect_stores(
         }
     )
 
-    kernel_rows = _snapshot_tables(
-        _kernel_memory_db_path(), _KERNEL_MEMORY_TABLES
-    ).get("memory_entries", [])
+    kernel_rows = _snapshot_existing_columns(
+        _kernel_memory_db_path(), "memory_entries",
+        _KERNEL_MEMORY_TABLES["memory_entries"])
     if not include_public:
         kernel_rows = [
             row for row in kernel_rows
@@ -1509,6 +1524,7 @@ def _stream_stores_sections(fh, principals, include_public, *, diff=None):
 
     allowed = set(principals)
     migration = account_memory.ensure_legacy_memory_migrated()
+    _normalize_account_memory_registration()
 
     # --- memory：account_memory_entries + account_memory_custody ---
     owners = set()
@@ -1608,7 +1624,7 @@ def _stream_stores_sections(fh, principals, include_public, *, diff=None):
     fh.write(b', "kernel_memory": {"entries": ')
     kernel_count = _write_filtered_array(
         fh,
-        _iter_snapshot_rows(
+        _iter_snapshot_rows_existing(
             _kernel_memory_db_path(),
             "memory_entries",
             _KERNEL_MEMORY_TABLES["memory_entries"],

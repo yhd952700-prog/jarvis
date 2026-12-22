@@ -144,6 +144,15 @@ def test_center_status_single_authority(monkeypatch):
     center = Center({"notion": {"status": "connected"},
                      "slack": {"status": "invalid"},
                      "github": {"status": "connected"}})
+    # B14：center_connected 走账号面判定（connect_apps.account_connected），
+    # 不再读单条目状态；假中心经该缝注入，调用记录仍逐项核。
+    from src.integrations import connect_apps
+
+    def _account_connected(c, service_id, space_id=None):
+        entry = c.get(service_id, space_id)
+        return bool(entry and entry.get("status") == "connected")
+
+    monkeypatch.setattr(connect_apps, "account_connected", _account_connected)
     assert center_connected(center, "notion") is True
     assert center_connected(center, "slack", space_id="sp1") is False
     assert center_connected(None, "notion") is False

@@ -129,7 +129,7 @@ def test_frontend_consumes_rss_status_single_channel():
     assert "rssTag:rss.tag" in page
     assert "opsSt.rssErr" in page
     # 单通道：index 内联 ops 宿主与 host-settings 懒 chunk 各一处 rssCall 调 A.opsRss（host-modular 双宿主，2026-12-20 语义合并）
-    assert page.count("A.opsRss(") == 2
+    assert page.count("A.opsRss(") == 1  # ci-i: single call site in host-settings
     assert page.count('"/v1/rss/status"') == 1
     for label in ("订阅源 ", "条目 ", "最近：", "读不到订阅监测",
                   "有新条目", "监测中"):

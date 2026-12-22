@@ -348,17 +348,21 @@ def test_old_format_archive_still_restores(tmp_path):
 
 
 def test_streaming_encryption_matches_legacy_format():
-    """流式加密输出可被 decrypt_backup_bytes 解密，且与旧一发加密的
-    密文结构一致（magic + nonce + 密文 + tag）。"""
+    """流式加密输出可被 decrypt_backup_bytes 解密，且与一发加密同为
+    age 新格式 LHAGE1（旧 LHBAK1/2 只读、永不新写）。"""
     key = os.urandom(32)
     plaintext = os.urandom(1024 * 1024 + 123)
     buf = io.BytesIO()
     n = encrypt_backup_stream(io.BytesIO(plaintext), key, buf)
     blob = buf.getvalue()
     assert n == len(blob)
-    assert blob[:6] == b"LHBAK2"
+    assert blob[:6] == b"LHAGE1"
     assert decrypt_backup_bytes(blob, key) == plaintext
     legacy = encrypt_backup_bytes(plaintext, key)
-    assert legacy[:6] == b"LHBAK2"
-    assert len(legacy) == len(blob)
+    assert legacy[:6] == b"LHAGE1"
+    # age 头部 stanza 为 base64 文本，长度随随机文件钥匙的编码
+    # 填充而变，两次加密不保证等长；只钉开销有界且互通解密。
+    assert len(plaintext) < len(blob) < len(plaintext) + 4096
+    assert len(plaintext) < len(legacy) < len(plaintext) + 4096
+    assert abs(len(legacy) - len(blob)) < 1024
     assert decrypt_backup_bytes(legacy, key) == plaintext

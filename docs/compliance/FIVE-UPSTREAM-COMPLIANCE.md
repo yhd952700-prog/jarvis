@@ -3961,7 +3961,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `801ca62273a51283b8b22aa2c154f474`, 247462 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3f8ca5a66c5505d223da1f40ddea5ec9`, 247397 bytes, verbatim)
 
 ````json
 {
@@ -3986,6 +3986,7 @@ SOFTWARE.
         "src/workbench/advanced_config.py",
         "src/gateway/config_consumption.py",
         "src/ai/budget.py",
+        "src/ai/team_service.py",
         "src/cost/cost_manager.py",
         "src/cost/cost_tracker.py",
         "src/gateway/a2a.py",
@@ -4776,9 +4777,9 @@ SOFTWARE.
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/upgrade/channels.py"
+        "src/upgrade/autoupdate.py"
       ],
-      "wiring_status": "wired default on: update channel"
+      "wiring_status": "wired default on: update policy"
     },
     {
       "dependencies_introduced": [],
@@ -4845,7 +4846,7 @@ SOFTWARE.
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/gateway/support_api.py"
+        "src/support/tickets.py"
       ],
       "wiring_status": "wired default on: support ticket"
     },
@@ -5139,8 +5140,7 @@ SOFTWARE.
       "jarvis_paths": [
         "src/dual_engine/usage_grouping.py",
         "sidecar/src/usage-grouping.ts",
-        "src/gateway/usage_summary.py",
-        "src/common/metrics_registry.py"
+        "src/gateway/usage_summary.py"
       ],
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
@@ -5152,8 +5152,7 @@ SOFTWARE.
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/gateway/usage_summary.py",
-        "src/common/metrics_registry.py"
+        "src/gateway/usage_summary.py"
       ],
       "wiring_status": "wired default on: usage grouping"
     },
@@ -6498,11 +6497,11 @@ SOFTWARE.
       "jarvis_paths": [
         "src/dual_engine/plugin_list.py",
         "sidecar/src/plugin-list.ts",
-        "src/gateway/plugin_list.py"
+        "src/gateway/plugins.py"
       ],
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
-      "modifications": "Dual-engine 124th batch A (2026-12-21): plugin list visibility judgement (activatable/active/builtin entries visible in registry order, historical placeholders hidden, total/active/hidden counts) moved to TypeScript sole authority sidecar/src/plugin-list.ts (IPC plugins.list, global_legacy envelope); Python judgement deleted, src/gateway/plugin_list.py is an adapter extracting typed facts (per-plugin activatable/active/builtin booleans) and refilling serialized plugin dicts locally by index; plugin ids, names, versions, capabilities and errors never cross IPC; core unavailable fails closed, no fabricated plugin list verdict.",
+      "modifications": "Dual-engine 124th batch A (2026-12-21): plugin list visibility judgement (activatable/active/builtin entries visible in registry order, historical placeholders hidden, total/active/hidden counts) moved to TypeScript sole authority sidecar/src/plugin-list.ts (IPC plugins.list, global_legacy envelope); Python judgement deleted, src/gateway/plugins.py is an adapter extracting typed facts (per-plugin activatable/active/builtin booleans) and refilling serialized plugin dicts locally by index; plugin ids, names, versions, capabilities and errors never cross IPC; core unavailable fails closed, no fabricated plugin list verdict.",
       "notice_file": null,
       "port_type": "TypeScript core port (sidecar/src/plugin-list.ts) + Python adapter; validator judgement form, no verbatim copy",
       "upstream_paths": [
@@ -6510,7 +6509,7 @@ SOFTWARE.
       ],
       "vendored_or_third_party": [],
       "wired_into": [
-        "src/gateway/plugin_list.py"
+        "src/gateway/plugins.py"
       ],
       "wiring_status": "wired default on: plugin list visibility judgement"
     },
@@ -7180,7 +7179,7 @@ section 4(d) so it travels with any future redistribution.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
 ````
 
-#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `19b66e143190b19e9cf92e7af1cc5e4a`, 16061 bytes, verbatim)
+#### `src/integrations/rakazo/SBOM-rakazo.json` (md5 `c0f055aa0f87261ecffd5b8dc736be0b`, 16321 bytes, verbatim)
 
 ````json
 {
@@ -7209,6 +7208,11 @@ section 4(d) so it travels with any future redistribution.
       "dependencies_introduced": [],
       "feature_flag": "JARVIS_RAKAZO_EMAIL_TYPO_ENABLED (default on, explicit opt-out)",
       "jarvis_path": "src/integrations/rakazo/email_typo.py",
+      "jarvis_paths": [
+        "src/integrations/rakazo/email_typo.py",
+        "sidecar/src/account-email.ts",
+        "src/dual_engine/account_email.py"
+      ],
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Dual-engine sixth batch: Python judgement deleted; adapter over sidecar/src/account-email.ts (IPC account.email, Rakazo Apache-2.0 @1cf4ae3 packages/core/src/account/email-typo.ts) via src/dual_engine/account_email.py. Flag gate retained; wired default-ON into POST /v1/companies/{company_id}/member-email/check via src/company_space/email_policy.py (advisory suggestion; core unavailable reports honest unknown, never fabricated).",
@@ -7220,8 +7224,7 @@ section 4(d) so it travels with any future redistribution.
       "vendored_or_third_party": [],
       "wired_into": [
         "src/company_space/email_policy.py",
-        "src/gateway/company_space_api.py",
-        "sidecar/src/account-email.ts"
+        "src/gateway/company_space_api.py"
       ],
       "wiring_status": "wired: POST /v1/companies/{company_id}/member-email/check via email_policy.py (flag default on, advisory, fail-open)"
     },
@@ -7229,6 +7232,11 @@ section 4(d) so it travels with any future redistribution.
       "dependencies_introduced": [],
       "feature_flag": "JARVIS_RAKAZO_ORGANIZATION_DOMAINS_ENABLED (default on, explicit opt-out)",
       "jarvis_path": "src/integrations/rakazo/organization_domains.py",
+      "jarvis_paths": [
+        "src/integrations/rakazo/organization_domains.py",
+        "sidecar/src/account-email.ts",
+        "src/dual_engine/account_email.py"
+      ],
       "license": "Apache-2.0",
       "license_file": "src/integrations/rakazo/LICENSE.txt (verbatim upstream LICENSE)",
       "modifications": "Dual-engine sixth batch: Python judgement deleted; adapter over sidecar/src/account-email.ts (IPC account.email, Rakazo Apache-2.0 @1cf4ae3 packages/core/src/account/organization-domains.ts + signup-policy.ts MESSAGING_EMAIL_SUFFIX) via src/dual_engine/account_email.py. Flag gate retained; MAX cap is a contract mirror pinned to the TS core by test. Wired default-ON into allowed-domains validate + member-email check (advisory; core unavailable reports honest unknown).",
@@ -7241,8 +7249,7 @@ section 4(d) so it travels with any future redistribution.
       "vendored_or_third_party": [],
       "wired_into": [
         "src/company_space/email_policy.py",
-        "src/gateway/company_space_api.py",
-        "sidecar/src/account-email.ts"
+        "src/gateway/company_space_api.py"
       ],
       "wiring_status": "wired: POST /v1/companies/{company_id}/allowed-domains/validate and member-email/check via email_policy.py (flag default on, advisory, fail-open)"
     },

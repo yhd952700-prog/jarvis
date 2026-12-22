@@ -208,11 +208,19 @@ def test_gateway_bot_memory_foreign_bot_404(client):
         headers=child_headers,
     )
     assert foreign_write.status_code == 404
-    # 子账号是只读角色：连建 Bot 都是 403（R6 Fix-A 写权限规则）。
-    denied = client.post(
+    # 现行单人/成员契约：成员可建自己的 Bot，但这不放宽外国 Bot
+    # 记忆隔离——上面对根 Bot 的读写仍须 404。
+    created = client.post(
         "/v1/workbench/bots", json={"name": "子账号建 Bot"}, headers=child_headers
     )
-    assert denied.status_code == 403
+    assert created.status_code == 201, created.text
+    child_bot = created.json()["bot"]
+    assert child_bot["name"] == "子账号建 Bot"
+    assert child_bot["id"] != root_bot["id"]
+    own_child = client.get(
+        f"/v1/workbench/bots/{child_bot['id']}/memory", headers=child_headers
+    )
+    assert own_child.status_code == 200, own_child.text
     # 不存在的 Bot：读写都是 404。
     missing = client.get("/v1/workbench/bots/no-such-bot/memory", headers=root_headers)
     assert missing.status_code == 404

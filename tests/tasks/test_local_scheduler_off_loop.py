@@ -156,7 +156,8 @@ async def test_backlog_churn_keeps_loop_responsive(tmp_path):
     runner = asyncio.create_task(sched.run())
     try:
         deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline and len(done) < 50:
+        # 等两个条件都到（done 先到 50 时探针可能还没走满 50，竞态）。
+        while time.monotonic() < deadline and (len(done) < 50 or counts[0] < 50):
             await asyncio.sleep(0.05)
     finally:
         sched.stop()

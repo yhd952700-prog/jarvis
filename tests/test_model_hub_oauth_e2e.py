@@ -438,9 +438,11 @@ def test_frontend_oauth_contract_static():
     for needle in ("oidcDiscover", "refreshOAuth", "base_url", "protocol"):
         assert needle in adapter
     # access_denied 文案改由后端 oauth_denied 诚实码呈现（页内完成轮）。
-    for needle in ("liveOidcFill", "liveRefreshOAuth", "liveOAuthReturn",
-                   "csBase", "csIssuer", "pending.state"):
-        assert needle in index
+    # ci-i: OIDC fill is host onOidcFill + connect-island form
+    # state (csBase/csIssuer host vars retired).
+    for needle in ("onOidcFill", "liveRefreshOAuth", "liveOAuthReturn",
+                   "pending.state"):
+        assert needle in index, needle
 
 
 def test_error_callback_consumes_pending_state_not_reusable(client, fake_provider):
@@ -518,11 +520,15 @@ def test_frontend_oauth_callback_in_page_contract_static():
     # 捕获即 scrub 地址栏（connect 前）、重入守卫、常驻 notice、落模型页。
     for needle in ("liveOAuthCapture", "history.replaceState",
                    "liveOAuthProcessing", "liveOAuthNotice",
-                   "data-oauth-notice", 'phShow("models")', 'show("models")',
+                   'phShow("models")', 'show("models")',
                    "discoverModels(p.providerId,(pending&&pending.spaceId)||\"\")",
                        "errorDescription",
                    "缺少 state", "state 与发起记录不一致"):
         assert needle in index, needle
+    connect = (Path(__file__).resolve().parent.parent
+               / "frontend/src/workbench/connect-island.tsx").read_text(
+                   encoding="utf-8")
+    assert "data-oauth-notice" in connect  # ci-i notice in island
     # adapter 单接缝：error 透传后端消费 pending；回跳形状自动进 live；
     # index 内零后端路径。
     assert "error_description" in adapter

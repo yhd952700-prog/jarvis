@@ -7,11 +7,24 @@
     "google:drive:read",
     "google:workspace:shared-credential-chain"
   ],
-  "permissions": [
-    "network:www.googleapis.com",
-    "network:oauth2.googleapis.com",
-    "vault:connctr/google"
-  ],
+  "permissions": {
+    "network": [
+      {
+        "host": "www.googleapis.com",
+        "access": "scoped_network"
+      },
+      {
+        "host": "oauth2.googleapis.com",
+        "access": "scoped_network"
+      }
+    ],
+    "accounts": [
+      {
+        "provider": "google-drive",
+        "access": "use_authorized_account"
+      }
+    ]
+  },
   "risk": "medium",
   "license": "proprietary",
   "metadata": {

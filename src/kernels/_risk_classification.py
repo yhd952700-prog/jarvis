@@ -333,6 +333,12 @@ KERNEL_ACTION_RISK: Dict[str, ActionRisk] = {
         RiskTier.HIGH, False, True,
         "清空事件历史：不可逆的数据丢失。",
     ),
+    "memory.claim_global_legacy": ActionRisk(
+        RiskTier.HIGH, True, False,
+        "认领 global_legacy 记忆到目标 Space：跨 Space 归属/可见性变更，"
+        "认领后其它 Space 与 legacy 桶都读不到；只改归属不改内容、"
+        "不销毁记录，但属权限维度变更，不预批准内部服务。",
+    ),
 
     # ---- CRITICAL (2): system-wide authority / irreversible breakage --- #
     "capability.retire": ActionRisk(

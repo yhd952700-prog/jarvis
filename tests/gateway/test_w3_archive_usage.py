@@ -221,13 +221,15 @@ def test_gateway_archive_hides_and_restore_brings_back(client):
 def test_gateway_archive_prebuilt_jarvis_and_unknown_404(client):
     headers = _register(client)
     listed = client.get("/v1/workbench/bots", headers=headers).json()["bots"]
-    jarvis = next(b for b in listed if b.get("prebuilt"))
+    # Hughes 定版：无系统预建 Bot，初始列表为空；旧预建行 id
+    # 归档应与不存在 Bot 同口径 404，绝不假装有预建行可归档。
+    assert listed == []
     response = client.post(
-        f"/v1/workbench/bots/{jarvis['id']}/archive",
+        "/v1/workbench/bots/jarvis-bot-legacy/archive",
         json={"confirm": True, "data_handling": "retain"},
         headers=headers,
     )
-    assert response.status_code == 400
+    assert response.status_code == 404
     response = client.post(
         "/v1/workbench/bots/bot-nonexistent/archive",
         json={"confirm": True, "data_handling": "retain"},

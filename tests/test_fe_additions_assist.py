@@ -38,7 +38,7 @@ def test_assist_chunk_is_sole_authority_and_lazy():
         assert 'from "uqr"' not in src, path.name
         assert 'from "fuse.js"' not in src, path.name
     loader = (WB / "assist-loader.ts").read_text(encoding="utf-8")
-    assert "assets/assist.js" in loader
+    assert 'lazyImport<AssistModule>("assist.js")' in loader  # ci-i lazy-chunk
     for name in ("settings-island.tsx", "composer-island.tsx"):
         src = (WB / name).read_text(encoding="utf-8")
         assert 'from "./assist-loader"' in src, name
@@ -86,7 +86,7 @@ def test_diff_view_wiring_and_pinyin_split_chunk():
     pinyin = (WB / "pinyin-chunk.ts").read_text(encoding="utf-8")
     assert 'from "pinyin-pro"' in pinyin and "pinyinKeysFor" in pinyin
     loader = (WB / "assist-loader.ts").read_text(encoding="utf-8")
-    assert "assets/pinyin.js" in loader and "loadPinyin" in loader
+    assert 'lazyImport<PinyinModule>("pinyin.js")' in loader and "loadPinyin" in loader
     settings = (WB / "settings-island.tsx").read_text(encoding="utf-8")
     assert "DiffView" in settings and "parseDiff(text)" in settings
     host = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
@@ -103,7 +103,7 @@ def test_diff_view_wiring_and_pinyin_split_chunk():
 def test_en_dict_lazy_not_first_screen():
     i18n = (WB / "i18n.ts").read_text(encoding="utf-8")
     assert 'from "./locales/en.json"' not in i18n
-    assert "assets/en-dict.js" in i18n and "ensureDict" in i18n
+    assert '"en-dict.js"' in i18n and "lazyImport" in i18n and "ensureDict" in i18n
     entry = (WB / "locales/en-dict.ts").read_text(encoding="utf-8")
     assert 'from "./en.json"' in entry
     pkg = json.loads((ROOT / "frontend/package.json").read_text())

@@ -61,6 +61,7 @@ DYNAMIC_PATTERNS = {
     "已打开${j.title||\"页面\"}。": "已打开<TITLE>。",
     "每 ${st.idle_timeout_seconds} 秒无操作即锁定": "每 N 秒无操作即锁定",
     "（默认：${def.display_name||def.model||def.name}）": "（默认：<MODEL>）",
+    "（默认：${def.display_name||def.upstream_model_id}）": "（默认：<MODEL>）",
     "剩余 ${s} 秒": "剩余 N 秒",
     "剩余约 ${m} 分钟": "剩余约 N 分钟",
     "· 目标：${r.targets.join(\"、\")}": "· 目标：<LIST>",

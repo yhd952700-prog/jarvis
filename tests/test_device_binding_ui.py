@@ -22,6 +22,13 @@ from _ui2_adapter import write_adapter as _write_adapter
 from _ui2_adapter import adapter_text as _adapter_text
 ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# ci-i: settings rows render in settings-island.tsx, host actions in
+# host-settings.js; hook surface = index + both shipped surfaces.
+SURFACE = (INDEX
+           + (ROOT / "ui2-clean/assets/host-settings.js")
+           .read_text(encoding="utf-8")
+           + (ROOT / "frontend/src/workbench/settings-island.tsx")
+           .read_text(encoding="utf-8"))
 
 
 def test_adapter_exports_binding():
@@ -39,7 +46,7 @@ def test_index_binding_ui_wired_single_seam():
                  "device_binding_space_mismatch", "跨空间拒绝",
                  "未按名猜测", "绑定本身不是在线信号",
                  "连接状态未确证", "不代表在线"):
-        assert hook in INDEX, hook
+        assert hook in SURFACE, hook
     # 单接缝纪律：页面零后端路径
     # 单接缝零后端路径（清理版等强口径，同第一批 revoke 先例）：
     # adapter 内嵌同一文件，先剥内嵌 adapter 段与注释再查页面代码；
@@ -52,12 +59,12 @@ def test_index_binding_ui_wired_single_seam():
     assert _code.count("/v1/") == 1
     assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in _code
     # 原型明示未连接 + 绑定控件禁用，不冒充可绑定
-    assert "原型模式未连接，绑定选择与按钮已禁用" in INDEX
+    assert "原型模式未连接，绑定选择与按钮已禁用" in SURFACE
     # 下拉 value 是不可变 ID，不是员工名
     # 第四批片A：候选结构化快照，value 仍不可变 ID（island 渲染）
-    assert "candidates:cands.map" in INDEX and "bindSel" in INDEX
+    assert "candidates:cands.map" in SURFACE and "bindSel" in SURFACE
     # 失败明示错误（含错误码），不冒充成功
-    assert "绑定失败：" in INDEX and "解绑失败：" in INDEX
+    assert "绑定失败：" in SURFACE and "解绑失败：" in SURFACE
 
 
 def test_adapter_binding_contract_via_mock_fetch(tmp_path):

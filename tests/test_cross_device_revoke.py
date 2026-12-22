@@ -302,7 +302,8 @@ def test_revoke_ui_contract():
     assert ('if(act==="revoke-ask"){opsSt.confirm="revoke:"+id;'
             'opsRender();return}') in index
     assert "确认撤销" in index and "opsAction" in index
-    assert "撤销后该设备立即失效" in index
+    assert "撤销后该设备立即失效" in (ROOT / "frontend/src/workbench"
+        / "settings-island.tsx").read_text(encoding="utf-8")  # ci-i island row
     assert "devs.filter(function(d){return d.can_revoke})" in index
     assert ('A.revokePairedDevice(id).then(function(){toast("设备已撤销");'
             'opsLoad()})') in index

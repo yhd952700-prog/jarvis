@@ -54,7 +54,10 @@ def test_no_unlabelled_form_controls():
                              s, re.S):
             tag = m.group(0)
             if ("aria-label" in tag or "id=" in tag
-                    or 'type="hidden"' in tag or 'type="file"' in tag):
+                    or 'type="hidden"' in tag or 'type="file"' in tag
+                    # markdown task-list checkbox: disabled readOnly
+                    # rendering of document content, not a form control
+                    or ("disabled" in tag and "readOnly" in tag)):
                 continue
             before = s[max(0, m.start() - 200):m.start()]
             if "<label" in before and "</label>" not in before.split(
@@ -81,4 +84,5 @@ def test_host_skip_landmarks_reduced_motion_shortcuts():
     assert "mountShortcuts" in HOST and "jcShortcuts" in HOST
     assert 'aria-expanded' in HOST
     # Built islands bundle carries the new mount (inject-islands ran).
-    assert HOST.count("mountShortcuts") >= 3  # boot export + host wiring
+    assert HOST.count("mountShortcuts") >= 1  # host wiring (bundle minified)
+    assert "mountShortcuts" in _src("entry.ts")  # boot export

@@ -539,6 +539,14 @@ class TestThePolicySurfaceIsFixedAndHasNoExecutionRoute:
             # 入口哈希校验 + 沙箱运行 + admin 主体；不接收内核动作名，
             # 不是 §10.8.3-1 禁止的泛化执行面。登记本身即该条款要求的决定。
             "/v1/external-plugins/{plugin_id}/execute",
+            # B15 登记：Activepieces piece-http 执行只作用于已授权
+            # account_id + SpaceContext + 三级授权/审批，loopback-only；
+            # 不接收内核动作名，不是泛化执行面。
+            "/v1/connect-apps/activepieces/execute",
+            # 技术组 API 调试只作用于 Space 写角色 + allowlist，
+            # 本面永不传 approved=True，外发目标被审批门拒绝；
+            # 不接收内核动作名，不是泛化执行面。
+            "/v1/tech-ops/api-debug/execute",
         }
         assert set(suspicious) <= approval_scoped, suspicious
 

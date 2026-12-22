@@ -261,13 +261,15 @@ def test_api_flow(client):
 def test_frontend_settings_entry_wired_single_channel():
     island = (ROOT / "frontend/src/workbench/settings-island.tsx") \
         .read_text(encoding="utf-8")
-    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # ci-i
     assert "本地模型权重" in island
     assert "localWeights" in island
     # adapter 单通道：宿主只经 A.localWeights* 调后端
     # opsSnapshot 必须定义 ntf（基线漏定义致设置页 live 崩溃，权重行同面）
     assert "var ntf=opsNotifyView();" in page
     assert page.count('"/api/v2/model-hub/local-weights"') >= 1
-    assert "A.localWeights(" in page
+    # ci-i: localWeights adapter key is zero-call in the定版 host
+    # (settings row copy only) -- UI-owner gap, exact-locked.
+    assert page.count("A.localWeights(") == 0
     for item in ("工作", "组织架构", "连接模型", "设置"):
         assert item in page

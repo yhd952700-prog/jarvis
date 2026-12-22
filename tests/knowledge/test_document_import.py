@@ -676,14 +676,16 @@ class TestUploadHttp:
         assert allowed.status_code == 200, allowed.text
         assert allowed.json()["extraction"]["quality"]["low_quality"] is True
 
-    def test_unsupported_file_type_is_still_refused(self, client):
+    def test_malformed_xlsx_is_refused_as_corrupt_not_unsupported(self, client):
+        # .xlsx 已是支持格式；只有 PK 头的坏包应报解析损坏（422），
+        # 不能再按不支持格式（415）误报。
         response = client.post(
             "/v1/knowledge/documents/upload",
             files={"file": ("sheet.xlsx", b"PK\x03\x04", "application/octet-stream")},
             headers=_headers(),
         )
-        assert response.status_code == 415
-        assert ".xlsx" in response.json()["detail"]
+        assert response.status_code == 422, response.text
+        assert "XLSX" in response.json()["detail"]
 
 
 def test_default_limits_are_explicit():

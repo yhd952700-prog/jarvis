@@ -154,7 +154,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/kernels/_crosscutting.py::_fence_enabled_for",
-            "src/kernels/execution/fence.py:1279",
+            "src/kernels/execution/fence.py:1275",
         ),
     },
     {
@@ -240,7 +240,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "is exactly the false green the tightening removes."
         ),
         "refs": (
-            "src/gateway/health.py:1204",  # 2026-12-11 E24 重指（原 1170 已漂移）
+            "src/gateway/health.py:1274",  # 2026-12-21 I片B 重指（原 1204 已漂移）
             "docker-compose.prod.yml:75",
             "infra/staging/docker-compose.yml:59",
             # The CI pin is cited as a *non*-arming setter (see `_is_ci_artifact`),
@@ -254,9 +254,9 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # test job's os-console build steps (2026-12-08), and to :346/:936
             # when the workflow grew again (2026-12-08), and to :376/:966
             # when it grew again (2026-12-11, E24).
-            ".github/workflows/ci.yml:450",  # guardrails pin；2026-12-18 本批 ci.yml 合并推移 +15（原 435）
-            ".github/workflows/ci.yml:1041",  # guardrails-extended pin；同上 +15（原 1026）
-            ".github/workflows/ci.yml:1706",  # console-readability pin；同上 +15（原 1691）
+            ".github/workflows/ci.yml:520",  # guardrails pin；2026-12-21 I片B 重指
+            ".github/workflows/ci.yml:1111",  # guardrails-extended pin；2026-12-21 I片B 重指
+            ".github/workflows/ci.yml:1718",  # console-readability pin；2026-12-21 I片B 重指
         ),
     },
     {
@@ -270,7 +270,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "log prints backend=file; operators read cross-process fencing and "
             "get single-node"
         ),
-        "refs": ("src/kernels/execution/fence.py:1180",),
+        "refs": ("src/kernels/execution/fence.py:1176",),
     },
     {
         "var": "JARVIS_SANDBOX_ENFORCE",
@@ -291,7 +291,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "why": (
             "the N+1 concurrent-executor cap; unset means no cap"
         ),
-        "refs": ("src/kernels/execution/fence.py:1152",),
+        "refs": ("src/kernels/execution/fence.py:1148",),
     },
     {
         "var": "JARVIS_API_KEY_STORE",
@@ -319,8 +319,8 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "shipped system"
         ),
         "refs": (
-            "src/ai/providers.py:4351",  # 2026-11-24 重指（R3 FI 修复批改写 providers.py 使 env 读取行下移；2026-11-22 时为 4230，S3-4 时为 3998）
-            "src/kernels/execution/__init__.py:549",
+            "src/ai/providers.py:4272",  # 2026-12-21 I片B 重指
+            "src/kernels/execution/__init__.py:536",
         ),
     },
     {
@@ -338,7 +338,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "and no longer pinned by deployment (console retirement, "
             "config check, patch3 shard 1)"
         ),
-        "refs": ("src/gateway/console_static.py:318",),
+        "refs": ("src/gateway/console_static.py:315",),
     },
     {
         "var": "JARVIS_WORKSPACE_ROOT",
@@ -355,7 +355,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/common/data_paths.py:36",
-            "src/gateway/accounts.py:374",  # 2026-12-17 重指（394 已漂移；2026-12-08 曾由 385 重指）
+            "src/gateway/owner_data.py:290",  # 2026-12-21 I片B：accounts.py 已删，读面在 owner_data
         ),
     },
     {
@@ -368,7 +368,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "any non-production deployment that sets it gets a non-durable, "
             "non-audited secret store)"
         ),
-        "refs": ("src/security/secret_store.py:956",),  # 2026-12-17 重指（原 906 已漂移）
+        "refs": ("src/security/secret_store.py:995",),  # 2026-12-21 I片B 重指
     },
 )
 

@@ -29,6 +29,12 @@ def env(tmp_path, monkeypatch):
     from src.kernels.identity import get_identity_manager
     from src.workbench.store import _reset_workbench_store, get_workbench_store
 
+    # 身份完整性键必须在 manager 构造/注册之前就位：否则行未签名落盘，
+    # 网关启动重载全被拒、账号树为空、人人变 standalone root（负测失效）。
+    monkeypatch.setenv("JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY", "five9-space-negtests-test-key")
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path / "data"))
+    import src.kernels.identity as _identity_module
+    monkeypatch.setattr(_identity_module, "_global_manager", None)
     manager = get_identity_manager()
     manager.register_root_account("boss", permissions={"*"})
     for name in ("alice", "bob", "carol"):

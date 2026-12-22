@@ -160,6 +160,9 @@ def validate_push_endpoint(endpoint: str) -> str:
     if parsed.explicit_port not in (None, 443):
         raise ValueError("推送 endpoint 只接受 443 端口。")
     host_ascii = parsed.host_ascii
+    if "_" in host_ascii:
+        # 内网下划线主机名在通用 URL 层保留，但公网推送域名不接受。
+        raise ValueError("推送 endpoint 主机名不合法。")
     # IP 字面量先判公网性（内网/metadata 地址在此明确拒绝），且 IP
     # 字面量不在域名白名单内，最终一律不收。
     try:

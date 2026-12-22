@@ -47,16 +47,20 @@ def test_chunk_uses_mature_parsers_only():
 def test_host_bytes_single_adapter_channel():
     # pdf/sheet/csv join image on the downloadFile byte channel;
     # text/other keep artifactText. No second fetch path.
-    assert 'a.kind==="pdf"||a.kind==="sheet"||a.kind==="csv"' in HTML
+    # ci-i: image joins the same byte channel; text kinds read via
+    # readFileContent (artifactText channel retired in定版 host).
+    assert 'a.kind==="image"||a.kind==="pdf"||a.kind==="sheet"||a.kind==="csv"' in HTML
     assert "A.downloadFile(a.path)" in HTML
-    assert "A.artifactText(a.path)" in HTML
+    assert "A.readFileContent(a.path)" in HTML
+    assert "artifactText" not in HTML
     assert "blobUrl" in HTML and "imageUrl" not in HTML.split(
         "onView:function")[1].split("onDownload")[0]
 
 
 def test_lazy_chunk_not_in_first_screen():
-    assert "assets/file-preview.js" in FILES
-    assert "import(/* @vite-ignore */ url)" in FILES
+    assert '"file-preview.js"' in FILES  # lazy-chunk bare name (ci-i)
+    assert "lazyImport<FilePreviewModule>(" in FILES
+    assert 'from "./lazy-chunk"' in FILES
     # Islands entry never imports the chunk or the parsers.
     entry = (ROOT / "frontend/src/workbench/entry.ts").read_text(
         encoding="utf-8")

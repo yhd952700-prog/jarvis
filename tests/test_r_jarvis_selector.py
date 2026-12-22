@@ -83,14 +83,15 @@ def test_bots_payload_exposes_jarvis_agent_true_id_not_a_bot_row():
     data = resp.json()
     assert data["jarvis_agent"] == {
         "id": "jarvis", "name": "JARVIS", "all_spaces": True}
-    # 本体不进 bots 数组、不污染计数；预建行仍在且仍标 prebuilt。
+    # 本体不进 bots 数组、不污染计数；Hughes 定版无系统预建 Bot，
+    # 数组里只有自建 bot-a，绝无 jarvis-bot-* 预建行。
     ids = [b["id"] for b in data["bots"]]
     assert "jarvis" not in ids
-    assert data["count"] == len(data["bots"]) == len(ids)
+    assert ids == ["bot-a"]
+    assert data["count"] == len(data["bots"]) == len(ids) == 1
     prebuilt = [b for b in data["bots"] if b.get("prebuilt")]
-    assert len(prebuilt) == 1
-    assert prebuilt[0]["id"].startswith("jarvis-bot-")
-    assert not prebuilt[0].get("space_id")
+    assert prebuilt == []
+    assert not any(b["id"].startswith("jarvis-bot-") for b in data["bots"])
 
 
 def test_jarvis_selector_lib_contract_via_node(tmp_path):

@@ -133,6 +133,9 @@ def test_fe19_wiring_not_lost_in_merge():
     html = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8")
     author = html.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         html.split("/*__JARVIS_ISLANDS_END__*/", 1)[1]
+    # ci-i: settings host surface modularized to lazy asset.
+    author += (ROOT / "ui2-clean" / "assets"
+               / "host-settings.js").read_text(encoding="utf-8")
     island = (ROOT / "frontend" / "src" / "workbench"
               / "settings-island.tsx").read_text(encoding="utf-8")
     for row in ("看文档名单", "文档名单", "看身份名单", "身份名单",

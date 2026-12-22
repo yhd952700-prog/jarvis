@@ -15,9 +15,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import shutil
+import struct
 import sys
 import zipfile
 from pathlib import Path
@@ -46,6 +48,79 @@ def provenance():
 def make_release():
     return _load("repro_make_release", "packaging/make_release.py")
 
+
+_NODE_LICENSE_HEAD = (
+    "Node.js is licensed for use as follows:\n\n\"\"\"\n"
+    "Copyright Node.js contributors. All rights reserved.\n")
+
+
+def _fake_pe(path: Path) -> None:
+    """Minimal win-amd64 PE32+ form past the payload size floor."""
+    header = bytearray(512)
+    header[0:2] = b"MZ"
+    struct.pack_into("<I", header, 0x3C, 0x80)
+    header[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", header, 0x84, 0x8664)
+    struct.pack_into("<H", header, 0x98, 0x20B)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(header) + b"\0" * (600 * 1024))
+
+
+def _write_dual_engine_surface(app: Path, repo: Path) -> None:
+    """A payload tree the real dual-engine gate accepts.
+
+    make_release now runs dual_engine_payload.check_dual_engine_payload
+    on the app tree: manifest/SBOM/sidecar must byte-match the source
+    root and node.exe/LICENSE must match the registered hashes. The
+    official node.exe is not in the repo, so -- exactly like
+    tests/test_dual_engine_node_bundle.py -- the fixture registers a
+    stand-in exe hash in its own manifest+SBOM and mirrors that
+    surface into the fixture repo (the gate's source root, wired in
+    _build). The gate itself runs for real; nothing is stubbed.
+    """
+    exe_bytes = b"fake official node.exe bytes"
+    (app / "runtime-node").mkdir(parents=True, exist_ok=True)
+    (app / "runtime-node" / "node.exe").write_bytes(exe_bytes)
+    (app / "runtime-node" / "LICENSE").write_text(
+        _NODE_LICENSE_HEAD, encoding="utf-8")
+    _fake_pe(app / "go-engine" / "bin" / "jarvis-go-engine.exe")
+    manifest = json.loads(
+        (REPO / "packaging/dual-engine-manifest.json").read_text(
+            encoding="utf-8"))
+    exe_sha = hashlib.sha256(exe_bytes).hexdigest()
+    license_sha = hashlib.sha256(_NODE_LICENSE_HEAD.encode()).hexdigest()
+    manifest["node"]["official_sha256"]["win-x64/node.exe"] = exe_sha
+    manifest["node"]["license_sha256"] = license_sha
+    registration = json.loads(
+        (REPO / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    for entry in registration["components"]:
+        if entry.get("name") == "node":
+            entry["official_sha256"]["win-x64/node.exe"] = exe_sha
+            entry["license_sha256"] = license_sha
+    # manifest 校验器须在源根/安装根在位（dual gate fail-closed 查
+    # src/dual_engine/manifest.py）；复制真校验器 + gate 声明进安装树
+    # （源根不放 src/dual_engine，ported_into 目标核对以真源树为准，
+    # 夹具最小 sidecar 不冒充全集登记目标）。
+    validator_dir = app / "src" / "dual_engine"
+    validator_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("manifest.py", "gate.py"):
+        shutil.copy2(REPO / "src" / "dual_engine" / name,
+                     validator_dir / name)
+    for root in (app, repo):
+        (root / "packaging").mkdir(parents=True, exist_ok=True)
+        (root / "packaging" / "dual-engine-manifest.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        (root / "compliance").mkdir(parents=True, exist_ok=True)
+        (root / "compliance" / "DUAL-ENGINE-SBOM.json").write_text(
+            json.dumps(registration), encoding="utf-8")
+        (root / "sidecar" / "src").mkdir(parents=True, exist_ok=True)
+        for name in ("package.json", ".nvmrc", "tsconfig.json", "NOTICE.md"):
+            shutil.copy2(REPO / "sidecar" / name, root / "sidecar" / name)
+        (root / "sidecar" / "src" / "server.ts").write_text(
+            'import "./budget-policy.ts";\nexport {};', encoding="utf-8")
+        (root / "sidecar" / "src" / "budget-policy.ts").write_text(
+            "export const budget = 1;", encoding="utf-8")
 
 def _fixture_repo(root: Path) -> Path:
     """假仓库根：docs 白名单 3 文件 + console/ 正典 dist 原样复制。"""
@@ -108,11 +183,18 @@ def _fixture_app_tree(root: Path, repo: Path, version: str, released_at: str,
         if not path.is_file():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("# fixture\n", encoding="utf-8")
+    # 双引擎随包面必须是真合格面（make_release 组装后完整性门），
+    # 不能再用 "# fixture" 桩顶替 manifest/SBOM/sidecar/node/go。
+    _write_dual_engine_surface(app, repo)
     return app
 
 
 def _build(make_release, app: Path, out: Path, monkeypatch, repo: Path) -> Path:
     monkeypatch.setattr(make_release, "REPO_ROOT", repo)
+    # dual_engine_payload 的源根默认是真仓库；夹具面登记的是 stand-in
+    # node 哈希，源根须指向镜像了同一登记面的夹具 repo（门照常真跑）。
+    dual = _load("dual_engine_payload", "packaging/dual_engine_payload.py")
+    monkeypatch.setattr(dual, "REPO_ROOT", repo)
     args = argparse.Namespace(
         app_root=str(app),
         out=str(out),

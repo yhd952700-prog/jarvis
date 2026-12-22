@@ -1799,7 +1799,7 @@ class JarvisAssistant:
                         coerce_tool_args,
                     )
 
-                    args = coerce_tool_args(tool.schema, args)
+                    args = coerce_tool_args(getattr(tool, "schema", None) or {}, args)
                 # W1 权限中心双轴闸：执行前 evaluate。denied 拦截；
                 # requires_approval 生成审批请求并暂停该操作（不
                 # 执行，批准后重试凭一次性凭据放行）；保留边界

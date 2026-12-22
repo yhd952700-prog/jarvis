@@ -304,9 +304,8 @@ def test_frontend_wiring_static():
     assert "var item = mapAvatarItem(payload.employee);" in adapter
     assert "if (item && opts.onChanged) opts.onChanged(item);" in adapter
     # 页面：快照与增量都进 lsApplyState，本体 id 专路写 jarvisLive*。
-    assert "if(snap.jarvis)lsApplyState(snap.jarvis,true);" in index
-    assert ("onChanged:function(it){lastSeq=Math.max(lastSeq,it.seq||0);"
-            "lsApplyState(it)}") in index
+    assert "if(snap.jarvis){noteSeq(snap.jarvis);lsApplyState(snap.jarvis,true)}" in index  # ci-i
+    assert "onChanged:function(it){if(noteSeq(it))lsApplyState(it)}" in index  # ci-i
     assert 'if(id==="jarvis"){jarvisLiveState=st;' in index
     # 本体状态/活动只读 jarvisLive*，舞台与徽标同源（不借员工 status）。
     assert ('if(id==="jarvis")return LS_STATES.indexOf(jarvisLiveState)'

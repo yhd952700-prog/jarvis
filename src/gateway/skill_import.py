@@ -306,6 +306,22 @@ def _runtime_error(message: str) -> SkillImportError:
     return SkillImportError(f"runtime 声明不合法：{message}")
 
 
+def _runtime_bool(value: Any, field: str) -> bool:
+    """frontmatter loader 保留 yes/no 等 slug 字面，true/false 也以
+    字符串到达；布尔字段必须显式解析，绝不能 bool("false") 放行联网。"""
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in ("true", "yes", "on", "1"):
+            return True
+        if normalized in ("false", "no", "off", "0", ""):
+            return False
+    raise _runtime_error(f"{field} 必须是 true/false。")
+
+
 def _normalize_script_path(value: Any) -> str:
     text = _as_text(value)
     if not text:
@@ -425,7 +441,7 @@ def normalize_runtime(raw: Any) -> Dict[str, Any]:
                 "args": args,
                 "stdin": stdin_mode,
                 "result": result_mode,
-                "network": bool(item.get("network")),
+                "network": _runtime_bool(item.get("network"), f"entrypoints[{entry_id}].network"),
                 "cwd": cwd,
                 "env": env,
             }

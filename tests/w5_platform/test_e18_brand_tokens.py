@@ -1,6 +1,6 @@
 """E18 品牌一致性 + Design Tokens 唯一权威测试（2026-12-19 收敛）。
 
-唯一权威 = ui2-clean/index.html :root（84 变量）；
+唯一权威 = ui2-clean/index.html :root（151 变量，ci-i 2026-12-21 实测）；
 design/tokens.json 是其生成镜像；旧 console --jarvis-* 值冻结不变。
 """
 from __future__ import annotations
@@ -66,7 +66,7 @@ def test_tokens_json_is_generated_mirror_of_ui2_root():
     gen = _generator()
     html = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8")
     tokens = gen.extract_ui2_tokens(html)
-    assert len(tokens) == 84
+    assert len(tokens) == 151  # ci-i measured定版 :root
     assert tokens["--paper"] == "#f4efe4"
     assert tokens["--ink"] == "#26231c"
     assert tokens["--ease-out"] == "cubic-bezier(.22,1,.36,1)"

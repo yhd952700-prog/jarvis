@@ -170,7 +170,7 @@ def test_fe15_frontend_lock_flow_wired():
         assert needle in settings, needle
     # Deferred honest text retired: the flow now exists.
     assert "操作台设锁密码（防锁死，待专门" not in settings
-    assert settings.count("未接通") == 2  # dark + English only
+    assert settings.count("未接通") == 0  # ci-i: dark + English wired
     for needle in ("function opsSetLockPassword(body)",
                    "function opsClearLockPassword(body)",
                    '"/v1/ops/lock/set-password"',

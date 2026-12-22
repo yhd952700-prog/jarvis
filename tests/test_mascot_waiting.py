@@ -239,11 +239,14 @@ def test_frontend_waiting_section_same_source_desktop_mobile():
     index = (ROOT / "ui2-workbench" / "index.html").read_text(
         encoding="utf-8")
     adapter = _adapter_text()  # index 内嵌段（F-02）
-    # 等待区进 consoleHTML（桌面 compPanel + 手机 phComp 同源 paint）。
-    assert "function waitingHTML(e,desk)" in index
-    assert "waitingHTML(e,desk)+blockedHTML(e,c,desk)" in index
-    assert 'id="bcWaiting"' in index
-    assert "在该员工聊天里回复/补信息后自动退出等待" in index
+    # ci-i: waiting section in computer-island (desktop+mobile
+    # same component), before the blocked section.
+    comp = (ROOT / "frontend/src/workbench/computer-island.tsx") \
+        .read_text(encoding="utf-8")
+    assert "snap.waiting.map" in comp
+    assert comp.index("snap.waiting.map") < comp.index("snap.blocked.map")
+    assert "等待输入" in comp
+    assert "在该员工聊天里回复/补信息后自动退出等待" in comp
     # 数据经既有 avatar_state SSE/快照 waiting_tasks，不另造通道。
     assert "waitingTasks: Array.isArray(x.waiting_tasks)" in adapter
-    assert "e.waitingTasks=item.waitingTasks||[]" in index
+    assert "e.waitingTasks=d.waiting_tasks" in index  # ci-i lsApplyState path

@@ -2765,7 +2765,8 @@ def _copy_kernel_entries(
             " legacy_registered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 entry_id, entry_owner, text, "legacy:memory_store", tags,
-                created_at, str(row[9] or ""), row[10],
+                created_at, str(row[9] or ""),
+                row[10] or (now_iso if not str(row[9] or "") else None),
             ),
         )
         if cursor.rowcount:
@@ -2885,7 +2886,8 @@ def _copy_personal_context(
             final_text = f"{key}: {text}"
             cursor = target.execute(
                 "INSERT OR IGNORE INTO account_memory_entries "
-                "(id, owner, text, source, tags, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                "(id, owner, text, source, tags, created_at, space_id,"
+                " legacy_registered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     entry_id,
                     owner,
@@ -2893,6 +2895,8 @@ def _copy_personal_context(
                     "legacy:personal_context",
                     tags,
                     created_at,
+                    "",
+                    now_iso,
                 ),
             )
             if cursor.rowcount:

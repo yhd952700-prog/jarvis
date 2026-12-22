@@ -150,17 +150,19 @@ def test_frontend_material_supplied_wiring():
     assert "supplyMaterial: supplyMaterial" in adapter
 
     html = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
-    # 受阻区进 consoleHTML（桌面 compPanel + 手机 phComp 同源渲染）。
-    assert "function blockedHTML(e,c,desk)" in html
-    # mascot-waiting 起等待区在受阻区之前，同进 consoleHTML 同源渲染。
-    assert "actsHTML(e,c,desk)+waitingHTML(e,desk)+blockedHTML(e,c,desk)+computerHTML(e,c,desk)" in html
+    # ci-i: blocked/waiting sections render in computer-island
+    # (desktop + mobile same component), snapshot assembled in host.
+    comp = (ROOT / "frontend/src/workbench/computer-island.tsx") \
+        .read_text(encoding="utf-8")
+    assert "snap.blocked.map" in comp and "snap.waiting.map" in comp
+    assert comp.index("snap.waiting.map") < comp.index("snap.blocked.map")
     # 只有缺材料语义（waiting_on=Hughes）才出补材料按钮。
     assert 't.waiting_on==="Hughes"&&t.task_id' in html
-    assert 'data-bc="material"' in html
-    assert "材料已补齐，继续" in html
-    assert "不是等补材料，补齐入口不适用" in html
+    assert "onSupplyMaterial(t.taskId)" in comp
+    assert "材料已补齐，继续" in comp
+    assert "不是等补材料，补齐入口不适用" in comp
     # 成功/not_waiting/报错三路明示，不冒充成功、不本地清受阻态。
     assert 'r.status==="material_supplied"' in html
     assert "补材料未生效：" in html
     assert "补材料失败：" in html
-    assert "JarvisAdapter.supplyMaterial(b.dataset.taskId,e4.id)" in html
+    assert "JarvisAdapter.supplyMaterial(taskId,e.id)" in html  # ci-i

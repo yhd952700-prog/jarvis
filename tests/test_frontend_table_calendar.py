@@ -92,6 +92,9 @@ def test_calendar_timeline_real_adapter_data():
 
 def test_audit_rows_privacy_shape():
     author, _ = _author()
+    # ci-i: audit snapshot assembly in host-settings lazy asset.
+    author += (ROOT / "ui2-clean/assets/host-settings.js") \
+        .read_text(encoding="utf-8")
     assert "auditRows" in author
     # Only action/category/time leave the host; no actor/target names.
     seg = author.split("auditRows:")[1][:700]

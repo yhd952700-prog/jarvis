@@ -3487,6 +3487,13 @@ def get_app() -> FastAPI:
         OverloadGuardMiddleware, max_in_flight=_max_in_flight, shedder=_shedder
     )
 
+    # 请求级计时（I片A）：最后注册 = 最外层。到达日志在限流等内层
+    # 中间件之前落盘，内层卡死（Windows L04/L06 星饿）时日志能指出
+    # 卡住的请求；慢请求（>2s）带 handler/body 分段耗时。
+    from .request_timing import RequestTimingMiddleware
+
+    app.add_middleware(RequestTimingMiddleware)
+
     # ==================== Exception handlers =============
     # 账号面／策略面用 ``HTTPException(detail={"code","message"})`` 表达稳定错误码。
     # 默认 FastAPI 只吐 ``{"detail": {...}}``，驾驶舱读的是顶层 ``code``；这里把

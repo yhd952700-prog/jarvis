@@ -19,6 +19,13 @@ from _ui2_adapter import write_adapter as _write_adapter
 from _ui2_adapter import adapter_text as _adapter_text
 ADAPTER = _adapter_text()  # index 内嵌段（F-02 旧 fork 已删）
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# ci-i: settings rows render in settings-island.tsx, host actions in
+# host-settings.js; hook surface = index + both shipped surfaces.
+SURFACE = (INDEX
+           + (ROOT / "ui2-clean/assets/host-settings.js")
+           .read_text(encoding="utf-8")
+           + (ROOT / "frontend/src/workbench/settings-island.tsx")
+           .read_text(encoding="utf-8"))
 
 
 def test_adapter_exports_claim():
@@ -31,7 +38,7 @@ def test_index_claim_ui_wired_single_seam():
     for hook in ("pairClaim", "pairClaimInput", "claimPairingCode",
                  "输入配对码", "bound_to_relay=true", "bound_to_relay=false",
                  "claimResult", "claimError"):
-        assert hook in INDEX, hook
+        assert hook in SURFACE, hook
     # 单接缝纪律：页面零后端路径
     # 单接缝零后端路径（清理版等强口径，同第一批 revoke 先例）：
     # adapter 内嵌同一文件，先剥内嵌 adapter 段与注释再查页面代码；
@@ -44,9 +51,9 @@ def test_index_claim_ui_wired_single_seam():
     assert _code.count("/v1/") == 1
     assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in _code
     # 原型明示未连接 + 输入禁用，不冒充可配对
-    assert "原型模式未连接，输入与配对按钮已禁用" in INDEX
+    assert "原型模式未连接，输入与配对按钮已禁用" in SURFACE
     # 失败明示错误（含错误码），不冒充成功
-    assert "配对失败：" in INDEX and "pairErr(e)" in INDEX
+    assert "配对失败：" in SURFACE and "pairErr(e)" in SURFACE
 
 
 def test_adapter_claim_contract_via_mock_fetch(tmp_path):

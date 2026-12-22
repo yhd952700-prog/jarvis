@@ -20,12 +20,13 @@ def test_adapter_single_channel():
 
 
 def test_host_mounts_both_panels():
-    assert "mountEvidence(e,c)" in INDEX
-    assert '"bcEvidenceIsland"' in INDEX
-    assert '"phEvidenceIsland"' in INDEX
-    assert "renderEvidenceIsland" in INDEX
-    # 404/501 = 未接通，与查不到分开
-    assert "evidenceNotWired" in INDEX
+    # ci-i定版: standalone evidence cards removed as duplicate
+    # overlap (workbench_gate FORBIDDEN bc/phEvidenceIsland);
+    # adapter channel + island component retained for成果区 entry
+    # (UI-owner gap listed in JOURNAL-ci-f I片C).
+    assert '"bcEvidenceIsland"' not in INDEX
+    assert '"phEvidenceIsland"' not in INDEX
+    assert "listEvidence" in INDEX
 
 
 def test_island_states_and_badges():

@@ -122,7 +122,7 @@ def test_memorykernel_not_hardcoded_ready():
     assert mk.lifecycle is KernelLifecycle.UNINITIALIZED
     # Proof the dataclass construction contract is intact.
     params = list(inspect.signature(MemoryKernel.__init__).parameters.keys())
-    assert params == ["self", "_lock", "db_path", "backend"], params
+    assert params == ["self", "_lock", "db_path", "backend", "graph_db_path"], params
     # Proof `lifecycle` was NOT added as a dataclass field.
     assert "lifecycle" not in getattr(MemoryKernel, "__dataclass_fields__", {})
 

@@ -23,6 +23,7 @@ def _dead(sched, space_id="space-a", key="k-dead"):
         raise RuntimeError("nope")
     sched.register("boom", boom)
     jid = sched.enqueue("boom", job_key=key, max_attempts=1, space_id=space_id)
+    sched._acquire_host_lease()  # _tick 须持宿主租约（B-10）
     async def drive():
         await sched._tick()
         while sched._active:

@@ -206,8 +206,12 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
         _normalize(c["name"]): c["version"] for c in data.get("components", [])
     }
     assert components["google-genai"] == _uv_lock_version("google-genai")
-    # SBOM = 发行锁 194 钉 + native 组件 7 项（2026-12-12 LGPL 核实补入
-    # lxml 静态链入 5 项 + 2026-12-13 runtime cpython/bzip2）+ 五家上游
+    # SBOM = 发行锁钉 + native 组件 8 项（2026-12-12 LGPL 核实补入
+    # lxml 静态链入 5 项 + 2026-12-13 runtime cpython/bzip2 + restic
+    # 增量去重 exe）+ frontend npm 组件 14 项 + dev-gate 工具 2 项
+    # （bandit/pip-audit，scope excluded；三类登记表在
+    # scripts/generate_sbom.py NATIVE/FRONTEND/DEV_GATE_COMPONENTS）
+    # + 五家上游
     # 移植模块（2026-12-17 并入，登记在
     # src/integrations/<家>/SBOM-<家>.json，版本 = 上游 commit；组件名
     # 以登记 component_name 为准、缺省才用 jarvis_path stem，与
@@ -224,6 +228,25 @@ def test_committed_sbom_contains_google_genai_at_lock_version():
         "zlib": "1.3.2",
         "cpython": "3.12.14",
         "bzip2": "1.0.8",
+        "restic": "0.20.0",
+        # frontend npm (generate_sbom FRONTEND_COMPONENTS)
+        "@tanstack/react-virtual": "3.15.4",
+        "@tanstack/virtual-core": "3.22.2",
+        "anser": "2.4.0",
+        "react-markdown": "10.1.0",
+        "remark-gfm": "4.0.1",
+        "lowlight": "3.3.0",
+        "hast-util-to-jsx-runtime": "2.3.7",
+        "highlight-js": "11.11.2",  # _normalize: . -> -
+        "@fullcalendar/core": "6.1.15",
+        "@fullcalendar/daygrid": "6.1.15",
+        "@fullcalendar/list": "6.1.15",
+        "@fullcalendar/react": "6.1.15",
+        "@tanstack/react-table": "8.21.3",
+        "three": "0.187.0",
+        # dev-gate merge tools (generate_sbom DEV_GATE_COMPONENTS)
+        "bandit": "1.9.4",
+        "pip-audit": "2.10.1",
     })
     for family in ("hermes", "paperclip", "openclaw", "rakazo",
                    "openmausbot"):

@@ -76,11 +76,18 @@ def client(auth_env):
         yield test_client
 
 
-def _register_human(principal: str, password: str = PASSWORD, **kwargs):
+def _register_human(principal: str, password: str = PASSWORD,
+                    root: bool = False, **kwargs):
     """Register a real human identity in the kernel **and** set a credential."""
     from src.kernels.identity import get_identity_manager
 
-    identity = get_identity_manager().create_human_identity(principal, **kwargs)
+    if root:
+        node, _recovery = get_identity_manager().register_root_account(
+            principal, **kwargs)
+        identity = get_identity_manager().get_identity_by_principal(principal)
+        assert node.depth == 0
+    else:
+        identity = get_identity_manager().create_human_identity(principal, **kwargs)
     assert identity is not None, f"{principal} should not already exist"
     assert auth.resolve_secret_store().set_credential(principal, password)
     return identity
@@ -265,7 +272,7 @@ class TestAuthenticate:
         assert caught.value.status_code == 403
 
     def test_successful_login_returns_a_usable_token(self, auth_env):
-        _register_human("xin.hongda", display_name="张三")
+        _register_human("xin.hongda", display_name="张三", root=True)
         result = authenticate("xin.hongda", PASSWORD, client="mobile")
 
         assert result["principal"] == "xin.hongda"

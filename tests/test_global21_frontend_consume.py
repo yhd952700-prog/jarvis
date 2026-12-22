@@ -53,7 +53,7 @@ def test_frontend_consumes_dashboard_analytics_surface():
                   "审计正常", "暂无审计事件"):
         assert label in page, label
     view = page[page.index("function opsAuditTrendView()"):]
-    view = view[:view.index("function opsSnapshot()")]
+    view = view[:view.index("function opsHealthView()", 10)]  # ci-i next view
     for field in ("timeseries", "breakdown", "actual_events",
                   "sampled_events", "truncated", "allowed",
                   "denied", "total_events",
@@ -86,7 +86,11 @@ def test_dashboard_analytics_shape_consistent():
     for field in ('"timeseries"', '"breakdown"'):
         assert field in body, field
     for field in ('"actual_events"', '"sampled_events"',
-                  '"truncated"', '"allowed"', '"denied"',
-                  '"total_events"', '"excluded_noise_events"',
-                  '"available"'):
+                  '"truncated"', '"available"'):
         assert field in text, field
+    # ci-i: bucket counts (total/allowed/denied/noise) judged in
+    # the TS core; gateway merges verdict buckets into days.
+    ts = (ROOT / "sidecar/src/dashboard-analytics.ts").read_text(
+        encoding="utf-8")
+    for field in ("allowed", "denied", "total", "noise"):
+        assert field in ts, field

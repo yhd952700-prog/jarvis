@@ -162,7 +162,7 @@ def test_gateway_rejects_plaintext_bearer(sync_dir):
 
 
 # ----------------------------------------------------------------------
-# 备份 LHBAK2 AAD
+# 备份 age 新格式 + LHBAK 旧格式只读
 # ----------------------------------------------------------------------
 def test_backup_v2_aad_and_legacy_read():
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -173,7 +173,7 @@ def test_backup_v2_aad_and_legacy_read():
 
     key = os.urandom(32)
     blob = encrypt_backup_bytes(b"hello-backup", key)
-    assert blob[:6] == b"LHBAK2"
+    assert blob[:6] == b"LHAGE1"
     assert decrypt_backup_bytes(blob, key) == b"hello-backup"
     # 换头冒充旧格式：AAD 不符，拒绝
     with pytest.raises(ValueError):
@@ -183,12 +183,16 @@ def test_backup_v2_aad_and_legacy_read():
     # 流式同格式互通
     buf = io.BytesIO()
     encrypt_backup_stream(io.BytesIO(b"stream-data"), key, buf)
-    assert buf.getvalue()[:6] == b"LHBAK2"
+    assert buf.getvalue()[:6] == b"LHAGE1"
     assert decrypt_backup_bytes(buf.getvalue(), key) == b"stream-data"
-    # 旧 LHBAK1（无 AAD）只读兼容
+    # 旧 LHBAK1（无 AAD）/ LHBAK2（AAD=magic）只读兼容，永不新写
     nonce = os.urandom(12)
     legacy = b"LHBAK1" + nonce + AESGCM(key).encrypt(nonce, b"old", None)
     assert decrypt_backup_bytes(legacy, key) == b"old"
+    legacy2 = b"LHBAK2" + nonce + AESGCM(key).encrypt(nonce, b"old2", b"LHBAK2")
+    assert decrypt_backup_bytes(legacy2, key) == b"old2"
+    with pytest.raises(ValueError):  # LHBAK2 换头冒充 LHBAK1：AAD 不符
+        decrypt_backup_bytes(b"LHBAK1" + legacy2[6:], key)
 
 
 # ----------------------------------------------------------------------

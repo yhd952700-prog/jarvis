@@ -189,7 +189,11 @@ class TestBackendBroadcastsHonesty:
         from src.ai import providers as providers_module
 
         for posture, expected_mode in (("mock", "mock"), ("openai", "real")):
-            monkeypatch.setenv("AI_PROVIDER_TYPE", posture)
+            # B23：env 兜底已清，运行期只认模型配置注册表；
+            # 姿态经 _registry_config 注入，不再靠 AI_PROVIDER_TYPE。
+            monkeypatch.setattr(
+                providers_module, "_registry_config",
+                lambda posture=posture: {"provider": posture})
             fresh = providers_module.ai_provider_status()
             reported = _providers(client)
             assert reported["mode"] == fresh["mode"], (
@@ -200,7 +204,10 @@ class TestBackendBroadcastsHonesty:
             assert reported["active"]["mode"] == fresh["mode"]
 
     def test_mock_posture_is_reported_as_mock(self, client, monkeypatch):
-        monkeypatch.setenv("AI_PROVIDER_TYPE", "mock")
+        from src.ai import providers as providers_module
+
+        monkeypatch.setattr(providers_module, "_registry_config",
+                            lambda: {"provider": "mock"})
         providers = _providers(client)
         assert providers["mode"] == "mock"
         assert providers["active"]["mode"] == "mock"
@@ -209,7 +216,10 @@ class TestBackendBroadcastsHonesty:
         assert mock_item["is_active_provider_mock"] is True
 
     def test_real_posture_is_not_flagged_as_mock(self, client, monkeypatch):
-        monkeypatch.setenv("AI_PROVIDER_TYPE", "openai")
+        from src.ai import providers as providers_module
+
+        monkeypatch.setattr(providers_module, "_registry_config",
+                            lambda: {"provider": "openai"})
         providers = _providers(client)
         assert providers["mode"] == "real"
         assert providers["active"]["mode"] == "real"

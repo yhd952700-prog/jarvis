@@ -71,15 +71,16 @@ def test_invalid_items_fail_closed(items):
 
 
 def test_ngrams_contract_and_invalid_n():
-    from src.evaluation.metrics import _ngrams
+    # 手写 _ngrams 已删，BLEU 归 sacrebleu 唯一权威；非法阶数仍 fail-closed。
+    from src.evaluation import metrics
+    from src.evaluation.metrics import bleu_score
 
-    assert _ngrams(["a", "b", "a"], 2) == Counter({("a", "b"): 1, ("b", "a"): 1})
-    assert _ngrams(["a"], 2) == Counter()
-    # Legacy defects: n=0 counted empty tuples, n=-1 mixed shapes,
-    # n=True silently meant 1.
+    assert not hasattr(metrics, "_ngrams")
+    assert bleu_score("a b a", "a b a", max_n=2) == pytest.approx(1.0)
+    assert bleu_score("a", "b", max_n=2) == 0.0
     for bad in (0, -1, True, 1.5):
-        with pytest.raises(WindowingError):
-            _ngrams(["a", "b"], bad)
+        with pytest.raises((ValueError, WindowingError)):
+            bleu_score("a b", "a b", max_n=bad)
 
 
 def test_evidence_shingles_contract():
@@ -129,9 +130,11 @@ def test_call_sites_delegate_to_single_exit():
     from src.gateway import skill_draft_auto
     from src.pipelines import aggregation
 
-    for module in (metrics, skill_draft_auto, aggregation):
+    for module in (skill_draft_auto, aggregation):
         assert "sliding_windows" in inspect.getsource(module)
-    assert "range(len(tokens) - n + 1)" not in inspect.getsource(metrics._ngrams)
+    # metrics 的 n-gram 判定归 sacrebleu，不再手写滑窗。
+    assert "sacrebleu" in inspect.getsource(metrics)
+    assert not hasattr(metrics, "_ngrams")
     assert "range(len(normalized) - _SHINGLE_N + 1)" not in inspect.getsource(
         skill_draft_auto.evidence_shingles
     )

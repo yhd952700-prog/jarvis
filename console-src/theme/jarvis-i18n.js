@@ -38,6 +38,7 @@
   var DICT = {
     /* ---- no-account-wall: connect-model screen + one-sentence Bot ---- */
     "OpenAI 兼容接口": "OpenAI-compatible API",
+    "密钥存储：加密保存在这台机器上（页面只给引用状态，Key 不显示明文）": "Key storage: encrypted on this machine (the page only shows reference status; keys are never shown in plain text)",
     "先跳过，直接进控制台": "Skip for now, go straight to the console",
     "只加密保存在这台机器上": "Stored encrypted on this machine only",
     "如 deepseek-chat": "e.g. deepseek-chat",
@@ -1188,6 +1189,7 @@
 
   /* anchored patterns for counted / composite strings */
   var PATTERNS = [
+    [/^（默认：(.+)）$/, function (m) { return "(default: " + m[1] + ")"; }],
     [/^与「(.+)」同步完成：拉取应用 (\d+) 项、冲突 (\d+) 项$/, function (m) { return "Sync with \u201c" + m[1] + "\u201d done: pulled " + m[2] + " item(s), " + m[3] + " conflict(s)"; }],
     [/^与「(.+)」同步未成功，请确认对端已开机且地址正确$/, function (m) { return "Sync with \u201c" + m[1] + "\u201d failed — check the peer is on and the address is right"; }],
     [/^排队中 (\d+) 个任务（待执行 (\d+)、待分配 (\d+)），执行中 (\d+) 个；断网关机不丢，同步到另一台可续跑。$/, function (m) { return m[1] + " task(s) queued (" + m[2] + " pending, " + m[3] + " unassigned), " + m[4] + " running; safe offline, resumes on another device after sync."; }],

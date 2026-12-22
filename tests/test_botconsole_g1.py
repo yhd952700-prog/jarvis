@@ -75,7 +75,11 @@ def test_console_four_zones_and_controls():
     assert INDEX.count("openDrawer(e)") >= 1  # 桌面顶栏
     assert 'if(kind==="drawer"){openDrawer(e);return}' in INDEX
     assert "交还派工" in INDEX  # 电脑岛唯一接管/交还入口（bundle 文案）
-    assert "停止当前任务" in INDEX and "打开成果" in INDEX and "执行日志" in INDEX
+    # ci-i:定版右区六键短标签，旧长标签不得回潮 (workbench_gate).
+    for label in ('"暂停"', '"停止"', '"接管"', '"成果"', '"日志"', '"刷新"'):
+        assert label in INDEX, label
+    for gone in ("停止当前任务", "打开成果", "执行日志", "刷新任务与成果"):
+        assert gone not in INDEX, gone
 
 
 def test_honest_unconnected_no_fake_screen():
@@ -84,7 +88,7 @@ def test_honest_unconnected_no_fake_screen():
     comp = (ROOT / "frontend/src/workbench/computer-island.tsx").read_text(
         encoding="utf-8")
     # 非 live 明示未连接、只承诺连接后真画面，不渲染假画面
-    assert "演示模式：电脑未连接。正式版连接后显示真实画面与任务" in comp
+    assert "电脑未连接" in comp  # ci-i honest unconnected label
     assert "不显示假画面" in comp
     # 终端状态真值渲染：会话/已启用/未接通三态如实
     assert "终端：{snap.terminal?.sessionActive" in comp

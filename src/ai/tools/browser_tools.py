@@ -59,6 +59,7 @@ SESSION_STATE_PURPOSE = b"jarvis-browser-session-v1"
 _IS_SUBMIT_JS = """(e) => {
   const tag = e.tagName;
   const type = (e.getAttribute('type') || '').toLowerCase();
+  if (!e.form) return false;
   if (tag === 'INPUT' && (type === 'submit' || type === 'image')) return true;
   if (tag === 'BUTTON' && type !== 'button' && type !== 'reset') return true;
   return false;
@@ -103,6 +104,7 @@ _ELEMENTS_JS = """(limit) => {
   };
   const isSubmit = (e) => {
     const type = (e.getAttribute('type') || '').toLowerCase();
+    if (!e.form) return false;
     if (e.tagName === 'INPUT' && (type === 'submit' || type === 'image'))
       return true;
     if (e.tagName === 'BUTTON' && type !== 'button' && type !== 'reset')

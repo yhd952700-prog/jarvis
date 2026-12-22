@@ -237,26 +237,39 @@ def test_supervisor_transport_deliberately_separate(monkeypatch):
         skill_package,
     )
 
-    monkeypatch.setattr(computer, "ensure_default_supervisor", lambda: "sup")
+    # contract 模块：_supervisor_transport 绑各自 _SPEC 走统一
+    # supervisor_transport(spec, request)；security 仍走 sidecar_transport。
+    specs = []
     for mod in (
         account_email,
         budget,
         member_policy,
         message_pages,
-        security,
         skill_draft,
         skill_package,
     ):
         assert mod._supervisor_transport is not computer._supervisor_transport
         seen = []
 
-        def _factory(sidecar, seen=seen):
-            seen.append(sidecar)
-            return lambda req: {"via": id(seen)}
+        def _factory(spec, request, seen=seen):
+            seen.append((spec, request))
+            return {"via": id(seen)}
 
-        monkeypatch.setattr(mod, "sidecar_transport", _factory)
+        monkeypatch.setattr(mod, "supervisor_transport", _factory)
         assert mod._supervisor_transport({"method": "x"}) == {"via": id(seen)}
-        assert seen == ["sup"]
+        assert seen[0][1] == {"method": "x"}
+        specs.append(seen[0][0])
+    assert len({id(s) for s in specs}) == len(specs), "各模块 SPEC 必须分离"
+    monkeypatch.setattr(computer, "ensure_default_supervisor", lambda: "sup")
+    seen = []
+
+    def _sec_factory(sidecar):
+        seen.append(sidecar)
+        return lambda req: {"via": id(seen)}
+
+    monkeypatch.setattr(security, "sidecar_transport", _sec_factory)
+    assert security._supervisor_transport({"method": "x"}) == {"via": id(seen)}
+    assert seen == ["sup"]
 
 
 # ------------------------------------------------------------------- _time

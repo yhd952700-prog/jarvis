@@ -72,13 +72,15 @@ def test_chunk_built_synced_and_exports_mount():
 
 
 def test_first_screen_zero_markdown_lazy_import_only():
-    assert "assets/rich-text.js" in INDEX
+    # ci-i 2026-12-21: lazy-chunk sole authority; bundle references
+    # the chunk by bare name, loader resolves assets/ + standalone preset.
+    assert '"rich-text.js"' in INDEX
     # Markdown 本体只在 chunk，首屏 bundle 无解析器/高亮本体
     for leaked in ("micromark", "createLowlight",
                    "splitMarkdownBlocks", "mdast-util"):
         assert leaked not in INDEX, leaked
-    assert 'new URL("assets/rich-text.js", document.baseURI)' in MOUNT_TS
-    assert "import(/* @vite-ignore */ url)" in MOUNT_TS
+    assert 'lazyImport<RichTextModule>("rich-text.js")' in MOUNT_TS
+    assert 'from "./lazy-chunk"' in MOUNT_TS
     # islands 侧只 type-only 引 chunk，不带本体
     assert 'import type {' in MOUNT_TS
     assert "from \"./rich-text\"" in MOUNT_TS

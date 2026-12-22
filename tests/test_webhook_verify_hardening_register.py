@@ -84,20 +84,21 @@ def _cases():
     ]
 
 
-CASES = _cases()
-IDS = [name for name, _, _ in CASES]
+# 时间戳必须在用例执行时现取：收集期生成的 ts 在慢 shard 上会超出
+# stripe/hubspot 的重放容忍窗，正确签名也被判过期（本地整批实测）。
+IDS = [name for name, _, _ in _cases()]
 
 
-@pytest.mark.parametrize("name,verify,good", CASES, ids=IDS)
-def test_unmounted_adapter_webhook_good_and_wrong_signature(name, verify, good):
+@pytest.mark.parametrize("idx", range(len(IDS)), ids=IDS)
+def test_unmounted_adapter_webhook_good_and_wrong_signature(idx):
+    name, verify, good = _cases()[idx]
     assert verify(good) is True, name
     assert verify("deadbeef") is False, name
 
 
-@pytest.mark.parametrize("name,verify,good", CASES, ids=IDS)
-def test_unmounted_adapter_webhook_malformed_signature_rejected_not_raised(
-    name, verify, good
-):
+@pytest.mark.parametrize("idx", range(len(IDS)), ids=IDS)
+def test_unmounted_adapter_webhook_malformed_signature_rejected_not_raised(idx):
+    name, verify, good = _cases()[idx]
     assert verify(None) is False, name
     assert verify(good.encode()) is False, name
     assert verify("sïg") is False, name
@@ -193,7 +194,7 @@ def test_authentication_malformed_code_and_key():
                          ("JBSWY3DPEHPK3PXP", "sïg"),
                          ("JBSWY3DPEHPK3PXP", b"123456")):
         assert provider.verify_code(secret, code) is False
-        assert provider._verify_manual(secret, code) is False
+        assert not hasattr(provider, "_verify_manual")  # pyotp 单权威，无手写回落
     mgr = MfaManager()
     for bad in (None, "", b"123456", "sïg"):
         assert mgr.verify("nobody", bad) is False

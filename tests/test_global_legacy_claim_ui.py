@@ -17,6 +17,13 @@ from _ui2_adapter import adapter_text as _adapter_text
 
 ADAPTER = _adapter_text()
 INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
+# ci-i: settings rows render in settings-island.tsx, host actions in
+# host-settings.js; hook surface = index + both shipped surfaces.
+SURFACE = (INDEX
+           + (ROOT / "ui2-clean/assets/host-settings.js")
+           .read_text(encoding="utf-8")
+           + (ROOT / "frontend/src/workbench/settings-island.tsx")
+           .read_text(encoding="utf-8"))
 
 
 def _page_code(index):
@@ -32,10 +39,10 @@ def test_legacy_claim_ui_wired_single_seam():
                  "绝不自动删除", "恢复可见", "暂无待认领记忆",
                  "原型模式未连接后端，连接后在这里查看和认领未归属记忆",
                  "listGlobalLegacy", "claimGlobalLegacy"):
-        assert hook in INDEX, hook
+        assert hook in SURFACE, hook
     # 入口在设置通用组（数据与隐私前），不加主导航
     # 第四批片A：settings-island 折叠组渲染，认领组在数据与隐私前
-    assert INDEX.index("未归属记忆认领") < INDEX.index("数据与隐私")
+    assert SURFACE.index("未归属记忆认领") < SURFACE.index("数据与隐私")
     # 单接缝：后端路径只在 adapter 段
     assert "/v1/memory/global-legacy" not in _page_code(INDEX)
     assert '"/v1/memory/global-legacy?limit="' in ADAPTER

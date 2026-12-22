@@ -225,7 +225,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert "ui2-workbench/index.html" in entries
     assert "console/index.html" not in entries
     install_entries = [rel for rel, _k in diagnostics._INSTALL_REQUIRED_ENTRIES]
-    assert len(install_entries) == 16
+    assert len(install_entries) == 19  # ci-i +dual-engine/restic required
     assert "console/index.html" not in install_entries
     for rel in (
         "Install-Jarvis.ps1",
@@ -844,6 +844,10 @@ def test_step3_i18n_coverage_gates_ui2_not_legacy(tmp_path: Path) -> None:
             target = base / "ui2-clean" / "index.html"
             target.parent.mkdir(parents=True)
             target.write_text('<div>工作台</div>', encoding="utf-8")
+            # ci-i: en dictionary is a required ui2 surface now.
+            en = base / "frontend/src/workbench/locales/en.json"
+            en.parent.mkdir(parents=True)
+            en.write_text('{"工作台": "Workbench"}', encoding="utf-8")
         if legacy == "broken":
             target = base / cov.CORE_FILES[0]
             target.parent.mkdir(parents=True, exist_ok=True)

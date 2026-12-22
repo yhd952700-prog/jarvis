@@ -13,7 +13,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _page() -> str:
-    return (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    # ci-i: settings host actions/snapshot live in the lazy
+    # host-settings asset; adapter definition stays in index.
+    return ((ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+            + (ROOT / "ui2-clean/assets/host-settings.js")
+            .read_text(encoding="utf-8"))
 
 
 def _island() -> str:

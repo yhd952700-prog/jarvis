@@ -364,6 +364,7 @@ def test_scheduler_defers_non_critical_but_runs_reminders(tmp_path):
             if sched._active:
                 await asyncio.gather(*list(sched._active), return_exceptions=True)
 
+        sched._acquire_host_lease()  # _tick 须持宿主租约（B-10）
         asyncio.run(_tick_and_drain())
         assert ran == ["reminder"]
         assert sched.shed_status()["shed_deferred"] >= 1

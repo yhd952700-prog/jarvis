@@ -220,7 +220,11 @@ def test_gateway_spaces_adapter_e2e(client):
     sp = r.json()["space"]
     assert sp["source"] == "company_space" and sp["intro"] == "甲"
     companies = client.get("/v1/companies", headers=h).json()["companies"]
-    assert [c["space_id"] for c in companies] == [sp["space_id"]]
+    # B30：首次触达 /v1/spaces 即自动回填预置 legacy 老空间，
+    # 故权威公司表同时含新建甲空间与回填的老空间（各一个 Space）。
+    assert {c["name"] for c in companies} == {"甲空间", "老空间"}
+    assert sp["space_id"] in {c["space_id"] for c in companies}
+    assert len(companies) == 2
     # 同名 409。
     r = client.post("/v1/spaces", json={"name": "甲空间"}, headers=h)
     assert r.status_code == 409
@@ -233,18 +237,22 @@ def test_gateway_spaces_adapter_e2e(client):
     r = client.patch(f"/v1/spaces/{sp['space_id']}/tasks/{item['item_id']}",
                      json={"status": "done"}, headers=h)
     assert r.json()["task"]["status"] == "done"
-    # 列表含权威空间 + legacy 老空间（只读标记），形状不变。
+    # 列表含新建权威空间 + 已自动回填的老空间，形状不变且不重复。
     listing = client.get("/v1/spaces", headers=h).json()
     assert listing["count"] == 2
     by_name = {s["name"]: s for s in listing["spaces"]}
     assert by_name["甲空间"]["member_count"] == 1
     assert by_name["甲空间"]["task_count"] == 1
-    assert by_name["老空间"]["legacy"] is True
-    # legacy 写 409。
-    legacy_id = by_name["老空间"]["space_id"]
-    r = client.post(f"/v1/spaces/{legacy_id}/tasks",
-                    json={"title": "x"}, headers=h)
-    assert r.status_code == 409
-    assert "legacy_space_read_only" in r.text or "只读" in r.text
+    assert by_name["老空间"]["legacy"] is False
+    assert by_name["老空间"]["source"] == "company_space"
+    assert by_name["老空间"]["member_count"] == 1
+    assert by_name["老空间"]["task_count"] == 0
+    # 回填后老空间可写，写落权威 Space（不再是 legacy 只读 409）。
+    migrated_id = by_name["老空间"]["space_id"]
+    r = client.post(f"/v1/spaces/{migrated_id}/tasks",
+                    json={"title": "回填后任务"}, headers=h)
+    assert r.status_code == 201, r.text
+    assert r.json()["task"]["space_id"] == migrated_id
+    assert r.json()["task"]["title"] == "回填后任务"
     # 不存在的空间 404 中性。
     assert client.get("/v1/spaces/sp-nope", headers=h).status_code == 404

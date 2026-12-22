@@ -175,12 +175,25 @@ class TestDelegationToBIsMeasurablyUnviable:
 
 
 class TestProductionCallSitesAreRegistered:
-    def test_the_discovery_scanner_finds_something(self):
-        """A guard that scans nothing proves nothing."""
-        assert discover_permission_literals(), "AST 未扫到任何权限字面量"
+    def test_the_discovery_scanner_finds_something(self, tmp_path):
+        """A guard that scans nothing proves nothing.
+
+        The last production call site (benchmarks ``research:read``) was
+        retired with the lcore demo chain, so the production scan is now
+        legitimately empty; prove the scanner itself still works on a
+        synthetic tree instead of asserting a stale production literal.
+        """
+        (tmp_path / "probe.py").write_text(
+            'engine.decide_access("p", "research:read")\n'
+            'audit_log(permission="plugin:manage")\n',
+            encoding="utf-8",
+        )
+        assert discover_permission_literals(roots=[tmp_path]) == ["research:read"]
 
     def test_the_benchmarks_research_read_is_discovered(self):
-        assert "research:read" in discover_permission_literals()
+        # Retired call site: production no longer asks for any colon
+        # permission. The registry entry stays visible (unseeded) below.
+        assert discover_permission_literals() == []
 
     def test_audit_fields_are_not_mistaken_for_permissions(self):
         """``audit_log(permission="plugin:manage")`` stamps a string; it is

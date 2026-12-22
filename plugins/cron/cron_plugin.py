@@ -215,13 +215,20 @@ class CronPlugin(BasePlugin):
             )
 
         raw_fields = str(expression).strip().split()
-        values = {
-            "minute": sorted(sched.minute),
-            "hour": sorted(sched.hour),
-            "day_of_month": sorted(sched.dom),
-            "month": sorted(sched.month),
-            "day_of_week": sorted(sched.dow),
-        }
+        # CronSchedule 判定归 croniter（无字段集属性）；字段值取
+        # croniter expanded，通配展开为全域（周日 0-6 不重复 7）。
+        from croniter import croniter as _croniter
+
+        expanded = _croniter(sched.expr).expanded
+        values = {}
+        for field_name, vals in zip(self.FIELDS, expanded):
+            if vals == ["*"]:
+                lo, hi = self.FIELD_RANGES[field_name]
+                if field_name == "day_of_week":
+                    hi = 6
+                values[field_name] = list(range(lo, hi + 1))
+            else:
+                values[field_name] = sorted(int(v) for v in vals)
         fields: Dict[str, CronField] = {}
         for field_name, raw in zip(self.FIELDS, raw_fields):
             fields[field_name] = CronField(

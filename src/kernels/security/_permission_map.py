@@ -143,7 +143,7 @@ def _colon_pattern():
     return _COLON_PERMISSION
 
 
-def discover_permission_literals() -> List[str]:
+def discover_permission_literals(roots=None) -> List[str]:
     """Every colon-permission **literal** reachable in production code.
 
     Scans two shapes only, so the guard stays precise instead of flagging
@@ -160,7 +160,7 @@ def discover_permission_literals() -> List[str]:
     pattern = _colon_pattern()
     found = set()
 
-    for root in SCAN_ROOTS:
+    for root in (SCAN_ROOTS if roots is None else roots):
         if not root.exists():
             continue
         for path in root.rglob("*.py"):

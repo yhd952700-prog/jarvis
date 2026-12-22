@@ -84,7 +84,7 @@ FRONTEND_PREFIX = "frontend/"
 #: Hughes 2026-12-21 批准的自改界面分级：小改自动、大改等批。
 #: 小改=修错别字/调间距/修按钮没反应/换图标；大改=动三区布局/删入口/换配色字体。
 #: 判定 fail-closed：命中任一大改信号、超小改上限、或非纯前端改动，一律大改（双审批不变）。
-FRONTEND_PREFIXES: Tuple[str, ...] = ("console-src/", "frontend/", "ui2-clean/")
+FRONTEND_PREFIXES: Tuple[str, ...] = ("frontend/", "ui2-clean/")  # ci-i: console retired
 MINOR_MAX_FILES = 3
 MINOR_MAX_LINES = 60
 _MAJOR_SIGNALS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (

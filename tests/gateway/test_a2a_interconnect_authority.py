@@ -79,7 +79,7 @@ def test_ws_same_origin_without_token_still_refused(monkeypatch):
         headers={"origin": "http://testserver", "host": "testserver"},
         query_params={},
     )
-    assert a2a._ws_authorized(ws) is False
+    assert a2a._ws_viewer(ws) is None
 
 
 # ---------------------------------------------------------------- 邀请

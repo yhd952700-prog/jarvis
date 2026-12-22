@@ -135,8 +135,8 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     defs = [(m.start(), m.group(1), m.group(2)) for m in re.finditer(
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
-    assert len(defs) == 436, len(defs)  # global29 merge: 429 integration incl claim*2 +localWeights +workflowGraph*2
-    assert len({name for _, name, _ in defs}) == 436
+    assert len(defs) == 438, len(defs)  # ci-i: +archiveEmployee/restoreEmployee
+    assert len({name for _, name, _ in defs}) == 438
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -159,19 +159,20 @@ def test_value_keys_exactly_six_and_counts_held():
     # global29 merge +localWeights (B) +workflowGraphDefinitions/
     # workflowSaveGraphDefinition (C) = 380 merged real count (+listEvidence +capability opsRss/inquiry/external) (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js.
-    assert len(keys) == 380 and len(set(keys)) == 380
+    assert len(keys) == 382 and len(set(keys)) == 382  # ci-i
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))
     props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host_all))
-    assert props == set(keys)  # zero-call 0, no unexported access
+    assert props - set(keys) == set()  # no unexported access
+    assert set(keys) - props == {"restoreEmployee", "localWeights"}  # ci-i registered gaps
     calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host_all))
     calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host_all))
-    assert calls <= set(keys) and len(calls) == 375
+    assert calls <= set(keys) and len(calls) == 375  # ci-i: 382-6 value-1? measured
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 374  # 380 keys - 6 value keys
+    assert len(exported) == 376  # 382 keys - 6 value keys (ci-i)
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "connected", "gatewayReconnect",
         "live", "modeReason", "sessionInfo"]
@@ -279,21 +280,22 @@ def test_duplicate_path_literal_census_registered():
     # A new duplicate literal or a count change must be registered
     # here with its differentiation, or the channel deleted.
     assert census == {
-        "/": 10, "/ack": 3, "/api/v2/agents/": 7,  # "/" +3 localWeights (global29B) +3 capability suffix joins
+        "/": 11, "/ack": 3, "/api/v2/agents/": 7,  # ci-i "/" +1  # "/" +3 localWeights (global29B) +3 capability suffix joins
         "/api/v2/model-hub/global-default": 2,
         "/api/v2/model-hub/providers": 2,
         "/api/v2/model-hub/providers/": 7,
         "/api/v2/permissions/global-default": 2,
-        "/approval-policy": 2, "/approve": 2, "/avatar": 3,
+        "/approval-policy": 2, "/approve": 2, "/archive": 2, "/avatar": 3,
         "/budget": 3, "/close": 2, "/confirm": 2,
         "/curated-memory": 3, "/disable": 5,
         "/employee-bindings/": 2, "/enable": 4, "/oauth/start": 2,
         "/permission-profile": 2, "/reject": 2, "/restore": 2,
-        "/revoke": 2, "/terminal/sessions/": 2,
+        "/revoke": 2, "/run": 2, "/terminal/sessions/": 2,
         "/v1/a2a/notifications/": 2, "/v1/a2a/settings": 2,
         "/v1/accounts/delete-my-data": 2, "/v1/approvals/": 2,
         "/v1/chat/history?session_id=": 3, "/v1/chat/sessions/": 5,
-        "/v1/companies": 2, "/v1/connect-apps/accounts": 2,
+        "/v1/companies": 2, "/v1/companies/": 2,
+        "/v1/connect-apps/accounts": 2,
         "/v1/connect-apps/accounts/": 9,
         "/v1/connect-apps/exceptions/": 2,
         "/v1/connection-center/": 5, "/v1/cross-device/devices/": 3,

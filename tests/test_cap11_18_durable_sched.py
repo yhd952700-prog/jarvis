@@ -202,9 +202,8 @@ def test_status_queue_carries_by_priority(tmp_path):
 
 
 def test_frontend_scheduler_line_shows_priority():
-    for rel in ("ui2-clean/assets/host-settings.js", "ui2-clean/index.html",
-                "ui2-workbench/assets/host-settings.js",
-                "ui2-workbench/index.html"):
+    for rel in ("ui2-clean/assets/host-settings.js",
+                "ui2-workbench/assets/host-settings.js"):  # ci-i host-modular
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert "by_priority" in text, rel
         assert "优先级" in text, rel

@@ -23,7 +23,9 @@ def test_downshift_core_is_the_palette_authority():
     pkg = json.loads((ROOT / "frontend/package.json").read_text(
         encoding="utf-8"))
     assert pkg["dependencies"]["downshift"] == "9.6.0"
-    assert "cmdk" not in pkg["dependencies"]
+    # cmdk belongs to form-island (form components), never the palette
+    assert "cmdk" in pkg["dependencies"]
+    assert 'from "cmdk"' not in PALETTE
     for term in ("useCombobox", "getInputProps", "getMenuProps",
                  "getItemProps", "highlightedIndex", "downshift",
                  "MIT", "mountGlobalSearch", "mountGlobalSearchButton",
@@ -54,6 +56,9 @@ def test_old_search_implementation_deleted():
 
 
 def test_host_merges_backend_via_single_adapter_channel():
+    # ci-i: palette host modularized to lazy global-search asset.
+    host_all = AUTHOR + (ROOT / "ui2-clean/assets/global-search.js") \
+        .read_text(encoding="utf-8")
     for term in ("JarvisAdapter.globalSearch(q,10,",
                  "curSpaceId()", "function globalSearch(query, limit, spaceId)",
                  'g:"员工"', 'g:"对话"', 'g:"任务"',
@@ -61,15 +66,15 @@ def test_host_merges_backend_via_single_adapter_channel():
                  "workbench-", "goBot(botId)", 'goView("work")',
                  "部分后端搜索未返回", "后端搜索未连接",
                  "onQuery:collect", "onPick:pick"):
-        assert term in AUTHOR, term
+        assert term in host_all, term
     # Adapter globalSearch carries tasks from the real task ledger.
     for term in ('job("tasks", listTasks(undefined, spaceId)', "tasks: []",
                  "r.title || r.instruction || r.name"):
-        assert term in AUTHOR, term
+        assert term in host_all, term
     # Keyboard open stays the single host shortcut; menu morphology
     # (工作/组织架构/连接模型/设置, 用量 only inside settings) kept.
-    assert 'String(ev.key).toLowerCase()==="k"' in AUTHOR
-    assert '["用量","usage"]' in AUTHOR
+    assert 'String(ev.key).toLowerCase()==="k"' in host_all
+    assert '["用量","usage","设置"]' in host_all
 
 
 def test_counts_and_bundle_invariants():

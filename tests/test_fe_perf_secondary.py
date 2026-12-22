@@ -41,8 +41,8 @@ def test_entry_does_not_statically_import_secondary():
 
 def test_loader_proxies_and_chunks_exist():
     loader = (WB / "secondary-loader.ts").read_text(encoding="utf-8")
-    assert "assets/secondary-islands.js" in loader
-    assert "assets/calendar-island.js" in loader
+    assert 'lazyImport<SecondaryModule>("secondary-islands.js")' in loader
+    assert 'lazyImport<SecondaryModule>("calendar-island.js")' in loader
     for mount in MOUNTS:
         assert mount in loader, mount
     chunk = (WB / "secondary-chunk.tsx").read_text(encoding="utf-8")

@@ -84,8 +84,11 @@ class TestCompleteness:
         assert not unclassified, f"未分类的内核动作：{unclassified}"
         assert not stale, f"注册表中有已不存在的动作：{stale}"
 
-    def test_total_is_49(self):
-        assert len(KERNEL_ACTION_RISK) == 49
+    def test_total_is_51(self):
+        # 49 + resource.account_spend (LOW) + memory.claim_global_legacy
+        # (HIGH, cross-Space ownership change) = 51 decorated actions,
+        # cross-checked against the AST scan in the test above.
+        assert len(KERNEL_ACTION_RISK) == 51
 
 
 # --------------------------------------------------------------------------- #
@@ -107,7 +110,7 @@ class TestTiers:
         assert counts == {
             RiskTier.LOW: 17,
             RiskTier.MEDIUM: 13,
-            RiskTier.HIGH: 17,
+            RiskTier.HIGH: 19,
             RiskTier.CRITICAL: 2,
         }, counts
 

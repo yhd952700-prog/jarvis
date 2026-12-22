@@ -371,6 +371,46 @@ FRONTEND_COMPONENTS = (
      "pkg:npm/@tanstack/react-table@8.21.3",
      _FRONTEND_ISLANDS_DESC, "https://github.com/TanStack/table",
      None),
+    # ci-i 2026-12-21: xterm terminal + file-preview chunk deps were
+    # registered in oss-registry/package-lock but missing here, so the
+    # committed SBOM silently omitted shipped frontend components.
+    ("@xterm/xterm", "6.0.0", "MIT",
+     "pkg:npm/%40xterm/xterm@6.0.0",
+     "Frontend lazy xterm terminal chunk dependency "
+     "(ui2-clean/assets/xterm-terminal.js)",
+     "https://github.com/xtermjs/xterm.js", None),
+    ("@xterm/addon-fit", "0.11.0", "MIT",
+     "pkg:npm/%40xterm/addon-fit@0.11.0",
+     "Frontend lazy xterm terminal chunk dependency "
+     "(ui2-clean/assets/xterm-terminal.js)",
+     "https://github.com/xtermjs/xterm.js", None),
+    ("pdfjs-dist", "6.5.438", "Apache-2.0",
+     "pkg:npm/pdfjs-dist@6.5.438",
+     "Frontend lazy file-preview chunk dependency "
+     "(ui2-clean/assets/file-preview.js)",
+     "https://github.com/mozilla/pdf.js", None),
+    ("read-excel-file", "9.3.30", "MIT",
+     "pkg:npm/read-excel-file@9.3.30",
+     "Frontend lazy file-preview chunk dependency "
+     "(ui2-clean/assets/file-preview.js)",
+     "https://gitlab.com/catamphetamine/read-excel-file", None),
+    ("papaparse", "5.7.2", "MIT",
+     "pkg:npm/papaparse@5.7.2",
+     "Frontend lazy file-preview chunk dependency "
+     "(ui2-clean/assets/file-preview.js)",
+     "https://github.com/mholt/PapaParse", None),
+    ("fflate", "0.8.4", "MIT", "pkg:npm/fflate@0.8.4",
+     "Frontend lazy file-preview chunk transitive dependency",
+     None, "ui2-clean/assets/file-preview.js lazy chunk"),
+    ("saxen", "12.1.0", "MIT", "pkg:npm/saxen@12.1.0",
+     "Frontend lazy file-preview chunk transitive dependency",
+     None, "ui2-clean/assets/file-preview.js lazy chunk"),
+    ("unzipper-esm", "0.13.3", "MIT", "pkg:npm/unzipper-esm@0.13.3",
+     "Frontend lazy file-preview chunk transitive dependency",
+     None, "ui2-clean/assets/file-preview.js lazy chunk"),
+    ("worker-f", "0.1.26", "MIT", "pkg:npm/worker-f@0.1.26",
+     "Frontend lazy file-preview chunk transitive dependency",
+     None, "ui2-clean/assets/file-preview.js lazy chunk"),
     ("three", "0.187.0", "MIT",
      "pkg:npm/three@0.187.0",
      "Frontend lazy 3D Living office chunk dependency "
