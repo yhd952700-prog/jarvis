@@ -18540,3 +18540,113 @@ def test_reap_prune_verdict_survives_transient_failure():
                 proc.wait(timeout=5)
         sup.stop()
         wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+def test_failed_orphan_gate_verdict_survives_transient_failure():
+    # 176B: 175B guarded the reap helpers' prune verdicts,
+    # but the monitor loop's own survivor verdicts stayed
+    # bare: the orphan-only FAILED gate (121B), the cleanup
+    # STOPPED exit/prune (153B), and _failed_orphan_standing
+    # all read _survivor_alive unguarded. A transient verdict
+    # failure at the FAILED gate killed the monitor, and the
+    # death landing's own bare verdict then propagated out
+    # of the handler, so no cleanup/orphan reaper ever stood
+    # and the orphan beside the FAILED truth was dropped
+    # unsupervised. Doubt must read standing (164B/175B
+    # terms): keep reaping under the FAILED truth and let
+    # the next cadence re-measure; never return, never die.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=0,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    real_kill = sup._kill_child
+    real_alive = sup._survivor_alive
+    held = [True]
+    armed = [False]
+    verdict_failures = [0]
+
+    def held_kill(child, wait_s=5.0):
+        if held[0] and child.proc is orphan:
+            return False
+        return real_kill(child, wait_s=wait_s)
+
+    def flaky_alive(child):
+        if (armed[0] and child is not None
+                and child.proc is orphan):
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient gate verdict failure")
+        return real_alive(child)
+
+    sup._kill_child = held_kill  # type: ignore[method-assign]
+    sup._survivor_alive = flaky_alive  # type: ignore[method-assign]
+    try:
+        assert sup.health()["status"] == "ok"
+        with sup._lock:
+            sup._survivors.append(_Child(proc=orphan, token="x"))
+            generation = sup._generation
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # Crash the serving child: zero budget lands FAILED
+        # beside the held orphan (121B orphan-only reap).
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.state is SupervisorState.FAILED
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        assert orphan.poll() is None, sup.status()
+        # Direct face: the standing verdict itself rides
+        # over a transient failure and reads standing.
+        armed[0] = True
+        assert sup._failed_orphan_standing(generation) is True
+        assert verdict_failures[0] >= 1
+        # The monitor gate verdict now fails on every read:
+        # the monitor must stay alive reaping under the
+        # FAILED truth, not die and drop the orphan.
+        assert wait_until(
+            lambda: verdict_failures[0] >= 5,
+            timeout_s=10.0), verdict_failures
+        time.sleep(0.5)
+        assert sup.state is SupervisorState.FAILED
+        assert orphan.poll() is None
+        # Verdict heals and the orphan becomes killable: the
+        # same monitor reaps it, FAILED truth unchanged.
+        armed[0] = False
+        held[0] = False
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=15.0), sup.status()
+        assert sup.state is SupervisorState.FAILED, sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        assert sup.pid is None, sup.status()
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        armed[0] = False
+        held[0] = False
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if "_survivor_alive" in sup.__dict__:
+            del sup.__dict__["_survivor_alive"]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()

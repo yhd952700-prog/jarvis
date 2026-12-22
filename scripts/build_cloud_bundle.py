@@ -467,6 +467,14 @@ _IGNORE_PATTERNS = (
     "__pycache__", "*.pyc", "*.pyo",
     "*.sqlite3", "*.sqlite3-wal", "*.sqlite3-shm",
     "*.db", "*.db-wal", "*.db-shm",
+    # JS/TS 测试文件（vendor 上游 test/spec）不进任何交付包，与
+    # packaging/stage_payload.SOURCE_TEST_EXCLUDES 同口径：上游
+    # 脱敏用例的假密钥串会触发卫生门误报，运行时亦从不加载。
+    "*.test.ts", "*.spec.ts", "*.test.tsx", "*.spec.tsx",
+    "*.test.mts", "*.spec.mts", "*.test.cts", "*.spec.cts",
+    "*.test.js", "*.spec.js", "*.test.jsx", "*.spec.jsx",
+    "*.test.mjs", "*.spec.mjs", "*.test.cjs", "*.spec.cjs",
+    "__tests__",
 )
 _IGNORED = shutil.ignore_patterns(*_IGNORE_PATTERNS)
 

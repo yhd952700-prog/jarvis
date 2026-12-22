@@ -2794,6 +2794,21 @@
       "sbom_component_name": "paperclip/dual-engine-tick-trigger-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/local_handlers.py Python judgement deleted (interval chain judgement (time-slot derivation floor(epoch / interval), slot-derived job_key %g segment, slot start epoch, next strictly-future slot, seed slot choice, surviving-chain eligibility and per-handler minimum interval gate) moved to TS sole authority; adapter extracts typed facts only, datetime/tzinfo/timestamp/float/dict-get/fromisoformat/timedelta probes, scheduler, enqueue/converge and audit stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-interval-chain-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS interval-chain judgement preserved (CPython float floor division and int conversion, %g segment, strictly-future next slot at microsecond resolution, payload interval exact equality and run_at window, NaN passes minimum gate).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/interval-chain-judgement.ts (IPC scheduler.interval_chain; Python adapter src/dual_engine/interval_chain_judgement.py + src/tasks/local_handlers.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-interval-chain-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

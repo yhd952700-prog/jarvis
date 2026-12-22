@@ -181,6 +181,28 @@ from src.upgrade.console_contract import (  # noqa: E402
 #: 随程序走的源码目录。
 SOURCE_DIRS: Tuple[str, ...] = ("src",)
 
+#: ``src/`` 整树复制时排除的 JS/TS 测试文件。vendor 进 ``src/`` 的
+#: 上游包（如 OpenClaw TS runtime）自带 ``*.test.ts``，上游 tsconfig
+#: 本就 exclude 它们、运行时从不加载；随包只会白占体积，还会让上游
+#: 脱敏用例里的顺序数字假密钥串触发交付树卫生门「疑似明文密钥」
+#: 中止构建（2026-12-22 Windows run 51113817190）。sidecar 复制
+#: 早已排除 ``*.test.ts``，此处与之同口径并覆盖 spec/JS 变体与
+#: ``__tests__`` 目录，防下一个 vendor 包同类复发。Python 生产
+#: 模块（如 ``src/integrations/test_field.py``）不在排除面。
+#: ``build_release`` 的探测树复制必须用同一清单（回归钉子见
+#: ``tests/test_payload_test_file_exclusion.py``）。
+SOURCE_TEST_EXCLUDES: Tuple[str, ...] = (
+    "*.test.ts", "*.spec.ts",
+    "*.test.tsx", "*.spec.tsx",
+    "*.test.mts", "*.spec.mts",
+    "*.test.cts", "*.spec.cts",
+    "*.test.js", "*.spec.js",
+    "*.test.jsx", "*.spec.jsx",
+    "*.test.mjs", "*.spec.mjs",
+    "*.test.cjs", "*.spec.cjs",
+    "__tests__",
+)
+
 #: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
 #: tests/test_installer_required_files.py）。打包时对这 19 项逐项算 SHA256
@@ -2510,8 +2532,9 @@ def build(out_dir: Path, version: str, prune: bool = True,
 
     print("[2/5] 复制源码与配置")
     for name in SOURCE_DIRS:
-        count = _copy_tree(REPO_ROOT / name, app_dir / name)
-        print(f"      {name:8s} -> {count} 个文件")
+        count = _copy_tree(REPO_ROOT / name, app_dir / name,
+                           extra_ignore=SOURCE_TEST_EXCLUDES)
+        print(f"      {name:8s} -> {count} 个文件（已剔除 JS/TS 测试文件）")
     count = _copy_config(REPO_ROOT / "config", app_dir / "config")
     print(f"      config   -> {count} 个文件（已剔除凭据/私钥/容器配置）")
     for name in ROOT_FILES:

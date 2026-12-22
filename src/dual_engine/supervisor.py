@@ -7548,6 +7548,43 @@ class SidecarSupervisor:
                 previous_tick)
             self._capture_supervised_trees()
 
+    def _survivor_standing(self, candidate: _Child) -> bool:
+        """One survivor verdict, doubt reads standing (176B).
+
+        The monitor loop's own verdicts -- the orphan-only
+        FAILED gate (121B), the cleanup STOPPED exit/prune
+        (153B), _failed_orphan_standing -- stayed bare after
+        175B guarded the reap helpers' prunes: a transient
+        _survivor_alive failure killed the monitor, and the
+        death landing's bare verdict propagated out of the
+        handler, so no reaper ever stood over the orphan.
+        One guarded authority for every loop verdict: a
+        failed read keeps the survivor standing and the
+        next cadence re-measures it (164B/175B terms)."""
+        try:
+            return self._survivor_alive(candidate)
+        except Exception:
+            logger.exception(
+                "dual-engine survivor verdict failed; "
+                "retrying")
+            return True
+
+    def _any_survivor_standing(
+            self, candidates) -> bool:
+        return any(
+            self._survivor_standing(candidate)
+            for candidate in candidates)
+
+    def _prune_survivors_locked(self) -> None:
+        """Drop measured-dead survivors; caller holds _lock.
+
+        Doubt keeps the survivor standing (175B prune,
+        176B single authority for the reap / blocked-reap /
+        cleanup prunes)."""
+        self._survivors = [
+            candidate for candidate in self._survivors
+            if self._survivor_standing(candidate)]
+
     def _reap_orphans(self, generation: int) -> None:
         """Retry the kill of survivors beside the reported child.
 
@@ -7586,25 +7623,9 @@ class SidecarSupervisor:
             if generation != self._generation:
                 return
             # Prune verdict twin of the kill guard above
-            # (175B): 160B guarded the per-survivor kill and
-            # 174B the stop tick's prune, but this prune
-            # still propagated a transient verdict failure
-            # out of the monitor loop / wait-segment tick,
-            # killing the monitor over a healthy RUNNING
-            # child. Doubt reads standing (164B terms);
-            # the next cadence re-measures it.
-            kept = []
-            for candidate in self._survivors:
-                try:
-                    alive = self._survivor_alive(candidate)
-                except Exception:
-                    logger.exception(
-                        "dual-engine orphan survivor "
-                        "verdict failed; retrying")
-                    alive = True
-                if alive:
-                    kept.append(candidate)
-            self._survivors = kept
+            # (175B, 176B single authority): doubt reads
+            # standing; the next cadence re-measures it.
+            self._prune_survivors_locked()
             if (not self._survivors
                     and self._state is SupervisorState.RUNNING
                     and not self._health_probe_failures
@@ -7653,21 +7674,9 @@ class SidecarSupervisor:
                         "dual-engine blocked-survivor reap "
                         "failed; retrying")
         with self._lock:
-            # Blocked-reap prune twin (175B): same bare
-            # verdict as _reap_orphans, same doubt-reads-
-            # standing guard.
-            kept = []
-            for candidate in self._survivors:
-                try:
-                    alive = self._survivor_alive(candidate)
-                except Exception:
-                    logger.exception(
-                        "dual-engine blocked survivor "
-                        "verdict failed; retrying")
-                    alive = True
-                if alive:
-                    kept.append(candidate)
-            self._survivors = kept
+            # Blocked-reap prune twin (175B, 176B single
+            # authority): doubt reads standing.
+            self._prune_survivors_locked()
         return self._survivors_all_dead(child)
 
     def _generation_current(self, generation: int) -> bool:
@@ -7689,9 +7698,10 @@ class SidecarSupervisor:
                     or self._emergency_stopped:
                 return False
             survivors = list(self._survivors)
-        return any(
-            self._survivor_alive(candidate)
-            for candidate in survivors)
+        # Doubt reads standing (176B): a transient verdict
+        # failure must not retire the reap or kill the
+        # monitor asking.
+        return self._any_survivor_standing(survivors)
 
     def _land_failed_monitor_owned(self, generation: int) -> None:
         """Land FAILED from the monitor, owner before notify (129B).
@@ -7988,9 +7998,13 @@ class SidecarSupervisor:
                         # monitor must not silently respawn and
                         # clear that truth. Blocked/cleanup FAILED
                         # is different: the monitor owns the reap.
-                        if emergency or not any(
-                                self._survivor_alive(candidate)
-                                for candidate in survivors):
+                        # Doubt reads standing (176B): a
+                        # transient verdict failure keeps
+                        # the orphan-only reap alive instead
+                        # of killing the monitor that owns it.
+                        if emergency or not (
+                                self._any_survivor_standing(
+                                    survivors)):
                             return
                         # Orphan-only FAILED (121B): the orphan
                         # beside the serving child was this
@@ -8119,9 +8133,13 @@ class SidecarSupervisor:
                     # only. Exit once every survivor and
                     # pump is gone, clearing only our own
                     # pointer/flags.
-                    if any(
-                            self._survivor_alive(candidate)
-                            for candidate in survivors) or (
+                    # Doubt reads standing (176B): a
+                    # transient verdict failure keeps the
+                    # cleanup reaper owning the orphan
+                    # instead of killing it over the
+                    # STOPPED truth.
+                    if self._any_survivor_standing(
+                            survivors) or (
                             self._pump_threads_alive(
                                 (child, *survivors))):
                         self._stop_event.wait(0.05)
@@ -8130,10 +8148,7 @@ class SidecarSupervisor:
                         if generation != self._generation:
                             return
                         self._cleanup_survivor_only = False
-                        self._survivors = [
-                            candidate
-                            for candidate in self._survivors
-                            if self._survivor_alive(candidate)]
+                        self._prune_survivors_locked()
                         if self._monitor is (
                                 threading.current_thread()):
                             self._monitor = None

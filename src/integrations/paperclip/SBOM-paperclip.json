@@ -3753,6 +3753,29 @@
         "src/tasks/timing_trigger.py"
       ],
       "wiring_status": "wired default on: tick-trigger judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated interval chain verdict)",
+      "jarvis_path": "src/dual_engine/interval_chain_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/interval_chain_judgement.py",
+        "sidecar/src/interval-chain-judgement.ts",
+        "src/tasks/local_handlers.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 176th batch A (2026-12-22): interval chain judgement (time-slot derivation floor(epoch / interval), slot-derived job_key %g segment, slot start epoch, next strictly-future slot, seed slot choice, surviving-chain eligibility and per-handler minimum interval gate) moved to TS sole authority sidecar/src/interval-chain-judgement.ts (IPC scheduler.interval_chain, global_legacy envelope); Python judgement in src/tasks/local_handlers.py deleted, adapter extracts typed facts only, probes/scheduler/enqueue/converge/audit stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/interval-chain-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/local_handlers.py"
+      ],
+      "wiring_status": "wired default on: interval-chain judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

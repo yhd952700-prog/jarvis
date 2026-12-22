@@ -893,6 +893,25 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\.dotnet"
     StrCpy $R0 1
   ${EndIf}
+  ; 包管理器全局家目录根精确同拒（第一百七十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Composer（$R3=APPDATA，Composer Windows
+  ; 家目录：auth.json 仓库凭证、全局 config 与
+  ; vendor/bin）、$R3\npm（npm Windows 全局
+  ; prefix：node_modules 全局包与命令 shims）、
+  ; $R4\pnpm（$R4=LOCALAPPDATA，PNPM_HOME：
+  ; pnpm 本体、全局包、shims 与 store）与
+  ; $PROFILE\.gem（RubyGems credentials API key
+  ; 与用户 gems）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删全局包、shims 与注册表凭证，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; $R3/$R4 空串不误拒。
+  ${If} ${DIR} == "$R3\Composer"
+  ${OrIf} ${DIR} == "$R3\npm"
+  ${OrIf} ${DIR} == "$R4\pnpm"
+  ${OrIf} ${DIR} == "$PROFILE\.gem"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

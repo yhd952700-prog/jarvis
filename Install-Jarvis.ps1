@@ -659,6 +659,22 @@ function Assert-SafeInstallDir([string]$Path) {
   # 即拒；专用子目录（.bun\JarvisData、
   # Volta\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
+  # 包管理器全局家目录根精确同拒（第一百七十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 175C 拒运行时版本管理根，但包管理器全局家目录根
+  # %APPDATA%\Composer（Composer Windows 家目录：
+  # auth.json 仓库凭证、全局 config 与 vendor/bin）、
+  # %APPDATA%\npm（npm Windows 全局 prefix：
+  # node_modules 全局包与命令 shims）、
+  # %LOCALAPPDATA%\pnpm（PNPM_HOME：pnpm 本体、
+  # 全局包、shims 与 store）与 %USERPROFILE%\.gem
+  # （RubyGems credentials API key 与用户 gems）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 全局包整树，卸载递归删连带删全局包、shims 与
+  # 注册表凭证，再无恢复。精确相等即拒；专用子目录
+  # （Composer\JarvisData、pnpm\JarvisData）与
+  # 普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -814,7 +830,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".bun" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Volta" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".pyenv" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".dotnet" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".dotnet" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Composer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "npm" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "pnpm" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gem" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1521,6 +1541,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 即拒；专用子目录（.bun\JarvisData、
   # Volta\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
+  # 包管理器全局家目录根精确同拒（第一百七十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 175C 拒运行时版本管理根，但包管理器全局家目录根
+  # %APPDATA%\Composer（Composer Windows 家目录：
+  # auth.json 仓库凭证、全局 config 与 vendor/bin）、
+  # %APPDATA%\npm（npm Windows 全局 prefix：
+  # node_modules 全局包与命令 shims）、
+  # %LOCALAPPDATA%\pnpm（PNPM_HOME：pnpm 本体、
+  # 全局包、shims 与 store）与 %USERPROFILE%\.gem
+  # （RubyGems credentials API key 与用户 gems）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 全局包整树，卸载递归删连带删全局包、shims 与
+  # 注册表凭证，再无恢复。精确相等即拒；专用子目录
+  # （Composer\JarvisData、pnpm\JarvisData）与
+  # 普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -1676,7 +1712,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".bun" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Volta" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".pyenv" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".dotnet" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".dotnet" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Composer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "npm" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "pnpm" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gem" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

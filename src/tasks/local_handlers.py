@@ -46,7 +46,9 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass as _dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from typing import Any, Callable, Dict, List, Optional
 
 from src.backup.auto_backup import (
@@ -57,6 +59,7 @@ from src.backup.auto_backup import (
 from src.common.engines import data_dir
 from src.common.env_parse import env_interval_seconds
 from src.data_retention import prune_all, retention_settings
+from src.dual_engine import interval_chain_judgement as _interval_chain
 from src.tasks.cost_anomaly_job import (
     COST_ANOMALY_JOB,
     _make_cost_anomaly_handler,
@@ -123,6 +126,203 @@ DEFAULT_BOT_PATROL_SECONDS = 300.0
 MIN_BOT_PATROL_SECONDS = 30.0
 
 
+
+# --- interval chain judgement adapter (dual-engine 176A) ---
+# Judgement sole authority is the TS core
+# sidecar/src/interval-chain-judgement.ts (IPC
+# scheduler.interval_chain, global_legacy envelope); the
+# former Python judgement below was deleted. This adapter
+# only extracts typed facts (epoch/interval numeric facts,
+# microsecond facts, probe error presence) in the old
+# evaluation order and refills prefixes / datetimes /
+# exception text locally. Core unavailable fails closed:
+# no slot, key or eligibility verdict is fabricated.
+# Narrowing registered: non-standard operands (evil
+# objects, subclasses) keep their Python probes locally;
+# the TS core selects the error source and verdict.
+
+_EPOCH_NAIVE = datetime(1970, 1, 1)
+
+
+def _float_fact(value: float) -> dict[str, Any]:
+    if value != value:
+        return {"kind": "nan"}
+    if value == float("inf"):
+        return {"kind": "inf"}
+    if value == float("-inf"):
+        return {"kind": "neg_inf"}
+    return {"kind": "float", "value": value}
+
+
+def _num_fact(value: Any) -> dict[str, Any] | None:
+    """Typed numeric fact, or None for a probe operand."""
+    kind = type(value)
+    if kind is bool:
+        return {"kind": "bool", "value": value}
+    if kind is int:
+        return {"kind": "int", "value": str(value)}
+    if kind is float:
+        return _float_fact(value)
+    if kind is Fraction:
+        return {
+            "kind": "rational",
+            "num": str(value.numerator),
+            "den": str(value.denominator),
+        }
+    if kind is Decimal:
+        if value.is_finite():
+            num, den = value.as_integer_ratio()
+            return {
+                "kind": "decimal_rational",
+                "num": str(num),
+                "den": str(den),
+            }
+        special = (
+            "nan" if value.is_nan()
+            else "inf" if value > 0 else "neg_inf"
+        )
+        return {"kind": "decimal", "special": special}
+    return None
+
+
+def _epoch_from_fact(fact: dict[str, Any]) -> float:
+    kind = fact.get("kind")
+    if kind == "nan":
+        return float("nan")
+    if kind == "inf":
+        return float("inf")
+    if kind == "neg_inf":
+        return float("-inf")
+    return float(fact["value"])
+
+
+def _raise_verdict(
+    verdict: dict[str, Any],
+    sources: dict[str, BaseException],
+    *,
+    interval: Any = None,
+) -> None:
+    """Raise the exception the TS verdict selects; returns
+    only when the verdict is not an error verdict."""
+    action = verdict.get("action")
+    if action == "raise":
+        source = str(verdict.get("source"))
+        exc = sources.get(source)
+        if exc is not None:
+            raise exc
+        raise _interval_chain.IntervalChainContractError(
+            f"interval chain probe source missing: {source}"
+        )
+    if action == "raise_zero_div":
+        raise ZeroDivisionError("float floor division by zero")
+    if action == "raise_value":
+        raise ValueError("cannot convert float NaN to integer")
+    if action == "raise_overflow":
+        messages = {
+            "inf_int": "cannot convert float infinity to integer",
+            "int_too_large": "int too large to convert to float",
+            "fraction_float_overflow": (
+                "integer division result too large for a float"
+            ),
+        }
+        raise OverflowError(
+            messages.get(str(verdict.get("message_kind")), "overflow")
+        )
+    if action == "raise_type":
+        messages = {
+            "decimal_interval": (
+                "unsupported operand type(s) for //: "
+                "'float' and 'decimal.Decimal'"
+            ),
+            "decimal_mul_float": (
+                "unsupported operand type(s) for *: "
+                "'decimal.Decimal' and 'float'"
+            ),
+            "float_mul_decimal": (
+                "unsupported operand type(s) for *: "
+                "'float' and 'decimal.Decimal'"
+            ),
+            "fraction_mul_decimal": (
+                "unsupported operand type(s) for *: "
+                "'Fraction' and 'decimal.Decimal'"
+            ),
+            "decimal_mul_fraction": (
+                "unsupported operand type(s) for *: "
+                "'decimal.Decimal' and 'Fraction'"
+            ),
+            "product_decimal": (
+                "'decimal.Decimal' object cannot be "
+                "interpreted as an integer"
+            ),
+            "product_fraction": (
+                "'Fraction' object cannot be interpreted "
+                "as an integer"
+            ),
+        }
+        raise TypeError(
+            messages.get(str(verdict.get("message_kind")), "type error")
+        )
+    if action == "raise_invalid_operation":
+        raise InvalidOperation(
+            "[<class 'decimal.InvalidOperation'>]"
+        )
+    if action == "raise_timedelta":
+        # Refill the exact platform exception locally.
+        timedelta(seconds=interval)
+        raise OverflowError("timedelta out of range")
+    if action == "raise_slot_start":
+        # Constructing the datetime surfaces the exact
+        # platform error the old code raised.
+        datetime.fromtimestamp(
+            _epoch_from_fact(verdict["epoch"]), tz=UTC
+        )
+        raise OverflowError("timestamp out of range")
+
+
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    return _interval_chain.judge(method, params)
+
+
+def _aware_epoch(now: datetime) -> float:
+    aware = now if now.tzinfo is not None else now.replace(
+        tzinfo=UTC
+    )
+    return aware.timestamp()
+
+
+def _naive_utc(now: datetime) -> datetime:
+    return (
+        now
+        if now.tzinfo is None
+        else now.astimezone(UTC).replace(tzinfo=None)
+    )
+
+
+def _naive_us(naive: datetime) -> int:
+    delta = naive - _EPOCH_NAIVE
+    return (
+        (delta.days * 86400 + delta.seconds) * 1000000
+        + delta.microseconds
+    )
+
+
+def _check_min_interval(
+    interval: float, minimum: float, *, suffix_s: bool
+) -> None:
+    verdict = _judge(
+        "min_gate",
+        {
+            "interval": _float_fact(interval),
+            "minimum": _float_fact(minimum),
+            "suffix_s": suffix_s,
+        },
+    )
+    if verdict.get("action") == "raise_value":
+        suffix = "s" if verdict.get("suffix_s") else ""
+        raise ValueError(
+            f"interval_seconds must be >= {verdict['segment']}{suffix}"
+        )
+
 def heartbeat_interval_seconds() -> float:
     """``JARVIS_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
     return env_interval_seconds("JARVIS_LOCAL_HEARTBEAT_INTERVAL", DEFAULT_HEARTBEAT_SECONDS, MIN_HEARTBEAT_SECONDS)
@@ -133,21 +333,128 @@ def interval_slot(now: datetime, interval_seconds: float) -> int:
 
     ``now`` naive 按 UTC 理解（排程器的时钟就是 naive UTC）。
     间隔链（heartbeat / email_poll / routine_triggers / bot_patrol）
-    共用这一套 slot 派生，key 只差前缀。
+    共用这一套 slot 派生，key 只差前缀。判定唯一权威是 TS
+    核心（双引擎 176A），本函数只提取事实。
     """
-    aware = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
-    return int(aware.timestamp() // interval_seconds)
+    sources: dict[str, BaseException] = {}
+    params: dict[str, Any] = {}
+    try:
+        epoch = _aware_epoch(now)
+    except Exception as exc:
+        sources["now"] = exc
+        params["now_error"] = type(exc).__name__
+        epoch = 0.0
+    params["epoch"] = _float_fact(epoch)
+    fact = _num_fact(interval_seconds)
+    probe_result: Any = None
+    probe_ok = False
+    if fact is None:
+        if "now" not in sources:
+            try:
+                probe_result = epoch // interval_seconds
+                probe_ok = True
+            except Exception as exc:
+                sources["interval"] = exc
+                params["interval_error"] = type(exc).__name__
+        fact = {"kind": "probe"}
+    params["interval"] = fact
+    verdict = _judge("slot", params)
+    if verdict.get("action") == "raise" and probe_ok:
+        return int(probe_result)
+    _raise_verdict(verdict, sources)
+    return int(verdict["slot"])
 
 
 def interval_job_key(key_prefix: str, interval_seconds: float, slot: int) -> str:
-    """slot 派生 job_key；带 interval 段，配置改间隔后旧 key 不撞新链。"""
-    return f"{key_prefix}:{interval_seconds:g}:{slot}"
+    """slot 派生 job_key；带 interval 段，配置改间隔后旧 key 不撞新链。
+
+    %g 段与 slot 文本判定在 TS 核心（双引擎 176A）；前缀是
+    本地标识符，不进 IPC。
+    """
+    sources: dict[str, BaseException] = {}
+    params: dict[str, Any] = {}
+    try:
+        prefix_text = f"{key_prefix}"
+    except Exception as exc:
+        sources["prefix"] = exc
+        params["prefix_error"] = type(exc).__name__
+        prefix_text = ""
+    fact = _num_fact(interval_seconds)
+    if fact is None or fact["kind"] in ("rational", "decimal_rational", "decimal"):
+        if "prefix" not in sources:
+            try:
+                segment = f"{interval_seconds:g}"
+                fact = {"kind": "probe", "segment": segment}
+            except Exception as exc:
+                sources["interval"] = exc
+                params["interval_error"] = type(exc).__name__
+                fact = {"kind": "probe"}
+        else:
+            fact = {"kind": "probe"}
+    params["interval"] = fact
+    slot_fact = _num_fact(slot)
+    slot_deferred = False
+    if slot_fact is None or slot_fact["kind"] not in ("int", "bool"):
+        # Defer the slot format probe until the TS core has
+        # judged the interval segment (old f-string order:
+        # an interval format error never reaches the slot).
+        slot_fact = {"kind": "probe"}
+        slot_deferred = not sources
+    params["slot"] = slot_fact
+    verdict = _judge("key", params)
+    if (
+        slot_deferred
+        and verdict.get("action") == "raise"
+        and verdict.get("source") == "slot"
+    ):
+        try:
+            params["slot"] = {"kind": "probe", "text": f"{slot}"}
+        except Exception as exc:
+            sources["slot"] = exc
+            params["slot_error"] = type(exc).__name__
+        verdict = _judge("key", params)
+    _raise_verdict(verdict, sources)
+    return f"{prefix_text}:{verdict['suffix']}"
 
 
 def interval_slot_start(slot: int, interval_seconds: float) -> datetime:
-    """slot 起点（naive UTC，与排程器存库口径一致）。"""
+    """slot 起点（naive UTC，与排程器存库口径一致）。
+
+    起点 epoch 判定在 TS 核心（双引擎 176A）；datetime
+    构造留本地，平台错误原样上抛。
+    """
+    sources: dict[str, BaseException] = {}
+    params: dict[str, Any] = {}
+    slot_fact = _num_fact(slot)
+    interval_fact = _num_fact(interval_seconds)
+    probe_result: Any = None
+    probe_ok = False
+    if slot_fact is None or interval_fact is None:
+        try:
+            probe_result = datetime.fromtimestamp(
+                slot * interval_seconds, tz=UTC
+            ).replace(tzinfo=None)
+            probe_ok = True
+        except Exception as exc:
+            role = "slot" if slot_fact is None else "interval"
+            sources[role] = exc
+            params[f"{role}_error"] = type(exc).__name__
+        if slot_fact is None:
+            slot_fact = {"kind": "probe"}
+        if interval_fact is None:
+            interval_fact = {"kind": "probe"}
+    params["slot"] = slot_fact
+    params["interval"] = interval_fact
+    verdict = _judge("slot_start", params)
+    if verdict.get("action") == "raise" and probe_ok:
+        return probe_result
+    _raise_verdict(verdict, sources)
+    if "epoch_int" in verdict:
+        return datetime.fromtimestamp(
+            int(verdict["epoch_int"]), tz=UTC
+        ).replace(tzinfo=None)
     return datetime.fromtimestamp(
-        slot * interval_seconds, tz=timezone.utc
+        _epoch_from_fact(verdict["epoch"]), tz=UTC
     ).replace(tzinfo=None)
 
 
@@ -160,17 +467,57 @@ def _next_interval_slot(
     slot，下一跳 key 会与本行自身去重而断链；故保证严格在未来。
     handler 迟跑/重试时仍指向同一下一 slot，入队去重，不断链不
     双链（旧实现按 ``now + interval`` 派生 key，时刻不同即多链）。
+    判定唯一权威是 TS 核心（双引擎 176A）。
     """
-    naive_now = (
-        now if now.tzinfo is None
-        else now.astimezone(timezone.utc).replace(tzinfo=None)
-    )
-    slot = interval_slot(now, interval_seconds) + 1
-    run_at = interval_slot_start(slot, interval_seconds)
-    while run_at <= naive_now:
-        slot += 1
-        run_at = interval_slot_start(slot, interval_seconds)
-    return slot, run_at
+    sources: dict[str, BaseException] = {}
+    params: dict[str, Any] = {}
+    naive_now_us = 0
+    epoch = 0.0
+    naive_now = None
+    try:
+        naive_now = _naive_utc(now)
+        epoch = _aware_epoch(now)
+        naive_now_us = _naive_us(naive_now)
+    except Exception as exc:
+        sources["now"] = exc
+        params["now_error"] = type(exc).__name__
+    params["epoch"] = _float_fact(epoch)
+    params["naive_now_us"] = str(naive_now_us)
+    fact = _num_fact(interval_seconds)
+    probe_result: Any = None
+    probe_ok = False
+    if fact is None:
+        if "now" not in sources:
+            # Non-standard operand: probe the old slot
+            # expression; TS selects the error source.
+            try:
+                probe_result = epoch // interval_seconds
+                probe_ok = True
+            except Exception as exc:
+                sources["interval"] = exc
+                params["interval_error"] = type(exc).__name__
+                probe_ok = False
+        fact = {"kind": "probe"}
+    params["interval"] = fact
+    verdict = _judge("next_slot", params)
+    if verdict.get("action") == "raise" and probe_ok:
+        # Evil operand whose floordiv succeeded: finish the
+        # old expression locally (registered narrowing).
+        slot = int(probe_result) + 1
+        run_at = datetime.fromtimestamp(
+            slot * interval_seconds, tz=UTC
+        ).replace(tzinfo=None)
+        while run_at <= naive_now:
+            slot += 1
+            run_at = datetime.fromtimestamp(
+                slot * interval_seconds, tz=UTC
+            ).replace(tzinfo=None)
+        return slot, run_at
+    _raise_verdict(verdict, sources, interval=interval_seconds)
+    run_at = datetime.fromtimestamp(
+        _epoch_from_fact(verdict["epoch"]), tz=UTC
+    ).replace(tzinfo=None)
+    return int(verdict["slot"]), run_at
 
 
 def heartbeat_slot(now: datetime, interval_seconds: float) -> int:
@@ -189,7 +536,7 @@ async def local_heartbeat(
     scheduler: LocalScheduler,
     interval_seconds: float | None = None,
     **_: Any,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Audit a heartbeat and chain the next slot deterministically.
 
     下一跳排到下一个 slot 起点、key 按 slot 派生：本跳迟跑/重试时
@@ -197,8 +544,7 @@ async def local_heartbeat(
     ``now + interval`` 派生 key，重试时刻不同即多一条链）。
     """
     interval = heartbeat_interval_seconds() if interval_seconds is None else float(interval_seconds)
-    if interval < MIN_HEARTBEAT_SECONDS:
-        raise ValueError(f"interval_seconds must be >= {MIN_HEARTBEAT_SECONDS:g}")
+    _check_min_interval(interval, MIN_HEARTBEAT_SECONDS, suffix_s=False)
     scheduler.audit_event(
         "local_scheduler.heartbeat",
         "success",
@@ -222,27 +568,83 @@ async def local_heartbeat(
 
 
 def _interval_chain_eligible(
-    job: Dict[str, Any], *, now: datetime, interval: float
+    job: dict[str, Any], *, now: datetime, interval: float
 ) -> bool:
     """存量链是否可保留：payload 间隔与现行配置一致，且下一跳不远于
     ``now + interval``（远未来行多为旧配置/时钟漂移残留，保留会让
     链长时间静默，宁可取消重播）。legacy key（``start:<now>`` /
     时刻派生）只要满足这两条同样可保留，其 handler 下一跳即转
-    slot key，链自然迁移。"""
+    slot key，链自然迁移。判定唯一权威是 TS 核心（双引擎
+    176A）；两段式调用保旧求值序（间隔不一致时不探 run_at）。
+    """
+    sources: dict[str, BaseException] = {}
+    params: dict[str, Any] = {}
+    payload_interval = 0.0
     try:
-        payload_interval = float((job.get("payload") or {}).get("interval_seconds"))
-    except (TypeError, ValueError):
-        return False
-    if payload_interval != interval:
-        return False
+        raw = (job.get("payload") or {}).get("interval_seconds")
+    except Exception as exc:
+        sources["job"] = exc
+        params["job_error"] = type(exc).__name__
+        raw = None
+    if "job" not in sources:
+        try:
+            payload_interval = float(raw)
+        except (TypeError, ValueError):
+            params["payload_error"] = True
+        except Exception as exc:
+            sources["job"] = exc
+            params["job_error"] = type(exc).__name__
+    params["payload_interval"] = _float_fact(payload_interval)
+    fact = _num_fact(interval)
+    probe_mismatch: bool | None = None
+    if fact is None:
+        if not sources and not params.get("payload_error"):
+            try:
+                probe_mismatch = bool(payload_interval != interval)
+            except Exception as exc:
+                sources["interval"] = exc
+                params["interval_error"] = type(exc).__name__
+        fact = {"kind": "probe"}
+    params["interval"] = fact
+    verdict = _judge("eligible_phase1", params)
+    if verdict.get("action") == "raise" and probe_mismatch is not None:
+        if probe_mismatch:
+            return False
+    else:
+        _raise_verdict(verdict, sources, interval=interval)
+        if verdict.get("eligible") is False:
+            return False
+    # Phase 2: run_at window, probed only after phase 1 passes.
+    sources2: dict[str, BaseException] = {}
+    params2: dict[str, Any] = {"interval": fact}
+    run_at_us = 0
+    now_us = 0
     try:
         run_at = datetime.fromisoformat(str(job.get("run_at")))
     except ValueError:
-        return False
-    if run_at.tzinfo is not None:
-        run_at = run_at.astimezone(timezone.utc).replace(tzinfo=None)
-    naive_now = now if now.tzinfo is None else now.astimezone(timezone.utc).replace(tzinfo=None)
-    return run_at <= naive_now + timedelta(seconds=interval)
+        params2["run_at_parse_error"] = True
+        run_at = None
+    except Exception as exc:
+        sources2["run_at"] = exc
+        params2["run_at_error"] = type(exc).__name__
+        run_at = None
+    if run_at is not None:
+        try:
+            run_at_us = _naive_us(_naive_utc(run_at))
+        except Exception as exc:
+            sources2["run_at"] = exc
+            params2["run_at_error"] = type(exc).__name__
+    if not sources2 and not params2.get("run_at_parse_error"):
+        try:
+            now_us = _naive_us(_naive_utc(now))
+        except Exception as exc:
+            sources2["now"] = exc
+            params2["now_error"] = type(exc).__name__
+    params2["run_at_us"] = str(run_at_us)
+    params2["now_us"] = str(now_us)
+    verdict2 = _judge("eligible_phase2", params2)
+    _raise_verdict(verdict2, sources2, interval=interval)
+    return bool(verdict2["eligible"])
 
 
 def _seed_interval_chain(
@@ -266,11 +668,32 @@ def _seed_interval_chain(
     收敛+播种在排程器单事务内完成，并发 seed 不产生双链。
     """
     now = scheduler.now()
-    if immediate:
-        slot = interval_slot(now, interval)
+    sources: dict[str, BaseException] = {}
+    params: dict[str, Any] = {"immediate": immediate}
+    naive_now_us = 0
+    epoch = 0.0
+    try:
+        if immediate:
+            epoch = _aware_epoch(now)
+        else:
+            naive_now = _naive_utc(now)
+            epoch = _aware_epoch(now)
+            naive_now_us = _naive_us(naive_now)
+    except Exception as exc:
+        sources["now"] = exc
+        params["now_error"] = type(exc).__name__
+    params["epoch"] = _float_fact(epoch)
+    params["naive_now_us"] = str(naive_now_us)
+    params["interval"] = _num_fact(interval) or {"kind": "probe"}
+    verdict = _judge("seed_slot", params)
+    _raise_verdict(verdict, sources, interval=interval)
+    slot = int(verdict["slot"])
+    if verdict.get("seed") == "now":
         seed_run_at = now
     else:
-        slot, seed_run_at = _next_interval_slot(now, interval)
+        seed_run_at = datetime.fromtimestamp(
+            _epoch_from_fact(verdict["epoch"]), tz=UTC
+        ).replace(tzinfo=None)
     result = scheduler.converge_singleton_job(
         job_name,
         seed_job_key=interval_job_key(key_prefix, interval, slot),
@@ -599,8 +1022,7 @@ async def email_poll(
     interval = (
         email_poll_interval_seconds() if interval_seconds is None else float(interval_seconds)
     )
-    if interval < MIN_EMAIL_POLL_SECONDS:
-        raise ValueError(f"interval_seconds must be >= {MIN_EMAIL_POLL_SECONDS:g}s")
+    _check_min_interval(interval, MIN_EMAIL_POLL_SECONDS, suffix_s=True)
     result = await asyncio.to_thread(poll_gmail_once)
     scheduler.audit_event(
         "local_scheduler.email_poll",
@@ -645,8 +1067,7 @@ async def bot_patrol(
         bot_patrol_interval_seconds()
         if interval_seconds is None else float(interval_seconds)
     )
-    if interval < MIN_BOT_PATROL_SECONDS:
-        raise ValueError(f"interval_seconds must be >= {MIN_BOT_PATROL_SECONDS:g}s")
+    _check_min_interval(interval, MIN_BOT_PATROL_SECONDS, suffix_s=True)
     result = await run_patrol_once()
     scheduler.audit_event(
         "local_scheduler.bot_patrol",
@@ -760,8 +1181,9 @@ async def routine_triggers_poll(
         routine_triggers_interval_seconds()
         if interval_seconds is None else float(interval_seconds)
     )
-    if interval < MIN_ROUTINE_TRIGGERS_SECONDS:
-        raise ValueError(f"interval_seconds must be >= {MIN_ROUTINE_TRIGGERS_SECONDS:g}")
+    _check_min_interval(
+        interval, MIN_ROUTINE_TRIGGERS_SECONDS, suffix_s=False
+    )
     store = get_routine_store()
     runner = RoutineRunner(store)
     email_result = await asyncio.to_thread(poll_email_triggers, store, runner)

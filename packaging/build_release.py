@@ -290,7 +290,8 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
 
     # [2/5] 源码与配置（与 stage_payload.build 相同）。
     for name in stage.SOURCE_DIRS:
-        count = stage._copy_tree(REPO_ROOT / name, app_dir / name)
+        count = stage._copy_tree(REPO_ROOT / name, app_dir / name,
+                                 extra_ignore=stage.SOURCE_TEST_EXCLUDES)
         _log(f"      {name:8s} -> {count} 个文件")
     count = stage._copy_config(REPO_ROOT / "config", app_dir / "config")
     _log(f"      config   -> {count} 个文件（已剔除凭据/私钥/容器配置）")

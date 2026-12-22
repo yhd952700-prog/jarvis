@@ -2536,6 +2536,27 @@ begin
       '\.pyenv') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.dotnet') or
+    { 包管理器全局家目录根精确同拒（第一百七十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Composer
+      （Composer Windows 家目录：auth.json 仓库凭证、
+      全局 config 与 vendor/bin）、%APPDATA%\npm
+      （npm Windows 全局 prefix：node_modules 全局包
+      与命令 shims）、%LOCALAPPDATA%\pnpm
+      （PNPM_HOME：pnpm 本体、全局包、shims 与
+      store）与 %USERPROFILE%\.gem（RubyGems
+      credentials API key 与用户 gems）本身三面
+      零覆盖——卸载递归删连带删全局包、shims 与
+      注册表凭证，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Composer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\npm') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\pnpm') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.gem') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3272,6 +3293,27 @@ begin
       '\.pyenv') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.dotnet') or
+    { 包管理器全局家目录根精确同拒（第一百七十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Composer
+      （Composer Windows 家目录：auth.json 仓库凭证、
+      全局 config 与 vendor/bin）、%APPDATA%\npm
+      （npm Windows 全局 prefix：node_modules 全局包
+      与命令 shims）、%LOCALAPPDATA%\pnpm
+      （PNPM_HOME：pnpm 本体、全局包、shims 与
+      store）与 %USERPROFILE%\.gem（RubyGems
+      credentials API key 与用户 gems）本身三面
+      零覆盖——卸载递归删连带删全局包、shims 与
+      注册表凭证，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Composer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\npm') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\pnpm') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.gem') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

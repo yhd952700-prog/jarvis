@@ -11,6 +11,8 @@
   * 安装根下的 ``data`` / ``logs`` 运行目录；
   * ``*.pyc``、``*.pyo``、``*.db``（含 WAL/SHM）、``*.sqlite3``、``*.log``；
   * 凭据文件名（``auth_secrets.json`` 等）与 ``*.key``／``*.pem``；
+  * JS/TS 测试文件（``*.test.*``／``*.spec.*``）：vendor 上游测试
+    本不该进安装包，混入即报专类，不等其假密钥串被密钥正则误报；
   * 形如 ``sk-<20 位以上字母数字>`` 的真实密钥文本。
 
 用法：
@@ -63,6 +65,13 @@ SECRET_PATTERN = re.compile(rb"(?<![A-Za-z0-9_\-])sk-[A-Za-z0-9_\-]{20,}")
 #: 认版，不靠密钥扫描。
 SECRET_SCAN_SKIP_PREFIXES = ("runtime/", "runtime-node/", "go-engine/",
                              "runtime-restic/")
+
+#: JS/TS 测试文件名（vendor 上游测试 / sidecar 测试泄漏）。与
+#: ``stage_payload.SOURCE_TEST_EXCLUDES`` 同口径：组装时排除、本门
+#: 复核，任一路径漏排都在此报专类命中。``runtime/`` 等上游发行
+#: 本体前缀仍按 SECRET_SCAN_SKIP_PREFIXES 豁免（其测试文件另有
+#: site-packages 专查）。
+TEST_SPEC_PATTERN = re.compile(r"\.(?:test|spec)\.[cm]?[tj]sx?$")
 
 #: 可选的外部精确针（把本轮用过、已作废的真实 Key 直接钉死），避免把它
 #: 写进仓库本身。设置 ``JARVIS_KEY_NEEDLE`` 后额外按字面匹配。
@@ -158,6 +167,9 @@ def check(app_root: Path) -> List[Tuple[str, str]]:
             problems.append(("运行产物", rel))
             continue
         if rel.startswith(SECRET_SCAN_SKIP_PREFIXES):
+            continue
+        if TEST_SPEC_PATTERN.search(entry.name):
+            problems.append(("测试文件误入交付树", rel))
             continue
         if _scan_secret(entry, needle):
             problems.append(("疑似明文密钥", rel))
@@ -261,6 +273,11 @@ def main(argv: List[str] | None = None) -> int:
     if "禁忌配置模板" in categories:
         print("    · 禁忌配置模板 → 在 packaging/stage_payload.py 的 CONFIG_EXCLUDES 里"
               "补上对应文件名，再重跑 stage_payload（本门禁与它必须一致）。", file=sys.stderr)
+    if "测试文件误入交付树" in categories:
+        print("    · 测试文件误入交付树 → 检查 packaging/stage_payload.py 的 "
+              "SOURCE_TEST_EXCLUDES 是否覆盖该形态（vendor 上游 test/spec "
+              "一律不进包），补齐后重跑 stage_payload，不要手删 payload。",
+              file=sys.stderr)
     if {"第三方测试目录", "第三方测试文件"} & categories:
         print("    · 第三方测试文件 → 检查 packaging/stage_payload.py 的 _copy_distributions"
               " 是否走了 RECORD 分支；_is_test_artifact 过滤被绕过时先修它，不要手删 payload。",

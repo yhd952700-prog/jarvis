@@ -219,6 +219,7 @@ import { dispatchSystemJobs } from "./system-jobs-judgement.ts";
 import { dispatchIntelWeekly } from "./intel-weekly-judgement.ts";
 import { dispatchCostAnomalyJob } from "./cost-anomaly-job-judgement.ts";
 import { dispatchTickTrigger } from "./tick-trigger-judgement.ts";
+import { dispatchIntervalChain } from "./interval-chain-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -671,6 +672,7 @@ async function dispatch(
     case "system.jobs":
     case "intel.weekly":
     case "cost.anomaly_job":
+    case "scheduler.interval_chain":
     case "scheduler.tick_trigger": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
@@ -1711,6 +1713,12 @@ async function dispatch(
                                               })
                                           : method === "cost.anomaly_job"
                                             ? dispatchCostAnomalyJob({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "scheduler.interval_chain"
+                                            ? dispatchIntervalChain({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
