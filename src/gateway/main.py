@@ -4241,7 +4241,6 @@ def get_app() -> FastAPI:
     app.include_router(a2a_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：a2a（第二批后端能力）完成")
 
-
     # S3-1 resident pump read-only status surface (consumed by S3-4).
     from ..ai.resident_pump import build_pump_router as _build_pump_router
 

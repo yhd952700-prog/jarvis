@@ -50,16 +50,18 @@ def test_switch_side_rerenders_roster_and_clears_models_form():
     assert "renderAll()" in body
     # 切端清非当前端模型表单(已填 Key 不跨端同驻)并失效其缓存
     assert '_mw=$(m?"#models":"#phModels")' in body
-    assert 'delete _mhCache[m?"d":"ph"]' in body
+    assert "if(_mw&&_mw.firstChild)_mw.replaceChildren()" in body
+    assert "renderModels()" in body  # 切端后当前端重渲（_mhCache 已退役）
 
 
 def test_models_render_only_active_side():
     src = INDEX.read_text(encoding="utf-8")
-    body = _body(src, "function renderModels(){", "\nfunction addProvider(")
+    body = _body(src, "function renderModels(){", "\nfunction testProvider(")
     assert 'el=$(mobile?"#phModels":"#models")' in body
     assert 'other=$(mobile?"#models":"#phModels")' in body
     assert 'other.replaceChildren()' in body
-    assert 'delete _mhCache[mobile?"d":"ph"]' in body
+    # 模型表单 island 化：只挂当前端容器，另一端清空不留 Key 表单
+    assert "mountConnectIsland(el,mhSnapshot(),mhBridge())" in body
     # 不得再双份循环渲染
     assert '[[d,"d"],[m,"ph"]]' not in body
 

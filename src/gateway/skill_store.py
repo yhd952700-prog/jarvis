@@ -325,7 +325,6 @@ def _check_conflict(
         raise SkillConflict(message(record))
 
 
-
 class SkillStore(JsonDocumentStoreMixin):
     """技能清单的读写。实例很轻，每个请求 new 一个即可（无进程级缓存）。"""
 
@@ -386,10 +385,10 @@ class SkillStore(JsonDocumentStoreMixin):
         index = int(verdict.get("index", -1))
         return records[index] if index >= 0 else None
 
-
     # ------------------------------------------------------------------ #
     # Mutations
     # ------------------------------------------------------------------ #
+
     def create(
         self,
         *,

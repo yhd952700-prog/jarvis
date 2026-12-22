@@ -33,7 +33,9 @@ def _ratio(fg_hex, bg_hex):
 
 def _tokens():
     html = INDEX.read_text(encoding="utf-8")
-    root = re.search(r":root\{(.*?)\n\}", html, re.S)
+    # 浅色 :root 与深色 html[data-theme="dark"] 两块分开解析：
+    # 深色强调色配深色 --on-accent，混解析会把深色值盖到浅底上误报。
+    root = re.search(r":root\{(.*?)\nhtml\{color-scheme:light\}", html, re.S)
     assert root, "ui2 index.html 缺 :root 令牌块"
     tokens = dict(re.findall(r"(--[\w-]+):(#[0-9a-fA-F]{6})", root.group(1)))
     m = re.search(r"const ACCENTS=\{([^}]+)\}", html)
@@ -77,3 +79,17 @@ def test_ui2_kind_tokens_on_light_surfaces_aa():
     # 白字在强调令牌底上（与 ACCENTS 默认 amber 一致性一并钉住）
     for bg in ("--amber", "--green", "--blue", "--red"):
         assert _ratio("#ffffff", tokens[bg]) >= 4.5, bg
+    # 深色主题：强调底上是 --on-accent 深字（非白字），同 AA 线；
+    # kind 标签在深色 kind 底上亦须 AA。
+    html = INDEX.read_text(encoding="utf-8")
+    dark_m = re.search(
+        r'html\[data-theme="dark"\]\{color-scheme:dark;(.*?)\n\*\{',
+        html, re.S)
+    assert dark_m, "ui2 index.html 缺深色令牌块"
+    dark = dict(re.findall(r"(--[\w-]+):(#[0-9a-fA-F]{6})", dark_m.group(1)))
+    for bg in ("--amber", "--green", "--blue", "--red"):
+        ratio = _ratio(dark["--on-accent"], dark[bg])
+        assert ratio >= 4.5, f"dark on-accent on {bg} {dark[bg]} = {ratio:.2f}"
+    for fg, bg in pairs:
+        ratio = _ratio(dark[fg], dark[bg])
+        assert ratio >= 4.5, f"dark {fg} {dark[fg]} on {bg} {dark[bg]} = {ratio:.2f}"

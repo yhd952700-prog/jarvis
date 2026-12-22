@@ -714,6 +714,70 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\Microsoft\Windows\Themes"
     StrCpy $R0 1
   ${EndIf}
+  ; 每用户外壳库与账户同步根精确同拒（第一百六十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3=APPDATA\Microsoft\Windows\Libraries（库定义）、
+  ; \Microsoft\Windows\AccountPictures（账户头像）、
+  ; $R4=LOCALAPPDATA\Microsoft\Windows\SettingSync
+  ; （设置同步状态）与 \Microsoft\Windows\Application
+  ; Shortcuts（应用快捷方式）本身三面零覆盖——卸载
+  ; RMDir /r 连带删库定义、账户头像、设置同步状态与
+  ; 应用快捷方式，库、头像、同步与快捷方式状态断裂。
+  ; 精确相等即拒；专用子目录照常放行。$R3/$R4 空串不误拒。
+  ${If} ${DIR} == "$R3\Microsoft\Windows\Libraries"
+  ${OrIf} ${DIR} == "$R3\Microsoft\Windows\AccountPictures"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\SettingSync"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Windows\Application Shortcuts"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 浏览器配置文件根精确同拒（第一百六十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4=LOCALAPPDATA\Microsoft\Edge\User Data（Edge
+  ; 全部配置文件）、\Google\Chrome\User Data（Chrome
+  ; 全部配置文件）、$R3=APPDATA\Mozilla\Firefox\Profiles
+  ; （Firefox 漫游配置文件）与 $R4\Mozilla\Firefox\
+  ; Profiles（Firefox 本地缓存配置文件）本身三面零
+  ; 覆盖——卸载 RMDir /r 连带删全部浏览器配置文件、
+  ; 保存的密码、历史与会话，浏览器状态断裂。
+  ; 精确相等即拒；专用子目录照常放行。$R3/$R4 空串不误拒。
+  ${If} ${DIR} == "$R4\Microsoft\Edge\User Data"
+  ${OrIf} ${DIR} == "$R4\Google\Chrome\User Data"
+  ${OrIf} ${DIR} == "$R3\Mozilla\Firefox\Profiles"
+  ${OrIf} ${DIR} == "$R4\Mozilla\Firefox\Profiles"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 邮件客户端配置文件根精确同拒（第一百六十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3=APPDATA\Microsoft\Outlook（Outlook 漫游配置
+  ; 文件与签名/规则）、$R4=LOCALAPPDATA\Microsoft\
+  ; Outlook（Outlook 本地 OST/PST 数据文件）、
+  ; $R3\Thunderbird\Profiles（Thunderbird 漫游配置
+  ; 文件）与 $R4\Thunderbird\Profiles（Thunderbird
+  ; 本地缓存配置文件）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删全部邮件账户配置、本地邮件数据与地址簿，
+  ; 邮件状态断裂。精确相等即拒；专用子目录照常放行。
+  ; $R3/$R4 空串不误拒。
+  ${If} ${DIR} == "$R3\Microsoft\Outlook"
+  ${OrIf} ${DIR} == "$R4\Microsoft\Outlook"
+  ${OrIf} ${DIR} == "$R3\Thunderbird\Profiles"
+  ${OrIf} ${DIR} == "$R4\Thunderbird\Profiles"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 即时通讯/协作客户端配置文件根精确同拒（第一百六十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3=APPDATA\Microsoft\Teams（Teams 经典版漫游配置
+  ; 文件与本地缓存）、$R3\Slack（Slack 工作区配置与
+  ; 缓存）、$R3\discord（Discord 账户配置与缓存）与
+  ; $R3\Zoom（Zoom 会议配置与录制设置）本身三面零覆盖
+  ; ——卸载 RMDir /r 连带删全部协作账户配置、聊天缓存
+  ; 与会议设置，协作状态断裂。精确相等即拒；专用子目录
+  ; 照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\Microsoft\Teams"
+  ${OrIf} ${DIR} == "$R3\Slack"
+  ${OrIf} ${DIR} == "$R3\discord"
+  ${OrIf} ${DIR} == "$R3\Zoom"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

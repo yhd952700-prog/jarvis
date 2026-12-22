@@ -514,8 +514,6 @@ def disable_totp_after_recovery(principal: str) -> Dict[str, Any]:
     return {"was_enabled": True, "disabled": True, "audit_written": written}
 
 
-
-
 # 管理端点（status/setup/disable/backup-codes）已随 MyAccountSecurity 页退役
 # （Hughes 2026-12-17 批准：前端没了、没人用的后端删干净）。
 # 本模块只保留登录第二因子校验与恢复重置钩子（auth/main 共用）。

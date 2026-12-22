@@ -63,6 +63,7 @@ _RULES: list[tuple[str, tuple[str, ...]]] = [
 _HIGH_HINTS = ("urgent", "紧急", "asap", "deadline", "截止", "failed",
                "失败", "security alert", "安全提醒")
 
+
 def _sentences(text: str) -> list[str]:
     """句切分提取（判定取哪几句、截多长归 TS 核心）。"""
     raw = " ".join(str(text or "").split())

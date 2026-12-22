@@ -41,8 +41,6 @@ from .center_status import center_connected, connection_status_dict
 GITHUB_TOKEN_ENV = "JARVIS_GITHUB_TOKEN"
 
 
-
-
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine import github_digest_judgement as contract
 
@@ -121,8 +119,6 @@ def _default_client(center: Any = None, space_id: Any = None) -> Any:
             api_key=token,
         )
     )
-
-
 
 
 def _char_facts(text: str) -> list[dict[str, Any]]:

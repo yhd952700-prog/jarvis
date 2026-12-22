@@ -105,7 +105,13 @@ def test_system_health_shape_and_real_values(client, reader_headers):
         "gateway_status",
         "gateway_port",
         "uptime_seconds",
+        # 双引擎 + suggest-a 真状态快照（后增字段，形状钉死不漂移）
+        "sidecar",
+        "go_engine",
+        "backend_suggest_a",
     }
+    for key in ("sidecar", "go_engine", "backend_suggest_a"):
+        assert isinstance(body[key], dict), key
     for key in ("cpu_percent", "memory_percent", "disk_used_percent"):
         assert isinstance(body[key], (int, float)), key
         assert -1.0 <= body[key] <= 100.0, key
@@ -267,25 +273,32 @@ def _fake_assistant(monkeypatch):
 
 
 def test_chat_falls_back_to_bot_model(client, admin_headers, monkeypatch):
-    _create_employee(client, admin_headers)
-    model_id = _create_mock_model(client, admin_headers)
-    client.put(
-        "/v1/employees/g4-bot/model",
-        json={"model_id": model_id},
-        headers=admin_headers,
-    )
+    # B-13/B-17：员工专用模型唯一权威是 bots 表 model_id 的
+    # pk:<model_pk> Hub 绑定（旧 EmployeeStore 配置中心 id 不再
+    # 驱动工作台聊天）。种一台归属 g4-admin 的工作台 Bot 并绑 pk。
+    from src.workbench.store import get_workbench_store
+
+    get_workbench_store().create_bot("g4-admin", {
+        "id": "g4-bot", "name": "g4-bot", "model_id": "pk:hub-model-1"})
 
     import src.gateway.chat as chat_module
 
     captured = _fake_assistant(monkeypatch)
-    # E24/E11: 调用方须是 Bot 归属账号（g4-admin 创建）——跨账号回退
-    # 已删除，他人 Bot 行不可见，模型回落只对归属/子树内调用方生效。
+    # E24/E11: 调用方须是 Bot 归属账号——跨账号回退已删除，
+    # 他人 Bot 行不可见，模型回落只对归属/子树内调用方生效。
     assistant = chat_module._assistant_for(
         chat_module.ChatRequest(message="hi", session_id="workbench-g4-bot"),
         "g4-admin",
     )
     assert assistant is not None
-    assert captured["model_id"] == model_id
+    assert captured["model_id"] == "pk:hub-model-1"
+    # 他人调用方看不到该 Bot 行，不回落其模型。
+    captured2 = _fake_assistant(monkeypatch)
+    chat_module._assistant_for(
+        chat_module.ChatRequest(message="hi", session_id="workbench-g4-bot"),
+        "someone-else",
+    )
+    assert captured2["model_id"] is None
 
 
 def test_chat_explicit_model_wins_over_bot_model(client, admin_headers, monkeypatch):

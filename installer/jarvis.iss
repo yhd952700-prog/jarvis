@@ -2327,6 +2327,80 @@ begin
       '\Microsoft\Windows\Clipboard') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Microsoft\Windows\Themes') or
+    { 每用户外壳库与账户同步根精确同拒（第一百六十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Microsoft\
+      Windows\Libraries（库定义）、\Microsoft\Windows\
+      AccountPictures（账户头像）、%LOCALAPPDATA%\Microsoft\
+      Windows\SettingSync（设置同步状态）与 \Microsoft\
+      Windows\Application Shortcuts（应用快捷方式）本身
+      三面零覆盖——卸载递归删连带删库定义、账户头像、设置
+      同步状态与应用快捷方式，库、头像、同步与快捷方式
+      状态断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Libraries') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\AccountPictures') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\SettingSync') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Application Shortcuts') or
+    { 浏览器配置文件根精确同拒（第一百六十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%LOCALAPPDATA%\Microsoft\
+      Edge\User Data（Edge 全部配置文件）、%LOCALAPPDATA%\
+      Google\Chrome\User Data（Chrome 全部配置文件）、
+      %APPDATA%\Mozilla\Firefox\Profiles（Firefox 漫游
+      配置文件）与 %LOCALAPPDATA%\Mozilla\Firefox\Profiles
+      （Firefox 本地缓存配置文件）本身三面零覆盖——卸载
+      递归删连带删全部浏览器配置文件、保存的密码、历史与
+      会话，浏览器状态断裂。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Edge\User Data') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Google\Chrome\User Data') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Mozilla\Firefox\Profiles') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Mozilla\Firefox\Profiles') or
+    { 邮件客户端配置文件根精确同拒（第一百六十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Microsoft\
+      Outlook（Outlook 漫游配置文件与签名/规则）、
+      %LOCALAPPDATA%\Microsoft\Outlook（Outlook 本地
+      OST/PST 数据文件）、%APPDATA%\Thunderbird\Profiles
+      （Thunderbird 漫游配置文件）与 %LOCALAPPDATA%\
+      Thunderbird\Profiles（Thunderbird 本地缓存配置
+      文件）本身三面零覆盖——卸载递归删连带删全部邮件
+      账户配置、本地邮件数据与地址簿，邮件状态断裂。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Outlook') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Outlook') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Thunderbird\Profiles') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Thunderbird\Profiles') or
+    { 即时通讯/协作客户端配置文件根精确同拒（第一百六十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Microsoft\
+      Teams（Teams 经典版漫游配置文件与本地缓存）、
+      %APPDATA%\Slack（Slack 工作区配置与缓存）、
+      %APPDATA%\discord（Discord 账户配置与缓存）与
+      %APPDATA%\Zoom（Zoom 会议配置与录制设置）本身三面
+      零覆盖——卸载递归删连带删全部协作账户配置、聊天缓存
+      与会议设置，协作状态断裂。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Teams') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Slack') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\discord') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Zoom') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -2854,6 +2928,80 @@ begin
       '\Microsoft\Windows\Clipboard') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Microsoft\Windows\Themes') or
+    { 每用户外壳库与账户同步根精确同拒（第一百六十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Microsoft\
+      Windows\Libraries（库定义）、\Microsoft\Windows\
+      AccountPictures（账户头像）、%LOCALAPPDATA%\Microsoft\
+      Windows\SettingSync（设置同步状态）与 \Microsoft\
+      Windows\Application Shortcuts（应用快捷方式）本身
+      三面零覆盖——卸载递归删连带删库定义、账户头像、设置
+      同步状态与应用快捷方式，库、头像、同步与快捷方式
+      状态断裂。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\Libraries') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Windows\AccountPictures') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\SettingSync') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Windows\Application Shortcuts') or
+    { 浏览器配置文件根精确同拒（第一百六十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%LOCALAPPDATA%\Microsoft\
+      Edge\User Data（Edge 全部配置文件）、%LOCALAPPDATA%\
+      Google\Chrome\User Data（Chrome 全部配置文件）、
+      %APPDATA%\Mozilla\Firefox\Profiles（Firefox 漫游
+      配置文件）与 %LOCALAPPDATA%\Mozilla\Firefox\Profiles
+      （Firefox 本地缓存配置文件）本身三面零覆盖——卸载
+      递归删连带删全部浏览器配置文件、保存的密码、历史与
+      会话，浏览器状态断裂。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Edge\User Data') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Google\Chrome\User Data') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Mozilla\Firefox\Profiles') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Mozilla\Firefox\Profiles') or
+    { 邮件客户端配置文件根精确同拒（第一百六十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Microsoft\
+      Outlook（Outlook 漫游配置文件与签名/规则）、
+      %LOCALAPPDATA%\Microsoft\Outlook（Outlook 本地
+      OST/PST 数据文件）、%APPDATA%\Thunderbird\Profiles
+      （Thunderbird 漫游配置文件）与 %LOCALAPPDATA%\
+      Thunderbird\Profiles（Thunderbird 本地缓存配置
+      文件）本身三面零覆盖——卸载递归删连带删全部邮件
+      账户配置、本地邮件数据与地址簿，邮件状态断裂。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Outlook') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Microsoft\Outlook') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Thunderbird\Profiles') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Thunderbird\Profiles') or
+    { 即时通讯/协作客户端配置文件根精确同拒（第一百六十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Microsoft\
+      Teams（Teams 经典版漫游配置文件与本地缓存）、
+      %APPDATA%\Slack（Slack 工作区配置与缓存）、
+      %APPDATA%\discord（Discord 账户配置与缓存）与
+      %APPDATA%\Zoom（Zoom 会议配置与录制设置）本身三面
+      零覆盖——卸载递归删连带删全部协作账户配置、聊天缓存
+      与会议设置，协作状态断裂。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Microsoft\Teams') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Slack') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\discord') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Zoom') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

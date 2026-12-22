@@ -719,9 +719,7 @@ def _goals_for_project(
     return summaries
 
 
-
 # ── 请求/响应模型 ──────────────────────────────────────────────
-
 MAX_PROJECT_NAME = 200
 MAX_PROJECT_DESCRIPTION = 2000
 

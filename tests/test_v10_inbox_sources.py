@@ -57,13 +57,13 @@ def test_telegram_and_whatsapp_persist_and_appear_with_tags():
     assert len(items) == 2
     by_channel = {item["channel"]: item for item in items}
     tg = by_channel["telegram"]
-    assert tg["id"] == "telegram:1001"
+    assert tg["id"] == "telegram:alice:1001"
     assert tg["source"] == "inbound"
     assert tg["sender"] == "alice"
     assert tg["snippet"] == "你好，在吗？"
     assert tg["read"] is False
     wa = by_channel["whatsapp"]
-    assert wa["id"] == "whatsapp:SMabcdef"
+    assert wa["id"] == "whatsapp:+8613800000000:SMabcdef"
     assert wa["source"] == "inbound"
     assert wa["sender"] == "+8613800000000"
     assert wa["snippet"] == "请确认报价"
@@ -77,13 +77,16 @@ def test_telegram_and_whatsapp_persist_and_appear_with_tags():
 
 
 def test_redelivery_dedupes():
-    _deliver("telegram", "1001", "alice", "你好，在吗？")
-    _deliver("telegram", "1001", "alice", "你好，在吗？")
+    # 内存去重表进程级共享：本例用独立 message_id，避免与上一例
+    # 同键在落盘前就被内存 duplicate 挡下（隔离文件为空误报）。
+    _deliver("telegram", "2002", "alice", "你好，在吗？")
+    _deliver("telegram", "2002", "alice", "你好，在吗？")
     stored = inbox_store.load_external_messages()
     assert len(stored) == 1
-    assert stored[0]["id"] == "telegram:1001"
+    assert stored[0]["id"] == "telegram:alice:2002"
     assert inbox_store.persist_external_message(
-        {"id": "telegram:1001", "channel": "telegram", "text": "你好，在吗？"}
+        {"id": "telegram:alice:2002", "channel": "telegram",
+         "text": "你好，在吗？"}
     ) is False
 
 
@@ -98,14 +101,26 @@ def test_empty_sources_return_empty_lists():
     assert summary.json()["unread"] == 0
 
 
-class _FakeCenter:
-    def __init__(self, connected: bool):
-        self._connected = connected
+def _real_center(tmp_path, monkeypatch, connected: bool):
+    """真 ConnectionCenter（账号面）：假 get() 形状已被账号面取代，
+    is_google_configured 只认 connected 账号。"""
+    from src.integrations.connection_center import (
+        ConnectionCenter, InMemoryCredentialVault)
 
-    def get(self, service_id):
-        if service_id == "gmail" and self._connected:
-            return {"status": "connected"}
-        return {"status": "not_connected"}
+    center = ConnectionCenter(
+        path=str(tmp_path / "cc.db"), vault=InMemoryCredentialVault())
+    if connected:
+        monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
+        monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_SECRET", "stub-s")
+        start = center.begin_oauth(
+            "gmail", redirect_uri="http://127.0.0.1/cb")
+        center.handle_oauth_callback(
+            "gmail", code="stub-code", state=start["state"],
+            token_exchange=lambda p: {
+                "access_token": "gmail-access-1",
+                "refresh_token": "gmail-refresh-1", "expires_in": 3600,
+                "scope": "https://www.googleapis.com/auth/gmail.readonly"})
+    return center
 
 
 class _FakeGmailClient:
@@ -116,8 +131,9 @@ class _FakeGmailClient:
         return list(self._messages)[:max_results]
 
 
-def test_gmail_sync_noop_when_unconnected():
-    result = sync_gmail_inbox(center=_FakeCenter(False))
+def test_gmail_sync_noop_when_unconnected(tmp_path, monkeypatch):
+    result = sync_gmail_inbox(
+        center=_real_center(tmp_path, monkeypatch, False))
     assert result == {"status": "not_connected", "synced": 0, "total": 0}
     assert inbox_store.load_external_messages() == []
     # HTTP 面同样静默 no-op（未接通、无假条目）。
@@ -127,7 +143,7 @@ def test_gmail_sync_noop_when_unconnected():
     assert inbox_store.load_external_messages() == []
 
 
-def test_gmail_sync_persists_email_and_dedupes():
+def test_gmail_sync_persists_email_and_dedupes(tmp_path, monkeypatch):
     messages = [
         {
             "id": "18c123",
@@ -138,7 +154,7 @@ def test_gmail_sync_persists_email_and_dedupes():
         }
     ]
     client = _FakeGmailClient(messages)
-    center = _FakeCenter(True)
+    center = _real_center(tmp_path, monkeypatch, True)
     first = sync_gmail_inbox(client=client, center=center)
     assert first == {"status": "ok", "synced": 1, "total": 1}
     second = sync_gmail_inbox(client=client, center=center)
@@ -158,9 +174,9 @@ def test_gmail_sync_persists_email_and_dedupes():
 
 
 def test_external_mark_read_flips_only_read_flag():
-    _deliver("telegram", "1001", "alice", "你好，在吗？")
+    _deliver("telegram", "3003", "alice", "你好，在吗？")
     client = _app()
-    resp = client.post("/v1/inbox/messages/telegram:1001/read")
+    resp = client.post("/v1/inbox/messages/telegram:alice:3003/read")
     assert resp.status_code == 200
     assert resp.json()["message"]["read"] is True
     stored = inbox_store.load_external_messages()
@@ -168,4 +184,4 @@ def test_external_mark_read_flips_only_read_flag():
     assert stored[0]["read"] is True
     assert stored[0]["text"] == "你好，在吗？"
     # 不存在的消息 404。
-    assert client.post("/v1/inbox/messages/telegram:nope/read").status_code == 404
+    assert client.post("/v1/inbox/messages/telegram:alice:nope/read").status_code == 404

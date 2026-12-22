@@ -32,7 +32,7 @@ MOCK_MODEL_PREFIX = "mock:"
 
 
 def _probe(fn: Callable[[], Any]) -> tuple[dict[str, Any], Any,
-                                             BaseException | None]:
+                                           BaseException | None]:
     """Truthiness probe outcome fact; value/exception stay local."""
     try:
         value = fn()
@@ -46,7 +46,7 @@ def _probe(fn: Callable[[], Any]) -> tuple[dict[str, Any], Any,
 
 
 def _prefix_probe(model: Any) -> tuple[dict[str, Any],
-                                        BaseException | None]:
+                                       BaseException | None]:
     fact, _value, exc = _probe(
         lambda: model.startswith(MOCK_MODEL_PREFIX))
     return {"error": fact["error"], "has_prefix": fact["truthy"]}, exc
@@ -102,7 +102,7 @@ def record_mock_usage(
     key_owner = str(bot_id)
 
     def _int_probe(value: Any) -> tuple[dict[str, Any],
-                                         BaseException | None]:
+                                        BaseException | None]:
         try:
             return {"error": False, "value": str(int(value))}, None
         except Exception as exc:  # noqa: BLE001 - outcome is the fact

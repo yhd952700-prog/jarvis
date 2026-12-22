@@ -71,7 +71,7 @@ def export_recovery_key(data_dir: Path | str, passphrase: str) -> str:
     body = base64.b64encode(
         json.dumps(payload, separators=(",", ":")).encode("utf-8")
     ).decode("ascii")
-    lines = [body[i : i + 64] for i in range(0, len(body), 64)]
+    lines = [body[i: i + 64] for i in range(0, len(body), 64)]
     return "\n".join([_HEADER, *lines, _FOOTER]) + "\n"
 
 

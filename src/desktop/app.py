@@ -1106,9 +1106,6 @@ class DesktopApp:
     def _console_url_with_proof(self) -> str:
         return self._with_local_proof(self._console_url())
 
-
-
-
     def _on_console_visibility(self, visible: bool) -> None:
         """原生窗口显隐回调：关窗驻留首次提示。"""
         if not visible:
@@ -1131,10 +1128,6 @@ class DesktopApp:
                 "服务继续在后台运行，任务状态看托盘图标悬停提示；"
                 "双击图标打开窗口，右键图标选「退出」可完全退出。",
             )
-
-
-
-
 
     def _tooltip_text(self) -> str:
         if self._boot_pending:

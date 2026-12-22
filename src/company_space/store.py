@@ -299,9 +299,7 @@ def _validate_office_template(template):
         raise ValueError("unknown office template")
 
 
-
 #: Jarvis 本体固定 id（与 workbench JARVIS_ID 同值）：总负责人，
-#: 归属=全部空间，不是 Bot 行、不钉单一 Space。
 JARVIS_AGENT_ID = "jarvis"
 
 _SCHEMA = """

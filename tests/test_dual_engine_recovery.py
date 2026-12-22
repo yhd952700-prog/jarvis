@@ -17030,3 +17030,940 @@ def test_sync_cleanup_stand_hands_off_after_transient_failure(
             orphan.wait(timeout=5)
         sup.stop()
         wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+def test_monitor_death_orphan_stand_retries_transient_failure(
+        monkeypatch):
+    # 165B: 163B/164B made the cleanup handoff aux and the
+    # synchronous landing retry a transient reaper-stand
+    # failure, but the monitor-death landing (120B/122B)
+    # still stood its reaper exactly once under suppress:
+    # a transient orphan-reaper start failure there retired
+    # the dying monitor over a standing orphan handed to
+    # nobody -- no monitor, no aux, no reaper ever stood,
+    # and the orphan stayed alive and unsupervised beside
+    # the serving child after becoming killable until a
+    # manual restart killed both. The death landing must
+    # hand the orphan to the same resilient retry.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    class _MonitorKill(BaseException):
+        pass
+
+    armed: list[bool] = []
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    try:
+        assert sup.health()["status"] == "ok"
+        real_kill = sup._kill_child
+        held: list[bool] = [True]
+
+        def held_kill(child, wait_s=5.0):
+            if held and child.proc is orphan:
+                return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(_Child(proc=orphan, token=""))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # Transient orphan-reaper start failure: the first
+        # four stand attempts raise -- more than the one the
+        # death landing makes on its own -- then the real
+        # start resumes.
+        real_start_orphan = (
+            SidecarSupervisor._maybe_start_orphan_reaper)
+        stand_failures = [4]
+
+        def flaky_start_orphan(self, generation):
+            if stand_failures[0] > 0:
+                stand_failures[0] -= 1
+                raise RuntimeError(
+                    "injected transient orphan start failure")
+            return real_start_orphan(self, generation)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_maybe_start_orphan_reaper",
+            flaky_start_orphan)
+        # Kill the monitor on its probe tick (122B face).
+        real_probe = sup._probe_health
+
+        def killing_probe(child, generation):
+            if armed:
+                armed.clear()
+                raise _MonitorKill()
+            return real_probe(child, generation)
+
+        sup._probe_health = killing_probe  # type: ignore[method-assign]
+        armed.append(True)
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed"
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        serving_pid = sup.pid
+        assert serving_pid is not None, sup.status()
+        assert orphan.poll() is None, sup.status()
+        # Only a resilient retry can still stand the orphan
+        # reaper; the orphan stays held until the transient
+        # failures are exhausted, so the reaper -- not this
+        # test -- owns it once it becomes killable.
+        assert wait_until(
+            lambda: stand_failures[0] == 0,
+            timeout_s=10.0), (
+            "monitor-death stand retired on its transient "
+            f"failure; nobody retried: {sup.status()}")
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=15.0), (
+            "orphan never reaped after transient stand "
+            f"failure: {sup.status()}")
+        assert sup.pid == serving_pid, sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        monkeypatch.undo()
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        armed.clear()
+        held.clear()
+        monkeypatch.undo()
+        for attr in ("_kill_child", "_probe_health"):
+            if attr in sup.__dict__:
+                del sup.__dict__[attr]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_monitor_death_cleanup_stand_retries_transient_failure(
+        monkeypatch):
+    # 165B cleanup twin: the monitor-death landing over a
+    # standing kill survivor (120B) stood the cleanup
+    # reaper exactly once under suppress, so a transient
+    # cleanup-monitor start failure there left the fresh
+    # child alive and unsupervised in FAILED/manual-restart
+    # indefinitely -- the 163B/164B resilient stand never
+    # ran on this face. Route it through the same
+    # stand-or-handoff the synchronous landing uses.
+    from src.dual_engine.client import SidecarClient
+
+    class _MonitorKill(BaseException):
+        pass
+
+    armed: list[bool] = []
+    real_handshake = SidecarClient.handshake
+
+    def killing_handshake(self, **kwargs):
+        if armed:
+            armed.clear()
+            raise _MonitorKill()
+        return real_handshake(self, **kwargs)
+
+    sup = SidecarSupervisor(FAST)
+    sup.start()
+    try:
+        old_pid = sup.pid
+        assert sup.health()["status"] == "ok"
+        monkeypatch.setattr(
+            SidecarClient, "handshake", killing_handshake)
+
+        def unkillable_once(child, wait_s=5.0):
+            del sup.__dict__["_kill_child"]
+            return False
+
+        sup._kill_child = unkillable_once  # type: ignore[method-assign]
+        # Transient cleanup-monitor start failure: the first
+        # four stand attempts raise -- more than the death
+        # landing plus the synchronous stand make on their
+        # own -- then the real start resumes.
+        real_start_cleanup = (
+            SidecarSupervisor._maybe_start_cleanup_monitor)
+        stand_failures = [4]
+
+        def flaky_start_cleanup(self, generation, *,
+                                preserve_failed):
+            if stand_failures[0] > 0:
+                stand_failures[0] -= 1
+                raise RuntimeError(
+                    "injected transient cleanup start failure")
+            return real_start_cleanup(
+                self, generation,
+                preserve_failed=preserve_failed)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_maybe_start_cleanup_monitor",
+            flaky_start_cleanup)
+        armed.append(True)
+        sup.kill_child_for_test()
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed"
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        assert wait_until(
+            lambda: stand_failures[0] == 0,
+            timeout_s=10.0), (
+            "monitor-death cleanup stand retired on its "
+            f"transient failure; nobody retried: "
+            f"{sup.status()}")
+        # The survivor is reaped automatically and the
+        # FAILED truth stands over no live process.
+        assert wait_until(
+            lambda: sup.pid is None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=10.0), sup.status()
+        assert sup.pid != old_pid
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=5.0), sup.status()
+        monkeypatch.undo()
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=5.0), sup.status()
+    finally:
+        armed.clear()
+        monkeypatch.undo()
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        sup.stop()
+
+
+def test_cleanup_handoff_aux_start_retries_transient_failure(
+        monkeypatch):
+    # 166B: 163B-165B made every handoff aux retry its
+    # reaper stand, but starting that aux still ran exactly
+    # once under suppress: a transient thread-start failure
+    # (can't start new thread under load) retired the
+    # landing over a standing orphan handed to nobody -- no
+    # monitor, no aux, no reaper ever stood, and the orphan
+    # stayed alive and unsupervised after becoming killable
+    # until a manual restart happened to retry the kill.
+    # The landing must retry the handoff aux start itself
+    # on a bounded cadence while the survivor still stands
+    # under its fence.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=15.0, shutdown_grace_s=0.5,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        start_new_session=True)
+    pump = threading.Thread(
+        target=lambda: orphan.stdout.read(), daemon=True)
+    pump.start()
+    held: list[bool] = [True]
+    real_signal = sup._signal_process_group
+
+    def held_signal(proc, sig):
+        if held and proc.pid == orphan.pid:
+            return
+        return real_signal(proc, sig)
+
+    sup._signal_process_group = held_signal  # type: ignore[method-assign]
+
+    def failing_spawn():
+        raise SidecarError(
+            ErrorCode.SIDECAR_STARTUP_FAILED,
+            "sidecar startup failed: injected spawn failure")
+
+    sup._spawn_and_handshake = failing_spawn  # type: ignore[method-assign]
+    # Transient handoff-aux start failure: the first four
+    # starts of the cleanup handoff aux raise, then the
+    # real start resumes. Every other aux starts for real.
+    real_start_aux = SidecarSupervisor._start_aux_thread
+    aux_failures = [4]
+
+    def flaky_start_aux(self, name, target):
+        if (name == "dual-engine-sidecar-cleanup-handoff"
+                and aux_failures[0] > 0):
+            aux_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient aux start failure")
+        return real_start_aux(self, name, target)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_start_aux_thread",
+        flaky_start_aux)
+    monitor_release = threading.Event()
+    blocked_monitor = threading.Thread(
+        target=lambda: monitor_release.wait(timeout=60.0),
+        name="dual-engine-sidecar-monitor", daemon=True)
+    try:
+        with sup._lock:
+            sup._survivors.append(_Child(
+                proc=orphan, token="",
+                pump_threads=(pump,)))
+            blocked_monitor.start()
+            sup._monitor = blocked_monitor
+        with pytest.raises(SidecarError):
+            sup.start()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["orphaned_pids"] == [orphan.pid], (
+            sup.status())
+        assert blocked_monitor.is_alive()
+        # Only a retried aux start can still hand the orphan
+        # to a reaper once the fenced monitor exits; the
+        # orphan stays held until the transient failures
+        # are exhausted, so the reaper -- not this test --
+        # owns it once it becomes killable.
+        assert wait_until(
+            lambda: aux_failures[0] == 0,
+            timeout_s=10.0), (
+            "cleanup handoff aux start retired on its "
+            f"transient failure; nobody retried: "
+            f"{sup.status()}")
+        monitor_release.set()
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), (
+            "orphan never reaped after transient aux start "
+            f"failure: {sup.status()}")
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [],
+            timeout_s=10.0), sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        monkeypatch.undo()
+        if "_spawn_and_handshake" in sup.__dict__:
+            del sup.__dict__["_spawn_and_handshake"]
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        monitor_release.set()
+        held.clear()
+        monkeypatch.undo()
+        for attr in ("_signal_process_group",
+                     "_spawn_and_handshake"):
+            if attr in sup.__dict__:
+                del sup.__dict__[attr]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+def test_orphan_handoff_aux_start_retries_transient_failure(
+        monkeypatch):
+    # 166B orphan twin: 165B stood the orphan handoff aux
+    # to retry a transient reaper stand, but that aux's own
+    # start still ran exactly once under suppress, so a
+    # transient thread-start failure there retired the
+    # dying monitor over a standing orphan beside the
+    # serving child handed to nobody -- survivor_auto_
+    # recovery False, and the only recovery (manual
+    # restart) killed the healthy serving child with it.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    class _MonitorKill(BaseException):
+        pass
+
+    armed: list[bool] = []
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=3.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    try:
+        assert sup.health()["status"] == "ok"
+        real_kill = sup._kill_child
+        held: list[bool] = [True]
+
+        def held_kill(child, wait_s=5.0):
+            if held and child.proc is orphan:
+                return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._survivors.append(_Child(proc=orphan, token=""))
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [orphan.pid]
+            and sup.status()["survivor_auto_recovery"] is True,
+            timeout_s=10.0), sup.status()
+        # One transient orphan-reaper stand failure forces
+        # the death landing onto its handoff aux; the aux
+        # start then fails transiently four times.
+        real_start_orphan = (
+            SidecarSupervisor._maybe_start_orphan_reaper)
+        stand_failures = [1]
+
+        def flaky_start_orphan(self, generation):
+            if stand_failures[0] > 0:
+                stand_failures[0] -= 1
+                raise RuntimeError(
+                    "injected transient orphan start failure")
+            return real_start_orphan(self, generation)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_maybe_start_orphan_reaper",
+            flaky_start_orphan)
+        real_start_aux = SidecarSupervisor._start_aux_thread
+        aux_failures = [4]
+
+        def flaky_start_aux(self, name, target):
+            if (name == "dual-engine-sidecar-orphan-handoff"
+                    and aux_failures[0] > 0):
+                aux_failures[0] -= 1
+                raise RuntimeError(
+                    "injected transient aux start failure")
+            return real_start_aux(self, name, target)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_start_aux_thread",
+            flaky_start_aux)
+        real_probe = sup._probe_health
+
+        def killing_probe(child, generation):
+            if armed:
+                armed.clear()
+                raise _MonitorKill()
+            return real_probe(child, generation)
+
+        sup._probe_health = killing_probe  # type: ignore[method-assign]
+        armed.append(True)
+        assert wait_until(
+            lambda: sup.status()["state"] == "failed"
+            and sup.status()["needs_manual_restart"] is True,
+            timeout_s=10.0), sup.status()
+        serving_pid = sup.pid
+        assert serving_pid is not None, sup.status()
+        assert orphan.poll() is None, sup.status()
+        assert wait_until(
+            lambda: aux_failures[0] == 0,
+            timeout_s=10.0), (
+            "orphan handoff aux start retired on its "
+            f"transient failure; nobody retried: "
+            f"{sup.status()}")
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None
+            and sup.status()["orphaned_pids"] == [],
+            timeout_s=15.0), (
+            "orphan never reaped after transient aux start "
+            f"failure: {sup.status()}")
+        assert sup.pid == serving_pid, sup.status()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["needs_manual_restart"] is True
+        monkeypatch.undo()
+        assert sup.restart()["status"] == "ok"
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        armed.clear()
+        held.clear()
+        monkeypatch.undo()
+        for attr in ("_kill_child", "_probe_health"):
+            if attr in sup.__dict__:
+                del sup.__dict__[attr]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+
+
+def test_stop_handoff_aux_start_retries_transient_failure(
+        monkeypatch):
+    # 166B stop twin: the stop monitor-join-timeout FAILED
+    # landing (154B) stood its cleanup handoff aux exactly
+    # once under suppress, so a transient thread-start
+    # failure there left the standing orphan with no
+    # handoff when the fenced monitor later exited -- it
+    # stayed alive and unsupervised after becoming
+    # killable, is_fully_stopped never clean, until a
+    # manual restart happened to retry the kill.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    config = SidecarConfig(
+        startup_timeout_s=15.0, shutdown_grace_s=0.5,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    sup = SidecarSupervisor(config)
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        start_new_session=True)
+    pump = threading.Thread(
+        target=lambda: orphan.stdout.read(), daemon=True)
+    pump.start()
+    held: list[bool] = [True]
+    real_signal = sup._signal_process_group
+
+    def held_signal(proc, sig):
+        if held and proc.pid == orphan.pid:
+            return
+        return real_signal(proc, sig)
+
+    sup._signal_process_group = held_signal  # type: ignore[method-assign]
+    real_shutdown = sup._shutdown_child
+
+    def held_shutdown(child):
+        if child.proc.pid == orphan.pid:
+            return False
+        return real_shutdown(child)
+
+    sup._shutdown_child = held_shutdown  # type: ignore[method-assign]
+    real_start_aux = SidecarSupervisor._start_aux_thread
+    aux_failures = [4]
+
+    def flaky_start_aux(self, name, target):
+        if (name
+                == "dual-engine-sidecar-stop-monitor-handoff"
+                and aux_failures[0] > 0):
+            aux_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient aux start failure")
+        return real_start_aux(self, name, target)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_start_aux_thread",
+        flaky_start_aux)
+    monitor_release = threading.Event()
+    blocked_monitor = threading.Thread(
+        target=lambda: monitor_release.wait(timeout=60.0),
+        name="dual-engine-sidecar-monitor", daemon=True)
+    try:
+        sup.start()
+        assert sup.health()["status"] == "ok"
+        with sup._lock:
+            sup._survivors.append(_Child(
+                proc=orphan, token="",
+                pump_threads=(pump,)))
+            blocked_monitor.start()
+            sup._monitor = blocked_monitor
+        sup._config = SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.5,
+            health_probe_timeout_s=0.01)
+        sup.stop()
+        assert sup.status()["state"] == "failed", sup.status()
+        assert sup.status()["orphaned_pids"] == [orphan.pid], (
+            sup.status())
+        assert orphan.poll() is None
+        assert blocked_monitor.is_alive()
+        assert wait_until(
+            lambda: aux_failures[0] == 0,
+            timeout_s=10.0), (
+            "stop handoff aux start retired on its "
+            f"transient failure; nobody retried: "
+            f"{sup.status()}")
+        monitor_release.set()
+        held.clear()
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), (
+            "orphan never reaped after transient aux start "
+            f"failure: {sup.status()}")
+        assert wait_until(
+            lambda: sup.status()["orphaned_pids"] == [],
+            timeout_s=10.0), sup.status()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+        assert sup.status()["state"] == "stopped", sup.status()
+        monkeypatch.undo()
+        sup._config = config
+        assert sup.restart()["status"] == "ok"
+        assert sup.health()["status"] == "ok"
+        sup.stop()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        monitor_release.set()
+        held.clear()
+        monkeypatch.undo()
+        for attr in ("_signal_process_group",
+                     "_shutdown_child"):
+            if attr in sup.__dict__:
+                del sup.__dict__[attr]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup._config = config
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGINT queue probe is POSIX")
+def test_deferred_queued_kill_aux_start_retries_transient_failure(
+        monkeypatch):
+    # 167B: 166B made the three survivor-handoff aux starts
+    # retry transient thread-start failures, but the deferred
+    # queued-kill owner (103B/111B) still started exactly once
+    # under a BaseException swallow: a transient can't-start-
+    # new-thread failure at that moment retired the transfer
+    # with the stop intent / emergency latch standing and
+    # nobody owning the kill -- the child stood RUNNING
+    # (emergency: RUNNING under the latch) indefinitely after
+    # the lifecycle holder released, desktop actions
+    # outliving the emergency stop. The deferred start must
+    # retry on the same bounded cadence; the deferred body
+    # fences (67B/68B) still decide stand-down, and the
+    # original interruption still re-raises.
+    import threading
+
+    real_start_aux = SidecarSupervisor._start_aux_thread
+
+    def run_mode(mode: str) -> None:
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=30.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        sup.start()
+        old_pid = sup.pid
+        assert old_pid is not None
+        deferred_name = (
+            "dual-engine-sidecar-deferred-stop"
+            if mode == "stop" else
+            "dual-engine-sidecar-deferred-emergency-stop")
+        aux_failures = [4]
+
+        def flaky_start_aux(self, name, target):
+            if name == deferred_name and aux_failures[0] > 0:
+                aux_failures[0] -= 1
+                raise RuntimeError(
+                    "injected transient aux start failure")
+            return real_start_aux(self, name, target)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_start_aux_thread",
+            flaky_start_aux)
+        held = threading.Event()
+        release = threading.Event()
+
+        def hold() -> None:
+            sup._lifecycle_lock.acquire()
+            held.set()
+            release.wait(timeout=15.0)
+            sup._lifecycle_lock.release()
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        assert held.wait(timeout=5.0)
+        timer = threading.Timer(
+            0.5, lambda: os.kill(os.getpid(), signal.SIGINT))
+        try:
+            timer.start()
+            action = (
+                sup.stop if mode == "stop"
+                else sup.emergency_stop)
+            with pytest.raises(KeyboardInterrupt):
+                action()
+            timer.cancel()
+            if mode == "emergency":
+                assert sup.emergency_stopped is True
+            assert _pid_alive(old_pid), "model broken: child died"
+            # Only a retried deferred start can still own the
+            # queued kill; the transient failures must all be
+            # consumed by retries, not retired after the first.
+            assert aux_failures[0] == 0, (
+                "deferred queued-kill aux start retired on its "
+                f"transient failure; nobody retried: "
+                f"{mode} {sup.status()}")
+            release.set()
+            holder.join(timeout=5.0)
+            assert not holder.is_alive()
+            assert wait_until(
+                lambda: not _pid_alive(old_pid)
+                and sup.state is SupervisorState.STOPPED,
+                timeout_s=10.0), (mode, sup.status())
+            status = sup.status()
+            assert status["pid"] is None, (mode, status)
+            assert status["needs_manual_restart"] is True, (
+                mode, status)
+            assert status["emergency_stopped"] is (
+                mode == "emergency"), (mode, status)
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0), (
+                mode, sup.status())
+            monkeypatch.undo()
+            assert sup.restart()["status"] == "ok"
+            assert sup.health()["status"] == "ok"
+            assert sup.pid not in (None, old_pid), sup.status()
+            assert sup.emergency_stopped is False
+            sup.stop()
+            assert wait_until(sup.is_fully_stopped, timeout_s=5.0)
+        finally:
+            timer.cancel()
+            release.set()
+            holder.join(timeout=5.0)
+            monkeypatch.undo()
+            if _pid_alive(old_pid):
+                os.kill(old_pid, signal.SIGKILL)
+            sup.stop()
+
+    for mode in ("stop", "emergency"):
+        run_mode(mode)
+
+
+def test_manual_start_notify_owner_aux_start_retries_transient_failure(
+        tmp_path, monkeypatch):
+    # 168B: 166B/167B made the survivor-handoff and deferred
+    # queued-kill aux starts retry transient thread-start
+    # failures, but the manual-start notify owner (151B/152B)
+    # still started exactly once and degraded to a tickless
+    # notify on failure: a can't-start-new-thread failure at
+    # that moment left the blocking observer notify with no
+    # independent capture/reap owner, so a standing orphan
+    # spawning a setsid descendant and dying inside the block
+    # was never captured while its ppid chain existed and the
+    # installed monitor pruned it beside the live descendant
+    # (RUNNING, orphaned=[]). The owner start must retry on
+    # the same bounded cadence, ticking cooperatively between
+    # attempts; a start that never heals keeps the pre-151B
+    # tickless notify, never a refused start.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    real_start_aux = SidecarSupervisor._start_aux_thread
+    aux_failures = [4]
+
+    def flaky_start_aux(self, name, target):
+        if name == (
+                "dual-engine-sidecar-manual-start-notify-owner"
+        ) and aux_failures[0] > 0:
+            aux_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient aux start failure")
+        return real_start_aux(self, name, target)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_start_aux_thread", flaky_start_aux)
+    trigger = tmp_path / "spawn-grandchild.txt"
+    gpid_file = tmp_path / "grandchild-pid.txt"
+    orphan_script = (
+        "import os, subprocess, sys, time\n"
+        f"trigger = {str(trigger)!r}\n"
+        f"gpid_file = {str(gpid_file)!r}\n"
+        "while not os.path.exists(trigger):\n"
+        "    time.sleep(0.05)\n"
+        "grandchild = subprocess.Popen(\n"
+        "    [sys.executable, '-c',\n"
+        "     'import time; time.sleep(60)'],\n"
+        "    stdin=subprocess.DEVNULL,\n"
+        "    stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL,\n"
+        "    start_new_session=True)\n"
+        "with open(gpid_file, 'w') as fh:\n"
+        "    fh.write(str(grandchild.pid))\n"
+        "time.sleep(0.6)\n")
+    config = SidecarConfig(
+        startup_timeout_s=15.0, shutdown_grace_s=0.5,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5)
+    notify_entered = threading.Event()
+    notify_release = threading.Event()
+
+    def blocking_observer(state) -> None:
+        if state is SupervisorState.STARTING:
+            notify_entered.set()
+            notify_release.wait(timeout=30.0)
+
+    sup = SidecarSupervisor(
+        config, on_state_change=blocking_observer)
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", orphan_script],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        start_new_session=True)
+    pump = threading.Thread(
+        target=lambda: orphan.stdout.read(), daemon=True)
+    pump.start()
+    grandchild_pid: int | None = None
+    start_errors: list[BaseException] = []
+
+    def run_start() -> None:
+        try:
+            sup.start()
+        except BaseException as exc:  # noqa: BLE001
+            start_errors.append(exc)
+
+    start_thread = threading.Thread(target=run_start, daemon=True)
+    real_signal = sup._signal_process_group
+
+    def held_signal(proc, sig):
+        if proc.pid == orphan.pid and not gpid_file.exists():
+            return
+        return real_signal(proc, sig)
+
+    sup._signal_process_group = held_signal  # type: ignore[method-assign]
+    try:
+        with sup._lock:
+            sup._survivors.append(_Child(
+                proc=orphan, token="",
+                pump_threads=(pump,)))
+        start_thread.start()
+        assert notify_entered.wait(timeout=15.0), sup.status()
+        assert aux_failures[0] == 0, (
+            "notify-owner aux start retired on its transient "
+            f"failure; notify ran tickless: {sup.status()}")
+        trigger.write_text("go", encoding="utf-8")
+        assert wait_until(
+            lambda: gpid_file.exists(), timeout_s=10.0), (
+            sup.status())
+        grandchild_pid = int(
+            gpid_file.read_text(encoding="utf-8"))
+        assert wait_until(
+            lambda: not _pid_alive(grandchild_pid),
+            timeout_s=4.0), sup.status()
+        assert not notify_release.is_set()
+        notify_release.set()
+        start_thread.join(timeout=20.0)
+        assert not start_thread.is_alive(), sup.status()
+        assert not start_errors, start_errors
+        assert sup.state is SupervisorState.RUNNING
+        assert sup.health()["status"] == "ok"
+        assert sup.status()["orphaned_pids"] == []
+    finally:
+        notify_release.set()
+        monkeypatch.undo()
+        if "_signal_process_group" in sup.__dict__:
+            del sup.__dict__["_signal_process_group"]
+        if gpid_file.exists():
+            grandchild_pid = int(
+                gpid_file.read_text(encoding="utf-8"))
+        if grandchild_pid is not None \
+                and _pid_alive(grandchild_pid):
+            import contextlib
+
+            with contextlib.suppress(
+                    ProcessLookupError, PermissionError):
+                os.kill(grandchild_pid, signal.SIGKILL)
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="setsid descendants are POSIX")
+def test_shutdown_capture_aux_start_retries_transient_failure(
+        tmp_path, monkeypatch):
+    # 168B shutdown twin: the until-stopped descendant
+    # capture (82B) still started exactly once in
+    # _shutdown_child and degraded to the entry capture on
+    # failure, so a transient thread-start failure at drain
+    # entry left the whole grace captureless: a setsid
+    # descendant spawned during the drain and left behind
+    # when the child exited was never recorded while its
+    # ppid chain existed, the group sweep could not see it,
+    # and shutdown reported clean over the live orphan. The
+    # capture start must retry on the bounded cadence,
+    # capturing cooperatively between attempts; a start
+    # that never heals keeps the entry-capture degradation,
+    # never a leaked child.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    real_start_aux = SidecarSupervisor._start_aux_thread
+    aux_failures = [4]
+
+    def flaky_start_aux(self, name, target):
+        if name == "dual-engine-descendant-capture" \
+                and aux_failures[0] > 0:
+            aux_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient aux start failure")
+        return real_start_aux(self, name, target)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_start_aux_thread", flaky_start_aux)
+    pid_file = tmp_path / "gc.pid"
+    script = (
+        "import subprocess, sys, time\n"
+        "time.sleep(0.6)\n"
+        "gc = subprocess.Popen(\n"
+        "    [sys.executable, '-c', 'import time; time.sleep(60)'],\n"
+        "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL, start_new_session=True)\n"
+        f"open({str(pid_file)!r}, 'w').write(str(gc.pid))\n"
+        "time.sleep(1.2)\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, start_new_session=True)
+    sup = SidecarSupervisor(SidecarConfig(
+        shutdown_grace_s=5.0, health_probe_interval_s=30.0))
+    gc_pid = None
+    try:
+        assert sup._shutdown_child(
+            _Child(proc=proc, token="x" * 64)) is True
+        assert proc.poll() is not None
+        assert aux_failures[0] == 0, (
+            "shutdown capture aux start retired on its "
+            "transient failure; drain ran captureless")
+        gc_pid = int(pid_file.read_text(encoding="utf-8"))
+        assert wait_until(
+            lambda: not _pid_alive(gc_pid), timeout_s=5.0), (
+            "shutdown reported clean over a setsid grandchild "
+            "spawned during the drain grace")
+    finally:
+        monkeypatch.undo()
+        if gc_pid is None and pid_file.exists():
+            gc_pid = int(pid_file.read_text(encoding="utf-8"))
+        if gc_pid is not None and _pid_alive(gc_pid):
+            os.kill(gc_pid, signal.SIGKILL)
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)

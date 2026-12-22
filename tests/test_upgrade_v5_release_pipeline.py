@@ -227,14 +227,95 @@ def _fixture_app_tree(root: Path, version: str) -> Path:
         if not path.is_file():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("# fixture\n", encoding="utf-8")
+    _stage_dual_payload(app, root)
     return app
 
 
+_LICENSE_HEAD = (
+    "Node.js is licensed for use as follows:\n\n\"\"\"\n"
+    "Copyright Node.js contributors. All rights reserved.\n")
+
+
+def _fake_pe(path: Path) -> Path:
+    import struct
+
+    header = bytearray(512)
+    header[0:2] = b"MZ"
+    struct.pack_into("<I", header, 0x3C, 0x80)
+    header[0x80:0x84] = b"PE\0\0"
+    struct.pack_into("<H", header, 0x84, 0x8664)
+    struct.pack_into("<H", header, 0x98, 0x20B)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bytes(header) + b"\0" * (600 * 1024))
+    return path
+
+
+def _stage_dual_payload(app: Path, root: Path) -> Path:
+    """双引擎随包面夹具 + 源镜像（官方 node.exe 不在仓库）。
+
+    stand-in exe 哈希登记进夹具 manifest/SBOM，sidecar 用源非测试
+    全集逐字复制；make_release 的 dual 门以夹具源为同源锚全量跑，
+    门禁不降级（与 test_dual_engine_node_bundle 同口径）。
+    """
+    import hashlib
+
+    source = root / "dual-source"
+    exe = app / "runtime-node" / "node.exe"
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"fake official node.exe bytes")
+    (app / "runtime-node" / "LICENSE").write_text(
+        _LICENSE_HEAD, encoding="utf-8")
+    _fake_pe(app / "go-engine" / "bin" / "jarvis-go-engine.exe")
+    manifest = json.loads(
+        (REPO / "packaging/dual-engine-manifest.json").read_text(
+            encoding="utf-8"))
+    manifest["node"]["official_sha256"]["win-x64/node.exe"] = \
+        hashlib.sha256(exe.read_bytes()).hexdigest()
+    manifest["node"]["license_sha256"] = hashlib.sha256(
+        _LICENSE_HEAD.encode()).hexdigest()
+    registration = json.loads(
+        (REPO / "compliance/DUAL-ENGINE-SBOM.json").read_text(
+            encoding="utf-8"))
+    for entry in registration["components"]:
+        if entry.get("name") == "node":
+            entry["official_sha256"]["win-x64/node.exe"] = \
+                manifest["node"]["official_sha256"]["win-x64/node.exe"]
+            entry["license_sha256"] = manifest["node"]["license_sha256"]
+    for base in (app, source):
+        (base / "packaging").mkdir(parents=True, exist_ok=True)
+        (base / "packaging" / "dual-engine-manifest.json").write_text(
+            json.dumps(manifest), encoding="utf-8")
+        (base / "compliance").mkdir(parents=True, exist_ok=True)
+        (base / "compliance" / "DUAL-ENGINE-SBOM.json").write_text(
+            json.dumps(registration), encoding="utf-8")
+        # sidecar 源非测试全集逐字复制（根登记文件 + src/**/*.ts）
+        for rel in (".nvmrc", "NOTICE.md", "package.json", "tsconfig.json"):
+            dst = base / "sidecar" / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / "sidecar" / rel, dst)
+        for src_file in sorted((REPO / "sidecar" / "src").rglob("*.ts")):
+            if src_file.name.endswith(".test.ts"):
+                continue
+            dst = base / "sidecar" / "src" / src_file.relative_to(
+                REPO / "sidecar" / "src")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_file, dst)
+    return source
+
+
 def test_make_release_builds_signed_real_format_manifest(
-    make_release, provenance, tmp_path: Path
+    make_release, provenance, tmp_path: Path, monkeypatch
 ):
     version = "0.5.1"
     app = _fixture_app_tree(tmp_path, version)
+    # dual 门同源锚指向夹具源镜像（官方 exe 不在仓库，stand-in
+    # 哈希已登记）；门全量跑，不跳过不降级。
+    dual = _load("v5_dual_engine_payload", "packaging/dual_engine_payload.py")
+    _orig_check = dual.check_dual_engine_payload
+    monkeypatch.setattr(
+        dual, "check_dual_engine_payload",
+        lambda root: _orig_check(root, source_root=tmp_path / "dual-source"))
+    sys.modules["dual_engine_payload"] = dual
     out = tmp_path / "release"
     args = argparse.Namespace(
         app_root=str(app),

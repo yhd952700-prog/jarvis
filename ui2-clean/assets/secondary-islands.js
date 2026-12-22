@@ -8336,7 +8336,7 @@ var Yk = Object.defineProperty, fr = (e, t) => Yk(e, "name", { value: t, configu
       }
     );
   }, "PopperAnchor")
-), pw = "PopperContent", [Zk, uD] = uw(pw), mw = /* @__PURE__ */ p.forwardRef(
+), pw = "PopperContent", [Zk, cD] = uw(pw), mw = /* @__PURE__ */ p.forwardRef(
   /* @__PURE__ */ fr(function(t, n) {
     var ce, re, ne, pe, xn, oo, zt;
     const {
@@ -9596,7 +9596,7 @@ var eN = Object.defineProperty, fe = (e, t) => eN(e, "name", { value: t, configu
   Popper: "popper"
 }, tN = {
   RTL: "rtl"
-}, nN = [" ", "Enter", "ArrowUp", "ArrowDown"], rN = [" ", "Enter"], Yo = "Select", [ic, Vh, oN] = /* @__PURE__ */ Ey(Yo), [eo, dD] = /* @__PURE__ */ jr(Yo, [
+}, nN = [" ", "Enter", "ArrowUp", "ArrowDown"], rN = [" ", "Enter"], Yo = "Select", [ic, Vh, oN] = /* @__PURE__ */ Ey(Yo), [eo, uD] = /* @__PURE__ */ jr(Yo, [
   oN,
   Ja
 ]), Bh = Ja(), [sN, to] = eo(Yo), [iN, lN] = eo(Yo);
@@ -10370,7 +10370,7 @@ function Zw() {
   );
 }
 Uh(Zw, "useIsHydratedModern");
-var AN = typeof qw == "function" ? Zw : Yw, LN = Object.defineProperty, mr = (e, t) => LN(e, "name", { value: t, configurable: !0 }), Gh = "Switch", [zN, fD] = /* @__PURE__ */ jr(Gh), [$N, Kh] = zN(Gh);
+var AN = typeof qw == "function" ? Zw : Yw, LN = Object.defineProperty, mr = (e, t) => LN(e, "name", { value: t, configurable: !0 }), Gh = "Switch", [zN, dD] = /* @__PURE__ */ jr(Gh), [$N, Kh] = zN(Gh);
 function Jw(e) {
   const {
     __scopeSwitch: t,
@@ -10598,7 +10598,7 @@ function Xh(e) {
   return e ? "checked" : "unchecked";
 }
 mr(Xh, "getState");
-var XN = Object.defineProperty, Fn = (e, t) => XN(e, "name", { value: t, configurable: !0 }), Yh = "Popover", [tS, hD] = /* @__PURE__ */ jr(Yh, [
+var XN = Object.defineProperty, Fn = (e, t) => XN(e, "name", { value: t, configurable: !0 }), Yh = "Popover", [tS, fD] = /* @__PURE__ */ jr(Yh, [
   Ja
 ]), qh = Ja(), [YN, rs] = tS(Yh), qN = /* @__PURE__ */ Fn((e) => {
   const {
@@ -10842,7 +10842,7 @@ function ag(e) {
 function pR(e, t, n) {
   return e = n && n.length > 0 ? `${e + " " + n.join(" ")}` : e, Yd(e, t, ag(e), ag(t), 0, 0, {});
 }
-var mR = Object.defineProperty, tn = (e, t) => mR(e, "name", { value: t, configurable: !0 }), Zh = "Dialog", [iS, pD] = /* @__PURE__ */ jr(Zh), [gR, no] = iS(Zh), vR = /* @__PURE__ */ tn((e) => {
+var mR = Object.defineProperty, tn = (e, t) => mR(e, "name", { value: t, configurable: !0 }), Zh = "Dialog", [iS, hD] = /* @__PURE__ */ jr(Zh), [gR, no] = iS(Zh), vR = /* @__PURE__ */ tn((e) => {
   const {
     __scopeDialog: t,
     children: n,
@@ -15802,7 +15802,7 @@ function lP({ snap: e, bridge: t }) {
     ] })
   ] });
 }
-function mD(e, t, n) {
+function pD(e, t, n) {
   return ro(e.id, /* @__PURE__ */ s.jsx(lP, { snap: t, bridge: n }));
 }
 var xg = !1, Ir, sf, lf, Ll, zl, IS, $l, af, cf, uf, TS, df, ff, DS, MS;
@@ -17632,7 +17632,7 @@ function ZP({ bridge: e, initialMode: t }) {
     }
   ) : /* @__PURE__ */ s.jsx(XP, { bridge: e, data: n, onEdit: () => i("edit") });
 }
-function gD(e, t, n) {
+function mD(e, t, n) {
   const r = On(e);
   return r.render(/* @__PURE__ */ s.jsx(ZP, { bridge: t, initialMode: n })), () => r.unmount();
 }
@@ -21443,7 +21443,7 @@ function fo(e, t) {
   }
   return (!r || r._jcEl !== n) && (r = On(n), r._jcEl = n, Nu.set(e, r)), r.render(t), !0;
 }
-function vD(e) {
+function gD(e) {
   return {
     renderNav(t, n) {
       return fo(t, /* @__PURE__ */ s.jsx(LI, { snap: n, bridge: e.nav }));
@@ -22926,7 +22926,7 @@ function kT({ snap: e, bridge: t }) {
     ] })
   ] });
 }
-function xD(e, t, n) {
+function vD(e, t, n) {
   return ro(e, /* @__PURE__ */ s.jsx(kT, { snap: t, bridge: n }));
 }
 function Un({ title: e, err: t, children: n, acts: r }) {
@@ -23210,7 +23210,7 @@ function ET({ modal: e, live: t, bridge: n }) {
     }
   );
 }
-function yD(e, t, n, r) {
+function xD(e, t, n, r) {
   const o = On(e);
   return o.render(/* @__PURE__ */ s.jsx(ET, { modal: t, live: n, bridge: r })), () => o.unmount();
 }
@@ -23475,10 +23475,10 @@ function RT({ snap: e, bridge: t }) {
     /* @__PURE__ */ s.jsx("div", { className: "jc-add-row", children: /* @__PURE__ */ s.jsx("button", { className: "btn-p", onClick: () => t.onAdd(), children: "＋ 添加自定义连接器" }) })
   ] });
 }
-function wD(e, t, n) {
+function yD(e, t, n) {
   return ro(e, /* @__PURE__ */ s.jsx(RT, { snap: t, bridge: n }));
 }
-function SD(e, t) {
+function wD(e, t) {
   return ro(e, /* @__PURE__ */ s.jsx(
     Cr,
     {
@@ -23672,7 +23672,7 @@ function PT({ modal: e, live: t, bridge: n }) {
     ] }) : /* @__PURE__ */ s.jsx("p", { children: "先创建员工再勾选授权。" })
   ] });
 }
-function jD(e, t, n, r) {
+function SD(e, t, n, r) {
   const o = On(e);
   return o.render(/* @__PURE__ */ s.jsx(PT, { modal: t, live: n, bridge: r })), () => o.unmount();
 }
@@ -24109,7 +24109,7 @@ function TT({ snap: e, bridge: t }) {
     e.providers.map((R) => /* @__PURE__ */ s.jsx(IT, { p: R, snap: e, bridge: t }, R.id))
   ] });
 }
-function bD(e, t, n) {
+function jD(e, t, n) {
   return ro(e.id, /* @__PURE__ */ s.jsx(TT, { snap: t, bridge: n }));
 }
 function Ta(e, t, n, r) {
@@ -24130,8 +24130,7 @@ function nt({ a: e, b: t }) {
     /* @__PURE__ */ s.jsx("b", { children: t })
   ] });
 }
-const MT = (e) => Number(e || 0).toLocaleString("zh-CN");
-function FT({ title: e, rows: t, bridge: n }) {
+function MT({ title: e, rows: t, bridge: n }) {
   return t.length ? /* @__PURE__ */ s.jsxs("div", { className: "card", style: { marginTop: "var(--sp-3)" }, children: [
     /* @__PURE__ */ s.jsx("div", { className: "k", children: e }),
     /* @__PURE__ */ s.jsx(
@@ -24147,7 +24146,7 @@ function FT({ title: e, rows: t, bridge: n }) {
           {
             accessorKey: "calls",
             header: "调用",
-            cell: ({ getValue: r }) => MT(Number(r() || 0))
+            cell: ({ getValue: r }) => n.formatNumber(Number(r() || 0))
           },
           {
             accessorKey: "tokens",
@@ -24170,7 +24169,7 @@ function FT({ title: e, rows: t, bridge: n }) {
     )
   ] }) : null;
 }
-const po = (e) => e.cost != null ? e.cost : e.costKnown ?? null, qg = (e) => e.split(" · ")[0], OT = {
+const po = (e) => e.cost != null ? e.cost : e.costKnown ?? null, qg = (e) => e.split(" · ")[0], FT = {
   position: "absolute",
   width: 1,
   height: 1,
@@ -24268,7 +24267,7 @@ function _u({ title: e, rows: t, bridge: n, daily: r }) {
       i || y,
       !r && h.length > f.length ? "；只画前 " + f.length + " 项，共 " + h.length + " 项" : ""
     ] }),
-    /* @__PURE__ */ s.jsx("ul", { style: OT, children: h.map((x, g) => /* @__PURE__ */ s.jsxs("li", { children: [
+    /* @__PURE__ */ s.jsx("ul", { style: FT, children: h.map((x, g) => /* @__PURE__ */ s.jsxs("li", { children: [
       x.label,
       "：",
       v(x)
@@ -24338,7 +24337,7 @@ function Qg({ snap: e, bridge: t, withSoft: n }) {
     ] })
   ] });
 }
-function AT({ snap: e, bridge: t }) {
+function OT({ snap: e, bridge: t }) {
   var o, i, l;
   const n = [[7, "近7天"], [30, "近30天"], [90, "近90天"], [0, "全部"]], r = e.sum;
   return /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
@@ -24495,7 +24494,7 @@ function AT({ snap: e, bridge: t }) {
       ] }),
       /* @__PURE__ */ s.jsx(_u, { title: "按模型", rows: r.byModel, bridge: t }),
       /* @__PURE__ */ s.jsx(_u, { title: "按员工", rows: r.byBot, bridge: t }),
-      /* @__PURE__ */ s.jsx(FT, { title: "按任务/会话", rows: r.byTask, bridge: t }),
+      /* @__PURE__ */ s.jsx(MT, { title: "按任务/会话", rows: r.byTask, bridge: t }),
       e.rep && /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
         /* @__PURE__ */ s.jsxs("div", { className: "card", style: { marginTop: "var(--sp-3)" }, children: [
           /* @__PURE__ */ s.jsxs("div", { className: "k", children: [
@@ -24550,10 +24549,10 @@ function AT({ snap: e, bridge: t }) {
     ] }) : /* @__PURE__ */ s.jsx(Qg, { snap: e, bridge: t, withSoft: !0 }) : /* @__PURE__ */ s.jsx(Qg, { snap: e, bridge: t, withSoft: !0 })
   ] });
 }
-function CD(e, t, n) {
-  return ro(e.id, /* @__PURE__ */ s.jsx(AT, { snap: t, bridge: n }));
+function bD(e, t, n) {
+  return ro(e.id, /* @__PURE__ */ s.jsx(OT, { snap: t, bridge: n }));
 }
-function LT({ snap: e, bridge: t }) {
+function AT({ snap: e, bridge: t }) {
   const n = e.live && (!e.loaded || e.busy);
   return /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
     /* @__PURE__ */ s.jsx(
@@ -24570,10 +24569,10 @@ function LT({ snap: e, bridge: t }) {
     e.live && e.err && /* @__PURE__ */ s.jsx("button", { className: "set-btn", onClick: () => t.onRetry(), children: "重试读取" })
   ] });
 }
-function kD(e, t, n) {
-  return ro(e.id, /* @__PURE__ */ s.jsx(LT, { snap: t, bridge: n }));
+function CD(e, t, n) {
+  return ro(e.id, /* @__PURE__ */ s.jsx(AT, { snap: t, bridge: n }));
 }
-function zT(e) {
+function LT(e) {
   const t = [], n = /* @__PURE__ */ new Set();
   for (const r of e || [])
     for (const o of r.items || []) {
@@ -24608,18 +24607,18 @@ const Cj = {
   other: "文件"
 };
 let vl = null;
-function $T() {
+function zT() {
   return vl || (vl = Ii(
     "file-preview.js"
   ).catch((e) => {
     throw vl = null, e;
   })), vl;
 }
-function VT({ preview: e }) {
+function $T({ preview: e }) {
   const t = Q.useRef(null), n = Q.useRef(null), [r, o] = Q.useState(""), i = Q.useRef(e);
   return i.current = e, Q.useEffect(() => {
     let l = !0;
-    return $T().then((a) => {
+    return zT().then((a) => {
       if (!l || !t.current) return;
       const c = i.current;
       n.current = a.mount(t.current, {
@@ -24645,11 +24644,11 @@ function VT({ preview: e }) {
   }, [e.kind, e.name, e.blobUrl]), r ? /* @__PURE__ */ s.jsx("div", { className: "bc-err", role: "alert", children: r }) : /* @__PURE__ */ s.jsx("div", { ref: t, "data-bc-zone": "file-preview" });
 }
 const Iu = 8e3;
-function BT(e = window.location) {
+function VT(e = window.location) {
   const t = "/ui2/", n = e.pathname.indexOf(t);
   return n >= 0 ? e.pathname.slice(0, n + t.length) + "assets/monaco.js" : e.pathname.endsWith("/ui2") ? e.pathname + "/assets/monaco.js" : new URL("assets/monaco.js", e.href).href;
 }
-function HT({
+function BT({
   preview: e,
   bridge: t
 }) {
@@ -24660,7 +24659,7 @@ function HT({
     let y = !1, j = null;
     return i("loading"), a(!1), f(""), import(
       /* @vite-ignore */
-      BT()
+      VT()
     ).then((x) => y || !n.current ? null : x.mount(
       n.current,
       {
@@ -24721,7 +24720,7 @@ function HT({
     m && o === "ready" && /* @__PURE__ */ s.jsx("div", { className: "bc-acts", children: /* @__PURE__ */ s.jsx("button", { type: "button", disabled: !l || c, onClick: v, children: c ? "保存中…" : "保存" }) })
   ] });
 }
-function WT({
+function HT({
   preview: e,
   bridge: t
 }) {
@@ -24732,15 +24731,15 @@ function WT({
       t.formatBytes(e.size) ? " · " + t.formatBytes(e.size) : "",
       e.path ? " · " + e.path : ""
     ] }),
-    e.loading ? /* @__PURE__ */ s.jsx(An, { label: "正在读取预览…", rows: 2, className: "bc-note" }) : e.error ? /* @__PURE__ */ s.jsx(Cr, { className: "bc-err", text: e.error }) : e.kind === "image" && e.blobUrl ? /* @__PURE__ */ s.jsx("img", { className: "frame", alt: e.name, src: e.blobUrl }) : (e.kind === "pdf" || e.kind === "sheet" || e.kind === "csv") && e.blobUrl ? /* @__PURE__ */ s.jsx(VT, { preview: e }) : e.content || e.kind === "text" ? /* @__PURE__ */ s.jsx(HT, { preview: e, bridge: t }) : /* @__PURE__ */ s.jsx("div", { className: "bc-note", children: "后端未返回可预览内容，可下载查看。" }),
+    e.loading ? /* @__PURE__ */ s.jsx(An, { label: "正在读取预览…", rows: 2, className: "bc-note" }) : e.error ? /* @__PURE__ */ s.jsx(Cr, { className: "bc-err", text: e.error }) : e.kind === "image" && e.blobUrl ? /* @__PURE__ */ s.jsx("img", { className: "frame", alt: e.name, src: e.blobUrl }) : (e.kind === "pdf" || e.kind === "sheet" || e.kind === "csv") && e.blobUrl ? /* @__PURE__ */ s.jsx($T, { preview: e }) : e.content || e.kind === "text" ? /* @__PURE__ */ s.jsx(BT, { preview: e, bridge: t }) : /* @__PURE__ */ s.jsx("div", { className: "bc-note", children: "后端未返回可预览内容，可下载查看。" }),
     /* @__PURE__ */ s.jsx("div", { className: "bc-acts", children: /* @__PURE__ */ s.jsx("button", { type: "button", onClick: () => t.onClosePreview(), children: "关闭预览" }) })
   ] });
 }
-function UT({
+function WT({
   snap: e,
   bridge: t
 }) {
-  const n = zT(e.sources);
+  const n = LT(e.sources);
   return /* @__PURE__ */ s.jsxs("section", { className: "bc-sec", "data-bc-zone": "results", children: [
     /* @__PURE__ */ s.jsx("h4", { children: "成果" }),
     e.live ? e.loading && n.length === 0 ? /* @__PURE__ */ s.jsx(An, { label: "正在读取成果…", rows: 2, className: "bc-note" }) : n.length === 0 ? /* @__PURE__ */ s.jsx(
@@ -24762,11 +24761,11 @@ function UT({
       ] }) : /* @__PURE__ */ s.jsx("span", { className: "bc-note", children: "后端未给可打开链接或文件路径" }) })
     ] }, r.name + "|" + r.path + "|" + r.url + "|" + o)) : /* @__PURE__ */ s.jsx("div", { className: "bc-note", children: "未连接后端，成果连接后显示。" }),
     e.error && /* @__PURE__ */ s.jsx("div", { className: "bc-err", role: "alert", children: e.error }),
-    e.preview && /* @__PURE__ */ s.jsx(WT, { preview: e.preview, bridge: t })
+    e.preview && /* @__PURE__ */ s.jsx(HT, { preview: e.preview, bridge: t })
   ] });
 }
 const Tu = /* @__PURE__ */ new Map();
-function ED(e, t, n) {
+function kD(e, t, n) {
   const r = document.getElementById(e);
   if (!r) return !1;
   let o = Tu.get(e);
@@ -24785,7 +24784,7 @@ function ED(e, t, n) {
       }
     o = On(r), o._jcEl = r, Tu.set(e, o);
   }
-  return o.render(/* @__PURE__ */ s.jsx(UT, { snap: t, bridge: n })), !0;
+  return o.render(/* @__PURE__ */ s.jsx(WT, { snap: t, bridge: n })), !0;
 }
 const kj = ["pending", "pending_assignment", "running", "reviewing"], gp = [
   ["", "全部"],
@@ -24796,14 +24795,14 @@ const kj = ["pending", "pending_assignment", "running", "reviewing"], gp = [
   ["completed", "已完成"],
   ["failed", "失败"],
   ["cancelled", "已取消"]
-], GT = [
+], UT = [
   ["priority", "重要先做"],
   ["newest", "最新创建"],
   ["oldest", "最早创建"],
   ["updated", "最近更新"],
   ["title", "按标题"]
 ];
-function KT({ snap: e, bridge: t }) {
+function GT({ snap: e, bridge: t }) {
   return /* @__PURE__ */ s.jsxs("div", { className: "work-form", role: "group", "aria-label": "任务状态筛选", children: [
     gp.map(([n, r]) => /* @__PURE__ */ s.jsx(
       "button",
@@ -24822,12 +24821,12 @@ function KT({ snap: e, bridge: t }) {
         "aria-label": "任务排序",
         value: e.sort,
         onValueChange: (n) => t.onFilter(e.statusFilter, n),
-        children: GT.map(([n, r]) => /* @__PURE__ */ s.jsx("option", { value: n, children: r }, n))
+        children: UT.map(([n, r]) => /* @__PURE__ */ s.jsx("option", { value: n, children: r }, n))
       }
     )
   ] });
 }
-function XT({ snap: e, bridge: t }) {
+function KT({ snap: e, bridge: t }) {
   const [n, r] = p.useState(""), [o, i] = p.useState(""), [l, a] = p.useState(!1);
   if (!e.employees.length)
     return /* @__PURE__ */ s.jsx("p", { className: "sub", children: "先创建一位 AI 员工，再派任务。" });
@@ -24869,7 +24868,7 @@ function XT({ snap: e, bridge: t }) {
     /* @__PURE__ */ s.jsx("button", { className: "chip", disabled: l, onClick: () => void u(), children: "派任务" })
   ] });
 }
-function YT({ snap: e, bridge: t }) {
+function XT({ snap: e, bridge: t }) {
   const [n, r] = p.useState(""), o = e.market;
   if (!e.live || !o) return null;
   const i = o.candidates.some((a) => a.id === n) ? n : (o.candidates.find((a) => a.available) || o.candidates[0] || { id: "" }).id, l = o.candidates.find((a) => a.id === i);
@@ -24945,7 +24944,7 @@ function YT({ snap: e, bridge: t }) {
     ] })
   ] });
 }
-function qT({ snap: e, bridge: t }) {
+function YT({ snap: e, bridge: t }) {
   const [n, r] = p.useState(""), [o, i] = p.useState(!1), l = e.inquiry;
   if (!e.live || !l) return null;
   async function a() {
@@ -25024,7 +25023,7 @@ const wf = {
 }, Wl = ["pending_assignment", "pending", "failed"], Lo = Object.fromEntries(
   gp.filter(([e]) => e)
 );
-function QT({
+function qT({
   employee: e
 }) {
   const { isOver: t, setNodeRef: n } = mp({
@@ -25041,7 +25040,7 @@ function QT({
     }
   );
 }
-function ZT({
+function QT({
   task: e,
   snap: t,
   pending: n,
@@ -25119,7 +25118,7 @@ function ZT({
     }
   );
 }
-function JT({
+function ZT({
   status: e,
   tasks: t,
   snap: n,
@@ -25145,7 +25144,7 @@ function JT({
         ] }),
         !l && /* @__PURE__ */ s.jsx("p", { className: "dnd-col-note", children: "系统状态，不能拖入" }),
         t.map((u) => /* @__PURE__ */ s.jsx(
-          ZT,
+          QT,
           {
             task: u,
             snap: n,
@@ -25160,7 +25159,7 @@ function JT({
     }
   );
 }
-function eD({ snap: e, bridge: t }) {
+function JT({ snap: e, bridge: t }) {
   const n = lj(), [r, o] = p.useState({}), [i, l] = p.useState(/* @__PURE__ */ new Set()), [a, c] = p.useState(""), [u, h] = p.useState(""), f = e.tasks.map((w) => {
     const b = r[w.id];
     return b ? {
@@ -25250,11 +25249,11 @@ function eD({ snap: e, bridge: t }) {
         ] }),
         e.employees.length > 0 && /* @__PURE__ */ s.jsxs("div", { className: "dnd-emp-strip", "aria-label": "拖到员工改派", children: [
           /* @__PURE__ */ s.jsx("span", { className: "sub", children: "改派给：" }),
-          e.employees.map((w) => /* @__PURE__ */ s.jsx(QT, { employee: w }, w.id))
+          e.employees.map((w) => /* @__PURE__ */ s.jsx(qT, { employee: w }, w.id))
         ] }),
         a && /* @__PURE__ */ s.jsx("p", { className: "dnd-error", role: "alert", children: a }),
         /* @__PURE__ */ s.jsx("div", { className: "dnd-cols", children: gp.filter(([w]) => w).map(([w]) => /* @__PURE__ */ s.jsx(
-          JT,
+          ZT,
           {
             status: w,
             tasks: f.filter((b) => b.status === w),
@@ -25271,7 +25270,7 @@ function eD({ snap: e, bridge: t }) {
   );
 }
 let Zg = !1, Ps = null;
-function tD() {
+function eD() {
   if (!Ps) {
     let e = window.location.pathname.replace(/\/index\.html$/, "/");
     e.endsWith("/") || (e += "/"), Ps = import(
@@ -25298,7 +25297,7 @@ const B = {
   hostEl: null,
   handle: null
 };
-function nD({ snap: e, bridge: t }) {
+function tD({ snap: e, bridge: t }) {
   const [, n] = p.useState(0), r = () => n((d) => d + 1);
   function o(d) {
     !d || !d.clientWidth || (B.hostEl || (B.hostEl = document.createElement("div"), B.hostEl.setAttribute("data-workflow-editor-host", "1")), B.hostEl.parentElement !== d && d.appendChild(B.hostEl));
@@ -25336,7 +25335,7 @@ function nD({ snap: e, bridge: t }) {
     );
     if (!d || !B.data) return;
     const v = d.def_id + "@" + d.version;
-    B.mountedKey === v && B.handle || tD().then((j) => {
+    B.mountedKey === v && B.handle || eD().then((j) => {
       var g;
       if (!B.hostEl || B.mountedKey === v && B.handle) return;
       (g = B.handle) == null || g.unmount();
@@ -25544,15 +25543,15 @@ function nD({ snap: e, bridge: t }) {
     }
   );
 }
-function rD({ snap: e, bridge: t }) {
+function nD({ snap: e, bridge: t }) {
   const [n, r] = p.useState(Zg);
   function o(i) {
     Zg = i, r(i), i && e.statusFilter && t.onFilter("", e.sort);
   }
   return /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
+    /* @__PURE__ */ s.jsx(KT, { snap: e, bridge: t }),
     /* @__PURE__ */ s.jsx(XT, { snap: e, bridge: t }),
     /* @__PURE__ */ s.jsx(YT, { snap: e, bridge: t }),
-    /* @__PURE__ */ s.jsx(qT, { snap: e, bridge: t }),
     /* @__PURE__ */ s.jsxs("div", { className: "work-form", role: "group", "aria-label": "任务视图", children: [
       /* @__PURE__ */ s.jsx(
         "button",
@@ -25575,8 +25574,8 @@ function rD({ snap: e, bridge: t }) {
         }
       )
     ] }),
-    n ? /* @__PURE__ */ s.jsx(eD, { snap: e, bridge: t }) : /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
-      /* @__PURE__ */ s.jsx(KT, { snap: e, bridge: t }),
+    n ? /* @__PURE__ */ s.jsx(JT, { snap: e, bridge: t }) : /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
+      /* @__PURE__ */ s.jsx(GT, { snap: e, bridge: t }),
       e.tasks.length ? /* @__PURE__ */ s.jsx("div", { className: "card", children: /* @__PURE__ */ s.jsx(
         sp,
         {
@@ -25587,7 +25586,7 @@ function rD({ snap: e, bridge: t }) {
           emptyText: e.statusFilter ? "暂无此状态的任务" : "暂无任务",
           selectable: (i) => e.live ? kj.includes(i.status) : i.status !== "completed",
           bulkActions: e.live ? [{ label: "批量取消", onRun: t.onBatchCancel }] : [{ label: "批量标记完成", onRun: t.onBatchDemoDone }],
-          columns: oD(e, t)
+          columns: rD(e, t)
         }
       ) }) : /* @__PURE__ */ s.jsx(
         Ce,
@@ -25637,10 +25636,10 @@ function rD({ snap: e, bridge: t }) {
         ] })
       ] }) }, i.id))
     ] }) : null,
-    /* @__PURE__ */ s.jsx(nD, { snap: e, bridge: t })
+    /* @__PURE__ */ s.jsx(tD, { snap: e, bridge: t })
   ] });
 }
-function oD(e, t) {
+function rD(e, t) {
   return [
     { accessorKey: "title", header: "任务" },
     { accessorKey: "statusLabel", header: "状态" },
@@ -25676,7 +25675,7 @@ function oD(e, t) {
   ];
 }
 const Du = /* @__PURE__ */ new Map();
-function ND(e, t, n) {
+function ED(e, t, n) {
   const r = document.getElementById(e);
   if (!r) return !1;
   let o = Du.get(e);
@@ -25695,20 +25694,20 @@ function ND(e, t, n) {
       }
     o = On(r), o._jcEl = r, Du.set(e, o);
   }
-  return o.render(/* @__PURE__ */ s.jsx(rD, { snap: t, bridge: n })), !0;
+  return o.render(/* @__PURE__ */ s.jsx(nD, { snap: t, bridge: n })), !0;
 }
 const Jg = {
   supported: "有来源支持",
   conflict: "来源冲突",
   not_found: "查不到",
   unverified: "未核实"
-}, sD = {
+}, oD = {
   primary: "一手来源",
   authoritative: "权威来源",
   secondary: "二手来源",
   community: "社区来源",
   unknown: "可信度未分档"
-}, iD = {
+}, sD = {
   supports: "支持",
   contradicts: "反驳",
   neutral: "相关"
@@ -25722,8 +25721,8 @@ function xl({ source: e, bridge: t }) {
   const [n, r] = Q.useState(!1), o = Sf(e.fetchedAt), i = Sf(e.publishedAt);
   return /* @__PURE__ */ s.jsxs("div", { className: "jc-ev-src", "data-stance": e.stance, children: [
     /* @__PURE__ */ s.jsxs("div", { className: "jc-ev-src-head", children: [
-      /* @__PURE__ */ s.jsx("span", { className: "jc-ev-badge jc-ev-tier-" + e.trustTier, children: sD[e.trustTier] }),
-      /* @__PURE__ */ s.jsx("span", { className: "jc-ev-badge jc-ev-stance", children: iD[e.stance] }),
+      /* @__PURE__ */ s.jsx("span", { className: "jc-ev-badge jc-ev-tier-" + e.trustTier, children: oD[e.trustTier] }),
+      /* @__PURE__ */ s.jsx("span", { className: "jc-ev-badge jc-ev-stance", children: sD[e.stance] }),
       e.kind === "file" ? /* @__PURE__ */ s.jsx("span", { className: "jc-ev-badge", children: "文件版本" }) : e.kind === "screenshot" ? /* @__PURE__ */ s.jsx("span", { className: "jc-ev-badge", children: "截图引用" }) : null
     ] }),
     e.url ? /* @__PURE__ */ s.jsx(
@@ -25784,7 +25783,7 @@ function xl({ source: e, bridge: t }) {
     ) : null
   ] });
 }
-function lD({ claim: e, bridge: t }) {
+function iD({ claim: e, bridge: t }) {
   const n = e.sources.filter((l) => l.stance === "supports"), r = e.sources.filter((l) => l.stance === "contradicts"), o = e.sources.filter((l) => l.stance === "neutral"), i = e.status === "conflict" || n.length > 0 && r.length > 0;
   return /* @__PURE__ */ s.jsxs("article", { className: "jc-ev-claim", "data-status": e.status, children: [
     /* @__PURE__ */ s.jsxs("div", { className: "jc-ev-claim-head", children: [
@@ -25830,7 +25829,7 @@ function lD({ claim: e, bridge: t }) {
     e.status !== "not_found" && !e.sources.length ? /* @__PURE__ */ s.jsx("p", { className: "jc-ev-notfound", role: "status", children: "这条结论还没有挂来源，按未核实看待。" }) : null
   ] });
 }
-function aD({ snap: e, bridge: t }) {
+function lD({ snap: e, bridge: t }) {
   const n = Sf(e.checkedAt);
   return /* @__PURE__ */ s.jsxs("section", { className: "bc-sec jc-ev", "aria-label": "结论证据", children: [
     /* @__PURE__ */ s.jsxs("h4", { children: [
@@ -25864,7 +25863,7 @@ function aD({ snap: e, bridge: t }) {
         onRetry: t.onRefresh
       }
     ) : e.claims.length ? /* @__PURE__ */ s.jsxs(s.Fragment, { children: [
-      e.claims.map((r) => /* @__PURE__ */ s.jsx(lD, { claim: r, bridge: t }, r.id)),
+      e.claims.map((r) => /* @__PURE__ */ s.jsx(iD, { claim: r, bridge: t }, r.id)),
       /* @__PURE__ */ s.jsx(
         "button",
         {
@@ -25892,7 +25891,7 @@ function aD({ snap: e, bridge: t }) {
   ] });
 }
 const Mu = /* @__PURE__ */ new Map();
-function RD(e, t, n) {
+function ND(e, t, n) {
   const r = document.getElementById(e);
   if (!r) return !1;
   let o = Mu.get(e);
@@ -25911,21 +25910,21 @@ function RD(e, t, n) {
       }
     o = On(r), o._jcEl = r, Mu.set(e, o);
   }
-  return o.render(/* @__PURE__ */ s.jsx(aD, { snap: t, bridge: n })), !0;
+  return o.render(/* @__PURE__ */ s.jsx(lD, { snap: t, bridge: n })), !0;
 }
 export {
-  kD as mountApprovalTierIsland,
-  SD as mountAppsError,
-  wD as mountAppsIsland,
-  jD as mountAppsModal,
-  bD as mountConnectIsland,
-  vD as mountOrgStageIsland,
-  gD as mountProfileIsland,
-  mD as mountSettingsIsland,
-  xD as mountSkillsIsland,
-  yD as mountSkillsModal,
-  CD as mountUsageIsland,
-  RD as renderEvidenceIsland,
-  ED as renderFilesIsland,
-  ND as renderTaskIsland
+  CD as mountApprovalTierIsland,
+  wD as mountAppsError,
+  yD as mountAppsIsland,
+  SD as mountAppsModal,
+  jD as mountConnectIsland,
+  gD as mountOrgStageIsland,
+  mD as mountProfileIsland,
+  pD as mountSettingsIsland,
+  vD as mountSkillsIsland,
+  xD as mountSkillsModal,
+  bD as mountUsageIsland,
+  ND as renderEvidenceIsland,
+  kD as renderFilesIsland,
+  ED as renderTaskIsland
 };

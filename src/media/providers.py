@@ -32,11 +32,17 @@ from PIL import Image, ImageDraw, ImageFont
 
 from src.common.engines import data_dir
 from src.common.env_parse import sanitize_no_proxy_env as _sanitize_no_proxy
+from src.dual_engine import media_image_judgement as _contract
 
 POLLINATIONS_URL = "https://image.pollinations.ai/prompt/{prompt}"
 POLLINATIONS_TIMEOUT = 120.0
 MIN_SIDE = 256
 MAX_SIDE = 1024
+
+
+def _judge(method, params):
+    """One judgement call to the TS sole authority; fail closed."""
+    return _contract.judge(method, params)
 
 
 @dataclass
@@ -53,37 +59,26 @@ class MediaImage:
     note: str = ""
 
 
-def list_providers() -> List[Dict[str, Any]]:
-    """注册表快照：每条引擎的名称、种类、是否免费、是否需 Key、当前状态。
+_PROVIDER_NOTES = {
+    "pollinations": "云端免费免 Key 文生图；提示词发往第三方",
+    "procedural": "本机 PIL 程序化渲染，离线可用；不是扩散模型出图",
+    "kenburns": "本机 ffmpeg 图片转视频（Ken Burns 推镜）",
+}
 
-    只列真实可用的三条（出图两条 + 推镜视频一条）；云端文生视频未提供，
-    不在此表里占位（Phase 4 stubs 线已删 cloud:runway / cloud:luma 行）。
-    """
+
+def list_providers() -> List[Dict[str, Any]]:
+    """注册表快照：判定（行/字段）在 TS 核，note 原文本地回填。"""
+    verdict = _judge("providers", {})
     return [
         {
-            "name": "pollinations",
-            "kind": "image",
-            "free": True,
-            "needs_key": False,
-            "status": "available",
-            "note": "云端免费免 Key 文生图；提示词发往第三方",
-        },
-        {
-            "name": "procedural",
-            "kind": "image",
-            "free": True,
-            "needs_key": False,
-            "status": "available",
-            "note": "本机 PIL 程序化渲染，离线可用；不是扩散模型出图",
-        },
-        {
-            "name": "kenburns",
-            "kind": "video",
-            "free": True,
-            "needs_key": False,
-            "status": "available",
-            "note": "本机 ffmpeg 图片转视频（Ken Burns 推镜）",
-        },
+            "name": row["name"],
+            "kind": row["kind"],
+            "free": row["free"],
+            "needs_key": row["needs_key"],
+            "status": row["status"],
+            "note": _PROVIDER_NOTES[row["note_token"]],
+        }
+        for row in verdict["rows"]
     ]
 
 
@@ -94,16 +89,19 @@ def media_out_dir(kind: str) -> Path:
     return out
 
 
-def _clamp_side(value: int) -> int:
-    try:
-        side = int(value)
-    except (TypeError, ValueError):
-        side = 1024
-    return max(MIN_SIDE, min(MAX_SIDE, side))
-
-
 def _out_name(prompt: str, width: int, height: int, suffix: str) -> str:
-    digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:8]
+    encoded = None
+    encode_exc = None
+    try:
+        encoded = prompt.encode("utf-8")
+    except Exception as exc:  # probe outcome; TS selects re-raise
+        encode_exc = exc
+    verdict = _judge("out_name", {
+        "encode_error": type(encode_exc).__name__ if encode_exc else None,
+    })
+    if verdict["action"] == "raise":
+        raise encode_exc
+    digest = hashlib.sha256(encoded).hexdigest()[:verdict["digest_chars"]]
     stamp = time.strftime("%Y%m%d-%H%M%S")
     return f"img-{digest}-{width}x{height}-{stamp}.{suffix}"
 
@@ -111,16 +109,37 @@ def _out_name(prompt: str, width: int, height: int, suffix: str) -> str:
 def _pollinations_image(
     prompt: str, width: int, height: int, seed: Optional[int], out_path: Path
 ) -> MediaImage:
-    """Pollinations 免费文生图：GET 拿回图片字节，PIL 验过才落盘。"""
+    """Pollinations 免费文生图：GET 拿回图片字节，PIL 验过才落盘。
+
+    seed 纳入/params 形状与响应三门判定在 TS 核；httpx/PIL 探针与
+    原文（content-type/错误）留本地回填。
+    """
     _sanitize_no_proxy()
+    seed_value = None
+    seed_exc = None
+    if seed is not None:
+        try:
+            seed_value = int(seed)
+        except Exception as exc:  # probe outcome; TS selects re-raise
+            seed_exc = exc
+    plan = _judge("pollinations_plan", {
+        "seed_present": seed is not None,
+        "seed_error": type(seed_exc).__name__ if seed_exc else None,
+        "seed_value": seed_value if seed_value is None
+        or abs(seed_value) <= 9007199254740991 else str(seed_value),
+    })
+    if plan["action"] == "raise":
+        raise seed_exc
     params: Dict[str, Any] = {
         "width": width,
         "height": height,
-        "nologo": "true",
-        "model": "flux",
+        "nologo": plan["nologo"],
+        "model": plan["model"],
     }
-    if seed is not None:
-        params["seed"] = int(seed)
+    if plan["include_seed"]:
+        params["seed"] = seed_value
+    resp = None
+    request_exc = None
     try:
         resp = httpx.get(
             POLLINATIONS_URL.format(prompt=urllib.parse.quote(prompt, safe="")),
@@ -129,27 +148,71 @@ def _pollinations_image(
             follow_redirects=True,
         )
         resp.raise_for_status()
-    except Exception as exc:  # noqa: BLE001 - 网络失败如实向上报，由调用方决定 fallback
-        raise RuntimeError(f"Pollinations 请求失败：{exc}") from exc
-    content_type = resp.headers.get("content-type", "")
-    if "image" not in content_type:
-        raise RuntimeError(f"Pollinations 未返回图片（content-type={content_type!r}）。")
-    data = resp.content
-    if len(data) < 1024:
-        raise RuntimeError(f"Pollinations 返回内容过小（{len(data)} 字节），疑似错误页。")
-    try:
-        with Image.open(io.BytesIO(data)) as im:
-            im.load()
-            real_w, real_h, fmt = im.size[0], im.size[1], (im.format or "JPEG")
-    except Exception as exc:  # noqa: BLE001 - 坏图不落盘
-        raise RuntimeError(f"Pollinations 返回内容不是有效图片：{exc}") from exc
+    except Exception as exc:  # probe outcome; TS selects the gate
+        request_exc = exc
+    content_type = ""
+    ct_image = False
+    ct_exc = None
+    data = b""
+    size = 0
+    size_exc = None
+    real_w = real_h = 0
+    fmt = None
+    format_truthy = False
+    image_exc = None
+    if request_exc is None:
+        try:
+            content_type = resp.headers.get("content-type", "")
+            ct_image = "image" in content_type
+        except Exception as exc:  # probe outcome; TS selects re-raise
+            ct_exc = exc
+    if request_exc is None and ct_exc is None and ct_image:
+        try:
+            data = resp.content
+            size = len(data)
+        except Exception as exc:  # probe outcome; TS selects re-raise
+            size_exc = exc
+    if (request_exc is None and ct_exc is None and ct_image
+            and size_exc is None and size >= 1024):
+        try:
+            with Image.open(io.BytesIO(data)) as im:
+                im.load()
+                real_w, real_h, fmt = im.size[0], im.size[1], im.format
+            format_truthy = bool(fmt)
+        except Exception as exc:  # probe outcome; TS selects the gate
+            image_exc = exc
+    verdict = _judge("pollinations_response", {
+        "request_error": request_exc is not None,
+        "ct_error": type(ct_exc).__name__ if ct_exc else None,
+        "ct_image": ct_image,
+        "size": size,
+        "size_error": type(size_exc).__name__ if size_exc else None,
+        "image_error": image_exc is not None,
+        "format_truthy": format_truthy,
+    })
+    action = verdict["action"]
+    if action == "raise_request":
+        raise RuntimeError(f"Pollinations 请求失败：{request_exc}") from request_exc
+    if action == "raise" and verdict.get("source") == "ct":
+        raise ct_exc
+    if action == "raise" and verdict.get("source") == "size":
+        raise size_exc
+    if action == "raise_content_type":
+        raise RuntimeError(
+            f"Pollinations 未返回图片（content-type={content_type!r}）。")
+    if action == "raise_size":
+        raise RuntimeError(
+            f"Pollinations 返回内容过小（{len(data)} 字节），疑似错误页。")
+    if action == "raise_image":
+        raise RuntimeError(
+            f"Pollinations 返回内容不是有效图片：{image_exc}") from image_exc
     out_path.write_bytes(data)
     return MediaImage(
         path=out_path,
         engine="pollinations",
         width=real_w,
         height=real_h,
-        format=fmt,
+        format=fmt if verdict["format_source"] == "image" else "JPEG",
         prompt=prompt,
     )
 
@@ -177,11 +240,46 @@ _KEYWORDS = (
 
 
 def _pick_palette(prompt: str, rng: random.Random) -> tuple:
-    lowered = prompt.lower()
-    for words, name in _KEYWORDS:
-        if any(w in lowered for w in words):
-            return _PALETTES[name]
-    return list(_PALETTES.values())[rng.randrange(len(_PALETTES))]
+    probe_exc = None
+    matches = []
+    try:
+        lowered = prompt.lower()
+        for words, _name in _KEYWORDS:
+            matches.append(any(w in lowered for w in words))
+    except Exception as exc:  # probe outcome; TS selects re-raise
+        probe_exc = exc
+    verdict = _judge("palette_plan", {
+        "lower_error": type(probe_exc).__name__ if probe_exc else None,
+        "matches": matches,
+    })
+    if verdict["action"] == "raise":
+        raise probe_exc
+    values = list(_PALETTES.values())
+    if verdict["action"] == "keyword":
+        return values[verdict["palette_index"]]
+    return values[rng.randrange(verdict["rng_bound"])]
+
+
+def _night_judged(prompt: str) -> bool:
+    probe_exc = None
+    contains_night = contains_ye = contains_xing = False
+    try:
+        contains_night = "night" in prompt.lower()
+        if not contains_night:
+            contains_ye = "夜" in prompt
+            if not contains_ye:
+                contains_xing = "星" in prompt
+    except Exception as exc:  # probe outcome; TS selects re-raise
+        probe_exc = exc
+    verdict = _judge("night", {
+        "lower_error": type(probe_exc).__name__ if probe_exc else None,
+        "contains_night": contains_night,
+        "contains_ye": contains_ye,
+        "contains_xing": contains_xing,
+    })
+    if verdict.get("action") == "raise":
+        raise probe_exc
+    return bool(verdict["night"])
 
 
 def _load_font(size: int) -> ImageFont.FreeTypeFont:
@@ -220,7 +318,7 @@ def _procedural_image(prompt: str, width: int, height: int, out_path: Path) -> M
     digest = hashlib.sha256(prompt.encode("utf-8")).digest()
     rng = random.Random(int.from_bytes(digest[:8], "big"))
     sky_top, sky_mid, ground = _pick_palette(prompt, rng)
-    night = "night" in prompt.lower() or any(w in prompt for w in ("夜", "星"))
+    night = _night_judged(prompt)
 
     img = Image.new("RGB", (width, height))
     draw = ImageDraw.Draw(img)
@@ -286,6 +384,18 @@ def _procedural_image(prompt: str, width: int, height: int, out_path: Path) -> M
 
 # --- 对外入口 -------------------------------------------------------------- #
 
+
+def _side_fact(value):
+    """int() conversion probe outcome for one side."""
+    try:
+        return {"error": None, "caught": False, "value": int(value)}, None
+    except (TypeError, ValueError):
+        return {"error": None, "caught": True, "value": None}, None
+    except Exception as exc:  # probe outcome; TS selects re-raise
+        return {"error": type(exc).__name__, "caught": False,
+                "value": None}, exc
+
+
 def generate_image(
     prompt: str,
     engine: str = "auto",
@@ -294,35 +404,77 @@ def generate_image(
     seed: Optional[int] = None,
     out_dir: Optional[Path] = None,
 ) -> MediaImage:
-    """出图。
+    """出图。判定（空 prompt/clamp/engine 分发/auto fallback）在 TS 核。
 
     engine：``auto``（默认：先 Pollinations，失败则诚实 fallback 到 procedural，
     结果里标 ``fallback_from``）、``pollinations``（失败即报错，不静默换引擎）、
     ``procedural``（本机离线渲染）。
     """
-    prompt = (prompt or "").strip()
-    if not prompt:
+    prompt_exc = None
+    stripped = ""
+    try:
+        stripped = (prompt or "").strip()
+    except Exception as exc:  # probe outcome; TS selects re-raise
+        prompt_exc = exc
+    width_fact = {"error": None, "caught": False, "value": None}
+    height_fact = {"error": None, "caught": False, "value": None}
+    width_exc = height_exc = None
+    if prompt_exc is None and stripped:
+        width_fact, width_exc = _side_fact(width)
+        if width_exc is None:
+            height_fact, height_exc = _side_fact(height)
+    gate = _judge("generate_gate", {
+        "prompt_error": type(prompt_exc).__name__ if prompt_exc else None,
+        "prompt_empty": not stripped,
+        "width": width_fact,
+        "height": height_fact,
+    })
+    if gate["action"] == "raise":
+        raise {"prompt": prompt_exc, "width": width_exc,
+               "height": height_exc}[gate["source"]]
+    if gate["action"] == "raise_prompt":
         raise ValueError("提示词为空，出不了图。")
-    width, height = _clamp_side(width), _clamp_side(height)
+    prompt = stripped
+    width, height = gate["width"], gate["height"]
     out = Path(out_dir) if out_dir is not None else media_out_dir("images")
     out.mkdir(parents=True, exist_ok=True)
-    want = (engine or "auto").strip().lower()
-    if want not in ("auto", "pollinations", "procedural"):
-        raise ValueError(f"未知引擎：{engine!r}（可用 auto / pollinations / procedural）。")
-    if want == "procedural":
-        return _procedural_image(prompt, width, height, out / _out_name(prompt, width, height, "png"))
-    if want == "pollinations":
+    engine_exc = None
+    token = "other"
+    try:
+        want = (engine or "auto").strip().lower()
+        for candidate in ("auto", "pollinations", "procedural"):
+            if want == candidate:
+                token = candidate
+                break
+    except Exception as exc:  # probe outcome; TS selects re-raise
+        engine_exc = exc
+    verdict = _judge("engine_gate", {
+        "engine_error": type(engine_exc).__name__ if engine_exc else None,
+        "engine_token": token,
+    })
+    if verdict["action"] == "raise":
+        raise engine_exc
+    if verdict["action"] == "raise_unknown":
+        raise ValueError(
+            f"未知引擎：{engine!r}（可用 auto / pollinations / procedural）。")
+    suffix = verdict["suffix"]
+    if verdict["action"] == "procedural":
+        return _procedural_image(
+            prompt, width, height, out / _out_name(prompt, width, height, suffix))
+    if verdict["action"] == "pollinations":
         return _pollinations_image(
-            prompt, width, height, seed, out / _out_name(prompt, width, height, "jpg")
-        )
+            prompt, width, height, seed,
+            out / _out_name(prompt, width, height, suffix))
     try:
         return _pollinations_image(
-            prompt, width, height, seed, out / _out_name(prompt, width, height, "jpg")
-        )
+            prompt, width, height, seed,
+            out / _out_name(prompt, width, height, suffix))
     except Exception as exc:  # noqa: BLE001 - auto 档：云端失败即 fallback，不丢单
-        result = _procedural_image(prompt, width, height, out / _out_name(prompt, width, height, "png"))
-        result.fallback_from = "pollinations"
-        result.note = f"Pollinations 失败已 fallback：{exc}"[:300]
+        outcome = _judge("auto_outcome", {"pollinations_error": True})
+        result = _procedural_image(
+            prompt, width, height, out / _out_name(prompt, width, height, "png"))
+        result.fallback_from = outcome["fallback_from"]
+        result.note = f"Pollinations 失败已 fallback：{exc}"[:outcome["note_max"]]
         return result
 
 

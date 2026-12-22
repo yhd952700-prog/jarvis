@@ -38,7 +38,6 @@ router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 owner_router = APIRouter(prefix="/v1/owner", tags=["owner"])
 
 
-
 #: 首次初始化/补全只接受本机来源时的稳定错误码（中性文案，不透露实例状态）。
 CODE_INITIALIZATION_LOCAL_ONLY = "ACCOUNT_INITIALIZATION_LOCAL_ONLY"
 
@@ -55,15 +54,12 @@ CODE_LOCAL_USER_MISMATCH = "ACCOUNT_LOCAL_USER_MISMATCH"
 CODE_BACKUP_EXPORT_LOCAL_ONLY = "ACCOUNT_BACKUP_EXPORT_LOCAL_ONLY"
 
 
-
 # --------------------------------------------------------------------------- #
 # 请求体
 # --------------------------------------------------------------------------- #
 
-    # Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
-    # 创建成员不再接受任何共享授权字段；请求体里即使带上也被忽略。
-
-
+# Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
+# 创建成员不再接受任何共享授权字段；请求体里即使带上也被忽略。
 
 
 class BackupExportRequest(BaseModel):
@@ -109,16 +105,8 @@ def _credential_record(principal: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-
-
-
-
 # --------------------------------------------------------------------------- #
 # 首次初始化的来源门禁
-# --------------------------------------------------------------------------- #
-
-#: ``testclient`` 是 Starlette TestClient 在进程内伪造的来源名，真实 socket
-#: 不可能产生它；只用于让同进程测试表现为"本机请求"。
 _LOOPBACK_CLIENT_NAMES = frozenset({"localhost", "testclient"})
 
 
@@ -250,8 +238,6 @@ def _require_same_user(request: Request) -> None:
         CODE_LOCAL_USER_MISMATCH,
         "该操作只允许启动贾维斯的那个 Windows 账户完成，请回到桌面窗口重试。",
     )
-
-
 
 
 def _require_local_proof(request: Request) -> None:
@@ -391,14 +377,9 @@ def _recovery_http_audit(
     return written
 
 
-
-
-
-
 # --------------------------------------------------------------------------- #
 # 静态路由（必须排在 ``/{principal}`` 之前）
 # --------------------------------------------------------------------------- #
-
 
 
 def _unlink_response_file(path: str) -> None:

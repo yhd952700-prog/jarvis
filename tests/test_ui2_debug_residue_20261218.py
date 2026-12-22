@@ -40,7 +40,9 @@ def test_auto_presentation_by_width():
     # 正式版唯一路径，无手动切换钮可缺失抛错。
     assert 'matchMedia("(max-width:640px)")' in INDEX
     assert "setMobile(__jcMq.matches)" in INDEX
-    assert 'addEventListener("change",function(e){setMobile(e.matches)})' in INDEX
+    # 监听经 JarvisClean.on 单出口 + 旧浏览器 addListener 兜底
+    assert 'JarvisClean.on(__jcMq,"change",function(e){setMobile(e.matches)})' in INDEX
+    assert "__jcMq.addListener(function(e){setMobile(e.matches)})" in INDEX
     assert '$("#mbD")' not in INDEX
 
 

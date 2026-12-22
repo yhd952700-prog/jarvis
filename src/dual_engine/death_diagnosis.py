@@ -297,9 +297,6 @@ def resident_test_client() -> DeathDiagnosisClient:
     return _resident_client
 
 
-
-
-
 def _num_fact(value: Any) -> dict[str, Any]:
     """Numeric fact classified exactly as the deleted
     comparisons saw it: None is absent, bool keeps its

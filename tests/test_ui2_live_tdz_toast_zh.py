@@ -25,7 +25,7 @@ def test_entry_is_clean_baseline_bytes():
 def test_clean_state_single_declaration():
     # TDZ 防线：核心状态名只声明一次，重复 let/const 即整脚本 SyntaxError
     for name in ("providers", "state", "LIVE"):
-        decls = re.findall(r"(?m)^(?:let|const|var) [^\n]*\b" + name + r"=", SRC)
+        decls = re.findall(r"(?m)^(?:let|const|var) " + name + r"=", SRC)
         assert len(decls) == 1, (name, decls)
 
 

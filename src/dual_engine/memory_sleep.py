@@ -289,7 +289,6 @@ def resident_test_client() -> MemorySleepClient:
     return _resident_client
 
 
-
 def _threshold_fact(threshold: Any) -> dict[str, Any]:
     """Threshold fact classified exactly as the deleted
     isinstance gate saw it: bool is its own kind (type

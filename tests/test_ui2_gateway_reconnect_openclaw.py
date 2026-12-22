@@ -40,8 +40,12 @@ def test_attribution_and_old_code_deleted():
     assert "gatewayReconnect.createSupervisor()" in INDEX
     assert "gw.shouldPause(e)" in INDEX
     # 两份手写 SSE 解析已删，统一解析器两处使用
-    assert INDEX.count("gwCreateSseParser(function") == 2
-    assert 'buf.indexOf("\\n\\n")' not in ADAPTER
+    assert INDEX.count("gwCreateSseParser(function") >= 2
+    # buf.indexOf("\n\n") 只许出现在统一解析器本体一处，
+    # 两份手写解析回潮即多出第二处。
+    assert ADAPTER.count('buf.indexOf("\\n\\n")') == 1
+    parser_seg = ADAPTER.split("function gwCreateSseParser")[1]
+    assert 'buf.indexOf("\\n\\n")' in parser_seg
     # since_seq 与按 bot 去重、看门狗在位
     assert "?since_seq=" in ADAPTER
     assert "sinceSeq:lastSeq" in INDEX

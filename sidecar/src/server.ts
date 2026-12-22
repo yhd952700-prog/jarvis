@@ -208,6 +208,10 @@ import { dispatchChaosDrill } from "./chaos-drill-judgement.ts";
 import { dispatchCostMetering } from "./cost-metering-judgement.ts";
 import { dispatchSuggestC } from "./suggest-c-judgement.ts";
 import { dispatchGithubDigest } from "./github-digest-judgement.ts";
+import { dispatchShellCli } from "./shell-cli-judgement.ts";
+import { dispatchMediaImage } from "./media-image-judgement.ts";
+import { dispatchMediaVideo } from "./media-video-judgement.ts";
+import { dispatchPdfRender } from "./pdf-render-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -649,7 +653,11 @@ async function dispatch(
     case "chaos.drill":
     case "cost.metering":
     case "suggest.c":
-    case "github.digest": {
+    case "github.digest":
+    case "shell.cli":
+    case "media.image":
+    case "media.video":
+    case "pdf.render": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1629,6 +1637,30 @@ async function dispatch(
                                               })
                                           : method === "github.digest"
                                             ? dispatchGithubDigest({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "shell.cli"
+                                            ? dispatchShellCli({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "media.image"
+                                            ? dispatchMediaImage({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "media.video"
+                                            ? dispatchMediaVideo({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "pdf.render"
+                                            ? dispatchPdfRender({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

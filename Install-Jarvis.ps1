@@ -504,6 +504,60 @@ function Assert-SafeInstallDir([string]$Path) {
   # 剪贴板与主题状态断裂。精确相等即拒；专用子目录
   # （Fonts\JarvisData、Themes\JarvisData）与普通同名目录
   # 照常放行。环境变量缺失为空值不误拒。
+  # 每用户外壳库与账户同步根精确同拒（第一百六十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 164C 拒每用户外壳状态根，但每用户外壳库与账户同步根
+  # %APPDATA%\Microsoft\Windows\Libraries（库定义）、
+  # %APPDATA%\Microsoft\Windows\AccountPictures（账户
+  # 头像）、%LOCALAPPDATA%\Microsoft\Windows\SettingSync
+  # （设置同步状态）与 %LOCALAPPDATA%\Microsoft\Windows\
+  # Application Shortcuts（应用快捷方式）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落每用户外壳库与账户
+  # 同步整树，卸载递归删连带删库定义、账户头像、设置同步
+  # 状态与应用快捷方式，库、头像、同步与快捷方式状态
+  # 断裂。精确相等即拒；专用子目录（Libraries\JarvisData、
+  # SettingSync\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 浏览器配置文件根精确同拒（第一百六十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 165C 拒每用户外壳库与账户同步根，但浏览器配置文件根
+  # %LOCALAPPDATA%\Microsoft\Edge\User Data（Edge 全部
+  # 配置文件）、%LOCALAPPDATA%\Google\Chrome\User Data
+  # （Chrome 全部配置文件）、%APPDATA%\Mozilla\Firefox\
+  # Profiles（Firefox 漫游配置文件）与 %LOCALAPPDATA%\
+  # Mozilla\Firefox\Profiles（Firefox 本地缓存配置文件）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 浏览器配置文件整树，卸载递归删连带删全部浏览器配置
+  # 文件、保存的密码、历史与会话，浏览器状态断裂。
+  # 精确相等即拒；专用子目录（User Data\JarvisData、
+  # Profiles\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 邮件客户端配置文件根精确同拒（第一百六十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 166C 拒浏览器配置文件根，但邮件客户端配置文件根
+  # %APPDATA%\Microsoft\Outlook（Outlook 漫游配置文件与
+  # 签名/规则）、%LOCALAPPDATA%\Microsoft\Outlook
+  # （Outlook 本地 OST/PST 数据文件）、%APPDATA%\
+  # Thunderbird\Profiles（Thunderbird 漫游配置文件）与
+  # %LOCALAPPDATA%\Thunderbird\Profiles（Thunderbird
+  # 本地缓存配置文件）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落邮件配置文件整树，卸载递归删连带
+  # 删全部邮件账户配置、本地邮件数据与地址簿，邮件状态
+  # 断裂。精确相等即拒；专用子目录（Outlook\JarvisData、
+  # Profiles\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 即时通讯/协作客户端配置文件根精确同拒（第一百六十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 167C 拒邮件客户端配置文件根，但即时通讯/协作客户端
+  # 配置文件根 %APPDATA%\Microsoft\Teams（Teams 经典版
+  # 漫游配置文件与本地缓存）、%APPDATA%\Slack（Slack
+  # 工作区配置与缓存）、%APPDATA%\discord（Discord 账户
+  # 配置与缓存）与 %APPDATA%\Zoom（Zoom 会议配置与录制
+  # 设置）本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落协作客户端配置文件整树，卸载递归删连带删全部协作
+  # 账户配置、聊天缓存与会议设置，协作状态断裂。精确相等
+  # 即拒；专用子目录（Teams\JarvisData、Slack\JarvisData）
+  # 与普通同名目录照常放行。环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -615,7 +669,23 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Fonts" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Notifications" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Clipboard" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Themes" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Themes" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Libraries" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\AccountPictures" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\SettingSync" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Application Shortcuts" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Edge\User Data" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Google\Chrome\User Data" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Mozilla\Firefox\Profiles" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mozilla\Firefox\Profiles" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Outlook" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Outlook" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Thunderbird\Profiles" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Thunderbird\Profiles" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Teams" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Slack" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "discord" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zoom" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1167,6 +1237,60 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 剪贴板与主题状态断裂。精确相等即拒；专用子目录
   # （Fonts\JarvisData、Themes\JarvisData）与普通同名目录
   # 照常放行。环境变量缺失为空值不误拒。
+  # 每用户外壳库与账户同步根精确同拒（第一百六十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 164C 拒每用户外壳状态根，但每用户外壳库与账户同步根
+  # %APPDATA%\Microsoft\Windows\Libraries（库定义）、
+  # %APPDATA%\Microsoft\Windows\AccountPictures（账户
+  # 头像）、%LOCALAPPDATA%\Microsoft\Windows\SettingSync
+  # （设置同步状态）与 %LOCALAPPDATA%\Microsoft\Windows\
+  # Application Shortcuts（应用快捷方式）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落每用户外壳库与账户
+  # 同步整树，卸载递归删连带删库定义、账户头像、设置同步
+  # 状态与应用快捷方式，库、头像、同步与快捷方式状态
+  # 断裂。精确相等即拒；专用子目录（Libraries\JarvisData、
+  # SettingSync\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 浏览器配置文件根精确同拒（第一百六十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 165C 拒每用户外壳库与账户同步根，但浏览器配置文件根
+  # %LOCALAPPDATA%\Microsoft\Edge\User Data（Edge 全部
+  # 配置文件）、%LOCALAPPDATA%\Google\Chrome\User Data
+  # （Chrome 全部配置文件）、%APPDATA%\Mozilla\Firefox\
+  # Profiles（Firefox 漫游配置文件）与 %LOCALAPPDATA%\
+  # Mozilla\Firefox\Profiles（Firefox 本地缓存配置文件）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 浏览器配置文件整树，卸载递归删连带删全部浏览器配置
+  # 文件、保存的密码、历史与会话，浏览器状态断裂。
+  # 精确相等即拒；专用子目录（User Data\JarvisData、
+  # Profiles\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 邮件客户端配置文件根精确同拒（第一百六十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 166C 拒浏览器配置文件根，但邮件客户端配置文件根
+  # %APPDATA%\Microsoft\Outlook（Outlook 漫游配置文件与
+  # 签名/规则）、%LOCALAPPDATA%\Microsoft\Outlook
+  # （Outlook 本地 OST/PST 数据文件）、%APPDATA%\
+  # Thunderbird\Profiles（Thunderbird 漫游配置文件）与
+  # %LOCALAPPDATA%\Thunderbird\Profiles（Thunderbird
+  # 本地缓存配置文件）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落邮件配置文件整树，卸载递归删连带
+  # 删全部邮件账户配置、本地邮件数据与地址簿，邮件状态
+  # 断裂。精确相等即拒；专用子目录（Outlook\JarvisData、
+  # Profiles\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 即时通讯/协作客户端配置文件根精确同拒（第一百六十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 167C 拒邮件客户端配置文件根，但即时通讯/协作客户端
+  # 配置文件根 %APPDATA%\Microsoft\Teams（Teams 经典版
+  # 漫游配置文件与本地缓存）、%APPDATA%\Slack（Slack
+  # 工作区配置与缓存）、%APPDATA%\discord（Discord 账户
+  # 配置与缓存）与 %APPDATA%\Zoom（Zoom 会议配置与录制
+  # 设置）本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落协作客户端配置文件整树，卸载递归删连带删全部协作
+  # 账户配置、聊天缓存与会议设置，协作状态断裂。精确相等
+  # 即拒；专用子目录（Teams\JarvisData、Slack\JarvisData）
+  # 与普通同名目录照常放行。环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -1278,7 +1402,23 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Fonts" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Notifications" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Clipboard" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Themes" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Themes" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\Libraries" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Windows\AccountPictures" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\SettingSync" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Windows\Application Shortcuts" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Edge\User Data" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Google\Chrome\User Data" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Mozilla\Firefox\Profiles" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mozilla\Firefox\Profiles" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Outlook" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Microsoft\Outlook" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Thunderbird\Profiles" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Thunderbird\Profiles" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Microsoft\Teams" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Slack" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "discord" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zoom" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

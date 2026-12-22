@@ -409,8 +409,9 @@ def _dead_letter_items(
             "user_ok": user_ok,
             "user_error": user_error,
             "title_source": "payload" if title_truthy else "digest_default",
-            "title_error": title_get_error or title_truthy_error
-                or title_str_error or reminder_str_error,
+            "title_error": (
+                title_get_error or title_truthy_error
+                or title_str_error or reminder_str_error),
             "dead_key": _key_fact(*dead_keys[index], dead_ranks),
         })
     verdict = _judge("dead", {"jobs": facts, **_limit_fact(limit)})

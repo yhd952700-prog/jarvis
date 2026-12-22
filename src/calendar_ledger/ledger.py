@@ -372,6 +372,7 @@ def _amount_value(fact):
         return float("-inf")
     return float(fact["value"])
 
+
 def _fits_float(fact) -> bool:
     try:
         float(int(fact["value"]))

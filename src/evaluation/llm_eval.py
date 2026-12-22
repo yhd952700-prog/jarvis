@@ -184,6 +184,7 @@ def _score_local(metric, output, reference, regex, envelope_space):
     if not score_failed:
         value, value_error = _probe(
             lambda: float(result.value), errors, "value_error")
+
         def name_probe():
             raw = getattr(result, "name", "")
             present = bool(raw)

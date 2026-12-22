@@ -143,7 +143,6 @@ def _lookup_probe(store: Any, key: Any) -> Any:
     return value, value is not None, truthy, None, truthy_error
 
 
-
 class SolutionStatus(str, Enum):
     """Solution deployment status."""
     AVAILABLE = "available"

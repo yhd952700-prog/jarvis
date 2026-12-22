@@ -314,8 +314,6 @@ def _raise_verdict_error(verdict: dict[str, Any]) -> None:
             or f"usage spend failed: {error}")
 
 
-
-
 def _error_fact(exc: Exception) -> dict[str, Any]:
     return {"t": "error", "class": type(exc).__name__,
             "message": str(exc)}
@@ -437,7 +435,7 @@ def judge_spend(events: Any) -> dict[str, Any]:
             month_keys.append(day.isoformat()[:7])
 
     def dimension(keys: list[str | None]) -> tuple[list[str], list[int],
-                                                    list[int]]:
+                                                   list[int]]:
         present = [key for key in keys if key is not None]
         names, _, _ = _index_rank(present)
         index_of = {name: i for i, name in enumerate(names)}

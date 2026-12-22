@@ -50,14 +50,22 @@ def test_chunk_source_contract():
 
 def test_islands_shell_lazy_and_fallback():
     src = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(encoding="utf-8")
-    assert "assets/org-flow.js" in src and "@vite-ignore" in src
+    # 懒加载单入口 lazy-chunk：loader 只报 chunk 名，assets/ 路径与
+    # @vite-ignore 在 lazyImport 唯一权威（standalone blob 同口径）。
+    assert 'lazyImport<OrgFlowModule>("org-flow.js")' in src
+    lazy = (ROOT / "frontend/src/workbench/lazy-chunk.ts").read_text(encoding="utf-8")
+    assert "@vite-ignore" in lazy and '"assets/" + name' in lazy
     assert "OrgStaticView" in src  # loading/offline fallback retained
     assert "组织图交互层未加载" in src  # failure labelled, not hidden
     # The islands entry never statically imports the chunk/React Flow.
     entry = (ROOT / "frontend/src/workbench/entry.ts").read_text(encoding="utf-8")
     assert "xyflow" not in entry and "org-flow" not in entry
     html = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
-    assert "assets/org-flow.js" in html  # loader shell in first screen
+    # loader shell 在 secondary-islands chunk（org-stage 所在），
+    # 首屏 index 不带 React Flow 本体。
+    secondary = (ROOT / "ui2-clean/assets/secondary-islands.js").read_text(
+        encoding="utf-8", errors="ignore")
+    assert "org-flow.js" in secondary
     assert "react-flow__" not in html  # React Flow itself is not
 
 

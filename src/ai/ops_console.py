@@ -245,8 +245,6 @@ class OpsStateStore:
             "fingerprint_enrolled": False,
         }
 
-
-
     def note_unlock_failure(self) -> float:
         """Count a failed unlock; returns cooldown seconds now in force.
 
@@ -1337,10 +1335,6 @@ def lock_status(*, store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     return (store or get_ops_store()).lock_record()
 
 
-
-
-
-
 def lock_console(*, actor: str = "owner", can_unlock: bool = False,
                  store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     store = store or get_ops_store()
@@ -1806,6 +1800,6 @@ __all__ = [
     "inbox_view", "layer0", "lock_console", "lock_status", "observe_bot",
     "OpsLockRateLimited", "BACKEND_D_TIERS",
     "backend_d_status", "run_and_record_chaos_drill",
-    "release_bot", "replay_task", "routing_view",     "set_ops_store", "takeover_bot", "unit_cost_view", "unlock_console",
+    "release_bot", "replay_task", "routing_view", "set_ops_store", "takeover_bot", "unit_cost_view", "unlock_console",
     "weekly_token_report",
 ]

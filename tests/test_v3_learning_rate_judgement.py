@@ -75,11 +75,15 @@ class TestEvolutionCountsGuard:
 
 class TestFrontendConsume:
     def test_single_host_call_and_island_row(self):
-        for rel in ("ui2-clean/index.html", "ui2-workbench/index.html"):
+        # ops 状态面在 host-settings chunk；adapter 定义在 index。
+        for rel in ("ui2-clean/assets/host-settings.js",
+                    "ui2-workbench/assets/host-settings.js"):
             html = (ROOT / rel).read_text(encoding="utf-8", errors="replace")
             assert html.count("A.opsLearningStats()") == 1, rel
-            assert 'request("/v1/skills/learning-stats")' in html, rel
-            assert "学习进化" in html, rel
+        index = (ROOT / "ui2-clean/index.html").read_text(
+            encoding="utf-8", errors="replace")
+        assert 'request("/v1/skills/learning-stats")' in index
+        assert "opsLearningStats: opsLearningStats" in index
         island = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
             encoding="utf-8")
         assert 't="学习进化"' in island

@@ -118,6 +118,8 @@ def classify_frontend_change(edits: Sequence[FileEdit], diff: str) -> Dict[str, 
 
 #: G7 只对「打包面」生效：打包/安装脚本与打包产物路径。
 #: 未命中必须记 skip（不适用）；不能用「一律 FAIL」把任何提案都卡死在这里。
+
+
 PACKAGING_PREFIXES: Tuple[str, ...] = ("packaging/", "installer/")
 PACKAGING_ARTIFACT_PREFIXES: Tuple[str, ...] = ("dist/", "build/", "release/")
 PACKAGING_ARTIFACT_SUFFIXES: Tuple[str, ...] = (".iss", ".nsi", ".wxs", ".spec")

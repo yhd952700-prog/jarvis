@@ -2524,12 +2524,23 @@ class SidecarSupervisor:
         fences still decide against a recovery restart
         entered after the intent; tracked as an aux thread
         (94B), so is_fully_stopped never reads clean while
-        the kill is still pending. A failed thread start
-        leaves the intent standing for the manual surface,
-        exactly the pre-103B truth, never a silent clear.
+        the kill is still pending. The start itself retries
+        transient failures on the 166B bounded cadence
+        (167B): it still ran exactly once under the swallow
+        below, so a can't-start-new-thread failure at that
+        moment retired the transfer with the intent / latch
+        standing and nobody owning the kill -- the child
+        stood RUNNING (emergency: RUNNING under the latch)
+        indefinitely after the holder released. The
+        deferred body's own fences decide stand-down, so
+        the handoff is owed for the whole bound; a start
+        that never heals leaves the intent standing for
+        the manual surface, exactly the pre-103B truth,
+        never a silent clear.
         """
         try:
-            self._start_aux_thread(name, target)
+            stood = self._start_handoff_aux_resilient(
+                name, target, lambda: True)
         except BaseException:
             # Interrupted start twin (106B): the aux ledger
             # entry is already removed by _start_aux_thread
@@ -2541,6 +2552,11 @@ class SidecarSupervisor:
             logger.exception(
                 "dual-engine sidecar deferred queued kill "
                 "failed to start; intent stays standing")
+            return
+        if not stood:
+            logger.error(
+                "dual-engine sidecar deferred queued kill "
+                "never started; intent stays standing")
 
     def _stop_queued(self, stop_generation: int, *,
                      deferred: bool = False,
@@ -2903,9 +2919,12 @@ class SidecarSupervisor:
             # -- clears only that monitor's pointer and
             # stands the cleanup reaper (reap only, never
             # a respawn, the stop survivor landing's
-            # preserve terms). A failed aux start keeps
-            # the pre-154B landing, never a stop refused
+            # preserve terms). The aux start retries
+            # transient failure on a bounded cadence (166B);
+            # only a start that never heals keeps the
+            # pre-154B landing, never a stop refused forever
             # over its own handoff thread.
+
             def handoff_cleanup_reaper() -> None:
                 # Owner tick through the join (156B): a
                 # bare join left the standing orphan
@@ -2921,15 +2940,22 @@ class SidecarSupervisor:
                         was_failed and preserve_failed),
                     landed_states=(SupervisorState.FAILED,))
 
-            try:
-                self._start_aux_thread(
-                    "dual-engine-sidecar-stop-monitor-handoff",
-                    handoff_cleanup_reaper)
-            except Exception:
-                logger.exception(
-                    "dual-engine sidecar stop monitor "
-                    "handoff failed to start; survivor "
-                    "stays manual-restart")
+            def stop_still_owed() -> bool:
+                with self._lock:
+                    if (generation != self._generation
+                            or self._state
+                            is not SupervisorState.FAILED):
+                        return False
+                    candidates = [self._child,
+                                  self._spawning_child,
+                                  *self._survivors]
+                return any(
+                    self._survivor_alive(candidate)
+                    for candidate in candidates)
+
+            self._start_handoff_aux_resilient(
+                "dual-engine-sidecar-stop-monitor-handoff",
+                handoff_cleanup_reaper, stop_still_owed)
             notify_stopping()
             if changed:
                 self._notify_state(SupervisorState.FAILED)
@@ -4834,6 +4860,155 @@ class SidecarSupervisor:
             raise
         return thread
 
+    def _start_handoff_aux_resilient(
+            self, name: str,
+            target: Callable[[], None],
+            still_owed: Callable[[], bool]) -> bool:
+        """Start a survivor-handoff / deferred-kill aux,
+        retrying transiently (166B, 167B deferred face).
+
+        163B-165B made every handoff aux retry its reaper
+        stand until it settles, but starting that aux still
+        ran exactly once under suppress on all three faces
+        (cleanup handoff, orphan handoff, stop monitor
+        handoff): a transient thread-start failure -- can't
+        start new thread under load, the exact condition a
+        dying monitor / wedged stop creates -- retired the
+        landing over a standing survivor/orphan handed to
+        nobody, no monitor, no aux, no reaper ever stood,
+        alive and unsupervised after becoming killable
+        until a manual restart happened to retry the kill.
+        Retry the start on a bounded cadence while the
+        landing's fence still owes the handoff (generation /
+        landed state / survivor standing, per face),
+        ticking descendant capture between attempts so the
+        retry window itself captures nothing late. Bounded,
+        unlike the aux's own stand retry: this caller is a
+        landing thread (stop / start / dying monitor), and
+        a thread start that never heals must not refuse
+        that landing forever -- after the bound the
+        pre-166B truth stands (logged, manual-restart
+        surface), never a silent clean. A start that raised
+        after the aux truly started (123B shape) counts as
+        stood: the live ledger entry owns the handoff and
+        no second aux is stood beside it. BaseException
+        propagates untouched.
+        """
+        deadline = time.monotonic() + 5.0
+        while True:
+            try:
+                self._start_aux_thread(name, target)
+                return True
+            except Exception:
+                logger.exception(
+                    "dual-engine sidecar %s failed to start; "
+                    "retrying", name)
+            with self._lock:
+                if any(thread.name == name
+                       and (thread.is_alive()
+                            or thread.ident is None)
+                       for thread in self._aux_threads):
+                    return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            try:
+                if not still_owed():
+                    return False
+            except Exception:
+                # A transient verdict failure must not retire
+                # the handoff either (164B twin): treat the
+                # survivor as standing and re-measure it on
+                # the next attempt under the fence.
+                logger.exception(
+                    "dual-engine sidecar %s fence verdict "
+                    "failed; retrying", name)
+            self._capture_supervised_trees()
+            time.sleep(min(0.25, remaining))
+
+    def _start_degraded_aux_resilient(
+            self, name: str,
+            attempt: Callable[[], Any],
+            tick: Callable[[], None] | None = None,
+            ledger_name: str | None = None,
+            still_owed: Callable[[], bool] | None = None) -> Any:
+        """Start a degrade-on-failure aux, retrying (168B).
+
+        166B/167B made the handoff / deferred aux starts
+        retry transient thread-start failures, but the two
+        faces that degrade instead of refusing still started
+        exactly once: the manual-start notify owner (151B/
+        152B) fell back to a tickless blocking notify, and
+        the shutdown until-stopped descendant capture (82B)
+        fell back to the entry capture for the whole drain
+        grace. A can't-start-new-thread failure at either
+        moment -- under the same load a wedged stop / dying
+        monitor creates -- left a setsid descendant spawned
+        in that window uncaptured while its ppid chain
+        existed, pruned / swept clean beside the live
+        orphan. Retry the start on the 166B bounded cadence,
+        ticking the caller's cooperative owner / capture
+        between attempts so the retry window itself captures
+        nothing late; a start that never heals returns None
+        and the caller's pre-existing degradation stands,
+        never a refused start / leaked child. A start that
+        raised after the aux truly started (123B shape)
+        returns the new ledger entry when ``ledger_name``
+        names it, so the caller still owns its join -- the
+        notify owner previously degraded tickless over a
+        started owner whose done event nobody ever set.
+        BaseException propagates untouched.
+        """
+        with self._lock:
+            known = {id(thread) for thread in self._aux_threads}
+        deadline = time.monotonic() + 5.0
+        while True:
+            try:
+                return attempt()
+            except Exception:
+                logger.exception(
+                    "dual-engine sidecar %s failed to start; "
+                    "retrying", name)
+            if ledger_name is not None:
+                with self._lock:
+                    stood = [
+                        thread for thread in self._aux_threads
+                        if id(thread) not in known
+                        and thread.name == ledger_name
+                        and (thread.is_alive()
+                             or thread.ident is None)]
+                if stood:
+                    return stood[0]
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logger.error(
+                    "dual-engine sidecar %s never started; "
+                    "degrading", name)
+                return None
+            if still_owed is not None:
+                try:
+                    if not still_owed():
+                        return None
+                except Exception:
+                    # A transient verdict failure must not
+                    # retire the start either (164B twin).
+                    logger.exception(
+                        "dual-engine sidecar %s fence "
+                        "verdict failed; retrying", name)
+            slice_end = time.monotonic() + min(0.25, remaining)
+            while True:
+                if tick is not None:
+                    try:
+                        tick()
+                    except Exception:
+                        logger.exception(
+                            "dual-engine sidecar %s retry "
+                            "tick failed; retrying", name)
+                slice_remaining = slice_end - time.monotonic()
+                if slice_remaining <= 0:
+                    break
+                time.sleep(min(0.05, slice_remaining))
+
     @staticmethod
     def _pump_threads_alive(
             children: Iterable[_Child | None]) -> bool:
@@ -5799,17 +5974,37 @@ class SidecarSupervisor:
         drain grace (an in-flight computer action), which
         reparented when the child exited and survived a
         clean-reported shutdown outside the group sweep."""
-        try:
-            capture = self._start_descendant_capture(
-                child.proc, until_stopped=True)
-        except Exception:
-            # Degraded to the entry capture in the drain
-            # below; shutdown itself must still sweep what
-            # is known rather than leak the child.
-            logger.exception(
+        def capture_tick() -> None:
+            # Cooperative capture through the retry window
+            # (168B), plus the standing reap tick when a
+            # caller stood one: the window must capture
+            # nothing late while the loop start heals.
+            self._capture_descendants(child.proc)
+            reap_tick = getattr(
+                self._spawn_stop_local,
+                "shutdown_reap_tick", None)
+            if reap_tick is not None:
+                reap_tick()
+
+        # Resilient capture start (168B): this start ran
+        # exactly once and degraded to the entry capture,
+        # so a transient thread-start failure left the
+        # whole drain grace captureless over a descendant
+        # spawned inside it. A start that never heals
+        # keeps that degradation; shutdown itself must
+        # still sweep what is known rather than leak the
+        # child.
+        capture = self._start_degraded_aux_resilient(
+            "dual-engine-shutdown-descendant-capture",
+            lambda: self._start_descendant_capture(
+                child.proc, until_stopped=True),
+            tick=capture_tick,
+            still_owed=lambda: (
+                not self._estop_escalation_requested()))
+        if capture is None and os.name == "posix":
+            logger.error(
                 "dual-engine shutdown descendant capture "
-                "failed to start")
-            capture = None
+                "never started; entry capture only")
         try:
             return self._shutdown_child_drain(child)
         finally:
@@ -6438,9 +6633,11 @@ class SidecarSupervisor:
         and truth still stand, a later lifecycle action
         owns its own landing -- clears only that monitor's
         pointer and stands the cleanup reaper (reap only,
-        never a respawn). A failed aux start keeps the
-        pre-155B landing, never a landing refused over its
-        own handoff thread.
+        never a respawn). The aux start retries transient
+        failure on a bounded cadence (166B); only a start
+        that never heals keeps the pre-155B landing, never
+        a landing refused forever over its own handoff
+        thread.
 
         The synchronous face retries too (164B): 163B made
         the handoff aux retry its post-join stand, but with
@@ -6521,15 +6718,25 @@ class SidecarSupervisor:
                 preserve_failed=preserve_failed,
                 landed_states=landed_states)
 
-        try:
-            self._start_aux_thread(
-                "dual-engine-sidecar-cleanup-handoff",
-                handoff_cleanup_reaper)
-        except Exception:
-            logger.exception(
-                "dual-engine sidecar cleanup handoff "
-                "failed to start; survivor stays "
-                "manual-restart")
+        def cleanup_still_owed() -> bool:
+            with self._lock:
+                if (generation != self._generation
+                        or self._state not in landed_states):
+                    return False
+                candidates = [self._child,
+                              self._spawning_child,
+                              *self._survivors]
+            return any(
+                self._survivor_alive(candidate)
+                for candidate in candidates)
+
+        # Resilient aux start (166B): this start ran exactly
+        # once under suppress, so a transient thread-start
+        # failure retired the landing over the standing
+        # orphan the resilient aux was meant to own.
+        self._start_handoff_aux_resilient(
+            "dual-engine-sidecar-cleanup-handoff",
+            handoff_cleanup_reaper, cleanup_still_owed)
 
     def _maybe_start_orphan_reaper(self, generation: int) -> bool:
         """Start the monitor as an orphan-only reaper (122B).
@@ -6591,6 +6798,104 @@ class SidecarSupervisor:
                     and monitor.ident is not None
             raise
         return True
+
+    def _stand_orphan_reaper_or_handoff(
+            self, generation: int) -> None:
+        """Stand the orphan reaper, retrying transiently
+        (165B).
+
+        The monitor-death landing (122B) stood this reaper
+        exactly once under suppress: a transient start
+        failure there retired the dying monitor over a
+        standing orphan handed to nobody -- no monitor, no
+        aux, no reaper ever stood, survivor_auto_recovery
+        False beside the live orphan, and the only recovery
+        (manual restart) killed the healthy serving child
+        along with it, exactly what 122B removed. 163B/
+        164B gave the cleanup faces a resilient retry; the
+        orphan face gets the same: an unsettled stand (a
+        start failure, or a survivor verdict raising) hands
+        off to a tracked aux that captures on cadence and
+        retries the stand until it settles. The generation
+        / FAILED-state / emergency / blocked / cleanup
+        fence ends the retry when a later lifecycle action
+        or another owner takes over, and a BaseException
+        propagates untouched. A stand that never heals
+        keeps the aux standing -- the fail-closed truth,
+        never a clean landing over an orphan nobody owns.
+        The aux start retries transient failure on a
+        bounded cadence (166B); only a start that never
+        heals keeps the pre-165B landing, never a landing
+        refused forever over its own handoff thread (the
+        155B cleanup-handoff terms)."""
+        with contextlib.suppress(Exception):
+            if self._maybe_start_orphan_reaper(generation):
+                return
+
+        def orphan_stands() -> bool | None:
+            """True: retry; False: settled; None: fenced."""
+            with self._lock:
+                if (generation != self._generation
+                        or self._state
+                        is not SupervisorState.FAILED
+                        or self._emergency_stopped
+                        or self._recovery_blocked_by_survivor
+                        or self._cleanup_survivor_only
+                        or (self._monitor is not None
+                            and self._monitor.is_alive())):
+                    return None
+                survivors = list(self._survivors)
+            try:
+                return any(
+                    self._survivor_alive(candidate)
+                    for candidate in survivors)
+            except Exception:
+                # A transient verdict failure must not
+                # retire the handoff either (164B twin):
+                # treat the orphan as standing and let
+                # the retry re-measure it under the fence.
+                logger.exception(
+                    "dual-engine orphan survivor verdict "
+                    "failed; retrying")
+                return True
+
+        if not orphan_stands():
+            return
+
+        def handoff_orphan_reaper() -> None:
+            next_capture = time.monotonic()
+            while True:
+                stands = orphan_stands()
+                if not stands:
+                    return
+                now = time.monotonic()
+                if now >= next_capture:
+                    next_capture = (
+                        now + self._capture_interval_s)
+                    try:
+                        self._capture_supervised_trees()
+                    except Exception:
+                        logger.exception(
+                            "dual-engine orphan handoff "
+                            "capture tick failed; retrying")
+                try:
+                    if self._maybe_start_orphan_reaper(
+                            generation):
+                        return
+                except Exception:
+                    logger.exception(
+                        "dual-engine orphan handoff stand "
+                        "failed; retrying")
+                time.sleep(0.25)
+
+        # Resilient aux start (166B cleanup twin): a
+        # transient thread-start failure here retired the
+        # dying monitor over the standing orphan beside the
+        # serving child handed to nobody.
+        self._start_handoff_aux_resilient(
+            "dual-engine-sidecar-orphan-handoff",
+            handoff_orphan_reaper,
+            lambda: bool(orphan_stands()))
 
     @contextlib.contextmanager
     def _manual_start_owner_tick(
@@ -6705,9 +7010,12 @@ class SidecarSupervisor:
         install fence's STOPPED landing is the same shape
         (152B): it never checks for a standing survivor
         before landing STOPPED over it, so its notify
-        needs the same independent owner. A failed aux
-        start keeps the pre-151B notify, never a start
-        refused over its own ownership thread."""
+        needs the same independent owner. The aux start
+        retries transient failures on the bounded cadence
+        (168B), ticking cooperatively between attempts; a
+        start that never heals keeps the pre-151B notify,
+        never a start refused over its own ownership
+        thread."""
         tick = getattr(
             self._spawn_stop_local,
             "manual_start_owner_tick", None)
@@ -6734,22 +7042,26 @@ class SidecarSupervisor:
                 if done.wait(0.05):
                     return
 
-        try:
-            aux = self._start_aux_thread(
+        aux = self._start_degraded_aux_resilient(
+            "dual-engine-sidecar-manual-start-notify-owner",
+            lambda: self._start_aux_thread(
                 "dual-engine-sidecar-manual-start-notify-owner",
-                run)
-        except Exception:
-            logger.exception(
+                run),
+            tick=tick,
+            ledger_name=(
+                "dual-engine-sidecar-manual-start-notify-owner"))
+        if aux is None:
+            logger.error(
                 "dual-engine sidecar manual-start notify "
-                "owner failed to start; notify runs "
-                "tickless")
+                "owner never started; notify runs tickless")
             self._notify_state(state)
             return
         try:
             self._notify_state(state)
         finally:
             done.set()
-            aux.join()
+            if aux.ident is not None:
+                aux.join()
 
     @contextlib.contextmanager
     def _capture_through_reap_kills(self) -> Iterator[None]:
@@ -7501,17 +7813,47 @@ class SidecarSupervisor:
                         if self._monitor is (
                                 threading.current_thread()):
                             self._monitor = None
-                    with contextlib.suppress(Exception):
-                        if reaper_needed:
-                            self._maybe_start_cleanup_monitor(
-                                generation,
-                                preserve_failed=(
-                                    reaper_preserve_failed))
-                        else:
-                            self._maybe_start_orphan_reaper(
-                                generation)
+                    # Resilient stand (165B): this landing
+                    # stood its reaper exactly once under
+                    # suppress, so a transient start failure
+                    # retired the dying monitor over a
+                    # standing survivor / orphan handed to
+                    # nobody -- the one face 163B/164B's
+                    # retry never reached. Route both faces
+                    # through their stand-or-handoff: the
+                    # cleanup face's synchronous stand plus
+                    # resilient aux (164B), the orphan
+                    # face's resilient aux above. The
+                    # reaper still stands (or its handoff
+                    # does) before the notify below.
+                    if reaper_needed:
+                        self._stand_cleanup_reaper_or_handoff(
+                            generation,
+                            preserve_failed=(
+                                reaper_preserve_failed),
+                            landed_states=(
+                                SupervisorState.FAILED,))
+                    else:
+                        self._stand_orphan_reaper_or_handoff(
+                            generation)
                 if changed:
-                    self._notify_state(SupervisorState.FAILED)
+                    # The resilient stand above can land the
+                    # terminal truth itself (165B: survivor
+                    # died in the window, STOPPED landed and
+                    # notified inside the stand), and a
+                    # manual restart can supersede this
+                    # landing during it; a FAILED notify
+                    # after either would leave the observer's
+                    # last word contradicting the landed
+                    # state. Notify only while FAILED still
+                    # stands.
+                    with self._lock:
+                        still_failed = (
+                            self._state
+                            is SupervisorState.FAILED)
+                    if still_failed:
+                        self._notify_state(
+                            SupervisorState.FAILED)
             if not isinstance(exc, Exception):
                 raise
 

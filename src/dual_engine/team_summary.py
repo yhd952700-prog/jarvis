@@ -297,7 +297,6 @@ def judge(
         method, envelope_space_id(space_id), dict(params or {}))
 
 
-
 def _error_fact(exc: Exception) -> dict[str, Any]:
     fact: dict[str, Any] = {
         "kind": "error", "error_type": type(exc).__name__,

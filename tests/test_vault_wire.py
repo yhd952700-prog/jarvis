@@ -55,7 +55,11 @@ def test_env_and_payment_alias_masked(root, store, tmp_path):
     assert SECRET not in root.get("/v1/vault/entries").text
     blob = b"".join(p.read_bytes() for p in (tmp_path / "secrets").rglob("*") if p.is_file())
     assert SECRET.encode() not in blob and b"4111111111111234" not in blob
-    assert root.get("/v1/vault/status").json() == {"locked": False, "total": 2}
+    status = root.get("/v1/vault/status").json()
+    assert status["locked"] is False and status["total"] == 2
+    assert set(status["os_keyring"]) == {
+        "engine", "available", "backend", "degraded_reason"}
+    assert status["os_keyring"]["engine"] == "keyring"
 
 
 def test_locked_blocks_write_and_read(root):
@@ -63,7 +67,9 @@ def test_locked_blocks_write_and_read(root):
         "type": "login", "label": "x",
         "fields": {"username": "u", "password": SECRET}}).json()["id"]
     assert root.post("/v1/vault/lock").json() == {"locked": True}
-    assert root.get("/v1/vault/status").json() == {"locked": True, "total": None}
+    status = root.get("/v1/vault/status").json()
+    assert status["locked"] is True and status["total"] is None
+    assert status["os_keyring"]["engine"] == "keyring"
     assert root.get("/v1/vault/entries").status_code == 423
     assert root.post("/v1/vault/entries", json={
         "type": "login", "label": "y",

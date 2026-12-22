@@ -97,7 +97,10 @@ class TestHealthEndpointLive:
         response = client.get("/v1/system/health", headers=auth_headers)
         assert response.status_code == 200, response.text
         body = response.json()
-        assert set(body.keys()) == SEVEN_FIELDS
+        assert set(body.keys()) == SEVEN_FIELDS | {
+            "sidecar", "go_engine", "backend_suggest_a"}
+        for key in ("sidecar", "go_engine", "backend_suggest_a"):
+            assert isinstance(body[key], dict), key
         for key in ("cpu_percent", "memory_percent", "disk_used_percent"):
             assert isinstance(body[key], (int, float)), key
             assert -1.0 <= body[key] <= 100.0, key

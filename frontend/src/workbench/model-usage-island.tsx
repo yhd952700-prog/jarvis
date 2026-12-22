@@ -118,7 +118,6 @@ const lineStyle: React.CSSProperties = {
 function Line({ a, b }: { a: React.ReactNode; b: React.ReactNode }) {
   return <div style={lineStyle}><span>{a}</span><b>{b}</b></div>;
 }
-const num = (n: number) => Number(n || 0).toLocaleString("zh-CN");
 function Rows({ title, rows, bridge }: { title: string; rows: UsageRow[]; bridge: UsageBridge }) {
   if (!rows.length) return null;
   return (
@@ -133,7 +132,7 @@ function Rows({ title, rows, bridge }: { title: string; rows: UsageRow[]; bridge
         columns={[
           { accessorKey: "label", header: "名称" },
           { accessorKey: "calls", header: "调用",
-            cell: ({ getValue }) => num(Number(getValue() || 0)) },
+            cell: ({ getValue }) => bridge.formatNumber(Number(getValue() || 0)) },
           { accessorKey: "tokens", header: "Token",
             cell: ({ getValue }) => bridge.formatTokens(Number(getValue() || 0)) },
           { id: "cost", header: "费用",

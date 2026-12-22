@@ -36,7 +36,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -2193,8 +2192,6 @@ def put_settings(body: SettingsBody, context=Depends(_principal)) -> Dict[str, A
         raise HTTPException(status_code=422, detail=str(exc))
 
 
-
-
 def _origin_same_as_host(origin: str, host_header: str) -> bool:
     """Origin 与 Host 是否同源；解析判定归 yarl 唯一权威
     （``src/common/url_parse``），不再手写 urlparse 切 netloc。
@@ -2272,8 +2269,6 @@ def _ws_viewer(websocket: WebSocket):
         return None
 
 
-
-
 @router.get("/backup/status")
 def get_backup_status(context=Depends(_principal)) -> Dict[str, Any]:
     return backup_status()
@@ -2335,12 +2330,6 @@ def post_run_backup_now(context=Depends(_write_principal)) -> Dict[str, Any]:
         return run_backup_now()
     except Exception as exc:  # noqa: BLE001 - 失败原因要原样告诉页面
         raise HTTPException(status_code=409, detail=f"备份没跑成：{exc}") from exc
-
-
-
-
-
-
 
 
 def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, int]:

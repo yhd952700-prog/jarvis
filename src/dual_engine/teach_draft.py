@@ -293,9 +293,6 @@ def resident_test_client() -> TeachDraftClient:
     return _resident_client
 
 
-
-
-
 def _float_outcome(value: Any) -> dict[str, Any]:
     """float() conversion outcome exactly as the deleted
     comparisons saw it; the raw value (possibly text)

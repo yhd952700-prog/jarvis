@@ -2629,6 +2629,66 @@
       "sbom_component_name": "paperclip/dual-engine-github-digest-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/cli/shell_commands.py Python judgement deleted (shell CLI judgement (execute empty/record/unknown/call selection with handler exception wrapping, help target selection and category grouping with alias dedupe and sorting, history limit handling with Python slice semantics, set usage gate, agent/memory/health unimplemented selection, handle dispatch and exit-code selection, simple handler result shapes)); adapter extracts typed facts only (probe outcomes, counts, equality tokens, sort ranks), user command text/arguments/variable values/history originals never cross IPC; command registry data, argparse registration, REPL input/output and brand/version/clock/id probes stay Python data plane",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-shell-cli-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS shell CLI judgement (execute empty/record/unknown/call selection with handler exception wrapping, help target selection and category grouping with alias dedupe and sorting, history limit handling with Python slice semantics, set usage gate, agent/memory/health unimplemented selection, handle dispatch and exit-code selection, simple handler result shapes) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/shell-cli-judgement.ts (IPC shell.cli; Python adapter src/dual_engine/shell_cli_judgement.py + src/cli/shell_commands.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-shell-cli-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/media/providers.py Python judgement deleted (media image judgement (generate prompt strip/empty gate, width/height int-conversion outcome and 256..1024 clamp, engine normalise outcome and unknown-engine gate, procedural/pollinations/auto dispatch with auto fallback marking and note truncation, pollinations seed inclusion and int conversion, request params shape, response content-type/size/image gates and format refill selection, palette keyword-order selection with rng fallback bound, night detection, provider registry rows, output-name digest length)); adapter extracts typed facts only (probe outcomes, counts, equality/containment tokens), prompt/error originals never cross IPC; httpx/PIL/hash/rng/clock/filesystem probes and rendering stay Python data plane",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-media-image-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS media image judgement (generate prompt strip/empty gate, width/height int-conversion outcome and 256..1024 clamp, engine normalise outcome and unknown-engine gate, procedural/pollinations/auto dispatch with auto fallback marking and note truncation, pollinations seed inclusion and int conversion, request params shape, response content-type/size/image gates and format refill selection, palette keyword-order selection with rng fallback bound, night detection, provider registry rows, output-name digest length) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/media-image-judgement.ts (IPC media.image; Python adapter src/dual_engine/media_image_judgement.py + src/media/providers.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-media-image-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/media/video.py Python judgement deleted (media video judgement (source-image existence gate and evaluation order, duration/fps/zoom conversion outcomes and 1..30 / 12..30 / 1.0..1.5 clamps including nan/inf outcomes, ffmpeg/ffprobe availability gate order, source-image size gate, frames/step render plan with timeout and codec shape, ffmpeg failure gate and stderr cap, ffprobe stream selection and field conversion order, duration tolerance gate and engine name)); adapter extracts typed facts only (probe outcomes, counts, equality tokens), path/error originals never cross IPC; shutil/PIL/subprocess/json/filesystem probes stay Python data plane",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-media-video-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS media video judgement (source-image existence gate and evaluation order, duration/fps/zoom conversion outcomes and 1..30 / 12..30 / 1.0..1.5 clamps including nan/inf outcomes, ffmpeg/ffprobe availability gate order, source-image size gate, frames/step render plan with timeout and codec shape, ffmpeg failure gate and stderr cap, ffprobe stream selection and field conversion order, duration tolerance gate and engine name) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/media-video-judgement.ts (IPC media.video; Python adapter src/dual_engine/media_video_judgement.py + src/media/video.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-media-video-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/pdf_render.py Python judgement deleted (pdf render judgement (scale conversion and 0.5..3.0 range gate including nan/inf outcomes evaluated before opening the document, type/empty/20MB/%PDF- header gate order, engine unavailable tier, encrypted-password substring gate vs corrupt gate, page-count 0/300 gates, page-index conversion and range gate, render pixel int truncation and 40MP cap, status shape) moved to sidecar/src/pdf-render-judgement.ts, IPC pdf.render; pypdfium2/PIL/bytes probes stay Python data plane)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-pdf-render-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS pdf render judgement (source-image existence gate and evaluation order, duration/fps/zoom conversion outcomes and 1..30 / 12..30 / 1.0..1.5 clamps including nan/inf outcomes, ffmpeg/ffprobe availability gate order, source-image size gate, frames/step render plan with timeout and codec shape, ffmpeg failure gate and stderr cap, ffprobe stream selection and field conversion order, duration tolerance gate and engine name) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/pdf-render-judgement.ts (IPC pdf.render; Python adapter src/dual_engine/pdf_render_judgement.py + src/common/pdf_render.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-pdf-render-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

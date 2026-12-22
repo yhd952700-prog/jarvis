@@ -176,5 +176,3 @@ def reset_http_latency() -> None:
         _latency_total = 0
         _latency_status_counts.clear()
         _latency_samples.clear()
-
-

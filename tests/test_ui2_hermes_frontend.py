@@ -35,21 +35,32 @@ def test_old_immature_implementations_deleted():
     assert "(e.name+e.role+e.dept).includes(q)" not in SRC
     assert "hay.indexOf(q)>=0" not in SRC
     assert "JarvisClean.hermes.fuzzyRank(_base,q" in SRC
-    assert "H.fuzzyScoreMulti(hay,q)" in SRC
+    # 全局搜索已走后端 adapter 单通道（不再前端子串/fuzzy 过滤）
+    assert "A.globalSearch(q,10,curSpaceId())" in SRC
     # Living 固定 5 秒重连
     assert "setTimeout(function(){retryTimer=null;start()},5000)" not in SRC
-    # 五家合并后模块6 Living 重连唯一权威=OpenClaw supervisor（暂停/seq），
-    # Hermes 退避只用于 EventSource 路径，避免双重连实现重叠
-    assert "reconnectBackoffDelayMs(lsSSEAttempt++)" in SRC
+    # Living 重连唯一权威=OpenClaw supervisor（暂停/seq/退避），
+    # Hermes 退避纯函数保留导出但宿主不再双路重连。
+    assert "gw.schedule(supervisor)" in SRC
+    assert "reconnectBackoffDelayMs(lsSSEAttempt" not in SRC
     assert "gatewayReconnect.createSupervisor" in SRC
     assert SRC.count("function scheduleRetry") == 1
     # 裸 Enter 发送（IME 组字误发）
     assert 'addEventListener("keydown",e=>{if(e.key==="Enter"' not in SRC
     assert 'JarvisClean.hermes.imeEnter($("#input")' in SRC
     assert 'JarvisClean.hermes.imeEnter($("#phInput")' in SRC
-    # Bot 气泡纯文本 -> markdown 子集；用户气泡仍纯文本
-    assert 'class="bub md" dir="${JarvisClean.textDirection.majority(m.text)}">${JarvisClean.hermes.mdHTML(m.text)}' in SRC
-    assert 'class="bub" dir="${JarvisClean.textDirection.majority(m.text)}">${esc(m.text)}</div>${time}</div></div>`' in SRC
+    # Bot 气泡 markdown 已收敛 rich-text 懒加载 chunk 唯一权威
+    # （react-markdown+remark-gfm，原始 HTML 不透传）；Hermes 手写
+    # mdHTML 子集已删，只留 mdPlain 预览纯文本。用户气泡仍纯文本。
+    assert "mdHTML:" not in HERMES and "function mdHTML" not in HERMES
+    assert "mdPlain: mdPlain" in HERMES
+    rich = (ROOT / "frontend/src/workbench/rich-text.tsx").read_text(
+        encoding="utf-8")
+    assert "react-markdown" in rich and "remark-gfm" in rich
+    islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text(
+        encoding="utf-8")
+    assert 'className="bub md" dir={m.dir}' in islands
+    assert 'className="bub" dir={m.dir}>{m.text}' in islands
 
 
 def test_hermes_pure_logic_via_node():
@@ -58,7 +69,8 @@ def test_hermes_pure_logic_via_node():
         pytest.skip("node not available")
     harness = r"""
 global.window = global;
-global.JarvisClean = { register: (n, o) => { global.JarvisClean[n] = o; } };
+global.JarvisClean = { register: (n, o) => { global.JarvisClean[n] = o; },
+  on: (el, t, f) => el.addEventListener(t, f) };
 require(process.argv[1]);
 const H = JarvisClean.hermes;
 const assert = require("node:assert");
@@ -79,26 +91,13 @@ assert.ok(j >= 0 && j < 2400);
 assert.strictEqual(H.isStableOpen(1000, 7000), true);
 assert.strictEqual(H.isStableOpen(1000, 2000), false);
 assert.strictEqual(H.isStableOpen(null, 99999), false);
-// markdown helpers
-assert.deepStrictEqual(H.tableCells("| a\\|b | c |"), ["a|b", "c"]);
-assert.strictEqual(H.sanitizeLanguageTag("TypeScript extra"), "typescript");
-assert.strictEqual(H.sanitizeLanguageTag("bad;rm"), "");
-// markdown subset: renders, never passes raw HTML / javascript: links
-const html = H.mdHTML("# T\n\n**b** `c<x>` [ok](https://e.com) " +
-  "[bad](javascript:alert(1))\n\n- a\n- b\n\n```js\nif(a<b){}\n```\n\n" +
-  "|n|v|\n|---|---|\n|x|1|\n\n<script>alert(1)</" + "script>");
-assert.ok(html.includes("<h3"), html);
-assert.ok(html.includes("<strong>b</strong>"), html);
-assert.ok(html.includes("<code>c&lt;x&gt;</code>"), html);
-assert.ok(html.includes('href="https://e.com"'), html);
-assert.ok(!html.includes('href="javascript:'), html);
-assert.ok(html.includes("<li>a</li>"), html);
-assert.ok(html.includes('data-lang="js"'), html);
-assert.ok(html.includes("if(a&lt;b){}"), html);
-assert.ok(html.includes("<th>n</th>"), html);
-assert.ok(!html.includes("<script>"), html);
-// unclosed fence (streaming) still renders as code
-assert.ok(H.mdHTML("```py\nprint(1)").includes("print(1)"));
+// markdown 渲染已收敛 rich-text chunk；Hermes 只留 mdPlain 预览纯文本：
+// 剥标题/粗斜/代码/链接/列表标记，预览不露原始符号。
+assert.strictEqual(H.mdHTML, undefined);
+assert.strictEqual(H.mdPlain("# T\n\n**b** `c` [ok](https://e.com)"), "T b c ok");
+assert.strictEqual(H.mdPlain("- a\n- b"), "a b");
+assert.strictEqual(H.mdPlain("```js\nif(a<b){}\n```\n正文"), "正文");
+assert.strictEqual(H.mdPlain(null), "");
 // IME guard: composing Enter swallowed, stale flag self-heals, blur clears
 function fakeEl() {
   const h = {};

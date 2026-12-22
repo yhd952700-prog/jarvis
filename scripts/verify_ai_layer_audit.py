@@ -180,9 +180,8 @@ def main() -> int:
             "u1", "lang", "zh"
         )
 
-    def p9a():
-        from src.ai.lcore import LCore
-        LCore()
+    # lcore demo chain 已退役删除（ea92ed261），探针随模块退役；
+    # P9 审计面由 tool_registry 探针继续守。
 
     def p9b():
         from src.ai.tool_registry import Tool, ToolRegistry
@@ -246,9 +245,7 @@ def main() -> int:
         from src.ai.l10k import L10KRegistry
         L10KRegistry().register_task("t1", "trivial")
 
-    def p20b():
-        from src.ai.vhl_benchmark import run_vhl_benchmark
-        run_vhl_benchmark()
+    # vhl_benchmark 已删除，探针随模块退役；P20 由 l10k 探针守。
 
     def p21():
         from src.ai.hardening import run_hardening_suite
@@ -258,7 +255,6 @@ def main() -> int:
     probe("P3", "runtime_scope.bind_space_scope(...)", p3b)
     probe("P5", "conversation_store.append()", p5a)
     probe("P5", "personal_context.set_preference()", p5b)
-    probe("P9", "lcore.LCore()", p9a)
     probe("P9", "tool_registry.register(Tool)", p9b)
     probe("P10", "kernels.event.publish_event()", p10)
     probe("P11", "perception.TextPerceiver.perceive()", p11a)
@@ -271,7 +267,6 @@ def main() -> int:
     probe("P18", "verification.ExperienceEngine.store()", p18b)
     probe("P19", "evolution.EvolutionEngine().propose/benchmark/approve/deploy()", p19)
     probe("P20", "l10k.L10KRegistry.register_task()", p20a)
-    probe("P20", "vhl_benchmark.run_vhl_benchmark()", p20b)
     probe("P21", "hardening.run_hardening_suite()", p21)
 
     print("\n" + "=" * 96)

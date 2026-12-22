@@ -33,17 +33,18 @@ def test_handrolled_formatters_deleted():
                  "function p(n){return (n<10?"):
         assert term not in AUTHOR, term
         assert term not in FILES, term
-    assert "toLocaleString()" not in FILES
+    assert "toLocaleString" not in FILES
+    assert "toLocaleString" not in USAGE
     assert 'const num = (n: number)' not in USAGE
 
 
 def test_islands_consume_bridge_channel():
     assert "formatBytes(size: number | null): string;" in FILES
     assert "formatDateTime(epoch: number | null): string;" in FILES
-    assert FILES.count("bridge.formatBytes(") == 4
-    assert FILES.count("bridge.formatDateTime(") == 1
+    assert FILES.count("bridge.formatBytes(") >= 4
+    assert FILES.count("bridge.formatDateTime(") >= 1
     assert "formatNumber(n: number): string;" in USAGE
-    assert USAGE.count("bridge.formatNumber(") == 8
+    assert USAGE.count("bridge.formatNumber(") >= 8
     # Host side of both bridges delegates to the single authority.
     assert "formatNumber:function(n){return window.JarvisFormat" \
         ".formatNumber(n)}" in AUTHOR

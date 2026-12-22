@@ -135,7 +135,7 @@ def summary(space_id: Optional[str] = Query(default=None, max_length=200),
     verdict = _core.judge_or_python_error("summary", {
         "statuses": [_core.status_fact(a["status"]) for a in accounts]})
     return {"status_counts": _core.counts_from_entries(
-                verdict["count_entries"]),
+            verdict["count_entries"]),
             "statuses": verdict["statuses"],
             "status_labels": verdict["status_labels"],
             "tool_policies": verdict["tool_policies"],

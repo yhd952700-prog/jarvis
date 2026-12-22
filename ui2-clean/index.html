@@ -10252,10 +10252,9 @@ if(act==="rt-save"){
   JarvisAdapter.shareRoutine(id).then(function(d){
    var text=JSON.stringify((d&&d.share)||d||{},null,2);
    var done=function(){note("分享内容已复制，可发给别人导入")};
-   if(navigator.clipboard&&navigator.clipboard.writeText)
-    navigator.clipboard.writeText(text).then(done,function(){
-     window.prompt("复制这段分享内容",text)});
-   else window.prompt("复制这段分享内容",text)}).catch(fail);return}
+   JarvisClean.copyText(text).then(function(ok){
+    if(ok)done();else window.prompt("复制这段分享内容",text)}).catch(function(){
+     window.prompt("复制这段分享内容",text)})}).catch(fail);return}
  if(act==="rt-import"){
   var ta2=vis("[data-wk-rt-import]");
   var raw=ta2?ta2.value.trim():"";

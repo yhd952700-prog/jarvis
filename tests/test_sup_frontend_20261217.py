@@ -39,9 +39,10 @@ def test_ops_423_english_error_mapped_to_chinese():
     assert 'ops_locked: "操作台已锁定' in ADAPTER
     assert 'not_owner: "只有 Hughes（Owner）能用操作台' in ADAPTER
     assert "if (e.code && ZH_ERR_BY_CODE[e.code]) return ZH_ERR_BY_CODE[e.code];" in ADAPTER
-    # index 侧 toastErr 路径同步按 code 兜底
-    assert '_code==="ops_locked"' in HTML
-    assert '_code==="not_owner"' in HTML
+    # index 侧按钮错误路径经 adapter errorText 按 code 映射中文
+    # （旧 _zhErr/_code 兜底已退役，单通道不双写映射表）
+    assert "JarvisAdapter.errorText(e)" in HTML
+    assert "ZH_ERR_BY_CODE" not in HTML.split("ZH_ERR_BY_CODE = {")[0].split("function _btnErr")[-1]
     # 英文原文不得硬编码进前端文案
     assert "The ops console is locked" not in HTML
     assert "The ops console is locked" not in ADAPTER
@@ -65,13 +66,13 @@ def test_toast_avoids_modal_buttons():
     # 清理版现行锚点（等强退役）：toast 单规则置顶部且 pointer-events
     # 穿透，结构上避开弹窗底部按钮区（.modal-foot sticky bottom），
     # 不再靠 toastPlace 动态避让，也无 bottom 基线+覆盖双规则。
-    # F-03 去重后 toast 级联终态：bottom:92px 抬离弹窗按钮区 +
-    # pointer-events 穿透（旧 top:18px/bottom:auto 落败声明已删）
-    assert ".toast{top:auto;bottom:92px;" in HTML
+    # 定版终态：toast 置顶（top:18px/bottom:auto）结构上避开弹窗
+    # 底部按钮区 + pointer-events 穿透，不靠动态避让。
+    assert ".toast{position:fixed;left:50%;top:18px;bottom:auto;" in HTML
     # 核销（fe23）：!important 已由级联层根治清零（fe9），穿透改由
     # .toast 基规则 pointer-events:none 承担，避让语义不变。
     toast_base = HTML.split(".toast{position:fixed;")[1].split("}")[0]
-    assert "pointer-events:none;" in toast_base
+    assert "pointer-events:none" in toast_base
     assert ".modal-foot{position:sticky;bottom:0;" in HTML
 
 

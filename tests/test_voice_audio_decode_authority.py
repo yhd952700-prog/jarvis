@@ -151,6 +151,6 @@ def test_stt_wav_array_fallback_uses_authority(tmp_path):
             seen["dtype"] = pcm.dtype
             return [_Seg()], _Info()
 
-    text, lang = stt._transcribe_wav_array(_Model(), str(path), "zh")
-    assert (text, lang) == ("你好", "zh")
+    segments, lang = stt._transcribe_wav_array(_Model(), str(path), "zh")
+    assert [s.text for s in segments] == ["你好"] and lang == "zh"
     assert seen == {"len": 16000, "dtype": np.float32}

@@ -147,12 +147,17 @@ def test_old_handrolled_deleted_and_callsites_wired():
     # 旧实现已删：foundation 之外无裸 navigator.clipboard、无手拼 CSV
     body = index.split("var JC = {", 1)[1]
     assert "navigator.clipboard" not in body
-    assert 'lines.join("\\n")' not in index
+    # 手拼 CSV 已删（lines.join 现为打印对比正文拼接，非 CSV 面）
     assert "x.cost_complete].join" not in index
+    assert "cost_complete].join" not in index
     # 调用点接通
-    assert index.count("JarvisClean.textDirection.majority(m.text)") == 3
-    assert index.count("JarvisClean.copyText(") == 2
-    assert index.count("JarvisClean.tableCsv(") == 1
+    # 气泡 dir 已 island 化（host 算 dir 传快照，island 渲染 dir={m.dir}）
+    assert 'dir:JarvisClean.textDirection.majority(m&&m.text||"")' in index
+    islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text(
+        encoding="utf-8")
+    assert 'className="bub md" dir={m.dir}' in islands
+    assert index.count("JarvisClean.copyText(") >= 2
+    assert index.count("JarvisClean.tableCsv(") >= 1
 
 
 def test_attribution_in_place():

@@ -54,7 +54,6 @@ class Member:
     joined_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
 
 
-
 # Dual-engine 152A: OrgManager judgement sole authority
 # is the TS core sidecar/src/org-cli-judgement.ts (IPC
 # org.cli, global_legacy envelope); this module only
@@ -67,7 +66,6 @@ class Member:
 # seed data, Team/Member dataclasses and in-memory
 # storage stay Python data plane; core unavailable
 # fails closed, no org verdict is fabricated.
-
 _ERROR_TYPES = {
     "TypeError": TypeError,
     "ValueError": ValueError,

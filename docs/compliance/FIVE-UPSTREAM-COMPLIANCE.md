@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `f95381b427768d7a15898e0e192a156e`, 132817 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8104c9e7064de57f2fdc155e8bc6cf08`, 135065 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4238,9 +4238,53 @@ SOFTWARE.
   refused); JARVIS github-digest-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/shell-cli-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC shell.cli
+  under the global_legacy envelope (payload
+  space_id/shell_cli_space_id cross-space claim
+  refused); JARVIS shell-cli-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/media-image-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC media.image
+  under the global_legacy envelope (payload
+  space_id/media_image_space_id cross-space claim
+  refused); JARVIS media-image-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/media-video-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC media.video
+  under the global_legacy envelope (payload
+  space_id/media_video_space_id cross-space claim
+  refused); JARVIS media-video-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/pdf-render-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC pdf.render
+  under the global_legacy envelope (payload
+  space_id/pdf_render_space_id cross-space claim
+  refused); JARVIS pdf-render-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `25a8184947db4c7ae8e6de65a50d2c9c`, 295225 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1655ed866098b6e0539c6438e6a4c629`, 303036 bytes, verbatim)
 
 ````json
 {
@@ -7717,6 +7761,98 @@ SOFTWARE.
         "src/integrations/github_digest.py"
       ],
       "wiring_status": "wired default on: github-digest judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated shell-cli verdict)",
+      "jarvis_path": "src/dual_engine/shell_cli_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/shell_cli_judgement.py",
+        "sidecar/src/shell-cli-judgement.ts",
+        "src/cli/shell_commands.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 165th batch A (2026-12-22): shell CLI judgement (execute empty/record/unknown/call selection with handler exception wrapping, help target selection and category grouping with alias dedupe and sorting, history limit handling with Python slice semantics, set usage gate, agent/memory/health unimplemented selection, handle dispatch and exit-code selection, simple handler result shapes) moved to TypeScript sole authority sidecar/src/shell-cli-judgement.ts (IPC shell.cli, global_legacy envelope); Python judgement deleted, src/cli/shell_commands.py is an adapter extracting typed facts only (probe outcomes, counts, equality tokens, sort ranks), user command text/arguments/variable values/history originals never cross IPC and are refilled locally, probe exceptions re-raised locally from the TS-selected source; core unavailable fails closed. Narrowing: command registry data, argparse registration, REPL input/output and brand/version/clock/id probes stay Python.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/shell-cli-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/cli/shell_commands.py"
+      ],
+      "wiring_status": "wired default on: shell-cli judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated media-image verdict)",
+      "jarvis_path": "src/dual_engine/media_image_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/media_image_judgement.py",
+        "sidecar/src/media-image-judgement.ts",
+        "src/media/providers.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 166th batch A (2026-12-22): media image judgement (generate prompt strip/empty gate, width/height int-conversion outcome and 256..1024 clamp, engine normalise outcome and unknown-engine gate, procedural/pollinations/auto dispatch with auto fallback marking and note truncation, pollinations seed inclusion and int conversion, request params shape, response content-type/size/image gates and format refill selection, palette keyword-order selection with rng fallback bound, night detection, provider registry rows, output-name digest length) moved to TypeScript sole authority sidecar/src/media-image-judgement.ts (IPC media.image, global_legacy envelope); Python judgement deleted, src/media/providers.py is an adapter extracting typed facts only (probe outcomes, counts, equality/containment tokens), prompt/error originals never cross IPC and are refilled locally, probe exceptions re-raised locally from the TS-selected source; core unavailable fails closed. Narrowing: httpx/PIL/hash/rng/clock/filesystem probes and rendering stay Python.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/media-image-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/media/providers.py"
+      ],
+      "wiring_status": "wired default on: media-image judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated media-video verdict)",
+      "jarvis_path": "src/dual_engine/media_video_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/media_video_judgement.py",
+        "sidecar/src/media-video-judgement.ts",
+        "src/media/video.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 167th batch A (2026-12-22): media video judgement (source-image existence gate and evaluation order, duration/fps/zoom conversion outcomes and 1..30 / 12..30 / 1.0..1.5 clamps including nan/inf outcomes, ffmpeg/ffprobe availability gate order, source-image size gate, frames/step render plan with timeout and codec shape, ffmpeg failure gate and stderr cap, ffprobe stream selection and field conversion order, duration tolerance gate and engine name) moved to TypeScript sole authority sidecar/src/media-video-judgement.ts (IPC media.video, global_legacy envelope); Python judgement deleted, src/media/video.py is an adapter extracting typed facts only (probe outcomes, counts, equality tokens), path/error originals never cross IPC and are refilled locally, probe exceptions re-raised locally from the TS-selected source; core unavailable fails closed. Narrowing: shutil/PIL/subprocess/json/filesystem probes stay Python.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/media-video-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/media/video.py"
+      ],
+      "wiring_status": "wired default on: media-video judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated pdf-render verdict)",
+      "jarvis_path": "src/dual_engine/pdf_render_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/pdf_render_judgement.py",
+        "sidecar/src/pdf-render-judgement.ts",
+        "src/common/pdf_render.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 168th batch A (2026-12-22): pdf render judgement (scale conversion and 0.5..3.0 range gate including nan/inf outcomes evaluated before opening the document, type/empty/20MB/%PDF- header gate order, engine unavailable tier, encrypted-password substring gate vs corrupt gate, page-count 0/300 gates, page-index conversion and range gate, render pixel int truncation and 40MP cap, status shape) moved to sidecar/src/pdf-render-judgement.ts (IPC pdf.render, global_legacy envelope); Python judgement in src/common/pdf_render.py deleted, adapter extracts typed facts only, PDF bytes and error originals never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, enterprise/ee untouched.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/pdf-render-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/pdf_render.py"
+      ],
+      "wiring_status": "wired default on: pdf-render judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

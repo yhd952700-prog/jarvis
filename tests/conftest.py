@@ -3927,3 +3927,83 @@ def _github_digest_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _shell_cli_ts_core(monkeypatch):
+    """Shell CLI judgement sole authority is the TS
+    core (dual165 A): inject the explicit resident
+    test transport so shell-cli tests judge through
+    sidecar/src/shell-cli-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.shell_cli_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _media_image_ts_core(monkeypatch):
+    """Media image judgement sole authority is the TS
+    core (dual166 A): inject the explicit resident
+    test transport so media-image tests judge through
+    sidecar/src/media-image-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.media_image_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _media_video_ts_core(monkeypatch):
+    """Media video judgement sole authority is the TS
+    core (dual167 A): inject the explicit resident
+    test transport so media-video tests judge through
+    sidecar/src/media-video-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.media_video_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _pdf_render_ts_core(monkeypatch):
+    """Pdf render judgement sole authority is the TS
+    core (dual168 A): inject the explicit resident
+    test transport so pdf-render tests judge through
+    sidecar/src/pdf-render-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.pdf_render_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

@@ -164,11 +164,18 @@ def test_wiring_and_old_handrolled_removed():
     assert "scrollTop=1e6" not in html
     assert "innerWidth-268" not in html
     assert "var w=230" not in html
-    for needle in ("JarvisClean.ui.captureFollow", "JarvisClean.ui.restoreFollow",
-                   "JarvisClean.ui.pickerPlacement", "JarvisClean.ui.showBrowserUnread",
+    for needle in ("JarvisClean.ui.pickerPlacement", "JarvisClean.ui.showBrowserUnread",
                    "JarvisClean.ui.botUnreadCount", "JarvisClean.ui.isTypeaheadKey",
                    "JarvisClean.ui.typeaheadMatch", '"ArrowDown"'):
         assert needle in html, needle
+    # bottom-follow 接线已收敛到 island TranscriptFollow 状态机：
+    # 宿主只传 follow 状态，island followScroll 只在 following 时落底，
+    # 翻看历史不被拽底（旧 capture/restore 胶水退役）。
+    assert "isl.followScroll(sc,__follow)" in html
+    islands = (ROOT / "frontend/src/workbench/islands.tsx").read_text(
+        encoding="utf-8")
+    assert 'state.follow.mode !== "following"' in islands
+    assert "transitionTranscriptFollow" in islands
 
 
 def test_attribution_and_license():

@@ -71,6 +71,15 @@ from src.observability.http_latency import (  # noqa: E402
     reset_http_latency,
 )
 
+# 再导出面（K 片拆分后旧 import 路径不变）：显式 __all__ 声明，
+# 不是未用 import。
+__all__ = [
+    "UNMATCHED_ENDPOINT_LABEL",
+    "endpoint_template",
+    "http_latency_snapshot",
+    "reset_http_latency",
+]
+
 
 def record_http_prometheus(method: str, scope: Any, status_code: int,
                            duration_seconds: float) -> None:

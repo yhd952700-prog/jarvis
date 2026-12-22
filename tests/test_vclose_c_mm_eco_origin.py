@@ -132,10 +132,13 @@ def test_plugin_dependencies_dead_surface_deleted():
         assert "plugins.dependencies" not in src, rel
         assert "PluginDependenciesStore" not in src, rel
     # No production module imports the deleted package.
+    import re as _re
     offenders = []
     for path in (ROOT / "src").rglob("*.py"):
-        if "plugins.dependencies" in path.read_text(
-                encoding="utf-8", errors="ignore"):
+        src = path.read_text(encoding="utf-8", errors="ignore")
+        # 只查真 import（历史注释提及已删包名不算活面）
+        if _re.search(r"(?m)^\s*(?:from|import)\s+[\w.]*plugins\.dependencies\b",
+                      src):
             offenders.append(str(path.relative_to(ROOT)))
     assert offenders == []
 

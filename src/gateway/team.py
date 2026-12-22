@@ -136,7 +136,6 @@ def update_member(
     return {"member": _public_member(member)}
 
 
-
 def _sync_team_task_to_ledger(task: Dict[str, Any]) -> None:
     """任务合一：团队小队是执行视图，任务实体同步统一台账
     （source=team，旧 team- 编号原样作 task_id；子任务成果
@@ -159,6 +158,7 @@ def _sync_team_task_to_ledger(task: Dict[str, Any]) -> None:
         import logging
         logging.getLogger(__name__).exception(
             "team task ledger sync failed: %s", task.get("task_id"))
+
 
 @router.post("/tasks", response_model=Dict[str, Any])
 def create_task(

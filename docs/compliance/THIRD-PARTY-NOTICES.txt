@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 189 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 193 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3343,6 +3343,71 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （Python 适配 src/dual_engine/github_digest_judgement.py，
   仅 typed facts 进 IPC，
   repo名/标题/url/错误原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine shell CLI judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/shell-cli-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  shell CLI判定（execute空行/记录/未知/调用选取与异常包装、
+  help目标与分类分组、history切片、set用量门、未接线选取、
+  handle分发与退出码）
+  自 Python cli/shell_commands.py 移入本核
+  （Python 适配 src/dual_engine/shell_cli_judgement.py，
+  仅 typed facts 进 IPC，
+  用户命令原文/参数/变量值/历史原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine media image judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/media-image-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  出图判定（prompt空门、宽高clamp、engine分发与auto fallback、
+  pollinations seed/响应三门、palette/night、provider行、out_name）
+  自 Python media/providers.py 移入本核
+  （Python 适配 src/dual_engine/media_image_judgement.py，
+  仅 typed facts 进 IPC，
+  prompt/错误原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine media video judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/media-video-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  图片转视频判定（源图存在门与求值序、duration/fps/zoom
+  转换与钳制、ffmpeg/ffprobe可用门序、尺寸门、frames/step
+  渲染计划、ffmpeg失败门与stderr截断、ffprobe流选取与
+  字段转换序、时长容差门与引擎名）
+  自 Python media/video.py 移入本核
+  （Python 适配 src/dual_engine/media_video_judgement.py，
+  仅 typed facts 进 IPC，
+  路径/错误原文不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine pdf render judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/pdf-render-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  PDF页图渲染判定（缩放转换与0.5-3.0范围门含nan/inf、
+  类型/空/20MB/文件头门序、引擎缺失分档、加密password
+  子串门与损坏门、页数0/300门、页码转换与范围门、
+  渲染像素int截断与40MP门、状态形状）
+  自 Python common/pdf_render.py 移入本核
+  （Python 适配 src/dual_engine/pdf_render_judgement.py，
+  仅 typed facts 进 IPC，
+  PDF字节/错误原文不进 IPC 本地回填，核心不可用
   fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

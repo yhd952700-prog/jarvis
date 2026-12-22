@@ -44,7 +44,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeou
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from .account_context import require_account_principal, require_write_account_principal
@@ -1747,5 +1747,3 @@ class BotStatusBody(BaseModel):
     bot_id: str = ""
     status: str = ""
     progress: Optional[int] = None
-
-

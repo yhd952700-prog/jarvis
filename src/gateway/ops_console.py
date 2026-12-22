@@ -35,8 +35,6 @@ class PasswordIn(BaseModel):
     password: str = Field(..., min_length=1, max_length=200)
 
 
-
-
 def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                  store: Optional[ops.OpsStateStore] = None) -> APIRouter:
     from .approvals import _is_root, _no_viewer

@@ -97,8 +97,13 @@ def test_api_rehearse_replay_and_counts(tmp_path, monkeypatch):
 
 
 def test_frontend_consumes_rehearsal_replay_counts():
-    for rel in ("ui2-clean/index.html", "ui2-workbench/index.html"):
+    # ops 状态面已抽到 host-settings 懒加载 chunk（唯一权威），
+    # adapter 定义仍在 index；双入口 chunk 逐字同步。
+    for rel in ("ui2-clean/assets/host-settings.js",
+                "ui2-workbench/assets/host-settings.js"):
         html = (ROOT / rel).read_text(encoding="utf-8")
         assert "沙盒演练通过" in html, rel
         assert "决策回放验真" in html, rel
         assert html.count("A.opsEvolution()") == 1, rel
+    index = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    assert "opsEvolution: opsEvolution" in index

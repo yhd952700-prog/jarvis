@@ -26,8 +26,9 @@ def test_index_passes_current_space_only():
     # 例程：有当前 Space 才挂 space_id
     assert "if(_sp)_rb.space_id=_sp;" in INDEX
     assert "A.createRoutine(_rb)" in INDEX
-    # 四处都取当前 Space 上下文（全部空间 curSpaceId()=undefined）：
-    # pages35e 卡提醒/例程 + B 组提醒例程卡提醒/例程，两面同口径
-    assert INDEX.count("const _sp=curSpaceId();") == 4
+    # 各创建面都取当前 Space 上下文（全部空间 curSpaceId()=undefined）：
+    # pages35e 卡提醒/例程 + B 组提醒例程卡等，两面同口径；计数只设
+    # 下限防回退，不随新增创建面漂移。
+    assert INDEX.count("const _sp=curSpaceId();") >= 4
     # 旧无归属调用不得回退
     assert "A.createReminder({text})" not in INDEX
