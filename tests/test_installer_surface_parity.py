@@ -9953,3 +9953,202 @@ def test_password_manager_vault_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，密码管理器保险库根"
         "数据目录被绕过")
+
+
+def test_dev_credential_roots_rejected_all_faces() -> None:
+    """171C: developer credential roots rejected all faces.
+
+    %USERPROFILE%\\.ssh (OpenSSH private keys, config and
+    known_hosts), %APPDATA%\\gnupg (GnuPG/Gpg4win private
+    keys and trust database), %USERPROFILE%\\.aws (AWS
+    config and credentials) and %USERPROFILE%\\.kube
+    (kubeconfig cluster credentials and tokens) are in no
+    exact set on any face.  Chosen as program, data or
+    backup dir, recursive deletion removes SSH/GPG private
+    keys and cloud/cluster credentials, with no recovery.
+    Reject exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百七十一批 C" in text, (
+            f"{face} 开发凭证根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.ssh",
+        "c:\\users\\u\\appdata\\roaming\\gnupg",
+        "c:\\users\\u\\.aws",
+        "c:\\users\\u\\.kube",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\.ssh")
+    assert is_root("c:\\users\\u\\appdata\\roaming\\gnupg\\")
+    assert is_root("C:\\Users\\u\\.aws")
+    assert is_root("C:\\Users\\u\\.kube")
+    assert not is_root("C:\\Users\\u\\.ssh\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\gnupg\\JarvisData")
+    assert not is_root("D:\\.ssh")
+    assert not is_root("D:\\.kube")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", ".ssh"),
+        ("{userappdata}", "gnupg"),
+        ("{%USERPROFILE}", ".aws"),
+        ("{%USERPROFILE}", ".kube"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺开发凭证根 "
+                f"{const} {leaf}")
+        assert "开发凭证根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("USERPROFILE", ".ssh"),
+        ("APPDATA", "gnupg"),
+        ("USERPROFILE", ".aws"),
+        ("USERPROFILE", ".kube"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺开发凭证根 "
+                f"{env} {leaf}")
+        assert "开发凭证根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百七十一批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", ".ssh"),
+            ("$R3", "gnupg"),
+            ("$PROFILE", ".aws"),
+            ("$PROFILE", ".kube")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 开发凭证根宏缺 {var} {leaf}")
+    assert "开发凭证根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，开发凭证根"
+        "数据目录被绕过")
+
+
+def test_cloud_container_credential_roots_rejected_all_faces() -> None:
+    """172C: cloud/container credential roots rejected all faces.
+
+    %USERPROFILE%\\.azure (Azure CLI profile, MSAL token
+    cache and service-principal entries), %APPDATA%\\gcloud
+    (Google Cloud CLI configurations, credentials and ADC),
+    %USERPROFILE%\\.docker (Docker config.json registry auth
+    and credential-helper settings) and
+    %APPDATA%\\terraform.d (Terraform credentials.tfrc.json
+    HCP/Terraform Enterprise tokens and plugins) are in no
+    exact set on any face.  Chosen as program, data or
+    backup dir, recursive deletion removes cloud, registry
+    and infrastructure tokens, with no recovery.  Reject
+    exactly on all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百七十二批 C" in text, (
+            f"{face} 云/容器凭证根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.azure",
+        "c:\\users\\u\\appdata\\roaming\\gcloud",
+        "c:\\users\\u\\.docker",
+        "c:\\users\\u\\appdata\\roaming\\terraform.d",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\.azure")
+    assert is_root("c:\\users\\u\\appdata\\roaming\\gcloud\\")
+    assert is_root("C:\\Users\\u\\.docker")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\terraform.d")
+    assert not is_root("C:\\Users\\u\\.azure\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\gcloud\\JarvisData")
+    assert not is_root("D:\\.docker")
+    assert not is_root("D:\\terraform.d")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", ".azure"),
+        ("{userappdata}", "gcloud"),
+        ("{%USERPROFILE}", ".docker"),
+        ("{userappdata}", "terraform.d"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺云/容器凭证根 "
+                f"{const} {leaf}")
+        assert "云/容器凭证根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("USERPROFILE", ".azure"),
+        ("APPDATA", "gcloud"),
+        ("USERPROFILE", ".docker"),
+        ("APPDATA", "terraform.d"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺云/容器凭证根 "
+                f"{env} {leaf}")
+        assert "云/容器凭证根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百七十二批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", ".azure"),
+            ("$R3", "gcloud"),
+            ("$PROFILE", ".docker"),
+            ("$R3", "terraform.d")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 云/容器凭证根宏缺 {var} {leaf}")
+    assert "云/容器凭证根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，云/容器凭证根"
+        "数据目录被绕过")

@@ -2719,6 +2719,36 @@
       "sbom_component_name": "paperclip/dual-engine-barcode-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/intel/models.py Python judgement deleted (intel budget judgement (reserve_repo/reserve_api_call exhaustion gates and increment plan, consume_tokens negative and over-quota gates, as_dict shape/key order) moved to sidecar/src/intel-budget-judgement.ts, IPC intel.budget; dataclass state and attribute/comparison/addition/assignment probes stay Python data plane)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-intel-budget-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS intel budget judgement (reserve_repo/reserve_api_call exhaustion gates and increment plan, consume_tokens negative and over-quota gates, as_dict shape/key order) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/intel-budget-judgement.ts (IPC intel.budget; Python adapter src/dual_engine/intel_budget_judgement.py + src/intel/models.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-intel-budget-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/system_jobs.py Python judgement deleted (system jobs judgement (naive/aware UTC branch, recovery slot floor division and int conversion, slot start product, job key prefixes, next daily UTC run audit 03:30/redteam 04:10 with exact-time roll, handler self-renewal next-slot/own-date max derivations) moved to sidecar/src/system-jobs-judgement.ts, IPC system.jobs; datetime probes, scheduler, job bodies and audit stay Python data plane)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-system-jobs-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS system jobs judgement (naive/aware UTC branch, recovery slot floor division and int conversion, slot start product, job key prefixes, next daily UTC run audit 03:30/redteam 04:10 with exact-time roll, handler self-renewal next-slot/own-date max derivations) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/system-jobs-judgement.ts (IPC system.jobs; Python adapter src/dual_engine/system_jobs_judgement.py + src/tasks/system_jobs.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-system-jobs-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

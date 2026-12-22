@@ -1792,7 +1792,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `adbeb17c3c349c5f1bde3f12da52c003`, 136174 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2235ab2692575d3905cd6405b97cdd66`, 137308 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4304,9 +4304,31 @@ SOFTWARE.
   refused); JARVIS barcode-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/intel-budget-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC intel.budget
+  under the global_legacy envelope (payload
+  space_id/intel_budget_space_id cross-space claim
+  refused); JARVIS intel-budget-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/system-jobs-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC system.jobs
+  under the global_legacy envelope (payload
+  space_id/system_jobs_space_id cross-space claim
+  refused); JARVIS system-jobs-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1cd362a9fec580b676e444efab593bc9`, 306520 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b84e8ee70dc6082b2a6e3d048cd2566d`, 309914 bytes, verbatim)
 
 ````json
 {
@@ -7921,6 +7943,52 @@ SOFTWARE.
         "src/common/barcode_decode.py"
       ],
       "wiring_status": "wired default on: barcode judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated intel budget verdict)",
+      "jarvis_path": "src/dual_engine/intel_budget_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_budget_judgement.py",
+        "sidecar/src/intel-budget-judgement.ts",
+        "src/intel/models.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 171st batch A (2026-12-22): intel budget judgement (reserve_repo/reserve_api_call exhaustion gates and increment plan, consume_tokens negative and over-quota gates, as_dict shape/key order) moved to sidecar/src/intel-budget-judgement.ts (IPC intel.budget, global_legacy envelope); Python judgement in src/intel/models.py deleted, adapter extracts typed facts only, budget values and token count never cross IPC, dataclass state and probes stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, enterprise/ee untouched.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-budget-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intel/models.py"
+      ],
+      "wiring_status": "wired default on: intel-budget judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated system jobs verdict)",
+      "jarvis_path": "src/dual_engine/system_jobs_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/system_jobs_judgement.py",
+        "sidecar/src/system-jobs-judgement.ts",
+        "src/tasks/system_jobs.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 172nd batch A (2026-12-22): system jobs judgement (naive/aware UTC branch, recovery slot floor division and int conversion, slot start product, job key prefixes, next daily UTC run audit 03:30/redteam 04:10 with exact-time roll, handler self-renewal next-slot/own-date max derivations) moved to sidecar/src/system-jobs-judgement.ts (IPC system.jobs, global_legacy envelope); Python judgement in src/tasks/system_jobs.py deleted, adapter extracts typed facts only, datetime probes/scheduler/job bodies/audit stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, enterprise/ee untouched.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/system-jobs-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/system_jobs.py"
+      ],
+      "wiring_status": "wired default on: system-jobs judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -808,6 +808,38 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\KeePassXC"
     StrCpy $R0 1
   ${EndIf}
+  ; 开发凭证根精确同拒（第一百七十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.ssh（OpenSSH 私钥/config/known_hosts）、
+  ; $R3\gnupg（GnuPG/Gpg4win 私钥与信任库）、
+  ; $PROFILE\.aws（AWS config/credentials）与
+  ; $PROFILE\.kube（kubeconfig 集群凭证/token）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删 SSH/GPG 私钥与
+  ; 云/集群凭证，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$PROFILE\.ssh"
+  ${OrIf} ${DIR} == "$R3\gnupg"
+  ${OrIf} ${DIR} == "$PROFILE\.aws"
+  ${OrIf} ${DIR} == "$PROFILE\.kube"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 云/容器凭证根精确同拒（第一百七十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.azure（Azure CLI 账户配置/MSAL token
+  ; 缓存/服务主体条目）、$R3\gcloud（Google Cloud
+  ; CLI 配置/凭据/ADC）、$PROFILE\.docker（Docker
+  ; config.json 镜像仓库认证与凭据助手设置）与
+  ; $R3\terraform.d（Terraform credentials.tfrc.json
+  ; HCP/Terraform Enterprise token 与插件）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删云/仓库/基础设施
+  ; token，再无恢复。精确相等即拒；专用子目录照常
+  ; 放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$PROFILE\.azure"
+  ${OrIf} ${DIR} == "$R3\gcloud"
+  ${OrIf} ${DIR} == "$PROFILE\.docker"
+  ${OrIf} ${DIR} == "$R3\terraform.d"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

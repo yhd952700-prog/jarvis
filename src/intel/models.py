@@ -2,13 +2,36 @@
 
 本模块只定义结构化记录与配额对象，不承担任何网络或磁盘副作用。
 所有「抓取时间」「来源 URL」都是必填字段：只存结论、不存来源的记录一律不合法。
+
+ScanBudget 配额判定（reserve 耗尽门与递增计划、consume 负数/
+超额门、as_dict 形状/键序）归 TS 唯一权威
+``sidecar/src/intel-budget-judgement.ts``（IPC ``intel.budget``，
+global_legacy 信封，171A），Python 旧判定已删。本模块只做薄
+适配：按旧求值序提取 typed facts（探针异常有无、比较真值）送
+TS 裁定，预算值与 token 数不进 IPC、本地回填，探针异常按 TS
+选定的来源本地重抛；核心不可用 fail-closed，绝不本地编造
+预留/消耗判定。dataclass 状态与属性/比较/加法/赋值探针留
+Python 数据面。
 """
 
 from __future__ import annotations
 
+import operator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
+
+from src.dual_engine import intel_budget_judgement as _contract
+
+
+def _budget_judge(method, params):
+    """One judgement call to the TS sole authority; fail closed."""
+    return _contract.judge(method, params)
+
+
+def _budget_err(exc):
+    return type(exc).__name__ if exc is not None else None
+
 
 
 class LicenseCategory(StrEnum):
@@ -68,6 +91,9 @@ class ScanBudget:
 
     token 配额供未来 LLM 摘要阶段使用；当前阶段不调用 LLM，``tokens_used``
     保持 0，报告会如实写明，而不是编造一个消耗数字。
+
+    配额判定归 TS 唯一权威（见模块 docstring）；本类只持状态
+    并按旧求值序做数据面探针。
     """
 
     max_repos: int = 10
@@ -77,37 +103,138 @@ class ScanBudget:
     api_calls_used: int = 0
     tokens_used: int = 0
 
+    def _reserve(self, kind, used_field, max_field) -> bool:
+        used_value = None
+        used_exc = None
+        try:
+            used_value = getattr(self, used_field)
+        except BaseException as exc:  # probe outcome; TS selects
+            used_exc = exc
+        max_value = None
+        max_exc = None
+        if used_exc is None:
+            try:
+                max_value = getattr(self, max_field)
+            except BaseException as exc:  # probe outcome; TS selects
+                max_exc = exc
+        exhausted = False
+        cmp_exc = None
+        if used_exc is None and max_exc is None:
+            try:
+                exhausted = bool(used_value >= max_value)
+            except BaseException as exc:  # probe outcome; TS selects
+                cmp_exc = exc
+        verdict = _budget_judge("reserve_gate", {
+            "kind": kind,
+            "used_error": _budget_err(used_exc),
+            "max_error": _budget_err(max_exc),
+            "cmp_error": _budget_err(cmp_exc),
+            "exhausted": exhausted,
+        })
+        if verdict["action"] == "raise":
+            raise {
+                "used": used_exc,
+                "max": max_exc,
+                "cmp": cmp_exc,
+            }[verdict["source"]]
+        if verdict["action"] == "return":
+            return verdict["value"]
+        # Old augmented assignment re-reads the used field;
+        # the second value is what gets incremented.
+        field_name = verdict["field"]
+        setattr(self, field_name,
+                operator.iadd(getattr(self, field_name), verdict["by"]))
+        return verdict["value"]
+
     def reserve_repo(self) -> bool:
         """占用一个仓库名额；超出上限返回 ``False``（调用方须停止并记录配额用尽）。"""
-        if self.repos_reserved >= self.max_repos:
-            return False
-        self.repos_reserved += 1
-        return True
+        return self._reserve("repo", "repos_reserved", "max_repos")
 
     def reserve_api_call(self) -> bool:
         """占用一次 API 调用名额；超出上限返回 ``False``。"""
-        if self.api_calls_used >= self.max_api_calls:
-            return False
-        self.api_calls_used += 1
-        return True
+        return self._reserve("api", "api_calls_used", "max_api_calls")
 
     def consume_tokens(self, tokens: int) -> None:
         """消耗 token 配额；超限抛 :class:`QuotaExhausted`。"""
-        if tokens < 0:
+        negative = False
+        cmp_exc = None
+        try:
+            negative = bool(tokens < 0)
+        except BaseException as exc:  # probe outcome; TS selects
+            cmp_exc = exc
+        verdict = _budget_judge("consume_negative_gate", {
+            "cmp_error": _budget_err(cmp_exc),
+            "negative": negative,
+        })
+        if verdict["action"] == "raise":
+            raise cmp_exc
+        if verdict["action"] == "raise_negative":
             raise ValueError("tokens must be non-negative")
-        if self.tokens_used + tokens > self.max_tokens:
+        used_value = None
+        used_exc = None
+        try:
+            used_value = self.tokens_used
+        except BaseException as exc:  # probe outcome; TS selects
+            used_exc = exc
+        add_exc = None
+        total = None
+        if used_exc is None:
+            try:
+                total = used_value + tokens
+            except BaseException as exc:  # probe outcome; TS selects
+                add_exc = exc
+        max_value = None
+        max_exc = None
+        if used_exc is None and add_exc is None:
+            try:
+                max_value = self.max_tokens
+            except BaseException as exc:  # probe outcome; TS selects
+                max_exc = exc
+        over = False
+        over_cmp_exc = None
+        if used_exc is None and add_exc is None and max_exc is None:
+            try:
+                over = bool(total > max_value)
+            except BaseException as exc:  # probe outcome; TS selects
+                over_cmp_exc = exc
+        verdict = _budget_judge("consume_over_gate", {
+            "used_error": _budget_err(used_exc),
+            "add_error": _budget_err(add_exc),
+            "max_error": _budget_err(max_exc),
+            "cmp_error": _budget_err(over_cmp_exc),
+            "over": over,
+        })
+        if verdict["action"] == "raise":
+            raise {
+                "used": used_exc,
+                "add": add_exc,
+                "max": max_exc,
+                "cmp": over_cmp_exc,
+            }[verdict["source"]]
+        if verdict["action"] == "raise_quota":
             raise QuotaExhausted("token 配额用尽")
+        # Old augmented assignment re-reads tokens_used and
+        # re-adds tokens; preserve that second probe pair.
         self.tokens_used += tokens
 
     def as_dict(self) -> dict[str, Any]:
-        return {
-            "max_repos": self.max_repos,
-            "repos_reserved": self.repos_reserved,
-            "max_api_calls": self.max_api_calls,
-            "api_calls_used": self.api_calls_used,
-            "max_tokens": self.max_tokens,
-            "tokens_used": self.tokens_used,
-        }
+        plan = _budget_judge("as_dict_plan", {})
+        values = {}
+        error_index = None
+        error_exc = None
+        for index, key in enumerate(plan["keys"]):
+            try:
+                values[key] = getattr(self, key)
+            except BaseException as exc:  # probe outcome; TS selects
+                error_index = index
+                error_exc = exc
+                break
+        verdict = _budget_judge("as_dict_shape", {
+            "error_index": error_index,
+        })
+        if verdict["action"] == "raise":
+            raise error_exc
+        return {key: values[key] for key in verdict["keys"]}
 
 
 @dataclass

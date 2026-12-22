@@ -224,7 +224,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 195 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 197 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3340,6 +3340,38 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （Python 适配 src/dual_engine/barcode_judgement.py，
   仅 typed facts 进 IPC，
   图片字节/解码文本格式不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine intel budget judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/intel-budget-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  intel配额判定（reserve耗尽门与递增计划、
+  consume负数/超额门、as_dict形状键序）
+  自 Python intel/models.py 移入本核
+  （Python 适配 src/dual_engine/intel_budget_judgement.py，
+  仅 typed facts 进 IPC，
+  预算值/token数不进 IPC 本地回填，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine system jobs judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/system-jobs-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  系统周期作业时隙判定（naive/aware UTC分支、recovery
+  slot floor除与int转换、slot起点乘积、job_key前缀、
+  audit 03:30/redteam 04:10 UTC次跑整点顺延、自续排
+  next_slot/own-date max派生）
+  自 Python tasks/system_jobs.py 移入本核
+  （Python 适配 src/dual_engine/system_jobs_judgement.py，
+  仅 typed facts 进 IPC，
+  datetime探针/排程器/作业本体/审计留Python数据面，核心不可用
   fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

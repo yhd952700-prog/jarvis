@@ -18169,3 +18169,116 @@ def test_install_monitor_start_retries_transient_failure(monkeypatch):
         monkeypatch.undo()
         sup.stop()
         wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="descendant capture is POSIX")
+def test_spawn_verify_capture_start_retries_transient_failure(monkeypatch):
+    # 171B: 168B made the shutdown until-stopped descendant
+    # capture start retry transient thread-start failures,
+    # but the spawn and node-verify descendant captures
+    # still started exactly once: a can't-start-new-thread
+    # failure at either moment entered containment and
+    # killed the healthy spawn / verify process, and the
+    # capture loop never stood, so a setsid descendant
+    # spawned while its ppid chain existed was recorded by
+    # nobody -- the group sweep cannot see it and it lived
+    # on beside the clean-reported containment. Both
+    # capture starts must retry on the bounded cadence,
+    # capturing cooperatively between attempts; a start
+    # that never heals keeps the existing containment.
+    real_start_aux = SidecarSupervisor._start_aux_thread
+    # Mode A fails the first capture starts (node verify);
+    # mode B lets verify's capture stand and fails the
+    # next ones (the spawn itself).
+    for allow_first in (0, 1):
+        capture_starts = [0]
+        failures = [3]
+
+        def flaky_start_aux(
+                self, name, target,
+                _starts=capture_starts, _failures=failures,
+                _allow_first=allow_first):
+            if name == "dual-engine-descendant-capture":
+                _starts[0] += 1
+                if _starts[0] > _allow_first \
+                        and _failures[0] > 0:
+                    _failures[0] -= 1
+                    raise RuntimeError(
+                        "injected transient capture "
+                        "start failure")
+            return real_start_aux(self, name, target)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_start_aux_thread",
+            flaky_start_aux)
+        sup = SidecarSupervisor(FAST)
+        try:
+            sup.start()
+            assert failures[0] == 0, (
+                "spawn/verify capture start retired on "
+                f"its transient failure: {sup.status()}")
+            assert sup.state is SupervisorState.RUNNING
+            assert sup.pid is not None
+            assert _pid_alive(sup.pid)
+            assert sup.health()["status"] == "ok"
+            assert sup.status()[
+                "needs_manual_restart"] is False
+        finally:
+            monkeypatch.undo()
+            sup.stop()
+            wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+def test_spawn_verify_aux_start_retries_transient_failure(monkeypatch):
+    # 172B: 171B made the spawn/verify descendant capture
+    # starts retry transient thread-start failures, but the
+    # bounded-wait aux threads beside them still started
+    # exactly once: the node-verify version reader, the
+    # spawn stdout/stderr pumps (the pipe-holder survivor
+    # truth, 95B/99B) and the spawn handshake thread. A
+    # can't-start-new-thread failure at any of those
+    # moments entered containment and killed the healthy
+    # verify / spawn process although the capture loop
+    # already stood and the failure heals on the next
+    # cadence tick. Every contained aux start must retry
+    # on the bounded cadence, ticking its owner between
+    # attempts; a start that never heals keeps the
+    # existing containment, and a start that raised after
+    # the thread truly stood must not stand a second pump
+    # beside it.
+    real_start_aux = SidecarSupervisor._start_aux_thread
+    for aux_name in (
+            "dual-engine-node-verify",
+            "dual-engine-sidecar-stdout",
+            "dual-engine-sidecar-stderr",
+            "dual-engine-spawn-handshake"):
+        failures = [3]
+
+        def flaky_start_aux(
+                self, name, target,
+                _failures=failures, _aux_name=aux_name):
+            if name == _aux_name and _failures[0] > 0:
+                _failures[0] -= 1
+                raise RuntimeError(
+                    "injected transient aux start failure")
+            return real_start_aux(self, name, target)
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_start_aux_thread",
+            flaky_start_aux)
+        sup = SidecarSupervisor(FAST)
+        try:
+            sup.start()
+            assert failures[0] == 0, (
+                f"{aux_name} start retired on its "
+                f"transient failure: {sup.status()}")
+            assert sup.state is SupervisorState.RUNNING
+            assert sup.pid is not None
+            assert _pid_alive(sup.pid)
+            assert sup.health()["status"] == "ok"
+            assert sup.status()[
+                "needs_manual_restart"] is False
+        finally:
+            monkeypatch.undo()
+            sup.stop()
+            wait_until(sup.is_fully_stopped, timeout_s=10.0)

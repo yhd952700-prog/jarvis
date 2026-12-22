@@ -584,6 +584,33 @@ function Assert-SafeInstallDir([string]$Path) {
   # 恢复。精确相等即拒；专用子目录（1Password\JarvisData、
   # Bitwarden\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
+  # 开发凭证根精确同拒（第一百七十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 170C 拒密码管理器保险库根，但开发/运维凭证根
+  # %USERPROFILE%\.ssh（OpenSSH 私钥/config/known_hosts）、
+  # %APPDATA%\gnupg（GnuPG/Gpg4win 私钥与信任库）、
+  # %USERPROFILE%\.aws（AWS config/credentials）与
+  # %USERPROFILE%\.kube（kubeconfig 集群凭证/token）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落凭证
+  # 整树，卸载递归删连带删 SSH/GPG 私钥与云/集群凭证，
+  # 再无恢复。精确相等即拒；专用子目录（.ssh\JarvisData、
+  # gnupg\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 云/容器凭证根精确同拒（第一百七十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 171C 拒开发凭证根，但云/容器凭证根
+  # %USERPROFILE%\.azure（Azure CLI 账户配置/MSAL
+  # token 缓存/服务主体条目）、%APPDATA%\gcloud
+  # （Google Cloud CLI 配置/凭据/ADC）、
+  # %USERPROFILE%\.docker（Docker config.json 镜像
+  # 仓库认证与凭据助手设置）与 %APPDATA%\terraform.d
+  # （Terraform credentials.tfrc.json HCP/Terraform
+  # Enterprise token 与插件）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落凭证整树，卸载递归
+  # 删连带删云/仓库/基础设施 token，再无恢复。精确
+  # 相等即拒；专用子目录（.azure\JarvisData、
+  # gcloud\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -719,7 +746,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "1Password" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "1Password" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bitwarden" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeePassXC" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeePassXC" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".ssh" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "gnupg" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".aws" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".kube" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".azure" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "gcloud" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".docker" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "terraform.d" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1351,6 +1386,33 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 恢复。精确相等即拒；专用子目录（1Password\JarvisData、
   # Bitwarden\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
+  # 开发凭证根精确同拒（第一百七十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 170C 拒密码管理器保险库根，但开发/运维凭证根
+  # %USERPROFILE%\.ssh（OpenSSH 私钥/config/known_hosts）、
+  # %APPDATA%\gnupg（GnuPG/Gpg4win 私钥与信任库）、
+  # %USERPROFILE%\.aws（AWS config/credentials）与
+  # %USERPROFILE%\.kube（kubeconfig 集群凭证/token）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落凭证
+  # 整树，卸载递归删连带删 SSH/GPG 私钥与云/集群凭证，
+  # 再无恢复。精确相等即拒；专用子目录（.ssh\JarvisData、
+  # gnupg\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
+  # 云/容器凭证根精确同拒（第一百七十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 171C 拒开发凭证根，但云/容器凭证根
+  # %USERPROFILE%\.azure（Azure CLI 账户配置/MSAL
+  # token 缓存/服务主体条目）、%APPDATA%\gcloud
+  # （Google Cloud CLI 配置/凭据/ADC）、
+  # %USERPROFILE%\.docker（Docker config.json 镜像
+  # 仓库认证与凭据助手设置）与 %APPDATA%\terraform.d
+  # （Terraform credentials.tfrc.json HCP/Terraform
+  # Enterprise token 与插件）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落凭证整树，卸载递归
+  # 删连带删云/仓库/基础设施 token，再无恢复。精确
+  # 相等即拒；专用子目录（.azure\JarvisData、
+  # gcloud\JarvisData）与普通同名目录照常放行。
+  # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
@@ -1486,7 +1548,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "1Password" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "1Password" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bitwarden" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeePassXC" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeePassXC" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".ssh" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "gnupg" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".aws" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".kube" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".azure" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "gcloud" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".docker" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "terraform.d" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

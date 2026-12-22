@@ -128,6 +128,8 @@ on:
       - "src/common/pdf_render.py"
       - "src/common/llm_json.py"
       - "src/common/barcode_decode.py"
+      - "src/intel/models.py"
+      - "src/tasks/system_jobs.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
       - "src/ai/l10k.py"
@@ -377,6 +379,8 @@ on:
       - "src/common/pdf_render.py"
       - "src/common/llm_json.py"
       - "src/common/barcode_decode.py"
+      - "src/intel/models.py"
+      - "src/tasks/system_jobs.py"
       - "src/ai/cost_anomaly.py"
       - "src/benchmarks/sizing.py"
       - "src/ai/l10k.py"
@@ -744,6 +748,8 @@ jobs:
             tests/test_dual_engine_pdf_render.py \
             tests/test_dual_engine_llm_json.py \
             tests/test_dual_engine_barcode.py \
+            tests/test_dual_engine_intel_budget.py \
+            tests/test_dual_engine_system_jobs.py \
             tests/test_dual_engine_content_patrol.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \

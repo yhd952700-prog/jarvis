@@ -2437,6 +2437,44 @@ begin
       '\Bitwarden') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\KeePassXC') or
+    { 开发凭证根精确同拒（第一百七十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.ssh
+      （OpenSSH 私钥/config/known_hosts）、
+      %APPDATA%\gnupg（GnuPG/Gpg4win 私钥与信任库）、
+      %USERPROFILE%\.aws（AWS config/credentials）与
+      %USERPROFILE%\.kube（kubeconfig 集群凭证/token）
+      本身三面零覆盖——卸载递归删连带删 SSH/GPG 私钥
+      与云/集群凭证，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.ssh') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\gnupg') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.aws') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.kube') or
+    { 云/容器凭证根精确同拒（第一百七十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.azure
+      （Azure CLI 账户配置/MSAL token 缓存/服务主体
+      条目）、%APPDATA%\gcloud（Google Cloud CLI
+      配置/凭据/ADC）、%USERPROFILE%\.docker（Docker
+      config.json 镜像仓库认证与凭据助手设置）与
+      %APPDATA%\terraform.d（Terraform
+      credentials.tfrc.json HCP/Terraform Enterprise
+      token 与插件）本身三面零覆盖——卸载递归删连带
+      删云/仓库/基础设施 token，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.azure') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\gcloud') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.docker') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\terraform.d') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3074,6 +3112,44 @@ begin
       '\Bitwarden') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\KeePassXC') or
+    { 开发凭证根精确同拒（第一百七十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.ssh
+      （OpenSSH 私钥/config/known_hosts）、
+      %APPDATA%\gnupg（GnuPG/Gpg4win 私钥与信任库）、
+      %USERPROFILE%\.aws（AWS config/credentials）与
+      %USERPROFILE%\.kube（kubeconfig 集群凭证/token）
+      本身三面零覆盖——卸载递归删连带删 SSH/GPG 私钥
+      与云/集群凭证，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.ssh') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\gnupg') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.aws') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.kube') or
+    { 云/容器凭证根精确同拒（第一百七十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.azure
+      （Azure CLI 账户配置/MSAL token 缓存/服务主体
+      条目）、%APPDATA%\gcloud（Google Cloud CLI
+      配置/凭据/ADC）、%USERPROFILE%\.docker（Docker
+      config.json 镜像仓库认证与凭据助手设置）与
+      %APPDATA%\terraform.d（Terraform
+      credentials.tfrc.json HCP/Terraform Enterprise
+      token 与插件）本身三面零覆盖——卸载递归删连带
+      删云/仓库/基础设施 token，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.azure') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\gcloud') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.docker') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\terraform.d') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

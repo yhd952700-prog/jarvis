@@ -214,6 +214,8 @@ import { dispatchMediaVideo } from "./media-video-judgement.ts";
 import { dispatchPdfRender } from "./pdf-render-judgement.ts";
 import { dispatchLlmJson } from "./llm-json-judgement.ts";
 import { dispatchBarcode } from "./barcode-judgement.ts";
+import { dispatchIntelBudget } from "./intel-budget-judgement.ts";
+import { dispatchSystemJobs } from "./system-jobs-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -661,7 +663,9 @@ async function dispatch(
     case "media.video":
     case "pdf.render":
     case "llm.json":
-    case "barcode.decode": {
+    case "barcode.decode":
+    case "intel.budget":
+    case "system.jobs": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1677,6 +1681,18 @@ async function dispatch(
                                               })
                                           : method === "barcode.decode"
                                             ? dispatchBarcode({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "intel.budget"
+                                            ? dispatchIntelBudget({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "system.jobs"
+                                            ? dispatchSystemJobs({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

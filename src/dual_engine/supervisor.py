@@ -4568,6 +4568,84 @@ class SidecarSupervisor:
             raise
         return stop, thread
 
+    def _start_descendant_capture_resilient(
+            self, proc: subprocess.Popen, *,
+            tick: Callable[[], None] | None = None,
+    ) -> tuple[threading.Event, threading.Thread] | None:
+        """Start spawn/verify descendant capture, retrying (171B).
+
+        168B made the shutdown until-stopped capture start
+        retry a transient thread-start failure, but the
+        spawn and node-verify captures still started exactly
+        once: a can't-start-new-thread failure at either
+        moment entered containment and killed the healthy
+        spawn / verify process, and the capture loop never
+        stood, so a setsid descendant spawned while its ppid
+        chain existed was recorded by nobody -- the group
+        sweep cannot see it and it lived on beside the
+        clean-reported containment. Retry on the bounded
+        5s / 0.25s cadence, capturing this proc's tree
+        cooperatively (plus the caller's owner / reap tick)
+        between attempts so the retry window itself captures
+        nothing late. A stop / emergency fence landing in
+        the window, and a start that never heals, re-raise
+        the start failure into the caller's existing
+        containment exactly as the single start did;
+        BaseException propagates untouched. The shutdown
+        face keeps its degraded 168B wrapper (it must sweep
+        what is known rather than refuse), so this helper
+        serves only the two faces that contain on failure.
+        """
+        if os.name != "posix":
+            return None
+        deadline = time.monotonic() + 5.0
+        while True:
+            try:
+                return self._start_descendant_capture(proc)
+            except Exception:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                try:
+                    fenced = (
+                        self._global_estop_active()
+                        or self.emergency_stopped
+                        or self._spawn_stop_requested())
+                except Exception:
+                    # A transient fence verdict failure must
+                    # not retire the start either (164B
+                    # twin): re-measure on the next attempt.
+                    logger.exception(
+                        "dual-engine descendant capture "
+                        "fence verdict failed; retrying")
+                    fenced = False
+                if fenced:
+                    raise
+                logger.exception(
+                    "dual-engine descendant capture failed "
+                    "to start; retrying")
+            slice_end = time.monotonic() + min(
+                0.25, deadline - time.monotonic())
+            while True:
+                try:
+                    self._capture_descendants(proc)
+                except Exception:
+                    logger.exception(
+                        "dual-engine descendant capture "
+                        "retry scan failed; retrying")
+                if tick is not None:
+                    try:
+                        tick()
+                    except Exception:
+                        logger.exception(
+                            "dual-engine descendant capture "
+                            "retry tick failed; retrying")
+                slice_remaining = (
+                    slice_end - time.monotonic())
+                if slice_remaining <= 0:
+                    break
+                time.sleep(min(0.05, slice_remaining))
+
     def _stop_descendant_capture(
             self,
             capture: tuple[threading.Event, threading.Thread] | None,
@@ -4994,7 +5072,9 @@ class SidecarSupervisor:
             attempt: Callable[[], Any],
             tick: Callable[[], None] | None = None,
             ledger_name: str | None = None,
-            still_owed: Callable[[], bool] | None = None) -> Any:
+            still_owed: Callable[[], bool] | None = None,
+            fail_closed: bool = False,
+            deadline_cap: float | None = None) -> Any:
         """Start a degrade-on-failure aux, retrying (168B).
 
         166B/167B made the handoff / deferred aux starts
@@ -5020,15 +5100,24 @@ class SidecarSupervisor:
         names it, so the caller still owns its join -- the
         notify owner previously degraded tickless over a
         started owner whose done event nobody ever set.
-        BaseException propagates untouched.
+        BaseException propagates untouched. The contained
+        faces (172B, ``fail_closed``) share this cadence
+        but re-raise the start failure at the bound / fence
+        into their existing containment instead of
+        degrading, and ``deadline_cap`` keeps the retry
+        inside the caller's own bounded wait.
         """
         with self._lock:
             known = {id(thread) for thread in self._aux_threads}
         deadline = time.monotonic() + 5.0
+        if deadline_cap is not None:
+            deadline = min(deadline, deadline_cap)
+        last_exc: Exception | None = None
         while True:
             try:
                 return attempt()
-            except Exception:
+            except Exception as exc:
+                last_exc = exc
                 logger.exception(
                     "dual-engine sidecar %s failed to start; "
                     "retrying", name)
@@ -5044,20 +5133,26 @@ class SidecarSupervisor:
                     return stood[0]
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                if fail_closed and last_exc is not None:
+                    raise last_exc
                 logger.error(
                     "dual-engine sidecar %s never started; "
                     "degrading", name)
                 return None
             if still_owed is not None:
+                owed = True
                 try:
-                    if not still_owed():
-                        return None
+                    owed = still_owed()
                 except Exception:
                     # A transient verdict failure must not
                     # retire the start either (164B twin).
                     logger.exception(
                         "dual-engine sidecar %s fence "
                         "verdict failed; retrying", name)
+                if not owed:
+                    if fail_closed and last_exc is not None:
+                        raise last_exc
+                    return None
             slice_end = time.monotonic() + min(0.25, remaining)
             while True:
                 if tick is not None:
@@ -5071,6 +5166,49 @@ class SidecarSupervisor:
                 if slice_remaining <= 0:
                     break
                 time.sleep(min(0.05, slice_remaining))
+
+    def _start_contained_aux_resilient(
+            self, name: str,
+            target: Callable[[], None],
+            tick: Callable[[], None] | None = None,
+            deadline_cap: float | None = None,
+    ) -> threading.Thread:
+        """Start a contain-on-failure aux, retrying (172B).
+
+        171B made the spawn/verify descendant capture
+        starts retry transient thread-start failures, but
+        the bounded-wait aux threads beside them -- the
+        node-verify version reader, the spawn stdout/
+        stderr pumps (the pipe-holder survivor truth,
+        95B/99B) and the spawn handshake thread -- still
+        started exactly once: a can't-start-new-thread
+        failure at any of those moments entered
+        containment and killed the healthy verify / spawn
+        process although the capture loop already stood
+        and the failure heals on the next cadence tick.
+        Retry on the 168B bounded cadence (fail-closed
+        face), ticking the caller's owner between
+        attempts and never past the caller's own bounded
+        wait; a stop / emergency fence landing in the
+        window, and a start that never heals, re-raise
+        the start failure into the caller's existing
+        containment exactly as the single start did, and
+        a start that raised after the thread truly stood
+        returns that ledger entry instead of standing a
+        second pump beside it. BaseException propagates
+        untouched.
+        """
+        return self._start_degraded_aux_resilient(
+            name,
+            lambda: self._start_aux_thread(name, target),
+            tick=tick,
+            ledger_name=name,
+            still_owed=lambda: not (
+                self._global_estop_active()
+                or self.emergency_stopped
+                or self._spawn_stop_requested()),
+            fail_closed=True,
+            deadline_cap=deadline_cap)
 
     @staticmethod
     def _pump_threads_alive(
@@ -5218,7 +5356,16 @@ class SidecarSupervisor:
         # (86B), and a loop outliving its bounded join stands
         # in the aux ledger, honest.
         try:
-            capture = self._start_descendant_capture(proc)
+            # Resilient capture start (171B): a transient
+            # thread-start failure here contained the verify
+            # runtime captureless over any setsid descendant
+            # it had spawned; retry ticking the standing
+            # owner, containment unchanged if it never heals.
+            capture = self._start_descendant_capture_resilient(
+                proc,
+                tick=getattr(
+                    self._spawn_stop_local,
+                    "shutdown_reap_tick", None))
         except BaseException:
             self._contain_verify_proc(proc)
             raise
@@ -5281,8 +5428,19 @@ class SidecarSupervisor:
                 chunks.append(chunk)
 
         try:
-            reader = self._start_aux_thread(
-                "dual-engine-node-verify", _read_version)
+            # Resilient reader start (172B): a transient
+            # thread-start failure here contained the
+            # healthy verify runtime although its capture
+            # loop already stood; retry ticking the
+            # standing owner, containment unchanged if it
+            # never heals.
+            reader = self._start_contained_aux_resilient(
+                "dual-engine-node-verify", _read_version,
+                tick=getattr(
+                    self._spawn_stop_local,
+                    "shutdown_reap_tick", None),
+                deadline_cap=(
+                    time.monotonic() + verify_timeout))
         except BaseException:
             self._contain_verify_proc(proc)
             raise
@@ -5524,7 +5682,13 @@ class SidecarSupervisor:
             # spawn-failure kill captured after reparenting and
             # reported clean over the orphan. On success the
             # install/monitor capture takes over from here.
-            capture = self._start_descendant_capture(proc)
+            # Resilient capture start (171B): a transient
+            # thread-start failure here contained the healthy
+            # spawn captureless over any setsid descendant it
+            # had spawned; retry ticking this spawn's reap
+            # tick, containment unchanged if it never heals.
+            capture = self._start_descendant_capture_resilient(
+                proc, tick=reap_tick)
             # Pump setup is inside the containment try: a thread
             # start failure after Popen used to leak the live
             # child outside supervision, invisible in status
@@ -5535,14 +5699,24 @@ class SidecarSupervisor:
             # over the live orphan. Handles land on the child
             # as each pump starts so containment/stop can join
             # them boundedly before landing clean.
-            child.pump_threads = (self._start_aux_thread(
-                "dual-engine-sidecar-stdout",
-                lambda: self._pump_stdout(child, ready_queue)),)
+            # Resilient pump starts (172B): a transient
+            # thread-start failure here contained the
+            # healthy spawn although its capture loop
+            # already stood; retry ticking this spawn's
+            # reap tick inside the spawn deadline,
+            # containment unchanged if it never heals.
+            child.pump_threads = (
+                self._start_contained_aux_resilient(
+                    "dual-engine-sidecar-stdout",
+                    lambda: self._pump_stdout(
+                        child, ready_queue),
+                    tick=reap_tick, deadline_cap=deadline),)
             child.pump_threads = (
                 *child.pump_threads,
-                self._start_aux_thread(
+                self._start_contained_aux_resilient(
                     "dual-engine-sidecar-stderr",
-                    lambda: self._pump_stderr(child)))
+                    lambda: self._pump_stderr(child),
+                    tick=reap_tick, deadline_cap=deadline))
             assert proc.stdin is not None
             # Token travels only over this pipe: not argv, not env, not disk.
             proc.stdin.write(
@@ -5633,8 +5807,21 @@ class SidecarSupervisor:
                 except BaseException as exc:  # noqa: BLE001
                     handshake_box["error"] = exc
 
-            handshake_thread = self._start_aux_thread(
-                "dual-engine-spawn-handshake", _handshake)
+            # Resilient handshake start (172B), pump twin:
+            # retry inside the spawn deadline, then
+            # re-measure the wait bound the retry consumed
+            # instead of extending past the deadline.
+            handshake_thread = (
+                self._start_contained_aux_resilient(
+                    "dual-engine-spawn-handshake", _handshake,
+                    tick=reap_tick, deadline_cap=deadline))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise SidecarError(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "sidecar did not become ready before "
+                    "startup timeout",
+                )
             handshake_deadline = time.monotonic() + remaining + 0.5
             while handshake_thread.is_alive():
                 self._raise_if_spawn_estop()

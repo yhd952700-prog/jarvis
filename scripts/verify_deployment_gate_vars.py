@@ -179,7 +179,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "means posture silently resolves to non-production (fail-open by "
             "compatibility) and every posture-gated branch takes the permissive path"
         ),
-        "refs": ("src/security/posture.py:130", "src/security/posture.py:139"),
+        "refs": ("src/security/posture.py::_strict_enabled",),  # symbol anchor (line anchors drifted, 2026-12-22 Q)
     },
     {
         "var": "JARVIS_ENV",
@@ -240,7 +240,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "is exactly the false green the tightening removes."
         ),
         "refs": (
-            "src/gateway/health.py:1274",  # 2026-12-21 I片B 重指（原 1204 已漂移）
+            "src/gateway/health.py::_readiness_payload_sync",  # symbol anchor (line anchor 1274 drifted with health.py, 2026-12-22 Q)
             "docker-compose.prod.yml:75",
             "infra/staging/docker-compose.yml:59",
             # The CI pin is cited as a *non*-arming setter (see `_is_ci_artifact`),

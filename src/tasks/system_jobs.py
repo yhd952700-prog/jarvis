@@ -20,6 +20,17 @@ last_error → 可 redrive。审计 fail-closed 不变：审计写失败 = 作�
 
 无投递开关：恒走 LocalScheduler 自续排（旧 JARVIS_TASKIQ_LEGACY
 env 已删，设了也不改变行为）。
+
+时隙判定（naive/aware UTC 分支、recovery slot floor 除与 int 转换、
+slot 起点乘积、job_key 前缀、audit 03:30 / redteam 04:10 UTC 次跑
+与整点顺延、handler 自续排 next_slot / own-date max 派生）归 TS
+唯一权威 ``sidecar/src/system-jobs-judgement.ts``（IPC
+``system.jobs``，global_legacy 信封，172A），Python 旧判定已删。
+本模块只做薄适配：按旧求值序提取 typed facts（探针异常有无、数值
+事实、比较真值）送 TS 裁定，探针异常按 TS 选定的来源本地重抛；
+datetime 探针、排程器、作业本体与审计留 Python 数据面。核心不可用
+fail-closed 抛错，绝不本地编造 slot / 次跑时刻（宁可链停响亮报错，
+不双 seed）。env 间隔解析留 Python。
 """
 
 from __future__ import annotations
@@ -32,6 +43,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from src.common.env_parse import env_failfast_int
 from src.workers._support import PRINCIPAL as _PRINCIPAL  # noqa: F401 - 旧名保留
 from src.workers._support import audit as _audit
+from src.dual_engine import system_jobs_judgement as _contract
 from src.tasks.journal import get_execution_journal
 
 if TYPE_CHECKING:  # pragma: no cover - 类型标注专用，避免运行时耦合
@@ -52,6 +64,55 @@ AUDIT_RECONCILIATION_MINUTE_UTC = 30
 
 REDTEAM_SELFCHECK_HOUR_UTC = 4
 REDTEAM_SELFCHECK_MINUTE_UTC = 10
+
+
+def _jobs_judge(method, params):
+    """One judgement call to the TS sole authority; fail closed."""
+    return _contract.judge(method, params)
+
+
+def _jobs_err(exc):
+    return type(exc).__name__ if exc is not None else None
+
+
+def _num_fact(value):
+    """Exact int/bool/float numeric fact; None = probed path.
+
+    Subclasses and other types keep their Python operator
+    probes locally (data plane); the TS core selects the
+    error source and int-conversion verdict for them.
+    """
+    if type(value) is bool or type(value) is int:
+        return {"kind": "int", "value": str(int(value))}
+    if type(value) is float:
+        if value != value:
+            return {"kind": "nan"}
+        if value == float("inf"):
+            return {"kind": "inf"}
+        if value == float("-inf"):
+            return {"kind": "neg_inf"}
+        return {"kind": "float", "value": value}
+    return None
+
+
+def _fact_value(fact):
+    if fact["kind"] == "int":
+        return int(fact["value"])
+    if fact["kind"] == "nan":
+        return float("nan")
+    if fact["kind"] == "inf":
+        return float("inf")
+    if fact["kind"] == "neg_inf":
+        return float("-inf")
+    return float(fact["value"])
+
+
+def _raise_verdict_error(verdict):
+    raise {
+        "ValueError": ValueError,
+        "OverflowError": OverflowError,
+        "ZeroDivisionError": ZeroDivisionError,
+    }[verdict["error_type"]](verdict["message"])
 
 
 def recovery_interval_seconds() -> int:
@@ -176,56 +237,291 @@ async def run_audit_reconciliation(
 
 
 def _as_utc(now: datetime) -> datetime:
-    """naive 按 UTC 理解（排程器时钟就是 naive UTC），aware 转 UTC。"""
-    if now.tzinfo is None:
+    """naive 按 UTC 理解（排程器时钟就是 naive UTC），aware 转 UTC。
+
+    分支判定在 TS 核心；tzinfo/replace/astimezone 探针留本地。
+    """
+    tzinfo_exc = None
+    tzinfo_none = False
+    try:
+        tzinfo_none = now.tzinfo is None
+    except BaseException as exc:  # probe outcome; TS selects
+        tzinfo_exc = exc
+    verdict = _jobs_judge("as_utc", {
+        "tzinfo_error": _jobs_err(tzinfo_exc),
+        "tzinfo_none": tzinfo_none,
+    })
+    if verdict["action"] == "raise":
+        raise tzinfo_exc
+    if verdict["action"] == "replace":
         return now.replace(tzinfo=timezone.utc)
     return now.astimezone(timezone.utc)
 
 
 def recovery_slot(now: datetime, interval_seconds: int) -> int:
-    """时间 slot 编号：floor(epoch / interval)，重启不产生新链。"""
-    return int(_as_utc(now).timestamp() // interval_seconds)
+    """时间 slot 编号：floor(epoch / interval)，重启不产生新链。
+
+    floor 除与 int 转换判定在 TS 核心（Python float floor
+    语义）；timestamp 探针与异类操作数运算符探针留本地。
+    """
+    utc = _as_utc(now)
+    ts_value = None
+    ts_exc = None
+    try:
+        ts_value = utc.timestamp()
+    except BaseException as exc:  # probe outcome; TS selects
+        ts_exc = exc
+    ts_fact = _num_fact(ts_value) if ts_exc is None else None
+    interval_fact = _num_fact(interval_seconds)
+    if ts_exc is not None or (ts_fact is not None
+                              and interval_fact is not None):
+        verdict = _jobs_judge("slot", {
+            "timestamp_error": _jobs_err(ts_exc),
+            "mode": "standard",
+            "ts": ts_fact,
+            "interval": interval_fact,
+        })
+        if verdict["action"] == "raise":
+            raise ts_exc
+        if verdict["action"] == "raise_error":
+            _raise_verdict_error(verdict)
+        return int(verdict["value"])
+    # Non-standard operand: Python operator probes stay local,
+    # TS selects the error source / int conversion verdict.
+    result = None
+    floordiv_exc = None
+    try:
+        result = ts_value // interval_seconds
+    except BaseException as exc:  # probe outcome; TS selects
+        floordiv_exc = exc
+    result_fact = _num_fact(result) if floordiv_exc is None else None
+    int_value = None
+    int_exc = None
+    if floordiv_exc is None and result_fact is None:
+        try:
+            int_value = str(int(result))
+        except BaseException as exc:  # probe outcome; TS selects
+            int_exc = exc
+    verdict = _jobs_judge("slot", {
+        "mode": "probed",
+        "floordiv_error": _jobs_err(floordiv_exc),
+        "result": result_fact,
+        "int_error": _jobs_err(int_exc),
+        "int_value": int_value,
+    })
+    if verdict["action"] == "raise":
+        raise {"floordiv": floordiv_exc, "int": int_exc}[verdict["source"]]
+    if verdict["action"] == "raise_error":
+        _raise_verdict_error(verdict)
+    return int(verdict["value"])
 
 
 def recovery_job_key(slot: int) -> str:
-    return f"{RECOVERY_SCAN_KEY_PREFIX}:{slot}"
+    verdict = _jobs_judge("job_key", {"kind": "recovery"})
+    return f"{verdict['prefix']}:{slot}"
 
 
 def recovery_slot_start(slot: int, interval_seconds: int) -> datetime:
-    """slot 起点（aware UTC）；入队时排程器转 naive UTC 存库。"""
-    return datetime.fromtimestamp(slot * interval_seconds, tz=timezone.utc)
+    """slot 起点（aware UTC）；入队时排程器转 naive UTC 存库。
+
+    乘积判定在 TS 核心；fromtimestamp 转换与异类操作数
+    运算符探针留本地。
+    """
+    slot_fact = _num_fact(slot)
+    interval_fact = _num_fact(interval_seconds)
+    if slot_fact is not None and interval_fact is not None:
+        verdict = _jobs_judge("slot_start", {
+            "mode": "standard",
+            "slot": slot_fact,
+            "interval": interval_fact,
+        })
+        if verdict["action"] == "raise_error":
+            _raise_verdict_error(verdict)
+        return datetime.fromtimestamp(
+            _fact_value(verdict["value"]), tz=timezone.utc)
+    product = None
+    mul_exc = None
+    try:
+        product = slot * interval_seconds
+    except BaseException as exc:  # probe outcome; TS selects
+        mul_exc = exc
+    verdict = _jobs_judge("slot_start", {
+        "mode": "probed",
+        "mul_error": _jobs_err(mul_exc),
+    })
+    if verdict["action"] == "raise":
+        raise mul_exc
+    return datetime.fromtimestamp(product, tz=timezone.utc)
 
 
 def _next_utc_run(hour: int, minute: int, now: Optional[datetime] = None) -> datetime:
     """下一个 HH:MM **UTC** 唯一判定（backend-five23）：审计对账
-    03:30 与红队自检 04:10 此前逐字复制；恰在整点取次日。"""
-    current = _as_utc(now) if now is not None else datetime.now(timezone.utc)
-    target = current.replace(
-        hour=hour, minute=minute, second=0, microsecond=0)
-    if target <= current:
-        target += timedelta(days=1)
+    03:30 与红队自检 04:10 此前逐字复制；恰在整点取次日。
+
+    判定在 TS 核心（172A）；replace/比较/+1 天探针留本地。
+    """
+    plan = _jobs_judge("next_run_plan", {"now_present": now is not None})
+    current = (_as_utc(now) if plan["source"] == "given"
+               else datetime.now(timezone.utc))
+    target = None
+    replace_exc = None
+    try:
+        target = current.replace(
+            hour=hour, minute=minute, second=0, microsecond=0)
+    except BaseException as exc:  # probe outcome; TS selects
+        replace_exc = exc
+    target_le = False
+    cmp_exc = None
+    if replace_exc is None:
+        try:
+            target_le = bool(target <= current)
+        except BaseException as exc:  # probe outcome; TS selects
+            cmp_exc = exc
+    verdict = _jobs_judge("next_run", {
+        "replace_error": _jobs_err(replace_exc),
+        "cmp_error": _jobs_err(cmp_exc),
+        "target_le_current": target_le,
+    })
+    if verdict["action"] == "raise":
+        raise {"replace": replace_exc, "cmp": cmp_exc}[verdict["source"]]
+    if verdict["action"] == "add_day":
+        return target + timedelta(days=1)
     return target
 
 
 def next_audit_reconciliation_run(now: Optional[datetime] = None) -> datetime:
     """下一个 03:30 **UTC**（aware）；恰在 03:30 时取次日。"""
-    return _next_utc_run(
-        AUDIT_RECONCILIATION_HOUR_UTC, AUDIT_RECONCILIATION_MINUTE_UTC, now)
+    plan = _jobs_judge("daily_plan", {"kind": "audit"})
+    return _next_utc_run(plan["hour"], plan["minute"], now)
 
 
 def audit_reconciliation_job_key(run_at: datetime) -> str:
     """按目标日期（UTC）派生：seed 与自续排同 key，不会同一天跑两次。"""
-    return f"{AUDIT_RECONCILIATION_KEY_PREFIX}:{_as_utc(run_at).date().isoformat()}"
+    utc = _as_utc(run_at)
+    verdict = _jobs_judge("job_key", {"kind": "audit"})
+    return f"{verdict['prefix']}:{utc.date().isoformat()}"
 
 
 def next_redteam_selfcheck_run(now: Optional[datetime] = None) -> datetime:
     """下一个 04:10 **UTC**（aware）；恰在 04:10 时取次日。"""
-    return _next_utc_run(
-        REDTEAM_SELFCHECK_HOUR_UTC, REDTEAM_SELFCHECK_MINUTE_UTC, now)
+    plan = _jobs_judge("daily_plan", {"kind": "redteam"})
+    return _next_utc_run(plan["hour"], plan["minute"], now)
 
 
 def redteam_selfcheck_job_key(run_at: datetime) -> str:
-    return f"{REDTEAM_SELFCHECK_KEY_PREFIX}:{_as_utc(run_at).date().isoformat()}"
+    utc = _as_utc(run_at)
+    verdict = _jobs_judge("job_key", {"kind": "redteam"})
+    return f"{verdict['prefix']}:{utc.date().isoformat()}"
+
+
+def _derive_next_slot(now, interval, slot) -> int:
+    """自续排下一 slot 派生判定在 TS 核心：max(当前 slot, 本行
+    slot)+1，本行被提前执行（时钟回拨/人工提前触发）时只按
+    now 派生会与本行同 key 被去重、链静默死亡（soak
+    2026-12-17 实证）。int(slot) 探针留本地。"""
+    base_slot = recovery_slot(now, interval)
+    own_slot = None
+    int_exc = None
+    if slot is not None:
+        try:
+            own_slot = str(int(slot))
+        except BaseException as exc:  # probe outcome; TS selects
+            int_exc = exc
+    verdict = _jobs_judge("next_slot", {
+        "base_slot": str(base_slot),
+        "slot_present": slot is not None,
+        "int_error": _jobs_err(int_exc),
+        "own_slot": own_slot,
+    })
+    if verdict["action"] == "raise":
+        raise int_exc
+    return int(verdict["value"])
+
+
+def _derive_next_daily(kind, now, target_date):
+    """每日自续排次跑派生判定在 TS 核心：max(下一个 HH:MM,
+    本行 target_date 次日 HH:MM)，提前执行时只按 now 派生会
+    与本行同 job_key 被去重、链静默死亡（soak 2026-12-17
+    实证）；target_date 不可解析（ValueError）退回 now 派生。
+    解析/字段/构造/比较探针留本地。"""
+    plan = _jobs_judge("daily_plan", {"kind": kind})
+    base = _next_utc_run(plan["hour"], plan["minute"], now)
+    bool_exc = None
+    target_truthy = False
+    try:
+        target_truthy = bool(target_date)
+    except BaseException as exc:  # probe outcome; TS selects
+        bool_exc = exc
+    str_exc = None
+    text = None
+    if bool_exc is None and target_truthy:
+        try:
+            text = str(target_date)
+        except BaseException as exc:  # probe outcome; TS selects
+            str_exc = exc
+    parse_exc = None
+    parsed = None
+    if bool_exc is None and target_truthy and str_exc is None:
+        try:
+            parsed = datetime.fromisoformat(text)
+        except BaseException as exc:  # probe outcome; TS selects
+            parse_exc = exc
+    date_exc = None
+    own = None
+    if parse_exc is None and parsed is not None:
+        try:
+            own = parsed.date()
+        except BaseException as exc:  # probe outcome; TS selects
+            date_exc = exc
+    fields_exc = None
+    fields = None
+    if own is not None and date_exc is None:
+        try:
+            fields = (own.year, own.month, own.day)
+        except BaseException as exc:  # probe outcome; TS selects
+            fields_exc = exc
+    own_next = None
+    own_next_exc = None
+    if fields is not None and fields_exc is None:
+        try:
+            own_next = datetime(
+                fields[0], fields[1], fields[2],
+                plan["hour"], plan["minute"],
+                tzinfo=timezone.utc,
+            ) + timedelta(days=1)
+        except BaseException as exc:  # probe outcome; TS selects
+            own_next_exc = exc
+    cmp_exc = None
+    own_next_gt = False
+    if own_next is not None and own_next_exc is None:
+        try:
+            own_next_gt = bool(own_next > base)
+        except BaseException as exc:  # probe outcome; TS selects
+            cmp_exc = exc
+    verdict = _jobs_judge("daily_next", {
+        "bool_error": _jobs_err(bool_exc),
+        "target_truthy": target_truthy,
+        "str_error": _jobs_err(str_exc),
+        "parse_error": _jobs_err(parse_exc),
+        "date_error": _jobs_err(date_exc),
+        "fields_error": _jobs_err(fields_exc),
+        "own_next_error": _jobs_err(own_next_exc),
+        "cmp_error": _jobs_err(cmp_exc),
+        "own_next_gt_base": own_next_gt,
+    })
+    if verdict["action"] == "raise":
+        raise {
+            "bool": bool_exc,
+            "str": str_exc,
+            "parse": parse_exc,
+            "date": date_exc,
+            "fields": fields_exc,
+            "own_next": own_next_exc,
+            "cmp": cmp_exc,
+        }[verdict["source"]]
+    if verdict["action"] == "return_own":
+        return own_next
+    return base
 
 
 async def _enqueue_recovery_slot(
@@ -262,12 +558,7 @@ async def recovery_scan_local(
             f"interval_seconds must be >= {MIN_RECOVERY_INTERVAL_SECONDS}"
         )
     now = scheduler.now()
-    # 下一 slot 按 max(当前 slot, 本行 slot)+1 派生：本行被提前执行
-    # （时钟回拨/人工提前触发）时，只按 now 派生会与本行同 key 被去重，
-    # 完成后零 pending、链静默死亡至重启 seed（soak 2026-12-17 实证）。
-    next_slot = recovery_slot(now, interval) + 1
-    if slot is not None:
-        next_slot = max(next_slot, int(slot) + 1)
+    next_slot = _derive_next_slot(now, interval, slot)
     next_run_at = recovery_slot_start(next_slot, interval)
     await _enqueue_recovery_slot(scheduler, next_slot, interval, next_run_at)
     result = await run_recovery_scan(older_than_seconds=0.0)
@@ -287,19 +578,8 @@ async def audit_reconciliation_local(
     死亡至重启 seed（soak 2026-12-17 实证）。旧行 payload 无
     target_date 时退回 now 派生（原行为）。
     """
-    next_run_at = next_audit_reconciliation_run(scheduler.now())
-    if target_date:
-        try:
-            own = datetime.fromisoformat(str(target_date)).date()
-        except ValueError:
-            own = None
-        if own is not None:
-            own_next = datetime(
-                own.year, own.month, own.day,
-                AUDIT_RECONCILIATION_HOUR_UTC, AUDIT_RECONCILIATION_MINUTE_UTC,
-                tzinfo=timezone.utc,
-            ) + timedelta(days=1)
-            next_run_at = max(next_run_at, own_next)
+    next_run_at = _derive_next_daily(
+        "audit", scheduler.now(), target_date)
     await scheduler.enqueue_async(
         AUDIT_RECONCILIATION_JOB,
         run_at=next_run_at,
@@ -323,19 +603,8 @@ async def redteam_selfcheck_local(
     修复任务进单一账本。安检自身 error 如实抛给排程器重试/死信，
     不冒充通过。
     """
-    next_run_at = next_redteam_selfcheck_run(scheduler.now())
-    if target_date:
-        try:
-            own = datetime.fromisoformat(str(target_date)).date()
-        except ValueError:
-            own = None
-        if own is not None:
-            own_next = datetime(
-                own.year, own.month, own.day,
-                REDTEAM_SELFCHECK_HOUR_UTC, REDTEAM_SELFCHECK_MINUTE_UTC,
-                tzinfo=timezone.utc,
-            ) + timedelta(days=1)
-            next_run_at = max(next_run_at, own_next)
+    next_run_at = _derive_next_daily(
+        "redteam", scheduler.now(), target_date)
     await scheduler.enqueue_async(
         REDTEAM_SELFCHECK_JOB,
         run_at=next_run_at,
