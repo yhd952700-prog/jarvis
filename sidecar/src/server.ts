@@ -224,6 +224,8 @@ import { dispatchVoiceTranslate } from "./voice-translate-judgement.ts";
 import { dispatchOcr } from "./ocr-judgement.ts";
 import { dispatchDiarization } from "./diarization-judgement.ts";
 import { dispatchAudioDecode } from "./audio-decode-judgement.ts";
+import { dispatchTts } from "./tts-judgement.ts";
+import { dispatchStt } from "./stt-judgement.ts";
 import { dispatchTaskPriority } from "./task-priority-judgement.ts";
 import { dispatchReminderSettings } from "./reminder-settings-judgement.ts";
 import { dispatchDailyRun } from "./daily-run-judgement.ts";
@@ -683,6 +685,8 @@ async function dispatch(
     case "ocr.judgement":
     case "voice.diarization":
     case "voice.audio_decode":
+    case "voice.tts":
+    case "voice.stt":
     case "task.priority":
     case "reminder.settings":
     case "scheduler.daily_run":
@@ -1751,6 +1755,18 @@ async function dispatch(
                                               })
                                           : method === "voice.audio_decode"
                                             ? dispatchAudioDecode({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "voice.tts"
+                                            ? dispatchTts({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "voice.stt"
+                                            ? dispatchStt({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -2886,6 +2886,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/voice/tts.py Python judgement deleted (tts judgement (sentence-boundary splitting, ONNX model-set first-complete selection, tts_status engine selection with voice-list fallback and install-hint selection, text check gates, speed range gate, engine dispatch, Kokoro version selection and misaki/engine failure wrapping, torch empty-chunks gate) moved to TS sole authority; adapter probes in old order and extracts typed facts only, Kokoro/misaki/numpy synthesis stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-tts-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS tts judgement preserved (double ellipsis one terminator, speed gate before status, cap message prints live cap fact, voice message first 12 plus ellipsis, torch sample_rate 24000).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/tts-judgement.ts (IPC voice.tts; Python adapter src/dual_engine/tts_judgement.py + src/voice/tts.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-tts-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/voice/stt.py Python judgement deleted (stt judgement (model-name and language fallback, audio suffix/empty/size gates, stt_status engine selection with install-hint and note selection, transcribe dispatch and unavailable refusal, timestamped-segments gate, model-load failure classification, segment collection filtering and time clamping, PyAV TypeError wav-fallback judgement, whisper.cpp model gate / return-code / text selection) moved to TS sole authority; adapter probes in old order and extracts typed facts only, faster-whisper/whisper.cpp recognition stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-stt-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS stt judgement preserved (empty suffix defaults to .webm, size message prints fixed 25MB cap text with live MB figure, status note chosen by model_ready alone, rate-limit keywords before offline keywords, segment end clamps to clamped start).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/stt-judgement.ts (IPC voice.stt; Python adapter src/dual_engine/stt_judgement.py + src/voice/stt.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-stt-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/voice/translate.py Python judgement deleted (voice translate judgement (cleaned-text empty gate and 5000-char cap, target empty gate, source auto fallback, provider resolution order, provider absent/mock-class gate, empty chat reply gate, model fallback, tier constant, segments resolve-provider-before-iterating gate) moved to TS sole authority; adapter executes TS phase steps and extracts typed facts only, provider resolution/chat probe/message assembly/TranscriptSegment stay Python data plane, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -1,5 +1,16 @@
 """语音转文字（STT）：faster-whisper 首选，whisper.cpp 作后路。
 
+判定（模型名/语言回落、录音后缀/空/大小门、stt_status 引擎选取/
+hint/note、分派与不可用拒绝、带时间戳段门、模型加载失败分类、
+段收集过滤/时间钳制、PyAV 回落判定、whisper.cpp 模型门/返回码）
+唯一权威是 TS 核心 ``sidecar/src/stt-judgement.ts``（IPC
+``voice.stt``，global_legacy 信封，双引擎第 185 批 A）；本模块旧
+判定已删，只做适配：按旧序探针提取 typed facts（探针布尔、计数、
+长度、关键词存在标志），录音字节/转写文本/文件名/模型名/路径
+本地回填不进 IPC，探针异常按 TS 选定来源旧序本地重抛，核心
+不可用 fail-closed 绝不编造状态/转写。faster-whisper /
+whisper.cpp 识别数据面留 Python。
+
 模型文件**不在代码仓里**：默认模型 ``small``（中文够用，约 466MB），
 第一次转写时 faster-whisper 自动从 Hugging Face 下载到
 ``<数据目录>/voice/models/``，之后完全离线。嫌大可用
@@ -14,19 +25,21 @@ faster-whisper 可用时永远不走这条路。
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
 from src.common.env_parse import sanitize_no_proxy_env as _sanitize_no_proxy
 from src.voice.settings import vad_min_silence_ms
 
 #: 单条录音上限：25MB，约 25 分钟 16kHz 单声道 wav；再长请分段发。
+#: 上限值作 typed fact 进 TS 核心比较（monkeypatch 面保留）。
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
 #: 接受的录音后缀（浏览器 MediaRecorder 常出 webm/opus，手机常出 m4a）。
@@ -46,6 +59,19 @@ _WHISPER_CPP_HINT = (
     "语音识别还没装好：装 faster-whisper（pip install faster-whisper），"
     "或在本机装 whisper.cpp 并把 JARVIS_WHISPER_CPP_MODEL 指向模型文件。"
 )
+
+_MISSING = object()
+
+
+def _judge(params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import stt_judgement as _core
+
+    return _core.judge("stt", params)
+
+
+def _raise_if(verdict: dict[str, Any], errors: dict[str, Any]) -> None:
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
 
 
 @dataclass(frozen=True)
@@ -83,8 +109,48 @@ class SegmentedTranscribeResult:
     model: str
 
 
+def _normalize_facts(get_raw, get_default):
+    """旧式 ``(raw or default).strip() or default`` 的探针提取：
+    按旧序探 raw 真值/strip/结果真值，异常按来源登记，选哪边
+    由 TS 核心判定，值本地回填。"""
+    errors: dict[str, Any] = {}
+    stripped = None
+    default_value = _MISSING
+    try:
+        raw = get_raw()
+        chosen = raw if bool(raw) else get_default()
+        if chosen is not raw:
+            default_value = chosen
+        stripped = chosen.strip()
+        stripped_truthy = bool(stripped)
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["normalize"] = exc
+        stripped_truthy = False
+    facts = {
+        "error_source": "normalize" if errors else None,
+        "stripped_truthy": stripped_truthy,
+    }
+    return facts, stripped, default_value, errors
+
+
 def stt_model_name() -> str:
-    return (os.environ.get("JARVIS_STT_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    facts, stripped, default_value, errors = _normalize_facts(
+        lambda: os.environ.get("JARVIS_STT_MODEL"),
+        lambda: DEFAULT_MODEL,
+    )
+    verdict = _judge({"phase": "normalize", **facts})
+    _raise_if(verdict, errors)
+    if verdict["action"] == "use_stripped":
+        return stripped
+    return DEFAULT_MODEL if default_value is _MISSING else default_value
+
+
+def _normalize_language(language: str) -> str:
+    facts, stripped, _default, errors = _normalize_facts(
+        lambda: language, lambda: "zh")
+    verdict = _judge({"phase": "normalize", **facts})
+    _raise_if(verdict, errors)
+    return stripped if verdict["action"] == "use_stripped" else "zh"
 
 
 def stt_model_dir() -> Path:
@@ -92,19 +158,81 @@ def stt_model_dir() -> Path:
 
 
 def _check_audio(data: bytes, filename: str) -> str:
-    suffix = Path(filename or "").suffix.lower()
-    if suffix and suffix not in AUDIO_SUFFIXES:
+    errors: dict[str, Any] = {}
+    facts: dict[str, Any] = {"phase": "check_audio"}
+    suffix = None
+    joined = None
+    try:
+        suffix = Path(filename or "").suffix.lower()
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["suffix"] = exc
+        facts["suffix_error"] = "suffix"
+    if not errors:
+        facts["suffix_present"] = bool(suffix)
+        if facts["suffix_present"]:
+            try:
+                facts["suffix_allowed"] = bool(suffix in AUDIO_SUFFIXES)
+            except BaseException as exc:  # noqa: BLE001
+                errors["membership"] = exc
+                facts["membership_error"] = "membership"
+            if facts.get("suffix_allowed") is False:
+                try:
+                    joined = " / ".join(sorted(AUDIO_SUFFIXES))
+                except BaseException as exc:  # noqa: BLE001
+                    errors["format"] = exc
+                    facts["format_error"] = "format"
+    if not errors and facts.get("suffix_allowed") is not False:
+        len_a = None
+        try:
+            len_a = len(data)
+            facts["len_a"] = len_a
+        except BaseException as exc:  # noqa: BLE001
+            errors["len"] = exc
+            facts["len_error"] = "len"
+        if len_a:
+            try:
+                len_b = len(data)
+                facts["len_b"] = len_b
+            except BaseException as exc:  # noqa: BLE001
+                errors["len_b"] = exc
+                facts["len_b_error"] = "len_b"
+                len_b = None
+            if len_b is not None:
+                max_value = MAX_AUDIO_BYTES
+                over = None
+                if type(max_value) in (int, bool) or (
+                    type(max_value) is float
+                    and math.isfinite(max_value)
+                ):
+                    facts["max"] = max_value
+                    over = len_b > max_value
+                else:
+                    try:
+                        over = bool(len_b > max_value)
+                        facts["local_over"] = over
+                    except BaseException as exc:  # noqa: BLE001
+                        errors["compare"] = exc
+                        facts["compare_error"] = "compare"
+                if over:
+                    try:
+                        facts["len_c"] = len(data)
+                    except BaseException as exc:  # noqa: BLE001
+                        errors["len_c"] = exc
+                        facts["len_c_error"] = "len_c"
+    verdict = _judge(facts)
+    _raise_if(verdict, errors)
+    action = verdict["action"]
+    if action == "raise_suffix":
         raise ValueError(
-            f"不支持的录音格式：{suffix}；支持 "
-            + " / ".join(sorted(AUDIO_SUFFIXES))
-        )
-    if len(data) == 0:
-        raise ValueError("录音是空的，请重新录一段再发。")
-    if len(data) > MAX_AUDIO_BYTES:
+            verdict["prefix"] + suffix + verdict["middle"] + joined)
+    if action == "raise_empty":
+        raise ValueError(verdict["message"])
+    if action == "raise_too_big":
         raise ValueError(
-            f"录音太大（{len(data) // (1024 * 1024)}MB），单条上限 25MB，请分段发。"
-        )
-    return suffix or ".webm"
+            verdict["prefix"] + str(verdict["mb"])
+            + verdict["suffix_text"])
+    return suffix if verdict["suffix_source"] == "suffix" \
+        else verdict["suffix"]
 
 
 def _faster_whisper_available() -> bool:
@@ -125,43 +253,109 @@ def _whisper_cpp_binary() -> Optional[str]:
 
 def stt_status() -> dict:
     """语音识别可用状态（给 GET /v1/voice/status 用，不触发下载）。"""
-    faster = _faster_whisper_available()
-    cpp = _whisper_cpp_binary()
-    engine: Optional[str] = None
-    if faster:
-        engine = "faster-whisper"
-    elif cpp:
-        engine = "whisper.cpp"
-    model_dir = stt_model_dir()
-    # 模型是否已在本地：目录里有非空文件才算下好。available 只说引擎
-    # 装没装，model_ready 单说模型——首次使用要联网下载这件事不许藏。
-    model_ready = model_dir.is_dir() and any(
-        path.is_file() and path.stat().st_size > 0
-        for path in model_dir.rglob("*")
-    )
+    errors: dict[str, Any] = {}
+    facts: dict[str, Any] = {"phase": "status"}
+    faster = None
+    cpp = None
+    model_dir = None
+    model_ready = None
+    stripped = None
+    default_value = _MISSING
+    model_dir_str = None
+
+    def probe(source, fn):
+        try:
+            return fn(), True
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors[source] = exc
+            facts["error_source"] = source
+            return None, False
+
+    faster, ok = probe("faster", _faster_whisper_available)
+    if ok:
+        cpp, ok = probe("cpp", _whisper_cpp_binary)
+    if ok:
+        facts["faster"], ok = probe("faster_bool", lambda: bool(faster))
+    if ok and not facts["faster"]:
+        facts["cpp_present"], ok = probe("cpp_bool", lambda: bool(cpp))
+    elif ok:
+        facts["cpp_present"] = False
+    if ok:
+        model_dir, ok = probe("model_dir", stt_model_dir)
+    if ok:
+        # 模型是否已在本地：目录里有非空文件才算下好。available
+        # 只说引擎装没装，model_ready 单说模型——首次使用要联网
+        # 下载这件事不许藏。
+        def _ready():
+            return model_dir.is_dir() and any(
+                path.is_file() and path.stat().st_size > 0
+                for path in model_dir.rglob("*")
+            )
+
+        model_ready, ok = probe("model_ready", _ready)
+    if ok:
+        facts["model_ready"], ok = probe(
+            "model_ready_bool", lambda: bool(model_ready))
+    if ok:
+        norm_facts, stripped, default_value, norm_errors = \
+            _normalize_facts(
+                lambda: os.environ.get("JARVIS_STT_MODEL"),
+                lambda: DEFAULT_MODEL,
+            )
+        facts["model_stripped_truthy"] = norm_facts["stripped_truthy"]
+        if norm_errors:
+            errors.update(norm_errors)
+            facts["error_source"] = "normalize"
+            ok = False
+    if ok:
+        model_dir_str, ok = probe(
+            "model_dir_str", lambda: str(model_dir))
+    verdict = _judge(facts)
+    _raise_if(verdict, errors)
+    model = stripped if verdict["model_source"] == "use_stripped" \
+        else (DEFAULT_MODEL if default_value is _MISSING
+              else default_value)
     return {
-        "available": engine is not None,
-        "engine": engine,
-        "model": stt_model_name(),
+        "available": verdict["available"],
+        "engine": verdict["engine"],
+        "model": model,
         "model_ready": model_ready,
-        "model_dir": str(model_dir),
+        "model_dir": model_dir_str,
         "faster_whisper_installed": faster,
         "whisper_cpp_binary": cpp,
-        "install_hint": "" if engine else _FASTER_WHISPER_HINT,
-        "note": ("离线本机识别，录音不送上云；模型已在本地。" if model_ready else "离线本机识别，录音不送上云；模型还没下载，首次使用需联网下载一次。"),
+        "install_hint": "" if verdict["hint_source"] == "empty"
+        else _FASTER_WHISPER_HINT,
+        "note": verdict["note"],
     }
 
 
 def transcribe_audio(data: bytes, filename: str, language: str = "zh") -> TranscribeResult:
     """录音字节 -> 文字。引擎缺失时抛 :class:`EngineUnavailableError`。"""
     suffix = _check_audio(data, filename)
-    lang = (language or "zh").strip() or "zh"
-    if _faster_whisper_available():
+    lang = _normalize_language(language)
+    errors: dict[str, Any] = {}
+    facts: dict[str, Any] = {"phase": "dispatch"}
+    cpp = None
+    try:
+        facts["faster"] = bool(_faster_whisper_available())
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["faster"] = exc
+        facts["error_source"] = "faster"
+    if not errors and not facts["faster"]:
+        try:
+            cpp = _whisper_cpp_binary()
+            facts["cpp_present"] = bool(cpp)
+        except BaseException as exc:  # noqa: BLE001
+            errors["cpp"] = exc
+            facts["error_source"] = "cpp"
+    verdict = _judge(facts)
+    _raise_if(verdict, errors)
+    if verdict["action"] == "faster":
         return _transcribe_faster_whisper(data, suffix, lang)
-    cpp = _whisper_cpp_binary()
-    if cpp:
+    if verdict["action"] == "cpp":
         return _transcribe_whisper_cpp(data, suffix, lang, cpp)
-    raise EngineUnavailableError("语音识别还没装好，无法把录音转成文字。", _WHISPER_CPP_HINT)
+    raise EngineUnavailableError(
+        verdict["message"], _WHISPER_CPP_HINT)
 
 
 def _model_load_error(exc: Exception, model_name: str) -> EngineUnavailableError:
@@ -170,38 +364,35 @@ def _model_load_error(exc: Exception, model_name: str) -> EngineUnavailableError
     首次使用要从 Hugging Face 下载模型：限流（429）、断网、本地缓存
     不完整（LocalEntryNotFoundError）都不是服务端故障，不许以通用
     500 + 追踪编号甩给用户。原始异常只进日志（调用方 logger），
-    这里只给可行动的人话。
+    这里只给可行动的人话。分类与文案判定在 TS 核心；异常原文
+    不进 IPC，只送关键词存在标志。
     """
-    text = f"{type(exc).__name__}: {exc}".lower()
-    if "429" in text or "rate limit" in text or "too many requests" in text:
-        detail = (
-            f"语音识别模型（{model_name}）还没下载好：下载服务正在限流，"
-            "请过几分钟再试一次；下好之后就完全离线可用了。"
-        )
-    elif (
-        "localentrynotfound" in text
-        or "connection" in text
-        or "timeout" in text
-        or "timed out" in text
-        or "network" in text
-        or "name resolution" in text
-        or "offline" in text
-    ):
-        detail = (
-            f"语音识别模型（{model_name}）还没下载好：首次使用需要联网"
-            "下载一次，现在连不上下载服务。请检查网络后重试；"
-            "下好之后就完全离线可用了。"
-        )
-    else:
-        detail = (
-            f"语音识别模型（{model_name}）加载失败，可能是模型文件不完整。"
-            "请重试一次；仍失败可删掉模型目录后重新下载，或换更小的模型。"
-        )
-    hint = (
-        "也可以先换更小的模型试试：设置环境变量 JARVIS_STT_MODEL=tiny"
-        "（约 75MB）后重启。"
-    )
-    return EngineUnavailableError(detail, hint)
+    errors: dict[str, Any] = {}
+    facts: dict[str, Any] = {"phase": "model_load_error", "keys": {}}
+    try:
+        text = f"{type(exc).__name__}: {exc}".lower()
+    except BaseException as probe_exc:  # noqa: BLE001 - TS selects
+        errors["format"] = probe_exc
+        facts["error_source"] = "format"
+        text = ""
+    if not errors:
+        facts["keys"] = {
+            "k429": "429" in text,
+            "rate_limit": "rate limit" in text,
+            "too_many_requests": "too many requests" in text,
+            "localentrynotfound": "localentrynotfound" in text,
+            "connection": "connection" in text,
+            "timeout": "timeout" in text,
+            "timed_out": "timed out" in text,
+            "network": "network" in text,
+            "name_resolution": "name resolution" in text,
+            "offline": "offline" in text,
+        }
+    verdict = _judge(facts)
+    _raise_if(verdict, errors)
+    detail = verdict["prefix"] + f"{model_name}" \
+        + verdict["suffix_text"]
+    return EngineUnavailableError(detail, verdict["hint"])
 
 
 def transcribe_segments(
@@ -214,12 +405,19 @@ def transcribe_segments(
     绝不按字数均分时间冒充字幕段。
     """
     suffix = _check_audio(data, filename)
-    lang = (language or "zh").strip() or "zh"
-    if not _faster_whisper_available():
+    lang = _normalize_language(language)
+    errors: dict[str, Any] = {}
+    facts: dict[str, Any] = {"phase": "segments_gate"}
+    try:
+        facts["faster"] = bool(_faster_whisper_available())
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["faster"] = exc
+        facts["error_source"] = "faster"
+    verdict = _judge(facts)
+    _raise_if(verdict, errors)
+    if verdict["action"] != "ok":
         raise EngineUnavailableError(
-            "带时间戳的字幕段需要 faster-whisper 引擎，当前没装好。",
-            _FASTER_WHISPER_HINT,
-        )
+            verdict["message"], _FASTER_WHISPER_HINT)
     return _transcribe_faster_whisper_segments(data, suffix, lang)
 
 
@@ -269,25 +467,44 @@ def _transcribe_faster_whisper_segments(
             # faster-whisper 1.2.1 的文件解码走 PyAV；实测 av 19 会因
             # ``metadata_errors`` 参数被删而抛 TypeError。wav 可以不走 av：
             # 标准库读 PCM、重采样到 16k 后直接把数组交给模型。
-            if "metadata_errors" not in str(exc):
+            errors: dict[str, Any] = {}
+            facts: dict[str, Any] = {"phase": "type_error_fallback"}
+            try:
+                facts["has_metadata_errors"] = \
+                    "metadata_errors" in str(exc)
+                facts["suffix_is_wav"] = bool(suffix == ".wav")
+            except BaseException as probe_exc:  # noqa: BLE001
+                errors["probe"] = probe_exc
+                facts["error_source"] = "probe"
+            verdict = _judge(facts)
+            _raise_if(verdict, errors)
+            if verdict["action"] == "reraise":
                 raise
-            if suffix != ".wav":
-                raise RuntimeError(
-                    "录音解码失败：本机 PyAV 版本与 faster-whisper 不兼容，"
-                    "且这段录音不是 wav（只有 wav 能绕开 PyAV 解码）。请把"
-                    " PyAV 换到 18.1.x，或先把录音转成 wav 再发。"
-                ) from exc
+            if verdict["action"] == "raise_runtime":
+                raise RuntimeError(verdict["message"]) from exc
             collected, lang = _transcribe_wav_array(model, tmp_path, language)
             return SegmentedTranscribeResult(
                 segments=tuple(collected),
                 text="".join(seg.text for seg in collected).strip(),
                 language=lang, engine="faster-whisper", model=model_name,
             )
+        errors = {}
+        facts = {"phase": "result_language"}
+        info_language = None
+        try:
+            info_language = info.language
+            facts["info_language_truthy"] = bool(info_language)
+        except BaseException as probe_exc:  # noqa: BLE001
+            errors["info_language"] = probe_exc
+            facts["error_source"] = "info_language"
+        verdict = _judge(facts)
+        _raise_if(verdict, errors)
         return SegmentedTranscribeResult(
             segments=tuple(collected),
             text=text,
-            language=info.language or language,
-            engine="faster-whisper",
+            language=info_language
+            if verdict["language_source"] == "info" else language,
+            engine=verdict["engine"],
             model=model_name,
         )
     finally:
@@ -297,17 +514,82 @@ def _transcribe_faster_whisper_segments(
             pass
 
 
+def _encode_num(value: float):
+    if math.isinf(value):
+        return "inf" if value > 0 else "-inf"
+    if math.isnan(value):
+        return "nan"
+    return value
+
+
+def _decode_num(value) -> float:
+    if value == "inf":
+        return math.inf
+    if value == "-inf":
+        return -math.inf
+    if value == "nan":
+        return math.nan
+    return float(value)
+
+
 def _collect_segments(segments) -> list:
-    """faster-whisper 段生成器 -> TranscriptSegment 列表（真实段界）。"""
-    collected = []
-    for seg in segments:
-        text = str(getattr(seg, "text", "") or "")
-        if not text.strip():
-            continue
-        start = max(0.0, float(getattr(seg, "start", 0.0) or 0.0))
-        end = max(start, float(getattr(seg, "end", start) or start))
-        collected.append(TranscriptSegment(start=start, end=end, text=text))
-    return collected
+    """faster-whisper 段生成器 -> TranscriptSegment 列表（真实段界）。
+    过滤与时间钳制判定在 TS 核心；段文本本地回填不进 IPC。"""
+    errors: dict[str, Any] = {}
+    facts_list: list = []
+    texts: list = []
+    error_at = -1
+    iterator = iter(segments)
+    index = 0
+    while True:
+        try:
+            seg = next(iterator)
+        except StopIteration:
+            break
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["collect"] = exc
+            error_at = index
+            break
+        try:
+            text = str(getattr(seg, "text", "") or "")
+            keep = bool(text.strip())
+            if keep:
+                start_value = float(getattr(seg, "start", 0.0) or 0.0)
+                raw_end = getattr(seg, "end", _MISSING)
+                end_value = None if raw_end is _MISSING \
+                    or not raw_end else float(raw_end)
+        except BaseException as exc:  # noqa: BLE001
+            errors["collect"] = exc
+            error_at = index
+            facts_list.append({"keep": False})
+            texts.append("")
+            break
+        texts.append(text)
+        if keep:
+            facts_list.append({
+                "keep": True,
+                "start": _encode_num(start_value),
+                "end": None if end_value is None
+                else _encode_num(end_value),
+            })
+        else:
+            facts_list.append({"keep": False})
+        index += 1
+    verdict = _judge({
+        "phase": "collect",
+        "facts": facts_list,
+        "error_at": error_at,
+        "error_source": "collect" if errors else None,
+    })
+    _raise_if(verdict, errors)
+    return [
+        TranscriptSegment(
+            start=_decode_num(item["start"]),
+            end=_decode_num(item["end"]),
+            text=texts[item["index"]],
+        )
+        for item in verdict["kept"]
+    ]
 
 
 def _transcribe_wav_array(model, wav_path: str, language: str) -> tuple:
@@ -330,13 +612,23 @@ def _transcribe_wav_array(model, wav_path: str, language: str) -> tuple:
 def _transcribe_whisper_cpp(
     data: bytes, suffix: str, language: str, binary: str
 ) -> TranscribeResult:
-    model_path = (os.environ.get("JARVIS_WHISPER_CPP_MODEL") or "").strip()
-    if not model_path or not Path(model_path).is_file():
+    errors: dict[str, Any] = {}
+    facts: dict[str, Any] = {"phase": "whisper_gate"}
+    model_path = None
+    try:
+        model_path = (os.environ.get("JARVIS_WHISPER_CPP_MODEL")
+                      or "").strip()
+        facts["path_present"] = bool(model_path)
+        if facts["path_present"]:
+            facts["is_file"] = bool(Path(model_path).is_file())
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["gate"] = exc
+        facts["error_source"] = "gate"
+    verdict = _judge(facts)
+    _raise_if(verdict, errors)
+    if verdict["action"] != "ok":
         raise EngineUnavailableError(
-            "找到 whisper.cpp，但没找到模型文件。",
-            "把 JARVIS_WHISPER_CPP_MODEL 指向 whisper.cpp 的 .bin 模型文件"
-            "（例如 ggml-small.bin，约 466MB）。",
-        )
+            verdict["message"], verdict["hint"])
     with tempfile.TemporaryDirectory() as tmpdir:
         audio_path = Path(tmpdir) / f"input{suffix}"
         audio_path.write_bytes(data)
@@ -346,11 +638,26 @@ def _transcribe_whisper_cpp(
              "-otxt", "-of", out_prefix, "--no-timestamps"],
             capture_output=True, text=True, timeout=600,
         )
-        if proc.returncode != 0:
-            raise RuntimeError(f"whisper.cpp 转写失败：{(proc.stderr or '').strip()[-500:]}")
+        errors = {}
+        facts = {"phase": "whisper_result",
+                 "returncode": proc.returncode}
+        stderr_tail = ""
         txt_path = Path(out_prefix + ".txt")
-        text = txt_path.read_text(encoding="utf-8").strip() if txt_path.is_file() else ""
+        try:
+            if proc.returncode != 0:
+                stderr_tail = (proc.stderr or "").strip()[-500:]
+            else:
+                facts["txt_present"] = bool(txt_path.is_file())
+        except BaseException as exc:  # noqa: BLE001
+            errors["result"] = exc
+            facts["error_source"] = "result"
+        verdict = _judge(facts)
+        _raise_if(verdict, errors)
+        if verdict["action"] == "raise_runtime":
+            raise RuntimeError(verdict["prefix"] + stderr_tail)
+        text = txt_path.read_text(encoding="utf-8").strip() \
+            if verdict["text_source"] == "file" else ""
         return TranscribeResult(
-            text=text, language=language, engine="whisper.cpp",
+            text=text, language=language, engine=verdict["engine"],
             model=Path(model_path).name,
         )

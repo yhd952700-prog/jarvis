@@ -772,6 +772,33 @@ function Assert-SafeInstallDir([string]$Path) {
   # 卸载递归删连带删 AI 助手凭证与配置，再无恢复。
   # 精确相等即拒；专用子目录（.gemini\JarvisData、
   # .augment\JarvisData）与普通同名目录照常放行。
+  # 同步与远程接入配置根精确同拒（第一百八十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 183C 拒 AI 编程助手家目录根，但同步与远程接入配置根
+  # %USERPROFILE%\OpenVPN（OpenVPN GUI 每用户
+  # config\*.ovpn 与证书/密钥）、
+  # %LOCALAPPDATA%\Syncthing（config.xml 与
+  # cert.pem/key.pem 设备身份）、%APPDATA%\rclone
+  # （rclone.conf 云存储令牌/密码）与 %APPDATA%\kopia
+  # （repository.config 备份仓库连接配置）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删 VPN、同步、云存储与备份凭证
+  # 与配置，再无恢复。精确相等即拒；专用子目录
+  # （OpenVPN\JarvisData、kopia\JarvisData）与普通
+  # 同名目录照常放行。
+  # 笔记与学习数据根精确同拒（第一百八十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 184C 拒同步与远程接入配置根，但笔记与学习数据根
+  # %APPDATA%\obsidian（Obsidian 全局设置与 vault
+  # 清单 obsidian.json）、%USERPROFILE%\.config\
+  # joplin-desktop（Joplin profile，database.sqlite
+  # 全部笔记与 resources 附件）、%USERPROFILE%\.logseq
+  # （Logseq 插件与设置）与 %APPDATA%\Anki2（Anki
+  # collection 牌组、媒体与备份）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删笔记、学习牌组与应用配置，再无恢复。精确
+  # 相等即拒；专用子目录（obsidian\JarvisData、
+  # Anki2\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -960,7 +987,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gemini" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".continue" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".codeium" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".augment" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".augment" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "OpenVPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Syncthing" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "rclone" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "kopia" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "obsidian" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".config\joplin-desktop" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".logseq" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Anki2" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1780,6 +1815,33 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 卸载递归删连带删 AI 助手凭证与配置，再无恢复。
   # 精确相等即拒；专用子目录（.gemini\JarvisData、
   # .augment\JarvisData）与普通同名目录照常放行。
+  # 同步与远程接入配置根精确同拒（第一百八十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 183C 拒 AI 编程助手家目录根，但同步与远程接入配置根
+  # %USERPROFILE%\OpenVPN（OpenVPN GUI 每用户
+  # config\*.ovpn 与证书/密钥）、
+  # %LOCALAPPDATA%\Syncthing（config.xml 与
+  # cert.pem/key.pem 设备身份）、%APPDATA%\rclone
+  # （rclone.conf 云存储令牌/密码）与 %APPDATA%\kopia
+  # （repository.config 备份仓库连接配置）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删 VPN、同步、云存储与备份凭证
+  # 与配置，再无恢复。精确相等即拒；专用子目录
+  # （OpenVPN\JarvisData、kopia\JarvisData）与普通
+  # 同名目录照常放行。
+  # 笔记与学习数据根精确同拒（第一百八十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 184C 拒同步与远程接入配置根，但笔记与学习数据根
+  # %APPDATA%\obsidian（Obsidian 全局设置与 vault
+  # 清单 obsidian.json）、%USERPROFILE%\.config\
+  # joplin-desktop（Joplin profile，database.sqlite
+  # 全部笔记与 resources 附件）、%USERPROFILE%\.logseq
+  # （Logseq 插件与设置）与 %APPDATA%\Anki2（Anki
+  # collection 牌组、媒体与备份）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删笔记、学习牌组与应用配置，再无恢复。精确
+  # 相等即拒；专用子目录（obsidian\JarvisData、
+  # Anki2\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -1968,7 +2030,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".gemini" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".continue" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".codeium" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".augment" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".augment" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "OpenVPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Syncthing" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "rclone" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "kopia" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "obsidian" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".config\joplin-desktop" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".logseq" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Anki2" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

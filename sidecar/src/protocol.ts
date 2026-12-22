@@ -375,6 +375,8 @@ export const METHOD_SCHEMAS: Record<
   "ocr.judgement": opMethod(1),
   "voice.diarization": opMethod(1),
   "voice.audio_decode": opMethod(1),
+  "voice.tts": opMethod(1),
+  "voice.stt": opMethod(1),
   "task.priority": opMethod(1),
   "reminder.settings": opMethod(1),
   "scheduler.daily_run": opMethod(1),

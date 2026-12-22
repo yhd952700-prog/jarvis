@@ -1,5 +1,15 @@
 """文字转语音（TTS）：Kokoro-82M（Apache-2.0，代码与权重同许可）。
 
+判定（句界切分、ONNX 模型套首套选取、tts_status 引擎选取/声音
+回落/hint、文本空/上限/声音白名单门、语速门、引擎分派、Kokoro
+版号选取与 misaki/引擎失败包装、torch 空 chunks 门）唯一权威是
+TS 核心 ``sidecar/src/tts-judgement.ts``（IPC ``voice.tts``，
+global_legacy 信封，双引擎第 184 批 A）；本模块旧判定已删，只做
+适配：按旧序探针提取 typed facts（逐字符类别码、探针布尔、计数、
+长度），朗读文本/模型声音名/wav 字节本地回填不进 IPC，探针异常
+按 TS 选定来源旧序本地重抛，核心不可用 fail-closed 绝不编造
+状态/声音/音频。Kokoro/misaki/numpy 合成数据面留 Python。
+
 实现走 ``kokoro-onnx``（轻量，不拉 torch）；torch 版 ``kokoro`` 作后路。
 模型文件**不在代码仓里**：第一次合成前，把下面两个文件下到
 ``<数据目录>/voice/kokoro/``（来源：kokoro-onnx 的模型文件发布页
@@ -26,48 +36,72 @@ espeak-ng **不随安装包分发**，用户自行安装；缺失时中文合成
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
 
 #: 单次合成上限：2000 字；再长请分段，前端按句切分后逐段播。
+#: 上限值作 typed fact 进 TS 核心比较（monkeypatch 面保留）。
 MAX_TEXT_CHARS = 2000
 
-#: 按句切分的终结标点（中文 + 英文 + 换行）。逐句合成时用：
-#: LLM 流每攒够一句就合成一句、播一句，不用等整段回完。
-_SENTENCE_END = ("。", "？", "！", "；", "…", ".", "?", "!", ";", "\n")
+
+def _judge(params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import tts_judgement as _core
+
+    return _core.judge("tts", params)
 
 
 def split_sentences(text: str) -> list:
     """把一段回复切成一句一句（保留句末标点）。
 
-    不拆的情况：没有终结标点的一整段（返回原样一句）；切完丢掉纯空白
-    的段。省略号“……”按一个终结符算，不切成三句。
+    句界判定在 TS 核心；本适配只提取逐字符类别事实（非字母数字
+    字符的码点 + 空白标志，原文不进 IPC）并按核心回的候选段
+    本地切片 strip 回填。
     """
+    errors: dict[str, Any] = {}
+    chars: list = []
+    try:
+        count = len(text)
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["len"] = exc
+        count = 0
+    if not errors:
+        for index in range(count):
+            try:
+                chars.append(text[index])
+            except BaseException as exc:  # noqa: BLE001
+                errors["getitem"] = exc
+                break
+    codes: list = []
+    spaces: list = []
+    for char in chars:
+        if type(char) is str and len(char) == 1:
+            codes.append(0 if char.isalnum() else ord(char))
+            spaces.append(char.isspace())
+        elif type(char) is int:
+            # bytes 元素：旧判定 int 永不命中句末符；空白集为
+            # bytes.strip 的 ASCII 空白。
+            codes.append(0)
+            spaces.append(char in (9, 10, 11, 12, 13, 32))
+        else:
+            codes.append(0)
+            spaces.append(False)
+    verdict = _judge({
+        "phase": "split",
+        "error_source": next(iter(errors), None),
+        "codes": codes,
+        "spaces": spaces,
+    })
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
     sentences: list = []
-    start = 0
-    index = 0
-    while index < len(text):
-        char = text[index]
-        if char == "…" and text[index:index + 2] == "……":
-            end = index + 2
-            piece = text[start:end].strip()
-            if piece:
-                sentences.append(piece)
-            start = end
-            index = end
-            continue
-        if char in _SENTENCE_END:
-            piece = text[start:index + 1].strip()
-            if piece:
-                sentences.append(piece)
-            start = index + 1
-        index += 1
-    tail = text[start:].strip()
-    if tail:
-        sentences.append(tail)
+    for start, end, keep in verdict["candidates"]:
+        piece = text[start:end].strip()
+        if keep:
+            sentences.append(piece)
     return sentences
 
 
@@ -86,6 +120,7 @@ DEFAULT_VOICE_V10 = "zf_xiaoxiao"
 ZH_VOICES = ZH_VOICES_V10
 
 #: 两套 ONNX 模型文件（优先 v1.1-zh，中文更好；都没有时退到 v1.0）。
+#: 套表作探针面保留，首套完整选取判定在 TS 核心。
 _ONNX_MODEL_SETS = (
     ("kokoro-v1.1-zh.onnx", "voices-v1.1-zh.bin", DEFAULT_VOICE),
     ("kokoro-v1.0.onnx", "voices-v1.0.bin", DEFAULT_VOICE_V10),
@@ -122,14 +157,66 @@ def kokoro_dir() -> Path:
 def _detect_onnx_model() -> Optional[tuple]:
     """本机已有的第一套 ONNX 模型：(模型文件, 声音文件, 默认声音)。
 
-    声音名不写死：从声音文件里实测读出（v1.1-zh 是 zf_001 这类编号，
-    v1.0 是 zf_xiaoxiao 这类名字），读不到就回落到该套的默认声音。
+    按旧序逐套探针（拼接/is_file 短路序不变），首套完整选取
+    判定在 TS 核心；声音名不写死，见 ``tts_status``。
     """
-    for model_name, voices_name, default_voice in _ONNX_MODEL_SETS:
-        model = kokoro_dir() / model_name
-        voices = kokoro_dir() / voices_name
-        if model.is_file() and voices.is_file():
-            return (model, voices, default_voice)
+    errors: dict[str, Any] = {}
+    facts: list = []
+    probed: list = []
+    error_at = -1
+    try:
+        iterator = iter(_ONNX_MODEL_SETS)
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["iter"] = exc
+        iterator = iter(())
+        error_at = 0
+    index = 0
+    while not errors:
+        try:
+            entry = next(iterator)
+        except StopIteration:
+            break
+        except BaseException as exc:  # noqa: BLE001
+            errors["next"] = exc
+            error_at = index
+            break
+        fact: dict[str, Any] = {"model": None, "voices": None}
+        facts.append(fact)
+        try:
+            model_name, voices_name, default_voice = entry
+        except BaseException as exc:  # noqa: BLE001
+            errors["unpack"] = exc
+            error_at = index
+            break
+        try:
+            model = kokoro_dir() / model_name
+            voices = kokoro_dir() / voices_name
+        except BaseException as exc:  # noqa: BLE001
+            errors["join"] = exc
+            error_at = index
+            break
+        probed.append((model, voices, default_voice))
+        try:
+            fact["model"] = bool(model.is_file())
+            if fact["model"]:
+                fact["voices"] = bool(voices.is_file())
+        except BaseException as exc:  # noqa: BLE001
+            errors["is_file"] = exc
+            error_at = index
+            break
+        if fact["model"] and fact["voices"]:
+            break
+        index += 1
+    verdict = _judge({
+        "phase": "detect",
+        "facts": facts,
+        "error_source": next(iter(errors), None),
+        "error_at": error_at if errors else -1,
+    })
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    if verdict.get("action") == "select":
+        return probed[verdict["index"]]
     return None
 
 
@@ -139,9 +226,16 @@ def _voices_in_file(voices_path: Path) -> list:
         import numpy as np
 
         with np.load(str(voices_path), allow_pickle=False) as data:
-            return sorted(str(name) for name in data.files)
-    except Exception:
-        return []
+            names = sorted(str(name) for name in data.files)
+    except Exception:  # noqa: BLE001 - TS selects empty fallback
+        verdict = _judge({"phase": "voices_file", "error": True})
+        if verdict.get("action") == "empty":
+            return []
+        raise  # pragma: no cover - core verdict shape guard
+    verdict = _judge({"phase": "voices_file", "error": False})
+    if verdict.get("action") == "voices":
+        return names
+    return []  # pragma: no cover - core verdict shape guard
 
 
 def tts_status() -> dict:
@@ -157,40 +251,144 @@ def tts_status() -> dict:
         torch_installed = True
     except Exception:
         torch_installed = False
-    engine: Optional[str] = None
+    errors: dict[str, Any] = {}
     voices: list = []
-    voice = DEFAULT_VOICE
+    voices_present = False
+    detected_default: Any = None
     if onnx_installed and detected is not None:
-        engine = "kokoro-onnx"
-        voices = _voices_in_file(detected[1]) or [detected[2]]
-        voice = detected[2]
-    elif torch_installed:
-        engine = "kokoro"
-        voices = list(ZH_VOICES_V10)
-        voice = DEFAULT_VOICE_V10
+        try:
+            voices = _voices_in_file(detected[1])
+            voices_present = bool(voices)
+            detected_default = detected[2]
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["detected"] = exc
+    verdict = _judge({
+        "phase": "status",
+        "error_source": next(iter(errors), None),
+        "detected": detected is not None,
+        "onnx_installed": onnx_installed,
+        "torch_installed": torch_installed,
+        "voices_present": voices_present,
+    })
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    voice_by_source = {
+        "detected": detected_default,
+        "v10": DEFAULT_VOICE_V10,
+        "default": DEFAULT_VOICE,
+    }
+    if verdict["voices_source"] == "file":
+        voices_zh = voices
+    elif verdict["voices_source"] == "detected_default":
+        voices_zh = [detected_default]
+    elif verdict["voices_source"] == "v10":
+        voices_zh = list(ZH_VOICES_V10)
+    else:
+        voices_zh = []
     return {
-        "available": engine is not None,
-        "engine": engine,
-        "voice": voice,
-        "voices_zh": voices,
+        "available": verdict["available"],
+        "engine": verdict["engine"],
+        "voice": voice_by_source[verdict["voice_source"]],
+        "voices_zh": voices_zh,
         "model_dir": str(kokoro_dir()),
-        "model_files_present": detected is not None,
+        "model_files_present": verdict["model_files_present"],
         "kokoro_onnx_installed": onnx_installed,
         "kokoro_torch_installed": torch_installed,
-        "install_hint": "" if engine else _KOKORO_HINT,
-        "note": "离线本机合成，不送上云；中文发音需系统 espeak-ng（GPL-3.0，用户自行安装，不随包分发）。",
+        "install_hint": _KOKORO_HINT
+        if verdict["hint_source"] == "hint" else "",
+        "note": verdict["note"],
     }
 
 
 def _check_text(text: str, voice: str, allowed_voices: list) -> str:
-    clean = (text or "").strip()
-    if not clean:
-        raise ValueError("要读的文字是空的。")
-    if len(clean) > MAX_TEXT_CHARS:
-        raise ValueError(f"一次最多读 {MAX_TEXT_CHARS} 字（当前 {len(clean)} 字），请分段。")
-    if allowed_voices and voice not in allowed_voices:
-        raise ValueError(f"没有这个中文声音：{voice}；可选 " + " / ".join(allowed_voices[:12])
-                         + ("……" if len(allowed_voices) > 12 else ""))
+    errors: dict[str, Any] = {}
+    clean: Any = ""
+    clean_empty = False
+    clean_len = 0
+    try:
+        clean = (text or "").strip()
+        clean_empty = not clean
+        clean_len = len(clean)
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["clean"] = exc
+    limit = MAX_TEXT_CHARS
+    params: dict[str, Any] = {
+        "phase": "check_text",
+        "clean_error": "clean" if "clean" in errors else None,
+        "clean_empty": clean_empty,
+        "clean_len": clean_len if type(clean_len) is int else 0,
+    }
+    if "clean" not in errors:
+        if type(limit) is int and type(clean_len) is int:
+            params["max"] = limit
+            params["max_text"] = str(limit)
+        else:
+            # 非标准上限（monkeypatch 异形）：比较探针留本地，
+            # TS 按旧序选裁定（空门先于上限比较错误）。
+            try:
+                params["local_over"] = bool(clean_len > limit)
+            except BaseException as exc:  # noqa: BLE001
+                errors["max"] = exc
+                params["max_error"] = "max"
+            try:
+                params["max_text"] = format(limit)
+            except BaseException as exc:  # noqa: BLE001
+                errors["max_format"] = exc
+                params["max_format_error"] = "max_format"
+            try:
+                params["len_text"] = format(clean_len)
+            except BaseException as exc:  # noqa: BLE001
+                errors["len_format"] = exc
+                params["len_format_error"] = "len_format"
+    allowed_truthy = False
+    voice_in: Any = None
+    voice_str = ""
+    join_str = ""
+    allowed_count = 0
+    if "clean" not in errors:
+        try:
+            allowed_truthy = bool(allowed_voices)
+            if allowed_truthy:
+                voice_in = bool(voice in allowed_voices)
+        except BaseException as exc:  # noqa: BLE001
+            errors["allowed"] = exc
+            params["allowed_error"] = "allowed"
+        if allowed_truthy and voice_in is False:
+            try:
+                voice_str = format(voice)
+            except BaseException as exc:  # noqa: BLE001
+                errors["voice_format"] = exc
+                params["voice_format_error"] = "voice_format"
+            try:
+                join_str = " / ".join(allowed_voices[:12])
+            except BaseException as exc:  # noqa: BLE001
+                errors["join"] = exc
+                params["join_error"] = "join"
+            try:
+                allowed_count = len(allowed_voices)
+            except BaseException as exc:  # noqa: BLE001
+                errors["count"] = exc
+                params["count_error"] = "count"
+    params["allowed_truthy"] = allowed_truthy
+    params["voice_in"] = voice_in
+    params["allowed_count"] = (
+        allowed_count if type(allowed_count) is int
+        else int(allowed_count) if isinstance(allowed_count, int)
+        else 0)
+    verdict = _judge(params)
+    action = verdict.get("action")
+    if action == "raise":
+        raise errors[verdict["source"]]
+    if action == "raise_empty":
+        raise ValueError(verdict["message"])
+    if action == "raise_too_long":
+        raise ValueError(
+            verdict["prefix"] + verdict["max_text"] + verdict["middle"]
+            + verdict["len_text"] + verdict["suffix"])
+    if action == "raise_voice":
+        raise ValueError(
+            verdict["prefix"] + voice_str + verdict["middle"]
+            + join_str + verdict["suffix"])
     return clean
 
 
@@ -208,60 +406,165 @@ def synthesize_speech(
 
     ``speed``：语速倍率，0.5–2.0，默认 1.0（正常语速）；超出范围抛
     ValueError。语速在合成时生效（Kokoro 的 speed 参数），不是播
-    放时变速，所以音调不变、只是说得快慢不同。
+    放时变速，所以音调不变、只是说得快慢不同。语速门与引擎分派
+    判定在 TS 核心。
     """
-    if not 0.5 <= speed <= 2.0:
-        raise ValueError(f"语速只能是 0.5–2.0 倍，收到 {speed}。")
+    errors: dict[str, Any] = {}
+    params: dict[str, Any] = {"phase": "speed"}
+    speed_str = ""
+    if type(speed) in (int, float, bool):
+        value = float(speed)
+        params["speed_value"] = (
+            "nan" if math.isnan(value)
+            else "Infinity" if math.isinf(value) and value > 0
+            else "-Infinity" if math.isinf(value)
+            else repr(value))
+        speed_str = format(speed)
+    else:
+        # 非标准语速：比较探针留本地，TS 选裁定。
+        try:
+            params["local_in_range"] = bool(0.5 <= speed <= 2.0)
+        except BaseException as exc:  # noqa: BLE001
+            errors["compare"] = exc
+            params["compare_error"] = "compare"
+        if params.get("local_in_range") is False:
+            try:
+                speed_str = format(speed)
+            except BaseException as exc:  # noqa: BLE001
+                errors["format"] = exc
+                params["format_error"] = "format"
+    verdict = _judge(params)
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    if verdict.get("action") == "raise_speed":
+        raise ValueError(
+            verdict["prefix"] + speed_str + verdict["suffix"])
     status = tts_status()
-    if status["engine"] == "kokoro-onnx":
-        clean = _check_text(text, voice, status["voices_zh"])
+    errors = {}
+    is_onnx = False
+    is_torch = False
+    allowed: Any = None
+    try:
+        engine = status["engine"]
+        is_onnx = bool(engine == "kokoro-onnx")
+        if not is_onnx:
+            is_torch = bool(engine == "kokoro")
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["engine"] = exc
+    if is_onnx and not errors:
+        try:
+            allowed = status["voices_zh"]
+        except BaseException as exc:  # noqa: BLE001
+            errors["voices"] = exc
+    verdict = _judge({
+        "phase": "dispatch",
+        "engine_error": "engine" if "engine" in errors else None,
+        "voices_error": "voices" if "voices" in errors else None,
+        "is_onnx": bool(is_onnx),
+        "is_torch": bool(is_torch),
+    })
+    action = verdict.get("action")
+    if action == "raise":
+        raise errors[verdict["source"]]
+    if action == "onnx":
+        clean = _check_text(text, voice, allowed)
         return _synthesize_onnx(clean, voice, speed)
-    if status["engine"] == "kokoro":
+    if action == "torch":
         clean = _check_text(text, voice, list(ZH_VOICES_V10))
         return _synthesize_torch(clean, voice, speed)
-    raise EngineUnavailableError("语音合成还没装好，无法把文字读出来。", _KOKORO_HINT)
+    raise EngineUnavailableError(verdict["message"], _KOKORO_HINT)
 
 
 def _synthesize_onnx(text: str, voice: str, speed: float = 1.0) -> SynthResult:
     from kokoro_onnx import Kokoro
 
     detected = _detect_onnx_model()
-    if detected is None:  # pragma: no cover - 状态检查已挡住
-        raise EngineUnavailableError("语音合成还没装好，无法把文字读出来。", _KOKORO_HINT)
-    model, voices, _default = detected
+    verdict = _judge({
+        "phase": "onnx_detect", "detected": detected is not None})
+    if verdict.get("action") == "raise_unavailable":
+        raise EngineUnavailableError(verdict["message"], _KOKORO_HINT)
+    errors: dict[str, Any] = {}
+    model: Any = None
+    voices: Any = None
+    params: dict[str, Any] = {"phase": "onnx_version"}
+    try:
+        model, voices, _default = detected
+        name = model.name
+        if type(name) is str:
+            params["model_name"] = name
+        else:
+            params["local_contains"] = bool("v1.1-zh" in name)
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["version"] = exc
+        params["error_source"] = "version"
+    verdict = _judge(params)
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    version = verdict["version"]
     # 中文发音走 misaki 的 ZHG2P（注音符号），再把音素直接交给模型：
-    # 实测：kokoro-onnx 自带的 espeak 路径（lang="cmn"）读中文是错的
-    # （"你好，我是贾维斯。今天是十一月十二日。" 被听成
-    # "你到我死，苦味死……"），而 misaki ZHG2P + is_phonemes=True 读出来
-    # 再转写是 "你好 我是賈維斯今天是11月12日"，基本正确。espeak 的
-    # "cmn" 只作 misaki 缺失时的后路，但那条路中文是错的，所以 misaki
-    # 缺失时直接报 503、不静默出声。
-    version = "1.1" if "v1.1-zh" in model.name else "1.0"
+    # 实测 kokoro-onnx 自带 espeak 路径读中文是错的，misaki ZHG2P +
+    # is_phonemes=True 基本正确；misaki 缺失直接报 503、不静默出声。
     try:
         from misaki import zh as misaki_zh
 
         g2p = misaki_zh.ZHG2P(version=version)
         phonemes, _ = g2p(text)
     except Exception as exc:
+        exc_str, format_error = _format_exc(exc)
+        verdict = _judge({
+            "phase": "misaki_error",
+            "format_error": "format" if format_error else None,
+        })
+        if verdict.get("action") == "raise":
+            raise format_error  # noqa: B904 - old surface
         raise EngineUnavailableError(
-            "中文语音合成需要 misaki[zh]（中文发音组件）还没装好。",
-            "先装 misaki[zh]（pip install \"misaki[zh]\"），再重试。"
-            f"原始错误：{exc}",
+            verdict["message"], verdict["hint_prefix"] + exc_str,
         ) from exc
     try:
         engine = Kokoro(str(model), str(voices))
         samples, sample_rate = engine.create(
-            phonemes, voice=voice, speed=float(speed), lang="cmn", is_phonemes=True
+            phonemes, voice=voice, speed=float(speed), lang="cmn",
+            is_phonemes=True
         )
     except Exception as exc:
+        hint_str, exc_str, verdict, format_error = \
+            _engine_error_parts(exc)
+        if verdict.get("action") == "raise":
+            raise format_error  # noqa: B904 - old f-string error surface
         raise EngineUnavailableError(
-            "语音合成启动失败（可能是中文发音组件 espeak-ng 缺失）。",
-            f"{_KOKORO_HINT} 原始错误：{exc}",
+            verdict["message"],
+            hint_str + verdict["hint_middle"] + exc_str,
         ) from exc
     return SynthResult(
         wav_bytes=_wav_bytes(samples, sample_rate),
         sample_rate=int(sample_rate), voice=voice, engine="kokoro-onnx",
     )
+
+
+def _format_exc(exc: BaseException) -> tuple:
+    try:
+        return format(exc), None
+    except BaseException as format_error:  # noqa: BLE001
+        return "", format_error
+
+
+def _engine_error_parts(exc: BaseException) -> tuple:
+    # Old hint was an f-string: hint formats before the
+    # exception; probe in that order, TS selects the error.
+    try:
+        hint_str = format(_KOKORO_HINT)
+        hint_error = None
+    except BaseException as err:  # noqa: BLE001
+        hint_str, hint_error = "", err
+    exc_str, format_error = _format_exc(exc)
+    verdict = _judge({
+        "phase": "engine_error",
+        "hint_format_error": "hint_format" if hint_error else None,
+        "format_error": "format" if format_error else None,
+    })
+    selected = hint_error if verdict.get("source") == "hint_format" \
+        else format_error
+    return hint_str, exc_str, verdict, selected
 
 
 def _synthesize_torch(text: str, voice: str, speed: float = 1.0) -> SynthResult:
@@ -273,15 +576,32 @@ def _synthesize_torch(text: str, voice: str, speed: float = 1.0) -> SynthResult:
         pipe = KPipeline(lang_code="z")
         chunks = list(pipe(text, voice=voice, speed=float(speed)))
     except Exception as exc:
+        hint_str, exc_str, verdict, format_error = \
+            _engine_error_parts(exc)
+        if verdict.get("action") == "raise":
+            raise format_error  # noqa: B904 - old f-string error surface
         raise EngineUnavailableError(
-            "语音合成启动失败（可能是中文发音组件 espeak-ng 缺失）。",
-            f"{_KOKORO_HINT} 原始错误：{exc}",
+            verdict["message"],
+            hint_str + verdict["hint_middle"] + exc_str,
         ) from exc
-    if not chunks:
-        raise RuntimeError("Kokoro 没有合成出任何音频。")
+    errors: dict[str, Any] = {}
+    chunks_empty = False
+    try:
+        chunks_empty = not chunks
+    except BaseException as exc:  # noqa: BLE001 - TS selects re-raise
+        errors["chunks"] = exc
+    verdict = _judge({
+        "phase": "torch_finish",
+        "error_source": "chunks" if errors else None,
+        "chunks_empty": chunks_empty,
+    })
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    if verdict.get("action") == "raise_no_audio":
+        raise RuntimeError(verdict["message"])
     audio = np.concatenate([np.asarray(c.audio, dtype=np.float32) for c in chunks])
-    sample_rate = 24000
     return SynthResult(
-        wav_bytes=_wav_bytes(audio, sample_rate),
-        sample_rate=sample_rate, voice=voice, engine="kokoro",
+        wav_bytes=_wav_bytes(audio, verdict["sample_rate"]),
+        sample_rate=verdict["sample_rate"], voice=voice,
+        engine=verdict["engine"],
     )

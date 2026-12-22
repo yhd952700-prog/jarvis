@@ -224,7 +224,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 210 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 211 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3488,6 +3488,39 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （Python 适配 src/dual_engine/audio_decode_judgement.py，
   仅 typed facts 进 IPC，
   PyAV解码/libswresample重采样/numpy拼接留Python数据面，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine tts judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/tts-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  TTS判定（句界切分、ONNX模型套首套选取、tts_status引擎选取/
+  声音回落/hint、文本空/上限/声音白名单门、语速门、引擎分派、
+  Kokoro版号选取与misaki/引擎失败包装、torch空chunks门）
+  自 Python voice/tts.py 移入本核
+  （Python 适配 src/dual_engine/tts_judgement.py，
+  仅 typed facts 进 IPC，
+  Kokoro/misaki/numpy合成留Python数据面，核心不可用
+  fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine stt judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/stt-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  STT判定（模型名/语言回落、录音后缀/空/大小门、stt_status
+  引擎选取/hint/note、分派与不可用拒绝、带时间戳段门、
+  模型加载失败分类、段收集过滤/时间钳制、PyAV回落判定、
+  whisper.cpp模型门/返回码/文本选取）
+  自 Python voice/stt.py 移入本核
+  （Python 适配 src/dual_engine/stt_judgement.py，
+  仅 typed facts 进 IPC，
+  faster-whisper/whisper.cpp识别留Python数据面，核心不可用
   fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

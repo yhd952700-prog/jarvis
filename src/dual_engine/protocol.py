@@ -413,6 +413,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "ocr.judgement": _op_method(1),
     "voice.diarization": _op_method(1),
     "voice.audio_decode": _op_method(1),
+    "voice.tts": _op_method(1),
+    "voice.stt": _op_method(1),
     "task.priority": _op_method(1),
     "reminder.settings": _op_method(1),
     "scheduler.daily_run": _op_method(1),

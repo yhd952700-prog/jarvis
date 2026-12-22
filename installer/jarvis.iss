@@ -2695,6 +2695,44 @@ begin
       '\.codeium') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.augment') or
+    { 同步与远程接入配置根精确同拒（第一百八十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\OpenVPN
+      （OpenVPN GUI 每用户 config\*.ovpn 与证书/密钥）、
+      %LOCALAPPDATA%\Syncthing（config.xml 与
+      cert.pem/key.pem 设备身份）、%APPDATA%\rclone
+      （rclone.conf 云存储令牌/密码）与 %APPDATA%\kopia
+      （repository.config 备份仓库连接配置）本身
+      三面零覆盖——卸载递归删连带删 VPN、同步、
+      云存储与备份凭证与配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\OpenVPN') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Syncthing') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\rclone') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\kopia') or
+    { 笔记与学习数据根精确同拒（第一百八十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\obsidian
+      （Obsidian 全局设置与 vault 清单 obsidian.json）、
+      %USERPROFILE%\.config\joplin-desktop（Joplin
+      profile，database.sqlite 全部笔记与 resources
+      附件）、%USERPROFILE%\.logseq（Logseq 插件与
+      设置）与 %APPDATA%\Anki2（Anki collection
+      牌组、媒体与备份）本身三面零覆盖——卸载递归删
+      连带删笔记、学习牌组与应用配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\obsidian') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.config\joplin-desktop') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.logseq') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Anki2') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3590,6 +3628,44 @@ begin
       '\.codeium') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.augment') or
+    { 同步与远程接入配置根精确同拒（第一百八十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\OpenVPN
+      （OpenVPN GUI 每用户 config\*.ovpn 与证书/密钥）、
+      %LOCALAPPDATA%\Syncthing（config.xml 与
+      cert.pem/key.pem 设备身份）、%APPDATA%\rclone
+      （rclone.conf 云存储令牌/密码）与 %APPDATA%\kopia
+      （repository.config 备份仓库连接配置）本身
+      三面零覆盖——卸载递归删连带删 VPN、同步、
+      云存储与备份凭证与配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\OpenVPN') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Syncthing') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\rclone') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\kopia') or
+    { 笔记与学习数据根精确同拒（第一百八十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\obsidian
+      （Obsidian 全局设置与 vault 清单 obsidian.json）、
+      %USERPROFILE%\.config\joplin-desktop（Joplin
+      profile，database.sqlite 全部笔记与 resources
+      附件）、%USERPROFILE%\.logseq（Logseq 插件与
+      设置）与 %APPDATA%\Anki2（Anki collection
+      牌组、媒体与备份）本身三面零覆盖——卸载递归删
+      连带删笔记、学习牌组与应用配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\obsidian') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.config\joplin-desktop') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.logseq') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Anki2') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

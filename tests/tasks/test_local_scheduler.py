@@ -72,22 +72,42 @@ def _scheduler(tmp_path: Path, clock: FakeClock, **kwargs) -> LocalScheduler:
     return LocalScheduler(str(tmp_path / "sched.db"), now_fn=clock, **kwargs)
 
 
+# 启动/停机段预算：抢租约、回收、触发器判定冷启动与停机排空
+# 都不是被测的执行行为，冷启动实测可达秒级（首个判定 IPC 约
+# 2s）。与生产宿主握手总预算同口径（scheduler_host 15s）；
+# 谓词的执行预算仍是各用例的 timeout，不放大。
+_STARTUP_BUDGET_SECONDS = 15.0
+
+
 async def _drive(scheduler: LocalScheduler, predicate=None, *, timeout: float = 3.0) -> bool:
-    """Run the scheduler loop until ``predicate`` is true (or timeout)."""
+    """Run the scheduler loop until ``predicate`` is true (or timeout).
+
+    两段等待：先等排程器就绪（触发器已启动、tick 真正开始），
+    再以 ``timeout`` 等谓词成立——冷启动不吃执行预算，负向用例
+    的观察窗也保证排程器确实在 tick。谓词在工作线程求值：
+    ``get_job``/``list_jobs`` 整形要走判定 IPC，在事件循环线程
+    同步轮询会冻住被测的排程器本身（观察者饿死被测系统，
+    W 片同族）。谓词须为纯读（本文件全部谓词皆然）。
+    """
     runner = asyncio.create_task(scheduler.run())
     try:
+        startup_deadline = time.monotonic() + _STARTUP_BUDGET_SECONDS
+        while not scheduler.ready and not runner.done():
+            if time.monotonic() >= startup_deadline:
+                return False
+            await asyncio.sleep(0.01)
         if predicate is None:
             await asyncio.sleep(timeout)
             return True
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if predicate():
+            if await asyncio.to_thread(predicate):
                 return True
             await asyncio.sleep(0.01)
         return False
     finally:
         scheduler.stop()
-        await asyncio.wait_for(runner, timeout=2.0)
+        await asyncio.wait_for(runner, timeout=_STARTUP_BUDGET_SECONDS)
 
 
 # ----------------------------------------------------------------- scheduling
@@ -269,6 +289,33 @@ async def test_due_job_survives_instance_restart(tmp_path):
     assert await _drive(second, lambda: second.get_job(job_id)["status"] == COMPLETED, timeout=3.0)
     assert ran == ["after-restart"]
     second.close()
+
+
+async def test_ready_signal_marks_trigger_started_not_just_lease(tmp_path):
+    """ready 只在触发器启动后置位、停机即清（等待方按状态等上线）。"""
+    clock = FakeClock()
+    sched = _scheduler(tmp_path, clock)
+    assert sched.ready is False
+    assert sched.running is False
+
+    async def handler() -> None:
+        return None
+
+    sched.register("probe", handler)
+    runner = asyncio.create_task(sched.run())
+    try:
+        deadline = time.monotonic() + _STARTUP_BUDGET_SECONDS
+        while not sched.ready:
+            assert not runner.done(), "runner ended before becoming ready"
+            assert time.monotonic() < deadline, "scheduler never became ready"
+            await asyncio.sleep(0.01)
+        assert sched.running is True
+    finally:
+        sched.stop()
+        await asyncio.wait_for(runner, timeout=_STARTUP_BUDGET_SECONDS)
+    assert sched.ready is False
+    assert sched.running is False
+    sched.close()
 
 
 async def test_startup_reclaims_job_left_running_by_crashed_process(tmp_path):

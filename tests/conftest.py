@@ -4312,3 +4312,46 @@ def _audio_decode_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+
+@pytest.fixture(autouse=True)
+def _tts_ts_core(monkeypatch):
+    """TTS judgement sole authority
+    is the TS core (dual184 A): inject the explicit
+    resident test transport so tts
+    tests judge through
+    sidecar/src/tts-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.tts_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _stt_ts_core(monkeypatch):
+    """STT judgement sole authority
+    is the TS core (dual185 A): inject the explicit
+    resident test transport so stt
+    tests judge through
+    sidecar/src/stt-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.stt_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

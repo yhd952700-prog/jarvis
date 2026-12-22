@@ -11245,3 +11245,206 @@ def test_ai_coding_assistant_home_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，AI 编程助手家目录根"
         "数据目录被绕过")
+
+
+def test_sync_remote_access_config_roots_rejected_all_faces() -> None:
+    """184C: sync and remote-access config roots, all faces.
+
+    %USERPROFILE%\\OpenVPN (OpenVPN GUI per-user
+    config\\*.ovpn with certificates and keys),
+    %LOCALAPPDATA%\\Syncthing (config.xml plus cert.pem /
+    key.pem device identity), %APPDATA%\\rclone
+    (rclone.conf cloud tokens and passwords) and
+    %APPDATA%\\kopia (repository.config backup repository
+    connection config) are in no exact set on any face.
+    Chosen as program, data or backup dir, recursive
+    deletion removes VPN, sync, cloud-storage and backup
+    credentials and config, with no recovery.  Reject
+    exactly on all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百八十四批 C" in text, (
+            f"{face} 同步与远程接入配置根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\openvpn",
+        "c:\\users\\u\\appdata\\local\\syncthing",
+        "c:\\users\\u\\appdata\\roaming\\rclone",
+        "c:\\users\\u\\appdata\\roaming\\kopia",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\OpenVPN")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Local\\Syncthing\\")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\rclone")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\kopia")
+    assert not is_root("C:\\Users\\u\\OpenVPN\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\kopia\\JarvisData")
+    assert not is_root("D:\\OpenVPN")
+    assert not is_root("D:\\kopia")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", "OpenVPN"),
+        ("{localappdata}", "Syncthing"),
+        ("{userappdata}", "rclone"),
+        ("{userappdata}", "kopia"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺同步与远程接入配置根 "
+                f"{const} {leaf}")
+        assert "同步与远程接入配置根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("USERPROFILE", "OpenVPN"),
+        ("LOCALAPPDATA", "Syncthing"),
+        ("APPDATA", "rclone"),
+        ("APPDATA", "kopia"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺同步与远程接入配置根 "
+                f"{env} {leaf}")
+        assert "同步与远程接入配置根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百八十四批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", "OpenVPN"),
+            ("$R4", "Syncthing"),
+            ("$R3", "rclone"),
+            ("$R3", "kopia")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 同步与远程接入配置根宏缺 {var} {leaf}")
+    assert "同步与远程接入配置根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，同步与远程接入配置根"
+        "数据目录被绕过")
+
+
+
+def test_notes_study_data_roots_rejected_all_faces() -> None:
+    """185C: notes and study data roots, all faces.
+
+    %APPDATA%\\obsidian (Obsidian global settings and
+    vault registry obsidian.json),
+    %USERPROFILE%\\.config\\joplin-desktop (Joplin
+    profile: database.sqlite with all notes plus
+    resources attachments), %USERPROFILE%\\.logseq
+    (Logseq plugins and settings) and %APPDATA%\\Anki2
+    (Anki collection decks, media and backups) are in
+    no exact set on any face.  Chosen as program, data
+    or backup dir, recursive deletion removes notes,
+    study decks and app config, with no recovery.
+    Reject exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百八十五批 C" in text, (
+            f"{face} 笔记与学习数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\obsidian",
+        "c:\\users\\u\\.config\\joplin-desktop",
+        "c:\\users\\u\\.logseq",
+        "c:\\users\\u\\appdata\\roaming\\anki2",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\obsidian")
+    assert is_root("C:\\Users\\u\\.config\\joplin-desktop\\")
+    assert is_root("C:\\Users\\u\\.logseq")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\Anki2")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\obsidian\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\.config\\joplin-desktop\\JarvisData")
+    assert not is_root("D:\\obsidian")
+    assert not is_root("D:\\Anki2")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "obsidian"),
+        ("{%USERPROFILE}", ".config\\joplin-desktop"),
+        ("{%USERPROFILE}", ".logseq"),
+        ("{userappdata}", "Anki2"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺笔记与学习数据根 "
+                f"{const} {leaf}")
+        assert "笔记与学习数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "obsidian"),
+        ("USERPROFILE", ".config\\joplin-desktop"),
+        ("USERPROFILE", ".logseq"),
+        ("APPDATA", "Anki2"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺笔记与学习数据根 "
+                f"{env} {leaf}")
+        assert "笔记与学习数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百八十五批 C" in macro
+    for var, leaf in (
+            ("$R3", "obsidian"),
+            ("$PROFILE", ".config\\joplin-desktop"),
+            ("$PROFILE", ".logseq"),
+            ("$R3", "Anki2")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 笔记与学习数据根宏缺 {var} {leaf}")
+    assert "笔记与学习数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，笔记与学习数据根"
+        "数据目录被绕过")

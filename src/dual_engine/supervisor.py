@@ -972,9 +972,26 @@ class SidecarSupervisor:
         # Group/descendant-aware, not poll-only: a dead child
         # whose setsid grandchild survived is not fully stopped,
         # and dropping the supervisor would orphan it invisibly.
-        if any(c is not None
-               and self._process_group_alive(c.proc)
-               for c in candidates):
+        # Doubt reads not fully stopped (184B): this verdict
+        # stayed bare after 182B guarded status()'s orphan
+        # read, so a transient failure raised out of the
+        # reset/forget gate after its stop -- and out of
+        # the emergency-stop latch gate before the latch,
+        # leaving a failed first start's kill survivor
+        # unlatched under the global emergency stop exactly
+        # because the verdict that proves it lives failed.
+        # The unmeasured candidate keeps the supervisor
+        # standing as the default truth; the next read
+        # re-measures it once the verdict heals.
+        try:
+            if any(c is not None
+                   and self._process_group_alive(c.proc)
+                   for c in candidates):
+                return False
+        except Exception:
+            logger.exception(
+                "dual-engine fully-stopped verdict failed; "
+                "retrying")
             return False
         return monitor is None or not monitor.is_alive()
 
@@ -4992,11 +5009,38 @@ class SidecarSupervisor:
         return not found_member
 
     @classmethod
+    def _process_group_standing(
+            cls, proc: subprocess.Popen) -> bool:
+        """One group verdict, doubt reads standing (185B).
+
+        The proc-level twin of _survivor_standing (176B):
+        the kill / shutdown / group-wait verdicts stayed
+        bare after 182B-184B guarded the status, capture
+        and fully-stopped reads, so a transient failure
+        in _kill_child's first read raised before the
+        SIGKILL was ever sent -- through spawn/verify
+        containment, the install fences, the monitor-
+        start failure landing and the wedged-child kill
+        -- and the shutdown drain's clean / sweep /
+        terminal reads raised mid-stop the same way.
+        A failed read keeps the group standing: the
+        signal still goes out, the wait re-measures to
+        its deadline, and a terminal doubt reports
+        not-killed, never a false clean."""
+        try:
+            return cls._process_group_alive(proc)
+        except Exception:
+            logger.exception(
+                "dual-engine process-group verdict "
+                "failed; retrying")
+            return True
+
+    @classmethod
     def _wait_process_group_dead(
             cls, proc: subprocess.Popen, timeout_s: float,
             tick: Callable[[], None] | None = None) -> bool:
         deadline = time.monotonic() + timeout_s
-        while cls._process_group_alive(proc):
+        while cls._process_group_standing(proc):
             if tick is not None:
                 # Owner tick through the kill wait (141B):
                 # the stop's shutdown drain waits here on
@@ -6534,7 +6578,7 @@ class SidecarSupervisor:
             except subprocess.TimeoutExpired:
                 continue
         if proc.poll() is not None \
-                and not self._process_group_alive(proc):
+                and not self._process_group_standing(proc):
             return True
         # Child exited gracefully but a grandchild it spawned
         # is still in its process group: sweep the group
@@ -6545,7 +6589,7 @@ class SidecarSupervisor:
                             (_SIGKILL, 5)):
             self._signal_process_group(proc, sig)
             seg_deadline = time.monotonic() + wait_s
-            while self._process_group_alive(proc):
+            while self._process_group_standing(proc):
                 if reap_tick is not None:
                     reap_tick()
                 if sig != _SIGKILL \
@@ -6555,10 +6599,10 @@ class SidecarSupervisor:
                 if remaining <= 0:
                     break
                 time.sleep(min(0.02, remaining))
-            if not self._process_group_alive(proc):
+            if not self._process_group_standing(proc):
                 return True
         logger.error("sidecar pid=%s did not die after kill", proc.pid)
-        return not self._process_group_alive(proc)
+        return not self._process_group_standing(proc)
 
     def _kill_child(self, child: _Child,
                     wait_s: float = 5.0) -> bool:
@@ -6573,7 +6617,7 @@ class SidecarSupervisor:
                 proc.stdin.close()
         except OSError:
             pass
-        if self._process_group_alive(proc):
+        if self._process_group_standing(proc):
             # Whole group, not just the child: grandchildren the
             # sidecar spawned must not survive the kill as orphans.
             self._signal_process_group(proc, _SIGKILL)
@@ -6584,7 +6628,7 @@ class SidecarSupervisor:
                         "shutdown_reap_tick", None)):
                 logger.error(
                     "sidecar pid=%s did not die after kill", proc.pid)
-        return not self._process_group_alive(proc)
+        return not self._process_group_standing(proc)
 
     # -- survivor reaping / bounded health (29B) ----------------------
 

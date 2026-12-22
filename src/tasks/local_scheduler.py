@@ -504,6 +504,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         self.tick_seconds = float(tick_seconds)
         #: APScheduler 定时触发器（run() 期间在位；单一账本不变）。
         self._trigger = None
+        #: 触发器已启动、tick 真正开始的就绪信号（见 ``ready``）。
+        self._ready = False
         #: tick 抛错（宿主租约丢失等）经触发器回调登记，run() 上抛。
         self._tick_error = None
         self.owner = owner or f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
@@ -2060,6 +2062,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 if self._tick_error is None:
                     self._tick_error = exc
                 self._running = False
+                self._ready = False
                 self._stop.set()
 
             async def _guarded_tick() -> None:
@@ -2073,11 +2076,17 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 self.tick_seconds, _guarded_tick, on_error=_on_tick_error)
             self._trigger = trigger
             trigger.start(asyncio.get_running_loop())
+            # 就绪点：触发器已启动、首 tick 已排上。此前是启动段
+            # （抢租约/回收/触发器判定，冷启动可达秒级），与到期
+            # 作业的执行段分开观测——等待方按状态等就绪，不拿
+            # 执行预算去覆盖冷启动。
+            self._ready = True
             await self._stop.wait()
             if self._tick_error is not None:
                 raise self._tick_error
         finally:
             self._running = False
+            self._ready = False
             if self._trigger is not None:
                 with contextlib.suppress(Exception):
                     self._trigger.shutdown()
@@ -2110,8 +2119,20 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         """
         return self._running
 
+    @property
+    def ready(self) -> bool:
+        """触发器已启动、tick 真正开始（到期作业会被领走）。
+
+        与 ``running`` 的区别：``running`` 在抢到宿主租约时即置位，
+        其后还有回收与触发器启动（判定冷启动可达秒级）；``ready``
+        只在触发器启动后置位、停机/tick 出错即清。等待「排程器
+        上线」应等本信号，不要用固定睡眠或执行预算猜启动时长。
+        """
+        return self._ready
+
     def stop(self) -> None:
         self._running = False
+        self._ready = False
         self._stop.set()
 
     # -- inspection / hooks ---------------------------------------------

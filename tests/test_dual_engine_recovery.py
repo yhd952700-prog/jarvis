@@ -19495,3 +19495,164 @@ def test_capture_loop_exit_verdict_survives_transient_failure(
             root.kill()
             root.wait(timeout=5)
         sup.stop()
+
+
+def test_fully_stopped_verdict_survives_transient_failure(
+        monkeypatch):
+    # 184B: 182B guarded status()'s orphan verdict, but
+    # is_fully_stopped() -- the reset/forget gate and the
+    # emergency-stop latch gate for a never-started /
+    # failed-first-start supervisor -- still read
+    # _process_group_alive bare over its candidates. A
+    # transient verdict failure there raised out of
+    # reset_default_client() after its stop, and worse,
+    # out of emergency_stop_default_sidecar() before the
+    # latch: a failed first start whose child survived
+    # the kill stayed unlatched under the global
+    # emergency stop exactly because the verdict that
+    # proves it lives failed. Doubt must read not fully
+    # stopped here too (164B/176B terms): the supervisor
+    # stays the default truth / the latch lands, and
+    # the next read re-measures once the verdict heals.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    sup = default_supervisor()
+    assert not sup.ever_started
+    assert sup.state is SupervisorState.STOPPED
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    sup._survivors.append(
+        _Child(proc=orphan, token="t" * 32))
+    real_group_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    failures_left = [0]
+    verdict_failures = [0]
+
+    def flaky_group_alive(cls, proc):
+        if proc is orphan and failures_left[0] > 0:
+            failures_left[0] -= 1
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient fully-stopped "
+                "verdict failure")
+        return real_group_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_group_alive))
+    try:
+        assert sup.is_fully_stopped() is False
+        # Two transient failures: the direct read and
+        # the emergency gate's own read. Neither may
+        # raise, and the gate must still latch over
+        # the standing survivor once the verdict heals
+        # for the kill itself.
+        failures_left[0] = 2
+        assert sup.is_fully_stopped() is False
+        report = emergency_stop_default_sidecar()
+        assert verdict_failures[0] == 2
+        assert report["latched"] is True, report
+        assert sup.emergency_stopped is True
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), sup.status()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), (
+            sup.status())
+    finally:
+        failures_left[0] = 0
+        monkeypatch.undo()
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup._survivors.clear()
+        sup.stop()
+
+
+def test_kill_shutdown_verdicts_survive_transient_failure(
+        monkeypatch):
+    # 185B: 182B-184B guarded the status / capture-exit /
+    # fully-stopped verdicts, but the kill itself still
+    # read _process_group_alive bare: _kill_child's first
+    # read raising meant the SIGKILL was never sent and
+    # the failure propagated through spawn/verify
+    # containment (masking the original error / never
+    # returning its honest not-contained False), the
+    # install fences, the monitor-start failure landing
+    # and the wedged-child kill; _wait_process_group_dead
+    # and the shutdown drain's clean / sweep / terminal
+    # reads were bare twins. Doubt must read standing
+    # here too (176B terms): the signal still goes out,
+    # the wait re-measures to its deadline instead of
+    # raising or reading clean, and a terminal doubt
+    # reports not-killed, never a false clean.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    sup = SidecarSupervisor(
+        SidecarConfig(shutdown_grace_s=0.2))
+    real_group_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    failures_left = [0]
+    verdict_failures = [0]
+    watched = [None]
+
+    def flaky_group_alive(cls, proc):
+        if proc is watched[0] and failures_left[0] > 0:
+            failures_left[0] -= 1
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient kill verdict failure")
+        return real_group_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_group_alive))
+    procs = []
+    try:
+        # Kill face: the verdict fails through the first
+        # read and into the wait, then heals; the signal
+        # must still land and the kill report truthfully.
+        victim = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(victim)
+        watched[0] = victim
+        failures_left[0] = 3
+        assert sup._kill_child(
+            _Child(proc=victim, token="x" * 32),
+            wait_s=5.0) is True
+        assert verdict_failures[0] == 3
+        assert victim.poll() is not None
+        # Shutdown face: a live child with no client and
+        # no stdin pipe drains its grace, then the sweep
+        # verdicts fail transiently before healing; the
+        # SIGTERM sweep must still land, not raise out
+        # of the drain mid-stop.
+        drained = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            stdin=subprocess.DEVNULL,
+            start_new_session=True)
+        procs.append(drained)
+        watched[0] = drained
+        failures_left[0] = 3
+        assert sup._shutdown_child(
+            _Child(proc=drained, token="x" * 32)) is True
+        assert verdict_failures[0] == 6
+        assert drained.poll() is not None
+    finally:
+        failures_left[0] = 0
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        sup.stop()

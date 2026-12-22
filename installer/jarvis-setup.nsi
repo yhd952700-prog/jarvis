@@ -1024,6 +1024,38 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\.augment"
     StrCpy $R0 1
   ${EndIf}
+  ; 同步与远程接入配置根精确同拒（第一百八十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\OpenVPN（OpenVPN GUI 每用户
+  ; config\*.ovpn 与证书/密钥）、$R4\Syncthing
+  ; （config.xml 与 cert.pem/key.pem 设备身份）、
+  ; $R3\rclone（rclone.conf 云存储令牌/密码）与
+  ; $R3\kopia（repository.config 备份仓库连接配置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删 VPN、同步、
+  ; 云存储与备份凭证与配置，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3/$R4 空串不误拒。
+  ${If} ${DIR} == "$PROFILE\OpenVPN"
+  ${OrIf} ${DIR} == "$R4\Syncthing"
+  ${OrIf} ${DIR} == "$R3\rclone"
+  ${OrIf} ${DIR} == "$R3\kopia"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 笔记与学习数据根精确同拒（第一百八十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\obsidian（Obsidian 全局设置与 vault 清单
+  ; obsidian.json）、$PROFILE\.config\joplin-desktop
+  ; （Joplin profile，database.sqlite 全部笔记与
+  ; resources 附件）、$PROFILE\.logseq（Logseq 插件
+  ; 与设置）与 $R3\Anki2（Anki collection 牌组、
+  ; 媒体与备份）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 笔记、学习牌组与应用配置，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\obsidian"
+  ${OrIf} ${DIR} == "$PROFILE\.config\joplin-desktop"
+  ${OrIf} ${DIR} == "$PROFILE\.logseq"
+  ${OrIf} ${DIR} == "$R3\Anki2"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"
