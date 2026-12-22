@@ -59,6 +59,10 @@ on:
       - "src/gateway/employees_ext.py"
       - "src/ai/team_store.py"
       - "src/ai/providers.py"
+      - "src/gateway/a2b.py"
+      - "src/ai/llm_support.py"
+      - "src/ai/reasoned_reply.py"
+      - "src/ai/perception.py"
       - "src/ai/team_service.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
@@ -197,6 +201,9 @@ on:
       - "src/company_space/member_policy.py"
       - "src/company_space/email_policy.py"
       - "src/company_space/roles.py"
+      - "src/company_space/store.py"
+      - "src/workbench/store.py"
+      - "src/common/scenario_sim.py"
       - "src/integrations/rakazo/email_typo.py"
       - "src/integrations/rakazo/organization_domains.py"
       - "src/integrations/rakazo/message_pages.py"
@@ -270,6 +277,10 @@ on:
       - "src/gateway/employees_ext.py"
       - "src/ai/team_store.py"
       - "src/ai/providers.py"
+      - "src/gateway/a2b.py"
+      - "src/ai/llm_support.py"
+      - "src/ai/reasoned_reply.py"
+      - "src/ai/perception.py"
       - "src/ai/team_service.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
@@ -408,6 +419,9 @@ on:
       - "src/company_space/member_policy.py"
       - "src/company_space/email_policy.py"
       - "src/company_space/roles.py"
+      - "src/company_space/store.py"
+      - "src/workbench/store.py"
+      - "src/common/scenario_sim.py"
       - "src/integrations/rakazo/email_typo.py"
       - "src/integrations/rakazo/organization_domains.py"
       - "src/integrations/rakazo/message_pages.py"
@@ -629,6 +643,15 @@ jobs:
             tests/test_dual_engine_employee_quality.py \
             tests/test_dual_engine_team_summary.py \
             tests/test_dual_engine_upstream_error.py \
+            tests/test_dual_engine_file_classify.py \
+            tests/test_dual_engine_model_failure.py \
+            tests/test_dual_engine_difficulty.py \
+            tests/test_dual_engine_perception.py \
+            tests/test_dual_engine_rebuttal.py \
+            tests/test_dual_engine_routine_config.py \
+            tests/test_dual_engine_office_layout.py \
+            tests/test_dual_engine_registry_fields.py \
+            tests/test_dual_engine_scenario_validation.py \
             tests/test_dual_engine_protocol_jsonschema_equivalence.py \
             tests/test_dual_engine_recovery.py \
             tests/test_dual_engine_routines_schedule.py \

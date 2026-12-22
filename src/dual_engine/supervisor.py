@@ -531,6 +531,36 @@ class SidecarSupervisor:
         # queued kill owns whatever stands, so reset may
         # still forget once the process truth is clean).
         self._lifecycle_entrants: list[tuple[int, int, int]] = []
+        # Handed-off predecessor monitors (132B): 129B-131B
+        # move the _monitor pointer to a successor before a
+        # blocking notify, but the predecessor thread itself
+        # was tracked nowhere after that -- a successor that
+        # finished its ownership and exited while the
+        # predecessor still blocked in the observer left it
+        # invisible to is_fully_stopped (clean over a
+        # surviving monitor thread) and no longer
+        # superseded, so an observer BaseException on
+        # release ran its death landing over the successor's
+        # landed truth. A predecessor stands here from the
+        # handoff until its thread actually exits
+        # (_monitor_thread_main), self-removing on finish
+        # (89B terms).
+        self._handed_off_monitors: list[threading.Thread] = []
+        # Live monitor threads (133B): the predecessor
+        # ledger above only stands a monitor from a handoff,
+        # but a monitor that clears its own pointer before
+        # its terminal notify -- the cleanup reaper clearing
+        # _monitor/_child/_survivors and only then landing
+        # and notifying STOPPED, the death landing notifying
+        # FAILED after its reaper already exited -- was
+        # tracked nowhere while that notify blocked in the
+        # observer, so is_fully_stopped read clean over a
+        # surviving monitor thread. Every monitor stands
+        # here from thread entry until actual exit
+        # (_monitor_thread_main), self-removing on finish;
+        # the pointer, set before every start, covers the
+        # pre-entry window.
+        self._live_monitors: list[threading.Thread] = []
 
     # -- introspection ----------------------------------------------------
 
@@ -714,7 +744,15 @@ class SidecarSupervisor:
             # a running child will be reaped without restarting
             # the serving child. Neither needs the manual-restart
             # surface; cleanup-only after stop/emergency still
-            # does (service stays down by intent).
+            # does (service stays down by intent). The respawn
+            # standing child (135B) is the RESTARTING twin: the
+            # fresh child stands as a containment survivor
+            # between spawn success and the atomic install, the
+            # live monitor owns that install (or the stale/global
+            # kill), yet only RUNNING counted here -- status
+            # reported needs_manual_restart=True and health
+            # invited a manual restart click into a respawn
+            # already recovering automatically (136B).
             survivor_auto_recovery = bool(
                 self._monitor is not None
                 and self._monitor.is_alive()
@@ -723,7 +761,9 @@ class SidecarSupervisor:
                 and not stop_pending
                 and (self._recovery_blocked_by_survivor
                      or (orphaned_pids
-                         and self._state is SupervisorState.RUNNING)))
+                         and self._state in (
+                             SupervisorState.RUNNING,
+                             SupervisorState.RESTARTING))))
             return {
                 "state": state_value,
                 "emergency_stopped": self._emergency_stopped,
@@ -823,7 +863,21 @@ class SidecarSupervisor:
             # surface that knows the orphan lives -- and the
             # descendant-capture threads (96B), abandoned
             # after their bounded join still holding the proc.
+            # A live monitor thread (133B) is a surviving
+            # monitor however clean the pointer reads -- a
+            # handed-off predecessor whose successor already
+            # finished and exited while it still blocks in
+            # the observer notify it handed off before
+            # (132B), or a cleanup/death-landing monitor that
+            # cleared its own pointer before its terminal
+            # notify. The caller's own entry is ignored, as
+            # with lifecycle entrants above: an observer
+            # reading this from inside that notify must not
+            # count itself standing forever.
             abandoned_alive = any(
+                thread is not threading.current_thread()
+                and (thread.is_alive() or thread.ident is None)
+                for thread in self._live_monitors) or any(
                 thread.is_alive() or thread.ident is None
                 for _child, thread in self._abandoned_calls) or any(
                 thread.is_alive() or thread.ident is None
@@ -2171,7 +2225,7 @@ class SidecarSupervisor:
         # RUNNING landing below (a crash first is its
         # bounded respawn, exactly as after RUNNING).
         monitor = threading.Thread(
-            target=self._monitor_loop,
+            target=self._monitor_thread_main,
             args=(generation,),
             name="dual-engine-sidecar-monitor",
             daemon=True,
@@ -4700,6 +4754,36 @@ class SidecarSupervisor:
         deadline = self._startup_deadline
         if deadline is None:
             deadline = time.monotonic() + self._config.startup_timeout_s
+        # Orphan reap tick through the spawn segment (139B),
+        # as through the estop pause (137B) and backoff wait
+        # (138B): those waits freed, but this segment still
+        # blocked the monitor thread in the ready/handshake
+        # waits below -- startup_timeout_s default 10s,
+        # configurable to 3600s -- while the reap tick lives
+        # in the monitor loop it never returns to until the
+        # respawn installs, so an orphan standing beside the
+        # crashed child stayed alive and unreaped for the
+        # whole spawn while status already promised
+        # survivor_auto_recovery with no manual-restart
+        # surface (136B). Only a monitor respawn sets the
+        # reap generation (thread-local, signature
+        # unchanged); the spawning child itself stands in no
+        # survivor registry yet, so the tick can only reap
+        # the orphan beside the dead child. Reap on the
+        # health-probe tick without shortening the startup
+        # bound or installing early.
+        reap_generation = getattr(
+            self._spawn_stop_local, "reap_generation", None)
+        next_reap = [time.monotonic()]
+
+        def reap_tick() -> None:
+            if reap_generation is None:
+                return
+            if time.monotonic() >= next_reap[0]:
+                next_reap[0] = (
+                    time.monotonic()
+                    + self._config.health_probe_interval_s)
+                self._reap_orphans(reap_generation)
         token = secrets.token_hex(32)
         env = self._child_env()
         kwargs: dict[str, Any] = {}
@@ -4777,7 +4861,8 @@ class SidecarSupervisor:
                 + "\n"
             )
             proc.stdin.flush()
-            ready = self._await_ready(child, ready_queue, deadline)
+            ready = self._await_ready(
+                child, ready_queue, deadline, reap_tick)
             host = ready["host"]
             port = ready["port"]
             if (not isinstance(host, str)
@@ -4865,6 +4950,7 @@ class SidecarSupervisor:
             while handshake_thread.is_alive():
                 self._raise_if_spawn_estop()
                 self._raise_if_spawn_stop()
+                reap_tick()
                 handshake_remaining = (
                     handshake_deadline - time.monotonic())
                 if handshake_remaining <= 0:
@@ -4933,16 +5019,40 @@ class SidecarSupervisor:
             # clearing _spawning_child, the one registry it
             # had. Success and clean-kill exits stand
             # nothing: the install / the corpse owns it.
-            if not spawned:
+            try:
+                if not spawned:
+                    self._stand_containment_survivor(child)
+                with self._lock:
+                    if self._spawning_child is child:
+                        self._spawning_child = None
+                self._stop_descendant_capture(capture)
+            except BaseException:
+                # Interrupted finally (134B): the success
+                # exit stood nothing above (spawned=True,
+                # the install was to own the child), so a
+                # Ctrl-C in this segment -- the capture
+                # stop's bounded join, the registry clear
+                # -- propagated to the caller's landing
+                # with the fresh live child neither
+                # installed nor registered: FAILED with
+                # survivor_auto_recovery=False beside a
+                # live unsupervised orphan (pid=None,
+                # orphaned=[]) manual restart spawns
+                # beside, the 107B orphan on the
+                # success-finally face (the monitor-respawn
+                # twin dies into the same child). Stand it
+                # as a containment survivor before
+                # re-raising, so the landing's cleanup
+                # reaper owns the reap; a clean-kill exit
+                # stands nothing (dead, pumps done), and a
+                # failure exit already stood is a no-op.
                 self._stand_containment_survivor(child)
-            with self._lock:
-                if self._spawning_child is child:
-                    self._spawning_child = None
-            self._stop_descendant_capture(capture)
+                raise
 
     def _await_ready(
         self, child: _Child, ready_queue: queue.Queue[str],
         deadline: float,
+        reap_tick: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
         while True:
             # Emergency stop aborts the ready wait promptly
@@ -4952,6 +5062,12 @@ class SidecarSupervisor:
             # containment kills it on the way out.
             self._raise_if_spawn_estop()
             self._raise_if_spawn_stop()
+            # Orphan reap tick (139B): a monitor respawn's
+            # ready wait keeps reaping the orphan beside the
+            # crashed child on the probe tick instead of
+            # leaving it for the install.
+            if reap_tick is not None:
+                reap_tick()
             if child.proc.poll() is not None:
                 raise SidecarError(
                     ErrorCode.SIDECAR_STARTUP_FAILED,
@@ -5429,7 +5545,7 @@ class SidecarSupervisor:
                 self._cleanup_preserve_failed = preserve_failed
                 self._recovery_blocked_by_survivor = False
                 monitor = threading.Thread(
-                    target=self._monitor_loop,
+                    target=self._monitor_thread_main,
                     args=(generation,),
                     name="dual-engine-sidecar-monitor",
                     daemon=True)
@@ -5506,7 +5622,7 @@ class SidecarSupervisor:
                         and self._monitor.is_alive()):
                     return False
                 monitor = threading.Thread(
-                    target=self._monitor_loop,
+                    target=self._monitor_thread_main,
                     args=(generation,),
                     name="dual-engine-sidecar-monitor",
                     daemon=True)
@@ -5662,12 +5778,14 @@ class SidecarSupervisor:
 
         Same generation, same loop: the successor reads the
         landed truth and owns exactly the reap /
-        blocked-resume (FAILED, 129B) or bounded respawn
-        (RESTARTING, 130B) this thread would have run after
-        the notify. False when fenced, not the registered
-        monitor, or -- on the FAILED face -- nothing stands
-        to own; the RESTARTING face owes the respawn itself
-        over a dead child, so no live survivor gates it.
+        blocked-resume (FAILED, 129B), bounded respawn
+        (RESTARTING, 130B) or installed-child supervision
+        (respawn RUNNING, 131B) this thread would have run
+        after the notify. False when fenced, not the
+        registered monitor, or -- on the FAILED face --
+        nothing stands to own; the RESTARTING / RUNNING
+        faces owe the respawn / supervision themselves, so
+        no live survivor gates them.
         This thread then keeps ownership after the notify as
         before. A successor that truly never started
         restores this thread's pointer (106B); one that
@@ -5686,7 +5804,7 @@ class SidecarSupervisor:
                 for candidate in candidates):
             return False
         successor = threading.Thread(
-            target=self._monitor_loop,
+            target=self._monitor_thread_main,
             args=(generation,),
             name='dual-engine-sidecar-monitor',
             daemon=True)
@@ -5695,6 +5813,12 @@ class SidecarSupervisor:
                     or self._monitor is not current):
                 return False
             self._monitor = successor
+            # Stand in the predecessor ledger from the
+            # handoff (132B), in the same segment that
+            # moves the pointer: no window where this
+            # thread is neither the pointer nor tracked.
+            if current not in self._handed_off_monitors:
+                self._handed_off_monitors.append(current)
         try:
             successor.start()
         except BaseException as exc:
@@ -5702,6 +5826,14 @@ class SidecarSupervisor:
                 with self._lock:
                     if self._monitor is successor:
                         self._monitor = current
+                    # Never handed off: this thread keeps
+                    # ownership as the pointer, so it must
+                    # not also stand as a predecessor (its
+                    # superseded check would exit it).
+                    self._handed_off_monitors = [
+                        candidate
+                        for candidate in self._handed_off_monitors
+                        if candidate is not current]
                 if isinstance(exc, Exception):
                     logger.exception(
                         'dual-engine sidecar successor monitor '
@@ -5716,12 +5848,49 @@ class SidecarSupervisor:
     def _monitor_superseded(self) -> bool:
         """A successor monitor owns recovery now (129B): this
         thread handed ownership over before a blocking
-        notify and must exit, never reap/respawn beside it."""
+        notify and must exit, never reap/respawn beside it.
+        The handoff itself supersedes for this thread's
+        whole life (132B), not only while the successor
+        happens to still be alive: a successor that
+        finished and exited during the blocked notify left
+        this thread reading un-superseded, and its death
+        landing then overwrote the successor's landed
+        truth. The live-pointer check stays for a monitor
+        replaced without a handoff record."""
+        current = threading.current_thread()
         with self._lock:
+            if current in self._handed_off_monitors:
+                return True
             monitor = self._monitor
         return (monitor is not None
-                and monitor is not threading.current_thread()
+                and monitor is not current
                 and monitor.is_alive())
+
+    def _monitor_thread_main(self, generation: int) -> None:
+        """Monitor thread entry: stand in the live ledger
+        (133B) from entry, self-remove from both ledgers on
+        actual exit (132B), whatever the loop dies of -- a
+        handed-off predecessor stands in the predecessor
+        ledger from its handoff until this finally, and
+        every monitor stands in the live ledger for exactly
+        its surviving life, so is_fully_stopped and the
+        superseded check read them no longer than that."""
+        current = threading.current_thread()
+        with self._lock:
+            if current not in self._live_monitors:
+                self._live_monitors.append(current)
+        try:
+            self._monitor_loop(generation)
+        finally:
+            with self._lock:
+                self._handed_off_monitors = [
+                    candidate
+                    for candidate in self._handed_off_monitors
+                    if candidate is not current]
+                self._live_monitors = [
+                    candidate
+                    for candidate in self._live_monitors
+                    if candidate is not current]
 
     def _monitor_loop(self, generation: int) -> None:
         next_probe = time.monotonic() + self._config.health_probe_interval_s
@@ -6278,9 +6447,36 @@ class SidecarSupervisor:
             # explicit stop -- the queued stop then fences
             # this monitor by generation, and only a restart
             # entered after it recovers.
+            # The orphan reap tick keeps running through the
+            # pause (137B): it lives in the monitor loop this
+            # paused monitor never returns to, so an orphan
+            # standing beside the crashed child stayed alive
+            # and unreaped for exactly as long as the stop
+            # stood -- unbounded on the global face, where
+            # the flag neither latches nor kills this
+            # supervisor and no kill actor owns the orphan.
+            # Every other face already reaps under a stop
+            # (cleanup-only / survivor-blocked / orphan-only
+            # FAILED, the RUNNING reap tick): killing the
+            # survivor is the stop's intent, never a respawn,
+            # and consumes no restart budget. Survivors here
+            # are orphans beside the dead child -- a spawn
+            # failure survivor takes the blocked FAILED face
+            # instead of pausing -- so the orphan-only reap
+            # is the exact owner.
+            next_reap = time.monotonic()
             while (self.emergency_stopped
                    or self._global_estop_active()
                    or self._stop_intent_pending()):
+                if self._stop_event.is_set():
+                    return False
+                if not self._generation_current(generation):
+                    return False
+                if time.monotonic() >= next_reap:
+                    next_reap = (
+                        time.monotonic()
+                        + self._config.health_probe_interval_s)
+                    self._reap_orphans(generation)
                 if self._stop_event.wait(0.05):
                     return False
                 if not self._generation_current(generation):
@@ -6304,10 +6500,37 @@ class SidecarSupervisor:
                 self._config.backoff_max_s,
             )
             delay += random.uniform(0, delay * 0.25)  # jitter, still bounded
-            if self._stop_event.wait(delay):
-                return False
-            if not self._generation_current(generation):
-                return False
+            # The orphan reap tick keeps running through the
+            # backoff wait (138B), as through the estop pause
+            # above (137B): it lives in the monitor loop this
+            # waiting monitor never returns to until the
+            # respawn lands, so an orphan standing beside the
+            # crashed child stayed alive and unreaped for the
+            # whole backoff -- default up to 30s, configurable
+            # to 3600s, repeated across failed attempts --
+            # while status already promised
+            # survivor_auto_recovery with no manual-restart
+            # surface (136B). Reap on the health-probe tick
+            # without shortening the backoff or spawning
+            # early; the stop/generation fences and the
+            # stop-landed refund below are unchanged.
+            backoff_deadline = time.monotonic() + delay
+            next_reap = time.monotonic()
+            while True:
+                if self._stop_event.is_set():
+                    return False
+                if not self._generation_current(generation):
+                    return False
+                remaining = backoff_deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                if time.monotonic() >= next_reap:
+                    next_reap = (
+                        time.monotonic()
+                        + self._config.health_probe_interval_s)
+                    self._reap_orphans(generation)
+                if self._stop_event.wait(min(0.05, remaining)):
+                    return False
             if (self.emergency_stopped
                     or self._global_estop_active()
                     or self._stop_intent_pending()):
@@ -6328,6 +6551,12 @@ class SidecarSupervisor:
             with self._lock:
                 self._spawn_stop_local.generation = (
                     self._stop_generation)
+            # Orphan reap ownership rides into the spawn
+            # segment (139B) on the same thread-local: the
+            # spawn signature stays the one wrappers bind
+            # to, and a manual start (which never sets it)
+            # spawns exactly as before.
+            self._spawn_stop_local.reap_generation = generation
             try:
                 child = self._spawn_and_handshake()
             except Exception as exc:
@@ -6403,6 +6632,24 @@ class SidecarSupervisor:
                     self._land_failed_monitor_owned(generation)
                     return False
                 continue
+            # Stand the fresh child before the install segment
+            # (135B): between spawn success and the atomic
+            # install below it stood in no registry -- only in
+            # this local -- so a BaseException in the segment
+            # (the global-estop probe is user code, a monitor
+            # death cause named in 117B, and the global_stale
+            # verdict calls it here; the stale/global kills
+            # wait in it too) killed the monitor with the death
+            # landing finding no standing survivor for its
+            # cleanup reaper: FAILED beside a live unsupervised
+            # child (pid=None, orphaned=[]) for manual restart
+            # to spawn beside, where the manual install landing
+            # registers its child (104B) and the spawn finally
+            # stands its own (134B). Standing it as a
+            # containment survivor owns every exit from the
+            # segment; the install and the clean stale/global
+            # kills clear it below, a kill survivor keeps it.
+            self._stand_containment_survivor(child)
             with self._lock:
                 stale = (generation != self._generation
                          or self._child is not dead
@@ -6427,6 +6674,9 @@ class SidecarSupervisor:
                 # survivor block, not a clean abort.
                 if self._kill_child(child) \
                         and self._join_pump_threads((child,)):
+                    # Clean kill: the 135B standing entry has
+                    # nothing left to own.
+                    self._clear_containment_survivor(child)
                     with self._lock, contextlib.suppress(ValueError):
                         self._restart_times.remove(attempt_at)
                     attempt = max(0, attempt - 1)
@@ -6465,6 +6715,12 @@ class SidecarSupervisor:
                 running_changed = False
                 if not stale:
                     self._child = child
+                    # Installed: the 135B standing entry clears
+                    # in the same segment, or the reap tick
+                    # would kill the serving child as an orphan.
+                    self._survivors = [
+                        candidate for candidate in self._survivors
+                        if candidate is not child]
                     self._last_error = None
                     self._health_probe_failures = 0
                     self._recovery_blocked_by_survivor = False
@@ -6501,9 +6757,32 @@ class SidecarSupervisor:
                             "held after kill (pump threads "
                             "alive); manual restart required"
                         )[:300]
+                else:
+                    # Clean kill: the 135B standing entry has
+                    # nothing left to own.
+                    self._clear_containment_survivor(child)
                 return False
-            if running_changed:
-                self._notify_state(SupervisorState.RUNNING)
+            # Owner before notify (131B): this install
+            # notified RUNNING on the monitor thread itself,
+            # with the descendant capture and the 77B
+            # global-estop fence below after that notify --
+            # the observer is user code that can block, and
+            # while it blocked the one crash/probe owner was
+            # stuck in that user code: a second crash of the
+            # respawned child rested RUNNING over a corpse
+            # with no recovery, a global stop landing in
+            # this post-install segment was never fenced
+            # (fresh child RUNNING under it), and no capture
+            # recorded the new tree. Capture and fence first
+            # (a fenced install notifies its RESTARTING /
+            # FAILED truth instead of the transient
+            # RUNNING), then stand a successor owning the
+            # installed child -- probe, crash recovery and
+            # reap alike, so no live survivor gates it --
+            # and only then notify; this thread exits
+            # instead of double-owning beside the successor.
+            # No successor standing keeps ownership here
+            # after the notify as before.
             self._capture_descendants(child.proc)
             if self._global_estop_active():
                 # Global stop landed in the post-install
@@ -6578,6 +6857,12 @@ class SidecarSupervisor:
                     # thread exits instead of double-owning.
                     return False
                 continue
+            if running_changed:
+                handed_off = self._stand_monitor_successor(
+                    generation, recovery_owed=True)
+                self._notify_state(SupervisorState.RUNNING)
+                if handed_off:
+                    return False
             return True
         if self._generation_current(generation):
             logger.error(

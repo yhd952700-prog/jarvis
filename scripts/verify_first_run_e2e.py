@@ -20,16 +20,21 @@
 7. 杀掉进程、用同一数据目录重启，再对话一次（证明 Key 仍在、无需重填）；
 8. 用错误 Key 测试连接，确认提示能说清是“Key 无效”而不是笼统失败。
 
-被吊销 / 额度耗尽的 Key 无法凭空取得，本脚本会明确打印“未用真实 Key 验证”，
-这两类由 ``tests/test_gateway_models_api.py`` 的归类单测覆盖（402→额度耗尽，
-401+revoked/deactivated→已吊销）。
+被吊销 / 额度耗尽的 Key 结构性无法在 CI 凭空取得（没有真实被吊销的 Key、
+也不能真把账户额度耗尽），这两类不属本脚本的 E2E 判定面：归类逻辑由
+``tests/test_gateway_models_api.py`` 的归类单测覆盖（402→额度耗尽，
+401+revoked/deactivated→已吊销）。本脚本会把这两项单列为
+``[UNIT-COVERED]`` 如实打印“未用真实 Key 验证、由单测覆盖”，
+**不**宣称它们 E2E 实测通过，也不计入 E2E 未验证——否则首装判定
+永远失败、真回归反而被永久红淹没。
 
 全程不手工改配置、不手工写数据库；数据目录由脚本用环境变量指向临时目录，
 测试结束后删除（``--keep`` 可保留以便排查）。
 
-退出码：0 = 全项验证通过；1 = 有真实失败；3 = 未完全验证（NOT VERIFIED）。
-缺 console/dist、或无法凭空取得被吊销/额度耗尽的真实 Key 时，本脚本**永远不会**
-宣称 PASS —— 它会逐项打印哪几项没拿到证据、为什么，并以 3 退出。
+退出码：0 = 全部 E2E 检查通过（单测覆盖项另行列明，不冒充 E2E 实测）；
+1 = 有真实失败；3 = 未完全验证（NOT VERIFIED）。
+真属 E2E 面、却在本环境无法取得证据的检查（例如缺 console/dist）
+仍逐项打印哪几项没拿到证据、为什么，并以 3 退出，**永远不会**宣称 PASS。
 """
 
 from __future__ import annotations
@@ -56,10 +61,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 class Checks:
     def __init__(self) -> None:
         self.failures: list[str] = []
-        #: (name, reason) for checks that could not obtain evidence here.
-        #: Kept as pairs so the final NOT VERIFIED report can say *why*, not
-        #: just count them.
+        #: (name, reason) for E2E checks that could not obtain evidence
+        #: here. Kept as pairs so the final NOT VERIFIED report can say
+        #: *why*, not just count them. Any entry here means exit 3.
         self.skips: list[tuple[str, str]] = []
+        #: (name, reason) for items structurally outside the E2E surface
+        #: (a real revoked / quota-exhausted key cannot be obtained in
+        #: CI) whose classification logic is covered by unit tests.
+        #: Listed honestly in the report, never claimed as E2E-verified,
+        #: and not counted as E2E NOT VERIFIED.
+        self.unit_covered: list[tuple[str, str]] = []
 
     def ok(self, name: str, detail: str, elapsed_ms: Optional[float] = None) -> None:
         suffix = f"  ({elapsed_ms:.0f} ms)" if elapsed_ms is not None else ""
@@ -72,6 +83,10 @@ class Checks:
     def skip(self, name: str, detail: str) -> None:
         self.skips.append((name, detail))
         print(f"  [SKIP] {name}\n         {detail}")
+
+    def unit_covered_item(self, name: str, detail: str) -> None:
+        self.unit_covered.append((name, detail))
+        print(f"  [UNIT-COVERED] {name}\n         {detail}")
 
 
 def _free_port() -> int:
@@ -472,8 +487,22 @@ def _plain_key_absent(data_dir: Path, api_key: str, checks: Checks) -> None:
 
 
 def _report(checks: Checks) -> int:
-    """Final verdict: 0 = PASS, 1 = FAIL, 3 = NOT VERIFIED (never a pass)."""
+    """Final verdict: 0 = E2E PASS, 1 = FAIL, 3 = NOT VERIFIED.
+
+    Unit-covered items (revoked / quota-exhausted key classification)
+    are outside the E2E surface: they are listed as covered by unit
+    tests, never claimed as E2E-verified, and do not turn an otherwise
+    fully-evidenced E2E run into NOT VERIFIED. A genuine E2E skip
+    still exits 3; a genuine failure still exits 1.
+    """
     print("\n" + "=" * 60)
+    if checks.unit_covered:
+        print(
+            f"  单测覆盖项（{len(checks.unit_covered)} 项，未在本脚本用真实 Key "
+            "验证，不宣称 E2E 实测通过）："
+        )
+        for name, reason in checks.unit_covered:
+            print(f"  - {name}: {reason}")
     if checks.failures:
         print(f"结果：FAIL（{len(checks.failures)} 项失败，{len(checks.skips)} 项未验证）")
         for name in checks.failures:
@@ -481,8 +510,9 @@ def _report(checks: Checks) -> int:
         return 1
     if checks.skips:
         # A skip is NOT a pass. This script can never claim PASS while some
-        # check could not obtain real evidence in this environment -- exit 3
-        # makes that visible to CI instead of hiding it behind a green tick.
+        # E2E check could not obtain real evidence in this environment --
+        # exit 3 makes that visible to CI instead of hiding it behind a
+        # green tick.
         print(
             f"结果：NOT VERIFIED（未完全验证：{len(checks.skips)} 项无法在本环境取得证据）"
         )
@@ -490,7 +520,14 @@ def _report(checks: Checks) -> int:
         for name, reason in checks.skips:
             print(f"  - {name}: {reason}")
         return 3
-    print("结果：PASS（0 项失败，0 项未验证）")
+    print(
+        "结果：PASS（E2E 检查 0 项失败，0 项未验证"
+        + (
+            f"；另 {len(checks.unit_covered)} 项由单测覆盖，见上）"
+            if checks.unit_covered
+            else "）"
+        )
+    )
     return 0
 
 
@@ -586,15 +623,17 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
 
         print("\n[8] 错误 Key 的提示")
         _wrong_key_probe(base, token2, preset, checks)
-        checks.skip(
+        checks.unit_covered_item(
             "被吊销的 Key",
-            "无法凭空获得真实被吊销的 Key；归类逻辑（401+revoked/deactivated -> key_revoked）"
-            "由 tests/test_gateway_models_api.py 覆盖",
+            "结构性无法在 CI 取得真实被吊销的 Key，未用真实 Key 验证；"
+            "归类逻辑（401+revoked/deactivated -> key_revoked）"
+            "由 tests/test_gateway_models_api.py 单测覆盖",
         )
-        checks.skip(
+        checks.unit_covered_item(
             "额度耗尽的 Key",
-            "无法凭空耗尽真实账户额度；归类逻辑（402 / insufficient balance -> quota_exhausted）"
-            "由 tests/test_gateway_models_api.py 覆盖",
+            "结构性无法在 CI 耗尽真实账户额度，未用真实 Key 验证；"
+            "归类逻辑（402 / insufficient balance -> quota_exhausted）"
+            "由 tests/test_gateway_models_api.py 单测覆盖",
         )
     finally:
         if gateway is not None:

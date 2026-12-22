@@ -364,6 +364,15 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "employees.quality": _op_method(1),
     "team.summary": _op_method(1),
     "upstream.error": _op_method(1),
+    "file.classify": _op_method(1),
+    "model.failure": _op_method(1),
+    "difficulty.classify": _op_method(1),
+    "perception.judgement": _op_method(1),
+    "rebuttal.judgement": _op_method(1),
+    "routine.config": _op_method(1),
+    "office.layout": _op_method(1),
+    "registry.fields": _op_method(1),
+    "scenario.validation": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

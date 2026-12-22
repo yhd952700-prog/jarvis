@@ -47,14 +47,17 @@ NO_EVIDENCE_TEXT = "没找到依据"
 NOT_FOUND_PREFIX = "查不到"
 
 # --------------------------------------------------------------------- §1 难度
-#: 明确要求深度思考的说法：出现即判“难”（不用看长度与其它词）。
+#: 词目录只作 typed-fact 提取；判定唯一权威是双引擎 TS 核心
+#: ``sidecar/src/difficulty-judgement.ts``（IPC ``difficulty.classify``，
+#: global_legacy 信封，第一百三十三批 A）。
+#: 明确要求深度思考的说法目录（命中词表进 IPC，判定在 TS 核心）。
 _HARD_EXPLICIT = (
     "深度分析", "深入分析", "仔细分析", "认真分析", "详细分析",
     "好好想想", "认真想想", "深度思考", "深入思考",
     "详细推导", "仔细推导", "慢慢想", "想清楚再说",
 )
 
-#: 多步推理 / 对比 / 分析类关键词（规则判断，不假装有个打分模型）。
+#: 多步推理 / 对比 / 分析类关键词目录（同上，只采命中事实）。
 _HARD_KEYWORDS = (
     "多步", "分几步", "分步骤", "步骤", "先", "再",
     "对比", "比较", "分析", "为什么", "权衡", "利弊",
@@ -62,43 +65,48 @@ _HARD_KEYWORDS = (
     "决策", "多方案", "几种方案", "哪个更好", "该选哪个",
 )
 
-#: 判“难”的长度线：长问题 + 一个推理词 = 难（短问题要两个推理词才算）。
-_HARD_MIN_CHARS = 400
-
 
 def classify_difficulty(text: str) -> Dict[str, Any]:
     """难度判断（确定性规则，不假装有个打分模型）。
 
-    判“难”（``hard``）当且仅当满足其一：
-
-    * 明确要求深度分析（见 ``_HARD_EXPLICIT``）；
-    * 出现 ≥2 个不同的推理关键词（见 ``_HARD_KEYWORDS``）；
-    * 长度 ≥400 字且出现 ≥1 个推理关键词。
-
-    其余一律判“日常”（``daily``）。返回决定 + 命中的规则（可测、可复核）。
+    判定唯一权威是双引擎 TS 核心（见上）；本函数只是适配层，
+    不再保留 Python 判定副本——只采 typed facts（命中明确词/
+    推理关键词目录词表、文本长度、文本转换错误 outcome）进
+    IPC，问题原文不进 IPC。核心不可用时调用抛错 fail-closed，
+    绝不回落本地判定编造难度。返回决定 + 命中的规则。
     """
-    body = str(text or "")
-    matched_explicit = [word for word in _HARD_EXPLICIT if word in body]
-    matched_keywords = [word for word in _HARD_KEYWORDS if word in body]
-    reasons: List[str] = []
-    if matched_explicit:
-        reasons.append(f"明确要求深度思考：{','.join(matched_explicit)}")
-    if len(matched_keywords) >= 2:
-        reasons.append(f"含多个推理关键词：{','.join(matched_keywords)}")
-    if len(body) >= _HARD_MIN_CHARS and matched_keywords:
-        reasons.append(
-            f"问题较长（{len(body)} 字）且含推理关键词：{','.join(matched_keywords)}"
-        )
-    level = "hard" if reasons else "daily"
-    if level == "daily":
-        reasons.append("没命中难度规则，走日常模型")
-    return {
-        "level": level,
-        "reasons": reasons,
-        "matched_explicit": matched_explicit,
-        "matched_keywords": matched_keywords,
-        "length": len(body),
-    }
+    from src.dual_engine import difficulty as _contract
+
+    text_error: BaseException | None = None
+    try:
+        body = str(text or "")
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        body = ""
+        text_error = err
+    verdict = _contract.judge("classify", _contract.GLOBAL_SPACE, {
+        "matched_explicit": (
+            [] if text_error is not None
+            else [word for word in _HARD_EXPLICIT if word in body]),
+        "matched_keywords": (
+            [] if text_error is not None
+            else [word for word in _HARD_KEYWORDS if word in body]),
+        "length": 0 if text_error is not None else len(body),
+        "text_error": text_error is not None,
+    })
+    if verdict.get("source") == "error":
+        assert text_error is not None
+        raise text_error
+    if verdict.get("source") == "judged":
+        return {
+            "level": str(verdict["level"]),
+            "reasons": [str(reason) for reason in verdict["reasons"]],
+            "matched_explicit": [
+                str(word) for word in verdict["matched_explicit"]],
+            "matched_keywords": [
+                str(word) for word in verdict["matched_keywords"]],
+            "length": int(verdict["length"]),
+        }
+    raise RuntimeError(f"difficulty core verdict drift: {verdict!r}")
 
 
 #: 难度 → 目标模型（预设 id 与展示名；Key 由 Hughes 自己填，不在这里出现）。
@@ -296,8 +304,18 @@ def structure_reply(text: str, sources: Optional[Sequence[Any]] = None) -> Struc
 #: 已核实的事实：subject（说的是什么）+ value（核实的值）+ source（出处）。
 #: 只认这种结构化事实——自由文本的深层语义冲突需要模型判断，本函数
 #: 不假装能读懂一切（见 docs/a3r-reasoning-rebuttal.md）。
-Fact = Dict[str, Any]
+Fact = dict[str, Any]
 
+#: 反驳判定唯一权威是双引擎 TS 核心
+#: ``sidecar/src/rebuttal-judgement.ts``（IPC ``rebuttal.judgement``，
+#: global_legacy 信封，第一百三十五批 A）。下面正则目录只作 typed-fact
+#: 提取；判定（风险旗标选取、事实冲突优先序、触发条件、呈现小节选取、
+#: 群聊胜负/未定论选取）全在 TS 核心，Python 旧判定已删除，本段只是
+#: 薄适配：只采 typed facts（正则命中布尔、金额数值与单位类、预算
+#: 数值、数字串、逐条命中/在位布尔、不透明 subject/value 组序号、
+#: 转换错误 outcome）进 IPC，用户原文/事实 subject-value-source/
+#: 错路 pattern 与 why/Bot 名与说法原文不进 IPC 本地回填。核心不可用
+#: 时调用抛错 fail-closed，绝不回落本地判定编造反驳结论。
 #: 删重要东西的说法：删/清空/格式化 + 重要/全部/所有/数据库/代码/备份。
 _DELETE_RE = re.compile(
     r"(删|删除|清空|格式化|format)\s*(掉|除|了)?\s*"
@@ -307,98 +325,317 @@ _DELETE_SCOPE_RE = re.compile(r"(删|删除|清空|格式化).{0,12}(重要|全�
 
 #: 金额：数字 + 元/块/万（只认阿拉伯数字，不猜中文大写金额）。
 _MONEY_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(元|块|万元|万)")
+_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def _rebuttal_judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import rebuttal as _contract
+
+    return _contract.judge(method, _contract.GLOBAL_SPACE, params)
+
+
+def _num_fact(value: float) -> dict[str, Any]:
+    import math
+
+    if math.isnan(value):
+        return {"kind": "nan"}
+    if math.isinf(value):
+        return {"kind": "inf", "sign": -1 if value < 0 else 1}
+    return {"kind": "finite", "value": value}
+
+
+def _text_fact(user_text: Any) -> tuple:
+    try:
+        return str(user_text or ""), None
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        return "", err
+
+
+def _raise_verdict_error(verdict: dict[str, Any],
+                         errors: dict[tuple, BaseException]) -> None:
+    key = (str(verdict.get("fact")), int(verdict.get("index", -1)))
+    err = errors.get(key)
+    if err is not None:
+        raise err
+    raise RuntimeError(f"rebuttal core verdict drift: {verdict!r}")
+
+
+def _risk_facts(text: str, budget: Any,
+                known_bad_paths: Any) -> tuple:
+    """采风险 typed facts；原文/错路文案留本地回填。"""
+    errors: dict[tuple, BaseException] = {}
+    money_matches = list(_MONEY_RE.finditer(text))
+    budget_present = budget is not None
+    budget_float_error = False
+    budget_format_error = False
+    budget_value = None
+    budget_format_text = ""
+    if budget_present and money_matches:
+        try:
+            budget_value = _num_fact(float(budget))
+        except BaseException as err:  # noqa: BLE001 - error outcome fact
+            budget_float_error = True
+            errors[("budget_float", -1)] = err
+        if not budget_float_error:
+            try:
+                budget_format_text = format(budget, "g")
+            except BaseException as err:  # noqa: BLE001
+                budget_format_error = True
+                errors[("budget_format", -1)] = err
+    known_facts: list[dict[str, Any]] = []
+    known_detail: list[str] = []
+    known_alternative: list[str] = []
+    iter_error_index = -1
+    try:
+        iterator = iter(known_bad_paths or [])
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        iterator = None
+        iter_error_index = 0
+        errors[("known_iter", 0)] = err
+    if iterator is not None:
+        while True:
+            try:
+                entry = next(iterator)
+            except StopIteration:
+                break
+            except BaseException as err:  # noqa: BLE001
+                iter_error_index = len(known_facts)
+                errors[("known_iter", iter_error_index)] = err
+                break
+            index = len(known_facts)
+            fact: dict[str, Any] = {
+                "error": False, "pattern_present": False,
+                "pattern_hit": False, "why_error": False,
+                "why_present": False, "alt_error": False,
+                "alt_present": False,
+            }
+            detail = ""
+            alternative = ""
+            try:
+                pattern = str((entry or {}).get("pattern") or "")
+            except BaseException as err:  # noqa: BLE001
+                fact["error"] = True
+                errors[("known_entry", index)] = err
+                pattern = ""
+            fact["pattern_present"] = bool(pattern)
+            fact["pattern_hit"] = bool(pattern) and pattern in text
+            if fact["pattern_hit"]:
+                try:
+                    why_raw = entry.get("why")
+                    fact["why_present"] = bool(why_raw)
+                    detail = (str(why_raw) if fact["why_present"]
+                              else f"“{pattern}”是已知的错路")
+                except BaseException as err:  # noqa: BLE001
+                    fact["why_error"] = True
+                    errors[("known_why", index)] = err
+                if not fact["why_error"]:
+                    try:
+                        alt_raw = entry.get("alternative")
+                        fact["alt_present"] = bool(alt_raw)
+                        alternative = (str(alt_raw) if fact["alt_present"]
+                                       else "换一条路走")
+                    except BaseException as err:  # noqa: BLE001
+                        fact["alt_error"] = True
+                        errors[("known_alt", index)] = err
+            known_facts.append(fact)
+            known_detail.append(detail)
+            known_alternative.append(alternative)
+            if fact["error"]:
+                break
+    facts = {
+        "text_error": False,
+        "delete_scope_hit": bool(_DELETE_SCOPE_RE.search(text)),
+        "delete_hit": bool(_DELETE_RE.search(text)),
+        "scope_word_hit": bool(
+            re.search(r"(重要|全部|所有|数据库|备份)", text)),
+        "budget_present": budget_present,
+        "budget_float_error": budget_float_error,
+        "budget_value": budget_value,
+        "budget_format_error": budget_format_error,
+        "money": [
+            {
+                "amount": _num_fact(
+                    float(match.group(1).replace(",", ""))),
+                "wan": match.group(2) in ("万元", "万"),
+            }
+            for match in money_matches
+        ],
+        "known_iter_error_index": iter_error_index,
+        "known": known_facts,
+    }
+    local = {
+        "money_texts": [match.group(0) for match in money_matches],
+        "budget_format_text": budget_format_text,
+        "known_detail": known_detail,
+        "known_alternative": known_alternative,
+    }
+    return facts, local, errors
+
+
+def _flag_out(flag: dict[str, Any], local: dict[str, Any]) -> dict[str, Any]:
+    kind = str(flag["kind"])
+    if kind == "delete_important":
+        return {
+            "kind": kind,
+            "detail": "要删重要/全部的东西（删文件、删数据库、清空都是大事）",
+            "alternative": "先备份再删，或者先删一份不重要的试试，确认没问题再继续",
+        }
+    if kind == "overspend":
+        match_text = local["money_texts"][int(flag["match_index"])]
+        budget_text = local["budget_format_text"]
+        return {
+            "kind": kind,
+            "detail": f"提到的 {match_text} 超过预算 {budget_text} 元",
+            "alternative": f"先控制在预算 {budget_text} 元以内，超出的部分另外再定",
+        }
+    index = int(flag["entry_index"])
+    return {
+        "kind": kind,
+        "detail": local["known_detail"][index],
+        "alternative": local["known_alternative"][index],
+    }
 
 
 def assess_risk(
     user_text: str,
     *,
-    budget: Optional[float] = None,
-    known_bad_paths: Optional[Sequence[Dict[str, Any]]] = None,
-) -> List[Dict[str, Any]]:
+    budget: float | None = None,
+    known_bad_paths: Sequence[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     """风险评估（规则级，只认三类显式信号，不猜）：
 
     * ``delete_important``：要删重要/全部的东西；
     * ``overspend``：提到的金额超过给定的预算（``budget`` 不传时不判）；
     * ``known_wrong_path``：撞上调用方给定的已知错路清单（清单由调用方
       维护，本函数不自己编“错路”）。
+
+    判定唯一权威是双引擎 TS 核心（见上）；本函数只是适配层。
     """
-    text = str(user_text or "")
-    flags: List[Dict[str, Any]] = []
-    if _DELETE_SCOPE_RE.search(text) or (
-        _DELETE_RE.search(text) and re.search(r"(重要|全部|所有|数据库|备份)", text)
-    ):
-        flags.append(
-            {
-                "kind": "delete_important",
-                "detail": "要删重要/全部的东西（删文件、删数据库、清空都是大事）",
-                "alternative": "先备份再删，或者先删一份不重要的试试，确认没问题再继续",
-            }
-        )
-    if budget is not None:
-        for match in _MONEY_RE.finditer(text):
-            amount = float(match.group(1).replace(",", ""))
-            if match.group(2) in ("万元", "万"):
-                amount *= 10000
-            if amount > float(budget):
-                flags.append(
-                    {
-                        "kind": "overspend",
-                        "detail": f"提到的 {match.group(0)} 超过预算 {budget:g} 元",
-                        "alternative": f"先控制在预算 {budget:g} 元以内，超出的部分另外再定",
-                    }
-                )
+    text, text_error = _text_fact(user_text)
+    if text_error is not None:
+        facts, local, errors = {}, {}, {}
+    else:
+        facts, local, errors = _risk_facts(text, budget, known_bad_paths)
+    facts["text_error"] = text_error is not None
+    if text_error is not None:
+        errors[("text", -1)] = text_error
+    verdict = _rebuttal_judge("risk", facts)
+    if verdict.get("source") == "error":
+        _raise_verdict_error(verdict, errors)
+    if verdict.get("source") == "judged":
+        return [_flag_out(flag, local) for flag in verdict["flags"]]
+    raise RuntimeError(f"rebuttal core verdict drift: {verdict!r}")
+
+
+def _conflict_facts(text: str, facts_in: Any) -> tuple:
+    """采事实冲突 typed facts；subject/value/source 留本地回填。"""
+    errors: dict[tuple, BaseException] = {}
+    fact_facts: list[dict[str, Any]] = []
+    local: list[tuple] = []
+    iter_error_index = -1
+    try:
+        iterator = iter(facts_in or [])
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        iterator = None
+        iter_error_index = 0
+        errors[("facts_iter", 0)] = err
+    if iterator is not None:
+        while True:
+            try:
+                fact = next(iterator)
+            except StopIteration:
                 break
-    for entry in known_bad_paths or []:
-        pattern = str((entry or {}).get("pattern") or "")
-        if pattern and pattern in text:
-            flags.append(
-                {
-                    "kind": "known_wrong_path",
-                    "detail": str(entry.get("why") or f"“{pattern}”是已知的错路"),
-                    "alternative": str(entry.get("alternative") or "换一条路走"),
-                }
-            )
-    return flags
+            except BaseException as err:  # noqa: BLE001
+                iter_error_index = len(fact_facts)
+                errors[("facts_iter", iter_error_index)] = err
+                break
+            index = len(fact_facts)
+            subject = value = source = ""
+            error = False
+            try:
+                subject = str((fact or {}).get("subject") or "").strip()
+                value = str((fact or {}).get("value") or "").strip()
+                source = str((fact or {}).get("source") or "").strip()
+            except BaseException as err:  # noqa: BLE001
+                error = True
+                errors[("fact_entry", index)] = err
+            negation_hit = False
+            if subject and not error:
+                negation_hit = bool(
+                    re.search(
+                        rf"(不是|没有|不对|不该|没)\s*.{{0,6}}"
+                        rf"{re.escape(subject)}", text)
+                    or re.search(
+                        rf"{re.escape(subject)}.{{0,6}}"
+                        rf"(不是|没有|不对|不存在)", text))
+            fact_facts.append({
+                "error": error,
+                "subject_present": bool(subject),
+                "subject_in_text": bool(subject) and subject in text,
+                "numbers_in_value": _NUMBER_RE.findall(value),
+                "negation_hit": negation_hit,
+                "source_present": bool(source),
+            })
+            local.append((subject, value, source))
+            if error:
+                break
+    facts = {
+        "text_error": False,
+        "numbers_in_text": _NUMBER_RE.findall(text),
+        "facts_iter_error_index": iter_error_index,
+        "facts": fact_facts,
+    }
+    return facts, local, errors
 
 
-def check_fact_conflict(user_text: str, facts: Sequence[Fact]) -> Optional[Dict[str, Any]]:
+def _conflict_out(conflict: dict[str, Any], local: list[tuple],
+                  numbers_in_text: list[str]) -> dict[str, Any]:
+    subject, value, source = local[int(conflict["fact_index"])]
+    source_out = source if conflict["source_present"] else "（没写出处）"
+    if conflict["kind"] == "numeric":
+        user_value = numbers_in_text[0]
+        detail = (f"关于“{subject}”，已核实的是 {value}，"
+                  f"你说的数字是 {user_value}，对不上")
+    else:
+        user_value = "否定"
+        detail = (f"关于“{subject}”，已核实的是 {value}，"
+                  f"你说的跟它反着")
+    return {
+        "subject": subject,
+        "fact_value": value,
+        "user_value": user_value,
+        "source": source_out,
+        "detail": detail,
+    }
+
+
+def check_fact_conflict(user_text: str, facts: Sequence[Fact]) -> dict[str, Any] | None:
     """事实冲突检查（只认结构化事实 ``subject + value + source``）：
 
     * 数字对不上：事实里有数字、用户说法里对同一 subject 说了另一个数字；
     * 否定对不上：事实肯定某事存在/是某值，用户说“不是/没有/不对”。
 
     没命中返回 None（不触发）。自由文本的深层语义冲突不在此列——
-    需要模型判断时本函数不判、不假装判了。
+    需要模型判断时本函数不判、不假装判了。判定唯一权威是双引擎
+    TS 核心（见上）；本函数只是适配层。
     """
-    text = str(user_text or "")
-    for fact in facts or []:
-        subject = str((fact or {}).get("subject") or "").strip()
-        value = str((fact or {}).get("value") or "").strip()
-        source = str((fact or {}).get("source") or "").strip()
-        if not subject or subject not in text:
-            continue
-        numbers_in_value = re.findall(r"\d[\d,]*(?:\.\d+)?", value)
-        numbers_in_text = re.findall(r"\d[\d,]*(?:\.\d+)?", text)
-        if numbers_in_value and numbers_in_text:
-            if set(numbers_in_value).isdisjoint(set(numbers_in_text)):
-                return {
-                    "subject": subject,
-                    "fact_value": value,
-                    "user_value": numbers_in_text[0],
-                    "source": source or "（没写出处）",
-                    "detail": f"关于“{subject}”，已核实的是 {value}，你说的数字是 {numbers_in_text[0]}，对不上",
-                }
-        if re.search(rf"(不是|没有|不对|不该|没)\s*.{{0,6}}{re.escape(subject)}", text) or re.search(
-            rf"{re.escape(subject)}.{{0,6}}(不是|没有|不对|不存在)", text
-        ):
-            return {
-                "subject": subject,
-                "fact_value": value,
-                "user_value": "否定",
-                "source": source or "（没写出处）",
-                "detail": f"关于“{subject}”，已核实的是 {value}，你说的跟它反着",
-            }
-    return None
+    text, text_error = _text_fact(user_text)
+    if text_error is not None:
+        fact_facts, local, errors = {"numbers_in_text": []}, [], {}
+    else:
+        fact_facts, local, errors = _conflict_facts(text, facts)
+    fact_facts["text_error"] = text_error is not None
+    if text_error is not None:
+        errors[("text", -1)] = text_error
+    verdict = _rebuttal_judge("conflict", fact_facts)
+    if verdict.get("source") == "error":
+        _raise_verdict_error(verdict, errors)
+    if verdict.get("source") == "judged":
+        if verdict["conflict"] is None:
+            return None
+        return _conflict_out(verdict["conflict"], local,
+                             fact_facts["numbers_in_text"])
+    raise RuntimeError(f"rebuttal core verdict drift: {verdict!r}")
 
 
 @dataclass
@@ -408,12 +645,12 @@ class RebuttalDecision:
     triggered: bool
     condition: str = ""  # "fact_conflict" / "risk" / ""
     explanation: str = ""
-    reasons: List[str] = field(default_factory=list)
-    evidence: List[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+    evidence: list[str] = field(default_factory=list)
     alternative: str = ""
-    risk_flags: List[Dict[str, Any]] = field(default_factory=list)
+    risk_flags: list[dict[str, Any]] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "triggered": self.triggered,
             "condition": self.condition,
@@ -429,39 +666,79 @@ def evaluate_rebuttal(
     user_text: str,
     *,
     facts: Optional[Sequence[Fact]] = None,
-    budget: Optional[float] = None,
-    known_bad_paths: Optional[Sequence[Dict[str, Any]]] = None,
+    budget: float | None = None,
+    known_bad_paths: Sequence[dict[str, Any]] | None = None,
 ) -> RebuttalDecision:
     """反驳判定：两个条件满足其一就触发，都不满足不触发、不没事反驳。
 
     (a) Hughes 的说法和已核实的事实/数据冲突；
     (b) 他的决定按现有信息推断会带来明显损失、风险或走弯路
         （删重要文件、花超预算、走已知的错路）。
+
+    判定唯一权威是双引擎 TS 核心（见上）；本函数只是适配层。
     """
-    text = str(user_text or "")
-    conflict = check_fact_conflict(text, facts or [])
-    if conflict is not None:
+    text, text_error = _text_fact(user_text)
+    if text_error is not None:
+        conflict_facts = {"numbers_in_text": []}
+        conflict_local, conflict_errors = [], {}
+    else:
+        conflict_facts, conflict_local, conflict_errors = _conflict_facts(
+            text, facts or [])
+    conflict_has_error = bool(conflict_errors) or text_error is not None
+    if conflict_has_error:
+        risk_facts, risk_local, risk_errors = {}, {}, {}
+    else:
+        risk_facts, risk_local, risk_errors = _risk_facts(
+            text, budget, known_bad_paths)
+    errors: dict[tuple, BaseException] = {}
+    for (fact, index), err in conflict_errors.items():
+        errors[("conflict", fact, index)] = err
+    for (fact, index), err in risk_errors.items():
+        errors[("risk", fact, index)] = err
+    if text_error is not None:
+        errors[("conflict", "text", -1)] = text_error
+    verdict = _rebuttal_judge("evaluate", {
+        "text_error": text_error is not None,
+        "conflict": conflict_facts,
+        "risk": risk_facts,
+    })
+    if verdict.get("source") == "error":
+        key = (str(verdict.get("phase")), str(verdict.get("fact")),
+               int(verdict.get("index", -1)))
+        err = errors.get(key)
+        if err is not None:
+            raise err
+        raise RuntimeError(f"rebuttal core verdict drift: {verdict!r}")
+    if verdict.get("source") != "judged":
+        raise RuntimeError(f"rebuttal core verdict drift: {verdict!r}")
+    if not verdict["triggered"]:
+        return RebuttalDecision(triggered=False)
+    if verdict["condition"] == "fact_conflict":
+        conflict = _conflict_out(verdict["conflict"], conflict_local,
+                                 conflict_facts["numbers_in_text"])
         return RebuttalDecision(
             triggered=True,
             condition="fact_conflict",
             explanation=conflict["detail"],
-            reasons=[f"已核实的事实是：{conflict['subject']}是 {conflict['fact_value']}"],
-            evidence=[conflict["source"]] if conflict["source"] != "（没写出处）" else [NO_EVIDENCE_TEXT],
-            alternative=f"按已核实的数据来：{conflict['subject']}是 {conflict['fact_value']}，你看这样行不行",
+            reasons=[f"已核实的事实是：{conflict['subject']}是 "
+                     f"{conflict['fact_value']}"],
+            evidence=([conflict["source"]]
+                      if conflict["source"] != "（没写出处）"
+                      else [NO_EVIDENCE_TEXT]),
+            alternative=(f"按已核实的数据来：{conflict['subject']}是 "
+                         f"{conflict['fact_value']}，你看这样行不行"),
         )
-    flags = assess_risk(text, budget=budget, known_bad_paths=known_bad_paths)
-    if flags:
-        first = flags[0]
-        return RebuttalDecision(
-            triggered=True,
-            condition="risk",
-            explanation=first["detail"],
-            reasons=[first["detail"]],
-            evidence=[NO_EVIDENCE_TEXT],
-            alternative=first["alternative"],
-            risk_flags=flags,
-        )
-    return RebuttalDecision(triggered=False)
+    flags = [_flag_out(flag, risk_local) for flag in verdict["flags"]]
+    first = flags[0]
+    return RebuttalDecision(
+        triggered=True,
+        condition="risk",
+        explanation=first["detail"],
+        reasons=[first["detail"]],
+        evidence=[NO_EVIDENCE_TEXT],
+        alternative=first["alternative"],
+        risk_flags=flags,
+    )
 
 
 def format_rebuttal(decision: RebuttalDecision) -> str:
@@ -469,18 +746,75 @@ def format_rebuttal(decision: RebuttalDecision) -> str:
 
     语气直接但客气，就事论事，不抬杠、不说教，只针对事不针对人。
     没触发时返回空串（调用方不要对着没触发的判定硬凑一句反驳）。
+    小节选取判定唯一权威是双引擎 TS 核心（见上）；本函数只是适配层。
     """
-    if not decision.triggered:
+    errors: dict[tuple, BaseException] = {}
+    facts: dict[str, Any] = {
+        "triggered_error": False, "triggered": False,
+        "explanation_error": False, "reasons_error": False,
+        "evidence_error": False, "alternative_error": False,
+        "reasons_present": False, "evidence_present": False,
+        "evidence_is_no_evidence": False, "alternative_present": False,
+    }
+    explanation = reasons_text = evidence_text = alternative_text = ""
+    try:
+        facts["triggered"] = bool(decision.triggered)
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        facts["triggered_error"] = True
+        errors[("triggered", -1)] = err
+    if facts["triggered"]:
+        try:
+            explanation = str(decision.explanation)
+        except BaseException as err:  # noqa: BLE001
+            facts["explanation_error"] = True
+            errors[("explanation", -1)] = err
+        if not facts["explanation_error"]:
+            try:
+                raw_reasons = decision.reasons
+                facts["reasons_present"] = bool(raw_reasons)
+                if facts["reasons_present"]:
+                    reasons_text = "；".join(raw_reasons)
+            except BaseException as err:  # noqa: BLE001
+                facts["reasons_error"] = True
+                errors[("reasons", -1)] = err
+        if not facts["explanation_error"] and not facts["reasons_error"]:
+            try:
+                raw_evidence = decision.evidence
+                facts["evidence_present"] = bool(raw_evidence)
+                facts["evidence_is_no_evidence"] = (
+                    raw_evidence == [NO_EVIDENCE_TEXT])
+                if (facts["evidence_present"]
+                        and not facts["evidence_is_no_evidence"]):
+                    evidence_text = "；".join(raw_evidence)
+            except BaseException as err:  # noqa: BLE001
+                facts["evidence_error"] = True
+                errors[("evidence", -1)] = err
+        if (not facts["explanation_error"] and not facts["reasons_error"]
+                and not facts["evidence_error"]):
+            try:
+                raw_alternative = decision.alternative
+                facts["alternative_present"] = bool(raw_alternative)
+                if facts["alternative_present"]:
+                    alternative_text = str(raw_alternative)
+            except BaseException as err:  # noqa: BLE001
+                facts["alternative_error"] = True
+                errors[("alternative", -1)] = err
+    verdict = _rebuttal_judge("format", facts)
+    if verdict.get("source") == "error":
+        _raise_verdict_error(verdict, errors)
+    if verdict.get("source") != "judged":
+        raise RuntimeError(f"rebuttal core verdict drift: {verdict!r}")
+    if verdict["empty"]:
         return ""
-    lines = [f"这不对，因为{decision.explanation}。"]
-    if decision.reasons:
-        lines.append("理由：" + "；".join(decision.reasons) + "。")
-    if decision.evidence and decision.evidence != [NO_EVIDENCE_TEXT]:
-        lines.append("依据：" + "；".join(decision.evidence) + "。")
+    lines = [f"这不对，因为{explanation}。"]
+    if verdict["show_reasons"]:
+        lines.append("理由：" + reasons_text + "。")
+    if verdict["show_evidence"]:
+        lines.append("依据：" + evidence_text + "。")
     else:
         lines.append("依据：没找到依据。")
-    if decision.alternative:
-        lines.append(f"替代方案：{decision.alternative}。")
+    if verdict["show_alternative"]:
+        lines.append(f"替代方案：{alternative_text}。")
     lines.append("你定：这样改行不行？等你点头我再继续。")
     return "\n".join(lines)
 
@@ -491,7 +825,7 @@ def record_rebuttal(
     actor: str = "jarvis",
     session_id: str = "",
     user_text: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """反驳记录可查：写进能力层审计（``a3r.rebuttal``），失败也不阻断对话。
 
     返回记录本身（含 ``audited``：审计写没写进去）。
@@ -526,7 +860,7 @@ def record_rebuttal(
 
 
 # ------------------------------------------------------------------- §6 群聊互驳
-def summarize_group_discussion(statements: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+def summarize_group_discussion(statements: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """群聊讨论汇总：Bot 们能互相反驳，最后贾维斯汇总。
 
     ``statements``：每条 ``{bot, claim, subject?, value?, sources?}``。
@@ -536,54 +870,124 @@ def summarize_group_discussion(statements: Sequence[Dict[str, Any]]) -> Dict[str
     * 同一 subject、值不同，双方都有来源或都没来源 → 记为“未定论的冲突”，
       不判谁赢，等 Hughes 定；
     * 没有冲突 → ``rebuttals`` 为空，结论写明“没有真实冲突，没有互相反驳”。
+
+    判定唯一权威是双引擎 TS 核心（见上）；本函数只是适配层，
+    Bot 名/说法原文留本地回填。
     """
-    items = [dict(item) for item in (statements or []) if isinstance(item, dict)]
-    rebuttals: List[Dict[str, Any]] = []
-    unresolved: List[Dict[str, Any]] = []
-    for i, first in enumerate(items):
-        subject = str(first.get("subject") or "").strip()
-        if not subject:
-            continue
-        for second in items[i + 1:]:
-            if str(second.get("subject") or "").strip() != subject:
-                continue
-            value_a = str(first.get("value") or first.get("claim") or "").strip()
-            value_b = str(second.get("value") or second.get("claim") or "").strip()
-            if not value_a or not value_b or value_a == value_b:
-                continue
-            sources_a = list(first.get("sources") or [])
-            sources_b = list(second.get("sources") or [])
-            detail = (
-                f"关于“{subject}”，{first.get('bot')} 说是 {value_a}，"
-                f"{second.get('bot')} 说是 {value_b}，对不上"
-            )
-            if bool(sources_a) != bool(sources_b):
-                winner = first if sources_a else second
-                loser = second if sources_a else first
-                rebuttals.append(
-                    {
-                        "from_bot": str(winner.get("bot")),
-                        "to_bot": str(loser.get("bot")),
-                        "subject": subject,
-                        "reason": detail + f"；{winner.get('bot')} 有来源，{loser.get('bot')} 没来源",
-                        "winner_value": str(winner.get("value") or winner.get("claim")),
-                        "sources": list(winner.get("sources") or []),
-                    }
-                )
-            else:
-                unresolved.append(
-                    {
-                        "bots": [str(first.get("bot")), str(second.get("bot"))],
-                        "subject": subject,
-                        "reason": detail + "；双方都有来源或都没来源，无法判定谁对",
-                    }
-                )
-    if rebuttals:
+    errors: dict[tuple, BaseException] = {}
+    items: list[dict[str, Any]] = []
+    construction_error = False
+    try:
+        items = [dict(item) for item in (statements or [])
+                 if isinstance(item, dict)]
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        construction_error = True
+        errors[("construction", -1)] = err
+        items = []
+    item_facts: list[dict[str, Any]] = []
+    local: list[dict[str, Any]] = []
+    subject_groups: dict[str, int] = {}
+    value_groups: dict[str, int] = {}
+    for index, item in enumerate(items):
+        subject = value_text = bot_text = winner_text = ""
+        sources_list: list[Any] = []
+        fact: dict[str, Any] = {
+            "subject_error": False, "subject_present": False,
+            "subject_group": -1, "value_error": False,
+            "value_present": False, "value_group": -1,
+            "sources_error": False, "sources_present": False,
+            "bot_error": False, "winner_value_error": False,
+        }
+        try:
+            subject = str(item.get("subject") or "").strip()
+        except BaseException as err:  # noqa: BLE001
+            fact["subject_error"] = True
+            errors[("subject", index)] = err
+        fact["subject_present"] = bool(subject)
+        if subject:
+            fact["subject_group"] = subject_groups.setdefault(
+                subject, len(subject_groups))
+        try:
+            value_text = str(
+                item.get("value") or item.get("claim") or "").strip()
+        except BaseException as err:  # noqa: BLE001
+            fact["value_error"] = True
+            errors[("value", index)] = err
+        fact["value_present"] = bool(value_text)
+        if value_text:
+            fact["value_group"] = value_groups.setdefault(
+                value_text, len(value_groups))
+        try:
+            sources_list = list(item.get("sources") or [])
+            fact["sources_present"] = bool(sources_list)
+        except BaseException as err:  # noqa: BLE001
+            fact["sources_error"] = True
+            errors[("sources", index)] = err
+        try:
+            bot_text = str(item.get("bot"))
+        except BaseException as err:  # noqa: BLE001
+            fact["bot_error"] = True
+            errors[("bot", index)] = err
+        try:
+            winner_text = str(item.get("value") or item.get("claim"))
+        except BaseException as err:  # noqa: BLE001
+            fact["winner_value_error"] = True
+            errors[("winner_value", index)] = err
+        item_facts.append(fact)
+        local.append({
+            "subject": subject,
+            "value": value_text,
+            "bot": bot_text,
+            "winner_value": winner_text,
+            "sources": sources_list,
+        })
+    verdict = _rebuttal_judge("group", {
+        "construction_error": construction_error,
+        "items": item_facts,
+    })
+    if verdict.get("source") == "error":
+        _raise_verdict_error(verdict, errors)
+    if verdict.get("source") != "judged":
+        raise RuntimeError(f"rebuttal core verdict drift: {verdict!r}")
+
+    def _detail(first: int, second: int) -> str:
+        return (f"关于“{local[first]['subject']}”，"
+                f"{local[first]['bot']} 说是 {local[first]['value']}，"
+                f"{local[second]['bot']} 说是 {local[second]['value']}，"
+                f"对不上")
+
+    rebuttals: list[dict[str, Any]] = []
+    for entry in verdict["rebuttals"]:
+        winner = int(entry["winner"])
+        loser = int(entry["loser"])
+        first, second = min(winner, loser), max(winner, loser)
+        rebuttals.append({
+            "from_bot": local[winner]["bot"],
+            "to_bot": local[loser]["bot"],
+            "subject": local[first]["subject"],
+            "reason": (_detail(first, second)
+                       + f"；{local[winner]['bot']} 有来源，"
+                         f"{local[loser]['bot']} 没来源"),
+            "winner_value": local[winner]["winner_value"],
+            "sources": list(local[winner]["sources"]),
+        })
+    unresolved: list[dict[str, Any]] = []
+    for entry in verdict["unresolved"]:
+        first = int(entry["first"])
+        second = int(entry["second"])
+        unresolved.append({
+            "bots": [local[first]["bot"], local[second]["bot"]],
+            "subject": local[first]["subject"],
+            "reason": (_detail(first, second)
+                       + "；双方都有来源或都没来源，无法判定谁对"),
+        })
+    if verdict["conclusion_kind"] == "rebuttals":
         conclusion = "；".join(
-            f"{item['from_bot']} 反驳了 {item['to_bot']}（{item['subject']}：以{item['winner_value']}为准）"
+            f"{item['from_bot']} 反驳了 {item['to_bot']}"
+            f"（{item['subject']}：以{item['winner_value']}为准）"
             for item in rebuttals
         )
-    elif unresolved:
+    elif verdict["conclusion_kind"] == "unresolved":
         conclusion = "有冲突但没法定论，等 Hughes 定：" + "；".join(
             f"{'和'.join(item['bots'])}在{item['subject']}上说法不同"
             for item in unresolved

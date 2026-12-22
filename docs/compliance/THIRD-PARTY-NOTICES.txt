@@ -2760,6 +2760,193 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 
++ Paperclip dual-engine file classify — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/file-classify.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  文件归类判定（发票关键词组优先、合同关键词组次之、
+  扩展名组图片/表格/文档/音频/视频/压缩包按目录序、
+  其余其他，理由串指明组首关键词/扩展名，含 lowered
+  转换错误重放语义）
+  自 Python gateway/a2b.py 移入本核
+  （Python 适配 src/dual_engine/file_classify.py，
+  仅 typed facts（逐关键词组命中布尔、逐扩展名组
+  命中布尔、lowered 错误 outcome）进 IPC，
+  文件名/路径原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造文件分组结论）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine model failure judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/model-failure-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  模型失败描述判定（额度优先、密钥次之、超时、限流、
+  未配置、其余未知，标签+下一步建议；重试建议
+  transient 命中与否两档，含文本转换错误重放语义）
+  自 Python ai/llm_support.py 移入本核
+  （Python 适配 src/dual_engine/model_failure.py，
+  仅 typed facts（逐类命中布尔、transient 命中
+  布尔、文本转换错误 outcome）进 IPC，
+  错误原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造模型失败标签）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine difficulty judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/difficulty-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  难度判定（明确深度思考词、或 ≥2 个不同推理关键词、
+  或 ≥400 字且 ≥1 个推理关键词判 hard，其余 daily，
+  reasons 文案逐字，含文本转换错误重放语义）
+  自 Python ai/reasoned_reply.py 移入本核
+  （Python 适配 src/dual_engine/difficulty.py，
+  仅 typed facts（命中目录词表、文本长度、
+  文本转换错误 outcome）进 IPC，
+  问题原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造难度等级）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine perception judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/perception-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  多模态感知判定（文本实体首命中关键词与空/理解状态、
+  OCR 实体/状态与行置信均值、语音实体/状态/置信、
+  视频帧文去重首现与时间线序含 NaN 帧时排序、
+  多源结合 part 选取与总状态、模态可用性派生与 ready 计数、
+  感知器种类选择、stub 判定、视频帧数钳制含 int 转换错误重放）
+  自 Python ai/perception.py 移入本核
+  （Python 适配 src/dual_engine/perception.py，
+  仅 typed facts（词数、关键词命中计数、文本在位、
+  行置信数值、帧时刻与文组不透明序号、
+  状态/模态等值探针、引擎可用布尔）进 IPC，
+  原文/关键词/引擎名/文件名不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造观察判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine rebuttal judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/rebuttal-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  反驳判定（风险旗标删重要/超预算首个金额匹配/已知错路、
+  结构化事实冲突数字不交先于否定且首个命中事实、
+  反驳触发事实冲突优先于风险、呈现小节选取、
+  群聊有来源方胜出与未定论选取、含转换错误重放序）
+  自 Python ai/reasoned_reply.py 移入本核
+  （Python 适配 src/dual_engine/rebuttal.py，
+  仅 typed facts（正则命中布尔、金额数值与单位类、
+  预算数值、数字串、逐条命中/在位布尔、
+  不透明 subject/value 组序号、转换错误 outcome）进 IPC，
+  用户原文/事实 subject-value-source/错路 pattern/Bot 名不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造反驳判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine routine config judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/routine-config-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  例程配置校验（执行窗口形状/范围、费用上限空/布尔/数值/上下界、
+  结算周期选取、邮件/日历触发器关键词在位/模式/分钟界、
+  计划步骤逐条检查序、E6 condition 选取、含转换错误重放）
+  自 Python tasks/routines.py 移入本核
+  （Python 适配 src/dual_engine/routine_config.py，
+  仅 typed facts（分段数、整数转换结果、
+  数值与转换错误 kind、枚举等值探针、
+  字段在位布尔、条目结构探针）进 IPC，
+  关键词/标题/步骤原文/chain_to 不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造配置判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine office layout judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/office-layout-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  办公室布局判定（设计字段白名单、嵌套业务键遍历序拒绝、
+  未知顶键、theme_color 形状、scale 转换与 0.7-1.4 界、
+  序列化大小上限、模板名校验、含转换错误重放）
+  自 Python company_space/store.py 移入本核
+  （Python 适配 src/dual_engine/office_layout.py，
+  仅 typed facts（嵌套键禁止探针、顶键已知探针与未知键
+  排序序、theme 正则探针、scale 数值、序列化长度、
+  模板探针、转换错误 outcome）进 IPC，
+  布局键名/值原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造布局判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine registry field judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/registry-field-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  注册表字段判定（吉祥物 avatar_id 白名单与 chief 专属
+  jarvis-family-00 门、memory_scope 白名单与 private
+  默认、含 str 强制转换与探针错误重放）
+  自 Python workbench/store.py 移入本核
+  （Python 适配 src/dual_engine/registry_fields.py，
+  仅 typed facts（空/custom/家族/chief 与空/已知范围
+  等值探针、allow_chief 布尔、转换与探针错误步）进 IPC，
+  字段原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造注册表判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
++ Paperclip dual-engine scenario validation judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/scenario-validation-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  情景推演方案校验判定（trials/seed/deadline 头校验、
+  options 形状、方案名与数值字段含次品率/数量界、
+  空方案、重名、含转换错误重放）
+  自 Python common/scenario_sim.py 移入本核
+  （Python 适配 src/dual_engine/scenario_validation.py，
+  仅 typed step facts 进 IPC，
+  方案名与数值原文不进 IPC；
+  global_legacy 信封），
+  Python 判定已删、核心不可用 fail-closed
+  （不编造情景判定、不推演）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
+
 ## 9. 备份增量引擎随包组件
 
 - restic 0.20.0 — BSD-2-Clause（Copyright (c) 2014, Alexander

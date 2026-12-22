@@ -213,14 +213,69 @@ function Assert-SafeInstallDir([string]$Path) {
   foreach ($tree in @("D:\JarvisData", $env:SystemRoot, (Join-Path $env:SystemRoot "System32"))) {
     if ($tree -and (Test-SameOrChildDir $full $tree)) { throw $reject }
   }
+  # 共享系统根精确同拒（第一百三十八批 C，同 ISS
+  # IsDangerousProgramDir、NSI JarvisGuardInstDir）：125C 精确
+  # 根集只列 Program Files 与用户目录根，%ProgramData%、
+  # profiles 根（USERPROFILE 父目录，通常 C:\Users）与
+  # %PUBLIC%（C:\Users\Public）三面全漏——程序目录选共享根
+  # 全放行，程序文件散落共享树、清根/卸载递归删其子目录
+  # 连带整树。精确相等即拒；专用子目录（ProgramData\Jarvis、
+  # Public\Jarvis）照常放行，存量目录不误伤。
+  # 旧式 profile 别名根精确同拒（第一百三十九批 C，同 ISS
+  # IsDangerousProgramDir、NSI JarvisRejectSharedRootExact）：
+  # 138C 拒 profiles 根/Public/ProgramData 本身、125C 拒
+  # profile/文档/桌面/APPDATA/LOCALAPPDATA 本身，但 Windows
+  # 兼容 junction 别名三面零覆盖——系统盘 Documents and
+  # Settings 即 profiles 根、其下 profile 叶名即 USERPROFILE
+  # 本身、profiles 根下 Default 是模板 profile（程序文件落
+  # 模板会被每个新建用户继承）、Default User 是其 junction
+  # 别名、USERPROFILE 下 Application Data/Local Settings
+  # （含其 Application Data）/My Documents 即 APPDATA/
+  # LOCALAPPDATA/文档。别名根选作程序目录装进别名指向的
+  # 共享/用户树，清根/卸载递归删连带整树。精确相等即拒；
+  # 专用子目录（Application Data\Jarvis 等）照常放行。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
-    $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP
+    $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP,
+    $env:ProgramData, $env:PUBLIC,
+    $(if ($env:USERPROFILE) { Split-Path -LiteralPath $env:USERPROFILE -Parent }),
+    $(if ($env:USERPROFILE) { Join-Path (Split-Path -LiteralPath $env:USERPROFILE -Parent) "Default" }),
+    $(if ($env:USERPROFILE) { Join-Path (Split-Path -LiteralPath $env:USERPROFILE -Parent) "Default User" }),
+    (Join-Path $env:USERPROFILE "Application Data"),
+    (Join-Path $env:USERPROFILE "Local Settings"),
+    (Join-Path $env:USERPROFILE "Local Settings\Application Data"),
+    (Join-Path $env:USERPROFILE "My Documents"),
+    $(if ($env:SystemRoot) { Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings" }),
+    $(if ($env:USERPROFILE -and $env:SystemRoot) { Join-Path (Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings") (Split-Path -LiteralPath $env:USERPROFILE -Leaf) })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
   }
+}
+
+# 8.3 短名别名段判定（第一百三十七批 C，同 ISS
+# HasShortNameSegment、NSI JarvisGuardInstDir 与卸载删数据
+# 护栏）：129C 至 136C 各别名拼写均已进护栏，NTFS 8.3 短名
+# 是同一别名的另一拼写且三面零覆盖——PROGRA~1 是 Program
+# Files 本身、用户 profile 短名是用户根、DOCUME~1 是文档
+# 目录，GetFullPath 不展开短名，原始字符串前缀/精确根全认
+# 不出，程序目录选短名根、数据/备份选 profile 短名根全放
+# 行装进共享根，数据嵌程序长名目录的短名拼写亦绕嵌套判
+# 定，登记/marker 指短名拼写时卸载删数据把别名树摆到递归
+# 删确认前。段主干为别名形（1 至 6 字符加波浪号加数字、
+# 主干总长不超过 8、可选不超过 3 字符扩展名）即拒；长主
+# 干含波浪号数字（MyBackup~1）、波浪号后非数字、长扩展名
+# 与段内点/空格合法名不是别名形，存量目录不误伤。
+function Test-HasShortNameSegment([string]$Path) {
+  foreach ($segment in $Path.Split("\")) {
+    if (-not $segment) { continue }
+    $stem = ($segment.Split("."))[0]
+    if ($stem.Length -le 8 -and $segment -match '^[^. ~]{1,6}~[0-9]+(\.[^. ]{1,3})?$') {
+      return $true
+    }
+  }
+  return $false
 }
 
 # 写盘前预检（第二十六批 C，与 ISS PrepareToInstall 同口径）：保留名/
@@ -252,14 +307,42 @@ function Assert-DirNameUsable([string]$Path, [string]$Label) {
   if ($Path -match '/') {
     throw "$Label 不可用：$Path（路径含正斜杠分隔符）。未改动任何文件；请改用反斜杠分隔的普通路径（默认 D:\Jarvis / D:\JarvisData）。"
   }
+  # 8.3 短名别名段三面一致（第一百三十七批 C，同 ISS
+  # DirNameIssue、NSI JarvisCheckDirName 程序目录+数据/备份
+  # 经本预检同享）：短名是系统/用户根的别名拼写，护栏认不
+  # 出，预检点名拒绝零改动，请改用完整长目录名。
+  if (Test-HasShortNameSegment $Path) {
+    throw "$Label 不可用：$Path（路径含 8.3 短名别名段，例如 PROGRA~1 是 Program Files 的短名，那是系统/用户目录的别名拼写）。未改动任何文件；请改用完整长目录名（默认 D:\Jarvis / D:\JarvisData）。"
+  }
   # 用原始路径分段（GetFullPath 会规范化尾点/尾空格，查不出来）。
   $rest = $Path
   if ($rest -match '^[A-Za-z]:\\') { $rest = $rest.Substring(3) }
-  $reserved = @("CON", "PRN", "AUX", "NUL",
+  # 保留设备名完整集三面一致（第一百三十二批 C，同 ISS DirNameIssue、
+  # NSI JarvisCheckDirName 程序目录+数据/备份经本预检同享）：此前三面
+  # 清单只到 CON/PRN/AUX/NUL + COM1-9/LPT1-9，漏了 Windows 同样保留
+  # 的控制台设备名 CONIN$/CONOUT$ 与上标数字形 COM¹/COM²/COM³、
+  # LPT¹/LPT²/LPT³（微软命名规则把上标数字读作数字，带扩展名同样
+  # 保留）——段含这类名字的程序/数据/备份目录一路放行预检（可写
+  # 探写只碰最近已存在祖先），停服/清根之后建目录才由 OS 报错中途
+  # 失败。预检同集零改动拒绝；COM0/LPT0 是 Win32 可建的合法名（仅
+  # OneDrive/SharePoint 拦截），不拒绝、不误伤存量目录。
+  $reserved = @("CON", "PRN", "AUX", "NUL", 'CONIN$', 'CONOUT$',
     "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9")
+    "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³")
   foreach ($segment in $rest.Split("\")) {
-    if (-not $segment -or $segment -eq "." -or $segment -eq "..") { continue }
+    if (-not $segment) { continue }
+    # . / .. 点段三面一致（第一百三十一批 C，同 ISS DirNameIssue 与
+    # 两危险根判定、NSI JarvisCheckDirName 与 JarvisGuardInstDir）：
+    # 本面此前显式跳过点段，-InstallDir D:\Foo\..\Jarvis 与同类
+    # -DataDir/-BackupRoot 经 GetFullPath 护栏判定后装进解析树、
+    # 原样登记 marker/注册表/HKCU Environment，换面 ISS/NSI 覆盖
+    # 升级被名字预检（尾点判定）挡死无受支持升级路径，卸载期点
+    # 段登记更绕 ISS/NSI 原始字符串前缀删树护栏。预检同拒点段零
+    # 改动；合法目录名本身不是 . / ..，规范存量登记不误伤。
+    if ($segment -eq "." -or $segment -eq "..") {
+      throw "$Label 不可用：$Path（路径含 . / .. 点段）。未改动任何文件；请改用不带点段的普通路径（默认 D:\Jarvis / D:\JarvisData）。"
+    }
     # 非法字符三面一致（第一百二十八批 C，同 ISS DirNameIssue、NSI
     # JarvisCheckDirName 程序目录+数据/备份经本预检同享）：此前只查
     # 保留名/尾点尾空格，段含 * ? 双引号 < > | 或段内冒号（ADS 流
@@ -316,16 +399,120 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   if ($Path -notmatch '^[A-Za-z]:\\' -and $Path -notmatch '^\\\\') {
     throw "$Label 必须是带盘符的绝对路径：$Path。相对路径会按每次运行的工作目录解析，数据与备份会落到意想不到的位置。未改动任何文件；请改选专用目录（数据默认 D:\JarvisData、备份默认 D:\JarvisBackups）后重试。"
   }
+  # 设备命名空间别名三面一致（第一百三十五批 C，同 ISS
+  # IsDangerousDedicatedDir/IsDeviceNamespaceDir、NSI 卸载删数据
+  # 护栏，/DATA=、/BACKUPS= 经本预检同享）：133C 拒共享根本身、
+  # 134C 拒管理共享，但 Win32 设备命名空间前缀是同一别名的另一
+  # 拼写——主机是本机时设备前缀加 UNC 加 localhost 加 C$ 加
+  # Windows 即本地系统树、设备前缀加盘符加 Users 加用户即用户
+  # 根、Volume GUID 形式同理，系统树前缀/精确根/共享段判定全
+  # 认不出（共享段是问号或点段）。安装期此前只靠名字预检顺带
+  # 拒绝（问号非法字符、点段），专用目录判定本身不认此别名，
+  # 登记/marker 指设备前缀时卸载删数据把别名树摆到递归删确认
+  # 前。设备命名空间前缀绝不是专用数据/备份目录，原始路径零
+  # 改动拒绝；普通盘符目录与专用共享子目录照常放行，程序目录
+  # 本就拒一切双反斜杠路径。
+  if ($Path -match '^\\\\[?.]\\') {
+    throw "$Label 不能用设备命名空间路径：$Path。那是系统/用户目录的别名拼写，账号、聊天记录与升级备份会落进别名指向的整棵目录，卸载删除数据时更会连带整树。未改动任何文件；请改选本机专用目录（数据默认 D:\JarvisData、备份默认 D:\JarvisBackups）或专用共享子目录（例如 \\nas\share\JarvisData）后重试。"
+  }
+  # 尾点/尾空格段三面一致（第一百三十六批 C，同 ISS
+  # IsDangerousDedicatedDir/HasTrailingDotOrSpaceSegment、NSI
+  # 卸载删数据护栏，/DATA=、/BACKUPS= 经本预检同享）：129C
+  # 空段、130C 正斜杠、131C 点段拼写均已进判定，段尾点/尾
+  # 空格（Win32 规范化静默剥除，用户根/Windows 加尾点或尾
+  # 空格即整棵树的别名拼写）此前只靠名字预检顺带拒绝，专
+  # 用目录判定本身不认，登记/marker 指此拼写时卸载删数据
+  # 把别名树摆到递归删确认前。原始路径零改动拒绝
+  # （GetFullPath 会规范化剥除，须查原始串）；段内点/空格
+  # 合法名（My.Data、Jarvis Data）与专用共享子目录照常放行。
+  if ($Path.TrimEnd("\") -match '[. ]\\|[. ]$') {
+    throw "$Label 不能含尾点/尾空格目录段：$Path。Windows 会自动去掉段尾的点/空格，那是系统/用户目录的别名拼写，账号、聊天记录与升级备份会落进别名指向的整棵目录，卸载删除数据时更会连带整树。未改动任何文件；请改选本机专用目录（数据默认 D:\JarvisData、备份默认 D:\JarvisBackups）或专用共享子目录（例如 \\nas\share\JarvisData）后重试。"
+  }
+  # 8.3 短名别名段三面一致（第一百三十七批 C，同 ISS
+  # IsDangerousDedicatedDir/HasShortNameSegment、NSI 卸载删
+  # 数据护栏，/DATA=、/BACKUPS= 经本预检同享）：短名是系统/
+  # 用户根的别名拼写，专用目录判定本身此前不认，登记/marker
+  # 指短名拼写时卸载删数据把别名树摆到递归删确认前。原始
+  # 路径零改动拒绝；长主干含波浪号数字等非别名形合法名与
+  # 专用共享子目录照常放行。
+  if (Test-HasShortNameSegment $Path) {
+    throw "$Label 不能含 8.3 短名别名段：$Path。那是系统/用户目录的别名拼写（例如 PROGRA~1 是 Program Files 的短名），账号、聊天记录与升级备份会落进别名指向的整棵目录，卸载删除数据时更会连带整树。未改动任何文件；请改用完整长目录名的本机专用目录（数据默认 D:\JarvisData、备份默认 D:\JarvisBackups）或专用共享子目录（例如 \\nas\share\JarvisData）后重试。"
+  }
+  # UNC 共享根三面一致（第一百三十三批 C，同 ISS
+  # IsDangerousDedicatedDir/IsUncShareRoot、NSI 卸载删数据
+  # 护栏，/DATA=、/BACKUPS= 经本预检同享）：126C 放行 UNC
+  # 子目录（网络盘数据警告后可用），但共享根本身
+  # \\nas\share 是盘根 D:\ 的 UNC 等价物——124C 只拒盘根，
+  # 本预检此前只查长度与 UNC 前缀，共享根作数据/备份目录
+  # 全放行，账号库与 Key 散落整个共享文件夹，卸载删数据
+  # 更把整共享摆到递归删确认前连带删无关文件。专用目录
+  # 必须在共享根之下至少一层（\\nas\share\JarvisData
+  # 放行）；裸 \\nas 与共享根本身在 GetFullPath 之前按
+  # 原始路径零改动拒绝。
+  if ($Path.TrimEnd("\") -match '^\\\\[^\\]+(\\[^\\]+)?$') {
+    throw "$Label 不能是 UNC 共享根：$Path。账号、聊天记录与升级备份必须放在专用目录里；共享根本身是整个共享文件夹，卸载删除数据时会连带整共享。请改选共享根之下的专用目录（例如 \\nas\share\JarvisData）。未改动任何文件。"
+  }
+  # UNC 管理共享三面一致（第一百三十四批 C，同 ISS
+  # IsDangerousDedicatedDir/IsUncAdminShare、NSI 卸载删数据
+  # 护栏，/DATA=、/BACKUPS= 经本预检同享）：133C 拒共享根本身、
+  # 124C 拒本地系统/用户根，但管理共享是整盘别名——主机是本机
+  # （localhost/本机名/本机 IP）时 \\localhost\C$\Windows\
+  # JarvisData 即本地系统树、\\localhost\C$\Users\<用户> 即
+  # 用户根、\\localhost\D$\Jarvis\data 更嵌进程序目录，系统树
+  # 前缀/精确根/程序数据嵌套判定全认不出别名，账号库与 Key
+  # 装进系统树、卸载删数据把该树摆到递归删确认前。ADMIN$ 是
+  # Windows 目录本身的同类别名。盘符$/ADMIN$ 在任何主机上都
+  # 不是专用数据共享（整盘/系统根暴露、需管理员凭据），数据/
+  # 备份目录在其下零改动拒绝；专用共享子目录
+  # （\\nas\share\JarvisData，126C/133C）照常放行，程序目录
+  # 本就拒一切 UNC 路径。
+  if ($Path -match '^\\\\[^\\]+\\([A-Za-z]\$|ADMIN\$)(\\|$)') {
+    throw "$Label 不能放在 UNC 管理共享（盘符`$ / ADMIN`$）下：$Path。那是整盘或 Windows 目录的别名，账号、聊天记录与升级备份会落进系统树，卸载删除数据时更会连带整棵目录。未改动任何文件；请改选本机专用目录（数据默认 D:\JarvisData、备份默认 D:\JarvisBackups）或专用共享子目录（例如 \\nas\share\JarvisData）后重试。"
+  }
   $full = [System.IO.Path]::GetFullPath($Path).TrimEnd("\")
   $reject = "$Label 不能是盘根、系统目录或用户目录根：$Path。账号、聊天记录与升级备份必须放在专用目录里；放在共享根目录，卸载删除数据或备份保留清理时会连带整棵目录。未改动任何文件；请改选专用目录（数据默认 D:\JarvisData、备份默认 D:\JarvisBackups）后重试。"
   if ($full.Length -le 3 -or ($full -notmatch '^[A-Za-z]:\\' -and $full -notmatch '^\\\\')) { throw $reject }
   foreach ($tree in @($env:SystemRoot, (Join-Path $env:SystemRoot "System32"))) {
     if ($tree -and (Test-SameOrChildDir $full $tree)) { throw $reject }
   }
+  # 共享系统根精确同拒（第一百三十八批 C，同 ISS
+  # IsDangerousDedicatedDir、NSI 卸载删数据护栏，/DATA=、
+  # /BACKUPS= 经本预检同享）：124C 精确根集只列用户目录根，
+  # %ProgramData%、profiles 根（USERPROFILE 父目录，通常
+  # C:\Users）与 %PUBLIC%（C:\Users\Public）三面全漏——
+  # 数据/备份选共享根全放行，账号库与 Key 落进本机所有用户
+  # 可读的共享树，卸载删数据把整棵共享树摆到递归删确认前。
+  # 精确相等即拒；专用子目录（ProgramData\JarvisData、
+  # Public\JarvisData）照常放行，存量目录不误伤。
+  # 旧式 profile 别名根精确同拒（第一百三十九批 C，同 ISS
+  # IsDangerousDedicatedDir、NSI 卸载删数据护栏，/DATA=、
+  # /BACKUPS= 经本预检同享）：138C 拒 profiles 根/Public/
+  # ProgramData 本身、124C 拒 profile/文档/桌面/APPDATA/
+  # LOCALAPPDATA 本身，但 Windows 兼容 junction 别名三面零
+  # 覆盖——系统盘 Documents and Settings 即 profiles 根、其
+  # 下 profile 叶名即 USERPROFILE 本身、profiles 根下 Default
+  # 是模板 profile（账号库与 Key 落模板会被每个新建用户
+  # 继承）、Default User 是其 junction 别名、USERPROFILE 下
+  # Application Data/Local Settings（含其 Application
+  # Data）/My Documents 即 APPDATA/LOCALAPPDATA/文档。别名
+  # 根选作数据/备份目录，账号库与 Key 落进别名指向的共享/
+  # 用户树，卸载删数据把整棵别名树摆到递归删确认前。精确
+  # 相等即拒；专用子目录（Application Data\JarvisData 等）
+  # 照常放行，存量目录不误伤。
   $exactRoots = @(
     $env:USERPROFILE,
     (Join-Path $env:USERPROFILE "Documents"), (Join-Path $env:USERPROFILE "Desktop"),
-    $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP
+    $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP,
+    $env:ProgramData, $env:PUBLIC,
+    $(if ($env:USERPROFILE) { Split-Path -LiteralPath $env:USERPROFILE -Parent }),
+    $(if ($env:USERPROFILE) { Join-Path (Split-Path -LiteralPath $env:USERPROFILE -Parent) "Default" }),
+    $(if ($env:USERPROFILE) { Join-Path (Split-Path -LiteralPath $env:USERPROFILE -Parent) "Default User" }),
+    (Join-Path $env:USERPROFILE "Application Data"),
+    (Join-Path $env:USERPROFILE "Local Settings"),
+    (Join-Path $env:USERPROFILE "Local Settings\Application Data"),
+    (Join-Path $env:USERPROFILE "My Documents"),
+    $(if ($env:SystemRoot) { Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings" }),
+    $(if ($env:USERPROFILE -and $env:SystemRoot) { Join-Path (Join-Path ([System.IO.Path]::GetPathRoot($env:SystemRoot)) "Documents and Settings") (Split-Path -LiteralPath $env:USERPROFILE -Leaf) })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

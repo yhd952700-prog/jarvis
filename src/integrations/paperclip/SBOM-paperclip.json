@@ -2689,6 +2689,213 @@
         "src/ai/providers.py"
       ],
       "wiring_status": "wired default on: upstream error classification judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated file group verdict)",
+      "jarvis_path": "src/dual_engine/file_classify.py",
+      "jarvis_paths": [
+        "src/dual_engine/file_classify.py",
+        "sidecar/src/file-classify.ts",
+        "src/gateway/a2b.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 131st batch A (2026-12-21): file classification judgement (invoice keyword group first, then contract keyword group, then extension groups image/sheet/document/audio/video/archive in catalogue order, else other, reason strings naming the group first keyword/extension, incl. lowered-name conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/file-classify.ts (IPC file.classify, global_legacy envelope); Python judgement deleted, src/gateway/a2b.py is an adapter extracting typed facts (per-keyword-group hit booleans, per-extension-group hit booleans, lowered-name error outcome); file name and path hint never cross IPC; core unavailable fails closed, no fabricated file group verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/file-classify.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/a2b.py"
+      ],
+      "wiring_status": "wired default on: file classification judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated failure label)",
+      "jarvis_path": "src/dual_engine/model_failure.py",
+      "jarvis_paths": [
+        "src/dual_engine/model_failure.py",
+        "sidecar/src/model-failure-judgement.ts",
+        "src/ai/llm_support.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 132nd batch A (2026-12-21): model failure description judgement (quota first, then invalid key, then timeout, then rate limit, then not configured, else unknown, with label and next-step advice; retry advice transient vs fix-configuration-first, incl. text-conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/model-failure-judgement.ts (IPC model.failure, global_legacy envelope); Python judgement deleted, src/ai/llm_support.py is an adapter extracting typed facts (per-class hit booleans, transient hit boolean, text-conversion error outcome); error text never crosses IPC; core unavailable fails closed, no fabricated failure label.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/model-failure-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/llm_support.py"
+      ],
+      "wiring_status": "wired default on: file classification judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated difficulty level)",
+      "jarvis_path": "src/dual_engine/difficulty.py",
+      "jarvis_paths": [
+        "src/dual_engine/difficulty.py",
+        "sidecar/src/difficulty-judgement.ts",
+        "src/ai/reasoned_reply.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 133rd batch A (2026-12-21): difficulty judgement (explicit deep-thinking request, or >=2 distinct reasoning keywords, or >=400 chars with >=1 reasoning keyword, else daily, with verbatim reasons, incl. text-conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/difficulty-judgement.ts (IPC difficulty.classify, global_legacy envelope); Python judgement deleted, src/ai/reasoned_reply.py is an adapter extracting typed facts (matched catalogue words, text length, text-conversion error outcome); question text never crosses IPC; core unavailable fails closed, no fabricated difficulty level.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/difficulty-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/reasoned_reply.py"
+      ],
+      "wiring_status": "wired default on: difficulty judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated observation verdict)",
+      "jarvis_path": "src/dual_engine/perception.py",
+      "jarvis_paths": [
+        "src/dual_engine/perception.py",
+        "sidecar/src/perception-judgement.ts",
+        "src/ai/perception.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 134th batch A (2026-12-21): perception judgement (text entity first-hit keyword and empty/understood state, OCR entity/state and mean line confidence, audio entity/state/confidence, video frame-text dedupe first-occurrence with first-seen timeline order incl. NaN frame-time sort order, multi-source combine part selection with understood/total counts and overall state, modality availability derivation with ready count, perceiver kind selection, stub verdict, video frame clamp with int-conversion error replay) moved to TypeScript sole authority sidecar/src/perception-judgement.ts (IPC perception.judgement, global_legacy envelope); Python judgement deleted, src/ai/perception.py is an adapter extracting typed facts (word counts, keyword hit counts, text presence, line confidence values, frame times with opaque text-group indices, state/modality equality probes, engine availability booleans); raw content/keywords/engine names/file names never cross IPC; core unavailable fails closed, no fabricated observation verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/perception-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/perception.py"
+      ],
+      "wiring_status": "wired default on: perception judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated rebuttal verdict)",
+      "jarvis_path": "src/dual_engine/rebuttal.py",
+      "jarvis_paths": [
+        "src/dual_engine/rebuttal.py",
+        "sidecar/src/rebuttal-judgement.ts",
+        "src/ai/reasoned_reply.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 135th batch A (2026-12-21): rebuttal judgement (risk flags delete-important/overspend first money match/known-wrong-path, structured fact conflict numeric-disjoint before negation with first matching fact, rebuttal triggering fact-conflict priority over risk, presentation section selection, group discussion sourced-side wins vs unresolved, incl. conversion error replay order) moved to TypeScript sole authority sidecar/src/rebuttal-judgement.ts (IPC rebuttal.judgement, global_legacy envelope); Python judgement deleted, src/ai/reasoned_reply.py is an adapter extracting typed facts (regex hit booleans, money amounts with unit class, budget value, digit sequences, per-entry hit/presence booleans, opaque subject/value group indices, conversion error outcomes); user text/fact subjects-values-sources/wrong-path patterns/bot names never cross IPC; core unavailable fails closed, no fabricated rebuttal verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/rebuttal-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/reasoned_reply.py"
+      ],
+      "wiring_status": "wired default on: rebuttal judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated config verdict)",
+      "jarvis_path": "src/dual_engine/routine_config.py",
+      "jarvis_paths": [
+        "src/dual_engine/routine_config.py",
+        "sidecar/src/routine-config-judgement.ts",
+        "src/tasks/routines.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 136th batch A (2026-12-21): routine config validation (execution window shape/range, cost limit none/bool/numeric/bounds, cost period selection, email/calendar trigger keyword presence/mode/minutes bounds, plan step per-item checks in deleted Python order, E6 condition selection, incl. conversion error replay) moved to TypeScript sole authority sidecar/src/routine-config-judgement.ts (IPC routine.config, global_legacy envelope); Python judgement deleted, src/tasks/routines.py is an adapter extracting typed facts (segment counts, integer conversion outcomes, numeric values with conversion error kinds, enum equality probes, field presence booleans, entry structure probes); keyword/title/step/chain text never cross IPC; core unavailable fails closed, no fabricated config verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/routine-config-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/routines.py"
+      ],
+      "wiring_status": "wired default on: routine config validation"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated layout verdict)",
+      "jarvis_path": "src/dual_engine/office_layout.py",
+      "jarvis_paths": [
+        "src/dual_engine/office_layout.py",
+        "sidecar/src/office-layout-judgement.ts",
+        "src/company_space/store.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 137th batch A (2026-12-21): office layout judgement (design-field whitelist, nested business-key refusal in traversal order, unknown top-level keys, theme_color shape, scale conversion and 0.7-1.4 bounds, serialized size cap, office template name validation, incl. conversion error replay) moved to TypeScript sole authority sidecar/src/office-layout-judgement.ts (IPC office.layout, global_legacy envelope); Python judgement deleted, src/company_space/store.py is an adapter extracting typed facts (nested-key forbidden probes, top-key known probes with unknown sort order, theme regex probe, scale numeric value, serialized length, template probe, conversion error outcomes); layout key names and values never cross IPC; core unavailable fails closed, no fabricated layout verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/office-layout-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/company_space/store.py"
+      ],
+      "wiring_status": "wired default on: office layout judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated registry verdict)",
+      "jarvis_path": "src/dual_engine/registry_fields.py",
+      "jarvis_paths": [
+        "src/dual_engine/registry_fields.py",
+        "sidecar/src/registry-field-judgement.ts",
+        "src/workbench/store.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 138th batch A (2026-12-21): registry field judgement (mascot avatar_id whitelist with chief-only jarvis-family-00 gate, memory_scope whitelist with private default, incl. str-coercion and probe error-replay semantics) moved to TypeScript sole authority sidecar/src/registry-field-judgement.ts (IPC registry.fields, global_legacy envelope); Python judgement deleted, src/workbench/store.py is an adapter extracting typed facts (empty/custom/mascot/chief and empty/known-scope equality probes, allow_chief boolean, conversion/probe error steps); field values never cross IPC; core unavailable fails closed, no fabricated registry verdict.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/registry-field-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/workbench/store.py"
+      ],
+      "wiring_status": "wired default on: registry field judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated scenario verdict)",
+      "jarvis_path": "src/dual_engine/scenario_validation.py",
+      "jarvis_paths": [
+        "src/dual_engine/scenario_validation.py",
+        "sidecar/src/scenario-validation-judgement.ts",
+        "src/common/scenario_sim.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 139th batch A (2026-12-21): scenario validation judgement (trials/seed/deadline header checks, options shape, option name/numeric fields with defect-rate/quantity bounds in deleted Python order, empty options, duplicate names, incl. conversion error-replay semantics) moved to TypeScript sole authority sidecar/src/scenario-validation-judgement.ts (IPC scenario.validation, global_legacy envelope); Python judgement deleted, src/common/scenario_sim.py is an adapter extracting typed step facts; option names and numeric values never cross IPC; core unavailable fails closed, no fabricated scenario verdict, no simulation.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/scenario-validation-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/scenario_sim.py"
+      ],
+      "wiring_status": "wired default on: scenario validation judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

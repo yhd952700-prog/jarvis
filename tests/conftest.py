@@ -3251,3 +3251,181 @@ def _upstream_error_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _file_classify_ts_core(monkeypatch):
+    """File classification judgement sole authority is
+    the TS core (dual131 A): inject the explicit resident
+    test transport so gateway tests judge
+    through sidecar/src/file-classify.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.file_classify as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _model_failure_ts_core(monkeypatch):
+    """Model failure description judgement sole authority is
+    the TS core (dual132 A): inject the explicit resident
+    test transport so llm_support tests judge
+    through sidecar/src/model-failure-judgement.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.model_failure as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _difficulty_ts_core(monkeypatch):
+    """Difficulty judgement sole authority is
+    the TS core (dual133 A): inject the explicit resident
+    test transport so reasoned_reply tests judge
+    through sidecar/src/difficulty-judgement.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.difficulty as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _perception_ts_core(monkeypatch):
+    """Perception judgement sole authority is
+    the TS core (dual134 A): inject the explicit resident
+    test transport so perception tests judge
+    through sidecar/src/perception-judgement.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.perception as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _rebuttal_ts_core(monkeypatch):
+    """Rebuttal judgement sole authority is
+    the TS core (dual135 A): inject the explicit resident
+    test transport so reasoned_reply tests judge
+    through sidecar/src/rebuttal-judgement.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.rebuttal as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _routine_config_ts_core(monkeypatch):
+    """Routine config validation sole authority is
+    the TS core (dual136 A): inject the explicit resident
+    test transport so routines tests judge
+    through sidecar/src/routine-config-judgement.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.routine_config as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _office_layout_ts_core(monkeypatch):
+    """Office layout judgement sole authority is
+    the TS core (dual137 A): inject the explicit resident
+    test transport so company_space tests judge
+    through sidecar/src/office-layout-judgement.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.office_layout as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _registry_fields_ts_core(monkeypatch):
+    """Registry field judgement sole authority is
+    the TS core (dual138 A): inject the explicit resident
+    test transport so workbench tests judge
+    through sidecar/src/registry-field-judgement.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.registry_fields as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _scenario_validation_ts_core(monkeypatch):
+    """Scenario validation judgement sole authority is
+    the TS core (dual139 A): inject the explicit resident
+    test transport so scenario tests judge
+    through sidecar/src/scenario-validation-judgement.ts, never a
+    Python copy. Scoped to this core only; other cores
+    keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.scenario_validation as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

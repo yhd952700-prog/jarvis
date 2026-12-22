@@ -2119,6 +2119,141 @@
       "sbom_component_name": "paperclip/dual-engine-upstream-error",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/a2b.py Python judgement deleted (file classification judgement (invoice keyword group first, then contract keyword group, then extension groups image/sheet/document/audio/video/archive in catalogue order, else other, reason strings naming the group first keyword/extension, incl. lowered-name conversion error-replay semantics)); module is now an adapter over src/dual_engine/file_classify.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-file-classify",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS file classification judgement (invoice keyword group first, then contract keyword group, then extension groups image/sheet/document/audio/video/archive in catalogue order, else other, reason strings naming the group first keyword/extension, incl. lowered-name conversion error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/file-classify.ts (IPC file.classify; Python adapter src/dual_engine/file_classify.py + src/gateway/a2b.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-file-classify",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/llm_support.py Python judgement deleted (model failure description judgement (quota first, then invalid key, then timeout, then rate limit, then not configured, else unknown, with label and next-step advice; retry advice transient vs fix-configuration-first, incl. text-conversion error-replay semantics)); module is now an adapter over src/dual_engine/model_failure.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-model-failure-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS model failure description judgement (quota first, then invalid key, then timeout, then rate limit, then not configured, else unknown, with label and next-step advice; retry advice transient vs fix-configuration-first, incl. text-conversion error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/model-failure-judgement.ts (IPC model.failure; Python adapter src/dual_engine/model_failure.py + src/ai/llm_support.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-model-failure-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/reasoned_reply.py Python judgement deleted (difficulty judgement (explicit deep-thinking request, or >=2 distinct reasoning keywords, or >=400 chars with >=1 reasoning keyword, else daily, with verbatim reasons, incl. text-conversion error-replay semantics)); module is now an adapter over src/dual_engine/difficulty.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-difficulty-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS difficulty judgement (explicit deep-thinking request, or >=2 distinct reasoning keywords, or >=400 chars with >=1 reasoning keyword, else daily, with verbatim reasons, incl. text-conversion error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/difficulty-judgement.ts (IPC difficulty.classify; Python adapter src/dual_engine/difficulty.py + src/ai/reasoned_reply.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-difficulty-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/perception.py Python judgement deleted (perception judgement (text entity first-hit keyword and empty/understood state, OCR entity/state and mean line confidence, audio entity/state/confidence, video frame-text dedupe first-occurrence with first-seen timeline order incl. NaN frame-time sort order, multi-source combine part selection with understood/total counts and overall state, modality availability derivation with ready count, perceiver kind selection, stub verdict, video frame clamp with int-conversion error replay)); module is now an adapter over src/dual_engine/perception.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-perception-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS perception judgement (text entity first-hit keyword and empty/understood state, OCR entity/state and mean line confidence, audio entity/state/confidence, video frame-text dedupe first-occurrence with first-seen timeline order incl. NaN frame-time sort order, multi-source combine part selection with understood/total counts and overall state, modality availability derivation with ready count, perceiver kind selection, stub verdict, video frame clamp with int-conversion error replay) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/perception-judgement.ts (IPC perception.judgement; Python adapter src/dual_engine/perception.py + src/ai/perception.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-perception-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/reasoned_reply.py Python judgement deleted (rebuttal judgement (risk flags delete-important/overspend first money match/known-wrong-path, structured fact conflict numeric-disjoint before negation with first matching fact, rebuttal triggering fact-conflict priority over risk, presentation section selection, group discussion sourced-side wins vs unresolved, incl. conversion error replay order)); module is now an adapter over src/dual_engine/rebuttal.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-rebuttal-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS rebuttal judgement (risk flags delete-important/overspend first money match/known-wrong-path, structured fact conflict numeric-disjoint before negation with first matching fact, rebuttal triggering fact-conflict priority over risk, presentation section selection, group discussion sourced-side wins vs unresolved, incl. conversion error replay order) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/rebuttal-judgement.ts (IPC rebuttal.judgement; Python adapter src/dual_engine/rebuttal.py + src/ai/reasoned_reply.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-rebuttal-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/routines.py Python judgement deleted (routine config validation (execution window shape/range, cost limit none/bool/numeric/bounds, cost period selection, email/calendar trigger keyword presence/mode/minutes bounds, plan step per-item checks in deleted Python order, E6 condition selection, incl. conversion error replay)); module is now an adapter over src/dual_engine/routine_config.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-routine-config-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS routine config validation (execution window shape/range, cost limit none/bool/numeric/bounds, cost period selection, email/calendar trigger keyword presence/mode/minutes bounds, plan step per-item checks in deleted Python order, E6 condition selection, incl. conversion error replay) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/routine-config-judgement.ts (IPC routine.config; Python adapter src/dual_engine/routine_config.py + src/tasks/routines.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-routine-config-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/company_space/store.py Python judgement deleted (office layout judgement (design-field whitelist, nested business-key refusal in traversal order, unknown top-level keys, theme_color shape, scale conversion and 0.7-1.4 bounds, serialized size cap, office template name validation, incl. conversion error replay)); module is now an adapter over src/dual_engine/office_layout.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-office-layout-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS office layout judgement (design-field whitelist, nested business-key refusal in traversal order, unknown top-level keys, theme_color shape, scale conversion and 0.7-1.4 bounds, serialized size cap, office template name validation, incl. conversion error replay) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/office-layout-judgement.ts (IPC office.layout; Python adapter src/dual_engine/office_layout.py + src/company_space/store.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-office-layout-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/workbench/store.py Python judgement deleted (registry field judgement (mascot avatar_id whitelist with chief-only jarvis-family-00 gate, memory_scope whitelist with private default, incl. str-coercion and probe error-replay semantics)); module is now an adapter over src/dual_engine/registry_fields.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-registry-field-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS registry field judgement (mascot avatar_id whitelist with chief-only jarvis-family-00 gate, memory_scope whitelist with private default, incl. str-coercion and probe error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/registry-field-judgement.ts (IPC registry.fields; Python adapter src/dual_engine/registry_fields.py + src/workbench/store.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-registry-field-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/scenario_sim.py Python judgement deleted (scenario validation judgement (trials/seed/deadline header checks, options shape, option name/numeric fields with defect-rate/quantity bounds, empty options, duplicate names, incl. conversion error-replay semantics)); module is now an adapter over src/dual_engine/scenario_validation.py",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-scenario-validation-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; JARVIS scenario validation judgement (trials/seed/deadline header checks, options shape, option name/numeric fields with defect-rate/quantity bounds, empty options, duplicate names, incl. conversion error-replay semantics) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/scenario-validation-judgement.ts (IPC scenario.validation; Python adapter src/dual_engine/scenario_validation.py + src/common/scenario_sim.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-scenario-validation-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

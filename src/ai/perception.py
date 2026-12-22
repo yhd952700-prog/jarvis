@@ -27,6 +27,43 @@ from .observability import observe
 from .audit import audited
 
 
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Perception judgement sole authority: TS core
+    sidecar/src/perception-judgement.ts (dual134 A,
+    IPC perception.judgement, global_legacy
+    envelope). Only typed facts cross IPC; raw
+    content/keywords/engine names/file names stay
+    local. Core unavailable fails closed -- no
+    observation verdict is fabricated."""
+    from src.dual_engine import perception as contract
+
+    return contract.judge(method, contract.GLOBAL_SPACE, params)
+
+
+def _num_fact(value: float) -> dict[str, Any]:
+    number = float(value)
+    if number != number:
+        return {"kind": "nan"}
+    if number == float("inf"):
+        return {"kind": "inf", "sign": 1}
+    if number == float("-inf"):
+        return {"kind": "inf", "sign": -1}
+    if number == 0.0 and str(number).startswith("-"):
+        return {"kind": "finite", "value": 0.0, "sign": -1}
+    return {"kind": "finite", "value": number}
+
+
+def _fact_number(fact: dict[str, Any]) -> float:
+    if fact.get("kind") == "nan":
+        return float("nan")
+    if fact.get("kind") == "inf":
+        return float("-inf") if fact.get("sign") == -1 else float("inf")
+    value = float(fact.get("value") or 0.0)
+    if value == 0.0 and fact.get("sign") == -1:
+        return -0.0
+    return value
+
+
 @dataclass
 class Observation:
     """§30 Observation Model - uniform output of every Perceiver.
@@ -110,22 +147,20 @@ class TextPerceiver(Perceiver):
             "keyword_hits": keyword_hits,
         }
 
-        # Entity: first keyword that actually appears, else a generic "text" tag.
-        entity: Optional[str] = None
-        for kw in self.keywords:
-            if keyword_hits.get(kw, 0) > 0:
-                entity = kw
-                break
-        if entity is None:
-            entity = "text"
-
-        # State/confidence are honest: empty input means nothing was understood.
-        if word_count == 0:
-            state = "EMPTY"
-            confidence = 0.0
-        else:
-            state = "UNDERSTOOD"
-            confidence = 1.0
+        # Entity/state/confidence judgement: TS core
+        # (first hit keyword wins, else generic "text"
+        # tag; empty input means nothing understood).
+        verdict = _judge("text", {
+            "word_count": word_count,
+            "keyword_hits": [keyword_hits[kw] for kw in self.keywords],
+        })
+        entity_index = verdict["entity_index"]
+        entity = (self.keywords[entity_index]
+                  if isinstance(entity_index, int)
+                  and 0 <= entity_index < len(self.keywords)
+                  else "text")
+        state = verdict["state"]
+        confidence = float(verdict["confidence"])
 
         return Observation(
             id=str(uuid.uuid4()),
@@ -158,15 +193,16 @@ class StubPerceiver(Perceiver):
 
     @observe("stub_perceiver.perceive")
     def perceive(self, data: Any) -> Observation:
+        verdict = _judge("stub", {})
         return Observation(
             id=str(uuid.uuid4()),
             source=self.modality,
             timestamp=datetime.now(timezone.utc),
-            entity=None,
+            entity=verdict["entity_kind"],
             attributes={},
             relations=[],
-            state="NOT_IMPLEMENTED",
-            confidence=0.0,
+            state=verdict["state"],
+            confidence=float(verdict["confidence"]),
             provenance={
                 "modality": self.modality,
                 "perceiver": "StubPerceiver",
@@ -254,19 +290,22 @@ def _ocr_observation(modality: str, perceiver: str, data: bytes,
     lines = [{"text": ln.text, "confidence": ln.confidence,
               "box": list(ln.box) if ln.box else None}
              for ln in result.lines]
-    conf = (sum(ln.confidence for ln in result.lines) / len(result.lines)
-            if result.lines else 0.0)
+    verdict = _judge("ocr", {
+        "has_text": bool(result.text),
+        "confidences": [_num_fact(ln.confidence)
+                        for ln in result.lines],
+    })
     return Observation(
         id=str(uuid.uuid4()), source=modality,
         timestamp=datetime.now(timezone.utc),
-        entity="text" if result.text else None,
+        entity=verdict["entity_kind"],
         attributes={"text": result.text, "lines": lines,
                     "line_count": len(lines), "engine": result.engine,
                     "needs_review": result.needs_review,
                     "privacy": result.privacy},
         relations=[],
-        state="UNDERSTOOD" if result.text else "EMPTY",
-        confidence=conf,
+        state=verdict["state"],
+        confidence=_fact_number(verdict["confidence"]),
         provenance={"modality": modality, "perceiver": perceiver,
                     "engine": result.engine})
 
@@ -320,15 +359,16 @@ class AudioPerceiver(Perceiver):
                                       self.language)
         except EngineUnavailableError as exc:
             return _unavailable("audio", "AudioPerceiver", exc)
+        verdict = _judge("audio", {"has_text": bool(result.text)})
         return Observation(
             id=str(uuid.uuid4()), source="audio",
             timestamp=datetime.now(timezone.utc),
-            entity="speech" if result.text else None,
+            entity=verdict["entity_kind"],
             attributes={"text": result.text, "language": result.language,
                         "engine": result.engine, "model": result.model},
             relations=[],
-            state="UNDERSTOOD" if result.text else "EMPTY",
-            confidence=1.0 if result.text else 0.0,
+            state=verdict["state"],
+            confidence=float(verdict["confidence"]),
             provenance={"modality": "audio", "perceiver": "AudioPerceiver",
                         "engine": result.engine, "model": result.model})
 
@@ -342,7 +382,17 @@ class VideoPerceiver(Perceiver):
     modality = "video"
 
     def __init__(self, max_frames: int = 12, filename: str = "video.mp4"):
-        self.max_frames = max(1, min(int(max_frames), 60))
+        error: Optional[Exception] = None
+        value = 0
+        try:
+            value = int(max_frames)
+        except Exception as exc:  # replayed through the core, then raised
+            error = exc
+        verdict = _judge("video_clamp", {
+            "error": error is not None, "value": value})
+        if verdict.get("source") == "error":
+            raise error  # type: ignore[misc]
+        self.max_frames = int(verdict["max_frames"])
         self.filename = filename
 
     @observe("video_perceiver.perceive")
@@ -356,8 +406,10 @@ class VideoPerceiver(Perceiver):
             frames = _extract_video_frames(bytes(data), self.max_frames)
         except EngineUnavailableError as exc:
             return _unavailable("video", "VideoPerceiver", exc)
-        seen: Dict[str, float] = {}
         frame_rows = []
+        group_texts: list[str] = []
+        group_ids: dict[str, int] = {}
+        frame_facts = []
         for ts, png in frames:
             obs = _ocr_observation("video", "VideoPerceiver", png,
                                    "frame.png")
@@ -365,21 +417,28 @@ class VideoPerceiver(Perceiver):
                 return obs
             texts = [ln["text"] for ln in obs.attributes.get("lines", [])]
             frame_rows.append({"at_seconds": ts, "texts": texts})
+            groups = []
             for text in texts:
-                seen.setdefault(text, ts)
-        timeline = [{"text": t, "first_seen_seconds": ts}
-                    for t, ts in sorted(seen.items(), key=lambda kv: kv[1])]
+                if text not in group_ids:
+                    group_ids[text] = len(group_texts)
+                    group_texts.append(text)
+                groups.append(group_ids[text])
+            frame_facts.append({"at": _num_fact(ts), "groups": groups})
+        verdict = _judge("video", {"frames": frame_facts})
+        timeline = [{"text": group_texts[row["group"]],
+                     "first_seen_seconds": _fact_number(row["first_seen"])}
+                    for row in verdict["timeline"]]
         return Observation(
             id=str(uuid.uuid4()), source="video",
             timestamp=datetime.now(timezone.utc),
-            entity="video-text" if timeline else None,
+            entity=verdict["entity_kind"],
             attributes={"text": "\n".join(t["text"] for t in timeline),
                         "timeline": timeline, "frames": frame_rows,
-                        "frame_count": len(frame_rows),
+                        "frame_count": verdict["frame_count"],
                         "engine": "pyav+rapidocr", "needs_review": True},
             relations=[],
-            state="UNDERSTOOD" if timeline else "EMPTY",
-            confidence=1.0 if timeline else 0.0,
+            state=verdict["state"],
+            confidence=float(verdict["confidence"]),
             provenance={"modality": "video", "perceiver": "VideoPerceiver",
                         "engine": "pyav+rapidocr"})
 
@@ -426,8 +485,21 @@ _PERCEIVERS = {
 }
 
 
+def _perceiver_verdict(modality: str,
+                       has_filename: bool) -> dict[str, Any]:
+    return _judge("perceiver", {
+        "is_text": modality == "text",
+        "is_image": modality == "image",
+        "is_screen": modality == "screen",
+        "is_audio": modality == "audio",
+        "is_video": modality == "video",
+        "has_filename": has_filename,
+    })
+
+
 def get_perceiver(modality: str) -> Perceiver:
-    cls = _PERCEIVERS.get(modality)
+    kind = _perceiver_verdict(modality, False)["kind"]
+    cls = _PERCEIVERS.get(kind)
     return cls() if cls else StubPerceiver(modality)
 
 
@@ -439,30 +511,38 @@ def perceive_many(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     返回各源观察 + 结合文本（按源标注，缺引擎源如实标不可用不编造）。
     """
     observations = []
-    parts = []
+    rows = []
     for item in items:
         modality = str(item.get("modality") or "text")
-        perceiver = get_perceiver(modality)
-        if modality == "audio" and item.get("filename"):
+        verdict = _perceiver_verdict(
+            modality, bool(item.get("filename")))
+        cls = _PERCEIVERS.get(verdict["kind"])
+        perceiver = cls() if cls else StubPerceiver(modality)
+        if verdict["audio_filename_override"]:
             perceiver = AudioPerceiver(filename=str(item["filename"]))
         obs = perceiver.perceive(item.get("data"))
         observations.append(obs)
         text = str(obs.attributes.get("text") or "")
         if modality == "text" and not text:
             text = str(item.get("data") or "")
-        if obs.state == "UNDERSTOOD" and text:
+        rows.append((modality, obs, text))
+    combine = _judge("combine", {"items": [
+        {"is_understood": obs.state == "UNDERSTOOD",
+         "is_engine_unavailable": obs.state == "ENGINE_UNAVAILABLE",
+         "has_text": bool(text)}
+        for _modality, obs, text in rows]})
+    parts = []
+    for (modality, _obs, text), part in zip(rows, combine["parts"], strict=True):
+        if part == "text":
             parts.append(f"[{modality}] {text}")
-        elif obs.state == "ENGINE_UNAVAILABLE":
+        elif part == "unavailable":
             parts.append(f"[{modality}] 引擎未就绪，未识别")
-    understood = sum(1 for o in observations if o.state == "UNDERSTOOD")
     return {
         "observations": [o.to_dict() for o in observations],
         "combined_text": "\n".join(parts),
-        "understood_count": understood,
-        "total_count": len(observations),
-        "state": ("UNDERSTOOD" if understood == len(observations)
-                  and observations else
-                  "PARTIAL" if understood else "EMPTY"),
+        "understood_count": combine["understood_count"],
+        "total_count": combine["total_count"],
+        "state": combine["state"],
     }
 
 
@@ -472,24 +552,31 @@ def multimodal_status() -> Dict[str, Any]:
     from src.voice.stt import stt_status
     try:
         import av  # noqa: F401
-        video_ok, video_engine = True, "pyav+rapidocr"
+        video_ok = True
     except Exception:
-        video_ok, video_engine = False, None
+        video_ok = False
     ocr = ocr_status()
     stt = stt_status()
+    verdict = _judge("status", {
+        "ocr_available": bool(ocr.get("available")),
+        "stt_available": bool(stt.get("available")),
+        "stt_model_ready": bool(stt.get("model_ready")),
+        "video_decoder_available": video_ok,
+    })
     modalities = {
-        "image": {"available": bool(ocr.get("available")),
+        "image": {"available": verdict["image"]["available"],
                   "engine": ocr.get("engine")},
-        "screen": {"available": bool(ocr.get("available")),
+        "screen": {"available": verdict["screen"]["available"],
                    "engine": ocr.get("engine")},
-        "audio": {"available": bool(stt.get("available")),
+        "audio": {"available": verdict["audio"]["available"],
                   "engine": stt.get("engine"),
-                  "model_ready": bool(stt.get("model_ready"))},
-        "video": {"available": video_ok and bool(ocr.get("available")),
-                  "engine": video_engine if video_ok else None},
-        "text": {"available": True, "engine": "deterministic"},
+                  "model_ready": verdict["audio"]["model_ready"]},
+        "video": {"available": verdict["video"]["available"],
+                  "engine": verdict["video"]["engine_kind"]},
+        "text": {"available": verdict["text"]["available"],
+                 "engine": "deterministic"},
     }
-    ready = sum(1 for m in modalities.values() if m["available"])
-    return {"modalities": modalities, "ready_count": ready,
-            "total_count": len(modalities),
+    return {"modalities": modalities,
+            "ready_count": verdict["ready_count"],
+            "total_count": verdict["total_count"],
             "note": "本机识别不送上云；识别结果请核对（needs_review）。"}

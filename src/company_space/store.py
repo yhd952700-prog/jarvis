@@ -77,37 +77,227 @@ _OFFICE_FORBIDDEN = {"employee", "employees", "bot", "bots", "task", "tasks",
                      "member", "members", "credential", "credentials", "memory", "chat"}
 
 
+def _office_layout_judge(method, params):
+    from src.dual_engine.office_layout import judge
+
+    return judge(method, "", params)
+
+
+def _num_fact(value):
+    import math
+
+    if math.isnan(value):
+        return {"kind": "nan"}
+    if math.isinf(value):
+        return {"kind": "inf", "sign": 1 if value > 0 else -1}
+    return {"kind": "finite", "value": value}
+
+
 def validate_office_layout(layout):
-    """布局只许设计字段；员工/任务/凭证等业务数据混入即拒绝。"""
+    """布局只许设计字段；员工/任务/凭证等业务数据混入即拒绝。
+
+    判定唯一权威是 TS 核心
+    ``sidecar/src/office-layout-judgement.ts``（IPC
+    ``office.layout``，dual-engine 137A）；本函数只提取
+    typed facts（嵌套键禁止探针与遍历序、顶键已知探针与
+    未知键排序序、theme 正则探针、scale 数值、序列化
+    长度、转换错误 outcome）并按 verdict 在本地回填键名
+    与布局值——布局键名/值原文不进 IPC。核心不可用
+    fail-closed 抛错，绝不编造放行、绝不保存。规则顺序
+    （嵌套 walk 先于顶键、theme 先于 scale、scale 先于
+    大小）与转换错误重放全在 TS 核心，Python 旧判定已删。
+    """
     if layout is None:
-        return {}
-    if not isinstance(layout, dict):
+        verdict = _office_layout_judge("layout", {
+            "is_none": True, "is_dict": False, "walk_nodes": [],
+            "unknown_error": False, "top_keys": [],
+            "unknown_order": [], "unknown_sort_error": False,
+            "copy_error": False, "theme_present": False,
+            "theme_match": False, "theme_error": False,
+            "scale_present": False, "scale_error": False,
+            "scale_value": None, "size_error": False,
+            "size_length": 0,
+        })
+        if verdict.get("outcome") == "none":
+            return {}
         raise ValueError("office layout must be an object")
+    if not isinstance(layout, dict):
+        _office_layout_judge("layout", {
+            "is_none": False, "is_dict": False, "walk_nodes": [],
+            "unknown_error": False, "top_keys": [],
+            "unknown_order": [], "unknown_sort_error": False,
+            "copy_error": False, "theme_present": False,
+            "theme_match": False, "theme_error": False,
+            "scale_present": False, "scale_error": False,
+            "scale_value": None, "size_error": False,
+            "size_length": 0,
+        })
+        raise ValueError("office layout must be an object")
+
+    errors = {}
+    walk_nodes = []
+    walk_keys = []
 
     def walk(v):
         if isinstance(v, dict):
             for k, x in v.items():
-                if str(k).casefold() in _OFFICE_FORBIDDEN:
-                    raise ValueError(f"office layout must not contain {k}")
-                walk(x)
+                index = len(walk_keys)
+                walk_keys.append(k)
+                try:
+                    forbidden = str(k).casefold() in _OFFICE_FORBIDDEN
+                except Exception as exc:  # noqa: BLE001 - 按旧序重放
+                    errors.setdefault("walk", exc)
+                    walk_nodes.append({
+                        "forbidden": False, "error": True,
+                        "index": index})
+                    return False
+                walk_nodes.append({
+                    "forbidden": forbidden, "error": False,
+                    "index": index})
+                if not walk(x):
+                    return False
         elif isinstance(v, list):
             for x in v:
-                walk(x)
-    walk(layout)
-    unknown = set(layout) - _OFFICE_LAYOUT_KEYS
-    if unknown:
-        raise ValueError(f"unknown office layout keys: {sorted(unknown)}")
-    out = dict(layout)
-    tc = out.get("theme_color")
-    if tc is not None and not re.fullmatch(r"#[0-9a-fA-F]{6}", str(tc)):
+                if not walk(x):
+                    return False
+        return True
+
+    try:
+        walk(layout)
+    except Exception as exc:  # noqa: BLE001 - 遍历错误按旧序重放
+        errors.setdefault("walk", exc)
+        walk_nodes.append({
+            "forbidden": False, "error": True,
+            "index": len(walk_keys)})
+
+    top_keys = []
+    layout_keys = []
+    unknown_order = []
+    unknown_sort_error = False
+    try:
+        layout_keys = list(layout)
+        unknown = set(layout) - _OFFICE_LAYOUT_KEYS
+        top_keys = [{
+            "known": key not in unknown, "index": index}
+            for index, key in enumerate(layout_keys)]
+        if unknown:
+            try:
+                ordered = sorted(unknown)
+            except Exception as exc:  # noqa: BLE001 - 按旧序重放
+                errors.setdefault("unknown_sort", exc)
+                unknown_sort_error = True
+            else:
+                by_id = {id(key): index for index, key
+                         in enumerate(layout_keys)}
+                unknown_order = [by_id[id(key)] for key in ordered]
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        errors.setdefault("unknown", exc)
+
+    out = None
+    try:
+        out = dict(layout)
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        errors.setdefault("copy", exc)
+    source = out if out is not None else layout
+
+    theme_present = False
+    theme_match = False
+    try:
+        tc = source.get("theme_color")
+        if tc is not None:
+            theme_present = True
+            theme_match = bool(
+                re.fullmatch(r"#[0-9a-fA-F]{6}", str(tc)))
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        theme_present = True
+        errors.setdefault("theme", exc)
+
+    scale_present = False
+    scale_value = None
+    converted_scale = None
+    try:
+        scale_present = "scale" in source
+        if scale_present:
+            converted_scale = float(source["scale"])
+            scale_value = _num_fact(converted_scale)
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        scale_present = True
+        errors.setdefault("scale", exc)
+
+    size_length = 0
+    if out is not None and "scale" not in errors:
+        sized = dict(out)
+        if scale_present:
+            sized["scale"] = converted_scale
+        try:
+            size_length = len(json.dumps(sized))
+        except Exception as exc:  # noqa: BLE001 - 按旧序重放
+            errors.setdefault("size", exc)
+
+    verdict = _office_layout_judge("layout", {
+        "is_none": False, "is_dict": True,
+        "walk_nodes": walk_nodes,
+        "unknown_error": "unknown" in errors,
+        "top_keys": top_keys,
+        "unknown_order": unknown_order,
+        "unknown_sort_error": unknown_sort_error,
+        "copy_error": "copy" in errors,
+        "theme_present": theme_present,
+        "theme_match": theme_match,
+        "theme_error": "theme" in errors,
+        "scale_present": scale_present,
+        "scale_error": "scale" in errors,
+        "scale_value": scale_value,
+        "size_error": "size" in errors,
+        "size_length": size_length,
+    })
+    outcome = verdict.get("outcome")
+    if outcome == "ok":
+        result = dict(out)
+        if scale_present:
+            result["scale"] = converted_scale
+        return result
+    if outcome == "error":
+        raise errors[verdict.get("fact")]
+    if outcome == "forbidden":
+        raise ValueError(
+            "office layout must not contain "
+            f"{walk_keys[verdict.get('index')]}")
+    if outcome == "unknown_keys":
+        ordered = [layout_keys[index]
+                   for index in verdict.get("order") or []]
+        raise ValueError(f"unknown office layout keys: {ordered}")
+    if outcome == "bad_theme":
         raise ValueError("theme_color must be #rrggbb")
-    if "scale" in out:
-        out["scale"] = float(out["scale"])
-        if not 0.7 <= out["scale"] <= 1.4:
-            raise ValueError("office scale out of range 0.7-1.4")
-    if len(json.dumps(out)) > 16384:
+    if outcome == "bad_scale_range":
+        raise ValueError("office scale out of range 0.7-1.4")
+    if outcome == "too_large":
         raise ValueError("office layout too large")
-    return out
+    raise ValueError("office layout must be an object")
+
+
+def _office_template_probe(template):
+    names = list(OFFICE_TEMPLATES)
+    try:
+        probe = names.index(template) if template in OFFICE_TEMPLATES else -1
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        return -1, exc
+    return probe, None
+
+
+def _validate_office_template(template):
+    """模板名校验判定同归 TS 核心（dual-engine 137A）。"""
+    probe, error = _office_template_probe(template)
+    verdict = _office_layout_judge("template_update", {
+        "is_none": template is None, "probe": probe,
+        "error": error is not None,
+    })
+    outcome = verdict.get("outcome")
+    if outcome == "error":
+        raise error
+    if outcome == "unknown_template":
+        raise ValueError("unknown office template")
+
 
 
 #: Jarvis 本体固定 id（与 workbench JARVIS_ID 同值）：总负责人，
@@ -268,8 +458,7 @@ class CompanySpaceStore:
                              actor="", template=None):
         """布局保存 CAS：版本不符 raise IsolationError('office_version_conflict')。"""
         layout = validate_office_layout(layout)
-        if template is not None and template not in OFFICE_TEMPLATES:
-            raise ValueError("unknown office template")
+        _validate_office_template(template)
         with self._lock:
             cur_office = self._office_row(company_id)
             if not cur_office:

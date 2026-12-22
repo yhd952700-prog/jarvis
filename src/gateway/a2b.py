@@ -1274,23 +1274,62 @@ _CLASSIFY_EXTENSIONS = {
 }
 
 
+#: typed-fact keys for the TS file-classify core, positional
+#: against the catalogues above (extraction only, no judgement).
+_CLASSIFY_KEYWORD_KEYS = ("invoice", "contract")
+_CLASSIFY_EXTENSION_KEYS = (
+    "image", "sheet", "document", "audio", "video", "archive")
+
+
 def classify_file(name: str, path_hint: str = "") -> Dict[str, Any]:
     """按规则给文件分组：发票/合同/图片/表格/文档/音频/视频/压缩包/其他。
 
     只看文件名关键词、扩展名、路径片段；分组结果明确标 ``method="rule"``，
     不假装是 AI 识别出来的。分错了用户能在前端改（见 ``set_file_group``）。
+
+    判定唯一权威是双引擎 TS 核心 ``sidecar/src/file-classify.ts``
+    （IPC ``file.classify``，global_legacy 信封，第一百三十一批 A）；
+    本函数只是适配层，不再保留 Python 判定副本——只采 typed facts
+    （逐关键词组命中布尔、逐扩展名组命中布尔、lowered 转换错误
+    outcome）进 IPC，文件名/路径原文不进 IPC。核心不可用时调用
+    抛错 fail-closed，绝不回落本地判定编造分组。
     """
+    from src.dual_engine import file_classify as _contract
+
     text = f"{name} {path_hint}".lower()
-    for group, keywords in _CLASSIFY_KEYWORDS:
-        if any(kw.lower() in text for kw in keywords):
-            return {"group": group, "method": "rule",
-                    "reason": f"文件名/路径里有{keywords[0]}相关的词，按规则分的。"}
-    lowered = str(name or "").lower()
-    for group, exts in _CLASSIFY_EXTENSIONS.items():
-        if any(lowered.endswith(ext) for ext in exts):
-            return {"group": group, "method": "rule",
-                    "reason": f"扩展名是 {exts[0]} 这一类，按规则分的。"}
-    return {"group": "其他", "method": "rule", "reason": "没匹配上任何规则，先放“其他”。"}
+    keyword_hits = {
+        key: any(kw.lower() in text for kw in keywords)
+        for key, (_group, keywords) in zip(
+            _CLASSIFY_KEYWORD_KEYS, _CLASSIFY_KEYWORDS, strict=True)
+    }
+    lowered_error: BaseException | None = None
+    try:
+        lowered = str(name or "").lower()
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        lowered = ""
+        lowered_error = err
+    extension_hits = {
+        key: bool(lowered_error is None
+                  and any(lowered.endswith(ext) for ext in exts))
+        for key, (_group, exts) in zip(
+            _CLASSIFY_EXTENSION_KEYS, _CLASSIFY_EXTENSIONS.items(), strict=True)
+    }
+    verdict = _contract.judge("classify", _contract.GLOBAL_SPACE, {
+        "keyword_hits": keyword_hits,
+        "extension_hits": extension_hits,
+        "lowered_error": lowered_error is not None,
+    })
+    if verdict.get("source") == "error":
+        # lowered 转换错误只在 TS 判定链走过关键词组后重放
+        # （原异常对象，类型/消息与旧判定一致）；关键词命中
+        # 时旧判定根本不算 lowered，故不抛。
+        assert lowered_error is not None
+        raise lowered_error
+    if verdict.get("source") == "judged":
+        return {"group": str(verdict["group"]),
+                "method": str(verdict["method"]),
+                "reason": str(verdict["reason"])}
+    raise RuntimeError(f"file classify core verdict drift: {verdict!r}")
 
 
 def set_file_group(rel_path: str, group: str, *, owner: str = "") -> Dict[str, Any]:

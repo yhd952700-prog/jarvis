@@ -51,10 +51,15 @@ jobs:
       # tracked console/ dist is the rollback surface, both served
       # as-is by the gateway (console retirement, build check).
       - name: Run first-run end-to-end check
-        # exit 3 = NOT VERIFIED: some check (e.g. a revoked/quota-exhausted key)
-        # could not obtain evidence. The script lists each gap; it never claims
-        # PASS. CI keeps it RED (A9): converting exit 3 to a warning + exit 0
-        # made the scheduled job fake-green indefinitely.
+        # exit 3 = NOT VERIFIED: a genuine E2E check could not obtain
+        # evidence in this environment. The script lists each gap; it never
+        # claims PASS. CI keeps it RED (A9): converting exit 3 to a warning
+        # + exit 0 made the scheduled job fake-green indefinitely.
+        # Revoked / quota-exhausted key classification is unit-test surface
+        # (tests/test_gateway_models_api.py), structurally unobtainable as
+        # real keys in CI: the script lists those as [UNIT-COVERED], does
+        # not claim E2E verification for them, and they do not force exit 3
+        # when every E2E check passes (exit 0).
         # Key 只走环境变量，绝不进 argv（ps/审计日志可见面）。
         env:
           JARVIS_E2E_API_KEY: ${{ secrets.JARVIS_E2E_API_KEY || secrets.LIUHAO_E2E_API_KEY }}

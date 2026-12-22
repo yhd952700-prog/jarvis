@@ -819,6 +819,9 @@ def _join_summary_parts(parts: Sequence[str]) -> str:
 
 
 #: 这些字样说明失败来自临时性故障（模型超时/限流/空回复），重试有意义。
+#: 标记目录只作 typed-fact 提取；判定唯一权威是双引擎 TS 核心
+#: ``sidecar/src/model-failure-judgement.ts``（IPC ``model.failure``，
+#: global_legacy 信封，第一百三十二批 A）。
 _TRANSIENT_ERROR_MARKERS = (
     "timeout", "timed out", "超时", "未返回", "限流", "rate limit", "429",
     "空内容", "unavailable", "temporarily", "connection reset",
@@ -826,42 +829,45 @@ _TRANSIENT_ERROR_MARKERS = (
 
 
 def _retry_advice(failed: Sequence[Dict[str, Any]]) -> str:
-    """Whether retrying the failed tasks is likely to help (evidence-based)."""
-    text = " ".join(
-        str(record.get("error") or "") for record in failed
-    ).lower()
-    if any(marker in text for marker in _TRANSIENT_ERROR_MARKERS):
-        return "这类错误通常是临时故障，建议直接重试失败的任务。"
-    return "这类错误需要先修正配置或目标描述，直接重试大概率仍会失败。"
+    """Whether retrying the failed tasks is likely to help (evidence-based).
+
+    判定唯一权威是双引擎 TS 核心（见上）；本函数只是适配层，
+    不再保留 Python 判定副本——只采 typed facts（transient 标记
+    命中布尔、文本转换错误 outcome）进 IPC，错误原文不进 IPC。
+    核心不可用时调用抛错 fail-closed，绝不回落本地判定编造建议。
+    """
+    from src.dual_engine import model_failure as _contract
+
+    text_error: BaseException | None = None
+    try:
+        text = " ".join(
+            str(record.get("error") or "") for record in failed
+        ).lower()
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        text = ""
+        text_error = err
+    verdict = _contract.judge("retry_advice", _contract.GLOBAL_SPACE, {
+        "transient_hit": bool(
+            text_error is None
+            and any(marker in text for marker in _TRANSIENT_ERROR_MARKERS)),
+        "text_error": text_error is not None,
+    })
+    if verdict.get("source") == "error":
+        assert text_error is not None
+        raise text_error
+    if verdict.get("source") == "judged":
+        return str(verdict["advice"])
+    raise RuntimeError(f"model failure core verdict drift: {verdict!r}")
 
 
-#: 模型层故障的分型标记。命中即按分型给出一句可核对的原因，不猜。
-_MODEL_FAILURE_CLASSES = (
-    (
-        "额度不足",
-        ("insufficient", "quota", "balance", "402", "额度", "余额", "配额", "欠费"),
-        "请充值或换用有额度的模型后重试。",
-    ),
-    (
-        "密钥无效",
-        ("401", "unauthorized", "invalid api key", "authentication", "鉴权", "密钥无效", "api key"),
-        "请到「设置 → 模型与 Key」更新密钥后重试。",
-    ),
-    (
-        "调用超时",
-        ("timeout", "timed out", "超时", "未返回", "connection reset", "read timed out"),
-        "这通常是临时故障，请稍后重试。",
-    ),
-    (
-        "请求被限流",
-        ("429", "rate limit", "限流", "too many requests"),
-        "请稍后重试；持续限流请降低并发或更换模型。",
-    ),
-    (
-        "模型未配置",
-        ("mockprovider", "未配置", "not configured", "no model"),
-        "请先到「设置 → 模型与 Key」配置并启用一个真实模型。",
-    ),
+#: 模型层故障的分型标记目录（typed-fact 提取用，键序即 TS 核心
+#: 判定优先序的事实键；标签/建议/优先序判定全在 TS 核心）。
+_MODEL_FAILURE_MARKERS = (
+    ("quota", ("insufficient", "quota", "balance", "402", "额度", "余额", "配额", "欠费")),
+    ("key", ("401", "unauthorized", "invalid api key", "authentication", "鉴权", "密钥无效", "api key")),
+    ("timeout", ("timeout", "timed out", "超时", "未返回", "connection reset", "read timed out")),
+    ("rate_limit", ("429", "rate limit", "限流", "too many requests")),
+    ("not_configured", ("mockprovider", "未配置", "not configured", "no model")),
 )
 
 
@@ -869,12 +875,33 @@ def describe_model_failure(error: Any) -> tuple[str, str]:
     """把模型故障归类成 ``(人话原因, 下一步建议)``。
 
     只按异常文本里的可核对标记分型；认不出时如实说"原因未知"，不硬套。
+    判定唯一权威是双引擎 TS 核心（见上）；本函数只是适配层，
+    不再保留 Python 判定副本——只采 typed facts（逐类标记命中
+    布尔、文本转换错误 outcome）进 IPC，错误原文不进 IPC。
+    核心不可用时调用抛错 fail-closed，绝不回落本地判定编造标签。
     """
-    text = str(error or "").lower()
-    for label, markers, advice in _MODEL_FAILURE_CLASSES:
-        if any(marker in text for marker in markers):
-            return label, advice
-    return "原因未知", "请检查模型配置与网络后重试，或补充更明确的需求。"
+    from src.dual_engine import model_failure as _contract
+
+    text_error: BaseException | None = None
+    try:
+        text = str(error or "").lower()
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        text = ""
+        text_error = err
+    verdict = _contract.judge("describe", _contract.GLOBAL_SPACE, {
+        "hits": {
+            key: bool(text_error is None
+                      and any(marker in text for marker in markers))
+            for key, markers in _MODEL_FAILURE_MARKERS
+        },
+        "text_error": text_error is not None,
+    })
+    if verdict.get("source") == "error":
+        assert text_error is not None
+        raise text_error
+    if verdict.get("source") == "judged":
+        return str(verdict["label"]), str(verdict["advice"])
+    raise RuntimeError(f"model failure core verdict drift: {verdict!r}")
 
 
 def failure_summary(error: Any) -> str:

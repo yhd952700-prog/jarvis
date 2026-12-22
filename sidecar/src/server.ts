@@ -174,6 +174,15 @@ import { dispatchConnectAppsSummary } from "./connect-apps-summary.ts";
 import { dispatchEmployeeQuality } from "./employee-quality.ts";
 import { dispatchTeamSummary } from "./team-summary.ts";
 import { dispatchUpstreamError } from "./upstream-error.ts";
+import { dispatchFileClassify } from "./file-classify.ts";
+import { dispatchModelFailure } from "./model-failure-judgement.ts";
+import { dispatchDifficulty } from "./difficulty-judgement.ts";
+import { dispatchPerception } from "./perception-judgement.ts";
+import { dispatchRebuttal } from "./rebuttal-judgement.ts";
+import { dispatchRoutineConfig } from "./routine-config-judgement.ts";
+import { dispatchOfficeLayout } from "./office-layout-judgement.ts";
+import { dispatchRegistryFields } from "./registry-field-judgement.ts";
+import { dispatchScenarioValidation } from "./scenario-validation-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -581,7 +590,16 @@ async function dispatch(
     case "connectapps.summary":
     case "employees.quality":
     case "team.summary":
-    case "upstream.error": {
+    case "upstream.error":
+    case "file.classify":
+    case "model.failure":
+    case "difficulty.classify":
+    case "perception.judgement":
+    case "rebuttal.judgement":
+    case "routine.config":
+    case "office.layout":
+    case "registry.fields":
+    case "scenario.validation": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1357,6 +1375,60 @@ async function dispatch(
                                               })
                                           : method === "upstream.error"
                                             ? dispatchUpstreamError({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "file.classify"
+                                            ? dispatchFileClassify({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "model.failure"
+                                            ? dispatchModelFailure({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "difficulty.classify"
+                                            ? dispatchDifficulty({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "perception.judgement"
+                                            ? dispatchPerception({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "rebuttal.judgement"
+                                            ? dispatchRebuttal({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "routine.config"
+                                            ? dispatchRoutineConfig({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "office.layout"
+                                            ? dispatchOfficeLayout({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "registry.fields"
+                                            ? dispatchRegistryFields({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "scenario.validation"
+                                            ? dispatchScenarioValidation({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

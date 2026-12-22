@@ -1402,6 +1402,100 @@ end;
   调用字面处理、不拒绝（存量括号目录安装升级照常）；唯 PowerShell
   -Path 把 [1] 当字符类、反引号当转义，PS1 面已转义全部用户目录派生
   文件系统 -Path，三面同为字面名口径。 }
+{ 路径是否含 . / .. 点段（第一百三十一批 C，同 zip PS1
+  Assert-DirNameUsable、NSI JarvisCheckDirName 与
+  JarvisGuardInstDir）：点段是路径别名，原始字符串前缀判定
+  认不出解析后的真实树——zip 面此前跳过点段装成并原样登记，
+  换面覆盖升级被本面名字预检挡死，卸载期点段登记绕两危险根
+  判定把解析后的系统/用户根树摆到递归删前。合法目录名本身
+  不是 . / ..，规范存量登记不误伤。 }
+function HasDotSegment(const Dir: String): Boolean;
+begin
+  Result := (Pos('\..\', Dir) > 0) or (Pos('\.\', Dir) > 0) or
+    ((Length(Dir) >= 3) and (Copy(Dir, Length(Dir) - 2, 3) = '\..')) or
+    ((Length(Dir) >= 2) and (Copy(Dir, Length(Dir) - 1, 2) = '\.'));
+end;
+
+{ 路径是否含尾点/尾空格段（第一百三十六批 C，同 zip PS1
+  Assert-SafeDedicatedDir、NSI JarvisGuardInstDir 与卸载删
+  数据护栏）：129C 空段、130C 正斜杠、131C 点段拼写均已进
+  两危险根判定，段尾点/尾空格此前只靠 DirNameIssue 顺带
+  拒绝——Win32 规范化静默剥除段尾点/空格，用户根/Windows
+  加尾点或尾空格即整棵树的别名拼写，系统树前缀与精确根
+  全认不出，登记/marker 指此拼写时卸载候选照常摆到
+  DelTree 确认前。段尾点/空格绝不是合法目录名（段内点/
+  空格如 My.Data、Jarvis Data 不受影响），规范存量登记
+  不误伤。 }
+function HasTrailingDotOrSpaceSegment(const Dir: String): Boolean;
+begin
+  Result := (Pos('.\', Dir) > 0) or (Pos(' \', Dir) > 0) or
+    ((Length(Dir) > 0) and
+     ((Dir[Length(Dir)] = '.') or (Dir[Length(Dir)] = ' ')));
+end;
+
+{ 路径是否含 8.3 短名别名段（第一百三十七批 C，同 zip PS1
+  Test-HasShortNameSegment、NSI JarvisGuardInstDir 与卸载删
+  数据护栏）：129C 至 136C 各别名拼写均已进两危险根判定，
+  NTFS 8.3 短名是同一别名的另一拼写且三面零覆盖——
+  PROGRA~1 是 Program Files 本身、用户 profile 短名是用户
+  根、DOCUME~1 是文档目录，原始字符串前缀与精确根全认
+  不出，程序目录选短名根、数据/备份选 profile 短名根全
+  放行装进共享根，数据嵌程序长名目录的短名拼写亦绕嵌套
+  判定，登记/marker 指短名拼写时卸载候选照常摆到 DelTree
+  确认前。段主干为别名形（1 至 6 字符加波浪号加数字、
+  主干总长不超过 8、可选不超过 3 字符扩展名）即拒；长
+  主干含波浪号数字、波浪号后非数字、长扩展名与段内点/
+  空格合法名不是别名形，规范存量登记不误伤。 }
+function HasShortNameSegment(const Dir: String): Boolean;
+var
+  Head, Part, Stem, Ext: String;
+  Index, Dot, Tilde, I: Integer;
+  Digits: Boolean;
+begin
+  Result := False;
+  Head := Dir;
+  while Length(Head) > 0 do
+  begin
+    Index := Length(Head);
+    while (Index > 0) and (Head[Index] <> '\') do
+      Index := Index - 1;
+    Part := Copy(Head, Index + 1, Length(Head) - Index);
+    if Part <> '' then
+    begin
+      Dot := Pos('.', Part);
+      if Dot > 0 then
+      begin
+        Stem := Copy(Part, 1, Dot - 1);
+        Ext := Copy(Part, Dot + 1, Length(Part) - Dot);
+      end
+      else
+      begin
+        Stem := Part;
+        Ext := '';
+      end;
+      Tilde := Pos('~', Stem);
+      if (Length(Stem) <= 8) and (Tilde >= 2) and (Tilde <= 7) and
+         (Pos(' ', Stem) = 0) and
+         ((Dot = 0) or ((Length(Ext) >= 1) and (Length(Ext) <= 3) and
+                        (Pos('.', Ext) = 0) and (Pos(' ', Ext) = 0))) then
+      begin
+        Digits := Tilde < Length(Stem);
+        for I := Tilde + 1 to Length(Stem) do
+          if Pos(Stem[I], '0123456789') = 0 then
+            Digits := False;
+        if Digits then
+        begin
+          Result := True;
+          Exit;
+        end;
+      end;
+    end;
+    if Index = 0 then
+      Break;
+    SetLength(Head, Index - 1);
+  end;
+end;
+
 function DirNameIssue(const Dir: String): String;
 var
   Head, Part, Stem: String;
@@ -1435,6 +1529,17 @@ begin
     Result := '路径含正斜杠分隔符，请改用反斜杠分隔的普通路径。';
     Exit;
   end;
+  { 8.3 短名别名段三面一致（第一百三十七批 C，同 zip PS1
+    Assert-DirNameUsable、NSI JarvisCheckDirName）：短名是
+    系统/用户根的别名拼写，原始字符串护栏认不出，预检
+    点名拒绝零改动，请改用完整长目录名；长主干含波浪号
+    数字等非别名形合法名不拒绝。 }
+  if HasShortNameSegment(Dir) then
+  begin
+    Result := '路径含 8.3 短名别名段（如 PROGRA~1 是 Program Files 的短名），' +
+      '那是系统/用户目录的别名拼写。请改用完整长目录名（默认 D:\Jarvis / D:\JarvisData）。';
+    Exit;
+  end;
   Head := Dir;
   while Length(Head) > 3 do
   begin
@@ -1446,6 +1551,15 @@ begin
     Part := Copy(Head, Index + 1, Length(Head) - Index);
     if Part <> '' then
     begin
+      { . / .. 点段三面一致（第一百三十一批 C，同 zip PS1
+        Assert-DirNameUsable、NSI JarvisCheckDirName）：此前靠尾点
+        判定顺带拒绝、文案误称尾点别名，zip 面更显式跳过点段装
+        成原样登记、换面升级到本面才被挡死。显式点名拒绝零改动。 }
+      if (Part = '.') or (Part = '..') then
+      begin
+        Result := '路径含 . / .. 点段，请改用不带点段的普通路径。';
+        Exit;
+      end;
       { 非法字符三面一致（第一百二十八批 C，同 PS1
         Assert-DirNameUsable、NSI JarvisCheckDirName）：此前只查保留
         名/尾点尾空格，段含 * ? 双引号 < > | 或段内冒号（ADS 流名）
@@ -1466,6 +1580,15 @@ begin
           '文件实际落在另一个名字下，安装器记录的路径就会对不上。';
         Exit;
       end;
+      { 保留设备名完整集三面一致（第一百三十二批 C，同 zip PS1
+        Assert-DirNameUsable、NSI JarvisCheckDirName）：此前三面清单
+        只到 CON/PRN/AUX/NUL + COM1-9/LPT1-9，漏了 Windows 同样
+        保留的控制台设备名 CONIN$/CONOUT$ 与上标数字形 COM/LPT
+        上标一二三（微软命名规则把上标数字读作数字，带扩展名同样
+        保留，上标以 Chr 码点拼写防脚本编码改字）——段含这类名字
+        的程序/数据/备份目录一路放行预检，停服/清根之后建目录才
+        由 OS 报错中途失败。预检同集零改动拒绝；COM0/LPT0 是
+        Win32 可建的合法名，不拒绝、不误伤存量目录。 }
       Stem := Part;
       Dot := Pos('.', Stem);
       if Dot > 0 then
@@ -1486,8 +1609,17 @@ begin
               (CompareText(Stem, 'LPT2') = 0) or (CompareText(Stem, 'LPT3') = 0) or
               (CompareText(Stem, 'LPT4') = 0) or (CompareText(Stem, 'LPT5') = 0) or
               (CompareText(Stem, 'LPT6') = 0) or (CompareText(Stem, 'LPT7') = 0) or
-              (CompareText(Stem, 'LPT8') = 0) or (CompareText(Stem, 'LPT9') = 0) then
-        Result := '「' + Part + '」是 Windows 保留设备名（COM/LPT 端口），不能用作目录名。';
+              (CompareText(Stem, 'LPT8') = 0) or (CompareText(Stem, 'LPT9') = 0) or
+              (CompareText(Stem, 'COM' + Chr(185)) = 0) or
+              (CompareText(Stem, 'COM' + Chr(178)) = 0) or
+              (CompareText(Stem, 'COM' + Chr(179)) = 0) or
+              (CompareText(Stem, 'LPT' + Chr(185)) = 0) or
+              (CompareText(Stem, 'LPT' + Chr(178)) = 0) or
+              (CompareText(Stem, 'LPT' + Chr(179)) = 0) then
+        Result := '「' + Part + '」是 Windows 保留设备名（COM/LPT 端口），不能用作目录名。'
+      else if (CompareText(Stem, 'CONIN$') = 0) or
+              (CompareText(Stem, 'CONOUT$') = 0) then
+        Result := '「' + Part + '」是 Windows 保留设备名（CONIN$/CONOUT$ 控制台设备），不能用作目录名。';
       if Result <> '' then
         Exit;
     end;
@@ -1525,6 +1657,95 @@ begin
     IsSameOrChildDir(Dir, ExpandConstant('{autopf}'));
 end;
 
+{ UNC 共享根判定（第一百三十三批 C，同 zip PS1
+  Assert-SafeDedicatedDir、NSI 卸载删数据护栏，安装期 /DATA=
+  /BACKUPS= 经 PS1 预检同享）：126C 放行 UNC 子目录（网络盘
+  数据警告后可用），但共享根本身 \\nas\share 是盘根 D:\ 的
+  UNC 等价物——124C 只拒盘根，本判定此前只查长度与
+  ExtractFileDrive 非空（对 \\nas\share 返回整串），共享根作
+  数据/备份目录全放行：账号库与 Key 散落整个共享文件夹，
+  卸载删数据更把整共享摆到 DelTree 确认前，连带删无关文件。
+  专用目录必须在共享根之下至少一层（\\nas\share\JarvisData
+  放行）；裸 \\nas 与 \\nas\share 反斜杠总数不超过 3 即共享
+  根（连续反斜杠另由危险根判定同拒，不靠计数放行）。 }
+function IsUncShareRoot(const Dir: String): Boolean;
+var
+  Full: String;
+  I, Slashes: Integer;
+begin
+  Full := TrimTrailingSlash(Dir);
+  Result := False;
+  if Copy(Full, 1, 2) <> '\\' then
+    Exit;
+  Slashes := 0;
+  for I := 1 to Length(Full) do
+    if Full[I] = '\' then
+      Slashes := Slashes + 1;
+  Result := Slashes <= 3;
+end;
+
+{ UNC 管理共享判定（第一百三十四批 C，同 zip PS1
+  Assert-SafeDedicatedDir、NSI 卸载删数据护栏，安装期 /DATA=
+  /BACKUPS= 经 PS1 预检同享）：133C 拒共享根本身、124C 拒本地
+  系统/用户根，但管理共享是整盘别名——主机是本机（localhost/
+  本机名/本机 IP）时 \\localhost\C$\Windows\JarvisData 即
+  本地系统树、\\localhost\C$\Users\<用户> 即用户根、
+  \\localhost\D$\Jarvis\data 更嵌进程序目录，系统树前缀/
+  精确根/程序数据嵌套判定全认不出别名，账号库与 Key 装进
+  系统树、卸载删数据把该树摆到 DelTree 确认前。ADMIN$ 是
+  Windows 目录本身的同类别名。盘符$/ADMIN$ 在任何主机上都
+  不是专用数据共享（整盘/系统根暴露、需管理员凭据），共享段
+  为盘符$ 或 ADMIN$ 即危险；专用共享子目录
+  （\\nas\share\JarvisData，126C/133C）照常放行，程序目录
+  本就拒一切 UNC 路径。 }
+function IsUncAdminShare(const Dir: String): Boolean;
+var
+  Full, Rest, Share: String;
+  Slash: Integer;
+begin
+  Full := TrimTrailingSlash(Dir);
+  Result := False;
+  if Copy(Full, 1, 2) <> '\\' then
+    Exit;
+  Rest := Copy(Full, 3, Length(Full));
+  Slash := Pos('\', Rest);
+  if Slash = 0 then
+    Exit;
+  Rest := Copy(Rest, Slash + 1, Length(Rest));
+  Slash := Pos('\', Rest);
+  if Slash > 0 then
+    Share := Copy(Rest, 1, Slash - 1)
+  else
+    Share := Rest;
+  Result := (CompareText(Share, 'ADMIN$') = 0) or
+    ((Length(Share) = 2) and (Copy(Share, 2, 1) = '$') and
+     (Pos(Uppercase(Copy(Share, 1, 1)),
+          'ABCDEFGHIJKLMNOPQRSTUVWXYZ') > 0));
+end;
+
+{ 设备命名空间别名判定（第一百三十五批 C，同 zip PS1
+  Assert-SafeDedicatedDir、NSI 卸载删数据护栏，安装期 /DATA=
+  /BACKUPS= 经 PS1 预检同享）：133C 拒共享根本身、134C 拒
+  管理共享，但 Win32 设备命名空间前缀是同一别名的另一拼写
+  ——主机是本机时设备前缀加 UNC 加 localhost 加 C$ 加
+  Windows 即本地系统树、设备前缀加盘符加 Users 加用户即
+  用户根、Volume GUID 形式同理，ExtractFileDrive 非空、
+  共享段是问号或点段（永不为 ADMIN$ 或盘符$）、系统树
+  前缀与精确根全认不出。安装期此前只靠 DirNameIssue 顺带
+  拒绝（问号非法字符、点段），本判定本身不认此别名，登记
+  /marker 指设备前缀时卸载候选照常摆到 DelTree 确认前。
+  设备命名空间前缀绝不是专用数据/备份目录；普通盘符目录
+  与专用共享子目录照常放行，程序目录本就拒一切双反斜杠
+  路径。 }
+function IsDeviceNamespaceDir(const Dir: String): Boolean;
+var
+  Full: String;
+begin
+  Full := TrimTrailingSlash(Dir);
+  Result := (Copy(Full, 1, 4) = '\\?\') or
+    (Copy(Full, 1, 4) = '\\.\');
+end;
+
 { 数据/备份危险根判定（第一百二十四批 C，同 zip PS1
   Assert-SafeDedicatedDir、NSI 经 PS1 -PreflightOnly 同享，卸载
   删数据护栏同 NSI 95C 精确根集）：程序目录 24C 已拒盘根/系统
@@ -1556,6 +1777,18 @@ begin
     (Pos('\\', Copy(Full, 3, Length(Full))) > 0) or
     { 正斜杠同拒（第一百三十批 C）：卸载候选混写登记不得绕删树护栏。 }
     (Pos('/', Full) > 0) or
+    { 点段同拒（第一百三十一批 C）：卸载候选点段登记不得绕删树护栏。 }
+    HasDotSegment(Full) or
+    { 尾点/尾空格段同拒（第一百三十六批 C）：卸载候选尾点尾空格登记不得绕删树护栏。 }
+    HasTrailingDotOrSpaceSegment(Full) or
+    { 8.3 短名别名段同拒（第一百三十七批 C）：卸载候选短名登记不得绕删树护栏。 }
+    HasShortNameSegment(Full) or
+    { UNC 共享根同拒（第一百三十三批 C）：共享根本身不是专用目录，卸载候选同剔。 }
+    IsUncShareRoot(Full) or
+    { UNC 管理共享同拒（第一百三十四批 C）：整盘/系统根别名不是专用目录，卸载候选同剔。 }
+    IsUncAdminShare(Full) or
+    { 设备命名空间别名同拒（第一百三十五批 C）：系统/用户树别名拼写不是专用目录，卸载候选同剔。 }
+    IsDeviceNamespaceDir(Full) or
     ((Copy(Full, 2, 1) = ':') and (Copy(Full, 3, 1) <> '\')) or
     IsSameOrChildDir(Full, ExpandConstant('{win}')) or
     IsSameOrChildDir(Full, ExpandConstant('{sys}')) or
@@ -1564,7 +1797,51 @@ begin
     SameDir(Full, ExpandConstant('{userdesktop}')) or
     SameDir(Full, ExpandConstant('{localappdata}')) or
     SameDir(Full, ExpandConstant('{userappdata}')) or
-    SameDir(Full, ExpandConstant('{tmp}'));
+    SameDir(Full, ExpandConstant('{tmp}')) or
+    { 共享系统根精确同拒（第一百三十八批 C，同 zip PS1
+      Assert-SafeDedicatedDir、NSI 卸载删数据护栏，安装期
+      /DATA=、/BACKUPS= 经 PS1 预检同享）：124C 精确根集只列
+      用户目录根，%ProgramData%、profiles 根（USERPROFILE 父
+      目录，通常 C:\Users）与 %PUBLIC%（C:\Users\Public）
+      三面全漏——数据/备份选共享根全放行，账号库与 Key 落进
+      本机所有用户可读的共享树，登记/marker 指共享根时卸载
+      候选照常摆到 DelTree 确认前连带整树。精确相等即危险；
+      专用子目录（ProgramData\JarvisData、Public\JarvisData）
+      照常放行，规范存量登记不误伤。 }
+    SameDir(Full, ExpandConstant('{commonappdata}')) or
+    SameDir(Full, ExpandConstant('{%PUBLIC}')) or
+    SameDir(Full, ExtractFileDir(ExpandConstant('{%USERPROFILE}'))) or
+    { 旧式 profile 别名根精确同拒（第一百三十九批 C，同 zip PS1
+      两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      138C 拒 profiles 根/Public/ProgramData 本身、124C/125C 拒
+      profile/文档/桌面/APPDATA/LOCALAPPDATA 本身，但 Windows
+      兼容 junction 别名三面零覆盖——系统盘 Documents and
+      Settings 即 profiles 根、其下 profile 叶名即 USERPROFILE
+      本身、profiles 根下 Default 是模板 profile（账号库与 Key
+      落模板会被每个新建用户继承）、Default User 是其 junction
+      别名、USERPROFILE 下 Application Data/Local Settings
+      （含其 Application Data）/My Documents 即 APPDATA/
+      LOCALAPPDATA/文档。别名根选作程序/数据/备份目录装进别名
+      指向的共享/用户树，登记/marker 指别名根时卸载候选照常摆
+      到 DelTree 确认前连带整树。精确相等即危险；专用子目录
+      （Application Data\JarvisData 等）照常放行。 }
+    SameDir(Full, ExtractFileDrive(ExpandConstant('{win}')) +
+      '\Documents and Settings') or
+    SameDir(Full, ExtractFileDrive(ExpandConstant('{win}')) +
+      '\Documents and Settings\' +
+      ExtractFileName(ExpandConstant('{%USERPROFILE}'))) or
+    SameDir(Full, ExtractFileDir(ExpandConstant('{%USERPROFILE}')) +
+      '\Default') or
+    SameDir(Full, ExtractFileDir(ExpandConstant('{%USERPROFILE}')) +
+      '\Default User') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Application Data') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Local Settings') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Local Settings\Application Data') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\My Documents');
 end;
 
 { 程序目录危险根判定（第一百二十五批 C，同 zip PS1
@@ -1593,6 +1870,12 @@ begin
     (Pos('\\', Copy(Full, 3, Length(Full))) > 0) or
     { 正斜杠同拒（第一百三十批 C）：卸载候选混写登记不得绕删树护栏。 }
     (Pos('/', Full) > 0) or
+    { 点段同拒（第一百三十一批 C）：卸载候选点段登记不得绕删树护栏。 }
+    HasDotSegment(Full) or
+    { 尾点/尾空格段同拒（第一百三十六批 C）：卸载候选尾点尾空格登记不得绕删树护栏。 }
+    HasTrailingDotOrSpaceSegment(Full) or
+    { 8.3 短名别名段同拒（第一百三十七批 C）：卸载候选短名登记不得绕删树护栏。 }
+    HasShortNameSegment(Full) or
     (Copy(Full, 1, 2) = '\\') or
     (Copy(Full, 3, 1) <> '\') or
     IsSameOrChildDir(Full, 'D:\JarvisData') or
@@ -1606,7 +1889,50 @@ begin
     SameDir(Full, ExpandConstant('{userdesktop}')) or
     SameDir(Full, ExpandConstant('{localappdata}')) or
     SameDir(Full, ExpandConstant('{userappdata}')) or
-    SameDir(Full, ExpandConstant('{tmp}'));
+    SameDir(Full, ExpandConstant('{tmp}')) or
+    { 共享系统根精确同拒（第一百三十八批 C，同 zip PS1
+      Assert-SafeInstallDir、NSI JarvisGuardInstDir）：125C
+      精确根集只列 Program Files 与用户目录根，%ProgramData%、
+      profiles 根（USERPROFILE 父目录，通常 C:\Users）与
+      %PUBLIC%（C:\Users\Public）三面全漏——程序目录选共享
+      根全放行，程序文件散落共享树、InstallDelete 整树清其
+      子目录，登记该位置后卸载递归删整棵共享树。精确相等即
+      危险；专用子目录（ProgramData\Jarvis、Public\Jarvis）
+      照常放行，规范存量登记不误伤。 }
+    SameDir(Full, ExpandConstant('{commonappdata}')) or
+    SameDir(Full, ExpandConstant('{%PUBLIC}')) or
+    SameDir(Full, ExtractFileDir(ExpandConstant('{%USERPROFILE}'))) or
+    { 旧式 profile 别名根精确同拒（第一百三十九批 C，同 zip PS1
+      两 Assert 精确根集、NSI JarvisRejectSharedRootExact）：
+      138C 拒 profiles 根/Public/ProgramData 本身、124C/125C 拒
+      profile/文档/桌面/APPDATA/LOCALAPPDATA 本身，但 Windows
+      兼容 junction 别名三面零覆盖——系统盘 Documents and
+      Settings 即 profiles 根、其下 profile 叶名即 USERPROFILE
+      本身、profiles 根下 Default 是模板 profile（账号库与 Key
+      落模板会被每个新建用户继承）、Default User 是其 junction
+      别名、USERPROFILE 下 Application Data/Local Settings
+      （含其 Application Data）/My Documents 即 APPDATA/
+      LOCALAPPDATA/文档。别名根选作程序/数据/备份目录装进别名
+      指向的共享/用户树，登记/marker 指别名根时卸载候选照常摆
+      到 DelTree 确认前连带整树。精确相等即危险；专用子目录
+      （Application Data\JarvisData 等）照常放行。 }
+    SameDir(Full, ExtractFileDrive(ExpandConstant('{win}')) +
+      '\Documents and Settings') or
+    SameDir(Full, ExtractFileDrive(ExpandConstant('{win}')) +
+      '\Documents and Settings\' +
+      ExtractFileName(ExpandConstant('{%USERPROFILE}'))) or
+    SameDir(Full, ExtractFileDir(ExpandConstant('{%USERPROFILE}')) +
+      '\Default') or
+    SameDir(Full, ExtractFileDir(ExpandConstant('{%USERPROFILE}')) +
+      '\Default User') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Application Data') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Local Settings') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Local Settings\Application Data') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\My Documents');
 end;
 
 { 可移动盘 / 网络盘的数据目录提示（非阻断，用户确认后仍可继续）。 }

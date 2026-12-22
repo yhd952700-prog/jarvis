@@ -84,6 +84,11 @@ VIAddVersionKey "InternalName" "Jarvis-Setup"
 ; 卸载侧共用下面两个宏拦截；卸载侧另加标志文件校验（见 Uninstall 段）。
 ; 不改变双安装器分工与证书方案，只加护栏。
 Var JarvisGuardDir
+; 8.3 短名别名段扫描状态（第一百三十七批 C，见下方扫描宏）。
+Var JarvisShortStemLen
+Var JarvisShortTildeAt
+Var JarvisShortExtLen
+Var JarvisShortBad
 Var JarvisUninstallRegFailed
 Var JarvisLegacyRegDeleteFailed
 ; 卸载期登记删除失败（第一百零七批 C，106C 遗留镜像）：原生与旧
@@ -96,6 +101,161 @@ Var JarvisOverlayClearResidue
 ; 卸载器本体写失败（第一百一十三批 C）：WriteUninstaller 写后
 ; 查错误标志+复核在位，失败警告继续（见安装段写卸载器处）。
 Var JarvisUninstallerWriteFailed
+
+; 8.3 短名别名段扫描（第一百三十七批 C，同 ISS
+; HasShortNameSegment、zip PS1 Test-HasShortNameSegment）：
+; 129C 至 136C 各别名拼写均已进护栏，NTFS 8.3 短名是同一
+; 别名的另一拼写且三面零覆盖——PROGRA~1 是 Program Files
+; 本身、用户 profile 短名是用户根、DOCUME~1 是文档目录，
+; 原始字符串前缀/精确根全认不出，程序目录选短名根、数据/
+; 备份选 profile 短名根全放行装进共享根，登记/marker 指
+; 短名拼写时卸载照常询问并 RMDir /r 整棵别名树。全串逐段
+; 状态扫描：段主干为别名形（1 至 6 字符加波浪号加数字、
+; 主干总长不超过 8、可选不超过 3 字符扩展名）即拒——
+; MSG 非空弹框中止（安装/卸载程序目录护栏与名字预检），
+; MSG 为空直接 Return 不问保留（卸载删数据）。长主干含波
+; 浪号数字、波浪号后非数字、长扩展名与段内点/空格合法名
+; 不是别名形，规范存量登记不误伤。
+!macro JarvisRejectShortNameSegment DIR MSG
+  StrLen $R6 ${DIR}
+  StrCpy $JarvisShortStemLen 0
+  StrCpy $JarvisShortTildeAt 0
+  StrCpy $JarvisShortExtLen -1
+  StrCpy $JarvisShortBad 0
+  ${For} $R3 0 $R6
+    StrCpy $R4 ${DIR} 1 $R3
+    ${If} $R4 == "\"
+    ${OrIf} $R4 == ""
+      ${If} $JarvisShortBad == 0
+      ${AndIf} $JarvisShortStemLen <= 8
+      ${AndIf} $JarvisShortTildeAt >= 2
+      ${AndIf} $JarvisShortTildeAt <= 7
+      ${AndIf} $JarvisShortTildeAt < $JarvisShortStemLen
+      ${AndIf} $JarvisShortExtLen != 0
+      ${AndIf} $JarvisShortExtLen <= 3
+        !if "${MSG}" != ""
+          MessageBox MB_ICONSTOP "${MSG}"
+          Abort
+        !else
+          Return
+        !endif
+      ${EndIf}
+      StrCpy $JarvisShortStemLen 0
+      StrCpy $JarvisShortTildeAt 0
+      StrCpy $JarvisShortExtLen -1
+      StrCpy $JarvisShortBad 0
+    ${ElseIf} $JarvisShortExtLen >= 0
+      IntOp $JarvisShortExtLen $JarvisShortExtLen + 1
+      ${If} $R4 == "."
+      ${OrIf} $R4 == " "
+        StrCpy $JarvisShortBad 1
+      ${EndIf}
+    ${ElseIf} $R4 == "."
+      StrCpy $JarvisShortExtLen 0
+    ${Else}
+      IntOp $JarvisShortStemLen $JarvisShortStemLen + 1
+      ${If} $R4 == " "
+        StrCpy $JarvisShortBad 1
+      ${EndIf}
+      ${If} $R4 == "~"
+        ${If} $JarvisShortTildeAt != 0
+          StrCpy $JarvisShortBad 1
+        ${Else}
+          StrCpy $JarvisShortTildeAt $JarvisShortStemLen
+        ${EndIf}
+      ${ElseIf} $JarvisShortTildeAt != 0
+        ${If} $R4 != "0"
+        ${AndIf} $R4 != "1"
+        ${AndIf} $R4 != "2"
+        ${AndIf} $R4 != "3"
+        ${AndIf} $R4 != "4"
+        ${AndIf} $R4 != "5"
+        ${AndIf} $R4 != "6"
+        ${AndIf} $R4 != "7"
+        ${AndIf} $R4 != "8"
+        ${AndIf} $R4 != "9"
+          StrCpy $JarvisShortBad 1
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${Next}
+!macroend
+
+; 共享系统根精确拒绝（第一百三十八批 C，同 ISS 两危险根判定、
+; zip PS1 两 Assert 精确根集）：124C/125C 精确根集只列
+; profile/文档/桌面/LOCALAPPDATA/APPDATA/TEMP 本身，
+; %ProgramData%、profiles 根（$PROFILE 父目录，通常
+; C:\Users）与 %PUBLIC%（C:\Users\Public）三面全漏——
+; 程序/数据/备份选共享根装进整棵共享树（账号库与 Key 对
+; 本机所有用户可读），登记/marker 指共享根时卸载照常询问
+; 并 RMDir /r 整树。精确相等即拒：MSG 非空弹框中止（程序
+; 目录护栏），MSG 为空直接 Return 不问保留（卸载删数据）；
+; 专用子目录（ProgramData\Jarvis、Public\JarvisData）照常
+; 放行。环境变量缺失时 ReadEnvStr 为空串，DIR 非空不误拒。
+!macro JarvisRejectSharedRootExact DIR MSG
+  ReadEnvStr $R7 "ProgramData"
+  ReadEnvStr $R8 "PUBLIC"
+  ; $PROFILE 父目录即 profiles 根：扫描最后一个反斜杠。
+  StrLen $R9 $PROFILE
+  StrCpy $R6 0
+  ${For} $R3 0 $R9
+    StrCpy $R4 $PROFILE 1 $R3
+    ${If} $R4 == "\"
+      StrCpy $R6 $R3
+    ${EndIf}
+  ${Next}
+  StrCpy $R9 $PROFILE $R6
+  StrCpy $R0 0
+  ${If} ${DIR} == $R7
+  ${OrIf} ${DIR} == $R8
+  ${OrIf} ${DIR} == $R9
+    StrCpy $R0 1
+  ${EndIf}
+  ; 旧式 profile 别名根精确同拒（第一百三十九批 C，同 ISS 两
+  ; 危险根判定、zip PS1 两 Assert 精确根集）：138C 拒 profiles
+  ; 根/Public/ProgramData 本身、124C/125C 拒 profile/文档/
+  ; 桌面/APPDATA/LOCALAPPDATA 本身，但 Windows 兼容 junction
+  ; 别名三面零覆盖——profiles 根下 Default 是模板 profile
+  ; （账号库与 Key 落模板会被每个新建用户继承）、Default User
+  ; 是其 junction 别名、$PROFILE 下 Application Data/Local
+  ; Settings（含其 Application Data）/My Documents 即
+  ; APPDATA/LOCALAPPDATA/文档，系统盘 Documents and Settings
+  ; 即 profiles 根、其下 profile 叶名即 $PROFILE 本身。别名根
+  ; 选作程序/数据/备份目录装进别名指向的共享/用户树，登记
+  ; /marker 指别名根时卸载照常询问并 RMDir /r 整棵别名树。
+  ; 精确相等即拒（MSG 非空弹框中止、为空不问保留）；专用
+  ; 子目录（Application Data\JarvisData 等）照常放行。
+  ${If} ${DIR} == "$R9\Default"
+  ${OrIf} ${DIR} == "$R9\Default User"
+  ${OrIf} ${DIR} == "$PROFILE\Application Data"
+  ${OrIf} ${DIR} == "$PROFILE\Local Settings"
+  ${OrIf} ${DIR} == "$PROFILE\Local Settings\Application Data"
+  ${OrIf} ${DIR} == "$PROFILE\My Documents"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 系统盘盘符取 $WINDIR 前两字符，profile 叶名取 $PROFILE
+  ; 最后一个反斜杠之后（$R6 为该反斜杠下标）。
+  StrCpy $R1 $WINDIR 2
+  ${If} ${DIR} == "$R1\Documents and Settings"
+    StrCpy $R0 1
+  ${EndIf}
+  StrLen $R2 $PROFILE
+  IntOp $R6 $R6 + 1
+  IntOp $R2 $R2 - $R6
+  StrCpy $R5 $PROFILE $R2 $R6
+  ${If} $R5 != ""
+  ${AndIf} ${DIR} == "$R1\Documents and Settings\$R5"
+    StrCpy $R0 1
+  ${EndIf}
+  ${If} $R0 == 1
+    !if "${MSG}" != ""
+      MessageBox MB_ICONSTOP "${MSG}"
+      Abort
+    !else
+      Return
+    !endif
+  ${EndIf}
+!macroend
 
 !macro JarvisRejectDirExact DIR MSG
   ${If} $JarvisGuardDir == "${DIR}"
@@ -187,6 +347,60 @@ Var JarvisUninstallerWriteFailed
       Abort
     ${EndIf}
   ${Next}
+  ; . / .. 点段同拒（第一百三十一批 C，同 ISS 两危险根判定与
+  ; DirNameIssue、zip PS1 Assert-DirNameUsable）：本宏原始字符串
+  ; 前缀判定认不出点段解析后的真实树，zip 面此前跳过点段装成
+  ; 原样登记、换面升级被名字预检挡死，卸载期点段登记绕过删树
+  ; 护栏。全串扫描段界点段（含尾随），零改动拒绝；合法目录名
+  ; 本身不是 . / ..，规范存量登记不误伤。
+  StrLen $R6 $JarvisGuardDir
+  IntOp $R6 $R6 - 3
+  ${For} $R3 0 $R6
+    StrCpy $R4 $JarvisGuardDir 3 $R3
+    StrCpy $R5 $JarvisGuardDir 4 $R3
+    ${If} $R4 == "\\.\\"
+    ${OrIf} $R5 == "\\..\\"
+      MessageBox MB_ICONSTOP "${MSG}"
+      Abort
+    ${EndIf}
+  ${Next}
+  StrCpy $R4 $JarvisGuardDir 2 -2
+  StrCpy $R5 $JarvisGuardDir 3 -3
+  ${If} $R4 == "\\."
+  ${OrIf} $R5 == "\\.."
+    MessageBox MB_ICONSTOP "${MSG}"
+    Abort
+  ${EndIf}
+  ; 尾点/尾空格段同拒（第一百三十六批 C，同 ISS 两危险根判定与
+  ; DirNameIssue、zip PS1 Assert-SafeDedicatedDir）：129C 空段、
+  ; 130C 正斜杠、131C 点段拼写均已进本宏，段尾点/尾空格
+  ; （Win32 规范化静默剥除，Windows/用户根加尾点或尾空格即
+  ; 整棵树的别名拼写）此前只靠名字预检顺带拒绝，本宏原始
+  ; 字符串前缀判定认不出，卸载期尾点尾空格登记绕过删树
+  ; 护栏。全串扫描段尾点/空格（含尾随），零改动拒绝；段内
+  ; 点/空格合法名与规范存量登记不误伤。
+  StrLen $R6 $JarvisGuardDir
+  IntOp $R6 $R6 - 2
+  ${For} $R3 0 $R6
+    StrCpy $R4 $JarvisGuardDir 2 $R3
+    ${If} $R4 == ".\"
+    ${OrIf} $R4 == " \"
+      MessageBox MB_ICONSTOP "${MSG}"
+      Abort
+    ${EndIf}
+  ${Next}
+  StrCpy $R4 $JarvisGuardDir 1 -1
+  ${If} $R4 == "."
+  ${OrIf} $R4 == " "
+    MessageBox MB_ICONSTOP "${MSG}"
+    Abort
+  ${EndIf}
+  ; 8.3 短名别名段同拒（第一百三十七批 C，同 ISS 两危险根
+  ; 判定与 DirNameIssue、zip PS1 名字预检）：短名是系统/用户
+  ; 根的别名拼写，本宏原始字符串前缀判定认不出，卸载期短
+  ; 名登记绕过删树护栏。全串扫描别名形段，零改动拒绝；非
+  ; 别名形合法名与规范存量登记不误伤。
+  !insertmacro JarvisRejectShortNameSegment $JarvisGuardDir "${MSG}"
   ; 数据目录与系统树：本身及子目录都拒绝
   !insertmacro JarvisRejectDirUnder "D:\JarvisData" "${MSG}"
   !insertmacro JarvisRejectDirUnder "$WINDIR" "${MSG}"
@@ -200,6 +414,9 @@ Var JarvisUninstallerWriteFailed
   !insertmacro JarvisRejectDirExact "$LOCALAPPDATA" "${MSG}"
   !insertmacro JarvisRejectDirExact "$APPDATA" "${MSG}"
   !insertmacro JarvisRejectDirExact "$TEMP" "${MSG}"
+  ; 共享系统根精确同拒（第一百三十八批 C）：ProgramData/
+  ; profiles 根/Public 本身不作程序目录，卸载递归删同护栏。
+  !insertmacro JarvisRejectSharedRootExact $JarvisGuardDir "${MSG}"
 !macroend
 
 ; ---- 停服宏（第二十三批 C）----
@@ -328,6 +545,11 @@ Function JarvisCheckInstDirLength
 FunctionEnd
 
 Function JarvisCheckDirName
+  ; 8.3 短名别名段三面一致（第一百三十七批 C，同 ISS
+  ; DirNameIssue、zip PS1 Assert-DirNameUsable，数据/备份经
+  ; PS1 预检同享）：短名是系统/用户根的别名拼写，护栏认不
+  ; 出，预检点名拒绝零改动，请改用完整长目录名。
+  !insertmacro JarvisRejectShortNameSegment $INSTDIR "安装路径不可用：$INSTDIR$\r$\n目录段含 8.3 短名别名段（例如 PROGRA~1 是 Program Files 的短名），那是系统/用户目录的别名拼写。$\r$\n未改动任何文件；请改用完整长目录名（例如 D:\Jarvis）。"
   StrCpy $JarvisGuardDir $INSTDIR
   StrLen $R9 $JarvisGuardDir
   StrCpy $R8 3
@@ -387,6 +609,16 @@ Function JarvisCheckDirName
     ${EndIf}
     ${If} $R6 > 0
       StrCpy $R5 $JarvisGuardDir $R6 $R8
+      ; . / .. 点段三面一致（第一百三十一批 C，同 ISS DirNameIssue、
+      ; zip PS1 Assert-DirNameUsable；数据/备份经 PS1 预检同享）：
+      ; 此前靠尾点判定顺带拒绝、文案误称尾点别名，zip 面更显式
+      ; 跳过点段装成原样登记、换面升级到本面才被挡死。显式点名
+      ; 拒绝零改动；合法目录名本身不是 . / .. 不误伤。
+      ${If} $R5 == "."
+      ${OrIf} $R5 == ".."
+        MessageBox MB_ICONSTOP "安装路径不可用：$INSTDIR$\r$\n路径含 . / .. 点段。$\r$\n未改动任何文件；请改用不带点段的普通路径（例如 D:\Jarvis）。"
+        Abort
+      ${EndIf}
       StrCpy $R4 $R5 1 -1
       ${If} $R4 == "."
       ${OrIf} $R4 == " "
@@ -408,6 +640,16 @@ Function JarvisCheckDirName
         IntOp $R2 $R2 + 1
         Goto JarvisDirNameStemLoop
       JarvisDirNameStemDone:
+      ; 保留设备名完整集三面一致（第一百三十二批 C，同 ISS
+      ; DirNameIssue、zip PS1 Assert-DirNameUsable，数据/备份经
+      ; PS1 预检同享）：此前三面清单只到 CON/PRN/AUX/NUL +
+      ; COM1-9/LPT1-9，漏了 Windows 同样保留的控制台设备名
+      ; CONIN$/CONOUT$（NSIS 字面美元符写双写）与上标数字形
+      ; COM¹/COM²/COM³、LPT¹/LPT²/LPT³（微软命名规则把上标
+      ; 数字读作数字，带扩展名同样保留）——段含这类名字的
+      ; 程序目录一路放行预检，停服/清根之后解压建目录才由
+      ; OS 报错中途失败。预检同集零改动拒绝；COM0/LPT0 是
+      ; Win32 可建的合法名，不拒绝、不误伤存量目录。
       ${If} $R3 == "CON"
       ${OrIf} $R3 == "PRN"
       ${OrIf} $R3 == "AUX"
@@ -430,6 +672,14 @@ Function JarvisCheckDirName
       ${OrIf} $R3 == "LPT7"
       ${OrIf} $R3 == "LPT8"
       ${OrIf} $R3 == "LPT9"
+      ${OrIf} $R3 == "CONIN$$"
+      ${OrIf} $R3 == "CONOUT$$"
+      ${OrIf} $R3 == "COM¹"
+      ${OrIf} $R3 == "COM²"
+      ${OrIf} $R3 == "COM³"
+      ${OrIf} $R3 == "LPT¹"
+      ${OrIf} $R3 == "LPT²"
+      ${OrIf} $R3 == "LPT³"
         MessageBox MB_ICONSTOP "安装路径不可用：$INSTDIR$\r$\n目录段「$R5」是 Windows 保留设备名，不能用作目录名。$\r$\n未改动任何文件；请改选普通目录名（例如 D:\Jarvis）。"
         Abort
       ${EndIf}
@@ -670,6 +920,10 @@ Section "Jarvis 程序文件" SecMain
   ; 盘根/Windows 树/用户目录根（桌面/文档/LOCALAPPDATA/
   ; APPDATA/TEMP 本身）经本预检在停服/清根/解压前零改动
   ; 拒绝，与本面卸载 95C 精确根护栏同集，NSI 不另查免双权威。
+  ; UNC 共享根预检（第一百三十三批 C，同 ISS
+  ; IsDangerousDedicatedDir 与 zip PS1 预检）：/DATA=
+  ; /BACKUPS= 指 \\nas\share 共享根本身经本预检零改动
+  ; 拒绝，共享根之下的专用目录放行，NSI 不另查免双权威。
   nsExec::ExecToLog 'powershell -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\jarvis-preflight\Install-Jarvis.ps1" -SkipCopy -PreflightOnly -SetupMutexHeld -InstallDir "$INSTDIR"$JarvisDataArg$JarvisBackupArg'
   Pop $0
   ${If} $0 != 0
@@ -1386,9 +1640,150 @@ Function un.JarvisOfferDeleteData
     IntOp $R0 $R0 - 1
     StrCpy $JarvisDataDir $JarvisDataDir $R0
   ${EndIf}
+  ; 设备命名空间别名同拒（第一百三十五批 C，同 ISS
+  ; IsDangerousDedicatedDir/IsDeviceNamespaceDir 卸载候选
+  ; 剔除与 zip PS1 Assert-SafeDedicatedDir 预检，安装期
+  ; /DATA= 经 PS1 预检同享）：133C 拒共享根本身、134C 拒
+  ; 管理共享，但 Win32 设备命名空间前缀是同一别名的另一
+  ; 拼写——主机是本机时设备前缀加 UNC 加 localhost 加 C$
+  ; 加 Windows 即本地系统树、设备前缀加盘符加 Users 加
+  ; 用户即用户根、Volume GUID 形式同理，反斜杠计数超过 3、
+  ; 共享段是问号或点段（永不为 ADMIN$ 或盘符$）、95C
+  ; 精确根集全认不出。安装期此前只靠名字预检顺带拒绝
+  ; （问号非法字符、点段），本护栏本身不认此别名，登记
+  ; /marker 指设备前缀时此前照常询问并 RMDir /r 别名树。
+  ; 前四字符为设备命名空间前缀即不问、保留；普通盘符
+  ; 目录与专用共享子目录照常询问。
+  StrCpy $R1 $JarvisDataDir 4
+  ${If} $R1 == "\\?\"
+  ${OrIf} $R1 == "\\.\"
+    Return
+  ${EndIf}
+  ; 尾点/尾空格段同拒（第一百三十六批 C，同 ISS
+  ; IsDangerousDedicatedDir/HasTrailingDotOrSpaceSegment 卸载
+  ; 候选剔除与 zip PS1 Assert-SafeDedicatedDir 预检，安装期
+  ; /DATA= 经 PS1 预检同享）：段尾点/尾空格被 Win32 规范化
+  ; 静默剥除，用户根/Windows 加尾点或尾空格即整棵树的别名
+  ; 拼写，95C 精确根集全认不出。安装期此前只靠名字预检顺
+  ; 带拒绝，本护栏本身不认此别名，登记/marker 指尾点尾空
+  ; 格拼写时此前照常询问并 RMDir /r 别名树。全串扫描段尾
+  ; 点/空格（含尾随）即不问、保留；段内点/空格合法名与专
+  ; 用共享子目录照常询问。
+  StrLen $R6 $JarvisDataDir
+  IntOp $R6 $R6 - 2
+  ${For} $R3 0 $R6
+    StrCpy $R4 $JarvisDataDir 2 $R3
+    ${If} $R4 == ".\"
+    ${OrIf} $R4 == " \"
+      Return
+    ${EndIf}
+  ${Next}
+  StrCpy $R4 $JarvisDataDir 1 -1
+  ${If} $R4 == "."
+  ${OrIf} $R4 == " "
+    Return
+  ${EndIf}
+  ; 8.3 短名别名段同拒（第一百三十七批 C，同 ISS
+  ; IsDangerousDedicatedDir/HasShortNameSegment 卸载候选剔除
+  ; 与 zip PS1 Assert-SafeDedicatedDir 预检，安装期 /DATA=
+  ; 经 PS1 预检同享）：短名是系统/用户根的别名拼写，95C
+  ; 精确根集全认不出，登记/marker 指短名拼写时此前照常询
+  ; 问并 RMDir /r 别名树。全串扫描别名形段即不问、保留；
+  ; 非别名形合法名与专用共享子目录照常询问。
+  !insertmacro JarvisRejectShortNameSegment $JarvisDataDir ""
+  ; UNC 共享根同拒（第一百三十三批 C，同 ISS
+  ; IsDangerousDedicatedDir/IsUncShareRoot 卸载候选剔除与
+  ; zip PS1 Assert-SafeDedicatedDir 预检，安装期 /DATA=
+  ; 经 PS1 预检同享）：126C 放行 UNC 子目录数据，但共享
+  ; 根本身 \\nas\share 是盘根的 UNC 等价物，95C 精确根集
+  ; 只列本地根——登记/marker 指共享根时此前照常询问并
+  ; RMDir /r 整共享，连带删无关文件。反斜杠总数不超过 3
+  ; （裸 \\nas 与 \\nas\share）即不问、保留；共享根之下
+  ; 至少一层的专用目录照常询问。
+  StrCpy $R1 $JarvisDataDir 2
+  ${If} $R1 == "\\"
+    StrLen $R0 $JarvisDataDir
+    IntOp $R0 $R0 - 1
+    StrCpy $R2 0
+    StrCpy $R5 ""
+    ${For} $R3 0 $R0
+      StrCpy $R4 $JarvisDataDir 1 $R3
+      ${If} $R4 == "\"
+        IntOp $R2 $R2 + 1
+        ; 连续反斜杠空段不得绕计数（129C 同口径）：双斜杠
+        ; 共享根计数虚增过 3 仍是共享根本身，同不问保留。
+        ${If} $R3 >= 2
+        ${AndIf} $R5 == "\"
+          Return
+        ${EndIf}
+      ${EndIf}
+      StrCpy $R5 $R4
+    ${Next}
+    ${If} $R2 <= 3
+      Return
+    ${EndIf}
+  ${EndIf}
+  ; UNC 管理共享同拒（第一百三十四批 C，同 ISS
+  ; IsDangerousDedicatedDir/IsUncAdminShare 卸载候选剔除与
+  ; zip PS1 Assert-SafeDedicatedDir 预检，安装期 /DATA=
+  ; 经 PS1 预检同享）：133C 拒共享根本身、95C 精确根集只列
+  ; 本地根，但管理共享是整盘别名——主机是本机时
+  ; \\localhost\C$\Windows\JarvisData 即本地系统树、
+  ; \\localhost\D$\Jarvis\data 更嵌进程序目录，登记/marker
+  ; 指管理共享下时此前照常询问并 RMDir /r 该树。ADMIN$ 是
+  ; Windows 目录本身的同类别名。取共享段（第三与第四反斜杠
+  ; 之间）为盘符$ 或 ADMIN$ 即不问、保留；专用共享子目录
+  ; （\\nas\share\JarvisData）照常询问。
+  StrCpy $R1 $JarvisDataDir 2
+  ${If} $R1 == "\\"
+    StrLen $R0 $JarvisDataDir
+    IntOp $R0 $R0 - 1
+    StrCpy $R2 0
+    StrCpy $R5 ""
+    StrCpy $R6 0
+    ${For} $R3 0 $R0
+      StrCpy $R4 $JarvisDataDir 1 $R3
+      ${If} $R4 == "\"
+        IntOp $R2 $R2 + 1
+        ${If} $R2 == 3
+          IntOp $R6 $R3 + 1
+        ${EndIf}
+        ${If} $R2 == 4
+          IntOp $R7 $R3 - $R6
+          StrCpy $R5 $JarvisDataDir $R7 $R6
+        ${EndIf}
+      ${EndIf}
+    ${Next}
+    ${If} $R5 == ""
+      StrLen $R7 $JarvisDataDir
+      IntOp $R7 $R7 - $R6
+      StrCpy $R5 $JarvisDataDir $R7 $R6
+    ${EndIf}
+    ${If} $R5 == "ADMIN$$"
+      Return
+    ${EndIf}
+    StrLen $R7 $R5
+    ${If} $R7 == 2
+      StrCpy $R4 $R5 1 1
+      ${If} $R4 == "$$"
+        StrCpy $R4 $R5 1
+        StrCpy $R8 "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        ${For} $R3 0 25
+          StrCpy $R9 $R8 1 $R3
+          ${If} $R4 == $R9
+            Return
+          ${EndIf}
+        ${Next}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   ${IfNot} ${FileExists} "$JarvisDataDir\*.*"
     Return
   ${EndIf}
+  ; 共享系统根精确同拒（第一百三十八批 C）：登记/marker 指
+  ; ProgramData/profiles 根/Public 本身时不问、保留，不把
+  ; 整棵共享树摆到 RMDir /r 确认前；专用子目录照常询问。
+  !insertmacro JarvisRejectSharedRootExact $JarvisDataDir ""
   ${If} $JarvisDataDir == $INSTDIR
   ${OrIf} $JarvisDataDir == "$INSTDIR\"
   ${OrIf} $JarvisDataDir == $WINDIR

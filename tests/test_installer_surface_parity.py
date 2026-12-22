@@ -5958,3 +5958,759 @@ def test_forward_slash_dirs_rejected_all_faces() -> None:
     nsi_guard = nsi_guard[:nsi_guard.index("!macroend")]
     assert "正斜杠" in nsi_guard, (
         "NSI JarvisGuardInstDir 未拒正斜杠，卸载删树护栏可绕")
+
+
+def test_dot_segment_dirs_rejected_all_faces() -> None:
+    """131C: '.' / '..' dot-segment dirs rejected on all faces.
+
+    ISS DirNameIssue and NSI JarvisCheckDirName reject a dot
+    segment via their trailing-dot segment check, but the zip
+    PS1 Assert-DirNameUsable explicitly skips '.' and '..'
+    segments, so -InstallDir D:\\Foo\\..\\Jarvis (and the same
+    for -DataDir / -BackupRoot, which NSI also routes through
+    the PS1 preflight) installs into the resolved tree while
+    the raw dot-segment path is registered in the marker,
+    registry and HKCU Environment; a later ISS/NSI cross-face
+    upgrade then dies at the name preflight with no supported
+    upgrade path.  At uninstall a dot-segment registration
+    also bypasses the ISS IsDangerousProgramDir /
+    IsDangerousDedicatedDir and NSI JarvisGuardInstDir raw
+    prefix delete guards, since the resolved tree can be a
+    system or user root the raw string never prefix-matches.
+    All three faces must reject dot segments in the same
+    preflight, zero-change; no legitimate dir name is exactly
+    '.' or '..', so canonical existing registrations are
+    unaffected.  NSI checks the program dir itself (name
+    check plus guard macro, which also covers uninstall);
+    its data/backup dirs go through the PS1 preflight,
+    ISS/PS1 check all three dirs.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十一批 C" in text, f"{face} 点段处未登记三面口径"
+        assert "点段" in text, f"{face} 未点名点段拒绝"
+    ps1_fn = PS1[PS1.index("function Assert-DirNameUsable"):]
+    ps1_fn = ps1_fn[:ps1_fn.index("\nfunction ")]
+    assert '$segment -eq "." -or $segment -eq ".."' in ps1_fn, (
+        "PS1 Assert-DirNameUsable 未显式查 . / .. 点段")
+    assert "点段" in ps1_fn, "PS1 点段拒绝未点名"
+    assert 'if (-not $segment -or $segment -eq "."' not in ps1_fn, (
+        "PS1 仍跳过 . / .. 点段放行")
+    assert PS1.count("Assert-DirNameUsable $") >= 3, (
+        "PS1 三目录未全过目录名预检")
+    iss_fn = ISS[ISS.index("function DirNameIssue"):]
+    iss_fn = iss_fn[:iss_fn.index("\nfunction IsSameOrChildDir")]
+    assert "(Part = '.') or (Part = '..')" in iss_fn, (
+        "ISS DirNameIssue 未显式查 . / .. 点段")
+    assert ISS.count("DirNameIssue(") >= 4, "ISS 三目录未全过 DirNameIssue"
+    iss_danger = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    iss_danger = iss_danger[:iss_danger.index("\nfunction DriveKindHint")]
+    assert iss_danger.count("HasDotSegment(Full)") >= 2, (
+        "ISS 数据/程序危险根判定未拒点段，卸载删树护栏可绕")
+    nsi_fn = NSI[NSI.index("Function JarvisCheckDirName"):]
+    nsi_fn = nsi_fn[:nsi_fn.index("FunctionEnd")]
+    assert '$R5 == "."' in nsi_fn, (
+        "NSI JarvisCheckDirName 未显式查 . 点段")
+    assert '$R5 == ".."' in nsi_fn, (
+        "NSI JarvisCheckDirName 未显式查 .. 点段")
+    nsi_guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    nsi_guard = nsi_guard[:nsi_guard.index("!macroend")]
+    assert "点段" in nsi_guard, (
+        "NSI JarvisGuardInstDir 未拒点段，卸载删树护栏可绕")
+
+
+def test_reserved_device_names_complete_all_faces() -> None:
+    """132C: CONIN$/CONOUT$ + superscript COM/LPT reserved names.
+
+    The three faces' dir-name preflight reserved-name lists
+    (ISS DirNameIssue, PS1 Assert-DirNameUsable, NSI
+    JarvisCheckDirName) stop at CON/PRN/AUX/NUL + COM1-9 /
+    LPT1-9, but Windows also reserves the console device
+    names CONIN$ / CONOUT$ (RtlIsDosDeviceName_U) and the
+    superscript-digit forms COM\\u00b9/COM\\u00b2/COM\\u00b3 /
+    LPT\\u00b9/LPT\\u00b2/LPT\\u00b3 (Microsoft naming rules read
+    the superscript digits as numbers), with or without an
+    extension.  A program/data/backup dir with such a segment
+    (D:\\CONOUT$\\Jarvis, D:\\Jarvis\\COM\\u00b9, the same for
+    -DataDir / -BackupRoot, which NSI routes through the PS1
+    preflight) sails through preflight -- the writable probe
+    only touches the nearest existing ancestor -- and fails
+    mid-install from the OS after the running copy was
+    stopped and the overlay clear had run, instead of a
+    clear zero-change preflight rejection.  All three faces
+    must reject the same complete reserved set in the same
+    preflight; COM0/LPT0 stay accepted (creatable via Win32,
+    only OneDrive/SharePoint block them), so no legitimate
+    existing dir is rejected.  NSI checks the program dir
+    itself; its data/backup dirs go through the PS1
+    preflight, ISS/PS1 check all three dirs.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十二批 C" in text, f"{face} 保留设备名处未登记三面口径"
+        assert "CONIN" in text, f"{face} 未点名 CONIN$ 保留设备名"
+        assert "CONOUT" in text, f"{face} 未点名 CONOUT$ 保留设备名"
+    # PS1: complete set in the reserved array Assert-DirNameUsable
+    # checks every segment stem against (all three dirs).
+    ps1_fn = PS1[PS1.index("function Assert-DirNameUsable"):]
+    ps1_fn = ps1_fn[:ps1_fn.index("\nfunction ")]
+    for name in ("CONIN$", "CONOUT$",
+                 "COM\u00b9", "COM\u00b2", "COM\u00b3",
+                 "LPT\u00b9", "LPT\u00b2", "LPT\u00b3"):
+        assert name in ps1_fn, f"PS1 保留名集缺 {name}"
+    assert PS1.count("Assert-DirNameUsable $") >= 3, (
+        "PS1 三目录未全过目录名预检")
+    # ISS: DirNameIssue compares the stem against the same set;
+    # superscript digits via Chr() so the script encoding
+    # cannot mangle the literals.
+    iss_fn = ISS[ISS.index("function DirNameIssue"):]
+    iss_fn = iss_fn[:iss_fn.index("\nfunction IsSameOrChildDir")]
+    assert "'CONIN$'" in iss_fn, "ISS DirNameIssue 未查 CONIN$"
+    assert "'CONOUT$'" in iss_fn, "ISS DirNameIssue 未查 CONOUT$"
+    for code in ("Chr(185)", "Chr(178)", "Chr(179)"):
+        assert iss_fn.count(code) >= 2, (
+            f"ISS DirNameIssue 上标保留名缺 {code}（COM/LPT 两组）")
+    assert ISS.count("DirNameIssue(") >= 4, "ISS 三目录未全过 DirNameIssue"
+    # NSI: JarvisCheckDirName stem comparisons; a literal $ in
+    # NSIS strings is written $$.
+    nsi_fn = NSI[NSI.index("Function JarvisCheckDirName"):]
+    nsi_fn = nsi_fn[:nsi_fn.index("FunctionEnd")]
+    assert '$R3 == "CONIN$$"' in nsi_fn, "NSI JarvisCheckDirName 未查 CONIN$"
+    assert '$R3 == "CONOUT$$"' in nsi_fn, "NSI JarvisCheckDirName 未查 CONOUT$"
+    for name in ("COM\u00b9", "COM\u00b2", "COM\u00b3",
+                 "LPT\u00b9", "LPT\u00b2", "LPT\u00b3"):
+        assert f'$R3 == "{name}"' in nsi_fn, (
+            f"NSI JarvisCheckDirName 未查 {name}")
+    # COM0/LPT0 are creatable Win32 names; rejecting them
+    # would break legitimate existing dirs.
+    for name in ("COM0", "LPT0"):
+        assert f'"{name}"' not in ps1_fn, f"PS1 误拒可建目录名 {name}"
+        assert f"'{name}'" not in iss_fn, f"ISS 误拒可建目录名 {name}"
+        assert f'$R3 == "{name}"' not in nsi_fn, f"NSI 误拒可建目录名 {name}"
+
+
+def test_unc_share_root_dedicated_dirs_rejected_all_faces() -> None:
+    """133C: UNC share root itself rejected as data/backup dir.
+
+    124C rejects the drive root (D:\\) as a data/backup dir and
+    126C deliberately keeps UNC subdirs allowed (warned network
+    data), but the UNC share root itself -- \\\\nas\\share, the
+    exact analogue of a drive root -- passes every face: ISS
+    IsDangerousDedicatedDir only checks length > 3 and a
+    non-empty ExtractFileDrive (which returns \\\\nas\\share),
+    PS1 Assert-SafeDedicatedDir accepts any ^\\\\\\\\ path longer
+    than 3 (NSI /DATA= shares that preflight), so
+    /DATA=\\\\nas\\share with an explicit backup root elsewhere
+    installs with the account DB, keys and skeleton dirs
+    scattered over the whole shared folder.  Worse, uninstall
+    then offers that same share root for recursive deletion
+    (ISS DelTree candidate passes IsDangerousDedicatedDir, NSI
+    un.JarvisOfferDeleteData exact-root set has no UNC entry):
+    two confirmations delete every unrelated file on the
+    share, not just Jarvis data.  A dedicated data/backup dir
+    must sit at least one segment below the share root
+    (\\\\nas\\share\\JarvisData stays allowed); the share root
+    and bare \\\\nas are rejected zero-change at preflight on
+    all faces, and never offered for deletion at uninstall.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十三批 C" in text, f"{face} UNC 共享根处未登记三面口径"
+    # ISS: share-root helper wired into the dedicated-dir
+    # predicate shared by wizard data page, PrepareToInstall
+    # data+backup and the uninstall deletion candidate skip.
+    helper = ISS[ISS.index("function IsUncShareRoot"):]
+    helper = helper[:helper.index("function IsDangerousDedicatedDir")]
+    assert "Copy(Full, 1, 2) <> '\\\\'" in helper, (
+        "ISS IsUncShareRoot 未认 UNC 前缀")
+    assert "<= 3" in helper, (
+        "ISS IsUncShareRoot 未以段数判共享根（\\\\nas 与 \\\\nas\\share）")
+    pred = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    pred = pred[:pred.index("function IsDangerousProgramDir")]
+    assert "IsUncShareRoot(Full)" in pred, (
+        "ISS 数据/备份 UNC 共享根未拒绝，卸载 DelTree 整共享")
+    # PS1: Assert-SafeDedicatedDir (data+backup, NSI /DATA=
+    # and /BACKUPS= share it via -PreflightOnly) rejects a UNC
+    # path with no segment below the share, while a subdir
+    # below the share still passes the pattern.
+    dedicated = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index("function Assert-FreeSpaceMB")]
+    assert r"'^\\\\[^\\]+(\\[^\\]+)?$'" in dedicated, (
+        "PS1 数据/备份 UNC 共享根未拒绝，账号库散落整个共享")
+    pattern = re.compile(r"^\\\\[^\\]+(\\[^\\]+)?$")
+    assert pattern.match("\\\\nas")
+    assert pattern.match("\\\\nas\\share")
+    assert not pattern.match("\\\\nas\\share\\JarvisData")
+    assert not pattern.match("D:\\JarvisData")
+    # NSI: install side routes /DATA= /BACKUPS= through the
+    # PS1 preflight above; uninstall offer-delete must skip a
+    # share-root candidate itself (95C exact set is local
+    # roots only), counting separators like ISS.
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "第一百三十三批 C" in offer, "NSI 卸载删数据未登记 UNC 共享根口径"
+    assert '$R5 == "\\"' in offer, (
+        "NSI 卸载双斜杠共享根绕计数护栏，整共享被删")
+    assert '${If} $R2 <= 3' in offer, (
+        "NSI 卸载把 UNC 共享根摆到 RMDir /r 确认前，整共享被删")
+    assert offer.index("$R2 <= 3") < offer.index('RMDir /r "$JarvisDataDir"'), (
+        "NSI UNC 共享根护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，UNC 共享根数据目录被绕过")
+
+
+def test_unc_admin_share_dedicated_dirs_rejected_all_faces() -> None:
+    """134C: UNC administrative share rejected as data/backup dir.
+
+    133C rejects the UNC share root itself and 124C rejects
+    local system/user roots, but an administrative share is a
+    whole-drive alias that reopens both: with the host being
+    this machine (localhost / computer name / own IP),
+    \\\\localhost\\C$\\Windows\\JarvisData is the local system
+    tree, \\\\localhost\\C$\\Users\\<user> is the user root and
+    \\\\localhost\\D$\\Jarvis\\data nests inside the program dir
+    -- none of the string guards (system-tree prefix, exact
+    roots, program/data nesting) recognise the alias, so all
+    faces install the account DB and keys there and uninstall
+    offers that tree for recursive deletion.  ADMIN$ is the
+    same alias for the Windows directory itself.  A drive$ /
+    ADMIN$ share is never a dedicated data share on any host
+    (it exposes the whole drive / system root and needs admin
+    credentials), so data/backup dirs under one are rejected
+    zero-change at preflight on all faces and never offered
+    for deletion at uninstall; a dedicated share subdir
+    (\\\\nas\\share\\JarvisData, 126C/133C) stays allowed, and
+    the program dir already rejects every UNC path.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十四批 C" in text, f"{face} UNC 管理共享处未登记三面口径"
+    # ISS: admin-share helper wired into the dedicated-dir
+    # predicate shared by wizard data page, PrepareToInstall
+    # data+backup and the uninstall deletion candidate skip.
+    helper = ISS[ISS.index("function IsUncAdminShare"):]
+    helper = helper[:helper.index("function IsDangerousDedicatedDir")]
+    assert "'ADMIN$'" in helper, "ISS IsUncAdminShare 未查 ADMIN$ 系统根别名"
+    assert "ABCDEFGHIJKLMNOPQRSTUVWXYZ" in helper, (
+        "ISS IsUncAdminShare 未查盘符$ 整盘别名")
+    pred = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    pred = pred[:pred.index("function IsDangerousProgramDir")]
+    assert "IsUncAdminShare(Full)" in pred, (
+        "ISS 数据/备份 UNC 管理共享未拒绝，系统树别名被装成数据目录")
+    # PS1: Assert-SafeDedicatedDir (data+backup, NSI /DATA=
+    # and /BACKUPS= share it via -PreflightOnly) rejects a
+    # drive$ / ADMIN$ share segment, while a dedicated share
+    # subdir and a local path still pass the pattern.
+    dedicated = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index("function Assert-FreeSpaceMB")]
+    assert r"'^\\\\[^\\]+\\([A-Za-z]\$|ADMIN\$)(\\|$)'" in dedicated, (
+        "PS1 数据/备份 UNC 管理共享未拒绝，账号库落进系统树别名")
+    pattern = re.compile(r"^\\\\[^\\]+\\([A-Za-z]\$|ADMIN\$)(\\|$)",
+                         re.IGNORECASE)
+    assert pattern.match("\\\\localhost\\C$\\Windows\\JarvisData")
+    assert pattern.match("\\\\localhost\\D$\\Jarvis\\data")
+    assert pattern.match("\\\\nas\\ADMIN$\\JarvisData")
+    assert pattern.match("\\\\nas\\c$")
+    assert not pattern.match("\\\\nas\\share\\JarvisData")
+    assert not pattern.match("\\\\nas\\share$\\JarvisData")
+    assert not pattern.match("D:\\JarvisData")
+    # NSI: install side routes /DATA= /BACKUPS= through the
+    # PS1 preflight above; uninstall offer-delete must skip
+    # an admin-share candidate itself before the recursive
+    # delete, extracting the share segment like ISS.
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "第一百三十四批 C" in offer, "NSI 卸载删数据未登记 UNC 管理共享口径"
+    assert '"ADMIN$$"' in offer, "NSI 卸载未查 ADMIN$ 系统根别名"
+    assert "ABCDEFGHIJKLMNOPQRSTUVWXYZ" in offer, (
+        "NSI 卸载未查盘符$ 整盘别名，系统树别名被递归删")
+    assert offer.index("ADMIN$$") < offer.index('RMDir /r "$JarvisDataDir"'), (
+        "NSI UNC 管理共享护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，UNC 管理共享数据目录被绕过")
+
+
+def test_device_namespace_dedicated_dirs_rejected_all_faces() -> None:
+    """135C: device-namespace alias rejected as data/backup dir.
+
+    133C/134C reject the UNC share root and admin shares, but
+    the Win32 device-namespace prefixes are the same alias in
+    another spelling: \\\\?\\C:\\Users\\<user>,
+    \\\\?\\UNC\\localhost\\C$\\Windows\\JarvisData and
+    \\\\.\\UNC\\localhost\\D$\\Jarvis\\data all resolve to the
+    local user/system/program trees, yet no string guard
+    recognises them -- ISS IsDangerousDedicatedDir sees a
+    non-empty ExtractFileDrive, a share segment of '?' / '.'
+    (never ADMIN$ / drive$) and no system-tree prefix or
+    exact-root match; NSI un.JarvisOfferDeleteData counts
+    more than 3 separators and extracts the same non-admin
+    share segment.  Install faces reject these only as a
+    side effect of the name check ('?' is an illegal segment
+    character, '.' a dot segment), but the dedicated-dir
+    predicate itself -- the one the uninstall deletion
+    candidate relies on -- does not: a registered/marker
+    data dir spelled with a device prefix is offered for
+    recursive deletion (ISS DelTree / NSI RMDir /r) of the
+    aliased tree.  A device-namespace prefix is never a
+    dedicated data/backup dir (\\\\?\\Volume{...} included),
+    so it is rejected explicitly zero-change at preflight
+    on all faces and never offered for deletion at
+    uninstall; ordinary drive and dedicated-share subdirs
+    stay allowed, and the program dir already rejects every
+    \\\\ path.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十五批 C" in text, f"{face} 设备命名空间处未登记三面口径"
+    # ISS: device-namespace helper wired into the dedicated-dir
+    # predicate shared by wizard data page, PrepareToInstall
+    # data+backup and the uninstall deletion candidate skip.
+    helper = ISS[ISS.index("function IsDeviceNamespaceDir"):]
+    helper = helper[:helper.index("function IsDangerousDedicatedDir")]
+    assert "'\\\\?\\'" in helper, "ISS IsDeviceNamespaceDir 未查 \\\\?\\ 前缀"
+    assert "'\\\\.\\'" in helper, "ISS IsDeviceNamespaceDir 未查 \\\\.\\ 前缀"
+    pred = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    pred = pred[:pred.index("function IsDangerousProgramDir")]
+    assert "IsDeviceNamespaceDir(Full)" in pred, (
+        "ISS 数据/备份设备命名空间别名未拒绝，卸载 DelTree 系统/用户树")
+    # PS1: Assert-SafeDedicatedDir (data+backup, NSI /DATA=
+    # and /BACKUPS= share it via -PreflightOnly) rejects a
+    # device-namespace prefix explicitly, while ordinary
+    # drive / dedicated-share paths still pass the pattern.
+    dedicated = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index("function Assert-FreeSpaceMB")]
+    assert r"'^\\\\[?.]\\'" in dedicated, (
+        "PS1 数据/备份设备命名空间别名未拒绝，账号库落进系统树别名")
+    pattern = re.compile(r"^\\\\[?.]\\")
+    assert pattern.match("\\\\?\\C:\\Users\\user")
+    assert pattern.match("\\\\?\\UNC\\localhost\\C$\\Windows\\JarvisData")
+    assert pattern.match("\\\\.\\UNC\\localhost\\D$\\Jarvis\\data")
+    assert pattern.match("\\\\?\\Volume{12345678-1234-1234-1234-1234567890ab}\\JarvisData")
+    assert not pattern.match("\\\\nas\\share\\JarvisData")
+    assert not pattern.match("D:\\JarvisData")
+    # NSI: install side routes /DATA= /BACKUPS= through the
+    # PS1 preflight above; uninstall offer-delete must skip
+    # a device-namespace candidate itself before the
+    # recursive delete.
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "第一百三十五批 C" in offer, "NSI 卸载删数据未登记设备命名空间口径"
+    assert '"\\\\?\\"' in offer, "NSI 卸载未查 \\\\?\\ 设备命名空间别名"
+    assert '"\\\\.\\"' in offer, "NSI 卸载未查 \\\\.\\ 设备命名空间别名"
+    assert offer.index('"\\\\?\\"') < offer.index('RMDir /r "$JarvisDataDir"'), (
+        "NSI 设备命名空间护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，设备命名空间数据目录被绕过")
+
+
+def test_trailing_dot_or_space_segment_dirs_rejected_all_faces() -> None:
+    """136C: trailing-dot / trailing-space segment alias rejected.
+
+    129C/130C/131C wired the empty-segment, forward-slash and
+    dot-segment spellings into the ISS dangerous-root predicates
+    and the NSI delete guards, but a segment ending in a dot or
+    a space -- which Win32 normalisation silently strips, so
+    C:\\Users\\<user>. and C:\\Windows<space> are the user root
+    and the Windows tree in another spelling -- is rejected at
+    install only as a side effect of the name preflight.  The
+    predicates the uninstall deletion candidate relies on do
+    not recognise it: ISS IsDangerousDedicatedDir sees no
+    system-tree prefix and no exact-root match, NSI
+    un.JarvisOfferDeleteData's exact set never matches, and
+    JarvisGuardInstDir likewise lets a trailing-dot program
+    dir past the recursive-delete guard.  A registered/marker
+    data dir spelled that way is offered for recursive
+    deletion (ISS DelTree / NSI RMDir /r) of the whole
+    aliased user/system tree.  Reject the spelling explicitly
+    zero-change on all faces and never offer it for deletion;
+    legitimate names with an interior dot or space (My.Data,
+    Jarvis Data) and dedicated-share subdirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十六批 C" in text, f"{face} 尾点尾空格段处未登记三面口径"
+    # ISS: helper wired into both dangerous-root predicates
+    # (data/backup dedicated + program), shared by the wizard,
+    # PrepareToInstall and the uninstall deletion candidate.
+    helper = ISS[ISS.index("function HasTrailingDotOrSpaceSegment"):]
+    helper = helper[:helper.index("function DirNameIssue")]
+    assert "Pos('.\\', Dir)" in helper, "ISS 未查尾点段"
+    assert "Pos(' \\', Dir)" in helper, "ISS 未查尾空格段"
+    danger = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    danger = danger[:danger.index("function DriveKindHint")]
+    assert danger.count("HasTrailingDotOrSpaceSegment(Full)") >= 2, (
+        "ISS 数据/程序危险根判定未拒尾点尾空格段，卸载删树护栏可绕")
+    # PS1: Assert-SafeDedicatedDir (data+backup, NSI /DATA=
+    # and /BACKUPS= share it via -PreflightOnly) rejects the
+    # raw spelling explicitly, while interior dot/space names
+    # and dedicated-share subdirs still pass the pattern.
+    dedicated = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index("function Assert-FreeSpaceMB")]
+    assert r"'[. ]\\|[. ]$'" in dedicated, (
+        "PS1 数据/备份尾点尾空格段别名未拒绝，账号库落进系统树别名")
+    assert "尾点" in dedicated, "PS1 尾点尾空格拒绝未点名"
+    pattern = re.compile(r"[. ]\\|[. ]$")
+    assert pattern.search("C:\\Users\\user.")
+    assert pattern.search("C:\\Windows ")
+    assert pattern.search("C:\\Windows.\\JarvisData")
+    assert pattern.search("C:\\Users\\user \\JarvisData")
+    assert pattern.search("\\\\nas\\share.\\JarvisData")
+    assert not pattern.search("D:\\JarvisData")
+    assert not pattern.search("D:\\My.Data\\Jarvis Data")
+    assert not pattern.search("\\\\nas\\share\\JarvisData")
+    assert not pattern.search("C:\\Users\\user\\Desktop\\JarvisData")
+    # NSI: install side routes /DATA= /BACKUPS= through the
+    # PS1 preflight above; the program-dir guard and the
+    # uninstall offer-delete must reject the spelling
+    # themselves before any recursive delete.
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "第一百三十六批 C" in guard, "NSI JarvisGuardInstDir 未登记尾点尾空格口径"
+    assert '".\\"' in guard, "NSI 程序目录护栏未查尾点段"
+    assert '" \\"' in guard, "NSI 程序目录护栏未查尾空格段"
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "第一百三十六批 C" in offer, "NSI 卸载删数据未登记尾点尾空格口径"
+    assert '".\\"' in offer, "NSI 卸载未查尾点段别名"
+    assert '" \\"' in offer, "NSI 卸载未查尾空格段别名"
+    assert offer.index('".\\"') < offer.index('RMDir /r "$JarvisDataDir"'), (
+        "NSI 尾点尾空格护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，尾点尾空格数据目录被绕过")
+
+
+
+def test_short_name_alias_segment_dirs_rejected_all_faces() -> None:
+    """137C: 8.3 short-name alias segment rejected on all faces.
+
+    129C-136C wired the empty-segment, forward-slash, dot-segment,
+    share-root, admin-share, device-namespace and trailing-dot /
+    trailing-space spellings into the guards, but the NTFS 8.3
+    short name is the same alias in another spelling and no face
+    mentions it: PROGRA~1 is Program Files itself, a profile
+    short name is the user root, DOCUME~1 is Documents.  The raw
+    string prefix / exact-root predicates recognise none of them,
+    so a program dir of C:\\PROGRA~1 or a data/backup dir spelled
+    as the profile short name installs into the shared root
+    (InstallDelete clears its subdirs), a data dir nested under
+    the program tree's short name bypasses the nesting guard,
+    and a registered/marker dir spelled that way is offered for
+    recursive deletion (ISS DelTree / NSI RMDir /r) of the whole
+    aliased tree, JarvisGuardInstDir likewise.  Reject the 8.3
+    alias shape (1-6 chars + ~ + digits, stem at most 8, optional
+    extension at most 3) zero-change on all faces and never offer
+    it for deletion; a longer stem containing ~digit
+    (MyBackup~1), ~ not followed by digits, a long extension,
+    interior dot/space names and dedicated-share subdirs stay
+    allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十七批 C" in text, f"{face} 8.3短名别名段处未登记三面口径"
+    # ISS: helper wired into both dangerous-root predicates
+    # (data/backup dedicated + program, shared by the wizard,
+    # PrepareToInstall and the uninstall deletion candidate)
+    # and named in the install name preflight.
+    helper = ISS[ISS.index("路径是否含 8.3 短名别名段"):]
+    helper = helper[:helper.index("function DirNameIssue")]
+    assert "'~'" in helper, "ISS 未查 8.3 短名波浪号段"
+    assert "短名" in helper, "ISS 8.3 短名判定未登记口径"
+    danger = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    danger = danger[:danger.index("function DriveKindHint")]
+    assert danger.count("HasShortNameSegment(Full)") >= 2, (
+        "ISS 数据/程序危险根判定未拒 8.3 短名别名段，卸载删树护栏可绕")
+    issue = ISS[ISS.index("function DirNameIssue"):]
+    issue = issue[:issue.index("function IsSameOrChildDir")]
+    assert "HasShortNameSegment(Dir)" in issue, (
+        "ISS 名字预检未点名拒绝 8.3 短名别名段")
+    assert "短名" in issue, "ISS 8.3 短名拒绝未点名"
+    # PS1: one helper, shared by the name preflight (program /
+    # data / backup) and the dedicated-dir assert (data+backup,
+    # NSI /DATA= and /BACKUPS= share it via -PreflightOnly).
+    ps_helper = PS1[PS1.index("8.3 短名别名段判定（第一百三十七批"):]
+    ps_helper = ps_helper[:ps_helper.index("function Assert-DirNameUsable")]
+    assert r"'^[^. ~]{1,6}~[0-9]+(\.[^. ]{1,3})?$'" in ps_helper, (
+        "PS1 8.3 短名别名段判定形状不对")
+    assert "短名" in ps_helper, "PS1 8.3 短名判定未登记口径"
+    usable = PS1[PS1.index("function Assert-DirNameUsable"):]
+    usable = usable[:usable.index("function Assert-SafeDataDir")]
+    assert "Test-HasShortNameSegment $Path" in usable, (
+        "PS1 名字预检未拒绝 8.3 短名别名段")
+    assert "短名" in usable, "PS1 8.3 短名拒绝未点名"
+    dedicated = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index("function Assert-FreeSpaceMB")]
+    assert "Test-HasShortNameSegment $Path" in dedicated, (
+        "PS1 数据/备份专用目录判定未拒绝 8.3 短名别名段，账号库落进别名根")
+    assert "短名" in dedicated, "PS1 数据/备份 8.3 短名拒绝未点名"
+    # The shared shape: alias-shaped segments match, legitimate
+    # stock names do not.
+    seg = re.compile(r"^[^. ~]{1,6}~[0-9]+(\.[^. ]{1,3})?$")
+
+    def has_short(path: str) -> bool:
+        for part in path.split("\\"):
+            if not part:
+                continue
+            stem = part.split(".")[0]
+            if len(stem) <= 8 and seg.match(part):
+                return True
+        return False
+
+    assert has_short("C:\\PROGRA~1")
+    assert has_short("C:\\PROGRA~1\\Jarvis")
+    assert has_short("C:\\Users\\HUGHES~1")
+    assert has_short("C:\\Users\\HUGHES~1\\DOCUME~1")
+    assert has_short("D:\\JARVIS~1\\data")
+    assert has_short("D:\\ABCDE~12\\JarvisData")
+    assert has_short("\\\\nas\\share\\JARVIS~1")
+    assert not has_short("D:\\Jarvis")
+    assert not has_short("D:\\JarvisData")
+    assert not has_short("D:\\MyBackup~1\\JarvisData")
+    assert not has_short("D:\\Jarvis~Data")
+    assert not has_short("D:\\~1\\JarvisData")
+    assert not has_short("D:\\Backup~1.longext\\JarvisData")
+    assert not has_short("D:\\My.Data\\Jarvis Data")
+    assert not has_short("\\\\nas\\share\\JarvisData")
+    assert not has_short("C:\\Users\\user\\Desktop\\JarvisData")
+    # NSI: install side routes /DATA= /BACKUPS= through the PS1
+    # preflight above; the program-dir guard, the name preflight
+    # and the uninstall offer-delete must reject the spelling
+    # themselves before any recursive delete.
+    scan = NSI[NSI.index("8.3 短名别名段扫描（第一百三十七批"):]
+    scan = scan[:scan.index("!macroend")]
+    assert "第一百三十七批 C" in scan, "NSI 8.3 短名扫描宏未登记三面口径"
+    assert '"~"' in scan, "NSI 8.3 短名扫描未查波浪号段"
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectShortNameSegment $JarvisGuardDir" in guard, (
+        "NSI 程序目录护栏未拒 8.3 短名别名段，卸载删树护栏可绕")
+    check = NSI[NSI.index("Function JarvisCheckDirName"):]
+    check = check[:check.index("FunctionEnd")]
+    assert "JarvisRejectShortNameSegment $INSTDIR" in check, (
+        "NSI 名字预检未点名拒绝 8.3 短名别名段")
+    assert "短名" in check, "NSI 8.3 短名拒绝未点名"
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectShortNameSegment $JarvisDataDir" in offer, (
+        "NSI 卸载删数据未拒 8.3 短名别名段")
+    assert offer.index(
+        "JarvisRejectShortNameSegment $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"'), (
+        "NSI 8.3 短名护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，8.3 短名数据目录被绕过")
+
+
+def test_shared_system_roots_rejected_all_faces() -> None:
+    """138C: shared system roots rejected as program/data/backup.
+
+    124C/125C wired the drive root, Windows tree and exact user
+    roots (profile/Documents/Desktop/LOCALAPPDATA/APPDATA/TEMP)
+    into every face, but the shared system roots themselves --
+    %ProgramData%, the profiles root (parent of %USERPROFILE%,
+    usually C:\\\\Users) and %PUBLIC% (C:\\\\Users\\\\Public) -- are
+    in no exact set on any face.  A program, data or backup dir
+    chosen as one of those roots installs into the shared root
+    (account DB and keys readable by every local user under
+    ProgramData/Public), InstallDelete clears its subdirs, and
+    a registered/marker dir pointing at the root is offered for
+    recursive deletion (ISS DelTree / NSI RMDir /r) of the whole
+    shared tree.  Reject the three roots exactly, zero-change,
+    on all faces and never offer them for deletion; dedicated
+    subdirs (ProgramData\\\\Jarvis, Public\\\\JarvisData,
+    Desktop\\\\JarvisData) stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十八批 C" in text, f"{face} 共享系统根处未登记三面口径"
+    # ISS: both dangerous-root predicates (data/backup dedicated
+    # + program, shared by the wizard, PrepareToInstall and the
+    # uninstall deletion candidate filter) gain the three exact
+    # shared roots.
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for needle in ("'{commonappdata}'", "'{%PUBLIC}'",
+                       "ExtractFileDir(ExpandConstant("
+                       "'{%USERPROFILE}'))"):
+            assert needle in pred, (
+                f"ISS {label}危险根集缺共享系统根 {needle}，"
+                "卸载删树护栏可绕")
+        assert "共享" in pred, f"ISS {label}共享系统根未登记口径"
+    # The shared exact set: the roots match, dedicated subdirs
+    # and ordinary dirs do not.
+    shared = {"c:\\programdata", "c:\\users", "c:\\users\\public"}
+
+    def is_shared_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in shared
+
+    assert is_shared_root("C:\\ProgramData")
+    assert is_shared_root("c:\\users")
+    assert is_shared_root("C:\\Users\\Public\\")
+    assert not is_shared_root("C:\\ProgramData\\Jarvis")
+    assert not is_shared_root("C:\\Users\\Public\\JarvisData")
+    assert not is_shared_root("C:\\Users\\user\\Desktop\\JarvisData")
+    assert not is_shared_root("D:\\JarvisData")
+    # PS1: both asserts (program + data/backup dedicated, NSI
+    # /DATA= and /BACKUPS= share the latter via -PreflightOnly)
+    # gain the same three exact roots.
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ("$env:ProgramData", "$env:PUBLIC",
+                       "Split-Path -LiteralPath $env:USERPROFILE -Parent"):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺共享系统根 {needle}，"
+                "账号库落进共享根")
+        assert "共享" in pred, f"PS1 {label}共享系统根未登记口径"
+    # NSI: install side routes /DATA= /BACKUPS= through the PS1
+    # preflight above; the program-dir guard (install + uninstall
+    # recursive delete) and the uninstall offer-delete must
+    # reject the roots themselves before any recursive delete.
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百三十八批 C" in macro, "NSI 共享系统根宏未登记三面口径"
+    for needle in ('ReadEnvStr', '"ProgramData"', '"PUBLIC"',
+                   "$PROFILE"):
+        assert needle in macro, f"NSI 共享系统根宏缺 {needle}"
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard, (
+        "NSI 程序目录护栏未拒共享系统根，卸载删树护栏可绕")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer, (
+        "NSI 卸载删数据未拒共享系统根")
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"'), (
+        "NSI 共享系统根护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，共享系统根数据目录被绕过")
+
+
+def test_legacy_profile_alias_roots_rejected_all_faces() -> None:
+    """139C: legacy profile alias roots rejected as program/data/backup.
+
+    138C rejected the shared roots themselves (ProgramData, the
+    profiles root, Public) and 124C/125C the exact user roots
+    (profile/Documents/Desktop/LOCALAPPDATA/APPDATA/TEMP), but the
+    Windows compatibility junction aliases of those same roots are
+    in no exact set on any face: <system drive>\\Documents and
+    Settings is the profiles root, Documents and Settings\\<leaf>
+    is %USERPROFILE% itself, <profiles root>\\Default is the
+    template profile (an account DB and keys written there are
+    inherited by every newly created user) with Default User its
+    junction alias, and %USERPROFILE%\\Application Data /
+    Local Settings (+ its Application Data) / My Documents are
+    APPDATA / LOCALAPPDATA / Documents.  Chosen as program, data
+    or backup dir they install into the aliased shared/user tree,
+    and a registered/marker dir pointing at an alias root is
+    offered for recursive deletion (ISS DelTree / NSI RMDir /r)
+    of the whole tree.  Reject the alias roots exactly,
+    zero-change, on all faces and never offer them for deletion;
+    dedicated subdirs (Application Data\\JarvisData,
+    Documents and Settings\\<leaf>\\JarvisData) stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百三十九批 C" in text, f"{face} 旧式别名根处未登记三面口径"
+    # The alias exact set (profile C:\\Users\\user): alias roots
+    # match, dedicated subdirs and ordinary dirs do not.
+    aliases = {
+        "c:\\documents and settings",
+        "c:\\documents and settings\\user",
+        "c:\\users\\default",
+        "c:\\users\\default user",
+        "c:\\users\\user\\application data",
+        "c:\\users\\user\\local settings",
+        "c:\\users\\user\\local settings\\application data",
+        "c:\\users\\user\\my documents",
+    }
+
+    def is_alias_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in aliases
+
+    assert is_alias_root("C:\\Documents and Settings")
+    assert is_alias_root("c:\\documents and settings\\user\\")
+    assert is_alias_root("C:\\Users\\Default")
+    assert is_alias_root("C:\\Users\\Default User")
+    assert is_alias_root("C:\\Users\\user\\Application Data")
+    assert is_alias_root("C:\\Users\\user\\Local Settings")
+    assert is_alias_root(
+        "C:\\Users\\user\\Local Settings\\Application Data")
+    assert is_alias_root("C:\\Users\\user\\My Documents")
+    assert not is_alias_root(
+        "C:\\Users\\user\\Application Data\\JarvisData")
+    assert not is_alias_root(
+        "C:\\Documents and Settings\\user\\JarvisData")
+    assert not is_alias_root("C:\\Users\\user\\Documents\\JarvisData")
+    assert not is_alias_root("D:\\JarvisData")
+    # ISS: both dangerous-root predicates (data/backup dedicated
+    # + program, shared by the wizard, PrepareToInstall and the
+    # uninstall deletion candidate filter) gain the alias roots,
+    # derived from %USERPROFILE%, its parent and the system drive.
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for needle in ("'\\Documents and Settings'",
+                       "ExtractFileName(ExpandConstant("
+                       "'{%USERPROFILE}'))",
+                       "'\\Default'", "'\\Default User'",
+                       "'\\Application Data'", "'\\Local Settings'",
+                       "'\\Local Settings\\Application Data'",
+                       "'\\My Documents'"):
+            assert needle in pred, (
+                f"ISS {label}危险根集缺旧式别名根 {needle}，"
+                "卸载删树护栏可绕")
+        assert "别名" in pred, f"ISS {label}旧式别名根未登记口径"
+    # PS1: both asserts (program + data/backup dedicated, NSI
+    # /DATA= and /BACKUPS= share the latter via -PreflightOnly)
+    # gain the same alias roots.
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Documents and Settings"', '"Default"',
+                       '"Default User"', '"Application Data"',
+                       '"Local Settings"', '"My Documents"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺旧式别名根 {needle}，"
+                "账号库落进别名根")
+        assert "别名" in pred, f"PS1 {label}旧式别名根未登记口径"
+    # NSI: install side routes /DATA= /BACKUPS= through the PS1
+    # preflight above; the shared-root exact macro (program-dir
+    # guard for install + uninstall recursive delete, and the
+    # uninstall offer-delete) gains the alias roots before any
+    # recursive delete.
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百三十九批 C" in macro, "NSI 旧式别名根宏未登记三面口径"
+    for needle in ("Documents and Settings", "Default User",
+                   "Application Data", "Local Settings",
+                   "My Documents"):
+        assert needle in macro, f"NSI 旧式别名根宏缺 {needle}"
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard, (
+        "NSI 程序目录护栏未拒旧式别名根，卸载删树护栏可绕")
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer, (
+        "NSI 卸载删数据未拒旧式别名根")
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"'), (
+        "NSI 旧式别名根护栏不在递归删之前")
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，旧式别名根数据目录被绕过")

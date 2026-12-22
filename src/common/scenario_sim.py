@@ -17,6 +17,10 @@ percentile 同底座）``Generator`` 为唯一权威：每方案抽样
 
 fail-closed：方案为空/重名、数值非有限/bool/负成本、次品率
 不在 [0,1]、trials 非正整数或超上限，一律 :class:`ScenarioError`；
+校验判定唯一权威是 TS 核心
+``sidecar/src/scenario-validation-judgement.ts``（IPC
+``scenario.validation``，dual-engine 139A），本模块只提取 typed
+step facts 并本地回填，核心不可用不推演；
 numpy 缺失抛 ``ImportError`` 不回落手写抽样（回落即第二权威）。
 推演只给对比与风险，不替 Hughes 做决定、不自动下单。
 """
@@ -64,42 +68,258 @@ class ScenarioResult:
     risk_spread: float  # p90/p50 - 1，越大越险
 
 
-def _num(value: Any, label: str, *, minimum: float = 0.0) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ScenarioError(f"{label}不是数值：{type(value).__name__}")
+def _scenario_judge(steps):
+    from src.dual_engine.scenario_validation import judge
+
+    return judge("validate", "", {"steps": steps})
+
+
+def _num_facts(value, label, field, steps, refill):
+    """Extract typed facts for one numeric field (old _num order).
+
+    Appends one step; returns (True, float) when the field is a
+    non-negative finite number, else (False, None) after appending
+    the invalid step. The verdict itself is the TS core's.
+    """
+    try:
+        not_number = isinstance(value, bool) or not isinstance(
+            value, (int, float))
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        steps.append({"code": "captured_error", "field": field})
+        refill.append(exc)
+        return False, None
+    if not_number:
+        steps.append({"code": "num_not_number", "field": field})
+        refill.append(f"{label}不是数值：{type(value).__name__}")
+        return False, None
     try:
         number = float(value)
     except OverflowError:
-        raise ScenarioError(f"{label}超出 float 范围") from None
+        steps.append({"code": "num_overflow", "field": field})
+        refill.append(f"{label}超出 float 范围")
+        return False, None
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        steps.append({"code": "captured_error", "field": field})
+        refill.append(exc)
+        return False, None
     if not math.isfinite(number):
-        raise ScenarioError(f"{label}不是有限数：{value!r}")
-    if number < minimum:
-        raise ScenarioError(f"{label}不能小于 {minimum}：{number}")
-    return number
+        try:
+            message = f"{label}不是有限数：{value!r}"
+        except Exception as exc:  # noqa: BLE001 - 按旧序重放
+            steps.append({"code": "captured_error", "field": field})
+            refill.append(exc)
+            return False, None
+        steps.append({"code": "num_nonfinite", "field": field})
+        refill.append(message)
+        return False, None
+    if number < 0.0:
+        steps.append({"code": "num_below_min", "field": field})
+        refill.append(f"{label}不能小于 0.0：{number}")
+        return False, None
+    steps.append({"code": "ok", "field": field})
+    refill.append(None)
+    return True, number
 
 
-def _validate(opt: ScenarioOption) -> ScenarioOption:
-    if not isinstance(opt, ScenarioOption):
-        raise ScenarioError(f"方案不是 ScenarioOption：{type(opt).__name__}")
-    name = str(opt.name or "").strip()
+def _option_facts(opt, steps, refill):
+    """Extract one option's step facts in the old _validate order.
+
+    Returns the cleaned ScenarioOption when every step is ok,
+    else None after appending the first invalid step (extraction
+    stops there, mirroring the old short-circuit).
+    """
+    try:
+        is_option = isinstance(opt, ScenarioOption)
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        steps.append({"code": "captured_error"})
+        refill.append(exc)
+        return None
+    if not is_option:
+        steps.append({"code": "option_not_scenario"})
+        refill.append(f"方案不是 ScenarioOption：{type(opt).__name__}")
+        return None
+    steps.append({"code": "ok"})
+    refill.append(None)
+    try:
+        name = str(opt.name or "").strip()
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        steps.append({"code": "captured_error", "field": "name"})
+        refill.append(exc)
+        return None
     if not name:
-        raise ScenarioError("方案名不能为空")
-    defect = _num(opt.defect_rate, "次品率")
+        steps.append({"code": "name_empty", "field": "name"})
+        refill.append("方案名不能为空")
+        return None
+    steps.append({"code": "ok", "field": "name"})
+    refill.append(None)
+    try:
+        defect_raw = opt.defect_rate
+    except Exception as exc:  # noqa: BLE001
+        steps.append({"code": "captured_error", "field": "defect_rate"})
+        refill.append(exc)
+        return None
+    ok, defect = _num_facts(
+        defect_raw, "次品率", "defect_rate", steps, refill)
+    if not ok:
+        return None
     if defect > 1.0:
-        raise ScenarioError(f"次品率不能大于 1：{defect}")
-    quantity = _num(opt.quantity, "数量")
-    if quantity <= 0:
-        raise ScenarioError("数量必须为正")
-    return ScenarioOption(
-        name=name,
-        unit_cost=_num(opt.unit_cost, "单价"),
-        quantity=quantity,
-        fixed_cost=_num(opt.fixed_cost, "固定费"),
-        lead_days=_num(opt.lead_days, "交期天数"),
-        lead_std_days=_num(opt.lead_std_days, "交期波动"),
-        defect_rate=defect,
-        volatility=_num(opt.volatility, "价格波动"),
-    )
+        steps.append({"code": "defect_gt_one", "field": "defect_rate"})
+        refill.append(f"次品率不能大于 1：{defect}")
+        return None
+    steps.append({"code": "ok", "field": "defect_rate"})
+    refill.append(None)
+    cleaned = {"name": name, "defect_rate": defect}
+    for field, label in (
+            ("quantity", "数量"), ("unit_cost", "单价"),
+            ("fixed_cost", "固定费"), ("lead_days", "交期天数"),
+            ("lead_std_days", "交期波动"), ("volatility", "价格波动")):
+        try:
+            raw = getattr(opt, field)
+        except Exception as exc:  # noqa: BLE001
+            steps.append({"code": "captured_error", "field": field})
+            refill.append(exc)
+            return None
+        ok, number = _num_facts(raw, label, field, steps, refill)
+        if not ok:
+            return None
+        if field == "quantity":
+            if number <= 0:
+                steps.append({
+                    "code": "quantity_not_positive", "field": field})
+                refill.append("数量必须为正")
+                return None
+            steps.append({"code": "ok", "field": field})
+            refill.append(None)
+        cleaned[field] = number
+    return ScenarioOption(**cleaned)
+
+
+def _validate_all(options, trials, seed, deadline_days):
+    """Scenario validation adapter over the TS sole authority.
+
+    Judgement lives ONLY in
+    ``sidecar/src/scenario-validation-judgement.ts`` (IPC
+    ``scenario.validation``, dual-engine 139A); this function
+    extracts typed step facts in the old evaluation order
+    (trials, seed, deadline, options shape, each option, empty,
+    duplicate names), stopping extraction at the first invalid
+    step exactly as the deleted Python judgement short-circuited,
+    and refills cleaned options / error messages locally --
+    option names and numeric values never cross IPC. Core
+    unavailable fails closed: no verdict is fabricated and no
+    simulation runs. Python old judgement (_num/_validate and
+    the simulate header checks) is deleted.
+    """
+    steps = []
+    refill = []
+
+    def captured(exc, field=None):
+        step = {"code": "captured_error"}
+        if field:
+            step["field"] = field
+        steps.append(step)
+        refill.append(exc)
+
+    def judge_or_raise():
+        verdict = _scenario_judge(steps)
+        outcome = verdict.get("outcome")
+        if outcome == "ok":
+            return
+        if outcome == "invalid":
+            item = refill[verdict["step"]]
+            if isinstance(item, BaseException):
+                raise item
+            raise ScenarioError(item)
+        raise ScenarioError("情景校验判定不可用（fail-closed）")
+
+    try:
+        trials_bad = bool(
+            isinstance(trials, bool) or not isinstance(trials, int)
+            or trials < 1 or trials > _MAX_TRIALS)
+    except Exception as exc:  # noqa: BLE001
+        captured(exc, "trials")
+        judge_or_raise()
+    if trials_bad:
+        try:
+            message = f"抽样次数须 1..{_MAX_TRIALS} 整数：{trials!r}"
+        except Exception as exc:  # noqa: BLE001
+            captured(exc, "trials")
+            judge_or_raise()
+        steps.append({"code": "trials_invalid", "field": "trials"})
+        refill.append(message)
+        judge_or_raise()
+    steps.append({"code": "ok", "field": "trials"})
+    refill.append(None)
+    try:
+        seed_bad = bool(
+            isinstance(seed, bool) or not isinstance(seed, int)
+            or seed < 0)
+    except Exception as exc:  # noqa: BLE001
+        captured(exc, "seed")
+        judge_or_raise()
+    if seed_bad:
+        try:
+            message = f"seed 须非负整数：{seed!r}"
+        except Exception as exc:  # noqa: BLE001
+            captured(exc, "seed")
+            judge_or_raise()
+        steps.append({"code": "seed_invalid", "field": "seed"})
+        refill.append(message)
+        judge_or_raise()
+    steps.append({"code": "ok", "field": "seed"})
+    refill.append(None)
+    deadline = None
+    if deadline_days is not None:
+        ok, deadline = _num_facts(
+            deadline_days, "交期期限", "deadline_days", steps, refill)
+        if not ok:
+            judge_or_raise()
+    try:
+        shape_bad = bool(
+            options is None
+            or isinstance(options, (str, bytes, dict)))
+    except Exception as exc:  # noqa: BLE001
+        captured(exc, "options")
+        judge_or_raise()
+    if shape_bad:
+        steps.append({"code": "options_not_sequence", "field": "options"})
+        refill.append("方案不是序列")
+        judge_or_raise()
+    steps.append({"code": "ok", "field": "options"})
+    refill.append(None)
+    opts = []
+    try:
+        iterator = iter(options)
+    except Exception as exc:  # noqa: BLE001
+        captured(exc, "options")
+        judge_or_raise()
+    while True:
+        try:
+            opt = next(iterator)
+        except StopIteration:
+            break
+        except Exception as exc:  # noqa: BLE001
+            captured(exc, "options")
+            judge_or_raise()
+        cleaned = _option_facts(opt, steps, refill)
+        if cleaned is None:
+            judge_or_raise()
+        opts.append(cleaned)
+    if not opts:
+        steps.append({"code": "options_empty", "field": "options"})
+        refill.append("至少给一个方案")
+        judge_or_raise()
+    steps.append({"code": "ok", "field": "options"})
+    refill.append(None)
+    names = [o.name for o in opts]
+    if len(set(names)) != len(names):
+        steps.append({"code": "names_duplicate", "field": "options"})
+        refill.append("方案名不能重复")
+        judge_or_raise()
+    steps.append({"code": "ok", "field": "options"})
+    refill.append(None)
+    judge_or_raise()
+    return opts, deadline
 
 
 def simulate_scenarios(
@@ -110,22 +330,7 @@ def simulate_scenarios(
     deadline_days: Any = None,
 ) -> List[ScenarioResult]:
     """多方案蒙特卡洛对比；同 seed 可复现。非法输入 fail-closed。"""
-    if isinstance(trials, bool) or not isinstance(trials, int) \
-            or trials < 1 or trials > _MAX_TRIALS:
-        raise ScenarioError(f"抽样次数须 1..{_MAX_TRIALS} 整数：{trials!r}")
-    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
-        raise ScenarioError(f"seed 须非负整数：{seed!r}")
-    deadline = None
-    if deadline_days is not None:
-        deadline = _num(deadline_days, "交期期限")
-    if options is None or isinstance(options, (str, bytes, dict)):
-        raise ScenarioError("方案不是序列")
-    opts = [_validate(o) for o in options]
-    if not opts:
-        raise ScenarioError("至少给一个方案")
-    names = [o.name for o in opts]
-    if len(set(names)) != len(names):
-        raise ScenarioError("方案名不能重复")
+    opts, deadline = _validate_all(options, trials, seed, deadline_days)
 
     import numpy as np
 

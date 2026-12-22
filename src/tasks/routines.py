@@ -99,19 +99,101 @@ DEFAULT_WINDOW_START = "08:00"
 DEFAULT_WINDOW_END = "22:00"
 
 
+# ── 例程配置校验判定唯一权威 ─────────────────────────────
+# 判定唯一权威是双引擎 TS 核心
+# ``sidecar/src/routine-config-judgement.ts``（IPC
+# ``routine.config``，global_legacy 信封，第一百三十六批 A）。
+# 下面六个 validate_* 只作 typed-fact 提取与本地回填；判定
+# （窗口形状/范围、费用上限空/布尔/数值/上下界、周期选取、
+# 触发器关键词在位/模式/分钟界、计划步骤逐条检查序、E6
+# condition 选取）全在 TS 核心，Python 旧判定已删除。只采
+# typed facts（分段数/整数转换结果、数值与转换错误 kind、
+# 枚举等值探针、字段在位布尔、条目结构探针）进 IPC，关键
+# 词/标题/步骤原文/chain_to 不进 IPC 本地回填。核心不可用
+# 时调用抛错 fail-closed，绝不回落本地判定编造配置结论。
+
+
+def _routine_config_judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import routine_config as _contract
+
+    return _contract.judge(method, _contract.GLOBAL_SPACE, params)
+
+
+def _num_fact(value: float) -> dict[str, Any]:
+    number = float(value)
+    if number != number:
+        return {"kind": "nan"}
+    if number == float("inf"):
+        return {"kind": "inf", "sign": 1}
+    if number == float("-inf"):
+        return {"kind": "inf", "sign": -1}
+    if number == 0.0 and str(number).startswith("-"):
+        return {"kind": "finite", "value": 0.0, "sign": -1}
+    return {"kind": "finite", "value": number}
+
+
+def _fact_number(fact: dict[str, Any]) -> float:
+    if fact.get("kind") == "nan":
+        return float("nan")
+    if fact.get("kind") == "inf":
+        return float("-inf") if fact.get("sign") == -1 else float("inf")
+    value = float(fact.get("value") or 0.0)
+    if value == 0.0 and fact.get("sign") == -1:
+        return -0.0
+    return value
+
+
+def _raise_verdict_error(verdict: dict[str, Any],
+                         errors: dict[tuple, BaseException]) -> None:
+    key = (str(verdict.get("fact")), int(verdict.get("index", -1)))
+    err = errors.get(key)
+    if err is not None:
+        raise err
+    raise RuntimeError(f"routine config core verdict drift: {verdict!r}")
+
+
 def validate_window(value: Any) -> str:
-    """校验 "HH:MM"（24 小时制）；非法抛 RoutineError(422)。"""
-    text = str(value or "").strip()
-    parts = text.split(":")
-    if len(parts) != 2:
-        raise RoutineError(422, "bad_window", f"执行窗口要写成 HH:MM，例如 08:00，收到：{value!r}")
+    """校验 "HH:MM"（24 小时制）；非法抛 RoutineError(422)。
+
+    判定在 TS 核心（routine-config window）；本适配器只采
+    分段数与整数转换结果作 typed facts。
+    """
+    errors: dict[tuple, BaseException] = {}
     try:
-        hour, minute = int(parts[0]), int(parts[1])
-    except ValueError:
-        raise RoutineError(422, "bad_window", f"执行窗口要写成 HH:MM，例如 08:00，收到：{value!r}") from None
-    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        text = str(value or "").strip()
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        errors[("text", -1)] = err
+        verdict = _routine_config_judge("window", {
+            "text_error": True, "part_count": 0,
+            "hour_error": False, "minute_error": False,
+            "hour": "", "minute": ""})
+        _raise_verdict_error(verdict, errors)
+        raise AssertionError("unreachable") from None
+    parts = text.split(":")
+    hour_text = ""
+    minute_text = ""
+    hour_error = False
+    minute_error = False
+    if len(parts) == 2:
+        try:
+            hour_text = str(int(parts[0]))
+        except ValueError:
+            hour_error = True
+        if not hour_error:
+            try:
+                minute_text = str(int(parts[1]))
+            except ValueError:
+                minute_error = True
+    verdict = _routine_config_judge("window", {
+        "text_error": False, "part_count": len(parts),
+        "hour_error": hour_error, "minute_error": minute_error,
+        "hour": hour_text, "minute": minute_text})
+    outcome = verdict.get("outcome")
+    if outcome == "ok":
+        return f"{int(verdict['hour']):02d}:{int(verdict['minute']):02d}"
+    if outcome == "bad_range":
         raise RoutineError(422, "bad_window", f"执行窗口小时 0–23、分 0–59，收到：{value!r}")
-    return f"{hour:02d}:{minute:02d}"
+    raise RoutineError(422, "bad_window", f"执行窗口要写成 HH:MM，例如 08:00，收到：{value!r}")
 
 
 #: v1.0 301：费用上限结算周期（与员工预算 ``src/ai/budget.py::PERIODS`` 同口径）。
@@ -120,28 +202,79 @@ COST_PERIOD_LABELS = {"day": "每天", "week": "每周", "month": "每月"}
 
 
 def validate_cost_limit(value: Any) -> Optional[float]:
-    """校验费用上限：None/空 = 不限；否则为 ≥0 的数（非法抛 RoutineError 422）。"""
-    if value is None or value == "":
+    """校验费用上限：None/空 = 不限；否则为 ≥0 的数（非法抛 RoutineError 422）。
+
+    判定在 TS 核心（routine-config cost_limit）；本适配器只采
+    空等值/布尔/数值与转换错误 kind 作 typed facts，round
+    本地回填保 Python 舍入语义。
+    """
+    errors: dict[tuple, BaseException] = {}
+    is_none = value is None
+    eq_empty = False
+    eq_error = False
+    if not is_none:
+        try:
+            eq_empty = bool(value == "")
+        except BaseException as err:  # noqa: BLE001 - error outcome fact
+            eq_error = True
+            errors[("eq", -1)] = err
+    is_bool = isinstance(value, bool)
+    float_error_kind = ""
+    number: float | None = None
+    if not eq_error and not is_none and not eq_empty and not is_bool:
+        try:
+            number = float(value)
+        except TypeError as err:
+            float_error_kind = "type"
+            errors[("float", -1)] = err
+        except ValueError as err:
+            float_error_kind = "value"
+            errors[("float", -1)] = err
+        except BaseException as err:  # noqa: BLE001 - replayed by verdict
+            float_error_kind = "other"
+            errors[("float", -1)] = err
+    verdict = _routine_config_judge("cost_limit", {
+        "eq_error": eq_error, "eq_empty": eq_empty,
+        "is_none": is_none, "is_bool": is_bool,
+        "float_error_kind": float_error_kind,
+        "value": _num_fact(number) if number is not None else None})
+    outcome = verdict.get("outcome")
+    if outcome == "none":
         return None
-    if isinstance(value, bool):
+    if outcome == "ok":
+        return round(_fact_number(verdict["value"]), 6)
+    if outcome == "error":
+        _raise_verdict_error(verdict, errors)
+    if outcome == "bad_bool":
         raise RoutineError(422, "bad_cost_limit", "费用上限必须是数字，收到布尔值。")
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        raise RoutineError(422, "bad_cost_limit", f"费用上限必须是数字，收到：{value!r}") from None
-    if number < 0:
+    if outcome == "negative":
         raise RoutineError(422, "bad_cost_limit", "费用上限不能为负数。")
-    if number > 1e9:
+    if outcome == "too_big":
         raise RoutineError(422, "bad_cost_limit", "费用上限过大。")
-    return round(number, 6)
+    raise RoutineError(422, "bad_cost_limit", f"费用上限必须是数字，收到：{value!r}")
 
 
 def validate_cost_period(value: Any) -> str:
-    """校验结算周期：day / week / month（默认 day；非法抛 RoutineError 422）。"""
-    period = str(value or "day").strip().lower()
-    if period not in COST_PERIODS:
-        raise RoutineError(422, "bad_cost_period", "结算周期只能是 day / week / month。")
-    return period
+    """校验结算周期：day / week / month（默认 day；非法抛 RoutineError 422）。
+
+    判定在 TS 核心（routine-config cost_period）；本适配器只采
+    枚举等值探针作 typed facts，周期原文不进 IPC。
+    """
+    errors: dict[tuple, BaseException] = {}
+    try:
+        period = str(value or "day").strip().lower()
+    except BaseException as err:  # noqa: BLE001 - error outcome fact
+        errors[("text", -1)] = err
+        verdict = _routine_config_judge("cost_period", {
+            "text_error": True, "probe": -1})
+        _raise_verdict_error(verdict, errors)
+        raise AssertionError("unreachable") from None
+    probe = COST_PERIODS.index(period) if period in COST_PERIODS else -1
+    verdict = _routine_config_judge("cost_period", {
+        "text_error": False, "probe": probe})
+    if verdict.get("outcome") == "ok":
+        return str(verdict["period"])
+    raise RoutineError(422, "bad_cost_period", "结算周期只能是 day / week / month。")
 
 
 def in_execution_window(routine: Dict[str, Any], moment: float) -> bool:
@@ -327,38 +460,85 @@ def validate_trigger_config(trigger_type: str, raw: Any) -> Dict[str, Any]:
     （事件开始前 N 分钟，N>=0 的整数）或 ``on_create``（事件新建，
     即轮询首次见到这个未来事件时）。
     schedule / webhook 不用配置，传了也忽略并归一为空 dict。
+
+    判定在 TS 核心（routine-config trigger）；本适配器只采
+    字段在位布尔/模式等值探针/分钟数值作 typed facts，关键
+    词原文不进 IPC 本地回填。
     """
     cfg = raw if isinstance(raw, dict) else {}
+    errors: dict[tuple, BaseException] = {}
     if trigger_type == TRIGGER_EMAIL:
-        out = {
-            "sender_contains": str(cfg.get("sender_contains") or "").strip(),
-            "subject_contains": str(cfg.get("subject_contains") or "").strip(),
-            "body_contains": str(cfg.get("body_contains") or "").strip(),
-        }
-        if not any(out.values()):
-            raise RoutineError(
-                422, "empty_trigger_config",
-                "邮件触发器至少要写一个匹配条件：发件人、主题或正文关键词",
-            )
-        return out
+        local: dict[str, str] = {}
+        fields = []
+        for index, key in enumerate(
+                ("sender_contains", "subject_contains", "body_contains")):
+            try:
+                text = str(cfg.get(key) or "").strip()
+            except BaseException as err:  # noqa: BLE001 - error outcome fact
+                errors[("field", index)] = err
+                fields.append({"error": True, "present": False})
+                local[key] = ""
+                break
+            local[key] = text
+            fields.append({"error": False, "present": bool(text)})
+        verdict = _routine_config_judge("trigger", {
+            "kind": "email", "fields": fields})
+        outcome = verdict.get("outcome")
+        if outcome == "ok_email":
+            return local
+        if outcome == "error":
+            _raise_verdict_error(verdict, errors)
+        raise RoutineError(
+            422, "empty_trigger_config",
+            "邮件触发器至少要写一个匹配条件：发件人、主题或正文关键词",
+        )
     if trigger_type == TRIGGER_CALENDAR:
-        mode = str(cfg.get("mode") or "before_start").strip()
-        if mode not in ("before_start", "on_create"):
+        try:
+            mode = str(cfg.get("mode") or "before_start").strip()
+        except BaseException as err:  # noqa: BLE001 - error outcome fact
+            errors[("mode", -1)] = err
+            verdict = _routine_config_judge("trigger", {
+                "kind": "calendar", "mode_error": True, "mode_probe": -1,
+                "minutes_kind": "missing", "minutes_value": ""})
+            _raise_verdict_error(verdict, errors)
+            raise AssertionError("unreachable") from None
+        mode_probe = (0 if mode == "before_start"
+                      else 1 if mode == "on_create" else -1)
+        minutes_kind = "missing"
+        minutes_value = ""
+        if mode_probe == 0:
+            minutes = cfg.get("minutes_before", 15)
+            if isinstance(minutes, bool):
+                minutes_kind = "bool"
+            elif isinstance(minutes, int):
+                minutes_kind = "int"
+                minutes_value = str(minutes)
+            else:
+                minutes_kind = "other"
+        verdict = _routine_config_judge("trigger", {
+            "kind": "calendar", "mode_error": False,
+            "mode_probe": mode_probe,
+            "minutes_kind": minutes_kind,
+            "minutes_value": minutes_value})
+        outcome = verdict.get("outcome")
+        if outcome == "ok_calendar_before":
+            return {"mode": "before_start",
+                    "minutes_before": int(verdict["minutes"])}
+        if outcome == "ok_calendar_on_create":
+            return {"mode": "on_create"}
+        if outcome == "bad_minutes":
             raise RoutineError(
                 422, "bad_trigger_config",
-                "日历触发器只认 before_start（开始前 N 分钟）或 on_create（事件新建）",
+                "开始前分钟数必须是 0–10080 的整数",
             )
-        out = {"mode": mode}
-        if mode == "before_start":
-            minutes = cfg.get("minutes_before", 15)
-            if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 0 or minutes > 10080:
-                raise RoutineError(
-                    422, "bad_trigger_config",
-                    "开始前分钟数必须是 0–10080 的整数",
-                )
-            out["minutes_before"] = minutes
-        return out
-    return {}
+        raise RoutineError(
+            422, "bad_trigger_config",
+            "日历触发器只认 before_start（开始前 N 分钟）或 on_create（事件新建）",
+        )
+    verdict = _routine_config_judge("trigger", {"kind": "other"})
+    if verdict.get("outcome") == "ok_other":
+        return {}
+    raise RuntimeError(f"routine config core verdict drift: {verdict!r}")
 
 
 # ── 存储 ─────────────────────────────────────────────────────
@@ -1055,46 +1235,159 @@ _audit = audit_routine_event
 
 
 def validate_plan_steps(raw: Any) -> List[Dict[str, Any]]:
-    """计划步骤校验（与 src/gateway/plans.py 同一套规则：队长 + 4 个固定角色）。"""
-    if not isinstance(raw, list) or not raw:
+    """计划步骤校验（与 src/gateway/plans.py 同一套规则：队长 + 4 个固定角色）。
+
+    判定在 TS 核心（routine-config plan_steps）；本适配器只采
+    条目结构探针/在位布尔/枚举等值探针/转换错误 outcome 作
+    typed facts，标题/内容原文不进 IPC 本地回填。
+    """
+    is_list = isinstance(raw, list)
+    length = len(raw) if is_list else 0
+    errors: dict[tuple, BaseException] = {}
+    items: list[dict[str, Any]] = []
+    local_steps: list[dict[str, Any]] = []
+    if is_list and 0 < length <= 50:
+        for index, item in enumerate(raw):
+            fact: dict[str, Any] = {
+                "is_dict": isinstance(item, dict),
+                "conv_error_fact": "",
+                "title_present": False, "what_present": False,
+                "assignee_probe": -1, "risk_probe": -1,
+                "targets_ok": False,
+            }
+            local: dict[str, Any] = {}
+            if fact["is_dict"]:
+                converted: dict[str, str] = {}
+                for key, default in (("title", ""), ("what", ""),
+                                     ("assignee", ""), ("risk", "low")):
+                    try:
+                        converted[key] = str(
+                            item.get(key) or default).strip()
+                    except BaseException as err:  # noqa: BLE001
+                        fact["conv_error_fact"] = key
+                        errors[(key, index)] = err
+                        break
+                if not fact["conv_error_fact"]:
+                    fact["title_present"] = bool(converted["title"])
+                    fact["what_present"] = bool(converted["what"])
+                    fact["assignee_probe"] = (
+                        PLAN_ROLES.index(converted["assignee"])
+                        if converted["assignee"] in PLAN_ROLES else -1)
+                    fact["risk_probe"] = (
+                        ("low", "medium", "high").index(converted["risk"])
+                        if converted["risk"] in ("low", "medium", "high")
+                        else -1)
+                    local.update(converted)
+                    checks_pass = (
+                        fact["title_present"] and fact["what_present"]
+                        and fact["assignee_probe"] >= 0
+                        and fact["risk_probe"] >= 0)
+                    if checks_pass:
+                        try:
+                            targets = item.get("targets") or []
+                        except BaseException as err:  # noqa: BLE001
+                            fact["conv_error_fact"] = "targets"
+                            errors[("targets", index)] = err
+                            targets = []
+                        if not fact["conv_error_fact"]:
+                            fact["targets_ok"] = (
+                                isinstance(targets, list)
+                                and all(isinstance(t, str)
+                                        for t in targets))
+                            if fact["targets_ok"]:
+                                out: dict[str, Any] = {
+                                    "title": converted["title"],
+                                    "what": converted["what"],
+                                    "assignee": converted["assignee"],
+                                }
+                                # 可选 bot_id：与 gateway/plans.py 同口径，
+                                # 步骤 blocked 归属员工的唯一确证；
+                                # assignee 固定角色不猜员工。
+                                for key in ("bot_id", "tool"):
+                                    try:
+                                        out[key] = str(
+                                            item.get(key) or "").strip()
+                                    except BaseException as err:  # noqa: BLE001
+                                        fact["conv_error_fact"] = key
+                                        errors[(key, index)] = err
+                                        break
+                                if not fact["conv_error_fact"]:
+                                    out["risk"] = converted["risk"]
+                                    try:
+                                        out["expected_impact"] = str(
+                                            item.get("expected_impact")
+                                            or "").strip()
+                                    except BaseException as err:  # noqa: BLE001
+                                        fact["conv_error_fact"] = (
+                                            "expected_impact")
+                                        errors[("expected_impact",
+                                                index)] = err
+                                if not fact["conv_error_fact"]:
+                                    try:
+                                        out["targets"] = [
+                                            str(t) for t in targets]
+                                    except BaseException as err:  # noqa: BLE001
+                                        fact["conv_error_fact"] = "targets"
+                                        errors[("targets", index)] = err
+                                if not fact["conv_error_fact"]:
+                                    try:
+                                        out["reversible"] = bool(
+                                            item.get("reversible", True))
+                                    except BaseException as err:  # noqa: BLE001
+                                        fact["conv_error_fact"] = "reversible"
+                                        errors[("reversible", index)] = err
+                                if not fact["conv_error_fact"]:
+                                    try:
+                                        out["rollback_note"] = str(
+                                            item.get("rollback_note")
+                                            or "").strip()
+                                    except BaseException as err:  # noqa: BLE001
+                                        fact["conv_error_fact"] = (
+                                            "rollback_note")
+                                        errors[("rollback_note",
+                                                index)] = err
+                                if not fact["conv_error_fact"]:
+                                    try:
+                                        out["approval_required"] = bool(
+                                            item.get("approval_required",
+                                                     False))
+                                    except BaseException as err:  # noqa: BLE001
+                                        fact["conv_error_fact"] = (
+                                            "approval_required")
+                                        errors[("approval_required",
+                                                index)] = err
+                                local = out
+            items.append(fact)
+            local_steps.append(local)
+            if (not fact["is_dict"] or fact["conv_error_fact"]
+                    or not fact["title_present"]
+                    or not fact["what_present"]
+                    or fact["assignee_probe"] < 0
+                    or fact["risk_probe"] < 0
+                    or not fact["targets_ok"]):
+                break
+    verdict = _routine_config_judge("plan_steps", {
+        "is_list": is_list, "length": length, "items": items})
+    outcome = verdict.get("outcome")
+    if outcome == "ok":
+        return local_steps
+    if outcome == "error":
+        _raise_verdict_error(verdict, errors)
+    if outcome == "empty_steps":
         raise RoutineError(422, "empty_steps", "计划至少要有一个步骤")
-    if len(raw) > 50:
+    if outcome == "too_many_steps":
         raise RoutineError(422, "too_many_steps", "计划最多 50 步，先拆小再派")
-    steps: List[Dict[str, Any]] = []
-    for index, item in enumerate(raw):
-        if not isinstance(item, dict):
-            raise RoutineError(422, "bad_step", f"第 {index + 1} 步不是一个步骤对象")
-        title = str(item.get("title") or "").strip()
-        what = str(item.get("what") or "").strip()
-        assignee = str(item.get("assignee") or "").strip()
-        risk = str(item.get("risk") or "low").strip()
-        if not title:
-            raise RoutineError(422, "bad_step", f"第 {index + 1} 步没有标题")
-        if not what:
-            raise RoutineError(422, "bad_step", f"第 {index + 1} 步没有写要干什么")
-        if assignee not in PLAN_ROLES:
-            raise RoutineError(422, "bad_step", f"第 {index + 1} 步的执行人只能是队长或 4 个固定角色")
-        if risk not in ("low", "medium", "high"):
-            raise RoutineError(422, "bad_step", f"第 {index + 1} 步的风险只能是 low/medium/high")
-        targets = item.get("targets") or []
-        if not isinstance(targets, list) or any(not isinstance(t, str) for t in targets):
-            raise RoutineError(422, "bad_step", f"第 {index + 1} 步的目标清单必须是字符串列表")
-        steps.append({
-            "title": title,
-            "what": what,
-            "assignee": assignee,
-            # 可选 bot_id：与 gateway/plans.py 同口径，步骤 blocked
-            # 归属员工的唯一确证；assignee 固定角色不猜员工。
-            "bot_id": str(item.get("bot_id") or "").strip(),
-            "tool": str(item.get("tool") or "").strip(),
-            "risk": risk,
-            "expected_impact": str(item.get("expected_impact") or "").strip(),
-            "targets": [str(t) for t in targets],
-            "reversible": bool(item.get("reversible", True)),
-            "rollback_note": str(item.get("rollback_note") or "").strip(),
-            "approval_required": bool(item.get("approval_required", False)),
-        })
-    return steps
+    index = int(verdict.get("index", 0))
+    kind = str(verdict.get("kind") or "")
+    messages = {
+        "not_dict": f"第 {index + 1} 步不是一个步骤对象",
+        "no_title": f"第 {index + 1} 步没有标题",
+        "no_what": f"第 {index + 1} 步没有写要干什么",
+        "bad_assignee": f"第 {index + 1} 步的执行人只能是队长或 4 个固定角色",
+        "bad_risk": f"第 {index + 1} 步的风险只能是 low/medium/high",
+        "bad_targets": f"第 {index + 1} 步的目标清单必须是字符串列表",
+    }
+    raise RoutineError(422, "bad_step", messages.get(kind, "步骤不合法"))
 
 
 def resolve_agent_bot_id(agent_bot: Any, owner_account_id: Any) -> str:
@@ -1608,26 +1901,62 @@ E6_CONDITIONS = ("", "weekday", "weekend")
 
 
 def validate_e6(raw):
-    """E6 501-510 settings validation; returns clean dict."""
-    if raw is None:
-        return {}
-    if not isinstance(raw, dict):
-        raise RoutineError(422, "bad_e6", "e6 settings must be an object")
-    out = {}
-    if "skip_next" in raw:
-        out["skip_next"] = bool(raw["skip_next"])
-    if "condition" in raw:
-        cond = str(raw["condition"] or "").strip().lower()
-        if cond not in E6_CONDITIONS:
-            raise RoutineError(422, "bad_condition", "condition must be weekday/weekend/empty")
-        out["condition"] = cond
-    if "chain_to" in raw:
-        out["chain_to"] = str(raw["chain_to"] or "").strip()[:80]
-    if "notify" in raw:
-        out["notify"] = bool(raw["notify"])
-    if "quiet" in raw:
-        out["quiet"] = bool(raw["quiet"])
-    return out
+    """E6 501-510 settings validation; returns clean dict.
+
+    判定在 TS 核心（routine-config e6）；本适配器只采键在位/
+    condition 等值探针/转换错误 outcome 作 typed facts，
+    chain_to 原文不进 IPC 本地回填。
+    """
+    is_none = raw is None
+    is_dict = isinstance(raw, dict)
+    errors: dict[tuple, BaseException] = {}
+    keys: dict[str, Any] = {}
+    local: dict[str, Any] = {}
+    if is_dict:
+        for key in ("skip_next", "condition", "chain_to",
+                    "notify", "quiet"):
+            fact: dict[str, Any] = {
+                "present": False, "error": False, "probe": -1}
+            try:
+                present = key in raw
+            except BaseException as err:  # noqa: BLE001
+                fact["present"] = True
+                fact["error"] = True
+                errors[(key, -1)] = err
+                keys[key] = fact
+                break
+            fact["present"] = bool(present)
+            if fact["present"]:
+                try:
+                    if key == "condition":
+                        cond = str(raw[key] or "").strip().lower()
+                        fact["probe"] = (
+                            E6_CONDITIONS.index(cond)
+                            if cond in E6_CONDITIONS else -1)
+                        local[key] = cond
+                    elif key == "chain_to":
+                        local[key] = str(raw[key] or "").strip()[:80]
+                    else:
+                        local[key] = bool(raw[key])
+                except BaseException as err:  # noqa: BLE001
+                    fact["error"] = True
+                    errors[(key, -1)] = err
+                    keys[key] = fact
+                    break
+                if key == "condition" and fact["probe"] < 0:
+                    keys[key] = fact
+                    break
+            keys[key] = fact
+    verdict = _routine_config_judge("e6", {
+        "is_none": is_none, "is_dict": is_dict, "keys": keys})
+    outcome = verdict.get("outcome")
+    if outcome == "ok":
+        return local
+    if outcome == "error":
+        _raise_verdict_error(verdict, errors)
+    if outcome == "bad_condition":
+        raise RoutineError(422, "bad_condition", "condition must be weekday/weekend/empty")
+    raise RoutineError(422, "bad_e6", "e6 settings must be an object")
 
 
 def e6_of(routine):

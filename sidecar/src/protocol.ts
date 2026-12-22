@@ -326,6 +326,15 @@ export const METHOD_SCHEMAS: Record<
   "employees.quality": opMethod(1),
   "team.summary": opMethod(1),
   "upstream.error": opMethod(1),
+  "file.classify": opMethod(1),
+  "model.failure": opMethod(1),
+  "difficulty.classify": opMethod(1),
+  "perception.judgement": opMethod(1),
+  "rebuttal.judgement": opMethod(1),
+  "routine.config": opMethod(1),
+  "office.layout": opMethod(1),
+  "registry.fields": opMethod(1),
+  "scenario.validation": opMethod(1),
   // Runtime contract only (agent.step unwired, fail-closed in
   // dispatchRuntime); schema defined once in runtime-contract.ts.
   "runtime.agent": RUNTIME_METHOD_SCHEMA,

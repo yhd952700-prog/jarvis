@@ -70,18 +70,87 @@ def _is_chief_config(cfg: Any) -> bool:
     )
 
 
+def _registry_field_judge(method, params):
+    from src.dual_engine.registry_fields import judge
+
+    return judge(method, "", params)
+
+
 def validate_avatar_id(value: Any, *, allow_chief: bool = False) -> str:
     """avatar_id 归一化校验：None/空串 = 未选；合法家族 id 原样返回。
 
     jarvis-family-00 是 JARVIS 本体头像：仅 allow_chief（总负责人）
     时合法，普通员工选 00 拒绝。其余一律抛 RegistryFieldError
     （网关转 422），绝不悄悄存进一个前端画不出来的头像 id。
+
+    判定唯一权威是 TS 核心
+    ``sidecar/src/registry-field-judgement.ts``（IPC
+    ``registry.fields``，dual-engine 138A）；本函数只提取
+    typed facts（空/custom/家族/chief 等值探针、allow_chief
+    布尔、转换与探针错误步）并按 verdict 在本地回填清洗值
+    与错误文案——avatar_id 原文不进 IPC。核心不可用
+    fail-closed 抛错，绝不编造放行、绝不落库。探针按旧
+    短路顺序提取，转换/探针错误按旧序重放，Python 旧判定
+    已删。
     """
-    avatar_id = str(value or "").strip()
-    if not avatar_id or avatar_id == "custom" or avatar_id in MASCOT_AVATAR_IDS:
+    facts = {
+        "convert_error": False, "is_empty": False,
+        "is_custom": False, "in_mascot": False,
+        "allow_chief": False, "is_chief": False,
+        "error_step": -1,
+    }
+    captured = None
+    avatar_id = ""
+    try:
+        avatar_id = str(value or "").strip()
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        captured = exc
+        facts["convert_error"] = True
+        facts["error_step"] = 0
+    else:
+        try:
+            facts["is_empty"] = not avatar_id
+        except Exception as exc:  # noqa: BLE001 - 按旧序重放
+            captured = exc
+            facts["error_step"] = 1
+        else:
+            if not facts["is_empty"]:
+                try:
+                    facts["is_custom"] = bool(avatar_id == "custom")
+                except Exception as exc:  # noqa: BLE001
+                    captured = exc
+                    facts["error_step"] = 2
+                else:
+                    if not facts["is_custom"]:
+                        try:
+                            facts["in_mascot"] = bool(
+                                avatar_id in MASCOT_AVATAR_IDS)
+                        except Exception as exc:  # noqa: BLE001
+                            captured = exc
+                            facts["error_step"] = 3
+                        else:
+                            if not facts["in_mascot"]:
+                                try:
+                                    facts["allow_chief"] = bool(
+                                        allow_chief)
+                                except Exception as exc:  # noqa: BLE001
+                                    captured = exc
+                                    facts["error_step"] = 4
+                                else:
+                                    if facts["allow_chief"]:
+                                        try:
+                                            facts["is_chief"] = bool(
+                                                avatar_id
+                                                == CHIEF_AVATAR_ID)
+                                        except Exception as exc:  # noqa: BLE001
+                                            captured = exc
+                                            facts["error_step"] = 5
+    verdict = _registry_field_judge("avatar_id", facts)
+    outcome = verdict.get("outcome")
+    if outcome == "ok":
         return avatar_id
-    if allow_chief and avatar_id == CHIEF_AVATAR_ID:
-        return avatar_id
+    if outcome == "error":
+        raise captured
     raise RegistryFieldError(
         "invalid_avatar_id",
         f"头像不在吉祥物家族列表里：{avatar_id}"
@@ -142,12 +211,46 @@ def validate_memory_scope(value: Any) -> str:
     合法三值（大小写不敏感、去空白）原样小写返回；其余抛
     RegistryFieldError（网关转 422），绝不悄悄存一个记忆层不认的
     范围值（存错范围 = 记忆可能被错误共享或错误隔离）。
+    判定唯一权威同归 TS 核心（dual-engine 138A，IPC
+    ``registry.fields``）；本函数只提取 typed facts（空/
+    已知范围等值探针、转换与探针错误步）并按 verdict 在
+    本地回填清洗值、默认 private 与错误文案——memory_scope
+    原文不进 IPC。核心不可用 fail-closed 抛错，绝不编造
+    范围、绝不落库。Python 旧判定已删。
     """
-    scope = str(value or "").strip().lower()
-    if not scope:
+    facts = {
+        "convert_error": False, "is_empty": False,
+        "in_scopes": False, "error_step": -1,
+    }
+    captured = None
+    scope = ""
+    try:
+        scope = str(value or "").strip().lower()
+    except Exception as exc:  # noqa: BLE001 - 按旧序重放
+        captured = exc
+        facts["convert_error"] = True
+        facts["error_step"] = 0
+    else:
+        try:
+            facts["is_empty"] = not scope
+        except Exception as exc:  # noqa: BLE001 - 按旧序重放
+            captured = exc
+            facts["error_step"] = 1
+        else:
+            if not facts["is_empty"]:
+                try:
+                    facts["in_scopes"] = bool(scope in MEMORY_SCOPES)
+                except Exception as exc:  # noqa: BLE001
+                    captured = exc
+                    facts["error_step"] = 2
+    verdict = _registry_field_judge("memory_scope", facts)
+    outcome = verdict.get("outcome")
+    if outcome == "default":
         return DEFAULT_MEMORY_SCOPE
-    if scope in MEMORY_SCOPES:
+    if outcome == "ok":
         return scope
+    if outcome == "error":
+        raise captured
     raise RegistryFieldError(
         "invalid_memory_scope",
         f"记忆范围不合法：{scope}"
