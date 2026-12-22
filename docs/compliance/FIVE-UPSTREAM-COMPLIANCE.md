@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `7f8c40d99369469289798a8ed027bb0f`, 145145 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `126ab435040e81dd202f3c08e693bdd1`, 146273 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4451,6 +4451,28 @@ SOFTWARE.
   refused); JARVIS tts-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/session-lifecycle-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC session.lifecycle
+  under the global_legacy envelope (payload
+  space_id/session_lifecycle_space_id cross-space claim
+  refused); JARVIS session-lifecycle-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/vad-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC voice.vad
+  under the global_legacy envelope (payload
+  space_id/vad_space_id cross-space claim
+  refused); JARVIS vad-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/stt-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -4508,7 +4530,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `9dff8711078fe29cd23f67e24079494f`, 335499 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8e2c5dc25c10c53eb7fe2de87e21c981`, 339108 bytes, verbatim)
 
 ````json
 {
@@ -8428,6 +8450,52 @@ SOFTWARE.
         "src/voice/tts.py"
       ],
       "wiring_status": "wired default on: tts judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated session lifecycle verdict)",
+      "jarvis_path": "src/dual_engine/session_lifecycle_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/session_lifecycle_judgement.py",
+        "sidecar/src/session-lifecycle-judgement.ts",
+        "src/integrations/hermes/session_lifecycle.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 187th batch A (2026-12-22): session lifecycle judgement (env flag parsing, title-source validation, auto-title allowance, next-title lineage slot selection, activity-label/end-reason whitespace collapse + strip + cap (+ default), safe filename component sanitise + strip + cap + hash-suffix selection) moved to TS sole authority sidecar/src/session-lifecycle-judgement.ts (IPC session.lifecycle, global_legacy envelope); Python judgement in src/integrations/hermes/session_lifecycle.py deleted, adapter probes in old order and extracts typed facts only, env/iteration probes and hashlib digest stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/session-lifecycle-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/integrations/hermes/session_lifecycle.py"
+      ],
+      "wiring_status": "wired default on: session lifecycle judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated vad verdict)",
+      "jarvis_path": "src/dual_engine/vad_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/vad_judgement.py",
+        "sidecar/src/vad-judgement.ts",
+        "src/voice/vad.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 186th batch A (2026-12-22): vad judgement (model-path env/default selection, vad_status three-tier selection with detail/engine strings, RMS-fallback speech threshold comparison, sherpa Silero config constants, sherpa feed/detected verdict, factory choice with construction-failure fallback) moved to TS sole authority sidecar/src/vad-judgement.ts (IPC voice.vad, global_legacy envelope); Python judgement in src/voice/vad.py deleted, adapter probes in old order and extracts typed facts only, numpy RMS computation/sherpa-onnx engine/filesystem probes stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/vad-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/voice/vad.py"
+      ],
+      "wiring_status": "wired default on: vad judgement"
     },
     {
       "dependencies_introduced": [],

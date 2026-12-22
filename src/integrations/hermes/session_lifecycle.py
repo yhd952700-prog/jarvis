@@ -20,12 +20,28 @@ Flag: JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED, default ON; explicit
 send refusal + activity touch). The title single-authority convergence
 does not roll back to dual-write; that is a data-format convergence
 reverted only by reverting the commit.
+
+Judgement sole authority (dual-engine 187A): the lifecycle verdicts
+(env flag parsing, title-source validation, auto-title allowance,
+next-title lineage slot selection, activity-label / end-reason
+whitespace collapse + strip + cap (+ default), safe filename
+component sanitise + strip + cap + hash-suffix selection) live ONLY
+in the TS core ``sidecar/src/session-lifecycle-judgement.ts`` (IPC
+``session.lifecycle``, global_legacy envelope); the former Python
+judgement in this module was deleted. This module is now a thin
+adapter probing in the old order and extracting typed facts
+(per-codepoint classes, equality-probe booleans, candidate-number
+facts, symbol codes); titles, labels and session ids never cross
+IPC and are refilled locally. The env/iteration probes and the
+hashlib digest stay Python data plane. Core unavailable fails
+closed -- no lifecycle verdict is fabricated locally.
 """
+
 from __future__ import annotations
 
 import hashlib
 import os
-import re
+from typing import Any
 
 TITLE_SOURCES = ("user", "derived", "llm")
 AUTO_TITLE_SOURCES = ("derived", "llm")
@@ -33,56 +49,177 @@ LIFECYCLE_STATUSES = ("active", "ended")
 ACTIVITY_LABEL_MAX = 120
 END_REASON_MAX = 120
 
+_OFF_ALPHABET = "0falseno"
+
+
+def _judge(phase: str, params: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.session_lifecycle_judgement import judge
+
+    verdict = judge("session_lifecycle", {"phase": phase, **params})
+    if verdict.get("action") == "raise":
+        raise errors[str(verdict.get("source"))]
+    return verdict
+
 
 def session_lifecycle_enabled() -> bool:
-    raw = (os.environ.get("JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED") or "")
-    return raw.strip().lower() not in ("0", "false", "no", "off")
+    errors: dict[str, BaseException] = {}
+    normalized = ""
+    try:
+        raw = os.environ.get("JARVIS_HERMES_SESSION_LIFECYCLE_ENABLED")
+        normalized = (raw or "").strip().lower()
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["env_probe"] = exc
+    symbols = [
+        _OFF_ALPHABET.index(ch) + 1 if ch in _OFF_ALPHABET else 0
+        for ch in normalized
+    ]
+    verdict = _judge(
+        "enabled",
+        {"symbols": symbols,
+         **({"error_source": "env_probe"} if errors else {})},
+        errors,
+    )
+    return bool(verdict["enabled"])
+
+
+def _validate_source(source: str, candidates: tuple,
+                     kind: str, message: str) -> str:
+    errors: dict[str, BaseException] = {}
+    probes: list[dict[str, Any]] = []
+    for index, candidate in enumerate(candidates):
+        try:
+            eq = candidate is source or bool(candidate == source)
+        except BaseException as exc:  # noqa: BLE001 - TS selects source
+            name = f"eq_{index}"
+            errors[name] = exc
+            probes.append({"error": name})
+            break
+        probes.append({"eq": eq})
+        if eq:
+            break
+    verdict = _judge(
+        "validate_source", {"kind": kind, "probes": probes}, errors)
+    if verdict.get("action") != "valid":
+        raise ValueError(f"{message}: {source!r}")
+    return source
 
 
 def validate_title_source(source: str) -> str:
-    if source not in TITLE_SOURCES:
-        raise ValueError(f"invalid title source: {source!r}")
-    return source
+    return _validate_source(
+        source, TITLE_SOURCES, "title", "invalid title source")
 
 
 def validate_auto_title_source(source: str) -> str:
     # Upstream set_auto_title: automatic titles are derived/llm only;
     # 'user' is reserved for explicit renames.
-    if source not in AUTO_TITLE_SOURCES:
-        raise ValueError(f"invalid automatic title source: {source!r}")
-    return source
+    return _validate_source(
+        source, AUTO_TITLE_SOURCES, "auto",
+        "invalid automatic title source")
 
 
 def auto_title_allowed(current_title: str, current_source: str | None) -> bool:
     """An automatic title may fill/replace only a non-user title."""
-    if current_source == "user" and (current_title or "").strip():
-        return False
-    return True
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {}
+    try:
+        params["eq_user"] = bool(current_source == "user")
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["eq_user"] = exc
+        params["eq_error"] = "eq_user"
+    try:
+        params["title_truthy"] = bool((current_title or "").strip())
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["title_strip"] = exc
+        params["title_error"] = "title_strip"
+    verdict = _judge("auto_title_allowed", params, errors)
+    return bool(verdict["allowed"])
 
 
 def next_title_in_lineage(base_title: str, existing_titles) -> str:
     """Upstream get_next_title_in_lineage: first free 'Base (n)' name."""
-    base = (base_title or "").strip()
-    if not base:
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {}
+    base = ""
+    try:
+        base = (base_title or "").strip()
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["base_strip"] = exc
+        params["base_error"] = "base_strip"
+    params["base_empty"] = not base
+    items: list[dict[str, Any]] = []
+    prefix = f"{base} ("
+    try:
+        for title in existing_titles:
+            try:
+                stripped = str(title or "").strip()
+            except BaseException as exc:  # noqa: BLE001
+                name = f"item_{len(items)}"
+                errors[name] = exc
+                items.append({"error": name})
+                break
+            match = 0
+            if stripped == base:
+                match = 1
+            elif stripped.startswith(prefix) and stripped.endswith(")"):
+                middle = stripped[len(prefix):-1]
+                if middle.isdigit() and len(middle) <= 18:
+                    number = int(middle)
+                    if number >= 2 and f"{base} ({number})" == stripped:
+                        match = number
+            items.append({"match": match})
+    except BaseException as exc:  # noqa: BLE001 - iteration probe
+        name = f"item_{len(items)}"
+        errors[name] = exc
+        items.append({"error": name})
+    params["items"] = items
+    verdict = _judge("next_title", params, errors)
+    if verdict.get("action") == "empty_base":
         raise ValueError("base_title must not be empty")
-    taken = {str(t or "").strip() for t in existing_titles}
-    if base not in taken:
-        return base
-    n = 2
-    while f"{base} ({n})" in taken:
-        n += 1
-    return f"{base} ({n})"
+    number = int(verdict["n"])
+    return base if number == 0 else f"{base} ({number})"
+
+
+def _clean(value: Any, cap: Any, phase: str) -> str:
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {}
+    text = ""
+    try:
+        text = str(value or "")
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["text_probe"] = exc
+        params["error_source"] = "text_probe"
+    params["classes"] = [1 if ch.isspace() else 0 for ch in text]
+    if cap is None:
+        params["cap"] = len(text) + 8
+    elif isinstance(cap, bool):
+        params["cap"] = int(cap)
+    elif isinstance(cap, int):
+        params["cap"] = cap
+    else:
+        try:
+            "ab"[:cap]
+        except BaseException as exc:  # noqa: BLE001 - slice probe
+            if "error_source" not in params:
+                errors["cap_probe"] = exc
+                params["error_source"] = "cap_probe"
+        params["cap"] = 120
+    verdict = _judge(phase, params, errors)
+    if verdict.get("action") == "default":
+        return "ended"[: int(verdict["take"])]
+    return "".join(
+        " " if start < 0 else text[start:end]
+        for start, end in verdict["segments"]
+    )
 
 
 def clean_activity_label(description) -> str:
     """Bounded single-line activity label; never stores transcript text."""
-    text = re.sub(r"\s+", " ", str(description or "")).strip()
-    return text[:ACTIVITY_LABEL_MAX]
+    return _clean(description, ACTIVITY_LABEL_MAX, "clean_label")
 
 
 def clean_end_reason(end_reason) -> str:
-    text = re.sub(r"\s+", " ", str(end_reason or "")).strip()
-    return (text or "ended")[:END_REASON_MAX]
+    return _clean(end_reason, END_REASON_MAX, "clean_reason")
 
 
 def safe_session_filename_component(session_id: str) -> str:
@@ -92,9 +229,35 @@ def safe_session_filename_component(session_id: str) -> str:
     [A-Za-z0-9_-] becomes '_', capped, plus a content hash when changed
     so distinct ids cannot collide.
     """
-    raw = str(session_id or "").strip()
-    sanitized = re.sub(r"[^\w-]", "_", raw).strip("._")[:96] or "session"
-    if raw and sanitized == raw:
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {}
+    raw = ""
+    try:
+        raw = str(session_id or "").strip()
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["raw_probe"] = exc
+        params["error_source"] = "raw_probe"
+    classes = []
+    for ch in raw:
+        if ch == "_":
+            classes.append(3)
+        elif ch == ".":
+            classes.append(2)
+        elif ch == "-" or ch.isalnum():
+            classes.append(1)
+        else:
+            classes.append(0)
+    params["classes"] = classes
+    verdict = _judge("safe_component", params, errors)
+    if verdict.get("use_session"):
+        sanitized = "session"
+    else:
+        start, end = int(verdict["start"]), int(verdict["end"])
+        sanitized = "".join(
+            ch if classes[index] not in (0, 2) else "_"
+            for index, ch in enumerate(raw[start:end], start)
+        )
+    if not verdict.get("needs_digest"):
         return sanitized
     digest = hashlib.sha256(
         raw.encode("utf-8", errors="surrogatepass")).hexdigest()[:12]

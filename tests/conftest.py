@@ -4355,3 +4355,45 @@ def _stt_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _vad_ts_core(monkeypatch):
+    """VAD judgement sole authority
+    is the TS core (dual186 A): inject the explicit
+    resident test transport so vad
+    tests judge through
+    sidecar/src/vad-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.vad_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _session_lifecycle_ts_core(monkeypatch):
+    """Session lifecycle judgement sole authority
+    is the TS core (dual187 A): inject the explicit
+    resident test transport so session lifecycle
+    tests judge through
+    sidecar/src/session-lifecycle-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.session_lifecycle_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

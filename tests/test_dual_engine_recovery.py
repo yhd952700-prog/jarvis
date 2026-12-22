@@ -19656,3 +19656,293 @@ def test_kill_shutdown_verdicts_survive_transient_failure(
                 proc.kill()
                 proc.wait(timeout=5)
         sup.stop()
+
+
+def test_restart_verdicts_survive_transient_failure(
+        monkeypatch):
+    # 186B: 182B-185B guarded the status / capture-exit /
+    # fully-stopped / kill-shutdown verdicts, but _restart
+    # still read _process_group_alive bare twice. The entry
+    # sweep gate raising meant the SIGKILL to the crashed
+    # child's grandchildren was never sent and the failure
+    # killed the monitor into FAILED/manual with no reaper
+    # over the orphan (the RUNNING exclusion); the spawn-
+    # failure survivor verdict sits inside the attempt
+    # except handler, so raising there likewise killed the
+    # monitor instead of landing the survivor-blocked
+    # FAILED the reap resumes from. Doubt must read
+    # standing here too (185B terms): the sweep signal
+    # still goes out, and an unmeasured failed respawn
+    # blocks recovery, never respawns beside it.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    real_group_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    failures_left = [0]
+    verdict_failures = [0]
+    watched = [None]
+
+    def flaky_group_alive(cls, proc):
+        if proc is watched[0] and failures_left[0] > 0:
+            failures_left[0] -= 1
+            verdict_failures[0] += 1
+            raise RuntimeError(
+                "injected transient restart verdict failure")
+        return real_group_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_group_alive))
+    procs = []
+    grandchild_pid = [None]
+    sups = []
+    try:
+        # Entry sweep face: a crashed child whose same-group
+        # grandchild still lives; the verdict fails through
+        # the gate and into the group wait, then heals. The
+        # sweep must still land and kill the grandchild;
+        # max_restarts=0 then lands the honest budget
+        # FAILED without a respawn.
+        sup = SidecarSupervisor(SidecarConfig(
+            shutdown_grace_s=0.2, max_restarts=0))
+        sups.append(sup)
+        dead = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys;"
+             "p = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)']);"
+             "print(p.pid, flush=True)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        procs.append(dead)
+        grandchild_pid[0] = int(dead.stdout.readline())
+        assert dead.wait(timeout=5) == 0
+        dead_child = _Child(proc=dead, token="t" * 32)
+        sup._child = dead_child
+        sup._state = SupervisorState.RUNNING
+        watched[0] = dead
+        failures_left[0] = 3
+        assert sup._restart(
+            dead_child, sup._generation) is False
+        assert verdict_failures[0] == 3
+        assert sup._state is SupervisorState.FAILED
+
+        def grandchild_dead():
+            try:
+                os.kill(grandchild_pid[0], 0)
+            except ProcessLookupError:
+                return True
+            return False
+
+        assert wait_until(grandchild_dead, timeout_s=5.0)
+        # Spawn-failure face: the respawn dies in spawn
+        # while its candidate still stands; the survivor
+        # verdict fails transiently. Doubt reads standing:
+        # survivor-blocked FAILED, no respawn beside it,
+        # candidate left for the reap (not killed here).
+        sup2 = SidecarSupervisor(SidecarConfig(
+            shutdown_grace_s=0.2, max_restarts=5,
+            backoff_base_s=0.01, backoff_max_s=0.01))
+        sups.append(sup2)
+        dead2 = subprocess.Popen(
+            [sys.executable, "-c", "pass"],
+            start_new_session=True)
+        procs.append(dead2)
+        assert dead2.wait(timeout=5) == 0
+        candidate = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(candidate)
+        candidate_child = _Child(
+            proc=candidate, token="t" * 32)
+        dead2_child = _Child(proc=dead2, token="t" * 32)
+        sup2._child = dead2_child
+        sup2._state = SupervisorState.RUNNING
+
+        def failing_spawn():
+            sup2._child = candidate_child
+            raise RuntimeError("injected spawn failure")
+
+        monkeypatch.setattr(
+            sup2, "_spawn_and_handshake", failing_spawn)
+        watched[0] = candidate
+        failures_left[0] = 3
+        assert sup2._restart(
+            dead2_child, sup2._generation) is False
+        assert verdict_failures[0] == 4
+        assert sup2._recovery_blocked_by_survivor is True
+        assert sup2._state is SupervisorState.FAILED
+        assert candidate.poll() is None
+    finally:
+        failures_left[0] = 0
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        if grandchild_pid[0] is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(grandchild_pid[0], signal.SIGKILL)
+        for sup in sups:
+            sup._child = None
+            sup._survivors.clear()
+            sup.stop()
+
+
+
+def test_signal_verdicts_survive_transient_failure(
+        monkeypatch):
+    # 187B: 161B guarded the pre-signal capture and
+    # 185B/186B guarded the verdicts around the signal,
+    # but _signal_process_group's own identity and
+    # snapshot reads stayed bare. A transient
+    # _root_pid_reused failure raised before any signal
+    # was sent -- out of _kill_child, the shutdown sweep
+    # and the restart sweep alike -- and a transient
+    # _descendant_snapshot failure left every captured
+    # setsid descendant unsignalled. Doubt must never
+    # signal an unverified group (it may be an innocent
+    # pid-reuse leader), but the identity-verified
+    # captured descendants still get their signal, the
+    # group signal still goes out when only the snapshot
+    # read fails, and the wait verdicts report
+    # not-killed until a healed retry finishes the sweep
+    # -- never a false clean, never a raised kill.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    real_reused = SidecarSupervisor.__dict__[
+        "_root_pid_reused"].__func__
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    reused_failures = [0]
+    snapshot_failures = [0]
+    watched = [None]
+
+    def flaky_reused(cls, proc):
+        if proc is watched[0] and reused_failures[0] > 0:
+            reused_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient root-identity failure")
+        return real_reused(cls, proc)
+
+    def flaky_snapshot(cls, proc):
+        if proc is watched[0] and snapshot_failures[0] > 0:
+            snapshot_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient snapshot failure")
+        return real_snapshot(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_root_pid_reused",
+        classmethod(flaky_reused))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_descendant_snapshot",
+        classmethod(flaky_snapshot))
+    procs = []
+    stray_pids = []
+    sups = []
+
+    def spawn_tree():
+        # Root with a same-group grandchild and a
+        # setsid-escaped grandchild, captured while the
+        # root lives, then the root alone is killed.
+        root = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "g = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)']);"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(g.pid, s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        procs.append(root)
+        group_pid, setsid_pid = (
+            int(part) for part in root.stdout.readline().split())
+        stray_pids.extend((group_pid, setsid_pid))
+        SidecarSupervisor._pin_root_identity(root)
+        SidecarSupervisor._capture_descendants(root)
+        captured = {
+            pid for pid, _start
+            in SidecarSupervisor._descendant_snapshot(root)}
+        assert {group_pid, setsid_pid} <= captured
+        os.kill(root.pid, signal.SIGKILL)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        return root, group_pid, setsid_pid
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    try:
+        # Identity face: the verdict fails through the
+        # kill gate and the signal's reuse read, then
+        # heals. The group signal is withheld under
+        # doubt, but every identity-verified captured
+        # descendant -- same-group and setsid alike --
+        # is still signalled individually and dies, and
+        # the kill reports the true clean instead of
+        # raising before any signal was sent.
+        sup = SidecarSupervisor(SidecarConfig(
+            shutdown_grace_s=0.2))
+        sups.append(sup)
+        root, group_pid, setsid_pid = spawn_tree()
+        child = _Child(proc=root, token="x" * 64)
+        watched[0] = root
+        reused_failures[0] = 2
+        assert sup._kill_child(child, wait_s=5.0) is True
+        assert reused_failures[0] == 0
+        assert wait_until(lambda: pid_dead(setsid_pid),
+                          timeout_s=5.0)
+        assert wait_until(lambda: pid_dead(group_pid),
+                          timeout_s=5.0)
+        # Snapshot face: the snapshot read fails through
+        # the whole first kill. The group signal still
+        # goes out (same-group grandchild dies), the
+        # captured setsid descendant is unsignalled this
+        # attempt and the kill honestly reports
+        # not-killed; a healed retry signals it.
+        sup2 = SidecarSupervisor(SidecarConfig(
+            shutdown_grace_s=0.2))
+        sups.append(sup2)
+        root2, group2_pid, setsid2_pid = spawn_tree()
+        child2 = _Child(proc=root2, token="x" * 64)
+        watched[0] = root2
+        snapshot_failures[0] = 1000
+        assert sup2._kill_child(child2, wait_s=0.3) is False
+        snapshot_failures[0] = 0
+        assert wait_until(lambda: pid_dead(group2_pid),
+                          timeout_s=5.0)
+        assert not pid_dead(setsid2_pid)
+        assert sup2._kill_child(child2, wait_s=5.0) is True
+        assert wait_until(lambda: pid_dead(setsid2_pid),
+                          timeout_s=5.0)
+    finally:
+        reused_failures[0] = 0
+        snapshot_failures[0] = 0
+        monkeypatch.undo()
+        for pid in stray_pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            sup._child = None
+            sup._survivors.clear()
+            sup.stop()

@@ -799,6 +799,34 @@ function Assert-SafeInstallDir([string]$Path) {
   # 连带删笔记、学习牌组与应用配置，再无恢复。精确
   # 相等即拒；专用子目录（obsidian\JarvisData、
   # Anki2\JarvisData）与普通同名目录照常放行。
+  # 设计与创作工具数据根精确同拒（第一百八十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 185C 拒笔记与学习数据根，但设计与创作工具数据根
+  # %APPDATA%\GIMP（GIMP 各版本配置、笔刷、脚本与
+  # 插件）、%APPDATA%\inkscape（Inkscape 偏好、扩展
+  # 与模板）、%APPDATA%\krita（Krita 资源库：笔刷、
+  # 预设与 resourcecache.sqlite）与 %APPDATA%\Blender
+  # Foundation（Blender 各版本配置、脚本、预设与
+  # startup/userpref blend 文件）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删创作工具配置、笔刷、预设与扩展，再无恢复。
+  # 精确相等即拒；专用子目录（GIMP\JarvisData、
+  # krita\JarvisData）与普通同名目录照常放行。
+  # 音视频工具数据根精确同拒（第一百八十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 186C 拒设计与创作工具数据根，但音视频工具数据根
+  # %APPDATA%\audacity（Audacity audacity.cfg、
+  # pluginregistry/pluginsettings 与 Plug-Ins）、
+  # %APPDATA%\obs-studio（OBS Studio 配置档、场景
+  # 集合、plugin_config 与日志）、%APPDATA%\HandBrake
+  # （HandBrake 配置数据与自定义预设）与
+  # %APPDATA%\vlc（VLC vlcrc 偏好、热键与
+  # vlc-qt-interface.ini）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删音视频工具配置、配置档、场景、预设与
+  # 插件，再无恢复。精确相等即拒；专用子目录
+  # （audacity\JarvisData、obs-studio\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -995,7 +1023,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "obsidian" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".config\joplin-desktop" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".logseq" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Anki2" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Anki2" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GIMP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "inkscape" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "krita" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blender Foundation" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "audacity" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "obs-studio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "HandBrake" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vlc" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1842,6 +1878,34 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 连带删笔记、学习牌组与应用配置，再无恢复。精确
   # 相等即拒；专用子目录（obsidian\JarvisData、
   # Anki2\JarvisData）与普通同名目录照常放行。
+  # 设计与创作工具数据根精确同拒（第一百八十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 185C 拒笔记与学习数据根，但设计与创作工具数据根
+  # %APPDATA%\GIMP（GIMP 各版本配置、笔刷、脚本与
+  # 插件）、%APPDATA%\inkscape（Inkscape 偏好、扩展
+  # 与模板）、%APPDATA%\krita（Krita 资源库：笔刷、
+  # 预设与 resourcecache.sqlite）与 %APPDATA%\Blender
+  # Foundation（Blender 各版本配置、脚本、预设与
+  # startup/userpref blend 文件）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删创作工具配置、笔刷、预设与扩展，再无恢复。
+  # 精确相等即拒；专用子目录（GIMP\JarvisData、
+  # krita\JarvisData）与普通同名目录照常放行。
+  # 音视频工具数据根精确同拒（第一百八十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 186C 拒设计与创作工具数据根，但音视频工具数据根
+  # %APPDATA%\audacity（Audacity audacity.cfg、
+  # pluginregistry/pluginsettings 与 Plug-Ins）、
+  # %APPDATA%\obs-studio（OBS Studio 配置档、场景
+  # 集合、plugin_config 与日志）、%APPDATA%\HandBrake
+  # （HandBrake 配置数据与自定义预设）与
+  # %APPDATA%\vlc（VLC vlcrc 偏好、热键与
+  # vlc-qt-interface.ini）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删音视频工具配置、配置档、场景、预设与
+  # 插件，再无恢复。精确相等即拒；专用子目录
+  # （audacity\JarvisData、obs-studio\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -2038,7 +2102,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "obsidian" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".config\joplin-desktop" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".logseq" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Anki2" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Anki2" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GIMP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "inkscape" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "krita" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blender Foundation" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "audacity" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "obs-studio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "HandBrake" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vlc" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -2733,6 +2733,47 @@ begin
       '\.logseq') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Anki2') or
+    { 设计与创作工具数据根精确同拒（第一百八十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\GIMP
+      （GIMP 各版本配置、笔刷、脚本与插件）、
+      %APPDATA%\inkscape（Inkscape 偏好、扩展与
+      模板）、%APPDATA%\krita（Krita 资源库：笔刷、
+      预设与 resourcecache.sqlite）与
+      %APPDATA%\Blender Foundation（Blender 各版本
+      配置、脚本、预设与 startup/userpref blend
+      文件）本身三面零覆盖——卸载递归删连带删创作
+      工具配置、笔刷、预设与扩展，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GIMP') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\inkscape') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\krita') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Blender Foundation') or
+    { 音视频工具数据根精确同拒（第一百八十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\audacity
+      （Audacity audacity.cfg、pluginregistry/
+      pluginsettings 与 Plug-Ins）、
+      %APPDATA%\obs-studio（OBS Studio 配置档、
+      场景集合、plugin_config 与日志）、
+      %APPDATA%\HandBrake（HandBrake 配置数据与
+      自定义预设）与 %APPDATA%\vlc（VLC vlcrc
+      偏好、热键与 vlc-qt-interface.ini）本身三面
+      零覆盖——卸载递归删连带删音视频工具配置、
+      配置档、场景、预设与插件，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\audacity') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\obs-studio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\HandBrake') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\vlc') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3666,6 +3707,47 @@ begin
       '\.logseq') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Anki2') or
+    { 设计与创作工具数据根精确同拒（第一百八十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\GIMP
+      （GIMP 各版本配置、笔刷、脚本与插件）、
+      %APPDATA%\inkscape（Inkscape 偏好、扩展与
+      模板）、%APPDATA%\krita（Krita 资源库：笔刷、
+      预设与 resourcecache.sqlite）与
+      %APPDATA%\Blender Foundation（Blender 各版本
+      配置、脚本、预设与 startup/userpref blend
+      文件）本身三面零覆盖——卸载递归删连带删创作
+      工具配置、笔刷、预设与扩展，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GIMP') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\inkscape') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\krita') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Blender Foundation') or
+    { 音视频工具数据根精确同拒（第一百八十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\audacity
+      （Audacity audacity.cfg、pluginregistry/
+      pluginsettings 与 Plug-Ins）、
+      %APPDATA%\obs-studio（OBS Studio 配置档、
+      场景集合、plugin_config 与日志）、
+      %APPDATA%\HandBrake（HandBrake 配置数据与
+      自定义预设）与 %APPDATA%\vlc（VLC vlcrc
+      偏好、热键与 vlc-qt-interface.ini）本身三面
+      零覆盖——卸载递归删连带删音视频工具配置、
+      配置档、场景、预设与插件，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\audacity') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\obs-studio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\HandBrake') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\vlc') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

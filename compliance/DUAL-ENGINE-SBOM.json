@@ -2901,6 +2901,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/integrations/hermes/session_lifecycle.py Python judgement deleted (session lifecycle judgement (env flag parsing, title-source validation, auto-title allowance, next-title lineage slot selection, activity-label/end-reason whitespace collapse + strip + cap (+ default), safe filename component sanitise + strip + cap + hash-suffix selection) moved to TS sole authority; adapter probes in old order and extracts typed facts only, env/iteration probes and hashlib digest stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-session-lifecycle-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS session lifecycle judgement preserved (env flag default-on, only 0/false/no/off disable; automatic title may replace a user title only when blank; lineage numbering starts at (2) first free slot; label/reason caps 120 after collapse+strip; safe component caps 96, session fallback, unchanged non-empty skips hash suffix).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/session-lifecycle-judgement.ts (IPC session.lifecycle; Python adapter src/dual_engine/session_lifecycle_judgement.py + src/integrations/hermes/session_lifecycle.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-session-lifecycle-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/voice/vad.py Python judgement deleted (vad judgement (model-path env/default selection, vad_status three-tier selection with detail/engine strings, RMS-fallback speech threshold comparison, sherpa Silero config constants, sherpa feed/detected verdict, factory choice with construction-failure fallback) moved to TS sole authority; adapter probes in old order and extracts typed facts only, numpy RMS computation/sherpa-onnx engine/filesystem probes stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-vad-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS vad judgement preserved (engine absence outranks model absence, RMS verdict >= threshold, sherpa construction Exception falls back to RMS while BaseException propagates, empty chunk never fed but detected state still read).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/vad-judgement.ts (IPC voice.vad; Python adapter src/dual_engine/vad_judgement.py + src/voice/vad.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-vad-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/voice/stt.py Python judgement deleted (stt judgement (model-name and language fallback, audio suffix/empty/size gates, stt_status engine selection with install-hint and note selection, transcribe dispatch and unavailable refusal, timestamped-segments gate, model-load failure classification, segment collection filtering and time clamping, PyAV TypeError wav-fallback judgement, whisper.cpp model gate / return-code / text selection) moved to TS sole authority; adapter probes in old order and extracts typed facts only, faster-whisper/whisper.cpp recognition stay Python data plane, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

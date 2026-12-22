@@ -414,6 +414,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "voice.diarization": _op_method(1),
     "voice.audio_decode": _op_method(1),
     "voice.tts": _op_method(1),
+    "session.lifecycle": _op_method(1),
+    "voice.vad": _op_method(1),
     "voice.stt": _op_method(1),
     "task.priority": _op_method(1),
     "reminder.settings": _op_method(1),

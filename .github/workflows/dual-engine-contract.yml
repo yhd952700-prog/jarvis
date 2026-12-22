@@ -25,6 +25,8 @@ on:
       - "src/voice/diarization.py"
       - "src/voice/audio_decode.py"
       - "src/voice/tts.py"
+      - "src/integrations/hermes/session_lifecycle.py"
+      - "src/voice/vad.py"
       - "src/voice/stt.py"
       - "src/common/task_priority.py"
       - "src/tasks/reminders.py"
@@ -288,6 +290,8 @@ on:
       - "src/voice/diarization.py"
       - "src/voice/audio_decode.py"
       - "src/voice/tts.py"
+      - "src/integrations/hermes/session_lifecycle.py"
+      - "src/voice/vad.py"
       - "src/voice/stt.py"
       - "src/common/task_priority.py"
       - "src/tasks/reminders.py"
@@ -782,6 +786,8 @@ jobs:
             tests/test_dual_engine_diarization.py \
             tests/test_dual_engine_audio_decode.py \
             tests/test_dual_engine_tts.py \
+            tests/test_dual_engine_session_lifecycle.py \
+            tests/test_dual_engine_vad.py \
             tests/test_dual_engine_stt.py \
             tests/test_dual_engine_task_priority.py \
             tests/test_dual_engine_reminder_settings.py \

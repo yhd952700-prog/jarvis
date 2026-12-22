@@ -4895,7 +4895,29 @@ class SidecarSupervisor:
         # the next cadence scan heals the capture.
         cls._capture_descendants_best_effort(proc)
         if os.name == "posix":
-            if not cls._root_pid_reused(proc):
+            # The signal's own reads get the capture's
+            # guard (187B): 161B guarded the scan above and
+            # 185B/186B the verdicts around the signal, but
+            # a transient identity failure here raised
+            # before any signal was sent -- out of
+            # _kill_child, the shutdown sweep and the
+            # restart sweep alike -- and a transient
+            # snapshot failure left every captured setsid
+            # descendant unsignalled. Doubt never signals
+            # an unverified group (it may be an innocent
+            # pid-reuse leader): withhold the group/root
+            # signal, still signal the identity-verified
+            # captured descendants below, and let the wait
+            # verdicts report not-killed until a healed
+            # reap retry finishes the sweep.
+            try:
+                root_reused = cls._root_pid_reused(proc)
+            except Exception:
+                logger.exception(
+                    "dual-engine root-identity verdict "
+                    "failed; withholding group signal")
+                root_reused = True
+            if not root_reused:
                 try:
                     os.killpg(proc.pid, sig)
                 except (ProcessLookupError, PermissionError,
@@ -4909,8 +4931,31 @@ class SidecarSupervisor:
                                 proc.kill()
                             else:
                                 proc.terminate()
-            for pid, starttime in cls._descendant_snapshot(proc):
-                parsed = cls._proc_stat(pid)
+            # Snapshot doubt (187B twin): the group signal
+            # above already went out; a failed snapshot
+            # read skips only this attempt's individual
+            # descendant signals, never raises the kill --
+            # the standing wait verdict reports not-killed
+            # and the next reap cadence re-signals them.
+            try:
+                snapshot = cls._descendant_snapshot(proc)
+            except Exception:
+                logger.exception(
+                    "dual-engine descendant snapshot "
+                    "failed; group signal only")
+                snapshot = ()
+            for pid, starttime in snapshot:
+                # Per-descendant guard (187B): one
+                # transient identity read must not skip
+                # the remaining captured descendants; an
+                # unverified pid is never signalled.
+                try:
+                    parsed = cls._proc_stat(pid)
+                except Exception:
+                    logger.exception(
+                        "dual-engine descendant identity "
+                        "verdict failed; skipping")
+                    continue
                 if parsed is None or parsed[3] != starttime \
                         or parsed[0] in ("Z", "X", "x"):
                     continue
@@ -5027,7 +5072,16 @@ class SidecarSupervisor:
         signal still goes out, the wait re-measures to
         its deadline, and a terminal doubt reports
         not-killed, never a false clean."""
-        try:
+        # 结辩（jarvis-swallow-exception-return-success）：下方
+        # except 的 return True 不是谎报成功——_process_group_standing
+        # 的 True 语义是「进程组仍在 / 存疑按在」（见 docstring），
+        # 不是「事情做成了」。组存活判定抛错时无法证明组已死，
+        # 按仍在处理是 fail-closed 保守默认（_survivor_standing /
+        # orphan_stands / pid_probe 同口径）；此时 return False 会
+        # 谎报组已清净——SIGKILL 可能还没发、等待循环提前退出、
+        # 终端存疑被读成已杀干净。异常记日志不静默吞，调用方
+        # （信号发送 / 有界等待 / 终端判定）按仍在重新测量。
+        try:  # nosemgrep: jarvis-swallow-exception-return-success
             return cls._process_group_alive(proc)
         except Exception:
             logger.exception(
@@ -8802,7 +8856,16 @@ class SidecarSupervisor:
                     previous_exclude)
             return killed, pumps_ok
 
-        if self._process_group_alive(dead.proc):
+        # Doubt reads standing (186B): this entry sweep gate
+        # stayed bare after 185B guarded the kill itself, so
+        # a transient verdict failure raised before the
+        # SIGKILL was ever sent and killed the monitor into
+        # FAILED/manual with no reaper over the crashed
+        # child's grandchildren (the RUNNING exclusion in
+        # the death landing). The guarded verdict keeps the
+        # group standing: the sweep signal still goes out
+        # and the wait re-measures to its deadline.
+        if self._process_group_standing(dead.proc):
             # The crashed child's grandchildren (same group or
             # setsid-escaped, captured while it lived) must not
             # run beside the respawn as orphans. Sweep before
@@ -9032,10 +9095,18 @@ class SidecarSupervisor:
                 # survivor here and the loop respawned beside
                 # the orphan. Containment already joined the
                 # pumps boundedly, so a pump still standing is
-                # blocked, not draining.
+                # blocked, not draining. Doubt reads standing
+                # (186B twin): this verdict sits inside the
+                # attempt except handler, so a transient
+                # failure raised out of _restart and killed
+                # the monitor instead of landing the
+                # survivor-blocked FAILED below; an unmeasured
+                # candidate blocks recovery, never respawns
+                # beside it.
                 survivor = (
                     candidate is not None
-                    and (self._process_group_alive(candidate.proc)
+                    and (self._process_group_standing(
+                        candidate.proc)
                          or self._pump_threads_alive(
                              (candidate,))))
                 survivor_pid = (

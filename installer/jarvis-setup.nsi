@@ -1056,6 +1056,41 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Anki2"
     StrCpy $R0 1
   ${EndIf}
+  ; 设计与创作工具数据根精确同拒（第一百八十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\GIMP（GIMP 各版本配置、笔刷、脚本与插件）、
+  ; $R3\inkscape（Inkscape 偏好、扩展与模板）、
+  ; $R3\krita（Krita 资源库：笔刷、预设与
+  ; resourcecache.sqlite）与 $R3\Blender Foundation
+  ; （Blender 各版本配置、脚本、预设与 startup/
+  ; userpref blend 文件）本身三面零覆盖——卸载
+  ; RMDir /r 连带删创作工具配置、笔刷、预设与扩展，
+  ; 再无恢复。精确相等即拒；专用子目录照常放行。
+  ; $R3 空串不误拒。
+  ${If} ${DIR} == "$R3\GIMP"
+  ${OrIf} ${DIR} == "$R3\inkscape"
+  ${OrIf} ${DIR} == "$R3\krita"
+  ${OrIf} ${DIR} == "$R3\Blender Foundation"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 音视频工具数据根精确同拒（第一百八十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\audacity（Audacity audacity.cfg、
+  ; pluginregistry/pluginsettings 与 Plug-Ins）、
+  ; $R3\obs-studio（OBS Studio 配置档、场景集合、
+  ; plugin_config 与日志）、$R3\HandBrake
+  ; （HandBrake 配置数据与自定义预设）与 $R3\vlc
+  ; （VLC vlcrc 偏好、热键与 vlc-qt-interface.ini）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删音视频
+  ; 工具配置、配置档、场景、预设与插件，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; $R3 空串不误拒。
+  ${If} ${DIR} == "$R3\audacity"
+  ${OrIf} ${DIR} == "$R3\obs-studio"
+  ${OrIf} ${DIR} == "$R3\HandBrake"
+  ${OrIf} ${DIR} == "$R3\vlc"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -11448,3 +11448,210 @@ def test_notes_study_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，笔记与学习数据根"
         "数据目录被绕过")
+
+
+
+def test_design_creative_tool_data_roots_rejected_all_faces() -> None:
+    """186C: design and creative tool data roots, all faces.
+
+    %APPDATA%\\GIMP (GIMP per-version config, brushes,
+    scripts and plug-ins), %APPDATA%\\inkscape
+    (Inkscape preferences, extensions and templates),
+    %APPDATA%\\krita (Krita resource library: brushes,
+    presets and resourcecache.sqlite) and
+    %APPDATA%\\Blender Foundation (Blender per-version
+    config, scripts, presets and startup/userpref
+    blend files) are in no exact set on any face.
+    Chosen as program, data or backup dir, recursive
+    deletion removes creative tool config, brushes,
+    presets and extensions, with no recovery.  Reject
+    exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百八十六批 C" in text, (
+            f"{face} 设计与创作工具数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\gimp",
+        "c:\\users\\u\\appdata\\roaming\\inkscape",
+        "c:\\users\\u\\appdata\\roaming\\krita",
+        "c:\\users\\u\\appdata\\roaming\\blender foundation",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\GIMP")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\inkscape\\")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\krita")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\Blender Foundation")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\GIMP\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\krita\\JarvisData")
+    assert not is_root("D:\\GIMP")
+    assert not is_root("D:\\Blender Foundation")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "GIMP"),
+        ("{userappdata}", "inkscape"),
+        ("{userappdata}", "krita"),
+        ("{userappdata}", "Blender Foundation"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺设计与创作工具数据根 "
+                f"{const} {leaf}")
+        assert "设计与创作工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "GIMP"),
+        ("APPDATA", "inkscape"),
+        ("APPDATA", "krita"),
+        ("APPDATA", "Blender Foundation"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺设计与创作工具数据根 "
+                f"{env} {leaf}")
+        assert "设计与创作工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百八十六批 C" in macro
+    for var, leaf in (
+            ("$R3", "GIMP"),
+            ("$R3", "inkscape"),
+            ("$R3", "krita"),
+            ("$R3", "Blender Foundation")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 设计与创作工具数据根宏缺 {var} {leaf}")
+    assert "设计与创作工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，设计与创作工具数据根"
+        "数据目录被绕过")
+
+
+
+def test_audio_video_tool_data_roots_rejected_all_faces() -> None:
+    """187C: audio and video tool data roots, all faces.
+
+    %APPDATA%\\audacity (Audacity audacity.cfg,
+    pluginregistry/pluginsettings and Plug-Ins),
+    %APPDATA%\\obs-studio (OBS Studio profiles, scene
+    collections, plugin_config and logs),
+    %APPDATA%\\HandBrake (HandBrake configuration data
+    and custom presets) and %APPDATA%\\vlc (VLC vlcrc
+    preferences, hotkeys and vlc-qt-interface.ini) are
+    in no exact set on any face.  Chosen as program,
+    data or backup dir, recursive deletion removes
+    audio/video tool config, profiles, scenes, presets
+    and plug-ins, with no recovery.  Reject exactly on
+    all faces; dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百八十七批 C" in text, (
+            f"{face} 音视频工具数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\audacity",
+        "c:\\users\\u\\appdata\\roaming\\obs-studio",
+        "c:\\users\\u\\appdata\\roaming\\handbrake",
+        "c:\\users\\u\\appdata\\roaming\\vlc",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\audacity")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\obs-studio\\")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\HandBrake")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\vlc")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\audacity\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\obs-studio\\JarvisData")
+    assert not is_root("D:\\audacity")
+    assert not is_root("D:\\vlc")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "audacity"),
+        ("{userappdata}", "obs-studio"),
+        ("{userappdata}", "HandBrake"),
+        ("{userappdata}", "vlc"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺音视频工具数据根 "
+                f"{const} {leaf}")
+        assert "音视频工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "audacity"),
+        ("APPDATA", "obs-studio"),
+        ("APPDATA", "HandBrake"),
+        ("APPDATA", "vlc"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺音视频工具数据根 "
+                f"{env} {leaf}")
+        assert "音视频工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百八十七批 C" in macro
+    for var, leaf in (
+            ("$R3", "audacity"),
+            ("$R3", "obs-studio"),
+            ("$R3", "HandBrake"),
+            ("$R3", "vlc")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 音视频工具数据根宏缺 {var} {leaf}")
+    assert "音视频工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，音视频工具数据根"
+        "数据目录被绕过")
