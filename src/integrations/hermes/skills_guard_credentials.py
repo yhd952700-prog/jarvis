@@ -14,6 +14,7 @@ import io
 import re
 import tokenize
 
+
 # The Hermes name must sit inside the load_dotenv / dotenv_values call's own arguments, not in a trailing
 # comment or a later statement. A regex cannot balance parens, so the span is spelled out for the call plus 3
 # nested levels (pitfall 12 is ``load_dotenv(join(environ.get("HERMES_HOME", expanduser("~/.hermes")), ...))``).
@@ -32,7 +33,8 @@ SKILL_ONLY_PATTERNS = [(re.compile(
     rf'\b(?:load_dotenv|dotenv_values)\s*\({_open_prefix(4)}'
     r'(?:HERMES_HOME|get_hermes_home|[~/\\"\']\.hermes(?:[/\\"\']|$))'),
     "hermes_env_dotenv", "high", "exfiltration", "loads the Hermes .env (every key of the profile) into the script")]
-_ENV_READ_IDS = frozenset({"python_getenv_secret", "python_environ_get_secret"})
+_ENV_READ_IDS = frozenset({"python_getenv_secret", "python_environ_get_secret",
+                           "python_environ_subscript_secret"})
 # The name a getenv / environ.get / environ[...] call reads: its first argument only, so a provider name in a
 # default argument or another literal on the line does not raise the read of the skill's own key.
 _ENV_READ_NAME_RE = re.compile(r'(?:getenv|environ\s*\.\s*get|environ\s*\[)\s*\(?\s*["\']([A-Za-z_]\w*)["\']')

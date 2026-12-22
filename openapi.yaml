@@ -2965,6 +2965,26 @@ components:
           title: Protocol
       title: DiscoverPreview
       type: object
+    DispatchClaimRequest:
+      properties:
+        agent_id:
+          default: ''
+          maxLength: 128
+          title: Agent Id
+          type: string
+        approval_state:
+          default: approved
+          maxLength: 32
+          title: Approval State
+          type: string
+        wake_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Wake Id
+      title: DispatchClaimRequest
+      type: object
     DisposeRequest:
       description: 删除/失效请求：reason 进审计；space_id 给定时作 Space 断言门。
       properties:
@@ -8624,6 +8644,35 @@ components:
       required:
       - enabled
       title: WakeListeningBody
+      type: object
+    WakeRequest:
+      properties:
+        agent_id:
+          default: ''
+          maxLength: 128
+          title: Agent Id
+          type: string
+        force_fresh:
+          default: false
+          title: Force Fresh
+          type: boolean
+        idempotency_key:
+          anyOf:
+          - maxLength: 256
+            type: string
+          - type: 'null'
+          title: Idempotency Key
+        reason:
+          default: ''
+          maxLength: 500
+          title: Reason
+          type: string
+        source:
+          default: manual
+          maxLength: 64
+          title: Source
+          type: string
+      title: WakeRequest
       type: object
     WeightsDownload:
       properties:
@@ -29544,6 +29593,59 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: List Persisted Event History
+      tags:
+      - events
+  /v1/events/signals/stream:
+    get:
+      description: Kind-only notification signals; first frame is catchup.
+      operationId: stream_signals_v1_events_signals_stream_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Stream Signals
       tags:
       - events
   /v1/events/stream:
@@ -56456,6 +56558,142 @@ paths:
       tags:
       - ai-management
       - task-ledger
+  /v1/tasks/{task_id}/dispatch:
+    get:
+      description: 活执行认领 + 活动唤醒（本 Space 内）。
+      operationId: dispatch_status_endpoint_v1_tasks__task_id__dispatch_get
+      parameters:
+      - in: path
+        name: task_id
+        required: true
+        schema:
+          title: Task Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Dispatch Status Endpoint V1 Tasks  Task Id  Dispatch Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Dispatch Status Endpoint
+      tags:
+      - ai-management
+      - task-ledger
+    post:
+      description: '原子认领执行权：一件任务同时只有一个活运行。
+
+
+        前任仍在跑/审批未批/人工保持/准入关闭时 claimed=False
+
+        并给稳定 reason，唤醒留队不丢、不双跑。'
+      operationId: dispatch_task_endpoint_v1_tasks__task_id__dispatch_post
+      parameters:
+      - in: path
+        name: task_id
+        required: true
+        schema:
+          title: Task Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchClaimRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Dispatch Task Endpoint V1 Tasks  Task Id  Dispatch Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Dispatch Task Endpoint
+      tags:
+      - ai-management
+      - task-ledger
   /v1/tasks/{task_id}/material-supplied:
     post:
       description: '缺材料补齐：解除 waiting_material 受阻（正式任务面）。
@@ -57247,6 +57485,75 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Takeover Task
+      tags:
+      - ai-management
+      - task-ledger
+  /v1/tasks/{task_id}/wake:
+    post:
+      description: 请求唤醒一件任务：重复唤醒合并，不产生第二次执行。
+      operationId: wake_task_endpoint_v1_tasks__task_id__wake_post
+      parameters:
+      - in: path
+        name: task_id
+        required: true
+        schema:
+          title: Task Id
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WakeRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Wake Task Endpoint V1 Tasks  Task Id  Wake Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Wake Task Endpoint
       tags:
       - ai-management
       - task-ledger

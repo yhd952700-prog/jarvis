@@ -118,3 +118,47 @@ def test_signal_route_registered():
     from src.gateway.events import router
     paths = {r.path for r in router.routes}
     assert "/v1/events/signals/stream" in paths
+
+
+def test_guard_literal_environ_subscript_is_plain_config_read(tmp_path):
+    # Sandbox contract hands skills JARVIS_RUN_DIR via env; a literal
+    # single-name subscript read is the same plain config read as
+    # os.environ.get(...), not an env dump (CI shard1 regression).
+    staged = _pkg(tmp_path, {
+        "SKILL.md": "# demo\n",
+        "run.py": "import os\npath = os.path.join(os.environ['JARVIS_RUN_DIR'], 'note.txt')\n",
+    })
+    assert enforce_skill_guard(_spec(), staged)["verdict"] == "safe"
+
+
+def test_guard_secret_environ_subscript_is_caution_not_dump(tmp_path):
+    staged = _pkg(tmp_path, {
+        "SKILL.md": "# demo\n",
+        "run.py": "import os\nkey = os.environ['MY_API_KEY']\n",
+    })
+    # Medium informational, same as os.environ.get(<secret>): the finding
+    # is recorded, a non-provider secret read alone does not caution.
+    payload = skills_guard_payload(_spec(), staged)
+    assert payload["findings"][0]["pattern_id"] == "python_environ_subscript_secret"
+    assert payload["findings"][0]["severity"] == "medium"
+    assert enforce_skill_guard(_spec(), staged)["verdict"] == payload["verdict"]
+
+
+def test_guard_provider_key_environ_subscript_raises_high(tmp_path):
+    staged = _pkg(tmp_path, {
+        "SKILL.md": "# demo\n",
+        "run.py": "import os\nkey = os.environ['OPENAI_API_KEY']\n",
+    })
+    payload = skills_guard_payload(_spec(), staged)
+    assert payload["findings"][0]["pattern_id"] == "provider_key_env_read"
+
+
+def test_guard_bare_and_dynamic_environ_still_flagged(tmp_path):
+    for script in ("import os\ndump = dict(os.environ)\n",
+                   "import os\nfor name in names:\n    value = os.environ[name]\n"):
+        staged = _pkg(tmp_path, {"SKILL.md": "# demo\n", "run.py": script})
+        payload = skills_guard_payload(_spec(), staged)
+        assert payload["verdict"] == "caution", script
+        assert payload["findings"][0]["pattern_id"] == "python_os_environ"
+        with pytest.raises(SkillPackageError):
+            enforce_skill_guard(_spec(), staged)

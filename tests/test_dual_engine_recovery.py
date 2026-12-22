@@ -18374,3 +18374,169 @@ def test_bounded_wait_thread_start_retries_transient_failure(
             monkeypatch.undo()
             sup.stop()
             wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+def test_stop_reap_tick_survives_transient_kill_failure():
+    # 174B: 160B guarded the monitor owner tick and
+    # _reap_orphans per survivor, but the stop's reap tick
+    # is a hand-rolled twin of that loop with no guard: a
+    # transient kill / verdict failure inside it (the tick
+    # rides the drain, monitor-join and pump-join waits)
+    # propagated raw out of stop(), aborting the stop
+    # mid-drain into the interrupted-stop FAILED landing
+    # although the next tick / the direct survivor sweep
+    # behind it would have healed it -- and restart()'s
+    # stop-first aborted the same way. The tick must guard
+    # per candidate, log and retry on its cadence exactly
+    # as _reap_orphans does; fences and cadences unchanged.
+    import dataclasses
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    config = dataclasses.replace(
+        FAST, shutdown_grace_s=0.5,
+        health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0,
+        health_probe_max_failures=10)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    real_kill = sup._kill_child
+    armed = [False]
+    kill_failures = [3]
+
+    def flaky_kill(child, wait_s=5.0):
+        if (armed[0] and child.proc is orphan
+                and wait_s == 0.25
+                and kill_failures[0] > 0):
+            kill_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient stop reap failure")
+        return real_kill(child, wait_s=wait_s)
+
+    sup._kill_child = flaky_kill  # type: ignore[method-assign]
+    try:
+        assert sup.health()["status"] == "ok"
+        with sup._lock:
+            sup._survivors.append(
+                _Child(proc=orphan, token=""))
+        armed[0] = True
+        # The stop must ride over the tick's transient
+        # failures and still land its clean truth: serving
+        # child drained, orphan swept, STOPPED.
+        sup.stop()
+        assert kill_failures[0] < 3, (
+            "stop reap tick never attempted the orphan: "
+            f"{sup.status()}")
+        assert orphan.poll() is not None, sup.status()
+        assert sup.state is SupervisorState.STOPPED, \
+            sup.status()
+        assert sup.status()["orphaned_pids"] == []
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        armed[0] = False
+        if "_kill_child" in sup.__dict__:
+            del sup.__dict__["_kill_child"]
+        if orphan.poll() is None:
+            orphan.kill()
+            orphan.wait(timeout=5)
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=10.0)
+
+
+def test_reap_prune_verdict_survives_transient_failure():
+    # 175B: 160B guarded _reap_orphans / _reap_blocked_survivor
+    # per-survivor kill, and 174B guarded the stop tick's prune,
+    # but the reap helpers' own prune verdicts stayed bare: a
+    # transient _survivor_alive failure in the prune list-comp
+    # propagated out of the monitor loop's reap tick and killed
+    # the monitor over a healthy RUNNING child (FAILED /
+    # manual-restart, crash recovery gone), and out of every
+    # wait segment ticking _reap_orphans. Doubt must read
+    # standing (164B/174B terms): keep the survivor, log, and
+    # let the next cadence re-measure it; _survivors_all_dead
+    # likewise reads not-all-dead on a verdict failure, never
+    # clean over an unmeasured survivor.
+    import dataclasses
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    config = dataclasses.replace(
+        FAST, shutdown_grace_s=0.5,
+        health_probe_interval_s=0.2,
+        health_probe_timeout_s=2.0,
+        health_probe_max_failures=10)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    orphan = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    orphan2 = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        start_new_session=True)
+    real_alive = sup._survivor_alive
+    armed = [False]
+    verdict_failures = [3]
+    targets = [orphan]
+
+    def flaky_alive(child):
+        if (armed[0] and child is not None
+                and child.proc in targets
+                and verdict_failures[0] > 0):
+            verdict_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient prune verdict failure")
+        return real_alive(child)
+
+    sup._survivor_alive = flaky_alive  # type: ignore[method-assign]
+    try:
+        assert sup.health()["status"] == "ok"
+        with sup._lock:
+            sup._survivors.append(
+                _Child(proc=orphan, token=""))
+        armed[0] = True
+        # The monitor reap tick kills the orphan, then its
+        # prune verdict fails transiently: the monitor must
+        # ride over it, keep the survivor while in doubt,
+        # and prune it once the verdict heals -- RUNNING
+        # throughout, never a monitor-death FAILED landing.
+        assert wait_until(
+            lambda: verdict_failures[0] == 0
+            and not sup._survivors,
+            timeout_s=15.0), sup.status()
+        assert orphan.poll() is not None, sup.status()
+        assert sup.state is SupervisorState.RUNNING, \
+            sup.status()
+        assert sup.health()["status"] == "ok"
+        assert sup.status()["orphaned_pids"] == []
+        # Blocked-reap twin: same prune, direct face.
+        targets[0] = orphan2
+        verdict_failures[0] = 1
+        with sup._lock:
+            sup._survivors.append(
+                _Child(proc=orphan2, token=""))
+        assert sup._reap_blocked_survivor(None) is True
+        assert verdict_failures[0] == 0
+        assert orphan2.poll() is not None, sup.status()
+        assert wait_until(
+            lambda: not sup._survivors,
+            timeout_s=15.0), sup.status()
+        assert sup.state is SupervisorState.RUNNING, \
+            sup.status()
+    finally:
+        armed[0] = False
+        if "_survivor_alive" in sup.__dict__:
+            del sup.__dict__["_survivor_alive"]
+        for proc in (orphan, orphan2):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        sup.stop()
+        wait_until(sup.is_fully_stopped, timeout_s=10.0)

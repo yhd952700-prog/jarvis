@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6bf8da4a4c9059b08b44c8a5ac690351`, 138317 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2e260579735a5dec8a895d99c4b3d0ed`, 139481 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4374,9 +4374,31 @@ SOFTWARE.
   refused); JARVIS intel-weekly-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/cost-anomaly-job-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC cost.anomaly_job
+  under the global_legacy envelope (payload
+  space_id/cost_anomaly_job_space_id cross-space claim
+  refused); JARVIS cost-anomaly-job-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/tick-trigger-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC scheduler.tick_trigger
+  under the global_legacy envelope (payload
+  space_id/tick_trigger_space_id cross-space claim
+  refused); JARVIS tick-trigger-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `d97bd3b25ac2fa950b34e52fc720c0b7`, 313791 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `69eff7bb68c1d0a08dde8481070e0144`, 317410 bytes, verbatim)
 
 ````json
 {
@@ -8088,6 +8110,52 @@ SOFTWARE.
         "src/gateway/team.py"
       ],
       "wiring_status": "wired default on: task wake/dispatch anti-duplicate execution"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated cost anomaly job verdict)",
+      "jarvis_path": "src/dual_engine/cost_anomaly_job_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/cost_anomaly_job_judgement.py",
+        "sidecar/src/cost-anomaly-job-judgement.ts",
+        "src/tasks/cost_anomaly_job.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 174th batch A (2026-12-22): daily cost anomaly job slot judgement (naive/aware UTC branch, daily slot floor division and int conversion, job key prefix, next-slot +1 start and run_at <= naive_now roll-forward, enqueue/seed plan, summary shape and audit event/status, seed job_id int conversion) moved to sidecar/src/cost-anomaly-job-judgement.ts (IPC cost.anomaly_job, global_legacy envelope); Python judgement in src/tasks/cost_anomaly_job.py deleted, adapter extracts typed facts only, datetime probes/scheduler/usage rows/scan-pause body/audit ledger stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, enterprise/ee untouched.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/cost-anomaly-job-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/cost_anomaly_job.py"
+      ],
+      "wiring_status": "wired default on: cost-anomaly-job judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated tick trigger verdict)",
+      "jarvis_path": "src/dual_engine/tick_trigger_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/tick_trigger_judgement.py",
+        "sidecar/src/tick-trigger-judgement.ts",
+        "src/tasks/timing_trigger.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 175th batch A (2026-12-22): tick trigger judgement (interval finite-and-positive gate, already-started guard, APScheduler job defaults/replace-existing/immediate-first-tick start plan, version-source fallback, job error classification, shutdown plan, running verdict, health status shape and next-run selection) moved to TS sole authority sidecar/src/tick-trigger-judgement.ts (IPC scheduler.tick_trigger, global_legacy envelope); Python judgement in src/tasks/timing_trigger.py deleted, adapter extracts typed facts only, probes/APScheduler/callback/error sink stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/tick-trigger-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/timing_trigger.py"
+      ],
+      "wiring_status": "wired default on: tick-trigger judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

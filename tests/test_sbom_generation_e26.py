@@ -52,14 +52,16 @@ def test_committed_sbom_is_real_cyclonedx():
     # append 项）+ frontend 组件（FRONTEND_COMPONENTS 表，verify 与
     # oss-registry.yaml frontend 登记交叉核）。canonical-write
     # 四项同 generate() 全步序 native -> ported -> dual-engine ->
-    # frontend，任一登记漂移都红。
+    # frontend，任一登记漂移都红。trimmed（headroom-ai --no-deps
+    # 裁剪式随包，2026-12-22 tier1 新增类别）同派生计入。
     gen = _load_script()
     expected = (len(gen.parse_requirements(gen.REQUIREMENTS))
                 + len(gen.NATIVE_COMPONENTS)
                 + len(gen.ported_components())
                 + len(gen.dual_engine_components())
                 + len(gen.frontend_components())
-                + len(gen.dev_gate_components()))
+                + len(gen.dev_gate_components())
+                + len(gen.trimmed_components()))
     assert len(data.get("components", [])) == expected
     by_name = {c["name"]: c for c in data["components"]}
     assert by_name["libiconv"]["version"] == "1.17.1"
@@ -145,10 +147,19 @@ def test_verify_fails_when_notice_file_property_stripped(tmp_path):
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
-    # 223（be-add 分片B 2026-12-20：apprise+markdown+oauthlib+
-    # requests-oauthlib 4 件入 requirements，219→223；SBOM 同批
-    # 脚本再生对齐）
-    assert len(req) == 247
+    # 计数派生防漂移（2026-12-22 CI S片：tier1 入锁 graphifyy+
+    # 25 tree-sitter 语言包等 247→275，硬计数过期红）：期望值由
+    # requirements.txt 钉行独立正则计数派生，解析器漏行/重复吞行
+    # 仍红；具体钉版由下方逐项断言钉死。
+    import re as _re
+    pin_lines = [
+        line for line in (ROOT / "requirements.txt").read_text(
+            encoding="utf-8").splitlines()
+        if _re.match(r"^[A-Za-z0-9_.\-]+==", line.strip())]
+    assert len(req) == len(pin_lines)
+    assert req["graphifyy"] == "0.9.131"
+    assert req["tree-sitter-groovy"] == "0.1.2"
+    assert "headroom-ai" not in req  # trimmed 类别，不在声明面
     assert req["apprise"] == "2.4.0"
     assert req["a2a-sdk"] == "1.4.0"
     assert req["phonenumberslite"] == "9.0.45"
@@ -173,6 +184,7 @@ def test_canonical_write_is_lf_only_and_idempotent(tmp_path):
     gen.append_dual_engine_components(candidate)
     gen.append_frontend_components(candidate)
     gen.append_dev_gate_components(candidate)
+    gen.append_trimmed_components(candidate)
     gen.pin_requirements_licenses(candidate)
     assert b"\r" not in candidate.read_bytes()
     assert candidate.read_bytes() == SBOM.read_bytes()
@@ -198,6 +210,7 @@ def test_canonical_write_normalizes_crlf_and_ordering(tmp_path):
     gen.append_dual_engine_components(candidate)
     gen.append_frontend_components(candidate)
     gen.append_dev_gate_components(candidate)
+    gen.append_trimmed_components(candidate)
     gen.pin_requirements_licenses(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
 
@@ -251,6 +264,7 @@ def test_canonical_write_strips_root_component_licenses(tmp_path):
     gen.append_dual_engine_components(candidate)
     gen.append_frontend_components(candidate)
     gen.append_dev_gate_components(candidate)
+    gen.append_trimmed_components(candidate)
     gen.pin_requirements_licenses(candidate)
     assert candidate.read_bytes() == SBOM.read_bytes()
     rewritten = json.loads(candidate.read_text(encoding="utf-8"))

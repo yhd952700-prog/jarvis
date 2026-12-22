@@ -2764,6 +2764,36 @@
       "sbom_component_name": "paperclip/dual-engine-intel-weekly-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/cost_anomaly_job.py Python judgement deleted (daily cost anomaly job slot judgement (naive/aware UTC branch, daily slot floor division and int conversion, job key prefix, next-slot +1 start and run_at <= naive_now roll-forward, enqueue/seed plan, summary shape and audit event/status, seed job_id int conversion) moved to sidecar/src/cost-anomaly-job-judgement.ts, IPC cost.anomaly_job; datetime probes, scheduler, usage rows, scan/pause body and audit ledger stay Python data plane)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-cost-anomaly-job-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS daily cost anomaly job slot judgement (naive/aware UTC branch, daily slot floor division and int conversion, job key prefix, next-slot +1 start and run_at <= naive_now roll-forward, enqueue/seed plan, summary shape and audit event/status, seed job_id int conversion) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/cost-anomaly-job-judgement.ts (IPC cost.anomaly_job; Python adapter src/dual_engine/cost_anomaly_job_judgement.py + src/tasks/cost_anomaly_job.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-cost-anomaly-job-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/tasks/timing_trigger.py Python judgement deleted (tick trigger judgement (interval finite-and-positive gate, already-started guard, APScheduler job defaults/replace-existing/immediate-first-tick start plan, version-source fallback, job error classification, shutdown plan, running verdict, health status shape and next-run selection) moved to TS sole authority; adapter extracts typed facts only, float/getattr/truthiness/isinstance/isoformat probes, APScheduler, callback and error sink stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-tick-trigger-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS daily tick trigger slot judgement (naive/aware UTC branch, daily slot floor division and int conversion, job key prefix, next-slot +1 start and run_at <= naive_now roll-forward, enqueue/seed plan, summary shape and audit event/status, seed job_id int conversion) preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/tick-trigger-judgement.ts (IPC scheduler.tick_trigger; Python adapter src/dual_engine/tick_trigger_judgement.py + src/tasks/timing_trigger.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-tick-trigger-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

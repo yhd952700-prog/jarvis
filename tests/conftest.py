@@ -4106,3 +4106,43 @@ def _intel_weekly_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _cost_anomaly_job_ts_core(monkeypatch):
+    """Cost anomaly daily job slot judgement sole authority
+    is the TS core (dual174 A): inject the explicit
+    resident test transport so cost anomaly job tests
+    judge through sidecar/src/cost-anomaly-job-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.cost_anomaly_job_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _tick_trigger_ts_core(monkeypatch):
+    """Tick trigger judgement sole authority
+    is the TS core (dual175 A): inject the explicit
+    resident test transport so tick trigger tests
+    judge through sidecar/src/tick-trigger-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.tick_trigger_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

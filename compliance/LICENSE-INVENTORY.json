@@ -1,5 +1,5 @@
 {
-  "count": 247,
+  "count": 275,
   "items": [
     {
       "license": "Apache-2.0",
@@ -380,6 +380,13 @@
       "version": "2.1.0"
     },
     {
+      "license": "MIT",
+      "name": "filelock",
+      "registered": true,
+      "risk": "low",
+      "version": "4.3.3"
+    },
+    {
       "license": "Apache-2.0",
       "name": "frozenlist",
       "registered": true,
@@ -413,6 +420,13 @@
       "registered": true,
       "risk": "low",
       "version": "1.76.0"
+    },
+    {
+      "license": "Apache-2.0 AND MIT",
+      "name": "graphifyy",
+      "registered": true,
+      "risk": "low",
+      "version": "0.9.131"
     },
     {
       "license": "Apache-2.0",
@@ -756,6 +770,13 @@
       "registered": true,
       "risk": "low",
       "version": "6.4.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "networkx",
+      "registered": false,
+      "risk": "unknown",
+      "version": "3.7"
     },
     {
       "license": "MIT",
@@ -1570,6 +1591,20 @@
       "version": "9.1.4"
     },
     {
+      "license": "MIT",
+      "name": "tiktoken",
+      "registered": true,
+      "risk": "low",
+      "version": "0.14.0"
+    },
+    {
+      "license": "MIT",
+      "name": "tomlkit",
+      "registered": true,
+      "risk": "low",
+      "version": "0.15.3"
+    },
+    {
       "license": "MPL-2.0 AND MIT",
       "name": "tqdm",
       "registered": true,
@@ -1591,6 +1626,69 @@
       "version": "0.25.2"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-bash",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.25.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-c",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.24.2"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-c-sharp",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.24.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-cpp",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.23.4"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-elixir",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.3.5"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-fortran",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.6.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-go",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.25.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-groovy",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.1.2"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-java",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.23.5"
+    },
+    {
       "license": "MIT",
       "name": "tree-sitter-javascript",
       "registered": true,
@@ -1598,11 +1696,109 @@
       "version": "0.25.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-json",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.24.8"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-julia",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.23.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-kotlin",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.1.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-lua",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.5.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-objc",
+      "registered": false,
+      "risk": "unknown",
+      "version": "3.0.2"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-php",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.24.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-powershell",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.26.4"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-python",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.25.0"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-ruby",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.23.1"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-rust",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.24.2"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-scala",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.26.15"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-swift",
+      "registered": false,
+      "risk": "unknown",
+      "version": "0.7.4"
+    },
+    {
       "license": "MIT",
       "name": "tree-sitter-typescript",
       "registered": true,
       "risk": "low",
       "version": "0.23.2"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-verilog",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.0.3"
+    },
+    {
+      "license": "UNREGISTERED",
+      "name": "tree-sitter-zig",
+      "registered": false,
+      "risk": "unknown",
+      "version": "1.1.2"
     },
     {
       "license": "MIT",
@@ -1734,5 +1930,30 @@
   "registry": "oss-registry.yaml",
   "sbom": "docs/compliance/sbom-cyclonedx.json",
   "source": "requirements.txt (uv pip compile lock)",
-  "unregistered": []
+  "unregistered": [
+    "networkx",
+    "tree-sitter-bash",
+    "tree-sitter-c",
+    "tree-sitter-c-sharp",
+    "tree-sitter-cpp",
+    "tree-sitter-elixir",
+    "tree-sitter-fortran",
+    "tree-sitter-go",
+    "tree-sitter-groovy",
+    "tree-sitter-java",
+    "tree-sitter-json",
+    "tree-sitter-julia",
+    "tree-sitter-kotlin",
+    "tree-sitter-lua",
+    "tree-sitter-objc",
+    "tree-sitter-php",
+    "tree-sitter-powershell",
+    "tree-sitter-python",
+    "tree-sitter-ruby",
+    "tree-sitter-rust",
+    "tree-sitter-scala",
+    "tree-sitter-swift",
+    "tree-sitter-verilog",
+    "tree-sitter-zig"
+  ]
 }

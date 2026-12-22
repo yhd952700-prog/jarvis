@@ -3707,6 +3707,52 @@
         "src/gateway/team.py"
       ],
       "wiring_status": "wired default on: task wake/dispatch anti-duplicate execution"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated cost anomaly job verdict)",
+      "jarvis_path": "src/dual_engine/cost_anomaly_job_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/cost_anomaly_job_judgement.py",
+        "sidecar/src/cost-anomaly-job-judgement.ts",
+        "src/tasks/cost_anomaly_job.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 174th batch A (2026-12-22): daily cost anomaly job slot judgement (naive/aware UTC branch, daily slot floor division and int conversion, job key prefix, next-slot +1 start and run_at <= naive_now roll-forward, enqueue/seed plan, summary shape and audit event/status, seed job_id int conversion) moved to sidecar/src/cost-anomaly-job-judgement.ts (IPC cost.anomaly_job, global_legacy envelope); Python judgement in src/tasks/cost_anomaly_job.py deleted, adapter extracts typed facts only, datetime probes/scheduler/usage rows/scan-pause body/audit ledger stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, enterprise/ee untouched.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/cost-anomaly-job-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/cost_anomaly_job.py"
+      ],
+      "wiring_status": "wired default on: cost-anomaly-job judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated tick trigger verdict)",
+      "jarvis_path": "src/dual_engine/tick_trigger_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/tick_trigger_judgement.py",
+        "sidecar/src/tick-trigger-judgement.ts",
+        "src/tasks/timing_trigger.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 175th batch A (2026-12-22): tick trigger judgement (interval finite-and-positive gate, already-started guard, APScheduler job defaults/replace-existing/immediate-first-tick start plan, version-source fallback, job error classification, shutdown plan, running verdict, health status shape and next-run selection) moved to TS sole authority sidecar/src/tick-trigger-judgement.ts (IPC scheduler.tick_trigger, global_legacy envelope); Python judgement in src/tasks/timing_trigger.py deleted, adapter extracts typed facts only, probes/APScheduler/callback/error sink stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/tick-trigger-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tasks/timing_trigger.py"
+      ],
+      "wiring_status": "wired default on: tick-trigger judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

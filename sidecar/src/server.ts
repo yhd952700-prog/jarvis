@@ -217,6 +217,8 @@ import { dispatchBarcode } from "./barcode-judgement.ts";
 import { dispatchIntelBudget } from "./intel-budget-judgement.ts";
 import { dispatchSystemJobs } from "./system-jobs-judgement.ts";
 import { dispatchIntelWeekly } from "./intel-weekly-judgement.ts";
+import { dispatchCostAnomalyJob } from "./cost-anomaly-job-judgement.ts";
+import { dispatchTickTrigger } from "./tick-trigger-judgement.ts";
 import { dispatchRuntime } from "./runtime/runtime-contract.ts";
 
 interface BootConfig {
@@ -667,7 +669,9 @@ async function dispatch(
     case "barcode.decode":
     case "intel.budget":
     case "system.jobs":
-    case "intel.weekly": {
+    case "intel.weekly":
+    case "cost.anomaly_job":
+    case "scheduler.tick_trigger": {
       // Space layer (final): signed envelope space must match params space.
       if (!envelopeSpaceId || envelopeSpaceId !== params.space_id) {
         throw new RpcError("CONTRACT_INVALID", "space mismatch", 403);
@@ -1701,6 +1705,18 @@ async function dispatch(
                                               })
                                           : method === "intel.weekly"
                                             ? dispatchIntelWeekly({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "cost.anomaly_job"
+                                            ? dispatchCostAnomalyJob({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "scheduler.tick_trigger"
+                                            ? dispatchTickTrigger({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

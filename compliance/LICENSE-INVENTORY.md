@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 247 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
+> 共 275 项，未登记 24 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -61,11 +61,13 @@
 | fastmcp-slim | 4.0.3 | Apache-2.0 | low |
 | feedparser | 6.0.14 | BSD-2-Clause | low |
 | feedparser-sgmllib | 2.1.0 | PSF-2.0 | low |
+| filelock | 4.3.3 | MIT | low |
 | frozenlist | 1.8.0 | Apache-2.0 | low |
 | google-api-core | 2.46.2 | Apache Software License | low |
 | google-auth | 2.62.1 | Apache Software License | low |
 | google-genai | 3.0.0 | Apache-2.0 | low |
 | googleapis-common-protos | 1.76.0 | Apache Software License | low |
+| graphifyy | 0.9.131 | Apache-2.0 AND MIT | low |
 | graphiti-core | 1.0.1 | Apache-2.0 | low |
 | greenlet | 3.5.6 | MIT AND PSF-2.0 | low |
 | griffelib | 2.4.1 | ISC | low |
@@ -115,6 +117,7 @@
 | multidict | 7.2.1 | Apache License 2.0 | low |
 | mypy-boto3-bedrock-runtime | 1.44.8 | MIT | low |
 | neo4j | 6.4.1 | Apache-2.0 | low |
+| networkx | 3.7 | UNREGISTERED | unknown |
 | nh3 | 0.3.8 | MIT | low |
 | nltk | 3.10.4 | Apache-2.0 | low |
 | numpy | 2.5.4 | BSD License | low |
@@ -231,11 +234,36 @@
 | tabulate | 0.10.0 | MIT | low |
 | tantivy | 0.27.0 | MIT | low |
 | tenacity | 9.1.4 | Apache-2.0 | low |
+| tiktoken | 0.14.0 | MIT | low |
+| tomlkit | 0.15.3 | MIT | low |
 | tqdm | 4.70.1 | MPL-2.0 AND MIT | low |
 | trafilatura | 2.4.0 | Apache-2.0 | low |
 | tree-sitter | 0.25.2 | MIT | low |
+| tree-sitter-bash | 0.25.1 | UNREGISTERED | unknown |
+| tree-sitter-c | 0.24.2 | UNREGISTERED | unknown |
+| tree-sitter-c-sharp | 0.24.0 | UNREGISTERED | unknown |
+| tree-sitter-cpp | 0.23.4 | UNREGISTERED | unknown |
+| tree-sitter-elixir | 0.3.5 | UNREGISTERED | unknown |
+| tree-sitter-fortran | 0.6.0 | UNREGISTERED | unknown |
+| tree-sitter-go | 0.25.0 | UNREGISTERED | unknown |
+| tree-sitter-groovy | 0.1.2 | UNREGISTERED | unknown |
+| tree-sitter-java | 0.23.5 | UNREGISTERED | unknown |
 | tree-sitter-javascript | 0.25.0 | MIT | low |
+| tree-sitter-json | 0.24.8 | UNREGISTERED | unknown |
+| tree-sitter-julia | 0.23.1 | UNREGISTERED | unknown |
+| tree-sitter-kotlin | 1.1.0 | UNREGISTERED | unknown |
+| tree-sitter-lua | 0.5.0 | UNREGISTERED | unknown |
+| tree-sitter-objc | 3.0.2 | UNREGISTERED | unknown |
+| tree-sitter-php | 0.24.1 | UNREGISTERED | unknown |
+| tree-sitter-powershell | 0.26.4 | UNREGISTERED | unknown |
+| tree-sitter-python | 0.25.0 | UNREGISTERED | unknown |
+| tree-sitter-ruby | 0.23.1 | UNREGISTERED | unknown |
+| tree-sitter-rust | 0.24.2 | UNREGISTERED | unknown |
+| tree-sitter-scala | 0.26.15 | UNREGISTERED | unknown |
+| tree-sitter-swift | 0.7.4 | UNREGISTERED | unknown |
 | tree-sitter-typescript | 0.23.2 | MIT | low |
+| tree-sitter-verilog | 1.0.3 | UNREGISTERED | unknown |
+| tree-sitter-zig | 1.1.2 | UNREGISTERED | unknown |
 | truststore | 0.10.5 | MIT | low |
 | types-s3transfer | 0.19.3 | MIT | low |
 | typing-extensions | 4.16.0 | PSF-2.0 | low |

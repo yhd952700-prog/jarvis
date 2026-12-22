@@ -15,8 +15,16 @@
   移植；cpython 为 already_registered_native 不重复计）+ frontend 组件
   （generate_sbom.py FRONTEND_COMPONENTS：工作台 bundle 的 npm 包，
   cyclonedx-py 从 requirements 看不见；该表与 oss-registry.yaml
-  category=frontend 登记交叉核对，是前端 SBOM 口径的单一真相），
+  category=frontend 登记交叉核对，是前端 SBOM 口径的单一真相）
+  + dev-gate 组件（generate_sbom.py DEV_GATE_COMPONENTS）
+  + trimmed 组件（generate_sbom.py TRIMMED_COMPONENTS：--no-deps
+  裁剪式随包引擎 headroom-ai，不在 requirements 声明面），
   多/少/版本不符即漂移（--check exit 1）。
+
+口径差根因（2026-12-22 tier1 合入后 CI S片）：generate_sbom 新增
+trimmed 类别（headroom-ai）并重生 SBOM，本脚本漂移口径未同步，
+守卫把 headroom-ai 误报为「不在任何登记」。修法同 frontend：
+本脚本读同一真相表（不复制名单）。
 
 口径差根因（2026-12-20 be-add2 分片 C 修）：generate_sbom 于
 backend-five21 新增 frontend 类别（13 项），本脚本的漂移口径
@@ -152,6 +160,17 @@ def frontend_components(root: Path = REPO_ROOT) -> Dict[str, str]:
     verify 里交叉核对）；本脚本直接导入该表读同一份名单，
     不复制、不另维护第二账本。表形状变更会在这里 loud fail。
     """
+    module = _generate_sbom_module(root)
+    components: Dict[str, str] = {}
+    for entry in module.FRONTEND_COMPONENTS:
+        name, version = str(entry[0]), str(entry[1])
+        if not name or not version:
+            raise ValueError(f"frontend component lacks name/version: {entry!r}")
+        components[_norm(name)] = version
+    return components
+
+
+def _generate_sbom_module(root: Path):
     import importlib.util
 
     path = root / "scripts" / "generate_sbom.py"
@@ -160,11 +179,23 @@ def frontend_components(root: Path = REPO_ROOT) -> Dict[str, str]:
         raise ValueError(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def trimmed_components(root: Path = REPO_ROOT) -> Dict[str, str]:
+    """trimmed 组件名（归一同 parse_sbom）-> 登记版本。
+
+    真相源是 generate_sbom.py 的 TRIMMED_COMPONENTS 表（它与
+    oss-registry.yaml category=context-compression 登记在
+    generate_sbom verify 里交叉核对）；本脚本直接导入该表读
+    同一份名单，不复制、不另维护第二账本。
+    """
+    module = _generate_sbom_module(root)
     components: Dict[str, str] = {}
-    for entry in module.FRONTEND_COMPONENTS:
+    for entry in module.TRIMMED_COMPONENTS:
         name, version = str(entry[0]), str(entry[1])
         if not name or not version:
-            raise ValueError(f"frontend component lacks name/version: {entry!r}")
+            raise ValueError(f"trimmed component lacks name/version: {entry!r}")
         components[_norm(name)] = version
     return components
 
@@ -266,6 +297,7 @@ def check_drift(
     dual: Dict[str, str] | None = None,
     frontend: Dict[str, str] | None = None,
     dev_gate: Dict[str, str] | None = None,
+    trimmed: Dict[str, str] | None = None,
 ) -> list[str]:
     """返回漂移说明列表；空 = 一致。
 
@@ -273,9 +305,11 @@ def check_drift(
     ``dual=None`` 时按真相源（compliance/DUAL-ENGINE-SBOM.json）读
     dual-engine 组件，``frontend=None`` 时按真相源
     （generate_sbom.py FRONTEND_COMPONENTS）读 frontend 组件，
-    ``dev_gate`` 默认同表登记；合成测试可显式传
-    ``ported={}``/``dual={}``/``frontend={}``/``dev_gate={}``
-    只核 pip/native 口径。
+    ``dev_gate`` 默认同表登记，``trimmed=None`` 时按真相源
+    （generate_sbom.py TRIMMED_COMPONENTS）读 trimmed 组件；
+    合成测试可显式传
+    ``ported={}``/``dual={}``/``frontend={}``/``dev_gate={}``/
+    ``trimmed={}`` 只核 pip/native 口径。
     """
     if ported is None:
         ported = ported_components()
@@ -285,18 +319,21 @@ def check_drift(
         frontend = frontend_components()
     if dev_gate is None:
         dev_gate = dict(DEV_GATE_COMPONENTS)
+    if trimmed is None:
+        trimmed = trimmed_components()
     drift: list[str] = []
     for name in sorted(set(pins) - set(sbom)):
         drift.append(f"锁定依赖 {name}=={pins[name]} 不在 SBOM")
     for name in sorted(
         set(sbom) - set(pins) - set(NATIVE_COMPONENTS) - set(ported) - set(dual)
-        - set(frontend) - set(dev_gate)
+        - set(frontend) - set(dev_gate) - set(trimmed)
     ):
         drift.append(
             f"SBOM 组件 {name}=={sbom[name]} "
-            "不在锁定依赖/native/移植登记/dual-engine/frontend/dev-gate 登记"
+            "不在锁定依赖/native/移植登记/dual-engine/frontend/dev-gate/trimmed 登记"
         )
-    for label, table in (("frontend", frontend), ("dev-gate", dev_gate)):
+    for label, table in (("frontend", frontend), ("dev-gate", dev_gate),
+                         ("trimmed", trimmed)):
         for name in sorted(set(table) - set(sbom)):
             drift.append(f"{label} 组件 {name}=={table[name]} 不在 SBOM")
         for name in sorted(set(table) & set(sbom)):
@@ -318,13 +355,6 @@ def check_drift(
         if dual[name] != sbom[name]:
             drift.append(
                 f"dual-engine 版本漂移 {name}: 登记 {dual[name]} vs SBOM {sbom[name]}"
-            )
-    for name in sorted(set(frontend) - set(sbom)):
-        drift.append(f"frontend 组件 {name}=={frontend[name]} 不在 SBOM")
-    for name in sorted(set(frontend) & set(sbom)):
-        if frontend[name] != sbom[name]:
-            drift.append(
-                f"frontend 版本漂移 {name}: 登记 {frontend[name]} vs SBOM {sbom[name]}"
             )
     for name in sorted(set(NATIVE_COMPONENTS) - set(sbom)):
         drift.append(f"native 组件 {name}=={NATIVE_COMPONENTS[name]} 不在 SBOM")
@@ -366,6 +396,8 @@ def main(argv: list[str] | None = None) -> int:
             f" + {len(ported_components())} 移植模块"
             f" + {len(dual_engine_components())} dual-engine 组件"
             f" + {len(frontend_components())} frontend 组件"
+            f" + {len(DEV_GATE_COMPONENTS)} dev-gate 组件"
+            f" + {len(trimmed_components())} trimmed 组件"
             f" = SBOM 组件，清单文件一致；"
             f"未登记 {len(inventory['unregistered'])} 项"
         )

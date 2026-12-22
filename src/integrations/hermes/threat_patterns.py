@@ -9,8 +9,8 @@ not exist here); scan_skill_text_bytes() entry for staged packages.
 Trust policy is enforced by gateway.skill_packages, which never
 trusts a package-declared source_tier (self-asserted): imported
 packages scan as community.
-"""
-"""Shared threat-pattern library (prompt injection / promptware / exfiltration).
+
+Shared threat-pattern library (prompt injection / promptware / exfiltration).
 Each pattern is ``(regex, pattern_id, scope)``; scope is cumulative: ``"all"`` everywhere,
 ``"context"`` adds promptware / C2 / role hijack for context files, memory and tool results
 (warn-level: that content is not user-authored), ``"strict"`` adds aggressive checks only for

@@ -404,7 +404,6 @@ def find_dependents(
     return [local[i] for i in verdict.get("indices") or []]
 
 
-
 # ---------------------------------------------------------------------- #
 # Hermes skills_guard 安装防护（tier1-e）：全包文件扫描 + 信任策略。
 # 包自声明的 source_tier 是自报身份，绝不作信任依据——导入包一律按
@@ -412,6 +411,8 @@ def find_dependents(
 # confirm_permissions（审批确认）才放行，safe 放行。扫描器不可用
 # fail-closed 拒装，绝不 fail-open。
 # ---------------------------------------------------------------------- #
+
+
 def _guard_scan(spec: ImportedSkill, staged: Optional[StagedPackage]):
     from src.integrations.hermes.skills_guard import (
         scan_staged_package,
@@ -468,6 +469,7 @@ def enforce_skill_guard(
         raise SkillPackageError(
             f"技能安全扫描拦截安装：{reason} {top}。{hint}")
     return payload
+
 
 # ---------------------------------------------------------------------- #
 # 预览（安装前展示权限声明）

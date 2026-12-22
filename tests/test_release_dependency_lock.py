@@ -318,3 +318,36 @@ def test_sbom_audit_odfpy_multi_license_chooses_apache(tmp_path):
     assert len(dists) == 1
     assert dists[0]["declared"] == "Apache-2.0"
     assert dists[0]["license_class"] == "permissive"
+
+
+def test_tree_sitter_groovy_license_seeded_for_notices(tmp_path):
+    """CI 51100396102: tree-sitter-groovy wheel 无许可证文本，
+    third_party_notices 中止 Windows payload 组装。seeding 表必须
+    补入 MIT 全文后 notices 生成才放行（不绕守卫）。"""
+    stage = _load_module(
+        "stage_payload_groovy_test", ROOT / "packaging" / "stage_payload.py"
+    )
+    # seeding 表每项的文本文件必须真实在 packaging/licenses/。
+    for name, (file_name, _url) in stage.DIST_INFO_LICENSE_SOURCES.items():
+        assert (ROOT / "packaging" / "licenses" / file_name).is_file(), name
+    app = _fake_app(tmp_path)
+    site_packages = app / "runtime" / "Lib" / "site-packages"
+    dist_info = site_packages / "tree_sitter_groovy-0.1.2.dist-info"
+    dist_info.mkdir(parents=True)
+    (dist_info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: tree-sitter-groovy\n"
+        "Version: 0.1.2\nLicense: MIT\n",
+        encoding="utf-8",
+    )
+    notices = _load_module(
+        "third_party_notices_groovy_test",
+        ROOT / "packaging" / "third_party_notices.py",
+    )
+    with pytest.raises(SystemExit):
+        notices.write(app)
+    assert stage._seed_missing_dist_licenses(app) >= 1
+    seeded = dist_info / "licenses" / "tree-sitter-groovy-MIT.txt"
+    assert "MIT License" in seeded.read_text(encoding="utf-8")
+    notices.write(app)
+    text = (app / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+    assert "tree-sitter-groovy" in text

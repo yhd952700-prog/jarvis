@@ -123,6 +123,15 @@ DIST_INFO_LICENSE_SOURCES: Dict[str, Tuple[str, str]] = {
         "Apache-2.0.txt",
         "https://github.com/k2-fsa/sherpa-onnx/blob/master/LICENSE",
     ),
+    # tree-sitter-groovy 0.1.2（graphifyy 语言包，2026-12-22 tier1
+    # 入发行锁）上游仓库无 LICENSE 文件、wheel 不带许可证文本，
+    # Windows payload third_party_notices 校验中止出包（CI
+    # 51100396102）；上游元数据声明 MIT，补 MIT 全文（版权行
+    # Amaan Qureshi 2024，上游仓库创建/首发年份）。
+    "tree-sitter-groovy": (
+        "tree-sitter-groovy-MIT.txt",
+        "https://github.com/amaanq/tree-sitter-groovy",
+    ),
 }
 
 #: 产品自身的许可证（仓库根，按顺序取第一个存在的，统一落成 ``{app}\LICENSE``）。

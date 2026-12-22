@@ -18,9 +18,8 @@ import json
 import tokenize
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone, UTC
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import List, Tuple
 
 from .skills_guard_credentials import SKILL_ONLY_PATTERNS, code_views, raise_provider_key_reads
 from .threat_patterns import FORGET_RULES_RAW_RE, mask_negated_forget
@@ -37,11 +36,11 @@ TRUSTED_REPOS = {
 
 INSTALL_POLICY = {
     #                  safe      caution    dangerous
-    "builtin":       ("allow",  "allow",   "allow"),
-    "trusted":       ("allow",  "allow",   "block"),
-    "community":     ("allow",  "block",   "block"),
+    "builtin": ("allow", "allow", "allow"),
+    "trusted": ("allow", "allow", "block"),
+    "community": ("allow", "block", "block"),
     # "ask" = error to the agent (retry without the flagged content); when guard_agent_created is on or for background review.
-    "agent-created": ("allow",  "allow",   "ask"),
+    "agent-created": ("allow", "allow", "ask"),
 }
 
 VERDICT_INDEX = {"safe": 0, "caution": 1, "dangerous": 2}
@@ -237,12 +236,19 @@ THREAT_PATTERNS = [
      "dump_all_env", "high", "exfiltration", "dumps all environment variables"),
     # Bare `os.environ` (dump/iteration) is suspicious; ANY `.get("<name>")` form is exempt — plain config
     # reads, with secret-shaped names scored medium by python_environ_get_secret below (a blanket high here
-    # would swamp that). `^[^#\n]*` skips lines with a '#' anywhere before it (full-line or inline comment);
-    # scan_file()'s docstring pre-filter skips triple-quoted prose.
-    (r'^[^#\n]*os\.environ\b(?!\s*\.get\s*\()',
+    # would swamp that). A literal subscript read `os.environ["<name>"]` is the same plain single-name
+    # config read (the sandbox contract itself hands skills JARVIS_RUN_DIR this way), so it is exempt
+    # here too and scored by python_environ_subscript_secret below; a dynamic subscript
+    # `os.environ[var]` stays high (name iteration is the dump shape). `^[^#\n]*` skips lines with a
+    # '#' anywhere before it (full-line or inline comment); scan_file()'s docstring pre-filter skips
+    # triple-quoted prose.
+    (r'^[^#\n]*os\.environ\b(?!\s*\.get\s*\()'
+     r'(?!\s*\[\s*["\'][A-Za-z_]\w*["\']\s*\])',
      "python_os_environ", "high", "exfiltration", "accesses os.environ outside comments/docstrings (potential env dump)"),
     (r'os\.environ\s*\.get\s*\(\s*["\'][^"\']*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)',
      "python_environ_get_secret", "medium", "exfiltration", "reads secret via os.environ.get() (normal API-key access; informational)"),
+    (r'os\.environ\s*\[\s*["\'][^"\']*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)',
+     "python_environ_subscript_secret", "medium", "exfiltration", "reads secret via os.environ[...] (normal API-key access; informational)"),
     (r'os\.getenv\s*\(\s*[^\)]*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL)',
      "python_getenv_secret", "medium", "exfiltration", "reads secret via os.getenv() (normal API-key access; informational)"),
     (r'process\.env\[', "node_process_env", "high", "exfiltration", "accesses process.env (Node.js environment)"),
@@ -696,6 +702,7 @@ def _continued_argument_lines(lines: list) -> set:
         if continued:
             words.feed(line[:-1])
     return out
+
 
 # ── Inert path references (#92478) ──
 # The bare path-token patterns (`authorized_keys`, `~/.aws`, ...) fire on the token alone, so a skill that spells

@@ -10252,3 +10252,204 @@ def test_package_registry_credential_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，包注册表凭证根"
         "数据目录被绕过")
+
+
+def test_dev_toolchain_home_roots_rejected_all_faces() -> None:
+    """174C: dev-toolchain home roots rejected on all faces.
+
+    %USERPROFILE%\\.gradle (Gradle gradle.properties
+    credentials/signing properties, wrapper distributions,
+    caches and daemon state), %USERPROFILE%\\.nuget (NuGet
+    global-packages folder and http-cache, distinct from the
+    %APPDATA%\\NuGet config root rejected in 173C),
+    %USERPROFILE%\\.rustup (rustup toolchains and
+    settings.toml, distinct from .cargo) and
+    %USERPROFILE%\\.android (adbkey private key,
+    debug.keystore and AVDs) are in no exact set on any
+    face.  Chosen as program, data or backup dir, recursive
+    deletion removes toolchains, signing/adb keys and
+    credential properties, with no recovery.  Reject exactly
+    on all faces; dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百七十四批 C" in text, (
+            f"{face} 开发工具链家目录根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.gradle",
+        "c:\\users\\u\\.nuget",
+        "c:\\users\\u\\.rustup",
+        "c:\\users\\u\\.android",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\.gradle")
+    assert is_root("C:\\Users\\u\\.nuget\\")
+    assert is_root("C:\\Users\\u\\.rustup")
+    assert is_root("C:\\Users\\u\\.android")
+    assert not is_root("C:\\Users\\u\\.gradle\\JarvisData")
+    assert not is_root("C:\\Users\\u\\.android\\JarvisData")
+    assert not is_root("D:\\.nuget")
+    assert not is_root("D:\\.rustup")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", ".gradle"),
+        ("{%USERPROFILE}", ".nuget"),
+        ("{%USERPROFILE}", ".rustup"),
+        ("{%USERPROFILE}", ".android"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺开发工具链家目录根 "
+                f"{const} {leaf}")
+        assert "开发工具链家目录根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("USERPROFILE", ".gradle"),
+        ("USERPROFILE", ".nuget"),
+        ("USERPROFILE", ".rustup"),
+        ("USERPROFILE", ".android"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺开发工具链家目录根 "
+                f"{env} {leaf}")
+        assert "开发工具链家目录根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百七十四批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", ".gradle"),
+            ("$PROFILE", ".nuget"),
+            ("$PROFILE", ".rustup"),
+            ("$PROFILE", ".android")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 开发工具链家目录根宏缺 {var} {leaf}")
+    assert "开发工具链家目录根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，开发工具链家目录根"
+        "数据目录被绕过")
+
+
+def test_runtime_version_manager_roots_rejected_all_faces() -> None:
+    """175C: runtime version-manager roots rejected on all faces.
+
+    %USERPROFILE%\\.bun (Bun bin and install/cache global
+    packages), %LOCALAPPDATA%\\Volta (Volta Windows home:
+    tools/image Node/npm/yarn toolchains, bin shims and
+    user default toolchain, distinct from the Unix ~/.volta),
+    %USERPROFILE%\\.pyenv (pyenv-win pyenv-win/versions
+    Python installs with bin/shims) and
+    %USERPROFILE%\\.dotnet (.NET global tools under tools/
+    and user-level .NET state) are in no exact set on any
+    face.  Chosen as program, data or backup dir, recursive
+    deletion removes runtimes, shims and global tools, with
+    no recovery.  Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第一百七十五批 C" in text, (
+            f"{face} 运行时版本管理根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.bun",
+        "c:\\users\\u\\appdata\\local\\volta",
+        "c:\\users\\u\\.pyenv",
+        "c:\\users\\u\\.dotnet",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\.bun")
+    assert is_root("C:\\Users\\u\\AppData\\Local\\Volta\\")
+    assert is_root("C:\\Users\\u\\.pyenv")
+    assert is_root("C:\\Users\\u\\.dotnet")
+    assert not is_root("C:\\Users\\u\\.bun\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Local\\Volta\\JarvisData")
+    assert not is_root("D:\\.pyenv")
+    assert not is_root("D:\\.dotnet")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", ".bun"),
+        ("{localappdata}", "Volta"),
+        ("{%USERPROFILE}", ".pyenv"),
+        ("{%USERPROFILE}", ".dotnet"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺运行时版本管理根 "
+                f"{const} {leaf}")
+        assert "运行时版本管理根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("USERPROFILE", ".bun"),
+        ("LOCALAPPDATA", "Volta"),
+        ("USERPROFILE", ".pyenv"),
+        ("USERPROFILE", ".dotnet"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺运行时版本管理根 "
+                f"{env} {leaf}")
+        assert "运行时版本管理根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第一百七十五批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", ".bun"),
+            ("$R4", "Volta"),
+            ("$PROFILE", ".pyenv"),
+            ("$PROFILE", ".dotnet")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 运行时版本管理根宏缺 {var} {leaf}")
+    assert "运行时版本管理根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，运行时版本管理根"
+        "数据目录被绕过")

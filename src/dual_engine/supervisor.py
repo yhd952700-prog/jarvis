@@ -2874,14 +2874,48 @@ class SidecarSupervisor:
                     candidate for candidate in self._survivors
                     if candidate is not target]
             for candidate in standing:
-                if self._process_group_alive(candidate.proc):
-                    self._kill_child(candidate, wait_s=0.25)
+                # Stop reap tick twin of the capture guard
+                # (174B): 160B guarded _reap_orphans per
+                # survivor, but this hand-rolled loop still
+                # propagated a transient kill / verdict
+                # failure raw out of whichever stop wait
+                # ran the tick -- aborting the stop
+                # mid-drain into the interrupted-stop
+                # FAILED landing (and restart()'s
+                # stop-first with it) for a failure the
+                # next tick or the direct survivor sweep
+                # behind it heals. Guard per candidate;
+                # the prune below keeps a still-live
+                # survivor standing.
+                try:
+                    if self._process_group_alive(
+                            candidate.proc):
+                        self._kill_child(
+                            candidate, wait_s=0.25)
+                except Exception:
+                    logger.exception(
+                        "dual-engine stop orphan reap "
+                        "failed; retrying")
             with self._lock:
                 if generation == self._generation:
-                    self._survivors = [
-                        candidate
-                        for candidate in self._survivors
-                        if self._survivor_alive(candidate)]
+                    kept = []
+                    for candidate in self._survivors:
+                        # A transient verdict failure must
+                        # not prune the survivor either
+                        # (164B orphan-stands twin): doubt
+                        # reads standing, the next tick
+                        # re-measures it under the fence.
+                        try:
+                            alive = self._survivor_alive(
+                                candidate)
+                        except Exception:
+                            logger.exception(
+                                "dual-engine stop survivor "
+                                "verdict failed; retrying")
+                            alive = True
+                        if alive:
+                            kept.append(candidate)
+                    self._survivors = kept
 
         def with_reap_tick(fn, target):
             previous_tick = getattr(
@@ -7551,9 +7585,26 @@ class SidecarSupervisor:
         with self._lock:
             if generation != self._generation:
                 return
-            self._survivors = [
-                c for c in self._survivors
-                if self._survivor_alive(c)]
+            # Prune verdict twin of the kill guard above
+            # (175B): 160B guarded the per-survivor kill and
+            # 174B the stop tick's prune, but this prune
+            # still propagated a transient verdict failure
+            # out of the monitor loop / wait-segment tick,
+            # killing the monitor over a healthy RUNNING
+            # child. Doubt reads standing (164B terms);
+            # the next cadence re-measures it.
+            kept = []
+            for candidate in self._survivors:
+                try:
+                    alive = self._survivor_alive(candidate)
+                except Exception:
+                    logger.exception(
+                        "dual-engine orphan survivor "
+                        "verdict failed; retrying")
+                    alive = True
+                if alive:
+                    kept.append(candidate)
+            self._survivors = kept
             if (not self._survivors
                     and self._state is SupervisorState.RUNNING
                     and not self._health_probe_failures
@@ -7564,9 +7615,21 @@ class SidecarSupervisor:
     def _survivors_all_dead(self, child: _Child | None) -> bool:
         with self._lock:
             candidates = [child, *self._survivors]
-        return not any(
-            c is not None and self._process_group_alive(c.proc)
-            for c in candidates)
+        try:
+            return not any(
+                c is not None
+                and self._process_group_alive(c.proc)
+                for c in candidates)
+        except Exception:
+            # A transient verdict failure must not read
+            # clean over an unmeasured survivor, nor kill
+            # the owning monitor / wait segment (175B
+            # prune twin): not-all-dead, re-measured on
+            # the next cadence.
+            logger.exception(
+                "dual-engine survivors-all-dead verdict "
+                "failed; retrying")
+            return False
 
     def _reap_blocked_survivor(self, child: _Child | None) -> bool:
         """One reap attempt on the recovery-blocking survivor(s);
@@ -7590,9 +7653,21 @@ class SidecarSupervisor:
                         "dual-engine blocked-survivor reap "
                         "failed; retrying")
         with self._lock:
-            self._survivors = [
-                c for c in self._survivors
-                if self._survivor_alive(c)]
+            # Blocked-reap prune twin (175B): same bare
+            # verdict as _reap_orphans, same doubt-reads-
+            # standing guard.
+            kept = []
+            for candidate in self._survivors:
+                try:
+                    alive = self._survivor_alive(candidate)
+                except Exception:
+                    logger.exception(
+                        "dual-engine blocked survivor "
+                        "verdict failed; retrying")
+                    alive = True
+                if alive:
+                    kept.append(candidate)
+            self._survivors = kept
         return self._survivors_all_dead(child)
 
     def _generation_current(self, generation: int) -> bool:

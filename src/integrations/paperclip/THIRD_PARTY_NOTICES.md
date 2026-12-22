@@ -2548,3 +2548,25 @@ SOFTWARE.
   refused); JARVIS intel-weekly-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/cost-anomaly-job-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC cost.anomaly_job
+  under the global_legacy envelope (payload
+  space_id/cost_anomaly_job_space_id cross-space claim
+  refused); JARVIS cost-anomaly-job-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/tick-trigger-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC scheduler.tick_trigger
+  under the global_legacy envelope (payload
+  space_id/tick_trigger_space_id cross-space claim
+  refused); JARVIS tick-trigger-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).

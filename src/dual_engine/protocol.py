@@ -407,6 +407,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "intel.budget": _op_method(1),
     "system.jobs": _op_method(1),
     "intel.weekly": _op_method(1),
+    "cost.anomaly_job": _op_method(1),
+    "scheduler.tick_trigger": _op_method(1),
     # Runtime contract only (agent.step unwired, fail-closed in
     # sidecar dispatchRuntime; Python mirror guard in
     # src/dual_engine/runtime.py validate_runtime_job).

@@ -857,6 +857,42 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\NuGet"
     StrCpy $R0 1
   ${EndIf}
+  ; 开发工具链家目录根精确同拒（第一百七十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.gradle（Gradle gradle.properties 凭证/
+  ; 签名属性、wrapper 发行版、缓存与 daemon）、
+  ; $PROFILE\.nuget（NuGet 全局包文件夹 packages/
+  ; http-cache，与 $R3\NuGet 配置根不同）、
+  ; $PROFILE\.rustup（rustup 工具链与 settings.toml，
+  ; 与 .cargo 不同）与 $PROFILE\.android（adbkey
+  ; 私钥、debug.keystore 与 AVD）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删工具链、签名/adb 密钥与凭证
+  ; 属性，再无恢复。精确相等即拒；专用子目录照常
+  ; 放行。
+  ${If} ${DIR} == "$PROFILE\.gradle"
+  ${OrIf} ${DIR} == "$PROFILE\.nuget"
+  ${OrIf} ${DIR} == "$PROFILE\.rustup"
+  ${OrIf} ${DIR} == "$PROFILE\.android"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 运行时版本管理根精确同拒（第一百七十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.bun（Bun bin 与 install/cache 全局包）、
+  ; $R4\Volta（$R4=LOCALAPPDATA，Volta Windows
+  ; 家目录：tools/image 的 Node/npm/yarn 工具链、
+  ; bin shims 与用户默认工具链，与 Unix 的 .volta
+  ; 不同）、$PROFILE\.pyenv（pyenv-win 的
+  ; pyenv-win/versions Python 安装与 bin/shims）与
+  ; $PROFILE\.dotnet（tools 全局工具与用户级 .NET
+  ; 状态）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 运行时、shims 与全局工具，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R4 空串不误拒。
+  ${If} ${DIR} == "$PROFILE\.bun"
+  ${OrIf} ${DIR} == "$R4\Volta"
+  ${OrIf} ${DIR} == "$PROFILE\.pyenv"
+  ${OrIf} ${DIR} == "$PROFILE\.dotnet"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

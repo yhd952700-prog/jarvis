@@ -22,20 +22,59 @@
   tick 超过间隔时错过的唤醒合并为一次，与旧串行循环同语义
   （旧循环周期 = tick 时长 + 间隔；新触发为固定节奏 + 合并，
   领任务原子幂等、租约续期节流，差分测试覆盖）。
+
+判定（间隔 finite 且 >0 门、已启动守卫、job_defaults /
+replace_existing / 首 tick 立即触发的启动计划、version 来源
+回落、job error 分类、shutdown 计划、running 裁定、status
+形状与 next_run 选取）归 TS 唯一权威
+``sidecar/src/tick-trigger-judgement.ts``（IPC
+``scheduler.tick_trigger``，global_legacy 信封，175A），
+Python 旧判定已删。本模块只做薄适配：按旧求值序提取 typed
+facts（探针异常有无、数值事实、真值、逐 job 标记）送 TS
+裁定，探针异常按 TS 选定的来源本地重抛；float() / getattr /
+真值 / isinstance / isoformat 探针、APScheduler 本体、callback
+与 on_error 留 Python 数据面，version / next_run / 错误原文
+不进 IPC 本地回填。核心不可用 fail-closed 抛错，绝不本地
+编造间隔、计划或 status。
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import math
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict
+
+from src.dual_engine import tick_trigger_judgement as _contract
 
 logger = logging.getLogger(__name__)
 
 #: tick job 在 APScheduler 内的唯一 id（内存 jobstore，不落盘）。
 TICK_JOB_ID = "jarvis.local_scheduler.tick"
+
+
+def _judge(method, params):
+    """One judgement call to the TS sole authority; fail closed."""
+    return _contract.judge(method, params)
+
+
+def _err(exc):
+    return type(exc).__name__ if exc is not None else None
+
+
+def _float_fact(value):
+    if value != value:
+        return {"kind": "nan"}
+    if value == float("inf"):
+        return {"kind": "inf"}
+    if value == float("-inf"):
+        return {"kind": "neg_inf"}
+    return {"kind": "float", "value": value}
+
+
+def _raise_verdict(verdict, sources):
+    if verdict.get("action") == "raise":
+        raise sources[verdict["source"]]
 
 
 class TickTrigger:
@@ -48,12 +87,22 @@ class TickTrigger:
         *,
         on_error: Callable[[BaseException], None],
     ) -> None:
-        interval = float(interval_seconds)
-        if not math.isfinite(interval) or interval <= 0:
+        float_exc = None
+        interval = None
+        try:
+            interval = float(interval_seconds)
+        except BaseException as exc:  # probe outcome; TS selects
+            float_exc = exc
+        verdict = _judge("interval", {
+            "float_error": _err(float_exc),
+            "value": _float_fact(interval) if float_exc is None else None,
+        })
+        _raise_verdict(verdict, {"float": float_exc})
+        if verdict.get("action") == "raise_value":
             raise ValueError(
                 f"tick interval must be finite and > 0, got {interval_seconds!r}"
             )
-        self.interval_seconds = interval
+        self.interval_seconds = float(verdict["interval"])
         self._callback = callback
         self._on_error = on_error
         self._scheduler: Any = None
@@ -65,7 +114,10 @@ class TickTrigger:
         首个 tick 立即触发（与旧手写循环「先 tick 后等」同语义：
         启动即回收/领到期任务，不等满一个间隔）。
         """
-        if self._scheduler is not None:
+        plan = _judge("start_plan", {
+            "scheduler_present": self._scheduler is not None,
+        })
+        if plan.get("action") == "raise_already_started":
             raise RuntimeError("timing trigger already started")
         # 函数级硬导入：未装即 ImportError 上抛，绝不回落手写循环。
         import apscheduler
@@ -73,67 +125,164 @@ class TickTrigger:
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
         from apscheduler.triggers.interval import IntervalTrigger
 
-        self._version = str(getattr(apscheduler, "__version__", "") or "")
+        version_exc = None
+        raw_version = None
+        version_truthy = False
+        try:
+            raw_version = getattr(apscheduler, "__version__", "")
+            version_truthy = bool(raw_version)
+        except BaseException as exc:  # probe outcome; TS selects
+            version_exc = exc
+        verdict = _judge("version_source", {
+            "version_error": _err(version_exc),
+            "truthy": version_truthy,
+        })
+        _raise_verdict(verdict, {"version": version_exc})
+        self._version = (
+            str(raw_version) if verdict.get("source") == "version" else ""
+        )
         scheduler = AsyncIOScheduler(
             event_loop=loop,
             timezone=timezone.utc,
-            job_defaults={
-                "max_instances": 1,
-                "coalesce": True,
-                # 错过唤醒（如事件循环被堵）仍补跑一次 tick 领到期
-                # 任务；coalesce 保证只补一次不积压爆发。
-                "misfire_grace_time": None,
-            },
+            job_defaults=plan["job_defaults"],
         )
         scheduler.add_listener(self._job_error, EVENT_JOB_ERROR)
         scheduler.add_job(
             self._callback,
             trigger=IntervalTrigger(seconds=self.interval_seconds),
             id=TICK_JOB_ID,
-            replace_existing=True,
-            next_run_time=datetime.now(timezone.utc),
+            replace_existing=plan["replace_existing"],
+            next_run_time=(
+                datetime.now(timezone.utc)
+                if plan.get("next_run") == "now_utc" else None
+            ),
         )
         scheduler.start()
         self._scheduler = scheduler
 
     def _job_error(self, event: Any) -> None:
-        exc = getattr(event, "exception", None) or RuntimeError(
-            "timing trigger tick failed without exception detail"
-        )
-        if isinstance(exc, asyncio.CancelledError):
+        exc_probe = None
+        raw_exc = None
+        truthy = False
+        is_cancelled = False
+        try:
+            raw_exc = getattr(event, "exception", None)
+            truthy = bool(raw_exc)
+            if truthy:
+                is_cancelled = isinstance(raw_exc, asyncio.CancelledError)
+        except BaseException as exc:  # probe outcome; TS selects
+            exc_probe = exc
+        verdict = _judge("job_error", {
+            "exception_error": _err(exc_probe),
+            "truthy": truthy,
+            "is_cancelled": is_cancelled,
+        })
+        _raise_verdict(verdict, {"exception": exc_probe})
+        if verdict.get("action") == "ignore_cancelled":
             # 停机时 executor 取消在途 tick：正常收尾，不是 tick 故障，
             # 不登记错误、不把正常 stop 变成 run() 抛错。
             logger.debug("local scheduler tick cancelled (shutdown)")
             return
+        if verdict.get("action") == "synthesize":
+            exc = RuntimeError(
+                "timing trigger tick failed without exception detail"
+            )
+        else:
+            exc = raw_exc
         logger.error("local scheduler tick failed: %s", exc, exc_info=exc)
         self._on_error(exc)
 
     def shutdown(self) -> None:
+        plan = _judge("shutdown_plan", {
+            "scheduler_present": self._scheduler is not None,
+        })
         scheduler, self._scheduler = self._scheduler, None
-        if scheduler is not None:
+        if plan.get("action") == "shutdown":
             scheduler.shutdown(wait=False)
 
     @property
     def running(self) -> bool:
-        return bool(self._scheduler is not None and self._scheduler.running)
+        running_exc = None
+        running_truthy = False
+        if self._scheduler is not None:
+            try:
+                running_truthy = bool(self._scheduler.running)
+            except BaseException as exc:  # probe outcome; TS selects
+                running_exc = exc
+        verdict = _judge("running", {
+            "running_error": _err(running_exc),
+            "scheduler_present": self._scheduler is not None,
+            "running_truthy": running_truthy,
+        })
+        _raise_verdict(verdict, {"running": running_exc})
+        return bool(verdict["running"])
 
     def status(self) -> Dict[str, Any]:
         """健康面只读状态（不另建真相，读 APScheduler 实况）。"""
-        next_run: Optional[str] = None
-        job_count = 0
-        if self._scheduler is not None:
-            jobs = self._scheduler.get_jobs()
-            job_count = len(jobs)
-            for job in jobs:
-                if job.id == TICK_JOB_ID and job.next_run_time is not None:
-                    next_run = job.next_run_time.isoformat()
+        scheduler = self._scheduler
+        jobs_exc = None
+        job_probe_exc = None
+        job_facts = []
+        iso_texts = []
+        if scheduler is not None:
+            try:
+                jobs = scheduler.get_jobs()
+                len(jobs)
+            except BaseException as exc:  # probe outcome; TS selects
+                jobs_exc = exc
+            if jobs_exc is None:
+                try:
+                    for job in jobs:
+                        id_is_tick = bool(job.id == TICK_JOB_ID)
+                        next_run = job.next_run_time
+                        next_run_present = next_run is not None
+                        iso_texts.append(
+                            next_run.isoformat()
+                            if id_is_tick and next_run_present else None
+                        )
+                        job_facts.append({
+                            "id_is_tick": id_is_tick,
+                            "next_run_present": next_run_present,
+                        })
+                except BaseException as exc:  # probe outcome; TS selects
+                    job_probe_exc = exc
+        running_exc = None
+        running_truthy = False
+        if scheduler is not None and jobs_exc is None \
+                and job_probe_exc is None:
+            try:
+                running_truthy = bool(scheduler.running)
+            except BaseException as exc:  # probe outcome; TS selects
+                running_exc = exc
+        verdict = _judge("status", {
+            "jobs_error": _err(jobs_exc),
+            "job_probe_error": _err(job_probe_exc),
+            "running_error": _err(running_exc),
+            "scheduler_present": scheduler is not None,
+            "running_truthy": running_truthy,
+            "version_truthy": bool(self._version),
+            "interval": self.interval_seconds,
+            "jobs": job_facts,
+        })
+        _raise_verdict(verdict, {
+            "jobs": jobs_exc,
+            "job_probe": job_probe_exc,
+            "running": running_exc,
+        })
+        next_run_index = verdict["next_run_index"]
         return {
-            "engine": "apscheduler",
-            "version": self._version,
-            "running": self.running,
-            "interval_seconds": self.interval_seconds,
-            "job_count": job_count,
-            "next_run_time": next_run,
+            "engine": verdict["engine"],
+            "version": (
+                self._version
+                if verdict.get("version_source") == "version" else ""
+            ),
+            "running": bool(verdict["running"]),
+            "interval_seconds": float(verdict["interval_seconds"]),
+            "job_count": verdict["job_count"],
+            "next_run_time": (
+                iso_texts[next_run_index]
+                if next_run_index is not None else None
+            ),
         }
 
 

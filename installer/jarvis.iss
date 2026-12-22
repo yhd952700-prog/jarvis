@@ -2494,6 +2494,48 @@ begin
       '\.m2') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\NuGet') or
+    { 开发工具链家目录根精确同拒（第一百七十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.gradle
+      （Gradle gradle.properties 凭证/签名属性、wrapper
+      发行版、缓存与 daemon）、%USERPROFILE%\.nuget
+      （NuGet 全局包文件夹 packages/http-cache，与
+      %APPDATA%\NuGet 配置根不同）、
+      %USERPROFILE%\.rustup（rustup 工具链与
+      settings.toml，与 .cargo 不同）与
+      %USERPROFILE%\.android（adbkey 私钥、
+      debug.keystore 与 AVD）本身三面零覆盖——卸载
+      递归删连带删工具链、签名/adb 密钥与凭证属性，
+      再无恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.gradle') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.nuget') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.rustup') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.android') or
+    { 运行时版本管理根精确同拒（第一百七十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.bun
+      （Bun bin 与 install/cache 全局包）、
+      %LOCALAPPDATA%\Volta（Volta Windows 家目录：
+      tools/image 的 Node/npm/yarn 工具链、bin shims
+      与用户默认工具链，与 Unix 的 .volta 不同）、
+      %USERPROFILE%\.pyenv（pyenv-win 的
+      pyenv-win/versions Python 安装与 bin/shims）与
+      %USERPROFILE%\.dotnet（tools 全局工具与用户级
+      .NET 状态）本身三面零覆盖——卸载递归删连带删
+      运行时、shims 与全局工具，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.bun') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Volta') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.pyenv') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.dotnet') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3188,6 +3230,48 @@ begin
       '\.m2') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\NuGet') or
+    { 开发工具链家目录根精确同拒（第一百七十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.gradle
+      （Gradle gradle.properties 凭证/签名属性、wrapper
+      发行版、缓存与 daemon）、%USERPROFILE%\.nuget
+      （NuGet 全局包文件夹 packages/http-cache，与
+      %APPDATA%\NuGet 配置根不同）、
+      %USERPROFILE%\.rustup（rustup 工具链与
+      settings.toml，与 .cargo 不同）与
+      %USERPROFILE%\.android（adbkey 私钥、
+      debug.keystore 与 AVD）本身三面零覆盖——卸载
+      递归删连带删工具链、签名/adb 密钥与凭证属性，
+      再无恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.gradle') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.nuget') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.rustup') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.android') or
+    { 运行时版本管理根精确同拒（第一百七十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%USERPROFILE%\.bun
+      （Bun bin 与 install/cache 全局包）、
+      %LOCALAPPDATA%\Volta（Volta Windows 家目录：
+      tools/image 的 Node/npm/yarn 工具链、bin shims
+      与用户默认工具链，与 Unix 的 .volta 不同）、
+      %USERPROFILE%\.pyenv（pyenv-win 的
+      pyenv-win/versions Python 安装与 bin/shims）与
+      %USERPROFILE%\.dotnet（tools 全局工具与用户级
+      .NET 状态）本身三面零覆盖——卸载递归删连带删
+      运行时、shims 与全局工具，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.bun') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Volta') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.pyenv') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.dotnet') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
