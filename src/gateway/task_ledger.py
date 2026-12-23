@@ -124,9 +124,11 @@ TASK_LEDGER_AUTHORITY: Dict[str, Dict[str, str]] = {
     },
     "ai_team_store": {
         "role": "execution",
-        "store": "jarvis_team.db: team_tasks",
-        "write": "team_service 队员派活（执行域，任务实体同步台账 source=team）",
-        "read": "/v1/team/members/tasks",
+        "store": "jarvis_team.db: team_members/team_messages"
+                 "（team_tasks 存量只读，观察窗零写入后删表另批）",
+        "write": "队员/队内消息写 jarvis_team.db；任务实体+执行记录"
+                 "只写台账 source=team（steps/runs），停 A team_tasks 写",
+        "read": "/v1/team/members/tasks（台账执行记录 ∪ A 存量只读）",
     },
     "team_store": {
         "role": "execution",
@@ -1249,6 +1251,8 @@ class TaskLedger(SqliteTxMixin):
             "completed_at": _iso(row["completed_at"]),
             "updated_at": _iso(row["updated_at"]),
             "created_at_epoch": row["created_at"],
+            "started_at_epoch": row["started_at"],
+            "updated_at_epoch": row["updated_at"],
             "completed_at_epoch": row["completed_at"],
             "attempt_count": int(row["attempt_count"] or 0),
             "archived": bool(row["archived"]),
@@ -1335,6 +1339,7 @@ class TaskLedger(SqliteTxMixin):
         visible_space_ids: Optional[Sequence[str]] = None,
         deferred: Optional[bool] = None,
         priority: Optional[str] = None,
+        source: Optional[str] = None,
         limit: int = 20,
         offset: int = 0,
         sort_by: str = "created_at",
@@ -1346,6 +1351,10 @@ class TaskLedger(SqliteTxMixin):
         if status:
             where.append("status = ?")
             params.append(status)
+        if source:
+            # 任务合一读面：按来源域取实体（如 source=team 队员派活）。
+            where.append("source = ?")
+            params.append(source)
         if assignee_type:
             where.append("assignee_type = ?")
             params.append(assignee_type)
@@ -2897,6 +2906,11 @@ class TaskLedger(SqliteTxMixin):
         "canceled": LedgerStatus.CANCELLED.value,
         "pending": LedgerStatus.PENDING.value,
         "pending_assignment": LedgerStatus.PENDING_ASSIGNMENT.value,
+        # A 队员派活执行域（任务合一第二期①）：待批≈待审核，
+        # 没模型卡住≈待执行（blocked 先例），被拒≈已取消。
+        "awaiting_approval": LedgerStatus.REVIEWING.value,
+        "needs_model": LedgerStatus.PENDING.value,
+        "rejected": LedgerStatus.CANCELLED.value,
     }
 
     @classmethod
@@ -3004,6 +3018,149 @@ class TaskLedger(SqliteTxMixin):
         task = self.get_task(tid)
         assert task is not None  # noqa: S101
         return task
+
+    # ── 队员执行记录（任务合一⑤前置：停 A team_tasks 写）──
+    TEAM_EXECUTION_STEP_KEY = "team-execution"
+
+    def sync_team_execution(
+        self, record: Dict[str, Any], *, space_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """队员派活执行记录等价迁台账：实体走 sync_view_task 同路，
+        精确状态/进度/成果/来源/用量/审批 meta 全量落一条
+        task_steps（step_key=team-execution，inputs.team_execution），
+        每次变化追加一条 task_runs(team_execution) 事件。幂等：
+        记录未变不重复写 run。A team_tasks 自此只读存量。"""
+        tid = str(record.get("task_id") or "").strip()
+        if not tid:
+            raise LedgerError(400, "invalid_task", "任务编号不能为空")
+        meta = record.get("meta") or {}
+        # 实体直写同事务（不经 sync_view_task 的优先级判定 sidecar：
+        # 执行落账是派活主路，sidecar 不可用不能拖垮派活；优先级
+        # 保留既有行、缺省 medium 常量，不造第二判定）。
+        status_value = self.map_view_status(
+            record.get("status"),
+            has_assignee=bool(record.get("agent_id")))
+        inputs = {"team_execution": dict(record)}
+        inputs_json = _json_dumps(inputs)
+        now = time.time()
+        created = float(record.get("created_at") or now)
+        with self._tx() as conn:
+            existing = conn.execute(
+                "SELECT * FROM tasks WHERE task_id=?", (tid,)).fetchone()
+            if existing is not None and existing["source"] != "team":
+                raise LedgerError(
+                    409, "task_source_conflict",
+                    "任务编号已被其他来源占用，不抢占")
+            conn.execute(
+                "INSERT INTO tasks(task_id, goal_id, title, description,"
+                " status, status_source, assignee_type, assignee_id,"
+                " assignee_name, owner_account_id, space_id,"
+                " artifacts_json, error, created_at, started_at,"
+                " completed_at, updated_at, priority, source, last_seen_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(task_id) DO UPDATE SET"
+                " title=excluded.title, status=excluded.status,"
+                " status_source=excluded.status_source,"
+                " assignee_type=excluded.assignee_type,"
+                " assignee_id=excluded.assignee_id,"
+                " assignee_name=excluded.assignee_name,"
+                " space_id=COALESCE(excluded.space_id, tasks.space_id),"
+                " artifacts_json=excluded.artifacts_json,"
+                " error=excluded.error,"
+                " started_at=COALESCE(excluded.started_at, tasks.started_at),"
+                " completed_at=excluded.completed_at,"
+                " updated_at=excluded.updated_at,"
+                " last_seen_at=excluded.last_seen_at",
+                (tid, "", str(record.get("title") or ""), "",
+                 status_value, "team",
+                 "bot" if record.get("agent_id") else "none",
+                 str(record.get("agent_id") or ""),
+                 str(record.get("role") or ""), "",
+                 space_id or str(meta.get("space_id") or "") or None,
+                 _json_dumps(list(record.get("artifacts") or [])),
+                 str(record.get("error") or "") or None,
+                 created, record.get("started_at"),
+                 record.get("ended_at"), now, DEFAULT_PRIORITY,
+                 "team", now))
+            row = conn.execute(
+                "SELECT * FROM task_steps WHERE task_id=? AND step_key=?",
+                (tid, self.TEAM_EXECUTION_STEP_KEY)).fetchone()
+            if row is not None and row["inputs_json"] == inputs_json:
+                return dict(record)
+            step_id = f"{tid}:{self.TEAM_EXECUTION_STEP_KEY}"
+            conn.execute(
+                "INSERT INTO task_steps(step_id, task_id, step_key, seq,"
+                " name, description, status, status_source, assignee_type,"
+                " assignee_id, assignee_name, inputs_json, artifacts_json,"
+                " error, started_at, completed_at, last_seen_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(task_id, step_key) DO UPDATE SET"
+                " name=excluded.name, status=excluded.status,"
+                " status_source=excluded.status_source,"
+                " assignee_type=excluded.assignee_type,"
+                " assignee_id=excluded.assignee_id,"
+                " assignee_name=excluded.assignee_name,"
+                " inputs_json=excluded.inputs_json,"
+                " artifacts_json=excluded.artifacts_json,"
+                " error=excluded.error, started_at=excluded.started_at,"
+                " completed_at=excluded.completed_at,"
+                " last_seen_at=excluded.last_seen_at",
+                (step_id, tid, self.TEAM_EXECUTION_STEP_KEY, 0,
+                 str(record.get("role") or ""), str(record.get("title") or ""),
+                 status_value, "team",
+                 "bot" if record.get("agent_id") else "none",
+                 str(record.get("agent_id") or ""),
+                 str(record.get("role") or ""), inputs_json,
+                 _json_dumps(list(record.get("artifacts") or [])),
+                 str(record.get("error") or "") or None,
+                 record.get("started_at"), record.get("ended_at"), now))
+            self._append_run(
+                conn, task_id=tid, step_id=step_id,
+                step_key=self.TEAM_EXECUTION_STEP_KEY,
+                event="team_execution",
+                status_from=(str(row["status"]) if row is not None else None),
+                status_to=status_value, actor_type="system",
+                actor_id=str(record.get("agent_id") or ""),
+                error=str(record.get("error") or "") or None,
+                detail={
+                    "team_status": str(record.get("status") or ""),
+                    "step_index": record.get("step_index"),
+                    "step_total": record.get("step_total"),
+                    "correlation_id": str(record.get("correlation_id") or ""),
+                })
+        return dict(record)
+
+    def get_team_execution(self, task_id: str) -> Optional[Dict[str, Any]]:
+        """读一条队员执行记录（台账 step inputs）；无则 None。"""
+        with self._lock:
+            row = self._connection().execute(
+                "SELECT s.inputs_json FROM task_steps s"
+                " JOIN tasks t ON t.task_id = s.task_id"
+                " WHERE s.task_id=? AND s.step_key=? AND t.source='team'",
+                (str(task_id), self.TEAM_EXECUTION_STEP_KEY)).fetchone()
+        if row is None:
+            return None
+        record = (_json_loads(row["inputs_json"], {}) or {}).get(
+            "team_execution")
+        return dict(record) if isinstance(record, dict) else None
+
+    def list_team_executions(self) -> List[Dict[str, Any]]:
+        """全部队员执行记录（台账为准，创建时间升序）。"""
+        with self._lock:
+            rows = self._connection().execute(
+                "SELECT s.inputs_json FROM task_steps s"
+                " JOIN tasks t ON t.task_id = s.task_id"
+                " WHERE s.step_key=? AND t.source='team'",
+                (self.TEAM_EXECUTION_STEP_KEY,)).fetchall()
+        records = []
+        for row in rows:
+            record = (_json_loads(row["inputs_json"], {}) or {}).get(
+                "team_execution")
+            if isinstance(record, dict) and record.get("task_id"):
+                records.append(dict(record))
+        records.sort(key=lambda r: (float(r.get("created_at") or 0),
+                                    str(r.get("task_id") or "")))
+        return records
 
     def delete_view_task(self, task_id: str, *, source: str) -> bool:
         """视图删任务同步删台账行（只删本视图来源的行）。"""

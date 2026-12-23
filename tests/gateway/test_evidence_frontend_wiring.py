@@ -15,8 +15,10 @@ ISLAND = (ROOT / "frontend" / "src" / "workbench"
 def test_adapter_single_channel():
     assert 'request("/v1/evidence"' in INDEX
     assert "listEvidence: listEvidence" in INDEX
-    # 页面代码不写后端路径：证据路径只在适配器段出现一次
-    assert INDEX.count("/v1/evidence") == 1
+    # 页面代码不写后端路径：证据路径只在适配器段出现
+    # （ci-am 2026-12-23 iface 接线后适配器 6 方法：
+    # list/status/runs/get-run/create-run/research，页面零直写）
+    assert INDEX.count("/v1/evidence") == 6
 
 
 def test_host_mounts_both_panels():

@@ -5,10 +5,12 @@ storage faults that are NOT ordinary lock contention:
 
   * SQLITE_FULL (13)  -- disk / database full: retry (bounded), then fail
     closed with a CLEAR error so evidence is never silently dropped.
-  * SQLITE_CORRUPT (11) / SQLITE_IOERR (10) -- a corrupt or I/O-errored DB/WAL.
-    These must NOT be blind-retried into a worse state: the first sight of
-    corruption quarantines the evidence files (never deletes them) and raises a
-    CLEAR error, optionally restoring from a transaction-consistent backup.
+  * SQLITE_IOERR (10, incl. 778 IOERR_WRITE from quota exhaustion) --
+    transient: bounded backoff retry, then AuditIOError. NEVER quarantined.
+  * SQLITE_CORRUPT (11) / SQLITE_NOTADB (26) -- quarantined ONLY after an
+    integrity_check re-verification confirms damage; recovery restores a
+    verified backup or anchors a new segment past the quarantined tail and
+    always leaves a live connection (never a closed handle).
 
 And a multi-process test that KILLS a writer mid-transaction and verifies the
 other writer recovers with the chain invariant intact -- using POLLING for the
@@ -17,6 +19,7 @@ kill instead of a fixed ``sleep`` so it is not timing-fragile.
 None of these tests touch the production ``audit_store.db``; every test uses a
 throwaway temp database.
 """
+import json
 import os
 import pathlib
 import sqlite3
@@ -29,11 +32,12 @@ import pytest
 from src.kernels.audit import (
     AuditCorruptionError,
     AuditDiskFullError,
+    AuditIOError,
+    AuditUnavailableError,
     AuditEventType,
     AuditScope,
     AuditStore,
 )
-from src.kernels.audit.durability import snapshot_audit_db
 from src.kernels import audit as audit_mod
 
 SQLITE_BUSY = 5
@@ -52,17 +56,19 @@ class _FlakyConnection:
     """Wrap a real connection and fail the first N BEGIN statements with a
     chosen SQLite result code. Deterministic -- no timing luck involved."""
 
-    def __init__(self, real, fail_code, fail_times):
+    def __init__(self, real, fail_code, fail_times,
+                 exc_cls=sqlite3.OperationalError):
         self._real = real
         self._fail_code = fail_code
         self._fail_times = fail_times
+        self._exc_cls = exc_cls
         self.begin_calls = 0
 
     def execute(self, sql, *args):
         if sql.strip().upper().startswith("BEGIN"):
             self.begin_calls += 1
             if self.begin_calls <= self._fail_times:
-                exc = sqlite3.OperationalError(
+                exc = self._exc_cls(
                     f"injected fault code={self._fail_code}")
                 exc.sqlite_errorcode = self._fail_code
                 raise exc
@@ -78,8 +84,8 @@ class _FlakyConnection:
         return getattr(self._real, name)
 
 
-def _install_fault(store, fail_code, fail_times):
-    proxy = _FlakyConnection(store._conn, fail_code, fail_times)
+def _install_fault(store, fail_code, fail_times, **kw):
+    proxy = _FlakyConnection(store._conn, fail_code, fail_times, **kw)
     store._conn = proxy
     return proxy
 
@@ -142,107 +148,74 @@ def test_readonly_exhaustion_fails_closed_with_a_clear_error(tmp_path, monkeypat
 
 
 # --------------------------------------------------------------------------- #
-# (b) corruption / IOERR detected and handled: quarantine + clear error, NOT a
-#     crash-loop
+# (b) fault classification: transient I/O never quarantines; only
+#     integrity-confirmed corruption does, and recovery leaves a live conn
 # --------------------------------------------------------------------------- #
-def test_corruption_is_quarantined_not_crash_looped(tmp_path):
-    """A SQLITE_CORRUPT write fault must NOT be blind-retried into a worse
-    state. It is quarantined (evidence preserved, never deleted) and raises a
-    CLEAR AuditCorruptionError -- exactly once, not in a retry loop."""
-    db = str(tmp_path / "corrupt.db")
+def test_ioerr_is_retried_not_quarantined(tmp_path):
+    """SQLITE_IOERR_WRITE (778, the quota/EDQUOT shape) is transient: the
+    write retries with backoff and lands; the healthy DB is NOT moved."""
+    db = str(tmp_path / "ioerr.db")
+    store = AuditStore(db_path=db)
+    store.initialize()
+    proxy = _install_fault(store, 778, fail_times=1)
+
+    store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                    {"i": 0}, "c0")
+
+    assert proxy.begin_calls == 2, "IOERR must be retried, not quarantined"
+    assert store._last_quarantine_dir is None
+    assert _rows(db) == [1]
+    assert store.get_stats()["evidence_status"] == "available"
+
+
+def test_ioerr_exhaustion_fails_closed_without_quarantine(tmp_path):
+    """Persistent IOERR: bounded retries, then AuditIOError -- file and
+    connection untouched, so the next write succeeds when the disk does."""
+    db = str(tmp_path / "ioerr2.db")
+    store = AuditStore(db_path=db)
+    store.initialize()
+    proxy = _install_fault(store, 778, fail_times=9999)
+
+    with pytest.raises(AuditIOError):
+        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0,
+                        "ok", {"i": 0}, "c0")
+    assert proxy.begin_calls == audit_mod._MAX_WRITE_ATTEMPTS
+    assert store._last_quarantine_dir is None
+    assert os.path.exists(db)
+    assert _rows(db) == []
+
+    proxy._fail_times = 0
+    store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                    {"i": 1}, "c1")
+    assert _rows(db) == [1]
+    assert store.get_stats()["total_events"] == 1
+
+
+def test_unconfirmed_corruption_report_does_not_quarantine(tmp_path):
+    """A CORRUPT report on a file whose integrity_check is ok must NOT
+    quarantine evidence: AuditIOError, original file, store usable."""
+    db = str(tmp_path / "unconfirmed.db")
     store = AuditStore(db_path=db)
     store.initialize()
     store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
                     {"i": 0}, "c0")
-    proxy = _install_fault(store, SQLITE_CORRUPT, fail_times=1)
+    proxy = _install_fault(store, SQLITE_CORRUPT, fail_times=1,
+                           exc_cls=sqlite3.DatabaseError)
 
-    with pytest.raises(AuditCorruptionError):
-        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
-                        {"i": 1}, "c1")
-
-    # The corrupt fault was handled on the FIRST attempt -- no crash-loop.
+    with pytest.raises(AuditIOError):
+        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0,
+                        "ok", {"i": 1}, "c1")
     assert proxy.begin_calls == 1, "corruption must not be retried in a loop"
-    # Evidence was quarantined (moved aside), not deleted.
-    assert store._last_quarantine_dir is not None
-    assert os.path.isdir(store._last_quarantine_dir)
-    quarantined = os.listdir(store._last_quarantine_dir)
-    assert any(f.startswith("corrupt.db") for f in quarantined), quarantined
-    # The triggering write did NOT land: the quarantined evidence still holds
-    # exactly the one pre-existing event, not the corrupt (never-committed) one.
-    quar_db = os.path.join(store._last_quarantine_dir, "corrupt.db")
-    assert _rows(quar_db) == [1], "the corrupt write must not have persisted"
+    assert store._last_quarantine_dir is None
+    assert _rows(db) == [1]
+    # Live connection on the original file: log + stats work immediately.
+    store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                    {"i": 2}, "c2")
+    assert _rows(db) == [1, 2]
+    assert store.get_stats()["total_events"] == 2
 
 
-def test_ioerr_is_quarantined_like_corruption(tmp_path):
-    """SQLITE_IOERR is handled the same careful way as corruption: quarantine +
-    clear error, no blind retry."""
-    db = str(tmp_path / "ioerr.db")
-    store = AuditStore(db_path=db)
-    store.initialize()
-    proxy = _install_fault(store, SQLITE_IOERR, fail_times=1)
-
-    with pytest.raises(AuditCorruptionError):
-        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
-                        {"i": 0}, "c0")
-
-    assert proxy.begin_calls == 1, "IOERR must not be retried in a loop"
-    assert store._last_quarantine_dir is not None
-
-
-def test_corruption_restores_from_backup(tmp_path):
-    """When a transaction-consistent backup exists, corruption recovery restores
-    it so the store stays usable on known-good evidence."""
-    db = str(tmp_path / "restore.db")
-    backup = str(tmp_path / "restore.db.backup")
-    healthy = AuditStore(db_path=db)
-    healthy.initialize()
-    for i in range(50):
-        healthy.log_event(
-            AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok", {"i": i},
-            f"c{i}")
-    snapshot_audit_db(db, backup)
-
-    # A fresh store pointed at the backup.
-    store = AuditStore(db_path=db, backup_path=backup)
-    store.initialize()
-    proxy = _install_fault(store, SQLITE_CORRUPT, fail_times=1)
-
-    with pytest.raises(AuditCorruptionError):
-        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
-                        {"i": 999}, "c999")
-    # No crash-loop even on the restore path.
-    assert proxy.begin_calls == 1
-
-    # Restored from the backup: the store is online on the 50 known-good rows.
-    ok, n = store.verify_integrity()
-    assert ok is True
-    assert n == 50, "corruption recovery should restore the backup's evidence"
-    # The backup itself is preserved (not consumed).
-    assert os.path.exists(backup)
-
-
-def test_real_file_corruption_detected_clearly(tmp_path):
-    """End-to-end: a genuinely corrupt DB file is detected by the health check
-    and by verify_integrity as a CLEAR AuditCorruptionError -- not a crash-loop,
-    and the (corrupt) evidence file is left in place for forensics."""
-    db = str(tmp_path / "real.db")
-    store = AuditStore(db_path=db)
-    store.initialize()
-    for i in range(200):
-        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
-                        {"i": i}, f"c{i}")
-    # Push everything into the main db file so the corruption is visible there.
-    store._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    store._conn.close()
-
-    # Flip a byte in the LAST data page (not the 100-byte file header) so the
-    # schema still opens but a page the verifier must read is malformed.
-    #
-    # Why not "middle of the file": with auto_vacuum the middle can land on a
-    # FREE page whose contents SQLite is allowed to ignore, so the corruption
-    # would pass health-check by design. The last page always belongs to a
-    # populated table (200 events were just written), which keeps this test
-    # asserting the real behaviour instead of a page-layout accident.
+def _corrupt_last_page(db):
     size = os.path.getsize(db)
     off = max(4096, size - 4096)
     with open(db, "r+b") as f:
@@ -251,16 +224,219 @@ def test_real_file_corruption_detected_clearly(tmp_path):
         f.seek(off)
         f.write(bytes([original[0] ^ 0xFF]))
 
+
+def test_confirmed_corruption_quarantines_and_segments(tmp_path):
+    """Real page corruption: quarantined as a set with a reason marker,
+    new segment anchored past the quarantined tail (seq never reused),
+    and log/get_stats/verify work on the live connection afterwards."""
+    db = str(tmp_path / "corrupt.db")
+    store = AuditStore(db_path=db)
+    store.initialize()
+    for i in range(50):
+        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0,
+                        "ok", {"i": i}, f"c{i}")
+    store._conn.close()
+    _corrupt_last_page(db)
+
     store2 = AuditStore(db_path=db)
     store2.initialize()
-
     with pytest.raises(AuditCorruptionError):
         store2.check_storage_health()
-    with pytest.raises(AuditCorruptionError):
-        store2.verify_integrity()
 
-    # Evidence must NOT be deleted -- operators need it for forensics.
-    assert os.path.exists(db)
+    qdir = store2._last_quarantine_dir
+    assert qdir is not None and os.path.isdir(qdir)
+    names = os.listdir(qdir)
+    assert "corrupt.db" in names, names
+    marker = json.loads(
+        pathlib.Path(qdir, "QUARANTINE.json").read_text())
+    assert marker["reason"]["trigger"] == "SQLITE_CORRUPT"
+    assert marker["reason"]["tail_seq"] == 50
+    assert os.path.exists(db + ".quarantined.json")
+
+    # Not a closed handle: stats/log/verify all work, seq continues at 52
+    # (51 is the explicit segment-gap marker event).
+    stats = store2.get_stats()
+    assert stats["evidence_status"] == "segmented"
+    assert stats["total_events"] == 1
+    store2.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                     {"i": 999}, "c999")
+    assert _rows(db) == [51, 52]
+    ok, n = store2.verify_integrity()
+    assert ok is True and n == 2
+    assert store2.check_storage_health() is True
+
+
+def test_quarantine_moves_full_file_set(tmp_path):
+    """db + -wal + -shm + -journal move as one set (a leftover hot
+    journal would be inherited by the next DB at the path), with the
+    reason marker inside and a tombstone beside the original path."""
+    db = str(tmp_path / "set.db")
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        pathlib.Path(db + suffix).write_bytes(b"x")
+    info = audit_mod._quarantine_and_maybe_restore(
+        db, reason={"trigger": "SQLITE_CORRUPT", "tail_seq": 7})
+    names = os.listdir(info["quarantine_dir"])
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        assert "set.db" + suffix in names, names
+        assert not os.path.exists(db + suffix)
+    marker = json.loads(pathlib.Path(
+        info["quarantine_dir"], "QUARANTINE.json").read_text())
+    assert marker["reason"]["tail_seq"] == 7
+    assert os.path.exists(db + ".quarantined.json")
+
+
+def test_notadb_open_quarantines_and_segments(tmp_path):
+    """A non-database file at the DB path (SQLITE_NOTADB at open) is
+    quarantined and the store comes up segmented, not crash-looping."""
+    db = str(tmp_path / "notadb.db")
+    pathlib.Path(db).write_bytes(b"not a database at all" * 100)
+
+    store = AuditStore(db_path=db)
+    store.initialize()
+    assert store._last_quarantine_dir is not None
+    assert store.get_stats()["evidence_status"] == "segmented"
+    store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                    {"i": 0}, "c0")
+    ok, n = store.verify_integrity()
+    assert ok is True and n == 2  # gap marker + the event
+
+
+def test_corruption_restores_verified_backup(tmp_path):
+    """Confirmed corruption with a verified, non-stale backup: restore,
+    reopen (fence/lease rebind via _init_db), marker event, usable store."""
+    db = str(tmp_path / "restore.db")
+    backup = str(tmp_path / "restore.db.backup")
+    healthy = AuditStore(db_path=db)
+    healthy.initialize()
+    for i in range(50):
+        healthy.log_event(
+            AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok", {"i": i},
+            f"c{i}")
+    # Periodic producer installs the verified restore source (it may
+    # already have run on the maintenance tick at an earlier tail; force
+    # one at the final tail so restore is non-stale deterministically).
+    status = healthy.run_backup_now(force=True)
+    assert status["ok"] is True and status["last_backup_seq"] == 50
+    healthy._conn.close()
+    _corrupt_last_page(db)
+
+    store = AuditStore(db_path=db, backup_path=backup)
+    store.initialize()
+    with pytest.raises(AuditCorruptionError):
+        store.check_storage_health()
+
+    # 50 restored rows + 1 segment marker; chain verifies; backup kept.
+    ok, n = store.verify_integrity()
+    assert ok is True and n == 51
+    assert store.get_stats()["evidence_status"] == "segmented"
+    assert os.path.exists(backup)
+    store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                     {"i": 999}, "c999")
+    assert _rows(db)[-1] == 52
+
+
+def test_fence_connection_follows_recovery(tmp_path, monkeypatch):
+    """Executor fence lease holding the pre-quarantine connection is
+    re-pointed at the recovered live connection, not left on a closed one."""
+    import types as _types
+    db = str(tmp_path / "fence.db")
+    store = AuditStore(db_path=db)
+    store.initialize()
+    for i in range(50):
+        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0,
+                        "ok", {"i": i}, f"c{i}")
+    old_conn = store._conn
+
+    class _Lease:
+        def __init__(self, conn, heartbeat_timeout=60.0):
+            self._conn = conn
+            self._heartbeat_timeout = heartbeat_timeout
+
+    fence_mod = _types.ModuleType("src.kernels.execution.fence")
+    fence_mod.SqliteExecutorLease = _Lease
+    fence_mod._DEFAULT_FENCE = _types.SimpleNamespace(lease=_Lease(old_conn))
+    monkeypatch.setitem(sys.modules, "src.kernels.execution.fence", fence_mod)
+
+    store._conn.close()
+    _corrupt_last_page(db)
+    store2 = AuditStore(db_path=db)
+    store2.initialize()
+    fence_mod._DEFAULT_FENCE.lease = _Lease(store2._conn)
+    with pytest.raises(AuditCorruptionError):
+        store2.check_storage_health()
+    assert fence_mod._DEFAULT_FENCE.lease._conn is store2._conn
+    assert fence_mod._DEFAULT_FENCE.lease._conn is not old_conn
+
+
+def test_closed_connection_self_heals(tmp_path):
+    """ProgrammingError 'closed database' triggers one reopen + retry,
+    for both the write path and get_stats -- never permanent degraded."""
+    db = str(tmp_path / "closed.db")
+    store = AuditStore(db_path=db)
+    store.initialize()
+    store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                    {"i": 0}, "c0")
+    store._conn.close()  # external close: handle is dead, object lives
+
+    store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                    {"i": 1}, "c1")
+    assert _rows(db) == [1, 2]
+    store._conn.close()
+    assert store.get_stats()["total_events"] == 2
+
+
+def test_unavailable_sentinel_backoff_then_heals(tmp_path):
+    """All-fail state is a sentinel (conn None + reason + backoff), not a
+    closed handle: calls raise AuditUnavailableError during backoff and
+    succeed after it, without a process restart."""
+    db = str(tmp_path / "sentinel.db")
+    store = AuditStore(db_path=db)
+    store.initialize()
+    store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                    {"i": 0}, "c0")
+    store._close_conn_quietly()
+    store._set_unavailable("test injection")
+    store._reopen_not_before = time.time() + 60
+
+    with pytest.raises(AuditUnavailableError):
+        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0,
+                        "ok", {"i": 1}, "c1")
+    with pytest.raises(AuditUnavailableError):
+        store.get_stats()
+
+    store._reopen_not_before = 0
+    store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                    {"i": 1}, "c1")
+    assert store.get_stats()["total_events"] == 2
+    assert store.get_stats()["evidence_status"] == "available"
+
+
+def test_real_file_corruption_detected_clearly(tmp_path):
+    """End-to-end: genuine corruption is quarantined (evidence preserved
+    in the quarantine dir, never deleted) and the store recovers
+    segmented instead of crash-looping on a closed connection."""
+    db = str(tmp_path / "real.db")
+    store = AuditStore(db_path=db)
+    store.initialize()
+    for i in range(200):
+        store.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                        {"i": i}, f"c{i}")
+    store._conn.close()
+    _corrupt_last_page(db)
+
+    store2 = AuditStore(db_path=db)
+    store2.initialize()
+    with pytest.raises(AuditCorruptionError):
+        store2.check_storage_health()
+    # Evidence preserved in quarantine; live DB is the new segment.
+    assert os.path.exists(
+        os.path.join(store2._last_quarantine_dir, "real.db"))
+    assert store2.get_stats()["evidence_status"] == "segmented"
+    ok, n = store2.verify_integrity()
+    assert ok is True and n == 1  # segment marker only
+    store2.log_event(AuditEventType.STATE_CHANGE, "p", AuditScope.L0, "ok",
+                     {"i": 999}, "c999")
+    assert _rows(db) == [201, 202]
 
 
 # --------------------------------------------------------------------------- #

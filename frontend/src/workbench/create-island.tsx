@@ -64,6 +64,10 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const valid = name.trim().length > 0 && desc.trim().length > 0;
+  // Disabled confirm must say why (full-buttons dual-end audit
+  // 2026-12-23: name-only left Hughes guessing what was missing).
+  const missing = [!name.trim() && "名字", !desc.trim() && "一句话职责"]
+    .filter(Boolean) as string[];
   const boxRef = useRef<HTMLDivElement>(null);
   useFocusTrap(boxRef, { initialFocus: "#fName" });
   async function confirm() {
@@ -228,9 +232,15 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
           </details>
         ))}
       </details>
+      {!valid && (
+        <p className="field-hint jc-create-hint" id="jcCreateHint" role="status">
+          还差{missing.join("和")}，填好就能确认创建。</p>
+      )}
       <div className="modal-foot">
         <button type="button" className="btn-g" onClick={() => bridge.onClose()}>取消</button>
-        <button type="button" className="btn-p" disabled={!valid || busy} onClick={() => void confirm()}>
+        <button type="button" className="btn-p" disabled={!valid || busy}
+          aria-describedby={!valid ? "jcCreateHint" : undefined}
+          onClick={() => void confirm()}>
           {busy ? "创建中…" : "确认创建"}
         </button>
       </div>

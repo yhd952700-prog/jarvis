@@ -2801,6 +2801,61 @@ SOFTWARE.
   refused); JARVIS canary-gate-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/capacity-budget-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC capacity.budget
+  under the global_legacy envelope (payload
+  space_id/capacity_budget_space_id cross-space claim
+  refused); JARVIS capacity-budget-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/disk-full-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC disk.full
+  under the global_legacy envelope (payload
+  space_id/disk_full_space_id cross-space claim
+  refused); JARVIS disk-full-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/semver-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC semver.judgement
+  under the global_legacy envelope (payload
+  space_id/semver_space_id cross-space claim
+  refused); JARVIS semver-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/dr-readiness-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC dr.readiness
+  under the global_legacy envelope (payload
+  space_id/dr_readiness_space_id cross-space claim
+  refused); JARVIS dr-readiness-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/causal-world-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC causal.world
+  under the caller's real Space envelope (payload
+  space_id/causal_world_space_id cross-space claim
+  refused); JARVIS causal-world-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/date-shape-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared

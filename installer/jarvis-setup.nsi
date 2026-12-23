@@ -1387,6 +1387,88 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\ExpressVPN"
     StrCpy $R0 1
   ${EndIf}
+  ; 云同步客户端数据根精确同拒（第二百零七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\Dropbox（info.json 账号/host 与同步
+  ; 实例状态）、$R4\Google\DriveFS（账号缓存、
+  ; 离线文件与 lost_and_found）、$R4\Box\Box
+  ; （data 同步库、cache 离线缓存与 logs）与
+  ; $R4\Mega Limited\MEGAsync（同步状态库与
+  ; 加密配置）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删同步账号、实例与离线文件状态，再无
+  ; 恢复。精确相等即拒；专用子目录照常放行。
+  ; $R4 空串不误拒。
+  ${If} ${DIR} == "$R4\Dropbox"
+  ${OrIf} ${DIR} == "$R4\Google\DriveFS"
+  ${OrIf} ${DIR} == "$R4\Box\Box"
+  ${OrIf} ${DIR} == "$R4\Mega Limited\MEGAsync"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 备份客户端数据根精确同拒（第二百零八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R7\Backblaze（bzdata 设置、文件清单与恢复
+  ; 状态）、$R7\Acronis（各服务日志、镜像与
+  ; InstallationCache）、$R7\Veeam（Endpoint 作业
+  ; 配置、日志与 CBT 状态）与 $R7\CrashPlan
+  ; （.identity 身份文件、cache 文件/版本清单与
+  ; 日志）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 备份作业、身份、目录清单与恢复状态，再无
+  ; 恢复。精确相等即拒；专用子目录照常放行。
+  ; $R7 空串不误拒。
+  ${If} ${DIR} == "$R7\Backblaze"
+  ${OrIf} ${DIR} == "$R7\Acronis"
+  ${OrIf} ${DIR} == "$R7\Veeam"
+  ${OrIf} ${DIR} == "$R7\CrashPlan"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 端点安全客户端数据根精确同拒（第二百零九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R7\Malwarebytes（MBAMService 与
+  ; MBAMInstallerService 全局应用数据）、
+  ; $R7\Kaspersky Lab（trace/dump、报告与 QB
+  ; 隔离备份）、$R7\Sophos（Endpoint Defense
+  ; 取证快照与 AutoUpdate 仓库）与
+  ; $R7\AVAST Software（Avast 扫描报告与日志）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删防护
+  ; 状态、隔离、报告与更新数据，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; $R7 空串不误拒。
+  ${If} ${DIR} == "$R7\Malwarebytes"
+  ${OrIf} ${DIR} == "$R7\Kaspersky Lab"
+  ${OrIf} ${DIR} == "$R7\Sophos"
+  ${OrIf} ${DIR} == "$R7\AVAST Software"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 游戏存档与世界数据根精确同拒（第二百一十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\.minecraft（Minecraft 世界存档、资源包
+  ; 与截图）、$R3\Factorio（存档、模组与配置）、
+  ; $R3\StardewValley（农场存档）与 $R3\Ryujinx
+  ; （模拟器存档、固件密钥与配置）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删世界、存档与
+  ; 模组，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\.minecraft"
+  ${OrIf} ${DIR} == "$R3\Factorio"
+  ${OrIf} ${DIR} == "$R3\StardewValley"
+  ${OrIf} ${DIR} == "$R3\Ryujinx"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 财务记账客户端数据根精确同拒（第二百一十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\GnuCash（用户数据、已存报表与配置）、
+  ; $R3\Quicken（应用数据）、$R7\Intuit
+  ; （QuickBooks 版本与公司文件目录）与 $R7\Sage
+  ; （Sage 50 Accounts 数据）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删账本、公司文件与记账
+  ; 状态，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。$R3/$R7 空串不误拒。
+  ${If} ${DIR} == "$R3\GnuCash"
+  ${OrIf} ${DIR} == "$R3\Quicken"
+  ${OrIf} ${DIR} == "$R7\Intuit"
+  ${OrIf} ${DIR} == "$R7\Sage"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

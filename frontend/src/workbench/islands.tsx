@@ -92,6 +92,12 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
         <div className="roster-empty-note">
           <b>还没有员工</b>
           <p>创建第一位员工后，他会出现在这里。</p>
+          {/* Mobile list view hides the centre empty-create panel, so
+              the roster note carries the big create button there
+              (CSS shows it only under body.mobile; desktop already
+              has the centre button, no duplicate). */}
+          <button type="button" className="btn-p roster-empty-create"
+            onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
         </div>
       );
     if (snap.query)

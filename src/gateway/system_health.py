@@ -251,15 +251,18 @@ async def sidecar_restart() -> Dict[str, Any]:
     """手动重启双引擎 sidecar（急停/失败后的显式恢复路）。
 
     清急停锁定与重启预算后真 respawn 并做健康握手；失败如实 503
-    带原因，绝不报假 ok。spawn+握手在探针线程池跑（15 秒预算），
-    不堵事件循环。"""
+    带原因，绝不报假 ok。spawn+握手在探针线程池跑（预算由
+    startup_timeout_s 派生，默认 30 秒），不堵事件循环。"""
     from ..dual_engine.computer import (
         SidecarUnavailableError,
+        default_restart_probe_timeout_s,
         restart_default_sidecar,
     )
 
     try:
-        status = await _run_probe(restart_default_sidecar, timeout=15.0)
+        status = await _run_probe(
+            restart_default_sidecar,
+            timeout=default_restart_probe_timeout_s())
     except ProbeTimeout:
         logger.warning("sidecar manual restart timed out")
         raise HTTPException(

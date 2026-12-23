@@ -75,7 +75,11 @@ def _templates() -> set[str]:
             elif seg:
                 parts.append("{id}")
         tpl = "".join(parts).split("?")[0].split("&")[0]  # ci-i query concat
-        # 查询串拼接段（+ (q ? "?" + q : "")）归一残留 {id} 尾巴。
+        # 查询串拼接段（+ (q ? "?" + q : "") + "space_id=" + enc(x)）
+        # 归一残留 {id} 查询尾巴：{id} 不在路径段位（前无 /）且其后
+        # 无 / 时整段是 query，截到 {id} 前（ci-am 2026-12-23，
+        # connect-apps accounts space_id 拼接实形）。
+        tpl = re.sub(r"(?<!/)\{id\}[^/]*$", "", tpl)
         tpl = re.sub(r"(?<!/)\{id\}$", "", tpl)
         tpl = tpl.replace("{id}{id}", "{id}")
         if tpl.startswith("/v1/"):

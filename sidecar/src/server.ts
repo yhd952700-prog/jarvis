@@ -245,6 +245,11 @@ import { dispatchPkceVerifier } from "./pkce-verifier-judgement.ts";
 import { dispatchDateShape } from "./date-shape-judgement.ts";
 import { dispatchMultipartForm } from "./multipart-form-judgement.ts";
 import { dispatchCanaryGate } from "./canary-gate-judgement.ts";
+import { dispatchCapacityBudget } from "./capacity-budget-judgement.ts";
+import { dispatchDiskFull } from "./disk-full-judgement.ts";
+import { dispatchSemver } from "./semver-judgement.ts";
+import { dispatchDrReadiness } from "./dr-readiness-judgement.ts";
+import { dispatchCausalWorld } from "./causal-world-judgement.ts";
 import { dispatchVad } from "./vad-judgement.ts";
 import { dispatchStt } from "./stt-judgement.ts";
 import { dispatchTaskPriority } from "./task-priority-judgement.ts";
@@ -727,6 +732,11 @@ async function dispatch(
     case "date.shape":
     case "multipart.form":
     case "canary.gate":
+    case "capacity.budget":
+    case "disk.full":
+    case "semver.judgement":
+    case "dr.readiness":
+    case "causal.world":
     case "voice.vad":
     case "voice.stt":
     case "task.priority":
@@ -1917,6 +1927,36 @@ async function dispatch(
                                               })
                                           : method === "canary.gate"
                                             ? dispatchCanaryGate({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "capacity.budget"
+                                            ? dispatchCapacityBudget({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "disk.full"
+                                            ? dispatchDiskFull({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "semver.judgement"
+                                            ? dispatchSemver({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "dr.readiness"
+                                            ? dispatchDrReadiness({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "causal.world"
+                                            ? dispatchCausalWorld({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

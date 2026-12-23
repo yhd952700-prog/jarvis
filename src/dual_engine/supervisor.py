@@ -160,6 +160,18 @@ def compute_backoff(attempt: int, base_s: float, max_s: float) -> float:
     return min(max_s, base_s * (2 ** (attempt - 1)))
 
 
+#: First-start timeout retries (2026-12-23 live E2E ruling): a
+#: startup that merely exceeded its budget under load (cold
+#: pycache/compile-cache, antivirus scan, busy host) is transient,
+#: not the deterministic failure FAILED exists for. The manual
+#: start path retries SIDECAR_STARTUP_TIMEOUT this many times
+#: with these backoffs, each attempt on a fresh startup deadline;
+#: deterministic failures (missing runtime/entry, version
+#: mismatch) still land FAILED in one attempt, and an
+#: estop/plain-stop landing mid-retry wins immediately.
+_STARTUP_TIMEOUT_RETRY_BACKOFFS_S = (1.0, 3.0)
+
+
 @dataclass(frozen=True)
 class SidecarConfig:
     #: None = auto: bundled ``runtime-node/node(.exe)`` beside the
@@ -171,7 +183,11 @@ class SidecarConfig:
     #: tests point it at their own tree; resolution order is unchanged.
     program_root: Path | None = None
     server_entry: Path | None = None  # default: <repo>/sidecar/src/server.ts
-    startup_timeout_s: float = 10.0
+    # 20s (was 10s): an unloaded cold start already measured
+    # 6.63s, so 10s left ~3.4s of margin before verify's own
+    # --version spawn; under load the first start timed out and
+    # locked FAILED with zero retries (2026-12-23 live E2E).
+    startup_timeout_s: float = 20.0
     shutdown_grace_s: float = 5.0
     request_timeout_s: float = 5.0
     max_restarts: int = 5
@@ -220,6 +236,34 @@ class SidecarConfig:
                 "health_probe_max_failures must be an int >= 1")
         if self.backoff_max_s < self.backoff_base_s:
             raise ValueError("backoff_max_s must be >= backoff_base_s")
+
+    def ensure_wait_s(self) -> float:
+        """Default ensure_running wait, derived from the startup
+        budget so widening startup cannot leave concurrent
+        callers timing out (retryable 503s) while a legitimate
+        start/respawn attempt is still inside its bound."""
+        return max(15.0, self.startup_timeout_s + 5.0)
+
+    def restart_probe_timeout_s(self) -> float:
+        """Manual-restart endpoint probe budget, derived the
+        same way: a restart that is still inside its startup
+        bound must not report 503 before it can succeed."""
+        return self.startup_timeout_s + 10.0
+
+    def effective_restart_window_s(self) -> float:
+        """Restart-budget window that slow failures cannot slide
+        out of. Attempts are stamped at attempt start, so with
+        a 20s startup bound five timeout failures span ~115s:
+        a plain 60s window would expire the oldest stamps
+        before the budget could ever exhaust, and the monitor
+        would respawn forever at ~20s intervals, never landing
+        FAILED. The window therefore covers max_restarts full
+        (backoff cap + startup bound) cycles."""
+        return max(
+            self.restart_window_s,
+            self.max_restarts
+            * (self.startup_timeout_s + self.backoff_max_s),
+        )
 
     def resolved_program_root(self) -> Path:
         if self.program_root is not None:
@@ -740,7 +784,8 @@ class SidecarSupervisor:
             now = time.monotonic()
             in_window = sum(
                 1 for t in self._restart_times
-                if now - t <= self._config.restart_window_s)
+                if now - t
+                <= self._config.effective_restart_window_s())
             state = self._state
             live_child = (
                 self._child is not None
@@ -996,7 +1041,8 @@ class SidecarSupervisor:
         return monitor is None or not monitor.is_alive()
 
     def ensure_running(
-        self, *, allow_start: bool = True, wait_s: float = 15.0,
+        self, *, allow_start: bool = True,
+        wait_s: float | None = None,
         cancel_event: threading.Event | None = None,
     ) -> None:
         """The one recovery判定 every caller shares (fail closed).
@@ -1011,7 +1057,12 @@ class SidecarSupervisor:
         the restart budget) after an explicit stop landed meanwhile.
         FAILED (restart budget exhausted) and the emergency
         latch never auto-recover here and never silently reset the
-        restart budget: only explicit restart() recovers."""
+        restart budget: only explicit restart() recovers.
+        ``wait_s=None`` (the default) derives the wait from the
+        startup budget (SidecarConfig.ensure_wait_s); an explicit
+        wait is honoured verbatim."""
+        if wait_s is None:
+            wait_s = self._config.ensure_wait_s()
         if isinstance(wait_s, bool) \
                 or not isinstance(wait_s, (int, float)) \
                 or not math.isfinite(wait_s) or wait_s < 0 \
@@ -1966,14 +2017,51 @@ class SidecarSupervisor:
             # One startup deadline for verify + spawn: verifying
             # first with its own up-to-startup_timeout budget let
             # a single start take ~2x the configured bound.
+            # Timeout-class failures retry boundedly on a fresh
+            # deadline each attempt (see
+            # _STARTUP_TIMEOUT_RETRY_BACKOFFS_S): a first start
+            # that merely ran out of budget under load must not
+            # lock FAILED like a deterministic failure. The
+            # estop/plain-stop markers are not timeout-class and
+            # propagate at once, in the attempt and in the
+            # backoff wait alike; a kill survivor standing after
+            # a timed-out attempt also ends the retry -- never
+            # spawn beside it, the FAILED landing below owns it.
             _started = time.monotonic()
-            self._startup_deadline = (
-                _started + self._config.startup_timeout_s)
-            try:
-                self._verify_node()
-                child = self._spawn_and_handshake()
-            finally:
-                self._startup_deadline = None
+            attempt = 0
+            while True:
+                self._startup_deadline = (
+                    time.monotonic()
+                    + self._config.startup_timeout_s)
+                try:
+                    self._verify_node()
+                    child = self._spawn_and_handshake()
+                    break
+                except SidecarError as exc:
+                    if exc.code is not (
+                            ErrorCode.SIDECAR_STARTUP_TIMEOUT) \
+                            or attempt >= len(
+                                _STARTUP_TIMEOUT_RETRY_BACKOFFS_S) \
+                            or self._startup_survivor_standing():
+                        raise
+                    delay = _STARTUP_TIMEOUT_RETRY_BACKOFFS_S[
+                        attempt]
+                    attempt += 1
+                    logger.warning(
+                        "dual-engine sidecar startup timed out "
+                        "(attempt %s); retrying in %gs: %s",
+                        attempt, delay, exc.message)
+                    backoff_deadline = time.monotonic() + delay
+                    while True:
+                        self._raise_if_spawn_estop()
+                        self._raise_if_spawn_stop()
+                        remaining = (
+                            backoff_deadline - time.monotonic())
+                        if remaining <= 0:
+                            break
+                        time.sleep(min(0.05, remaining))
+                finally:
+                    self._startup_deadline = None
             # cold_start_ms is assigned only once the child is
             # installed, monitored and past the completion fence
             # (below): assigning it here left the dead child's
@@ -4483,7 +4571,13 @@ class SidecarSupervisor:
         reuse until proven ours), so an unpinned interval
         never signals an unverified group. A BaseException
         interruption still propagates into the 107B
-        containment untouched."""
+        containment untouched. A failed pin is marked
+        (209B): if the root dies before the cadence
+        re-pins it, capture reads the mark as relevant
+        doubt instead of reporting a measured tree
+        with no identity baseline; a root never
+        pin-attempted keeps the 88B/201B orphan-group
+        adoption terms."""
         if os.name != "posix" \
                 or getattr(proc, "_root_starttime", None) is not None:
             return
@@ -4493,9 +4587,13 @@ class SidecarSupervisor:
             logger.exception(
                 "dual-engine root-identity pin failed; "
                 "capture will re-pin")
+            proc._root_pin_failed = True  # type: ignore[attr-defined]
             return
         if parsed is not None:
             proc._root_starttime = parsed[3]  # type: ignore[attr-defined]
+            proc._root_pin_failed = False  # type: ignore[attr-defined]
+        else:
+            proc._root_pin_failed = True  # type: ignore[attr-defined]
 
     @classmethod
     def _root_pid_reused(cls, proc: subprocess.Popen) -> bool:
@@ -4738,6 +4836,26 @@ class SidecarSupervisor:
         for pid, starttime in snapshot:
             if pid in seen:
                 continue
+            # Pre-pin entry is not descendant proof
+            # (210B): 206B exempted a child started
+            # before the pinned root from the
+            # absent-parent judgement because it cannot
+            # be the root's descendant, but group
+            # adoption and the walk still adopted such
+            # an entry unconditionally -- a leftover
+            # orphan group member from before the
+            # root's pid number was reused (pgid naming
+            # the root, starttime before the pin) was
+            # recorded as a captured descendant, rooted
+            # the walk into its subtree, and was
+            # signalled individually beside the
+            # standing verdict. A descendant starts no
+            # earlier than the root (same tick counts,
+            # 208B), so a pre-pin entry is neither
+            # adopted, walked nor kept captured; with
+            # no pin the 88B/209B terms stand.
+            if pin is not None and starttime < pin:
+                continue
             parsed = scanned.get(pid)
             if parsed is not None and parsed[3] == starttime:
                 frontier.append(pid)
@@ -4784,7 +4902,9 @@ class SidecarSupervisor:
                 if pid in seen or parsed is None:
                     continue
                 state, _ppid, pgrp, starttime = parsed
-                if pgrp == proc.pid:
+                if pgrp == proc.pid and not (
+                        pin is not None
+                        and starttime < pin):
                     # A zombie member roots the walk on
                     # the 203B terms above without being
                     # recorded itself.
@@ -4796,6 +4916,8 @@ class SidecarSupervisor:
             parent = frontier.pop()
             for pid, starttime, state in children.get(parent, []):
                 if pid in seen:
+                    continue
+                if pin is not None and starttime < pin:
                     continue
                 seen.add(pid)
                 if state not in ("Z", "X", "x"):
@@ -4866,6 +4988,9 @@ class SidecarSupervisor:
             for pid, starttime in list(captured):
                 if snapshot_failed or (pid, starttime) \
                         not in held_before:
+                    continue
+                if pin is not None and starttime < pin:
+                    captured.discard((pid, starttime))
                     continue
                 if pid not in scanned:
                     if (pid, starttime) \
@@ -5080,7 +5205,10 @@ class SidecarSupervisor:
             if ppid <= 1 \
                     or ppid == os.getpid() \
                     or (parent is not None
-                        and parent[0] not in ("Z", "X", "x")):
+                        and parent[0] not in ("Z", "X", "x")
+                        and not (ppid in outside
+                                 and pin is not None
+                                 and parent[3] >= pin)):
                 continue
             current = ppid
             chain_seen: set[int] = set()
@@ -5118,6 +5246,15 @@ class SidecarSupervisor:
                     if not root_proven_reused:
                         absent_parent_doubt = True
                     break
+                # A pre-pin group/captured ancestor is
+                # not ours (210B): ascending to it exits
+                # outside instead of doubting an
+                # unrelated broken chain every pass.
+                if pin is not None and ancestor[3] < pin \
+                        and (ancestor[2] == proc.pid
+                             or (current, ancestor[3])
+                             in held_before):
+                    break
                 if (current, ancestor[3]) in held_before:
                     absent_parent_doubt = True
                     break
@@ -5127,14 +5264,195 @@ class SidecarSupervisor:
                     break
                 if current in outside \
                         and ancestor[0] not in (
-                            "Z", "X", "x"):
+                            "Z", "X", "x") \
+                        and not (pin is not None
+                                 and ancestor[3] >= pin):
                     break
                 current = ancestor[1]
+        # Failed/reused outside-number doubt (207B):
+        # 206B required a live entry before an
+        # outside number could prove a parent
+        # outside, but a failed entry at a
+        # root-ancestor number was still exempt from
+        # relevant doubt with no identity read at
+        # all, so an uncaptured in-group descendant
+        # reusing the ancestor number whose entry
+        # transiently failed was never recorded and
+        # the scan reported success beside the false
+        # clean once it spawned a setsid descendant
+        # and exited; and a live entry at an outside
+        # number skipped its child and exited the
+        # chain above without checking that it
+        # started no later than the pinned root, so
+        # a live reused intermediate standing at the
+        # ancestor number proved its setsid child
+        # outside. Outside proof is identity proof:
+        # a failed outside entry is judged by a
+        # direct re-read on the 199B/201B terms --
+        # live and started no later than the root is
+        # the ancestor and stays no doubt, gone,
+        # zombie, failed again or started after the
+        # root is relevant doubt -- and a live
+        # outside parent or chain ancestor started
+        # after the root is a reused number judged
+        # up its ppid chain above. This process and
+        # pid 1 hold their numbers and stay exempt.
+        # Nothing is adopted or signalled on the
+        # doubt pass, so an unrelated ancestor
+        # failure doubts one pass and the healed
+        # cadence scan measures the tree again.
+        # Same-tick outside-number doubt (208B):
+        # 207B judged an outside number by identity,
+        # but only a starttime after the pinned root
+        # was doubt. Starttime is clock-tick granular:
+        # a root ancestor starts strictly before the
+        # root, while a descendant may start in the
+        # same tick as the root, so an entry at an
+        # outside number started exactly at the pin
+        # may be a same-tick uncaptured descendant
+        # reusing the ancestor number -- yet the
+        # child skip and chain exit above and the
+        # failed-entry direct re-read below all read
+        # equality as ancestor proof. Equality is
+        # not outside proof: a live same-tick outside
+        # parent or chain ancestor is judged up its
+        # ppid chain above (a true ancestor's chain
+        # exits above it or at init, so equality
+        # alone never wedges the verdict, and a
+        # reused descendant's chain reaches the
+        # root, a captured entry or the group), and
+        # a failed same-tick outside entry is judged
+        # by its direct entry and ppid chain below
+        # on the same terms, so a true ancestor
+        # started in the root's tick is not doubted
+        # for equality alone. Nothing is adopted or
+        # signalled on the doubt pass.
+        # BaseException propagates.
+        outside_failed_doubt = False
+        for pid in failed_pids:
+            if pid in (os.getpid(), 1) \
+                    or pid not in outside:
+                continue
+            try:
+                direct = cls._proc_stat(pid)
+            except Exception:
+                logger.exception(
+                    "dual-engine descendant capture "
+                    "failed-outside read failed; "
+                    "reporting doubt")
+                outside_failed_doubt = True
+                break
+            if direct is None \
+                    or direct[0] in ("Z", "X", "x") \
+                    or (pin is not None
+                        and direct[3] > pin):
+                outside_failed_doubt = True
+                break
+            if pin is None or direct[3] != pin:
+                continue
+            # Same-tick failed entry (208B): equality
+            # alone proves neither ancestor nor
+            # descendant, so judge the direct entry
+            # itself -- an in-group entry is ours on
+            # the chain terms above, and its ppid
+            # chain reaching the root, a captured
+            # entry or the group, or breaking on a
+            # failed, gone or reused link, is doubt;
+            # a true ancestor's chain exits above it.
+            if direct[2] == proc.pid \
+                    and not root_proven_reused:
+                outside_failed_doubt = True
+                break
+            current = direct[1]
+            chain_seen = set()
+            while True:
+                if current <= 1 \
+                        or current == os.getpid():
+                    break
+                if current in chain_seen \
+                        or len(chain_seen) >= 128:
+                    outside_failed_doubt = True
+                    break
+                chain_seen.add(current)
+                if current in scanned:
+                    ancestor = scanned[current]
+                    if ancestor is None:
+                        outside_failed_doubt = True
+                        break
+                else:
+                    try:
+                        ancestor = cls._proc_stat(current)
+                    except Exception:
+                        logger.exception(
+                            "dual-engine descendant "
+                            "capture same-tick outside "
+                            "read failed; reporting "
+                            "doubt")
+                        outside_failed_doubt = True
+                        break
+                    if ancestor is None:
+                        outside_failed_doubt = True
+                        break
+                if ancestor[3] > direct[3]:
+                    outside_failed_doubt = True
+                    break
+                if current == proc.pid:
+                    if not root_proven_reused:
+                        outside_failed_doubt = True
+                    break
+                if pin is not None and ancestor[3] < pin \
+                        and (ancestor[2] == proc.pid
+                             or (current, ancestor[3])
+                             in held_before):
+                    break
+                if (current, ancestor[3]) in held_before:
+                    outside_failed_doubt = True
+                    break
+                if ancestor[2] == proc.pid \
+                        and not root_proven_reused:
+                    outside_failed_doubt = True
+                    break
+                if current in outside \
+                        and ancestor[0] not in (
+                            "Z", "X", "x") \
+                        and ancestor[3] < pin:
+                    break
+                current = ancestor[1]
+            if outside_failed_doubt:
+                break
+        # Unpinned dead-root doubt (209B): 188B left a
+        # root whose identity pin failed unpinned and
+        # the signal face fail-closed, but a root that
+        # died before any capture re-pinned it stays
+        # unpinned forever, marked at the failed pin
+        # -- the pin is the identity
+        # baseline the 206B-208B outside/starttime
+        # judgements compare against, the walk root is
+        # gone, and group adoption is withheld while
+        # an entry stands at the number -- yet the
+        # scan still reported success over a live
+        # uncaptured setsid descendant nobody reached,
+        # and the verdict refresh gate proceeded to a
+        # false clean. A dead unpinned root is
+        # relevant doubt on the 195B terms: what the
+        # scan measured above is still recorded, the
+        # pre-signal face still signals the held
+        # snapshot and withholds the unverified group
+        # (187B/188B), and a live root still re-pins
+        # above and scans clean. The verdict gate
+        # only refreshes while a snapshot or the
+        # group stands, so once the tree is truly
+        # dead the clean verdict lands without this
+        # scan and the lost pin never wedges recovery.
         return not (
             snapshot_failed
             or absent_doubt
             or root_absent_doubt
             or absent_parent_doubt
+            or outside_failed_doubt
+            or (pin is None
+                and getattr(proc, "_root_pin_failed", False)
+                and proc.poll() is not None)
             or any(pid not in outside
                    for pid in failed_pids))
 
@@ -5448,6 +5766,53 @@ class SidecarSupervisor:
         return doubt
 
     @classmethod
+    def _group_holds_pre_pin_member(
+            cls, proc: subprocess.Popen) -> bool:
+        """True when the group may hold a pre-pin member.
+
+        A live member at the root's group number whose
+        starttime predates the pinned root cannot be
+        our descendant (210B): it is a leftover from
+        before the pid number was reused, and a killpg
+        would signal it with our tree (211B). Only a
+        proven live pre-pin member withholds the
+        group signal: the root identity is already
+        proven ours, so scan doubt keeps the 161B
+        terms and signals the group anyway rather
+        than degrading every sweep on a busy host.
+        No pin keeps the 88B terms. BaseException
+        propagates."""
+        pin = getattr(proc, "_root_starttime", None)
+        if pin is None or os.name != "posix":
+            return False
+        try:
+            entries = os.listdir("/proc")
+        except OSError:
+            logger.exception(
+                "dual-engine group scan failed; "
+                "signalling group on 161B terms")
+            return False
+        for entry in entries:
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            if pid == proc.pid:
+                continue
+            try:
+                parsed = cls._proc_stat(pid)
+            except Exception:
+                logger.exception(
+                    "dual-engine group scan entry read "
+                    "failed; continuing scan")
+                continue
+            if parsed is None or parsed[2] != proc.pid:
+                continue
+            if parsed[0] not in ("Z", "X", "x") \
+                    and parsed[3] < pin:
+                return True
+        return False
+
+    @classmethod
     def _signal_process_group(
             cls, proc: subprocess.Popen, sig: int) -> None:
         """Signal the child's whole process group (POSIX) plus
@@ -5494,10 +5859,19 @@ class SidecarSupervisor:
                     "failed; withholding group signal")
                 root_reused = True
             if not root_reused:
-                try:
-                    os.killpg(proc.pid, sig)
-                except (ProcessLookupError, PermissionError,
-                        OSError):
+                # Pre-pin group member (211B): 210B
+                # closed capture adoption for a leftover
+                # member from before the root pid number
+                # was reused, but the killpg below still
+                # signalled it with our tree. A proven
+                # live pre-pin member withholds the
+                # killpg; the root is signalled
+                # individually here and the captured
+                # descendants below, the standing verdict
+                # reports not-killed for anything
+                # uncaptured, and the reap retry heals.
+                # No pin keeps the 88B terms.
+                if cls._group_holds_pre_pin_member(proc):
                     try:
                         proc.send_signal(sig)
                     except (OSError, AttributeError):
@@ -5507,6 +5881,20 @@ class SidecarSupervisor:
                                 proc.kill()
                             else:
                                 proc.terminate()
+                else:
+                    try:
+                        os.killpg(proc.pid, sig)
+                    except (ProcessLookupError,
+                            PermissionError, OSError):
+                        try:
+                            proc.send_signal(sig)
+                        except (OSError, AttributeError):
+                            with contextlib.suppress(
+                                    OSError, AttributeError):
+                                if sig == _SIGKILL:
+                                    proc.kill()
+                                else:
+                                    proc.terminate()
             # Snapshot doubt (187B twin): the group signal
             # above already went out; a failed snapshot
             # read skips only this attempt's individual
@@ -5703,6 +6091,21 @@ class SidecarSupervisor:
                 doubt = True
                 continue
             if parsed is None or parsed[2] != proc.pid:
+                continue
+            # Pre-pin member (211B): a member started
+            # before the pinned root cannot be our
+            # descendant (210B), so it neither stands
+            # the verdict nor proves the group ours;
+            # counting it wedged the verdict forever
+            # after our tree died beside the leftover.
+            # A same-tick member still counts (208B),
+            # a failed entry above still doubts, and
+            # no pin keeps the 88B terms.
+            pin = getattr(proc, "_root_starttime", None)
+            if pin is not None and parsed[3] < pin:
+                # It explains the killpg(0) success
+                # without standing the verdict.
+                found_member = True
                 continue
             found_member = True
             if parsed[0] not in ("Z", "X", "x"):
@@ -6237,7 +6640,7 @@ class SidecarSupervisor:
                 self._startup_deadline - time.monotonic())
             if verify_timeout <= 0:
                 raise SidecarError(
-                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    ErrorCode.SIDECAR_STARTUP_TIMEOUT,
                     "sidecar did not become ready before startup "
                     "timeout",
                 )
@@ -6425,7 +6828,7 @@ class SidecarSupervisor:
             if proc.poll() is None:
                 contained = self._contain_verify_proc(proc, reader)
                 raise SidecarError(
-                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    ErrorCode.SIDECAR_STARTUP_TIMEOUT,
                     f"cannot execute Node runtime ({source}) "
                     f"{executable!r}: --version timed out after "
                     f"{verify_timeout:g} seconds"
@@ -6535,7 +6938,7 @@ class SidecarSupervisor:
         # as through the estop pause (137B) and backoff wait
         # (138B): those waits freed, but this segment still
         # blocked the monitor thread in the ready/handshake
-        # waits below -- startup_timeout_s default 10s,
+        # waits below -- startup_timeout_s default 20s,
         # configurable to 3600s -- while the reap tick lives
         # in the monitor loop it never returns to until the
         # respawn installs, so an orphan standing beside the
@@ -6723,7 +7126,7 @@ class SidecarSupervisor:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise SidecarError(
-                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    ErrorCode.SIDECAR_STARTUP_TIMEOUT,
                     "sidecar did not become ready before startup timeout",
                 )
             # Hard-bounded handshake segment (57B): the direct
@@ -6756,7 +7159,7 @@ class SidecarSupervisor:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise SidecarError(
-                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    ErrorCode.SIDECAR_STARTUP_TIMEOUT,
                     "sidecar did not become ready before "
                     "startup timeout",
                 )
@@ -6773,12 +7176,23 @@ class SidecarSupervisor:
                     timeout=min(0.05, handshake_remaining))
             if handshake_thread.is_alive():
                 raise SidecarError(
-                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    ErrorCode.SIDECAR_STARTUP_TIMEOUT,
                     "sidecar did not become ready before startup "
                     "timeout",
                 )
             if "error" in handshake_box:
-                raise handshake_box["error"]
+                handshake_error = handshake_box["error"]
+                if isinstance(handshake_error, SidecarTimeout):
+                    # The handshake ran out of the startup
+                    # budget: timeout-class, not a request
+                    # timeout -- the first-start retry keys on
+                    # this code.
+                    raise SidecarError(
+                        ErrorCode.SIDECAR_STARTUP_TIMEOUT,
+                        "sidecar did not become ready before "
+                        "startup timeout",
+                    ) from handshake_error
+                raise handshake_error
             handshake = handshake_box.get("result")
             if handshake["sidecar_version"] != SIDECAR_VERSION or (
                 handshake["pid"] != proc.pid
@@ -6969,7 +7383,7 @@ class SidecarSupervisor:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise SidecarError(
-                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    ErrorCode.SIDECAR_STARTUP_TIMEOUT,
                     "sidecar did not become ready before startup timeout",
                 )
             try:
@@ -8199,7 +8613,7 @@ class SidecarSupervisor:
         stop) fences the old reaper by the generation
         bump above, then sits in the verify wait and the
         spawn ready/handshake wait -- startup_timeout_s
-        default 10s, configurable to 3600s; the 139B
+        default 20s, configurable to 3600s; the 139B
         spawn tick only ran when a monitor respawn set
         the reap generation -- and the install fence
         kills behind them, with nobody capturing or
@@ -8434,6 +8848,15 @@ class SidecarSupervisor:
         return any(
             self._survivor_standing(candidate)
             for candidate in candidates)
+
+    def _startup_survivor_standing(self) -> bool:
+        """Kill survivor standing after a startup attempt: the
+        timeout retry must not spawn beside it (the FAILED
+        landing's cleanup reaper owns it instead)."""
+        with self._lock:
+            candidates = [self._child, self._spawning_child,
+                          *self._survivors]
+        return self._any_survivor_standing(candidates)
 
     def _prune_survivors_locked(self) -> None:
         """Drop measured-dead survivors; caller holds _lock.
@@ -9573,9 +9996,13 @@ class SidecarSupervisor:
         def budget_exhausted() -> bool:
             now = time.monotonic()
             with self._lock:
+                # Effective window (see SidecarConfig): slow
+                # timeout failures must not slide their stamps
+                # out of the window before the budget exhausts,
+                # or respawn is unbounded in count.
                 while self._restart_times and (
                     now - self._restart_times[0]
-                    > self._config.restart_window_s
+                    > self._config.effective_restart_window_s()
                 ):
                     self._restart_times.popleft()
                 return (

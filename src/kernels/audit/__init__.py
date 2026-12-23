@@ -17,7 +17,8 @@ from functools import partial
 from src.common.env_parse import env_int
 from src.common.chunking import chunked_batches
 from src.common.hash_chain import HASH_ALGORITHMS, DEFAULT_HASH_ALG
-from .durability import configure_audit_durability
+from .durability import configure_audit_durability, vacuum_into
+from src.common.atomic_write import atomic_write_json, exclusive_file_lock
 from .hashutil import canonical_json, event_payload
 from . import verification as _verification
 from . import chain_key as _chain_key
@@ -89,11 +90,25 @@ class AuditDiskFullError(AuditStorageError):
 
 
 class AuditCorruptionError(AuditStorageError):
-    """Raised when the audit DB or WAL is found corrupt or suffers an I/O error
-    (SQLITE_CORRUPT / SQLITE_IOERR). The faulty files are quarantined for
-    forensics (never deleted) and -- if a transaction-consistent backup exists --
-    restored, but the triggering write is never blindly retried into a worse
-    state."""
+    """Raised only for CONFIRMED corruption (SQLITE_CORRUPT / SQLITE_NOTADB
+    re-verified by ``PRAGMA integrity_check``). The faulty files are
+    quarantined for forensics (never deleted); a verified backup is restored
+    or a new segment is anchored past the quarantined tail, so the store is
+    left with a live connection. The triggering write is NOT applied."""
+
+
+class AuditIOError(AuditStorageError):
+    """Transient I/O fault (SQLITE_IOERR, e.g. quota EDQUOT/Errno 122, or an
+    unconfirmed corruption report whose integrity re-check came back ok).
+    The database file is NOT quarantined and the connection stays open:
+    the write fails closed and a later write succeeds once the disk does."""
+
+
+class AuditUnavailableError(AuditStorageError):
+    """The store has no live connection right now (quarantine/reopen failed,
+    e.g. the disk is still unwritable). Carries the reason; the next call
+    after the backoff window retries opening instead of failing forever on
+    a closed handle."""
 
 
 # How long SQLite waits on the write lock before reporting SQLITE_BUSY.
@@ -258,23 +273,186 @@ def _storage_settings() -> Dict[str, Any]:
     }
 
 
-# --- transient-fault recovery (see AuditStore._write_with_retry) ------------
+# --- periodic audit backup generation ---------------------------------------
+# Corruption recovery (below) can restore ``<db>.backup`` only after verifying
+# it, but until 2026-12-23 NOTHING generated that file periodically: the daily
+# whole-data-dir archive (src/backup/auto_backup.py, restic/age) is encrypted
+# and day-stale, so it is not a live restore source, and the quarantine
+# incident found ``restored_from_backup=None``. This is the missing producer,
+# deliberately NOT a second backup system: it reuses the one snapshot
+# primitive (durability.vacuum_into, the same VACUUM INTO the backup manager
+# calls), the one verification probe (_probe_db_file, the same verdict the
+# recovery path trusts), the one atomic-write/lock authority
+# (src.common.atomic_write), and the existing background maintenance tick
+# (_maybe_prune -> _prune_now) as its scheduler -- no new thread, no new
+# scheduler, no dual write. The installed file is exactly the path recovery
+# already reads (``<db>.backup`` / AUDIT_DB_BACKUP_PATH); older generations
+# rotate to ``<backup>.1`` .. ``<backup>.<keep-1>`` for forensics.
+#
+# Safety contract:
+#   * snapshot to a temp sibling, verify (integrity_check + chain_state tail
+#     reconciled against audit_events), only then atomic-replace the restore
+#     source -- a torn/corrupt snapshot is never installed;
+#   * never rewind: a snapshot whose tail seq is behind the current verified
+#     backup is refused (installing it would reuse seq on restore and fork
+#     the chain -- the same rule recovery applies to stale backups);
+#   * transient failure (quota IOERR/FULL, busy) backs off exponentially,
+#     keeps the previous verified backup untouched, never quarantines, and
+#     never reports success -- status carries ok=False + last_error;
+#   * retention is bounded by generation count AND age, and the newest
+#     (current) backup is never pruned.
+_DEFAULT_BACKUP_INTERVAL_SEC = 900
+_DEFAULT_BACKUP_KEEP = 3
+_DEFAULT_BACKUP_MAX_AGE_DAYS = 30
+_BACKUP_BACKOFF_BASE_SEC = 60.0
+_BACKUP_BACKOFF_MAX_SEC = 3600.0
+
+
+def _backup_settings() -> Dict[str, Any]:
+    """Resolve periodic-backup policy once per store (env-configurable).
+
+    ``interval`` is the minimum seconds between successful backups (the
+    maintenance tick that drives it is itself throttled, so the effective
+    floor is the retention interval); ``keep`` bounds total generations
+    including the current restore source; ``max_age_days`` prunes rotated
+    generations older than that (0 disables age pruning; the current backup
+    is exempt either way).
+    """
+    enabled_raw = os.environ.get("JARVIS_AUDIT_BACKUP_ENABLED", "1").strip()
+    enabled = enabled_raw.lower() not in ("0", "false", "no", "off")
+    return {
+        "enabled": enabled,
+        "interval": float(_env_int(
+            "JARVIS_AUDIT_BACKUP_INTERVAL_SEC",
+            _DEFAULT_BACKUP_INTERVAL_SEC, minimum=1)),
+        "keep": min(30, max(1, _env_int(
+            "JARVIS_AUDIT_BACKUP_KEEP", _DEFAULT_BACKUP_KEEP, minimum=1))),
+        "max_age_days": _env_int(
+            "JARVIS_AUDIT_BACKUP_MAX_AGE_DAYS",
+            _DEFAULT_BACKUP_MAX_AGE_DAYS),
+    }
+
+
+def _verify_backup_snapshot(path: str) -> Dict[str, Any]:
+    """Verdict on a candidate restore source: integrity + tail reconciliation.
+
+    Extends :func:`_probe_db_file` (integrity_check + chain_state tail, the
+    exact verdict corruption recovery trusts) with a cross-check that the
+    chain_state anchor agrees with the events actually present, so a file
+    whose anchor was torn away from its rows is never installed as the
+    restore source. Returns the probe dict plus ``verified`` (bool) and
+    ``verify_error`` (str | None). Read-only; never writes.
+    """
+    probe = _probe_db_file(path)
+    probe["verified"] = False
+    probe["verify_error"] = None
+    if probe["status"] != "ok":
+        probe["verify_error"] = (
+            f"integrity probe status={probe['status']!r} "
+            f"error={probe.get('error')!r}")
+        return probe
+    tail_seq = probe.get("tail_seq")
+    uri = pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+    conn = None
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+        conn.execute("PRAGMA query_only = ON")
+        row = conn.execute(
+            "SELECT seq, event_hash, link_hash FROM audit_events "
+            "ORDER BY seq DESC LIMIT 1").fetchone()
+        floor = None
+        try:
+            frow = conn.execute(
+                "SELECT pruned_through_seq FROM retention_state "
+                "WHERE id = 1").fetchone()
+            floor = int(frow[0]) if frow and frow[0] is not None else None
+        except sqlite3.Error:
+            floor = None
+    except sqlite3.Error as exc:
+        probe["verify_error"] = f"tail reconciliation failed: {exc}"
+        return probe
+    finally:
+        if conn is not None:
+            with contextlib.suppress(Exception):
+                conn.close()
+    if row is None:
+        # Empty chain: valid only as a genesis/anchored-segment snapshot.
+        # tail_seq None means no anchor row yet (fresh schema) -> tail 0.
+        if tail_seq is None:
+            probe["tail_seq"] = 0
+        elif floor is not None and tail_seq < floor:
+            probe["verify_error"] = (
+                f"chain_state tail {tail_seq} behind retention floor {floor}")
+            return probe
+        probe["verified"] = True
+        return probe
+    max_seq, max_hash, max_link = int(row[0]), row[1], row[2]
+    if tail_seq is None:
+        probe["verify_error"] = (
+            f"events present (max seq {max_seq}) but chain_state anchor "
+            f"missing; tail unverifiable")
+        return probe
+    if tail_seq < max_seq:
+        probe["verify_error"] = (
+            f"chain_state tail {tail_seq} behind max event seq {max_seq}")
+        return probe
+    if tail_seq == max_seq:
+        if probe.get("tail_hash") != max_hash:
+            probe["verify_error"] = (
+                f"chain_state tail_hash does not match event {max_seq} hash")
+            return probe
+        tail_link = probe.get("tail_link_hash")
+        if tail_link is not None and max_link is not None \
+                and tail_link != max_link:
+            probe["verify_error"] = (
+                f"chain_state tail_link_hash does not match event "
+                f"{max_seq} link_hash")
+            return probe
+    elif floor is None or tail_seq != floor:
+        # Anchor ahead of the rows is legitimate ONLY as a post-quarantine
+        # segment anchor (retention_state floor == anchor, marker not yet
+        # appended). Anything else is a torn/truncated tail.
+        probe["verify_error"] = (
+            f"chain_state tail {tail_seq} ahead of max event seq {max_seq} "
+            f"without matching retention floor {floor!r}")
+        return probe
+    probe["verified"] = True
+    return probe
+
+
+# --- storage-fault classification (see AuditStore._write_with_retry) --------
 # SQLite primary result codes, per https://sqlite.org/rescode.html
+# The ONE classification authority. Two disjoint classes:
+#   * TRANSIENT (BUSY/LOCKED/READONLY/IOERR/FULL): the file is presumed
+#     intact -- quota exhaustion (EDQUOT, Errno 122) surfaces as
+#     SQLITE_IOERR_WRITE (778), a full disk as SQLITE_FULL. Bounded backoff
+#     retry, then fail closed with a clear error. NEVER quarantine: moving a
+#     healthy evidence DB aside because the disk momentarily refused a write
+#     was the 2026-12-23 soak incident (integrity ok, chain gapless, yet
+#     quarantined six times).
+#   * CORRUPTION (CORRUPT/NOTADB): the file content itself is bad. Even then
+#     quarantine requires an integrity_check re-verification on a fresh
+#     read-only connection; an unconfirmed report never moves evidence.
 _SQLITE_BUSY = 5
 _SQLITE_LOCKED = 6
 _SQLITE_READONLY = 8
-# Storage faults the store KNOWS how to handle (as opposed to a generic data
-# error). FULL is retried (bounded) then fails closed; IOERR and CORRUPT are
-# handled by quarantine + clear error and are deliberately NOT blind-retried --
-# a corrupt DB retried in a loop can be driven into a *worse* state, so the
-# first sight of corruption moves the evidence aside and reports loudly.
 _SQLITE_IOERR = 10
 _SQLITE_CORRUPT = 11
 _SQLITE_FULL = 13
-_RETRYABLE_SQLITE_CODES = frozenset({
+_SQLITE_NOTADB = 26
+_TRANSIENT_SQLITE_CODES = frozenset({
     _SQLITE_BUSY, _SQLITE_LOCKED, _SQLITE_READONLY,
-    _SQLITE_FULL, _SQLITE_IOERR, _SQLITE_CORRUPT,
+    _SQLITE_IOERR, _SQLITE_FULL,
 })
+_CORRUPTION_SQLITE_CODES = frozenset({_SQLITE_CORRUPT, _SQLITE_NOTADB})
+# Back-compat name: codes the open/write retry loops know how to handle.
+_RETRYABLE_SQLITE_CODES = _TRANSIENT_SQLITE_CODES | _CORRUPTION_SQLITE_CODES
+_SQLITE_CODE_NAMES = {
+    _SQLITE_BUSY: "SQLITE_BUSY", _SQLITE_LOCKED: "SQLITE_LOCKED",
+    _SQLITE_READONLY: "SQLITE_READONLY", _SQLITE_IOERR: "SQLITE_IOERR",
+    _SQLITE_CORRUPT: "SQLITE_CORRUPT", _SQLITE_FULL: "SQLITE_FULL",
+    _SQLITE_NOTADB: "SQLITE_NOTADB",
+}
 # Rows per executemany batch when backfilling the cumulative link chain. Only
 # a constant factor -- the backfill stays in one transaction, see the comment
 # on _attempt_backfill_link_hashes.
@@ -283,48 +461,169 @@ _BACKFILL_CHUNK = 5000
 _MAX_WRITE_ATTEMPTS = 8
 _WRITE_RETRY_BASE_SEC = 0.02
 _WRITE_RETRY_MAX_DELAY_SEC = 0.5
+# Unavailable-sentinel reopen backoff: first retry after 1s, doubling to 30s.
+_REOPEN_BACKOFF_BASE_SEC = 1.0
+_REOPEN_BACKOFF_MAX_SEC = 30.0
+
+
+def _primary_sqlite_code(exc: Optional[BaseException]) -> Optional[int]:
+    """Primary result code of a sqlite exception (extended codes masked).
+
+    ``sqlite_errorcode`` may be extended (778 = SQLITE_IOERR_WRITE,
+    1546 = SQLITE_IOERR_*); classification is by primary code, but callers
+    keep the raw extended code for the quarantine marker / error text.
+    """
+    code = getattr(exc, "sqlite_errorcode", None) if exc is not None else None
+    return (code & 0xFF) if isinstance(code, int) else None
+
+
+def _is_closed_connection_error(exc: BaseException) -> bool:
+    return isinstance(exc, sqlite3.ProgrammingError) and (
+        "closed database" in str(exc).lower())
+
+
+def _probe_db_file(path: str, *, immutable: bool = False) -> Dict[str, Any]:
+    """Read-only verdict on a DB file: integrity + chain tail, never writes.
+
+    Returns ``status`` in {ok, corrupt, transient, missing}: ``ok`` only when
+    integrity_check returns exactly [('ok',)]; ``corrupt`` when it reports
+    damage or raises CORRUPT/NOTADB; ``transient`` when the probe itself hits
+    an I/O-class fault (inconclusive -- must not quarantine on it). The chain
+    tail (chain_state anchor) is read best-effort for segment anchoring.
+    ``immutable=True`` for quarantined evidence: no journal recovery, no
+    sidecar creation inside the forensic directory.
+    """
+    info: Dict[str, Any] = {
+        "status": "missing", "integrity": None, "tail_seq": None,
+        "tail_hash": None, "tail_link_hash": None, "error": None,
+        "error_code": None,
+    }
+    if not os.path.exists(path):
+        return info
+    uri = pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+    if immutable:
+        uri += "&immutable=1"
+    conn = None
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+        conn.execute("PRAGMA query_only = ON")
+        try:
+            row = conn.execute(
+                "SELECT last_seq, last_hash, last_link_hash "
+                "FROM chain_state WHERE id = 1").fetchone()
+            if row:
+                info["tail_seq"] = int(row[0])
+                info["tail_hash"] = row[1]
+                info["tail_link_hash"] = row[2] if len(row) > 2 else None
+        except sqlite3.Error:
+            pass  # tail is best-effort; integrity decides the verdict
+        rows = conn.execute("PRAGMA integrity_check").fetchall()
+        info["integrity"] = [str(r[0]) for r in rows][:5]
+        info["status"] = "ok" if rows == [("ok",)] else "corrupt"
+    except sqlite3.DatabaseError as exc:
+        info["error"] = str(exc)
+        info["error_code"] = getattr(exc, "sqlite_errorcode", None)
+        code = _primary_sqlite_code(exc)
+        info["status"] = (
+            "corrupt" if code in _CORRUPTION_SQLITE_CODES else "transient")
+    except (OSError, ValueError) as exc:
+        info["error"] = str(exc)
+        info["status"] = "transient"
+    finally:
+        if conn is not None:
+            with contextlib.suppress(Exception):
+                conn.close()
+    return info
+
+
+def _fsync_dir(path: str) -> None:
+    with contextlib.suppress(OSError):
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 def _quarantine_and_maybe_restore(
-    db_path: str, *, reason: str, backup_path: Optional[str] = None
+    db_path: str, *, reason: Any, backup_path: Optional[str] = None,
+    restore_backup: bool = True,
 ) -> Dict[str, Any]:
-    """Move the live audit DB / WAL / SHM files aside (preserving them for
-    forensics) and optionally restore from a transaction-consistent backup.
+    """Move the DB file SET aside for forensics; optionally restore a backup.
 
-    This is the fail-closed half of corruption recovery: the bad files are
-    NEVER deleted -- an operator must be able to inspect them -- they are merely
-    renamed into a ``.quarantine-<ts>`` directory. If ``backup_path`` points at
-    an existing file (e.g. one produced by ``snapshot_audit_db`` / ``VACUUM
-    INTO``), it is copied back into place so the store can resume on known-good
-    evidence; otherwise the store is left with no DB files and the caller must
-    decide policy (it still has the quarantined evidence to fall back to).
-
-    Returns a dict the caller turns into a clear error message.
+    The set is db + -wal + -shm + -journal (DELETE mode's hot journal must
+    travel with its DB, or the next DB at this path inherits a stranger's
+    journal and the quarantined DB loses its rollback record). A move
+    failure rolls the already-moved files back and raises -- a split set is
+    never silently left behind. ``QUARANTINE.json`` inside the directory and
+    a ``<db>.quarantined.json`` tombstone beside the original path record
+    why/when/what-tail, so a later restart segments instead of silently
+    starting a genesis chain. A backup is restored only after the caller
+    verified it (``restore_backup``); the copy is fsync'd.
     """
     import shutil  # local import keeps the hot path import-light
 
     quarantine_dir = f"{db_path}.quarantine-{int(time.time() * 1000)}"
-    os.makedirs(quarantine_dir, exist_ok=True)
-    quarantined: List[str] = []
-    for candidate in (db_path, db_path + "-wal", db_path + "-shm"):
-        if os.path.exists(candidate):
-            dest = os.path.join(quarantine_dir, os.path.basename(candidate))
-            try:
+    os.makedirs(quarantine_dir, exist_ok=False)
+    moved: List[Tuple[str, str]] = []
+    try:
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            candidate = db_path + suffix
+            if os.path.exists(candidate):
+                dest = os.path.join(
+                    quarantine_dir, os.path.basename(candidate))
                 shutil.move(candidate, dest)
-                quarantined.append(candidate)
-            except OSError:  # noqa: BLE001 - best effort; keep going
-                pass
+                moved.append((candidate, dest))
+    except OSError:
+        for candidate, dest in reversed(moved):
+            with contextlib.suppress(OSError):
+                shutil.move(dest, candidate)
+        with contextlib.suppress(OSError):
+            os.rmdir(quarantine_dir)
+        raise
     restored_from: Optional[str] = None
-    if backup_path and os.path.exists(backup_path):
+    restore_error: Optional[str] = None
+    if restore_backup and backup_path and os.path.exists(backup_path):
         try:
             shutil.copyfile(backup_path, db_path)
+            fd = os.open(db_path, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
             restored_from = backup_path
-        except OSError:  # noqa: BLE001 - restore failed; leave empty, report
-            pass
+        except OSError as exc:  # caller segments a fresh DB instead
+            restore_error = str(exc)
+            with contextlib.suppress(OSError):
+                os.unlink(db_path)
+    marker = {
+        "reason": reason,
+        "original_path": db_path,
+        "quarantine_dir": quarantine_dir,
+        "quarantined_files": [os.path.basename(d) for _, d in moved],
+        "restored_from_backup": restored_from,
+        "restore_error": restore_error,
+        "quarantined_at": time.time(),
+        "pid": os.getpid(),
+    }
+    for marker_path in (
+            os.path.join(quarantine_dir, "QUARANTINE.json"),
+            db_path + ".quarantined.json"):
+        try:
+            with open(marker_path, "w", encoding="utf-8") as fh:
+                json.dump(marker, fh, ensure_ascii=False, indent=2)
+                fh.flush()
+                os.fsync(fh.fileno())
+        except OSError:
+            pass  # marker is evidence aid; the move itself already landed
+    _fsync_dir(quarantine_dir)
+    _fsync_dir(os.path.dirname(os.path.abspath(db_path)))
     return {
         "quarantine_dir": quarantine_dir,
-        "quarantined": quarantined,
+        "quarantined": [c for c, _ in moved],
         "restored_from": restored_from,
+        "restore_error": restore_error,
+        "marker": marker,
     }
 
 
@@ -639,6 +938,19 @@ class AuditStore(Kernel):
         self._backup_path: str = backup_path
         # Last corruption-quarantine location, for operators/tests to inspect.
         self._last_quarantine_dir: Optional[str] = None
+        # Connection state machine: _conn is either a LIVE connection or
+        # None with _unavailable_reason set (never a closed handle -- the
+        # 2026-12-23 incident left a closed conn in the singleton and every
+        # later read/write died on ProgrammingError with no self-heal).
+        self._conn: Optional[sqlite3.Connection] = None
+        self._lease = None
+        self._unavailable_reason: Optional[str] = None
+        self._reopen_not_before = 0.0
+        self._reopen_backoff_sec = _REOPEN_BACKOFF_BASE_SEC
+        # Set when this DB is a post-quarantine segment / restored backup:
+        # surfaced in get_stats so ready can say segmented, not fake-green.
+        self._segmented_info: Optional[Dict[str, Any]] = None
+        self._recovering = False
         self._writer_token: Optional[int] = None
         # NOTE: the "last fencing token this writer_id held" is process-global
         # (see fencing._LEASE_LAST_TOKEN), NOT a per-instance attribute, because
@@ -691,6 +1003,12 @@ class AuditStore(Kernel):
         # database header: a legacy file created with auto_vacuum=NONE stays
         # pending until a VACUUM migration succeeds.
         self._storage = _storage_settings()
+        # Periodic backup producer state (see _backup_settings). Status is
+        # seeded from the sidecar / existing backup file so a restart neither
+        # re-backs-up immediately nor reports "never" over a real backup.
+        self._backup_cfg = _backup_settings()
+        self._backup_guard = threading.Lock()
+        self._backup_status: Dict[str, Any] = self._load_backup_status()
         self._auto_vacuum_pending = False
         self._auto_vacuum_next_attempt = 0.0
         self._auto_vacuum_warned = False
@@ -707,7 +1025,7 @@ class AuditStore(Kernel):
         self._rebind_cond = threading.Condition()
         self._write_inflight = 0
         self._rebinding = False
-        self._init_db()
+        self._open_with_recovery()
 
     # ------------------------------------------------------------------ #
     # Singleton env rebind (CI shard-2 audit race, second recurrence)
@@ -796,6 +1114,8 @@ class AuditStore(Kernel):
                     self._db_path = replacement._db_path
                     self._backup_path = replacement._backup_path
                     self._last_quarantine_dir = replacement._last_quarantine_dir
+                    self._segmented_info = replacement._segmented_info
+                    self._unavailable_reason = replacement._unavailable_reason
                     self._conn = replacement._conn
                     self._lease = replacement._lease
                     self._keyed_history = replacement._keyed_history
@@ -804,6 +1124,9 @@ class AuditStore(Kernel):
                         replacement._auto_vacuum_next_attempt)
                     self._auto_vacuum_warned = replacement._auto_vacuum_warned
                     self._retention_last_check = 0.0
+                    self._backup_cfg = replacement._backup_cfg
+                    with self._backup_guard:
+                        self._backup_status = replacement._backup_status
                 self._follow_fence_connection(old_conn)
                 # old_conn is deliberately not closed here: a fence lease or
                 # a get_audit_connection() caller may still hold it, and
@@ -901,26 +1224,27 @@ class AuditStore(Kernel):
                 self._conn.execute("BEGIN IMMEDIATE")
                 self._apply_schema()
                 break
-            except sqlite3.OperationalError as exc:
-                code = getattr(exc, "sqlite_errorcode", None)
-                # sqlite_errorcode may be an EXTENDED result code (e.g. 1546 =
-                # SQLITE_IOERR_*), while _RETRYABLE_SQLITE_CODES holds the
-                # primary codes (10 = SQLITE_IOERR). Comparing the raw value
-                # made every IOERR skip the retry loop below: measured while
-                # re-opening a crash.db left by a hard-killed writer, where the
-                # first journal-mode switch raises IOERR 1546 and the same
-                # open succeeds ~0.5s later. Mask to the primary code so the
-                # bounded retry actually applies (it still re-raises after the
-                # last attempt, so a genuinely broken disk is not hidden).
-                if code is not None:
-                    code &= 0xFF
-                if code not in _RETRYABLE_SQLITE_CODES:
+            except sqlite3.DatabaseError as exc:
+                # DatabaseError, not just OperationalError: CORRUPT (11) and
+                # NOTADB (26) arrive as plain DatabaseError and previously
+                # escaped every disposition path. Classification is by
+                # primary code (extended codes like 778/1546 masked).
+                code = _primary_sqlite_code(exc)
+                if code in _CORRUPTION_SQLITE_CODES:
+                    # No blind retry into a bad file; _open_with_recovery
+                    # re-verifies with integrity_check before quarantining.
+                    with contextlib.suppress(Exception):
+                        if self._conn is not None:
+                            self._conn.close()
+                    self._conn = None
+                    raise
+                if code not in _TRANSIENT_SQLITE_CODES:
                     raise
                 last = exc
-                try:
-                    self._conn.close()
-                except Exception:  # noqa: BLE001
-                    pass
+                with contextlib.suppress(Exception):
+                    if self._conn is not None:
+                        self._conn.close()
+                self._conn = None
                 if attempt + 1 < _MAX_WRITE_ATTEMPTS:
                     time.sleep(
                         min(_WRITE_RETRY_BASE_SEC * (2 ** attempt),
@@ -932,6 +1256,8 @@ class AuditStore(Kernel):
         # Q3.5 (fencing): the single-writer lease lives in the audit DB itself,
         # so the fence check and the append are atomic on the same connection.
         self._lease = SqliteWriterLease(self._conn)
+        self._unavailable_reason = None
+        self._reopen_backoff_sec = _REOPEN_BACKOFF_BASE_SEC
         self._detect_auto_vacuum()
 
     def _detect_auto_vacuum(self) -> None:
@@ -1090,129 +1416,428 @@ class AuditStore(Kernel):
             (last_seq, last_hash),
         )
 
+    def _close_conn_quietly(self):
+        """Close and forget the current handle; returns the old handle.
+
+        After this, ``self._conn is None`` -- the store never carries a
+        closed connection object (the closed-handle singleton was the
+        2026-12-23 permanent-degraded mechanism).
+        """
+        old = self._conn
+        if old is not None:
+            with contextlib.suppress(Exception):
+                old.rollback()
+            with contextlib.suppress(Exception):
+                old.close()
+        self._conn = None
+        self._writer_token = None
+        return old
+
+    def _set_unavailable(self, reason: str) -> None:
+        """Enter the unavailable sentinel state with reopen backoff."""
+        self._conn = None
+        self._unavailable_reason = reason
+        self._reopen_not_before = time.time() + self._reopen_backoff_sec
+        self._reopen_backoff_sec = min(
+            self._reopen_backoff_sec * 2, _REOPEN_BACKOFF_MAX_SEC)
+        logger.error("audit store unavailable: %s", reason)
+
+    def _ensure_connection(self) -> None:
+        """Guarantee a live connection or raise AuditUnavailableError.
+
+        This is the self-heal gate every entry point passes: after a failed
+        quarantine/reopen the store retries opening once the backoff window
+        passes, so a disk that recovers brings audit back without a process
+        restart.
+        """
+        if self._conn is not None:
+            return
+        if time.time() < self._reopen_not_before:
+            raise AuditUnavailableError(
+                f"audit store unavailable ({self._unavailable_reason}); "
+                f"reopen retry after backoff db={self._db_path}")
+        try:
+            self._open_with_recovery()
+        except AuditUnavailableError:
+            raise
+        except Exception as exc:
+            self._set_unavailable(f"reopen failed: {exc}")
+            raise AuditUnavailableError(
+                f"audit store unavailable: reopen failed ({exc}) "
+                f"db={self._db_path}") from exc
+
     def _reopen(self) -> None:
-        """Drop the connection and establish a fresh one.
+        """Drop the connection and establish a fresh one (fence follows).
 
         Needed because a SQLITE_READONLY fault poisons the *connection*, not
         the statement: retrying on the same handle keeps failing (measured),
-        while a new handle succeeds. (Historically the "cannot initialise
-        the WAL shared-memory file" kind; DELETE mode has no -shm, but a
-        readonly file or a poisoned handle still needs a fresh connection.)
-        Schema creation is idempotent, so re-running ``_init_db`` is safe --
-        this never rewrites existing evidence.
+        while a new handle succeeds. On failure the store enters the
+        unavailable sentinel (``_conn is None`` + backoff) instead of
+        keeping the closed handle.
         """
+        old = self._close_conn_quietly()
         try:
-            self._conn.close()
-        except Exception:  # noqa: BLE001 - the handle may already be unusable
-            pass
-        self._writer_token = None
-        self._init_db()
+            self._open_with_recovery()
+        except Exception as exc:
+            self._set_unavailable(f"reopen failed: {exc}")
+            raise
+        self._follow_fence_connection(old)
 
-    def _handle_storage_corruption(self, code: int, exc: BaseException) -> None:
-        """Handle a SQLITE_CORRUPT / SQLITE_IOERR fault WITHOUT blind retry.
+    def _pending_segment_anchor(self) -> Optional[Dict[str, Any]]:
+        """Segment info when the DB file is gone but quarantine evidence
+        remains (tombstone and/or quarantine directory). Restarting into a
+        silent genesis chain would fake a green ready over a broken chain,
+        so the new DB anchors past the quarantined tail instead."""
+        tombstone_path = self._db_path + ".quarantined.json"
+        quarantine_dir = None
+        tail_seq = tail_hash = tail_link = None
+        if os.path.exists(tombstone_path):
+            with contextlib.suppress(Exception):
+                with open(tombstone_path, encoding="utf-8") as fh:
+                    marker = json.load(fh)
+                quarantine_dir = marker.get("quarantine_dir")
+                reason = marker.get("reason") or {}
+                if isinstance(reason, dict):
+                    tail_seq = reason.get("tail_seq")
+                    tail_hash = reason.get("tail_hash")
+                    tail_link = reason.get("tail_link_hash")
+        if quarantine_dir is None:
+            parent = os.path.dirname(os.path.abspath(self._db_path))
+            prefix = os.path.basename(self._db_path) + ".quarantine-"
+            with contextlib.suppress(OSError):
+                candidates = sorted(
+                    os.path.join(parent, name)
+                    for name in os.listdir(parent)
+                    if name.startswith(prefix)
+                    and os.path.isdir(os.path.join(parent, name)))
+                if candidates:
+                    quarantine_dir = candidates[-1]
+        if quarantine_dir is None and not os.path.exists(tombstone_path):
+            return None
+        if tail_seq is None and quarantine_dir:
+            probe = _probe_db_file(
+                os.path.join(
+                    quarantine_dir, os.path.basename(self._db_path)),
+                immutable=True)
+            tail_seq = probe.get("tail_seq")
+            tail_hash = probe.get("tail_hash")
+            tail_link = probe.get("tail_link_hash")
+        return {
+            "kind": "segment_after_quarantine",
+            "quarantine_dir": quarantine_dir,
+            "tail_seq": tail_seq,
+            "tail_hash": tail_hash,
+            "tail_link_hash": tail_link,
+            "gap_unknown": tail_seq is None,
+            "restored_from": None,
+        }
 
-        Called from ``_write_with_retry`` the FIRST time corruption is seen. It
-        closes the poisoned handle, quarantines the evidence files, attempts a
-        restore-from-backup, and then RAISES :class:`AuditCorruptionError` so the
-        caller's fail-closed policy decides what to do next. It never retries the
-        transaction (that could deepen the corruption) and never silently
-        succeeds -- a corrupt store must be made visible, not looped over.
+    def _anchor_segment(self, seg: Dict[str, Any]) -> None:
+        """Anchor a fresh segment DB past the quarantined tail.
+
+        Reuses the retention-floor mechanism (the existing prefix-anchor
+        authority): retention_state records everything up to the anchor as
+        the pruned/quarantined prefix and chain_state points at the same
+        tail, so the next append gets seq=tail+1 with prev=tail hash --
+        seq is never reused, the chain never forks, and verification anchors
+        at the floor exactly as it does after retention pruning. When the
+        quarantined tail is unreadable, a timestamp-epoch anchor with an
+        explicit QUARANTINED tombstone hash marks the gap as unknown
+        instead of fabricating a genesis (recovery.py I3: no second
+        genesis, separate anchor, no seq reuse).
         """
-        label = {
-            _SQLITE_CORRUPT: "SQLITE_CORRUPT",
-            _SQLITE_IOERR: "SQLITE_IOERR",
-        }.get(code, f"sqlite-code-{code}")
+        if seg.get("tail_seq") is not None:
+            base_seq = int(seg["tail_seq"])
+            base_hash = seg.get("tail_hash")
+            base_link = seg.get("tail_link_hash")
+        else:
+            base_seq = int(time.time() * 1000)
+            base_hash = (
+                f"QUARANTINED:{seg.get('quarantine_dir')}:unknown-tail")
+            base_link = None
+            seg["gap_unknown"] = True
+        seg["anchor_seq"] = base_seq
+        seg["anchor_hash"] = base_hash
+        self._conn.execute("BEGIN IMMEDIATE")
         try:
-            self._conn.rollback()
-        except Exception:  # noqa: BLE001 - best-effort
-            pass
+            self._conn.execute(
+                "INSERT INTO retention_state (id, pruned_through_seq, "
+                "pruned_through_hash, pruned_through_link_hash, "
+                "pruned_events, pruned_at) VALUES (1, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET "
+                "pruned_through_seq = excluded.pruned_through_seq, "
+                "pruned_through_hash = excluded.pruned_through_hash, "
+                "pruned_through_link_hash = "
+                "excluded.pruned_through_link_hash, "
+                "pruned_events = excluded.pruned_events, "
+                "pruned_at = excluded.pruned_at",
+                (base_seq, base_hash, base_link, base_seq, time.time()))
+            self._conn.execute(
+                "INSERT INTO chain_state (id, last_seq, last_hash, "
+                "last_link_hash) VALUES (1, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET "
+                "last_seq = excluded.last_seq, "
+                "last_hash = excluded.last_hash, "
+                "last_link_hash = excluded.last_link_hash",
+                (base_seq, base_hash, base_link))
+            self._conn.commit()
+        except Exception:
+            with contextlib.suppress(Exception):
+                self._conn.rollback()
+            raise
+
+    def _append_segment_marker(self, seg: Dict[str, Any]) -> None:
+        """Write the explicit gap/segment marker as the segment's first
+        event. Failure does not undo recovery (the retention anchor and
+        tombstone already mark the gap); it is recorded as marker_pending."""
         try:
-            self._conn.close()
-        except Exception:  # noqa: BLE001 - handle may already be unusable
-            pass
-        self._writer_token = None
-        info = _quarantine_and_maybe_restore(
-            self._db_path, reason=label, backup_path=self._backup_path)
-        self._last_quarantine_dir = info.get("quarantine_dir")
-        if info.get("restored_from"):
-            # Best-effort: bring the store back online on the restored backup so
-            # a still-running process can keep appending instead of dying.
+            self._log_event_locked(
+                AuditEventType.STATE_CHANGE, "audit-store", AuditScope.L0,
+                "success",
+                {"audit_segment_gap": {
+                    k: seg.get(k) for k in (
+                        "kind", "quarantine_dir", "tail_seq", "tail_hash",
+                        "anchor_seq", "gap_unknown", "restored_from",
+                        "backup_tail_seq", "stale_backup_not_restored",
+                        "trigger")}},
+                None)
+        except Exception:  # noqa: BLE001 - recovery already landed
+            seg["marker_pending"] = True
+            logger.warning(
+                "audit segment marker append failed (gap still anchored) "
+                "db=%s quarantine=%s", self._db_path,
+                seg.get("quarantine_dir"), exc_info=True)
+
+    def _open_with_recovery(self) -> None:
+        """Open the DB, recovering from confirmed corruption / quarantine.
+
+        Outcomes: live connection on the original file; live connection on
+        a verified restored backup; live connection on a new segment
+        anchored past the quarantined tail; or a raised clear error with
+        the unavailable sentinel set. Never a closed connection.
+        """
+        if not os.path.exists(self._db_path):
+            seg = self._pending_segment_anchor()
+            if seg is not None:
+                self._init_db()
+                self._anchor_segment(seg)
+                self._segmented_info = seg
+                self._last_quarantine_dir = seg.get("quarantine_dir")
+                self._append_segment_marker(seg)
+                return
+        try:
+            self._init_db()
+        except sqlite3.DatabaseError as exc:
+            if _primary_sqlite_code(exc) in _CORRUPTION_SQLITE_CODES:
+                self._recover_from_corruption(
+                    _primary_sqlite_code(exc), exc)
+                return
+            raise
+        if self._segmented_info is None:
+            # A tombstone beside a live DB means this chain is a segment /
+            # restored backup from an earlier quarantine: keep reporting
+            # segmented instead of fake-green after a restart.
+            seg = self._pending_segment_anchor()
+            if seg is not None:
+                self._segmented_info = seg
+                self._last_quarantine_dir = seg.get("quarantine_dir")
+
+    def _recover_from_corruption(
+            self, code: int, exc: Optional[BaseException]
+    ) -> Dict[str, Any]:
+        """Disposition for a corruption report. Quarantine ONLY on
+        integrity_check confirmation; every exit leaves a live connection
+        or the unavailable sentinel, never a closed handle."""
+        if self._recovering:
+            self._set_unavailable(
+                "corruption reported during corruption recovery")
+            raise AuditUnavailableError(
+                f"audit store unavailable: nested corruption recovery "
+                f"db={self._db_path}")
+        self._recovering = True
+        try:
+            old_conn = self._close_conn_quietly()
+            probe = _probe_db_file(self._db_path)
+            label = _SQLITE_CODE_NAMES.get(code, f"sqlite-code-{code}")
+            reason = {
+                "trigger": label,
+                "trigger_code": code,
+                "extended_code": getattr(
+                    exc, "sqlite_errorcode", None) if exc else None,
+                "error": str(exc) if exc else None,
+                "integrity_check": probe.get("integrity"),
+                "probe_status": probe.get("status"),
+                "tail_seq": probe.get("tail_seq"),
+                "tail_hash": probe.get("tail_hash"),
+                "tail_link_hash": probe.get("tail_link_hash"),
+            }
+            if probe["status"] != "corrupt":
+                # NOT confirmed (healthy file, or the probe itself hit a
+                # transient I/O fault): evidence stays exactly where it is.
+                try:
+                    self._init_db()
+                except Exception as reopen_exc:
+                    self._set_unavailable(
+                        f"reopen after unconfirmed {label} failed: "
+                        f"{reopen_exc}")
+                    raise AuditUnavailableError(
+                        f"audit store unavailable: reopen after "
+                        f"unconfirmed {label} failed ({reopen_exc}) "
+                        f"db={self._db_path}") from reopen_exc
+                self._follow_fence_connection(old_conn)
+                raise AuditIOError(
+                    f"audit corruption report ({label}) NOT confirmed by "
+                    f"integrity_check (probe={probe['status']}); evidence "
+                    f"was NOT quarantined and the store reopened on the "
+                    f"original file. The triggering write was NOT applied. "
+                    f"db={self._db_path}") from exc
+            # Confirmed corruption. A backup is live-restored only when it
+            # verifies AND does not rewind seq past the quarantined tail
+            # (restoring a stale backup would reuse seq and fork the
+            # chain); a stale verified backup is preserved and the store
+            # segments past the quarantined tail instead.
+            backup_probe = (
+                _probe_db_file(self._backup_path)
+                if self._backup_path else {"status": "missing"})
+            q_tail = probe.get("tail_seq")
+            b_tail = backup_probe.get("tail_seq")
+            restore = backup_probe["status"] == "ok" and (
+                q_tail is None or (b_tail is not None and b_tail >= q_tail))
+            stale_backup = (
+                backup_probe["status"] == "ok" and not restore)
             try:
-                self._reopen()
-            except sqlite3.Error:
-                pass
+                info = _quarantine_and_maybe_restore(
+                    self._db_path, reason=reason,
+                    backup_path=self._backup_path,
+                    restore_backup=restore)
+            except OSError as qexc:
+                self._set_unavailable(f"quarantine failed: {qexc}")
+                raise AuditUnavailableError(
+                    f"audit store unavailable: confirmed corruption "
+                    f"({label}) but quarantine failed ({qexc}); evidence "
+                    f"left in place db={self._db_path}") from qexc
+            self._last_quarantine_dir = info.get("quarantine_dir")
+            seg: Dict[str, Any] = {
+                "kind": ("restored_from_backup" if info.get("restored_from")
+                         else "segment_after_quarantine"),
+                "quarantine_dir": info.get("quarantine_dir"),
+                "trigger": label,
+                "tail_seq": q_tail,
+                "tail_hash": probe.get("tail_hash"),
+                "tail_link_hash": probe.get("tail_link_hash"),
+                "backup_tail_seq": b_tail,
+                "restored_from": info.get("restored_from"),
+                "stale_backup_not_restored": (
+                    self._backup_path if stale_backup else None),
+                "gap_unknown": q_tail is None,
+            }
+            try:
+                self._init_db()
+                if not info.get("restored_from"):
+                    self._anchor_segment(seg)
+                self._segmented_info = seg
+            except Exception as reopen_exc:
+                self._set_unavailable(
+                    f"quarantined to {info.get('quarantine_dir')} but "
+                    f"reopen failed: {reopen_exc}")
+                raise AuditUnavailableError(
+                    f"audit store unavailable: confirmed corruption "
+                    f"({label}) quarantined under "
+                    f"{info.get('quarantine_dir')!r} but reopen failed "
+                    f"({reopen_exc}) db={self._db_path}") from reopen_exc
+            self._follow_fence_connection(old_conn)
+            self._append_segment_marker(seg)
+            if self._conn is None:
+                raise AuditUnavailableError(
+                    f"audit store unavailable: {self._unavailable_reason} "
+                    f"db={self._db_path}")
+            info["segment"] = seg
+            return info
+        finally:
+            self._recovering = False
+
+    def _handle_storage_corruption(
+            self, code: int, exc: Optional[BaseException] = None) -> None:
+        """Write-path disposition: recover, then fail the triggering write
+        closed with AuditCorruptionError (it was NOT applied, NOT retried).
+        Unconfirmed reports surface as AuditIOError from recovery."""
+        info = self._recover_from_corruption(code, exc)
+        seg = info.get("segment") or {}
         raise AuditCorruptionError(
-            f"audit store corruption detected ({label}) on {self._db_path}. "
+            f"audit store corruption confirmed "
+            f"({_SQLITE_CODE_NAMES.get(code, code)}) on {self._db_path}. "
             f"The faulty files were quarantined (NOT deleted) under "
             f"{info.get('quarantine_dir')!r} for forensics; "
-            f"restored_from_backup={info.get('restored_from')!r}. "
-            f"AuditCorruptionError means the triggering write was NOT applied "
-            f"and was NOT silently retried."
-        ) from exc
+            f"restored_from_backup={info.get('restored_from')!r}; "
+            f"segment_anchor_seq={seg.get('anchor_seq')!r}; "
+            f"gap_unknown={seg.get('gap_unknown')!r}. The store is back "
+            f"online on a live connection; the triggering write was NOT "
+            f"applied and was NOT silently retried.") from exc
 
     def check_storage_health(self) -> bool:
-        """Detect DB corruption WITHOUT writing.
+        """Detect DB corruption WITHOUT writing an event.
 
-        Runs ``PRAGMA integrity_check(1)``. Returns True on a healthy database.
-        Raises :class:`AuditCorruptionError` if SQLite reports corruption or an
-        I/O error -- either as an exception or as non-"ok" ``integrity_check``
-        output -- so a corrupt store is surfaced as a CLEAR error rather than a
-        raw ``sqlite3`` exception or a silent ``ok=True``.
+        Transient I/O faults raise AuditIOError (never quarantine);
+        confirmed corruption runs the same recovery state machine as the
+        write path and then raises AuditCorruptionError, leaving a live
+        connection behind.
         """
-        try:
-            rows = self._conn.execute("PRAGMA integrity_check(1)").fetchall()
-        except sqlite3.DatabaseError as exc:
-            code = getattr(exc, "sqlite_errorcode", None)
-            if code in (_SQLITE_CORRUPT, _SQLITE_IOERR):
-                raise AuditCorruptionError(
-                    f"audit store corruption detected on {self._db_path} "
-                    f"(sqlite code {code})."
-                ) from exc
-            raise
+        self._ensure_connection()
+        for healed in (False, True):
+            try:
+                rows = self._conn.execute(
+                    "PRAGMA integrity_check(1)").fetchall()
+                break
+            except sqlite3.ProgrammingError as exc:
+                if healed or not _is_closed_connection_error(exc):
+                    raise
+                self._reopen()  # closed-handle self-heal, once
+            except sqlite3.DatabaseError as exc:
+                code = _primary_sqlite_code(exc)
+                if code in _CORRUPTION_SQLITE_CODES:
+                    self._handle_storage_corruption(code, exc)
+                if code in _TRANSIENT_SQLITE_CODES:
+                    raise AuditIOError(
+                        f"audit storage health check hit a transient I/O "
+                        f"fault ({_SQLITE_CODE_NAMES.get(code, code)}); "
+                        f"evidence NOT quarantined db={self._db_path}"
+                    ) from exc
+                raise
         if rows != [("ok",)]:
-            raise AuditCorruptionError(
-                f"audit store corruption detected on {self._db_path} "
-                f"(PRAGMA integrity_check={rows!r})."
-            )
+            self._handle_storage_corruption(
+                _SQLITE_CORRUPT,
+                sqlite3.DatabaseError(
+                    f"PRAGMA integrity_check={rows!r}"))
         return True
 
     def _write_with_retry(self, attempt_fn, name=None, continuous_lock=False):
-        """Run one write transaction, recovering from transient SQLite faults.
+        """Run one write transaction under the storage-fault classification.
 
-        Why this exists (measured, not guessed): with several processes opening
-        the same database at once, SQLite intermittently answers
-        SQLITE_READONLY ("attempt to write a readonly database", code 8) while
-        the WAL shared-memory file is being created or torn down by a peer.
-        Six concurrent processes hit it in 2-4 runs out of 12. It is NOT
-        recoverable by retrying on the same connection -- the handle is
-        poisoned -- so the retry re-opens it.
+        TRANSIENT faults (BUSY/LOCKED/READONLY/IOERR/FULL -- quota EDQUOT
+        surfaces as IOERR_WRITE 778) are retried with bounded backoff after
+        rollback, then fail closed with a clear error; the file is never
+        quarantined and the connection stays live, so the next write
+        succeeds once the disk does. READONLY additionally reopens (the
+        handle, not the statement, is poisoned).
 
-        Why retrying cannot duplicate evidence:
-          * only BUSY / LOCKED / READONLY are retried, and SQLite raises all
-            three while acquiring a lock or preparing a statement, i.e. before
-            any row of this transaction has been applied;
-          * the transaction is still rolled back first, so if it was open at
-            all it is discarded whole;
-          * therefore a retry re-runs a transaction that provably committed
-            nothing -- it cannot create a duplicate event or burn a seq number.
+        CORRUPTION faults (CORRUPT/NOTADB, plain DatabaseError -- not
+        OperationalError) are not blind-retried: they go to
+        _handle_storage_corruption, which quarantines ONLY after an
+        integrity_check re-verification and always leaves a live
+        connection (restored backup or anchored segment) or the
+        unavailable sentinel.
 
-        Any other failure (a data error, a disk error, a denied lease) still
-        propagates on the first attempt, unchanged and fail-closed.
+        A closed-handle ProgrammingError self-heals: reopen once and retry
+        the attempt once. Retry cannot duplicate evidence: the transaction
+        is rolled back first, so a retry re-runs a transaction that
+        provably committed nothing.
 
-        LOCK HANDLING (F-05): the append lock is held for the duration of ONE
-        attempt and for the connection clean-up that follows a retryable error,
-        then RELEASED during the backoff sleep. Previously the lock was held for
-        the whole backoff window, so a busy/locked storm froze every other
-        writer -- and every governed action that needs the evidence channel --
-        for the entire retry. Callers that must hold the lock continuously for
-        the whole operation (the cumulative-link backfill, which must not let a
-        concurrent append write a broken chain mid-flight) pass
-        ``continuous_lock=True``; that preserves the invariant at the cost of
-        blocking other writers during a (rare) backoff.
+        LOCK HANDLING (F-05): the append lock is held for ONE attempt and
+        its clean-up, then RELEASED during backoff sleep (continuous_lock
+        callers keep it throughout).
         """
         # A write initiated after AUDIT_DB_PATH moved must land in the new
-        # database; one already in flight (including retry backoff, where
-        # the append lock is released) must finish in the old one. The
+        # database; one already in flight must finish in the old one. The
         # rebind waits on _write_inflight, so count this whole call.
         self._rebind_to_env_if_changed()
         with self._rebind_cond:
@@ -1220,55 +1845,57 @@ class AuditStore(Kernel):
         last: Optional[BaseException] = None
         label = name or getattr(attempt_fn, "__name__", "attempt")
         lock_held = False
+        healed_closed = False
+        attempt = 0
         try:
             if continuous_lock:
                 self._lock.acquire()
                 lock_held = True
-            for attempt in range(_MAX_WRITE_ATTEMPTS):
+            while attempt < _MAX_WRITE_ATTEMPTS:
                 if not continuous_lock:
                     self._lock.acquire()
                     lock_held = True
                 try:
+                    self._ensure_connection()
                     _t0 = time.perf_counter()
                     try:
                         result = attempt_fn()
                     finally:
                         _record_lock_hold(time.perf_counter() - _t0, label)
                     return result
-                except sqlite3.OperationalError as exc:
-                    code = getattr(exc, "sqlite_errorcode", None)
-                    # Same extended-vs-primary trap as _init_db: 1546 is
-                    # SQLITE_IOERR_* (primary 10). Unmasked, corruption handling
-                    # below was skipped entirely.
-                    if code is not None:
-                        code &= 0xFF
-                    if code not in _RETRYABLE_SQLITE_CODES:
+                except sqlite3.ProgrammingError as exc:
+                    if healed_closed or not _is_closed_connection_error(exc):
+                        raise
+                    healed_closed = True
+                    logger.warning(
+                        "audit connection was closed; reopening once "
+                        "db=%s", self._db_path)
+                    self._reopen()
+                    continue
+                except sqlite3.DatabaseError as exc:
+                    code = _primary_sqlite_code(exc)
+                    if code in _CORRUPTION_SQLITE_CODES:
+                        self._handle_storage_corruption(code, exc)
+                    if code not in _TRANSIENT_SQLITE_CODES:
                         raise
                     last = exc
-                    # Connection clean-up happens WHILE the lock is held, so no
-                    # other thread can touch self._conn mid-recovery.
-                    try:
-                        self._conn.rollback()
-                    except Exception:  # noqa: BLE001 - best-effort cleanup
-                        pass
+                    attempt += 1
+                    # Clean-up WHILE the lock is held, so no other thread
+                    # can touch self._conn mid-recovery.
+                    if self._conn is not None:
+                        with contextlib.suppress(Exception):
+                            self._conn.rollback()
                     self._writer_token = None
-                    if code in (_SQLITE_CORRUPT, _SQLITE_IOERR):
-                        # Careful handling: a corrupt / I/O-errored database must
-                        # NOT be blind-retried into a worse state. Quarantine the
-                        # evidence and raise a clear error instead of looping.
-                        self._handle_storage_corruption(code, exc)
                     if code == _SQLITE_READONLY:
-                        try:
+                        with contextlib.suppress(Exception):
                             self._reopen()
-                        except sqlite3.Error:
-                            pass  # the next attempt will try to re-open again
                 finally:
                     if lock_held and not continuous_lock:
                         self._lock.release()
                         lock_held = False
-                if attempt + 1 < _MAX_WRITE_ATTEMPTS:
+                if attempt < _MAX_WRITE_ATTEMPTS:
                     time.sleep(
-                        min(_WRITE_RETRY_BASE_SEC * (2 ** attempt),
+                        min(_WRITE_RETRY_BASE_SEC * (2 ** (attempt - 1)),
                             _WRITE_RETRY_MAX_DELAY_SEC)
                     )
         finally:
@@ -1277,18 +1904,25 @@ class AuditStore(Kernel):
             with self._rebind_cond:
                 self._write_inflight -= 1
                 self._rebind_cond.notify_all()
-        # Exhausted the retry budget. FULL means "the disk is genuinely full":
-        # we retried (in case space freed up) and now fail closed with a CLEAR
-        # error so evidence is never silently dropped.
-        code = getattr(last, "sqlite_errorcode", None) if last is not None else None
-        if code is not None:
-            code &= 0xFF  # primary code, see the mask note in _init_db
+        # Exhausted the retry budget: fail closed with a CLEAR error so
+        # evidence is never silently dropped. Connection and file are
+        # untouched -- space freeing up makes the next write succeed.
+        code = _primary_sqlite_code(last)
         if code == _SQLITE_FULL:
             raise AuditDiskFullError(
-                "audit store write failed: the database or its disk is full "
-                f"(SQLITE_FULL). No event was persisted, so the audit chain is "
-                f"incomplete and this failure is reported fail-closed rather "
-                f"than silently dropping evidence. db={self._db_path}"
+                "audit store write failed: the database or its disk is "
+                "full (SQLITE_FULL). No event was persisted, so the audit "
+                "chain is incomplete and this failure is reported "
+                f"fail-closed rather than silently dropping evidence. "
+                f"db={self._db_path}"
+            ) from last
+        if code == _SQLITE_IOERR:
+            raise AuditIOError(
+                "audit store write failed: transient I/O error "
+                "(SQLITE_IOERR, e.g. disk quota exceeded) persisted "
+                "through bounded retries. No event was persisted; the "
+                "database was NOT quarantined and the connection stays "
+                f"open for the next write. db={self._db_path}"
             ) from last
         raise last
 
@@ -2174,6 +2808,317 @@ class AuditStore(Kernel):
         # append-only store still leaves a growing ``-wal`` and a legacy DB still
         # needs its one-time auto_vacuum migration.
         self._maybe_maintain_storage(conn)
+        # Periodic verified backup of the restore source, on this same
+        # background maintenance tick (no new thread/scheduler). Due-check
+        # and backoff live in _maybe_backup; failures never raise here.
+        self._maybe_backup()
+
+    # -- periodic backup producer -------------------------------------------
+    # Interface for ready/observability (shard B reads this): get_stats()
+    # carries a "backup" dict, also returned verbatim by backup_status():
+    #   enabled: bool            producer on (env + backup_path configured)
+    #   backup_path: str         restore-source path recovery reads
+    #   ok: bool                 last attempt succeeded AND a verified
+    #                            backup is installed (False before the
+    #                            first success / after a failed attempt)
+    #   last_backup_at: float|None   epoch of last verified install
+    #   last_backup_seq: int|None    chain tail seq of that backup
+    #   last_backup_hash: str|None   chain tail hash of that backup
+    #   last_attempt_at: float|None  epoch of last attempt (any outcome)
+    #   last_error: str|None         why the last attempt did not install
+    #   consecutive_failures: int
+    #   next_attempt_at: float|None  backoff / interval gate for next run
+    #   interval_sec / keep / max_age_days: effective policy
+    #   generations: int         files currently retained (incl. current)
+    # The same dict (minus generations) is persisted atomically to
+    # "<backup_path>.json" so status survives restart; the backup file
+    # itself remains the only restore source -- the sidecar is observability,
+    # never trusted for recovery decisions (recovery re-probes the file).
+
+    def _backup_sidecar_path(self) -> Optional[str]:
+        return f"{self._backup_path}.json" if self._backup_path else None
+
+    def _load_backup_status(self) -> Dict[str, Any]:
+        cfg = self._backup_cfg
+        status: Dict[str, Any] = {
+            "enabled": bool(cfg["enabled"] and self._backup_path),
+            "backup_path": self._backup_path,
+            "ok": False,
+            "last_backup_at": None,
+            "last_backup_seq": None,
+            "last_backup_hash": None,
+            "last_attempt_at": None,
+            "last_error": None,
+            "consecutive_failures": 0,
+            "next_attempt_at": None,
+            "interval_sec": cfg["interval"],
+            "keep": cfg["keep"],
+            "max_age_days": cfg["max_age_days"],
+        }
+        if not self._backup_path:
+            return status
+        sidecar = self._backup_sidecar_path()
+        try:
+            with open(sidecar, encoding="utf-8") as fh:
+                saved = json.load(fh)
+            if isinstance(saved, dict):
+                for key in ("ok", "last_backup_at", "last_backup_seq",
+                            "last_backup_hash", "last_attempt_at",
+                            "last_error", "consecutive_failures",
+                            "next_attempt_at"):
+                    if key in saved:
+                        status[key] = saved[key]
+        except (OSError, ValueError):
+            pass  # missing/corrupt sidecar: seed from the backup file below
+        if status["last_backup_at"] is None and os.path.exists(
+                self._backup_path):
+            # A backup installed by an earlier build/process with no sidecar
+            # (or a lost sidecar): report its real mtime/tail, verified by
+            # the same probe recovery uses -- never invent freshness.
+            probe = _verify_backup_snapshot(self._backup_path)
+            if probe["verified"]:
+                with contextlib.suppress(OSError):
+                    status["last_backup_at"] = os.path.getmtime(
+                        self._backup_path)
+                status["last_backup_seq"] = probe.get("tail_seq")
+                status["last_backup_hash"] = probe.get("tail_hash")
+                status["ok"] = True
+        return status
+
+    def backup_status(self) -> Dict[str, Any]:
+        """Current periodic-backup status (see interface note above)."""
+        with self._backup_guard:
+            status = dict(self._backup_status)
+        status["generations"] = len(self._backup_generation_paths())
+        return status
+
+    def _backup_generation_paths(self) -> List[str]:
+        """Retained backup files, newest first: current, .1, .2, ..."""
+        if not self._backup_path:
+            return []
+        paths = []
+        if os.path.exists(self._backup_path):
+            paths.append(self._backup_path)
+        idx = 1
+        while os.path.exists(f"{self._backup_path}.{idx}"):
+            paths.append(f"{self._backup_path}.{idx}")
+            idx += 1
+        return paths
+
+    def _persist_backup_status(self) -> None:
+        sidecar = self._backup_sidecar_path()
+        if not sidecar:
+            return
+        with self._backup_guard:
+            payload = dict(self._backup_status)
+        try:
+            atomic_write_json(sidecar, payload)
+        except Exception:  # noqa: BLE001 - observability must not fail backup
+            logger.warning(
+                "audit backup status sidecar write failed on %s",
+                sidecar, exc_info=True)
+
+    def _maybe_backup(self) -> None:
+        """Due-check wrapper for the maintenance tick; never raises."""
+        try:
+            if not self._backup_cfg["enabled"] or not self._backup_path:
+                return
+            now = time.time()
+            with self._backup_guard:
+                status = dict(self._backup_status)
+            next_at = status.get("next_attempt_at")
+            if next_at is not None and now < float(next_at):
+                return
+            last = status.get("last_backup_at")
+            if last is not None and now - float(last) < \
+                    self._backup_cfg["interval"]:
+                return
+            self.run_backup_now()
+        except Exception:  # noqa: BLE001 - maintenance must not break appends
+            logger.warning(
+                "audit periodic backup tick failed on %s; previous verified "
+                "backup retained", self._db_path, exc_info=True)
+
+    def run_backup_now(self, *, force: bool = False) -> Dict[str, Any]:
+        """Generate + verify + install one audit backup; return its status.
+
+        ``force`` bypasses the interval/backoff gates (operator/test entry);
+        the periodic tick calls without it. Never raises for storage faults
+        and never quarantines: a failed attempt (quota IOERR/FULL, busy,
+        corrupt source, stale snapshot) leaves the previous verified backup
+        installed, records ok=False + last_error, and backs off. Success
+        means the snapshot passed integrity + tail reconciliation, did not
+        rewind seq behind the current verified backup, and was atomically
+        installed at ``backup_path`` -- the exact file corruption recovery
+        probes before restoring.
+        """
+        if not self._backup_path:
+            return self.backup_status()
+        if not force:
+            now = time.time()
+            with self._backup_guard:
+                next_at = self._backup_status.get("next_attempt_at")
+            if next_at is not None and now < float(next_at):
+                return self.backup_status()
+        # One producer across processes: a peer already backing up is not an
+        # error and must not queue a second full copy behind it.
+        try:
+            lock_ctx = exclusive_file_lock(
+                f"{self._backup_path}.lock", timeout=0,
+                description="audit backup")
+            lock_ctx.__enter__()
+        except TimeoutError:
+            return self.backup_status()
+        except Exception as exc:  # noqa: BLE001 - record, back off, no raise
+            return self._record_backup_failure(f"backup lock failed: {exc}")
+        try:
+            return self._run_backup_locked()
+        finally:
+            with contextlib.suppress(Exception):
+                lock_ctx.__exit__(None, None, None)
+
+    def _record_backup_failure(self, error: str) -> Dict[str, Any]:
+        now = time.time()
+        with self._backup_guard:
+            failures = int(
+                self._backup_status.get("consecutive_failures") or 0) + 1
+            backoff = min(
+                _BACKUP_BACKOFF_BASE_SEC * (2 ** (failures - 1)),
+                _BACKUP_BACKOFF_MAX_SEC)
+            self._backup_status.update({
+                "ok": False,
+                "last_attempt_at": now,
+                "last_error": error,
+                "consecutive_failures": failures,
+                "next_attempt_at": now + backoff,
+            })
+        logger.warning(
+            "audit backup attempt failed on %s (failure %d, retry in %.0fs): "
+            "%s; previous verified backup retained, evidence NOT quarantined",
+            self._db_path, failures, backoff, error)
+        self._persist_backup_status()
+        return self.backup_status()
+
+    def _run_backup_locked(self) -> Dict[str, Any]:
+        tmp_path = (
+            f"{self._backup_path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}")
+        try:
+            # Transaction-consistent online snapshot (VACUUM INTO, the one
+            # snapshot primitive) -- never a bare copy of the live DB.
+            vacuum_into(self._db_path, tmp_path)
+            # fsync the snapshot before it can become the restore source.
+            fd = os.open(tmp_path, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            probe = _verify_backup_snapshot(tmp_path)
+            if not probe["verified"]:
+                return self._record_backup_failure(
+                    f"snapshot verification failed: {probe['verify_error']}")
+            new_tail = probe.get("tail_seq")
+            existing = (
+                _verify_backup_snapshot(self._backup_path)
+                if os.path.exists(self._backup_path) else None)
+            if existing is not None and existing["verified"]:
+                old_tail = existing.get("tail_seq")
+                if new_tail is not None and old_tail is not None \
+                        and new_tail < old_tail:
+                    # Never rewind the restore source: restoring a rewound
+                    # backup would reuse seq and fork the chain.
+                    return self._record_backup_failure(
+                        f"snapshot tail seq {new_tail} behind current "
+                        f"verified backup tail {old_tail}; refusing to "
+                        f"rewind restore source")
+                self._rotate_backup_generations()
+            # Atomic install: recovery either sees the old verified backup
+            # or the new verified one, never a partial file.
+            os.replace(tmp_path, self._backup_path)
+            tmp_path = None
+            _fsync_dir(os.path.dirname(os.path.abspath(self._backup_path)))
+            self._prune_backup_generations()
+            now = time.time()
+            with self._backup_guard:
+                self._backup_status.update({
+                    "ok": True,
+                    "last_backup_at": now,
+                    "last_backup_seq": new_tail,
+                    "last_backup_hash": probe.get("tail_hash"),
+                    "last_attempt_at": now,
+                    "last_error": None,
+                    "consecutive_failures": 0,
+                    "next_attempt_at": now + self._backup_cfg["interval"],
+                })
+            self._persist_backup_status()
+            return self.backup_status()
+        except Exception as exc:  # noqa: BLE001 - transient or not, no raise
+            # Quota IOERR/FULL, busy, corrupt source, read-only dir: all are
+            # "this attempt did not install", never quarantine, never fake
+            # success. Corruption disposition belongs to the write/health
+            # path, which re-verifies before moving any evidence.
+            code = _primary_sqlite_code(exc)
+            label = _SQLITE_CODE_NAMES.get(code, type(exc).__name__)
+            return self._record_backup_failure(f"{label}: {exc}")
+        finally:
+            if tmp_path is not None:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_path)
+
+    def _rotate_backup_generations(self) -> None:
+        """Shift current -> .1 -> .2 ... bounded by keep (hardlink first).
+
+        Hardlinking the current backup to .1 before the atomic replace means
+        the restore source path is never absent and no second full copy is
+        written; filesystems without hardlinks fall back to a copy via a
+        temp sibling. Generations at/over the keep bound are dropped here;
+        age pruning runs after install in _prune_backup_generations.
+        """
+        keep = self._backup_cfg["keep"]
+        if keep <= 1:
+            return
+        # Drop generations that would fall beyond the bound after rotation.
+        idx = keep - 1
+        while os.path.exists(f"{self._backup_path}.{idx}"):
+            with contextlib.suppress(OSError):
+                os.unlink(f"{self._backup_path}.{idx}")
+            idx += 1
+        for idx in range(keep - 2, 0, -1):
+            src = f"{self._backup_path}.{idx}"
+            if os.path.exists(src):
+                os.replace(src, f"{self._backup_path}.{idx + 1}")
+        first = f"{self._backup_path}.1"
+        with contextlib.suppress(OSError):
+            os.unlink(first)
+        try:
+            os.link(self._backup_path, first)
+        except OSError:
+            import shutil  # local: fallback only, hot path stays import-light
+            staging = f"{first}.tmp-{os.getpid()}"
+            shutil.copyfile(self._backup_path, staging)
+            os.replace(staging, first)
+
+    def _prune_backup_generations(self) -> None:
+        """Bound retained generations by count and age; never the newest.
+
+        The current backup (the restore source) is exempt from both bounds:
+        pruning must never delete the latest verified backup, however old.
+        """
+        keep = self._backup_cfg["keep"]
+        max_age_days = self._backup_cfg["max_age_days"]
+        cutoff = (
+            time.time() - max_age_days * 86400 if max_age_days > 0 else None)
+        idx = 1
+        while os.path.exists(f"{self._backup_path}.{idx}"):
+            path = f"{self._backup_path}.{idx}"
+            too_many = idx >= keep
+            too_old = False
+            if cutoff is not None:
+                with contextlib.suppress(OSError):
+                    too_old = os.path.getmtime(path) < cutoff
+            if too_many or too_old:
+                with contextlib.suppress(OSError):
+                    os.unlink(path)
+            idx += 1
 
     # -- storage reclamation helpers ----------------------------------------
     def _wal_bytes(self) -> int:
@@ -2438,24 +3383,35 @@ class AuditStore(Kernel):
         # mandatory-evidence path needs that lock; at ten million rows it is
         # minutes. Reading a committed snapshot instead costs nothing and is
         # what an auditor actually wants: a consistent point-in-time view.
+        self._ensure_connection()
         conn = self._open_snapshot()
         if conn is None:
             # A read-only handle cannot recover a WAL that needs recovery, so
             # fall back to the shared connection (correct, but blocking).
             with self._lock:
-                return self._verify_integrity_on(self._conn)
+                try:
+                    return self._verify_integrity_on(self._conn)
+                except sqlite3.ProgrammingError as exc:
+                    if not _is_closed_connection_error(exc):
+                        raise
+                    self._reopen()
+                    return self._verify_integrity_on(self._conn)
         try:
             return self._verify_integrity_on(conn)
         except sqlite3.DatabaseError as exc:
-            # A corrupt / I/O-errored DB must surface as a CLEAR error, not a raw
-            # sqlite3 exception and not a silent "ok". This is the read-only
-            # mirror of the write-path corruption handling: detected, reported,
-            # and (crucially) not retried in a loop.
-            code = getattr(exc, "sqlite_errorcode", None)
-            if code in (_SQLITE_CORRUPT, _SQLITE_IOERR):
-                raise AuditCorruptionError(
-                    f"audit store corruption detected during verify_integrity "
-                    f"on {self._db_path} (sqlite code {code})."
+            # Clear classified error, never a silent ok: corruption codes
+            # are AuditCorruptionError, transient I/O codes AuditIOError
+            # (an I/O fault is not evidence of corruption).
+            code = _primary_sqlite_code(exc)
+            if code in _CORRUPTION_SQLITE_CODES:
+                conn.close()
+                with self._lock:
+                    self._handle_storage_corruption(code, exc)
+            if code in _TRANSIENT_SQLITE_CODES:
+                raise AuditIOError(
+                    f"audit verify_integrity hit a transient I/O fault "
+                    f"({_SQLITE_CODE_NAMES.get(code, code)}) on "
+                    f"{self._db_path}; evidence NOT quarantined."
                 ) from exc
             raise
         finally:
@@ -2668,26 +3624,50 @@ class AuditStore(Kernel):
     def _read_only(self, fn):
         """Run ``fn(conn)`` against a private pinned snapshot.
 
-        Every read path should come through here. Reading straight off
-        ``self._conn`` is not a shortcut, it is a different (and wrong) answer:
-        that is the WRITE connection, so a reader can observe rows from a
-        transaction that has not committed -- and in an audit store, observing
-        an event that is later rolled back is a false statement about history.
-        The snapshot is pinned, so multiple SELECTs inside ``fn`` agree.
-
-        Falls back to the shared connection under the append lock only when a
-        read-only handle cannot be opened at all (e.g. a WAL that needs
-        recovery) -- correct, but it blocks appends, hence last resort.
+        Falls back to the shared connection under the append lock only when
+        a read-only handle cannot be opened at all. A corruption fault on
+        either handle runs the recovery state machine (quarantine only on
+        integrity confirmation, live connection left behind) and raises
+        AuditCorruptionError for THIS read; the next read works on the
+        restored/segmented store. Transient I/O raises AuditIOError and
+        never quarantines. A closed handle self-heals once.
         """
         self._rebind_to_env_if_changed()
+        self._ensure_connection()
         conn = self._open_snapshot()
         if conn is None:
             with self._lock:
-                return fn(self._conn)
+                try:
+                    return fn(self._conn)
+                except sqlite3.ProgrammingError as exc:
+                    if not _is_closed_connection_error(exc):
+                        raise
+                    self._reopen()
+                    return fn(self._conn)
+                except sqlite3.DatabaseError as exc:
+                    self._disposition_read_fault(exc)
         try:
             return fn(conn)
-        finally:
+        except sqlite3.DatabaseError as exc:
             conn.close()
+            conn = None
+            self._disposition_read_fault(exc)
+        finally:
+            if conn is not None:
+                conn.close()
+
+    def _disposition_read_fault(self, exc):
+        """Classify a read-path DatabaseError; always raises."""
+        code = _primary_sqlite_code(exc)
+        if code in _CORRUPTION_SQLITE_CODES:
+            with self._lock:
+                self._handle_storage_corruption(code, exc)
+        if code in _TRANSIENT_SQLITE_CODES:
+            raise AuditIOError(
+                f"audit read hit a transient I/O fault "
+                f"({_SQLITE_CODE_NAMES.get(code, code)}); evidence NOT "
+                f"quarantined db={self._db_path}") from exc
+        raise exc
 
     @staticmethod
     def _begin_read_transaction(conn) -> bool:
@@ -3733,6 +4713,21 @@ class AuditStore(Kernel):
             "writer_epoch": writer_epoch,
             "lease_identity_mode": _lease_identity_mode(),
             "writer_fence_total": get_writer_fence_total(),
+            # Evidence state for ready: segmented (post-quarantine segment
+            # or restored backup, gap explicitly anchored) must not read
+            # as plain available/fake-green; unavailable carries the reason.
+            "evidence_status": (
+                "unavailable" if self._conn is None
+                else "segmented" if self._segmented_info
+                else "available"),
+            "quarantine_dir": self._last_quarantine_dir,
+            "segment": self._segmented_info,
+            "unavailable_reason": self._unavailable_reason,
+            # Periodic-backup status for ready (see backup_status interface):
+            # last_backup_at / last_backup_seq / ok / last_error /
+            # next_attempt_at. A stale or failed backup must be visible
+            # here, never hidden behind evidence_status="available".
+            "backup": self.backup_status(),
         }
 
 
@@ -4051,11 +5046,17 @@ def _classify_write_error(error: Optional[BaseException]) -> str:
         return "disk_full"
     if isinstance(error, AuditCorruptionError):
         return "corruption"
-    code = getattr(error, "sqlite_errorcode", None) if error is not None else None
+    if isinstance(error, AuditUnavailableError):
+        return "unavailable"
+    if isinstance(error, AuditIOError):
+        return "io_error"
+    code = _primary_sqlite_code(error)
     if code in (_SQLITE_BUSY, _SQLITE_LOCKED, _SQLITE_READONLY):
         return "db_locked"
     if code == _SQLITE_IOERR:
         return "io_error"
+    if code in _CORRUPTION_SQLITE_CODES:
+        return "corruption"
     return type(error).__name__ if error is not None else "unknown"
 
 
@@ -4176,7 +5177,9 @@ def get_audit_connection() -> "sqlite3.Connection":
     so the fence check and the audit append share ONE connection/transaction and
     are therefore atomic. The fence tables live in the same database file.
     """
-    return get_audit_store()._conn
+    store = get_audit_store()
+    store._ensure_connection()
+    return store._conn
 
 
 def log_event(

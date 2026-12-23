@@ -74,12 +74,12 @@ LEGACY_SURFACES: Dict[str, Dict[str, str]] = {
     "/v1/connection-center": {
         "id": "B-14",
         "authority": "connect_apps+vault",
-        "clear_condition": "B28 旧 16 路由：前端仍调用（2026-12-23 实测 "
-                           "ui2-clean 11 处 + console-src 10 处，清单 "
+        "clear_condition": "B28 旧 16 路由：界面已全迁 connect-apps "
+                           "账号面（2026-12-23 ui2 11 处 + console 10 处"
+                           " + 产物三面旧字面全零，清单 "
                            "docs/B28-FRONTEND-MIGRATION-20261223.md）；"
-                           "界面队列迁 connect-apps 账号面后观察归零"
-                           "（observation_gate 有效且零调用）才删，"
-                           "不提前硬删",
+                           "观察 epoch 后 gate 有效且零调用 + 静态十查"
+                           " + 回归 + Hughes 批准才删，不提前硬删",
     },
     "/v1/team": {
         "id": "B-17",
@@ -122,6 +122,16 @@ CONNECTION_CENTER_OPS: Tuple[Tuple[str, str], ...] = (
 #: 已知完整 op 清单的 legacy 面（gate 登记完整性对账用）。
 _KNOWN_SURFACE_OPS: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "/v1/connection-center": CONNECTION_CENTER_OPS,
+}
+
+#: legacy 面观察 epoch（Unix 秒）：调用方迁移落地时刻。此前调用是
+#: 迁移前预期流量，永久计入会使观察窗永远无法归零；gate 只计
+#: epoch 后调用（last_seen >= epoch），epoch 前调用如实单列
+#: pre_epoch_ops 不隐藏。epoch 后仍有调用（旧安装前端/外部客户端）
+#: 照常使 gate 无效。connection-center epoch = 界面三面全零产物
+#: 重建合并时刻 2026-12-23T12:54:22Z（integration 5e1daa536）。
+SURFACE_EPOCHS: Dict[str, float] = {
+    "/v1/connection-center": 1798030462.0,
 }
 
 _CALLER_CLASSES = ("browser", "desktop", "automation", "sidecar", "unknown")
@@ -339,13 +349,21 @@ class ApiUsageStore:
             entry["first_seen"] = min(entry["first_seen"], first)
             entry["last_seen"] = max(entry["last_seen"], last)
         called = set(ops)
+        # 观察窗内调用：有 epoch 的面只计 epoch 后（last_seen>=epoch），
+        # epoch 前调用不污染归零证据但在 surface 明细单列。
+        called_in_window = {
+            key for key, e in ops.items()
+            if e["last_seen"] >= SURFACE_EPOCHS.get(e["surface"], 0.0)
+        }
 
-        def _zero(registered: Iterable[Tuple[str, str]]) -> List[Dict[str, str]]:
+        def _zero(registered: Iterable[Tuple[str, str]],
+                  window: bool = False) -> List[Dict[str, str]]:
             if ledger_error is not None:
                 return []  # 不可读不读成零调用
+            seen = called_in_window if window else called
             return [
                 {"method": m, "template": t}
-                for m, t in sorted(set(registered)) if (m, t) not in called
+                for m, t in sorted(set(registered)) if (m, t) not in seen
             ]
 
         candidate_registered = sorted(set(candidate_ops))
@@ -354,6 +372,11 @@ class ApiUsageStore:
         for prefix, meta in LEGACY_SURFACES.items():
             mine = [e for e in ops.values() if e["surface"] == prefix]
             total = sum(e["count"] for e in mine)
+            epoch = SURFACE_EPOCHS.get(prefix)
+            window_mine = [
+                e for e in mine
+                if epoch is None or e["last_seen"] >= epoch]
+            pre_epoch_ops = len(mine) - len(window_mine)
             registered_here = {
                 op for op in legacy_registered if _under(op[1], prefix)}
             reasons: List[str] = []
@@ -363,7 +386,7 @@ class ApiUsageStore:
                 reasons.append("observation_not_started")
             if self._dropped:
                 reasons.append("dropped_writes")
-            if total > 0:
+            if window_mine:
                 reasons.append("calls_observed")
             known = _KNOWN_SURFACE_OPS.get(prefix)
             if known is not None:
@@ -375,6 +398,12 @@ class ApiUsageStore:
                 **meta,
                 "total_calls": total,
                 "called_ops": len(mine),
+                "observation_epoch": epoch,
+                "window_started_at": (
+                    max(epoch, started) if epoch and started
+                    else epoch or started),
+                "window_called_ops": len(window_mine),
+                "pre_epoch_ops": pre_epoch_ops,
                 "registered_ops": len(registered_here),
                 "observation_gate": {
                     "zero_call_evidence_valid": not reasons,
@@ -400,7 +429,7 @@ class ApiUsageStore:
                 "zero_call_ops": _zero(candidate_registered),
             },
             "legacy_surfaces": surfaces,
-            "legacy_zero_call_ops": _zero(legacy_registered),
+            "legacy_zero_call_ops": _zero(legacy_registered, window=True),
             "ops": sorted(ops.values(), key=lambda e: (-e["count"], e["template"])),
             "deletion_gate": "加速门（Hughes 2026-12-20）：静态零引用十查 + "
                              "运行时计数核对（实态如实、测试流量不冒充）+ "

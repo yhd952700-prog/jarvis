@@ -64,7 +64,7 @@ SECRET_PATTERN = re.compile(rb"(?<![A-Za-z0-9_\-])sk-[A-Za-z0-9_\-]{20,}")
 #: 可误报、且每次卫生门白读近百 MB；其完整性由下方双引擎哈希门
 #: 认版，不靠密钥扫描。
 SECRET_SCAN_SKIP_PREFIXES = ("runtime/", "runtime-node/", "go-engine/",
-                             "runtime-restic/")
+                             "runtime-restic/", "runtime-agent-desktop/")
 
 #: JS/TS 测试文件名（vendor 上游测试 / sidecar 测试泄漏）。与
 #: ``stage_payload.SOURCE_TEST_EXCLUDES`` 同口径：组装时排除、本门
@@ -116,6 +116,9 @@ REQUIRED_INSTALL_FILES = (
     "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json",  # B15 钉版 piece 本体
     "src/integrations/activepieces/runtime/runner.cjs",  # B15 piece runner
     "packaging/activepieces-manifest.json",  # B15 activepieces 钉版清单
+    "runtime-agent-desktop/agent-desktop.exe",  # 钉版 agent-desktop 1.4.1
+    "runtime-agent-desktop/LICENSE",        # agent-desktop Apache-2.0 全文
+    "packaging/agent-desktop-manifest.json",  # agent-desktop 钉版清单
 )
 
 #: 剪枝清单与运行期守卫（``stage_payload._prune_payload`` 产出）。

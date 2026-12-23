@@ -3231,6 +3231,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/capacity_budget.py Python judgement deleted (capacity-budget judgement (every budget a non-bool positive number, uncollected usage skipped, collected usage a non-bool number >= 0, usage above budget breaches, usage at or above budget * 0.9 warns, any breach blocks, else any warning throttles, else allow) moved to TS sole authority; adapter probes in old order staged per entry and extracts typed facts only, metric names never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-capacity-budget-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS capacity-budget judgement preserved (legacy entry order, NaN budget/usage quirks, exact rational numeric comparison, legacy budget * 0.9 double threshold with huge-int OverflowError, probe errors raise only where legacy raised them).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/capacity-budget-judgement.ts (IPC capacity.budget; Python adapter src/dual_engine/capacity_budget_judgement.py + src/common/capacity_budget.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-capacity-budget-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/disk_pressure.py Python judgement deleted (disk-full judgement (None false, AuditDiskFullError type name true, sqlite primary code FULL true / IOERR only with disk-full text and otherwise false outright, errno ENOSPC / EDQUOT true, else disk-full substrings decide) moved to TS sole authority; adapter probes in old order staged per phase and extracts typed facts only, exception text never crosses IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-disk-full-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS disk-full judgement preserved (legacy probe order and short-circuits, sqlite extended-code masking, IOERR no-text false outright, bool code/errno stored 0/1, platform EDQUOT flag, probe errors raise only where legacy raised them).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/disk-full-judgement.ts (IPC disk.full; Python adapter src/dual_engine/disk_full_judgement.py + src/common/disk_pressure.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-disk-full-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/date_parse.py Python judgement deleted (date-shape judgement (only complete year-month-day strings pass, routed dayfirst for the legacy slash d/m/Y shape and yearfirst for ISO / Y/M/D / compact YYYYMMDD / month-name shapes, everything else refused before dateutil ever sees it) moved to TS sole authority; adapter probes in old order and extracts typed facts only, date text itself never crosses IPC, dateutil parsing and aware-to-UTC conversion stay local, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
@@ -3289,6 +3319,51 @@
       ],
       "ported_into": "src/integrations/openclaw/ts_runtime/vendor/deps/libphonenumber-js",
       "pinned_in": "packaging/dual-engine-manifest.json"
+    },
+    {
+      "delete_old": "src/common/semver.py Python judgement deleted (strict semver parsing plus rollback legacy-target judgement (strict MAJOR.MINOR.PATCH canonical-form equality over PEP 440, full PEP 440 order comparison, unknown or unparseable conservatively legacy) moved to TS sole authority; adapter probes in old order and extracts typed facts only, original text never crosses IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-semver-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS semver judgement preserved (legacy probe order and short-circuits, strict canonical equality, PEP 440 order, unparseable conservatively legacy, int conversion limit order, probe errors raise only where legacy raised them).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/semver-judgement.ts (IPC semver.judgement; Python adapter src/dual_engine/semver_judgement.py + src/common/semver.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-semver-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/backup/dr_readiness.py Python judgement deleted (DR readiness judgement (status dict gate, no-local-backup/stale/unencrypted high findings, local_ready, restore-drill and offsite medium findings, ready only when local and offsite) moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, status payload never crosses IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-dr-readiness-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS DR readiness judgement preserved (legacy probe order and short-circuits, falsy latest/timestamp quirks, age max(0.0,...) NaN collapse, strict-greater exact limit comparison, restore identity gate, offsite probe sequence, probe errors raise only where legacy raised them).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/dr-readiness-judgement.ts (IPC dr.readiness; Python adapter src/dual_engine/dr_readiness_judgement.py + src/backup/dr_readiness.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-dr-readiness-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/intelligence/causal_world.py Python judgement deleted (causal identifiability guard and deterministic state sandbox verdicts moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, edge names/state keys/payload text never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-causal-world-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS causal-world judgement preserved (legacy probe order and short-circuits, reason accumulation order, strict sample floor, finite-number gate, per-delta nonnegative guard, probe errors raise only where legacy raised them; narrowing: string-subclass hash/eq overrides and Python recursion-limit exhaustion on deep graphs not reproduced).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/causal-world-judgement.ts (IPC causal.world; Python adapter src/dual_engine/causal_world_judgement.py + src/intelligence/causal_world.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-causal-world-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

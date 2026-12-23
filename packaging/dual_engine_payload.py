@@ -1008,6 +1008,11 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-pkce-verifier-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-pkce-verifier-judgement'),
     ('paperclip-multipart-form-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-multipart-form-judgement'),
     ('paperclip-canary-gate-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-canary-gate-judgement'),
+    ('paperclip-capacity-budget-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-capacity-budget-judgement'),
+    ('paperclip-disk-full-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-disk-full-judgement'),
+    ('paperclip-semver-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-semver-judgement'),
+    ('paperclip-dr-readiness-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-dr-readiness-judgement'),
+    ('paperclip-causal-world-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-causal-world-judgement'),
     ('paperclip-date-shape-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-date-shape-judgement'),
     ('paperclip-deep-research-tool-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-deep-research-tool-judgement'),
     ('paperclip-plugin-tool-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-plugin-tool-judgement'),
@@ -1673,7 +1678,12 @@ def payload_registration_dir_problems(
                        "restic-manifest.json",
                        # activepieces 钉版清单随包必备（B15），
                        # 同为登记件。
-                       "activepieces-manifest.json"}),
+                       "activepieces-manifest.json",
+                       # agent-desktop 钉版清单随包必备
+                       # （stage_payload REQUIRED_PAYLOAD_FILES），
+                       # 同为登记件；漏登记致 Windows payload
+                       # 组装拒绝出包（ci-am 2026-12-23）。
+                       "agent-desktop-manifest.json"}),
         ("compliance", {"DUAL-ENGINE-SBOM.json"}),
     )
     for rel_dir, allowed in surfaces:

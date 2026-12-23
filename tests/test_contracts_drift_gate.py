@@ -60,10 +60,14 @@ UI2_ENDPOINTS = (
     "/v1/dashboard/analytics",
     "/v1/employees",
     "/v1/goals",
+    # ci-am 2026-12-23: ui2 已真消费 workflows（作者源 2 处），
+    # 自 legacy-only 移入必查面，声明核查由 TYPE_TO_ENDPOINT
+    # WorkflowsPayload/WorkflowSummary 两行承担。
+    "/v1/workflows",
 )
 #: 只在旧面对照表里、ui2 未消费的端点：ui2 一旦新增消费须移入
 #: UI2_ENDPOINTS 并补声明核查，不许悄悄扩大未守面。
-LEGACY_ONLY_ENDPOINTS = ("/v1/workflows",)
+LEGACY_ONLY_ENDPOINTS = ()
 
 
 def _interface_bodies(text: str) -> dict[str, str]:

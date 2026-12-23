@@ -54,10 +54,10 @@ AUTHORITY_REGISTRY = {
         "connection_center": {
             "role": "legacy_readonly",
             "code": "src/integrations/connection_center.py + src/gateway/connection_center.py（/v1/connection-center 单条目）",
-            "write": "旧单条目写面保留兼容（ui2 工作台仍调用）；归属只写 DB 行；migrate_legacy_entries 已建（patch-zero s2）：启动自动+POST /v1/connect-apps/migrate-legacy 幂等迁多账号，材料复制校验、visible_bots 迁工具授权、旧条目保留只读投影",
-            "read": "内部执行调用方已迁账号面（notion/github/google/slack/状态判定，patch-zero s2）；旧条目读面剩 ui2 工作台+console ConnectionsPage+test_field/self_heal 聚合",
+            "write": "旧单条目写面保留兼容（界面已全迁账号面，观察窗内保留）；归属只写 DB 行；migrate_legacy_entries 已建（patch-zero s2）：启动自动+POST /v1/connect-apps/migrate-legacy 幂等迁多账号，材料复制校验、visible_bots 迁工具授权、旧条目保留只读投影",
+            "read": "内部执行调用方已迁账号面（notion/github/google/slack/状态判定，patch-zero s2）；旧条目读面剩 test_field/self_heal 聚合（ui2/console 已迁账号面）",
             "retain_reason": "存量旧条目与旧 API 调用方未清零（196 门）",
-            "clear_plan": "迁移入口与内部调用方迁移已落地（patch-zero s2）；复合凭证 wordpress/slack 账号面等价端点+catalog 目录已落地（B28 核销 docs/B28-ADAPTER-CONTRACT-20261223.md）；前端调用方全量清单+16 路由等价/缺口已登记 docs/B28-FRONTEND-MIGRATION-20261223.md（ui2 11 处+console 10 处），api_usage 观察 gate 已 fail-closed 守卫（损坏/登记不全不读成零）；等价缺口已处置（ownership/visible-bots/revoke-with-provider/test-field/whatsapp 成对账号面端点 2026-12-23）；剩余=界面队列迁 connect-apps 后观察归零，/v1/connection-center 16 路由与单条目写面再删；条件=前端迁移+观察证据",
+            "clear_plan": "迁移入口与内部调用方迁移已落地（patch-zero s2）；复合凭证 wordpress/slack 账号面等价端点+catalog 目录已落地（B28 核销 docs/B28-ADAPTER-CONTRACT-20261223.md）；前端调用方全量清单+16 路由等价/缺口已登记 docs/B28-FRONTEND-MIGRATION-20261223.md（ui2 11 处+console 10 处），api_usage 观察 gate 已 fail-closed 守卫（损坏/登记不全不读成零）；等价缺口已处置（ownership/visible-bots/revoke-with-provider/test-field/whatsapp 成对账号面端点 2026-12-23）；界面队列已全迁（ui2 11+console 10+产物三面旧字面全零 2026-12-23）；剩余=观察 epoch（2026-12-23T12:54:22Z）后 gate 有效零调用+静态十查+回归+Hughes 批准，/v1/connection-center 16 路由与单条目写面再删",
         },
         "connections_actions": {
             "role": "execution",

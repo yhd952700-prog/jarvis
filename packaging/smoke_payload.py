@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import socket
@@ -370,6 +371,37 @@ def _restic_check(payload: Path) -> Tuple[str, str]:
     return "PASS", f"restic version {found!r} verified"
 
 
+def _agent_desktop_check(payload: Path) -> Tuple[str, str]:
+    """agent-desktop 随包面冒烟门（ci-am 2026-12-23）：与 restic
+    同口径——此前冒烟完全不看 runtime-agent-desktop，payload 缺
+    exe/LICENSE、manifest 钉版漂移都能冒烟 PASS。跨平台核
+    manifest 钉版/许可证 + exe sha256 与清单 exe_sha256 一致
+    （完整性认版，不执行上游 exe）。"""
+    manifest_path = (payload / "packaging"
+                     / "agent-desktop-manifest.json")
+    exe = payload / "runtime-agent-desktop" / "agent-desktop.exe"
+    license_path = payload / "runtime-agent-desktop" / "LICENSE"
+    missing = [str(p.relative_to(payload)) for p in
+               (manifest_path, exe, license_path) if not p.is_file()]
+    if missing:
+        return "FAIL", f"runtime-agent-desktop missing: {', '.join(missing)}"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except ValueError:
+        return "FAIL", "agent-desktop-manifest.json unparseable"
+    pin = str(manifest.get("version") or "")
+    if pin != "1.4.1" or manifest.get("license") != "Apache-2.0":
+        return "FAIL", f"agent-desktop manifest pin drift: {pin!r}"
+    want = str(((manifest.get("archives") or {}).get("windows_amd64")
+                or {}).get("exe_sha256") or "")
+    if not want:
+        return "FAIL", "agent-desktop manifest exe_sha256 missing"
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    if digest != want:
+        return "FAIL", "bundled agent-desktop.exe sha256 != manifest pin"
+    return "PASS", f"agent-desktop {pin} manifest + exe sha256 verified"
+
+
 def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
     report: Dict[str, Any] = {"payload": str(payload), "steps": {}}
     if not (payload / "runtime" / "python.exe").is_file():
@@ -384,6 +416,11 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
     report["steps"]["restic_payload"] = restic_status
     report["steps"]["restic_detail"] = restic_detail
     if restic_status != "PASS":
+        return report, 1
+    ad_status, ad_detail = _agent_desktop_check(payload)
+    report["steps"]["agent_desktop_payload"] = ad_status
+    report["steps"]["agent_desktop_detail"] = ad_detail
+    if ad_status != "PASS":
         return report, 1
 
     data_dir = Path(tempfile.mkdtemp(prefix="jarvis-smoke-"))

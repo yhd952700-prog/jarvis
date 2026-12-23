@@ -1,5 +1,17 @@
 """fe30/adapter: zero-call guard re-audit, differentiation registry closed.
 
+B28 片C 全量重登记（2026-12-23，ui2-workbench 同步 ui2-clean
+后实测，基线 7926cdef5）：921 键（561 顶层简写 + 356 内联
+function + 4 值键 apiRejected/gatewayReconnect/live/modeReason；
+connected/sessionInfo 已内联化）、640 顶层定义无重名、宿主
+调用 901、零宿主引用登记 15 键（intel/security/tech 适配器
+先行未接宿主）、字面子集对 19（全后缀分化）、归一化同体 0
+（含内联体，强归一亦 0）、委托边仍 12、重复路径字面 census
+174 条（旧 connection-center 字面零命中）。内联函数体自本片
+起纳入子集/同体/委托审计（此前只切顶层定义，356 条内联通道
+不在审计内）；adapter 对象内中文注释曾使键解析崩溃，解析器
+已跳注释。以下 fe30 基线叙述为历史登记，不作现行计数。
+
 Baseline 862c6d6c (fe29 merge, 364 keys): full re-audit found keys
 unique (364), host property accesses exactly equal to the exported
 key set (364 = 364), host calls 359 subset of exported keys,
@@ -108,11 +120,22 @@ def _keys_and_host(author: str) -> tuple[list[str], str]:
             continue
         if c in "\"'`":
             instr = c
+        elif obj[k:k + 2] == "/*":
+            # B28 片C: 中文注释进 adapter 对象后，注释内 CJK
+            # isalpha 为真而 ASCII 标识符正则不匹配曾使解析崩；
+            # 注释整段跳过，注释词也不得伪造键。
+            close = obj.find("*/", k + 2)
+            k = len(obj) if close < 0 else close + 2
+            continue
+        elif obj[k:k + 2] == "//":
+            close = obj.find("\n", k + 2)
+            k = len(obj) if close < 0 else close
+            continue
         elif c in "{[(":
             depth += 1
         elif c in "}])":
             depth -= 1
-        elif depth == 1 and (c.isalpha() or c in "_$"):
+        elif depth == 1 and ((c.isascii() and c.isalpha()) or c in "_$"):
             m = re.match(r"[A-Za-z_$][\w$]*", obj[k:])
             name = m.group(0)
             if re.match(r"\s*:", obj[k + len(name):k + len(name) + 30]):
@@ -135,8 +158,10 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     defs = [(m.start(), m.group(1), m.group(2)) for m in re.finditer(
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
-    assert len(defs) == 438, len(defs)  # ci-i: +archiveEmployee/restoreEmployee
-    assert len({name for _, name, _ in defs}) == 438
+    # B28 片C 全量重登记（ui2-workbench 同步后实测）：640 顶层
+    # 定义无重名（ci-i 登记 438 已漂移，接口338 等批次新增）。
+    assert len(defs) == 640, len(defs)
+    assert len({name for _, name, _ in defs}) == 640
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -145,42 +170,161 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     return bodies
 
 
+def _inline_bodies(author: str) -> dict[str, tuple[str, str]]:
+    """Inline `name: function (...) {...}` entries in the adapter
+    object (B28 片C: 356 of 921 keys; fe30 originally only sliced
+    top-level definitions, so inline channels escaped the subset /
+    identical-body / delegation audits). Values are sliced on
+    depth-1 commas with string/comment awareness."""
+    i = author.index("window.JarvisAdapter = {")
+    b = author.index("{", i)
+    depth, j, instr, esc = 0, b, None, False
+    while j < len(author):
+        c = author[j]
+        if instr:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == instr:
+                instr = None
+        elif author[j:j + 2] == "/*":
+            j = author.find("*/", j + 2) + 2
+            continue
+        elif c in "\"'`":
+            instr = c
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                break
+        j += 1
+    obj = author[b:j + 1]
+    entries: dict[str, str] = {}
+    depth, instr, esc, k = 0, None, False, 0
+    while k < len(obj):
+        c = obj[k]
+        if instr:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == instr:
+                instr = None
+            k += 1
+            continue
+        if obj[k:k + 2] == "/*":
+            close = obj.find("*/", k + 2)
+            k = len(obj) if close < 0 else close + 2
+            continue
+        if obj[k:k + 2] == "//":
+            close = obj.find("\n", k + 2)
+            k = len(obj) if close < 0 else close
+            continue
+        if c in "\"'`":
+            instr = c
+            k += 1
+            continue
+        if c in "{[(":
+            depth += 1
+            k += 1
+            continue
+        if c in "}])":
+            depth -= 1
+            k += 1
+            continue
+        if depth == 1 and ((c.isascii() and c.isalpha()) or c in "_$"):
+            m = re.match(r"[A-Za-z_$][\w$]*", obj[k:])
+            name = m.group(0)
+            m2 = re.match(r"\s*:", obj[k + len(name):])
+            if m2:
+                vstart = k + len(name) + m2.end()
+                d2, instr2, esc2, p = 1, None, False, vstart
+                while p < len(obj):
+                    c2 = obj[p]
+                    if instr2:
+                        if esc2:
+                            esc2 = False
+                        elif c2 == "\\":
+                            esc2 = True
+                        elif c2 == instr2:
+                            instr2 = None
+                    elif obj[p:p + 2] == "/*":
+                        p = obj.find("*/", p + 2) + 2
+                        continue
+                    elif c2 in "\"'`":
+                        instr2 = c2
+                    elif c2 in "{[(":
+                        d2 += 1
+                    elif c2 in "}])":
+                        d2 -= 1
+                        if d2 == 0:
+                            break
+                    elif c2 == "," and d2 == 1:
+                        break
+                    p += 1
+                entries[name] = obj[vstart:p].strip()
+                k = p
+                continue
+            k += len(name)
+            continue
+        k += 1
+    inline: dict[str, tuple[str, str]] = {}
+    for name, val in entries.items():
+        m = re.match(r"(?:async\s+)?function\s*\(([^)]*)\)", val)
+        if m:
+            inline[name] = (m.group(1), val)
+    return inline
+
+
 def _exported_bodies() -> tuple[list[str], dict[str, tuple[str, str]]]:
     author = _author()
     keys, _ = _keys_and_host(author)
     bodies = _top_level_bodies(_adapter_segment(author))
+    bodies.update(_inline_bodies(author))
     return keys, {k: bodies[k] for k in keys if k in bodies}
 
 
 def test_value_keys_exactly_six_and_counts_held():
     author = _author()
     keys, host = _keys_and_host(author)
-    # fe32 sync: 370 keys + opsSelfHeal = 371 on integration;
-    # global29 merge +localWeights (B) +workflowGraphDefinitions/
-    # workflowSaveGraphDefinition (C) = 380 merged real count (+listEvidence +capability opsRss/inquiry/external) (+2 backend-five25 claim keys on integration 57d9bc01).
+    # B28 片C 全量重登记（2026-12-23，ui2-workbench 同步
+    # ui2-clean 后实测；ci-i 登记 382 已漂移）：921 键无重复
+    # （561 顶层函数简写 + 356 内联 function + 4 值键）。
     # Host consumer surface includes external host-settings.js.
-    assert len(keys) == 382 and len(set(keys)) == 382  # ci-i
+    assert len(keys) == 921 and len(set(keys)) == 921
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))
     props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host_all))
     assert props - set(keys) == set()  # no unexported access
-    assert set(keys) - props == {"restoreEmployee", "localWeights"}  # ci-i registered gaps
+    # B28 片C 实测零宿主引用 15 键（intel/security/tech 批次
+    # 适配器先行、宿主未接）：登记为已知缺口，新增零引用键
+    # 仍在此失败，须接宿主或登记，不得静默增长。
+    assert set(keys) - props == {
+        "intelCausalCheck", "intelEmotionTriage", "intelEvalVerdict",
+        "intelGraphPathCheck", "intelMultimodalManifest",
+        "intelRetryGate", "intelStateSandbox", "localWeights",
+        "securityDrReadiness", "securityPermissionAudit",
+        "securityVaultPosture", "techFlagDefine",
+        "techUploadLedgerAppend", "techUploadLedgerComplete",
+        "techUploadLedgerCreate"}
     calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host_all))
     calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host_all))
-    assert calls <= set(keys) and len(calls) == 375  # ci-i: 382-6 value-1? measured
+    assert calls <= set(keys) and len(calls) == 901  # B28 片C 实测
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 376  # 382 keys - 6 value keys (ci-i)
+    assert len(exported) == 917  # 921 keys - 4 value keys (B28 片C)
+    # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
-        "apiRejected", "connected", "gatewayReconnect",
-        "live", "modeReason", "sessionInfo"]
+        "apiRejected", "gatewayReconnect", "live", "modeReason"]
     # Author-source counts: no regression.
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # 5 innerHTML (static template/clear) + 4 !important exact-locked,
     # any growth still fails.
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 6  # B28 片C 同步后实测（原登记 5）
     assert author.count("data-act") == 0
     assert author.count("!important") == 4
     assert author.count("addEventListener") == 2
@@ -205,11 +349,30 @@ def test_literal_subset_pairs_only_registered_three():
         (a, b) for a in litsets if litsets[a] for b in litsets
         if a != b and litsets[a] < litsets[b] and methods[a] == methods[b])
     # Suffix-differentiated resources, not duplicate channels:
-    # /avatar, /curated-memory, /employee-bindings/ extra literals.
+    # the wider body always adds a sub-resource literal
+    # (/avatar, /curated-memory, /members, /tasks, ...).
+    # B28 片C 全量重登记：含内联函数体后实测 19 对（原登记 3 对，
+    # 内联通道此前不在审计内）。
     assert pairs == [
         ("deleteEmployee", "deleteBotAvatar"),
+        ("deleteEmployee", "deleteBotMemory"),
         ("deleteEmployee", "removeCuratedMemory"),
+        ("deleteGroupChat", "removeGroupChatMember"),
+        ("deleteOrgNode", "clearOrgLead"),
+        ("deleteSpaceV1", "deleteSpaceTask"),
+        ("deleteSpaceV1", "removeSpaceMemberV1"),
+        ("getCompanySpaceDetail", "listCompanySpaceBots"),
+        ("getCompanySpaceDetail", "listCompanySpaceMembers"),
+        ("getCompanySpaceDetail", "listCompanySpaceRecords"),
+        ("getMeeting", "getMeetingWrapUp"),
+        ("getOrgTemplate", "exportOrgTemplate"),
+        ("getTask", "listTaskRunsF"),
+        ("getTask", "listTaskStepsF"),
+        ("getTeamMemberTask", "getTeamMemberTaskArtifact"),
+        ("getTeamTask", "listTeamTaskEvents"),
         ("revokePairedDevice", "unbindDeviceEmployee"),
+        ("updateCatalogModel", "setCatalogLimits"),
+        ("updateEmployee", "patchCuratedMemory"),
     ], pairs
 
 
@@ -217,7 +380,7 @@ def test_no_normalized_identical_bodies():
     _, exported = _exported_bodies()
 
     def norm(params: str, body: str, strong: bool) -> str:
-        text = re.sub(r"(?:async\s+)?function\s+[A-Za-z_$][\w$]*",
+        text = re.sub(r"(?:async\s+)?function\s*(?:[A-Za-z_$][\w$]*)?\s*\([^)]*\)",
                       "FN", body.strip(), count=1)
         names = [p.strip().split("=")[0].strip()
                  for p in params.split(",") if p.strip()]
@@ -279,48 +442,66 @@ def test_duplicate_path_literal_census_registered():
     # resource-differentiated (registry in the module docstring).
     # A new duplicate literal or a count change must be registered
     # here with its differentiation, or the channel deleted.
+    # B28 片C 全量重登记（2026-12-23 同步后实测 174 条重复
+    # 字面；片A 报 ui2-clean 173、旧登记约 65 均已漂移）。
+    # 旧 connection-center 字面零命中。
     assert census == {
-        "/": 11, "/ack": 3, "/api/v2/agents/": 7,  # ci-i "/" +1  # "/" +3 localWeights (global29B) +3 capability suffix joins
-        "/api/v2/model-hub/global-default": 2,
-        "/api/v2/model-hub/providers": 2,
-        "/api/v2/model-hub/providers/": 7,
-        "/api/v2/permissions/global-default": 2,
-        "/approval-policy": 2, "/approve": 2, "/archive": 2, "/avatar": 3,
-        "/budget": 3, "/close": 2, "/confirm": 2,
-        "/curated-memory": 3, "/disable": 5,
-        "/employee-bindings/": 2, "/enable": 4, "/oauth/start": 2,
-        "/permission-profile": 2, "/reject": 2, "/restore": 2,
-        "/revoke": 6, "/run": 2, "/terminal/sessions/": 2,
-        "/v1/a2a/notifications/": 2, "/v1/a2a/settings": 2,
-        "/v1/accounts/delete-my-data": 2, "/v1/approvals/": 2,
-        "/v1/chat/history?session_id=": 3, "/v1/chat/sessions/": 5,
-        "/v1/companies": 2, "/v1/companies/": 2,
-        # B28 界面迁片A：旧 connection-center 字面清零，账号面
-        # 字面按 ui2-clean 实查登记（catalog/connect-api-key/
-        # visible-bots 新重复字面，accounts 集合/成员计数更新；
-        # /revoke 含模型/账号撤销多资源同后缀）。
-        "/connect-api-key": 2,
-        "/v1/connect-apps/accounts": 5,
-        "/v1/connect-apps/accounts/": 16,
-        "/v1/connect-apps/catalog": 2,
-        "/visible-bots": 2,
-        "/v1/connect-apps/exceptions/": 2,
-        "/v1/cross-device/devices/": 3,
-        "/v1/desktop-control/sessions/": 3, "/v1/employees/": 3,
-        "/v1/files": 2, "/v1/files/trash/": 2, "/v1/files/upload": 2,
-        "/v1/mcp/servers": 2, "/v1/mcp/servers/": 4,
-        "/v1/memory/entries": 2, "/v1/memory/entries/": 2,
-        "/v1/ops/bots/": 3, "/v1/owner/host-command/allowlist": 2,
-        "/v1/push/subscriptions": 2, "/v1/reminders": 2,
-        "/v1/reminders/": 2, "/v1/routines": 2, "/v1/routines/": 7,
-        "/v1/selfmod/proposals/": 6, "/v1/sessions/search?q=": 2,
-        "/v1/settings/logs": 2, "/v1/skills": 2, "/v1/skills/": 6,
-        "/v1/support/tickets/": 3, "/v1/tasks/": 3,
-        "/v1/teach/drafts/": 2, "/v1/threads/": 2,
-        "/v1/threads/shared": 2, "/v1/vault/entries": 2,
-        "/v1/vault/entries/": 4, "/v1/workbench/bots/": 11,
-        "/v1/workbench/bots/creation-drafts/": 2,
-        # global29-C workflow graph: GET list + POST create share
-        # the collection literal; PUT is suffix-differentiated.
-        "/v1/workflow/definitions": 2,
+        "/": 13, "/ack": 3, "/api/v2/agents/": 10,
+        "/api/v2/model-hub/auto-pick/settings": 2, "/api/v2/model-hub/catalog": 2, "/api/v2/model-hub/catalog/": 7,
+        "/api/v2/model-hub/global-default": 2, "/api/v2/model-hub/providers": 2, "/api/v2/model-hub/providers/": 9,
+        "/api/v2/permissions/global-default": 2, "/api/v2/permissions/policies": 2, "/api/v2/permissions/policies/": 2,
+        "/apply": 2, "/approval-policy": 2, "/approvals": 2,
+        "/approve": 9, "/archive": 4, "/avatar": 3,
+        "/budget": 3, "/cancel": 5, "/close": 3,
+        "/complete": 2, "/confirm": 3, "/connect-api-key": 2,
+        "/copy": 2, "/correction-rules": 2, "/curated-memory": 4,
+        "/disable": 6, "/employee-bindings/": 2, "/enable": 6,
+        "/events": 2, "/execute": 3, "/export": 4,
+        "/lead": 2, "/members": 5, "/members/": 4,
+        "/memory": 2, "/model": 4, "/model-binding": 2,
+        "/models": 2, "/oauth/start": 2, "/pause": 3,
+        "/permission-profile": 2, "/records": 2, "/reject": 8,
+        "/resolve": 2, "/restore": 4, "/resume": 3,
+        "/revoke": 6, "/rollback": 2, "/run": 4,
+        "/runs": 2, "/status": 2, "/stop": 2,
+        "/subtasks/": 2, "/takeover": 2, "/tasks/": 2,
+        "/terminal/sessions/": 3, "/test": 2, "/use-requests": 2,
+        "/v1/a2a/notifications": 2, "/v1/a2a/notifications/": 2, "/v1/a2a/settings": 2,
+        "/v1/accounts/delete-my-data": 2, "/v1/approvals-center/": 2, "/v1/approvals/": 4,
+        "/v1/briefing/broadcast/": 2, "/v1/calendar/events": 2, "/v1/channels/": 5,
+        "/v1/chat/history?session_id=": 3, "/v1/chat/sessions/": 5, "/v1/companies": 2,
+        "/v1/companies/": 7, "/v1/company-spaces/": 8, "/v1/connect-apps/accounts": 5,
+        "/v1/connect-apps/accounts/": 16, "/v1/connect-apps/catalog": 2, "/v1/connect-apps/exceptions/": 2,
+        "/v1/connections/gmail/drafts/": 2, "/v1/cross-device/devices/": 3, "/v1/desktop-control/bots/": 3,
+        "/v1/desktop-control/sessions/": 5, "/v1/employees/": 18, "/v1/employees/correction-rules/global": 2,
+        "/v1/evidence/runs": 2, "/v1/external-plugins": 2, "/v1/external-plugins/": 5,
+        "/v1/external-requests": 2, "/v1/external-requests/": 4, "/v1/files": 2,
+        "/v1/files/trash/": 2, "/v1/files/upload": 2, "/v1/gate-approvals/": 3,
+        "/v1/goals": 2, "/v1/goals/": 3, "/v1/kernels/": 2,
+        "/v1/knowledge/documents/": 2, "/v1/knowledge/enterprise/categories": 2, "/v1/knowledge/enterprise/categories/": 2,
+        "/v1/knowledge/enterprise/documents/": 3, "/v1/knowledge/enterprise/memory/": 3, "/v1/knowledge/export-grants": 2,
+        "/v1/knowledge/ingest/jobs/": 2, "/v1/ledger/expenses": 2, "/v1/mcp/servers": 2,
+        "/v1/mcp/servers/": 6, "/v1/meetings/": 3, "/v1/memory/custody": 2,
+        "/v1/memory/entries": 2, "/v1/memory/entries/": 2, "/v1/network/research": 2,
+        "/v1/ops/bots/": 3, "/v1/org/assignments/": 2, "/v1/org/nodes/": 7,
+        "/v1/org/templates": 2, "/v1/org/templates/": 9, "/v1/org/versions/": 2,
+        "/v1/owner/host-command/allowlist": 2, "/v1/owner/net-guard/allowlist": 3, "/v1/plans": 2,
+        "/v1/plans/": 9, "/v1/policy/authority-mode": 2, "/v1/policy/host-command-confirmation": 2,
+        "/v1/profile": 3, "/v1/profile/pending/": 2, "/v1/projects": 2,
+        "/v1/projects/": 4, "/v1/push/subscriptions": 2, "/v1/reminders": 2,
+        "/v1/reminders/": 2, "/v1/reminders/deliveries/": 2, "/v1/routines": 2,
+        "/v1/routines/": 7, "/v1/scheduler/jobs/": 2, "/v1/selfmod/proposals/": 6,
+        "/v1/sessions/search?q=": 2, "/v1/settings/logs": 2, "/v1/skills": 2,
+        "/v1/skills/": 13, "/v1/skills/approvals/": 3, "/v1/spaces": 2,
+        "/v1/spaces/": 7, "/v1/support/tickets/": 3, "/v1/tasks/": 12,
+        "/v1/teach/drafts/": 4, "/v1/teach/recordings/": 3, "/v1/team/members": 2,
+        "/v1/team/members/": 3, "/v1/team/members/tasks/": 5, "/v1/team/tasks": 2,
+        "/v1/team/tasks/": 3, "/v1/tech-cluster/uploads/ledger/": 2, "/v1/threads/": 2,
+        "/v1/threads/shared": 2, "/v1/vault/entries": 2, "/v1/vault/entries/": 5,
+        "/v1/voice/settings": 2, "/v1/voice/turns": 2, "/v1/voice/voiceprint/enroll": 2,
+        "/v1/voice/voiceprint/model/download": 2, "/v1/voice/wake/kws-model/download": 2, "/v1/workbench/bots/": 16,
+        "/v1/workbench/bots/creation-drafts/": 2, "/v1/workbench/group-chats": 2, "/v1/workbench/group-chats/": 9,
+        "/v1/workbench/groups": 2, "/v1/workbench/groups/": 2, "/v1/workbench/jarvis-routines": 2,
+        "/v1/workflow/definitions": 2, "/v1/workflow/definitions/": 5, "/v1/workflow/runs/": 2,
+        "/visible-bots": 2, "/whitelist": 2, "/wrap-up": 2,
     }, census

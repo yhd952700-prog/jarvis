@@ -50,7 +50,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from error_types import ProviderError
+from src.common.error_types import ProviderError
 
 from src.common.json_codec import deep_merge as _merge
 

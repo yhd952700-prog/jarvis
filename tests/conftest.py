@@ -4790,3 +4790,103 @@ def _canary_gate_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+@pytest.fixture(autouse=True)
+def _capacity_budget_ts_core(monkeypatch):
+    """Capacity-budget judgement sole authority is the TS
+    core (dual207 A): inject the explicit resident
+    test transport so capacity-budget tests judge through
+    sidecar/src/capacity-budget-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.capacity_budget_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+@pytest.fixture(autouse=True)
+def _disk_full_ts_core(monkeypatch):
+    """Disk-full judgement sole authority is the TS
+    core (dual208 A): inject the explicit resident
+    test transport so disk-full tests judge through
+    sidecar/src/disk-full-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.disk_full_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _semver_ts_core(monkeypatch):
+    """Semver judgement sole authority is the TS
+    core (dual209 A): inject the explicit resident
+    test transport so semver tests judge through
+    sidecar/src/semver-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.semver_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _dr_readiness_ts_core(monkeypatch):
+    """DR-readiness judgement sole authority is the
+    TS core (dual210 A): inject the explicit
+    resident test transport so DR-readiness tests
+    judge through
+    sidecar/src/dr-readiness-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.dr_readiness_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _causal_world_ts_core(monkeypatch):
+    """Causal-world judgement sole authority is the
+    TS core (dual211 A): inject the explicit
+    resident test transport so causal-world tests
+    judge through
+    sidecar/src/causal-world-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.causal_world_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

@@ -5515,7 +5515,8 @@ def list_employee_capabilities() -> Dict[str, Any]:
 # 队员是贾维斯的“手下”（5 个角色，按需出现，没派过活时列表为空），
 # Hughes 只跟贾维斯一个人说话；这里没有任何“给某队员派活”的入口，
 # 派活只走聊天主循环里的队长拆解（调 team_service.dispatch，编排唯一权威 TeamOrchestrator）。
-# 队员任务与进度数字的唯一来源是 src/ai/team_store.py，前端只展示。
+# 任务合一第二期②：任务实体以统一台账为准（source=team），
+# 执行记录在台账 steps/runs（精确状态/进度/成果），team_store 只剩队员/消息 + A 存量只读，前端只展示。
 
 
 def _team_viewer_or_404(viewer: Optional[GoalViewer]) -> None:
@@ -5526,6 +5527,130 @@ def _team_viewer_or_404(viewer: Optional[GoalViewer]) -> None:
             status_code=404,
             detail="没有找到团队。请刷新后重试。",
         )
+
+
+# 台账七态 → 队员任务精确状态的反向近似（只有台账行、执行记录
+# 缺席时用；有执行记录时精确状态以执行记录为准，七态另列
+# ledger_status 并列展示，不隐藏分歧）。
+_LEDGER_TO_TEAM_STATUS = {
+    "completed": "done",
+    "running": "running",
+    "failed": "failed",
+    "cancelled": "cancelled",
+    "reviewing": "awaiting_approval",
+    "pending": "pending",
+    "pending_assignment": "pending",
+}
+
+
+def _team_task_view(
+    ledger_task: Optional[Dict[str, Any]],
+    exec_record: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """队员任务读视图：实体以台账为准，执行记录补精确状态/进度/成果。
+
+    响应形状与旧 team_store 行一致（前端不改），另加
+    ``ledger_status``/``space_id``。存量无台账行（存量对账③之前）
+    只用执行记录，不消失；只有台账行时合成同形状。
+    """
+    if exec_record is not None:
+        view = dict(exec_record)
+    else:
+        assert ledger_task is not None
+        assignee = ledger_task.get("assignee") or {}
+        status = _LEDGER_TO_TEAM_STATUS.get(
+            str(ledger_task.get("status") or ""), "pending")
+        view = {
+            "task_id": ledger_task["task_id"],
+            "role": str(assignee.get("name") or ""),
+            "agent_id": str(assignee.get("id") or ""),
+            "title": str(ledger_task.get("title") or ""),
+            "plan_id": "",
+            "status": status,
+            "step_index": 1 if status == "done" else 0,
+            "step_total": 1,
+            "result_text": "",
+            "artifacts": list(ledger_task.get("artifacts") or []),
+            "sources": [],
+            "error": str(ledger_task.get("error") or ""),
+            "tokens_used": None,
+            "tokens_estimated": False,
+            "created_at": ledger_task.get("created_at_epoch"),
+            "started_at": ledger_task.get("started_at_epoch"),
+            "ended_at": ledger_task.get("completed_at_epoch"),
+            "correlation_id": ledger_task["task_id"],
+            "meta": {},
+        }
+    if ledger_task is not None:
+        assignee = ledger_task.get("assignee") or {}
+        # 实体字段以台账为准；台账空值不覆盖执行记录的真值。
+        if ledger_task.get("title"):
+            view["title"] = ledger_task["title"]
+        if assignee.get("id"):
+            view["agent_id"] = assignee["id"]
+        if ledger_task.get("artifacts"):
+            view["artifacts"] = list(ledger_task["artifacts"])
+        if ledger_task.get("created_at_epoch") is not None:
+            view["created_at"] = ledger_task["created_at_epoch"]
+        view["ledger_status"] = ledger_task.get("status")
+        view["space_id"] = ledger_task.get("space_id")
+    else:
+        view["ledger_status"] = None
+        view["space_id"] = (exec_record.get("meta") or {}).get("space_id")
+    return view
+
+
+def _list_team_member_tasks(
+    store: Any,
+    ledger: Any,
+    *,
+    role: Optional[str] = None,
+    status: Optional[str] = None,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    """队员任务列表：台账 source=team 实体 ∪ 执行记录（存量），
+    按编号去重合并，最新在前；角色/精确状态在合并后筛。"""
+    bound = max(1, min(200, int(limit)))
+    ledger_rows = ledger.list_tasks(source="team", limit=200)["items"]
+    exec_rows = store.list_tasks(limit=200)
+    exec_by_id = {str(r["task_id"]): r for r in exec_rows}
+    by_id: Dict[str, Dict[str, Any]] = {
+        tid: _team_task_view(None, row) for tid, row in exec_by_id.items()
+    }
+    for row in ledger_rows:
+        tid = str(row["task_id"])
+        by_id[tid] = _team_task_view(row, exec_by_id.get(tid))
+    tasks = sorted(
+        by_id.values(),
+        key=lambda t: float(t.get("created_at") or 0),
+        reverse=True,
+    )
+    if role:
+        tasks = [t for t in tasks if t.get("role") == role]
+    if status:
+        tasks = [t for t in tasks if t.get("status") == status]
+    return tasks[:bound]
+
+
+def _get_team_member_task(
+    store: Any, ledger: Any, task_id: str,
+) -> Any:
+    """一条队员任务（台账+执行记录合并）+ 队内消息。
+
+    非 team 来源的台账行不经此面泄漏；两边都没有抛 KeyError。
+    """
+    ledger_task = ledger.get_task(task_id)
+    if ledger_task is not None and ledger_task.get("source") != "team":
+        ledger_task = None
+    try:
+        exec_record = store.get_task(task_id)
+    except KeyError:
+        exec_record = None
+    if ledger_task is None and exec_record is None:
+        raise KeyError(task_id)
+    view = _team_task_view(ledger_task, exec_record)
+    messages = store.list_messages(view.get("correlation_id") or task_id)
+    return view, messages
 
 
 @router.get("/team")
@@ -5572,15 +5697,20 @@ def list_team_tasks(
     limit: int = 50,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
 ) -> Dict[str, Any]:
-    """队员任务列表（最新在前；可按角色 / 状态筛）。"""
+    """队员任务列表（最新在前；可按角色 / 状态筛）。
+
+    任务合一第二期②：实体查统一台账（source=team），执行记录
+    补精确状态/进度/成果；存量无台账行不消失。"""
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
     from src.ai.team_store import TEAM_ROLES, get_team_store
+    from src.gateway.task_ledger import get_task_ledger
 
     if role is not None and role not in TEAM_ROLES:
         raise HTTPException(status_code=400, detail=f"没有这个队员角色：{role}。")
-    store = get_team_store()
-    tasks = store.list_tasks(role=role, status=status, limit=limit)
+    tasks = _list_team_member_tasks(
+        get_team_store(), get_task_ledger(),
+        role=role, status=status, limit=limit)
     return {"tasks": tasks, "count": len(tasks)}
 
 
@@ -5589,22 +5719,23 @@ def get_team_task(
     task_id: str,
     viewer: Optional[GoalViewer] = Depends(_goal_viewer),
 ) -> Dict[str, Any]:
-    """一条队员任务 + 它的队内消息记录（同一 correlation_id）。"""
+    """一条队员任务 + 它的队内消息记录（同一 correlation_id）。
+
+    任务合一第二期②：实体查统一台账（source=team），执行记录
+    补精确状态/进度/成果；非 team 台账行不经此面泄漏。"""
     viewer = _as_viewer(viewer)
     _team_viewer_or_404(viewer)
     from src.ai.team_store import get_team_store
+    from src.gateway.task_ledger import get_task_ledger
 
-    store = get_team_store()
     try:
-        task = store.get_task(task_id)
+        task, messages = _get_team_member_task(
+            get_team_store(), get_task_ledger(), task_id)
     except KeyError:
         raise HTTPException(
             status_code=404, detail="没有找到这条队员任务。请刷新后重试。"
         ) from None
-    return {
-        "task": task,
-        "messages": store.list_messages(task.get("correlation_id") or task_id),
-    }
+    return {"task": task, "messages": messages}
 
 
 @router.post("/team/members/tasks/{task_id}/cancel")

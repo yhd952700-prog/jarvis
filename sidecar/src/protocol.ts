@@ -50,6 +50,7 @@ export type ErrorCode =
   | "REQUEST_CANCELLED"
   | "SIDECAR_UNAVAILABLE"
   | "SIDECAR_STARTUP_FAILED"
+  | "SIDECAR_STARTUP_TIMEOUT"
   | "NODE_VERSION_UNSUPPORTED"
   | "INTERNAL";
 
@@ -396,6 +397,11 @@ export const METHOD_SCHEMAS: Record<
   "date.shape": opMethod(1),
   "multipart.form": opMethod(1),
   "canary.gate": opMethod(1),
+  "capacity.budget": opMethod(1),
+  "disk.full": opMethod(1),
+  "semver.judgement": opMethod(1),
+  "dr.readiness": opMethod(1),
+  "causal.world": opMethod(1),
   "voice.vad": opMethod(1),
   "voice.stt": opMethod(1),
   "task.priority": opMethod(1),

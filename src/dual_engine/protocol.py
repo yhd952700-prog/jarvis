@@ -85,6 +85,12 @@ class ErrorCode(StrEnum):
     REQUEST_CANCELLED = "REQUEST_CANCELLED"
     SIDECAR_UNAVAILABLE = "SIDECAR_UNAVAILABLE"
     SIDECAR_STARTUP_FAILED = "SIDECAR_STARTUP_FAILED"
+    # Startup exceeded its time budget (verify/ready/handshake):
+    # transient under load, unlike the deterministic failures
+    # above (missing runtime/entry, version mismatch). The
+    # supervisor retries only this class on first start; every
+    # other startup failure lands FAILED in one attempt.
+    SIDECAR_STARTUP_TIMEOUT = "SIDECAR_STARTUP_TIMEOUT"
     NODE_VERSION_UNSUPPORTED = "NODE_VERSION_UNSUPPORTED"
     INTERNAL = "INTERNAL"
 
@@ -434,6 +440,11 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "date.shape": _op_method(1),
     "multipart.form": _op_method(1),
     "canary.gate": _op_method(1),
+    "capacity.budget": _op_method(1),
+    "disk.full": _op_method(1),
+    "semver.judgement": _op_method(1),
+    "dr.readiness": _op_method(1),
+    "causal.world": _op_method(1),
     "voice.vad": _op_method(1),
     "voice.stt": _op_method(1),
     "task.priority": _op_method(1),

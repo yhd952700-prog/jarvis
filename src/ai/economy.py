@@ -19,8 +19,10 @@ only typed facts cross IPC (numeric conversion outcomes,
 cache-prefix hit booleans, price-entry numbers,
 aggregate-row numbers), and model names, reservation ids
 and message text refill locally. Core unavailable fails
-closed with RuntimeError: no fabricated cost, no
-zero-price fallback, no Python fallback judgement.
+closed (sidecar-unavailable errors keep their type so the
+gateway can answer an honest 503; anything else is a
+RuntimeError): no fabricated cost, no zero-price fallback,
+no Python fallback judgement.
 
 NO FAKE AI: all arithmetic is real; reservations are real; rejections are real.
 """
@@ -129,6 +131,22 @@ def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
     try:
         result = default_client().call(method, GLOBAL_SPACE, params)
     except Exception as exc:  # core unavailable: fail closed
+        # Sidecar-unavailable truth keeps its type: the gateway's
+        # global handler maps SidecarError /
+        # SidecarUnavailableError to an honest 503
+        # sidecar_unavailable, but wrapping them in RuntimeError
+        # here bypassed it -- GET /v1/owner/usage (usage_summary
+        # -> ledger_report -> this call) stayed 500 while every
+        # other sidecar-dependent endpoint degraded to 503
+        # (2026-12-23 live E2E run2 residual). Still fail
+        # closed: no fabricated cost either way.
+        from src.dual_engine.computer import (
+            SidecarUnavailableError,
+        )
+        from src.dual_engine.protocol import SidecarError
+
+        if isinstance(exc, (SidecarError, SidecarUnavailableError)):
+            raise
         raise RuntimeError(
             f"economy billing core unavailable: {exc}") from exc
     return result

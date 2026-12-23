@@ -225,7 +225,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert "ui2-workbench/index.html" in entries
     assert "console/index.html" not in entries
     install_entries = [rel for rel, _k in diagnostics._INSTALL_REQUIRED_ENTRIES]
-    assert len(install_entries) == 22  # ci-i +dual-engine/restic/activepieces required
+    assert len(install_entries) == 25  # ci-i +dual-engine/restic/agent-desktop/activepieces required
     assert "console/index.html" not in install_entries
     for rel in (
         "Install-Jarvis.ps1",

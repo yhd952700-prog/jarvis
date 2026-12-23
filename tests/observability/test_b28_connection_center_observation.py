@@ -117,3 +117,43 @@ def test_dropped_writes_invalidate_gate(tmp_path):
     gate = snap["legacy_surfaces"][_SURFACE]["observation_gate"]
     assert gate["zero_call_evidence_valid"] is False
     assert "dropped_writes" in gate["reasons"]
+
+
+def test_pre_epoch_calls_do_not_pollute_window_gate(tmp_path):
+    """迁移前调用不永久污染观察窗；epoch 后调用照常使 gate 无效。"""
+    import sqlite3
+
+    from src.observability.api_usage import SURFACE_EPOCHS
+
+    db = str(tmp_path / "usage.db")
+    store = ApiUsageStore(db)
+    assert store.start() is True
+    assert store.record("GET", _scope(_SURFACE), 200, {})
+    epoch = SURFACE_EPOCHS[_SURFACE]
+    # 把这条调用拨回 epoch 前（迁移前预期流量）。
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "UPDATE api_usage_counts SET first_seen=?, last_seen=?",
+        (epoch - 3600, epoch - 3600))
+    conn.commit()
+    conn.close()
+    snap = ApiUsageStore(db).snapshot(
+        legacy_ops=list(CONNECTION_CENTER_OPS))
+    surface = snap["legacy_surfaces"][_SURFACE]
+    assert surface["total_calls"] == 1  # 历史如实保留不隐藏
+    assert surface["pre_epoch_ops"] == 1
+    assert surface["window_called_ops"] == 0
+    assert surface["observation_epoch"] == epoch
+    assert surface["observation_gate"]["zero_call_evidence_valid"] is True
+    zero = {(z["method"], z["template"])
+            for z in snap["legacy_zero_call_ops"]}
+    assert ("GET", _SURFACE) in zero  # 窗内零调用
+    # epoch 后再有调用（旧安装前端/外部客户端）gate 立即无效。
+    store2 = ApiUsageStore(db)
+    assert store2.record("GET", _scope(_SURFACE), 200, {})
+    snap2 = store2.snapshot(legacy_ops=list(CONNECTION_CENTER_OPS))
+    surface2 = snap2["legacy_surfaces"][_SURFACE]
+    assert surface2["window_called_ops"] == 1
+    gate2 = surface2["observation_gate"]
+    assert gate2["zero_call_evidence_valid"] is False
+    assert "calls_observed" in gate2["reasons"]

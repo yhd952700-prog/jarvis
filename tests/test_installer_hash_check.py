@@ -59,6 +59,9 @@ _FILE_CONTENT = {
     "runtime-restic/restic.exe": b"MZ" + bytes(range(64)) * 8,
     "runtime-restic/LICENSE": b"BSD 2-Clause License\n",
     "packaging/restic-manifest.json": b'{"name": "restic"}\n',
+    "runtime-agent-desktop/agent-desktop.exe": b"MZ" + bytes(range(32)) * 8,
+    "runtime-agent-desktop/LICENSE": b"Apache License 2.0\n",
+    "packaging/agent-desktop-manifest.json": b'{"name": "agent-desktop"}\n',
     "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json": b'{"name": "@activepieces/piece-http", "version": "0.13.8"}\n',
     "src/integrations/activepieces/runtime/runner.cjs": b"// piece runner\n",
     "packaging/activepieces-manifest.json": b'{"name": "@activepieces/piece-http"}\n',
@@ -114,8 +117,9 @@ def test_normal_install_hashes_all_pass(tmp_path: Path) -> None:
     assert result["missing"] == []
     assert result["mismatched"] == []
     assert result["errors"] == []
-    # 22 = 基础10 + 双引擎6 + restic三项(B09) + activepieces三项(B15)
-    assert len(result["entries"]) == 22
+    # 25 = 基础10 + 双引擎6 + restic三项(B09) + agent-desktop三项
+    # + activepieces三项(B15)
+    assert len(result["entries"]) == 25
     assert all(entry["status"] == "ok" for entry in result["entries"])
     assert all(entry["sha_ok"] for entry in result["entries"])
     assert all(entry["size_ok"] for entry in result["entries"])
@@ -135,8 +139,8 @@ def test_tampered_file_fails_and_names_it(tmp_path: Path) -> None:
     assert len(entry["expected_sha256"]) == 64
     assert entry["actual_sha256"] is not None
     assert len(entry["actual_sha256"]) == 64
-    # 其余 18 项不受牵连
-    assert sum(1 for item in result["entries"] if item["status"] == "ok") == 18
+    # 其余 24 项不受牵连（25 必备 - 1 篡改）
+    assert sum(1 for item in result["entries"] if item["status"] == "ok") == 24
 
 
 def test_deleted_file_fails_missing_preserved(tmp_path: Path) -> None:

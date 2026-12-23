@@ -3130,6 +3130,107 @@ begin
       '\ProtonVPN') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\ExpressVPN') or
+    { 云同步客户端数据根精确同拒（第二百零七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Dropbox（info.json 账号/host
+      与同步实例状态）、%LOCALAPPDATA%\Google\DriveFS
+      （账号缓存、离线文件与 lost_and_found）、
+      %LOCALAPPDATA%\Box\Box（data 同步库、cache
+      离线缓存与 logs）与
+      %LOCALAPPDATA%\Mega Limited\MEGAsync（同步
+      状态库与加密配置）本身三面零覆盖——卸载
+      递归删连带删同步账号、实例与离线文件
+      状态，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Dropbox') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Google\DriveFS') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Box\Box') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Mega Limited\MEGAsync') or
+    { 备份客户端数据根精确同拒（第二百零八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %ProgramData%\Backblaze（bzdata 设置、文件
+      清单与恢复状态）、%ProgramData%\Acronis
+      （各服务日志、镜像与 InstallationCache）、
+      %ProgramData%\Veeam（Endpoint 作业配置、
+      日志与 CBT 状态）与 %ProgramData%\CrashPlan
+      （.identity 身份文件、cache 文件/版本清单
+      与日志）本身三面零覆盖——卸载递归删连带
+      删备份作业、身份、目录清单与恢复状态，
+      再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Backblaze') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Acronis') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Veeam') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\CrashPlan') or
+    { 端点安全客户端数据根精确同拒（第二百零九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %ProgramData%\Malwarebytes（MBAMService 与
+      MBAMInstallerService 全局应用数据）、
+      %ProgramData%\Kaspersky Lab（trace/dump、
+      报告与 QB 隔离备份）、%ProgramData%\Sophos
+      （Endpoint Defense 取证快照与 AutoUpdate
+      仓库）与 %ProgramData%\AVAST Software
+      （Avast 扫描报告与日志）本身三面零覆盖——
+      卸载递归删连带删防护状态、隔离、报告与
+      更新数据，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Malwarebytes') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Kaspersky Lab') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Sophos') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\AVAST Software') or
+    { 游戏存档与世界数据根精确同拒（第二百一十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\.minecraft（Minecraft 世界存档、
+      资源包与截图）、%APPDATA%\Factorio（存档、
+      模组与配置）、%APPDATA%\StardewValley
+      （农场存档）与 %APPDATA%\Ryujinx（模拟器
+      存档、固件密钥与配置）本身三面零覆盖——
+      卸载递归删连带删世界、存档与模组，再无
+      恢复。精确相等即危险；专用子目录照常
+      放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\.minecraft') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Factorio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\StardewValley') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ryujinx') or
+    { 财务记账客户端数据根精确同拒（第二百一十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\GnuCash（用户数据、已存报表与
+      配置）、%APPDATA%\Quicken（应用数据）、
+      %ProgramData%\Intuit（QuickBooks 版本与
+      公司文件目录）与 %ProgramData%\Sage
+      （Sage 50 Accounts 数据）本身三面零覆盖——
+      卸载递归删连带删账本、公司文件与记账
+      状态，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GnuCash') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Quicken') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Intuit') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Sage') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -4460,6 +4561,107 @@ begin
       '\ProtonVPN') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\ExpressVPN') or
+    { 云同步客户端数据根精确同拒（第二百零七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Dropbox（info.json 账号/host
+      与同步实例状态）、%LOCALAPPDATA%\Google\DriveFS
+      （账号缓存、离线文件与 lost_and_found）、
+      %LOCALAPPDATA%\Box\Box（data 同步库、cache
+      离线缓存与 logs）与
+      %LOCALAPPDATA%\Mega Limited\MEGAsync（同步
+      状态库与加密配置）本身三面零覆盖——卸载
+      递归删连带删同步账号、实例与离线文件
+      状态，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Dropbox') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Google\DriveFS') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Box\Box') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Mega Limited\MEGAsync') or
+    { 备份客户端数据根精确同拒（第二百零八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %ProgramData%\Backblaze（bzdata 设置、文件
+      清单与恢复状态）、%ProgramData%\Acronis
+      （各服务日志、镜像与 InstallationCache）、
+      %ProgramData%\Veeam（Endpoint 作业配置、
+      日志与 CBT 状态）与 %ProgramData%\CrashPlan
+      （.identity 身份文件、cache 文件/版本清单
+      与日志）本身三面零覆盖——卸载递归删连带
+      删备份作业、身份、目录清单与恢复状态，
+      再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Backblaze') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Acronis') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Veeam') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\CrashPlan') or
+    { 端点安全客户端数据根精确同拒（第二百零九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %ProgramData%\Malwarebytes（MBAMService 与
+      MBAMInstallerService 全局应用数据）、
+      %ProgramData%\Kaspersky Lab（trace/dump、
+      报告与 QB 隔离备份）、%ProgramData%\Sophos
+      （Endpoint Defense 取证快照与 AutoUpdate
+      仓库）与 %ProgramData%\AVAST Software
+      （Avast 扫描报告与日志）本身三面零覆盖——
+      卸载递归删连带删防护状态、隔离、报告与
+      更新数据，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Malwarebytes') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Kaspersky Lab') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Sophos') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\AVAST Software') or
+    { 游戏存档与世界数据根精确同拒（第二百一十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\.minecraft（Minecraft 世界存档、
+      资源包与截图）、%APPDATA%\Factorio（存档、
+      模组与配置）、%APPDATA%\StardewValley
+      （农场存档）与 %APPDATA%\Ryujinx（模拟器
+      存档、固件密钥与配置）本身三面零覆盖——
+      卸载递归删连带删世界、存档与模组，再无
+      恢复。精确相等即危险；专用子目录照常
+      放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\.minecraft') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Factorio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\StardewValley') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ryujinx') or
+    { 财务记账客户端数据根精确同拒（第二百一十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\GnuCash（用户数据、已存报表与
+      配置）、%APPDATA%\Quicken（应用数据）、
+      %ProgramData%\Intuit（QuickBooks 版本与
+      公司文件目录）与 %ProgramData%\Sage
+      （Sage 50 Accounts 数据）本身三面零覆盖——
+      卸载递归删连带删账本、公司文件与记账
+      状态，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GnuCash') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Quicken') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Intuit') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Sage') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

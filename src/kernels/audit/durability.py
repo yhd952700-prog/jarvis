@@ -85,7 +85,9 @@ def vacuum_into(
         # no surrounding BEGIN is needed — and any concurrent commits on the
         # source simply are not included in the snapshot (correct, since the
         # migration path snapshots only under a single-writer fence / on a copy).
-        src.execute(f"VACUUM INTO '{dst_path}'")
+        # Bound parameter, not string interpolation: a destination path
+        # containing a quote must snapshot correctly, not break the SQL.
+        src.execute("VACUUM INTO ?", (dst_path,))
     finally:
         src.close()
 

@@ -445,6 +445,20 @@ def peek_default_supervisor() -> Any:
     return _default_supervisor
 
 
+def default_restart_probe_timeout_s() -> float:
+    """Manual-restart endpoint probe budget, derived from the
+    default supervisor's startup bound (never spawns/creates):
+    widening startup_timeout_s must widen the probe with it, or
+    a restart still inside its bound reports 503 first."""
+    supervisor = _default_supervisor
+    config = getattr(supervisor, "_config", None)
+    if config is not None:
+        return config.restart_probe_timeout_s()
+    from src.dual_engine.supervisor import SidecarConfig
+
+    return SidecarConfig().restart_probe_timeout_s()
+
+
 def default_sidecar_status() -> dict[str, Any]:
     """Honest sidecar status for health surfaces; never spawns.
 

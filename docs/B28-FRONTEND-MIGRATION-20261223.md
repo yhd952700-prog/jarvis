@@ -200,3 +200,76 @@ tests/test_console_request_drift_gate.py 566–572 行登记同批请求
 ui2-workbench 同步产物、服务商侧 OAuth 回调登记改址、
 观察窗 gate 有效且 16 路零调用后删旧路由。console 面
 已不再产生旧路由流量。
+
+## 产物重建片 C 核销（2026-12-23，patch/b28-artifacts-20261223）
+
+基线 integration/jarvis-2.0=7926cdef5（片A ui2 + 片B console
+已合并）。只改产物/守卫登记/本清单，不改界面形态，未碰
+固定名/staging/releases/latest、enterprise/ee。
+
+- ui2-workbench 同步：ui2-clean/sync-workbench.py 同步
+  index.html（双入口 md5 80cdc39d… 相等，--check 过；
+  assets 双树 git tree hash 相同 9081bae7…，稀疏树内资产
+  目录重定向空目录同步 index，未误删资产）。
+  ui2-workbench 旧 connection-center 字面 11→0，console
+  同零。workbench_gate 双门（ui2-clean + ui2-workbench）
+  通过；index 31 个 script 块 node --check 全过。
+- fe30 census 全量重登记（tests/test_fe30_adapter_dedupe.py，
+  同步后实测，不假绿）：921 键（561 顶层简写 + 356 内联
+  function + 4 值键）、640 顶层定义无重名、宿主调用 901、
+  零宿主引用登记 15 键（intel/security/tech 适配器先行未接
+  宿主，新增零引用仍红）、字面子集对 19（全后缀分化）、
+  归一化同体 0（内联体纳入审计后强归一亦 0）、委托边仍
+  12、重复路径字面 census 174 条。根因两处：① ui2-workbench
+  落后 ui2-clean 多批（接口338 等），登记 382 键/约 65 字面
+  已漂移；② adapter 对象内中文注释使 fe30 键解析器崩溃
+  （CJK isalpha），解析器已跳注释。fe30 五测全过。
+- console 重签复核：scripts/resign_console.py 以 tools-venv
+  python 实跑成功（sidecar 判定核心在位），指纹
+  c486b98d…/68 文件与片B 手工指纹逐字一致，仅 built_at
+  变化，签章已还原不 churn。
+
+剩余（本片未动）：服务商侧 OAuth 回调登记改址、观察窗
+gate 有效且 16 路零调用后删旧路由 + openapi/api-client
+重生、B28 转级复审。ui2/console/产物三面已不再产生旧
+路由流量。真后端 E2E/Windows 真机未验。
+
+## 观察窗 + 旧路由删除准备（2026-12-23，六线补位）
+
+- 观察 epoch：界面三面（ui2/console/产物）旧字面全零的产物重建
+  合并时刻 2026-12-23T12:54:22Z（integration 5e1daa536）登记为
+  `SURFACE_EPOCHS["/v1/connection-center"]`。此前 gate 以全历史
+  total>0 判 calls_observed，迁移前预期流量会永久污染、观察窗
+  永远无法归零；现 gate 只计 epoch 后调用（last_seen>=epoch），
+  epoch 前调用单列 pre_epoch_ops 如实保留不隐藏，epoch 后调用
+  （旧安装前端/外部客户端/服务商回调旧址）照常使 gate 无效。
+  snapshot 每面新增 observation_epoch/window_started_at/
+  window_called_ops/pre_epoch_ops；legacy_zero_call_ops 改窗内
+  口径。守卫新增 epoch 前不污染、epoch 后失效两向测试。
+- 观察实态（如实）：本机无常驻网关跑新代码，账本是否已启动、
+  epoch 后真实调用数未在本片冒充；删除判定须读管理员面
+  GET /v1/observability/api-usage 的 legacy_surfaces
+  ["/v1/connection-center"].observation_gate，gate 有效
+  （zero_call_evidence_valid=true 且 reasons 空）才算窗内零调用
+  证据。加速门口径不变：不另等日历天数，但账本未启动/
+  损坏/dropped/登记不全一律无效。
+- 静态十查分类（git grep connection-center HEAD 全仓 37 文件，
+  2026-12-23 实查）：路由本体 gateway/connection_center.py +
+  e11_capabilities.py + main.py 挂载；生成物 openapi.yaml 33 处
+  + frontend api-client 16 条（删路由后手术移路径+重生，不手改）；
+  注释/登记 governance_authority、api_usage、connect_apps 两处、
+  adapter_contract、idempotency；脚本 acceptance 审计 +
+  live_backend_e2e 各 1 处（删后同步识别前缀）；文档 6 份；
+  测试 16 文件（connection_center 本体、callback/notion/slack
+  mount、ownership/selector/secret-space 等，删路由批同步改测或
+  退役）。动态/反射/配置/插件/事件/Worker/定时/构建面此前已查
+  零命中（见上非前端引用节），删除批复查一遍。
+- 删除步骤（gate 有效后单批执行）：① 服务商侧 OAuth 回调登记
+  改址确认（旧 callback 路由是外部登记面，改址未确认前不删
+  该路）；② 删 16 路由 + main.py 挂载 + 单条目写面，内部
+  test_field/self_heal 聚合改读账号面；③ openapi 移路径 +
+  api-client 重生；④ 脚本/测试/文档同步，CONNECTION_CENTER_OPS
+  与 SURFACE_EPOCHS 登记随删（守卫改断言路由不存在）；
+  ⑤ 完整回归 + Hughes 一次批准后合并，B28 转级复审。
+- 本片未删任何路由；剩余=真实观察读数（常驻网关跑新代码后
+  管理员面核 gate）+ 服务商回调改址确认 + 删除批。

@@ -555,6 +555,11 @@ OUTWARD_SURFACE_FILES = (
     # exception lives here for the MIT-licensed public snapshot); it is a
     # project-face document and joins the scan surface like the others.
     "NOTICE.md",
+    # LIVE-BACKEND-E2E-20261223.md is a root-level live-backend E2E
+    # result report; its pass/fail claims are read like the readiness
+    # documents, so it joins the scan surface together with the
+    # doc-lint workflow paths (ci-am 2026-12-23).
+    "LIVE-BACKEND-E2E-20261223.md",
 )
 
 # Directory trees that are never walked (third-party / generated / VCS).

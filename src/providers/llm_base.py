@@ -11,7 +11,7 @@ import os
 from abc import ABC, abstractmethod
 from typing import Any, Optional, Sequence
 
-from error_types import ProviderError
+from src.common.error_types import ProviderError
 
 
 #: Repo-wide opt-in for simulated execution. Read live (never cached) so a

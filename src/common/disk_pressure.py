@@ -25,6 +25,27 @@
 
 恢复只走探针：单次侥幸写成功不清降级——配额在限额线上下浮动时，
 一次写成功不能证明压力解除；连续两次探针成功才恢复。
+
+Judgement sole authority (dual-engine 208A): the
+``is_disk_full_error`` classification verdict (None
+false, AuditDiskFullError type name true, sqlite
+primary code FULL true / IOERR only with disk-full
+text and otherwise false outright, errno ENOSPC /
+EDQUOT true, else disk-full substrings decide) lives
+ONLY in the TS core
+``sidecar/src/disk-full-judgement.ts`` (IPC
+``disk.full``, global_legacy envelope); the former
+Python judgement in this module was deleted. This
+module is now a thin adapter probing in the old order
+staged per phase (None / type name, then
+sqlite_errorcode, then text only for IOERR, then
+errno, then final text -- legacy short-circuits keep
+their exact probe sequence) and extracting typed
+facts only (type name, exact stored sqlite code /
+errno integers, platform EDQUOT flag,
+substring-presence flags); the exception text itself
+never crosses IPC. Core unavailable fails closed --
+no disk-full verdict is fabricated either way.
 """
 from __future__ import annotations
 
@@ -59,16 +80,11 @@ CONFIRM_SUCCESSES = 2
 #: 探针写大小：1 个块，够触发配额判定即可。
 _PROBE_BYTES = 4096
 
-#: 磁盘满的 OS errno：ENOSPC（28，无空间）与 EDQUOT（122，配额超限）。
-_DISK_FULL_ERRNOS = {errno.ENOSPC}
-if hasattr(errno, "EDQUOT"):
-    _DISK_FULL_ERRNOS.add(errno.EDQUOT)  # type: ignore[attr-defined]
+#: 平台是否定义 EDQUOT（typed fact；errno 判定在 TS 核心）。
+_EDQUOT_PRESENT = hasattr(errno, "EDQUOT")
 
-#: SQLite 主结果码：13 FULL / 10 IOERR（配额耗尽时以 IOERR 形态出现）。
-_SQLITE_FULL = 13
-_SQLITE_IOERR = 10
-
-#: 文本匹配（大小写不敏感）：覆盖 sqlite3 错误串与 OSError strerror。
+#: 文本子串词汇（大小写不敏感）：覆盖 sqlite3 错误串与 OSError
+#: strerror。适配器只提取在位旗，any 判定与优先级在 TS 核心。
 _DISK_FULL_SUBSTRINGS = (
     "disk full",
     "database or disk is full",
@@ -79,39 +95,93 @@ _DISK_FULL_SUBSTRINGS = (
 )
 
 
+def _disk_full_judge(params, errors):
+    from src.dual_engine.disk_full_judgement import judge
+
+    verdict = judge("disk_full_judgement", params)
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"disk full probe {source} failed "
+            "without a captured error")
+    return verdict
+
+
+def _int_fact(value):
+    """Typed integer fact from the exact stored value
+    (unbound as_integer_ratio; bool reads as 0/1);
+    overridden __and__/__eq__/__hash__ on an int
+    subclass is not honoured -- registered narrowing,
+    the legacy comparisons read the stored value
+    absent such overrides."""
+    if value is None:
+        return {"kind": "none"}
+    if isinstance(value, int):
+        return {"kind": "int",
+                "value": str(int.as_integer_ratio(value)[0])}
+    return {"kind": "other"}
+
+
 def is_disk_full_error(exc: BaseException | None) -> bool:
     """判断一次异常是否由磁盘满/配额耗尽引起（分类器，供各写盘方共用）。
 
-    覆盖四类信号，任一命中即判真：
-    1. ``OSError.errno`` 为 ENOSPC / EDQUOT；
-    2. ``sqlite3`` 错误码 13（FULL），或 10（IOERR）且文本含磁盘满措辞；
-    3. 异常类型名为 ``AuditDiskFullError``（审计 store 的 fail-closed 错误，
-       按类名识别以避免本模块反向 import ``src.kernels.audit``）；
-    4. 异常文本含磁盘满措辞（大小写不敏感）。
-
-    BUSY / LOCKED / READONLY 等其它 sqlite 码一律判假——锁竞争不是磁盘满，
-    绝不能因此停掉备份。
+    分类判定在 TS 核心（dual208 A），本函数只按旧序分阶段提取
+    探针事实：None / 类型名在先，其后 sqlite_errorcode，IOERR
+    才探文本，其后 errno，最后文本兜底——旧短路的探针序不变
+    （AuditDiskFullError 类名不触属性、IOERR 无磁盘满文本直接
+    判假不落 errno）。异常原文不进 IPC，只送子串在位旗。核心
+    不可用抛错 fail-closed，绝不本地编造判定。BUSY / LOCKED
+    等锁竞争不是磁盘满，绝不能因此停掉备份。
     """
-    if exc is None:
-        return False
-    if type(exc).__name__ == "AuditDiskFullError":
-        return True
-    code = getattr(exc, "sqlite_errorcode", None)
-    if isinstance(code, int):
-        primary = code & 0xFF
-        if primary == _SQLITE_FULL:
-            return True
-        if primary == _SQLITE_IOERR:
-            # IOERR 本身不等同于磁盘满（如权限、设备错）：只认带磁盘满文本的。
-            text = str(exc).lower()
-            if any(s in text for s in _DISK_FULL_SUBSTRINGS):
-                return True
-            return False
-    err_no = getattr(exc, "errno", None)
-    if isinstance(err_no, int) and err_no in _DISK_FULL_ERRNOS:
-        return True
-    text = str(exc).lower()
-    return any(s in text for s in _DISK_FULL_SUBSTRINGS)
+    errors: dict[str, BaseException] = {}
+    params: dict = {"phase": "head", "is_none": exc is None,
+                    "type_name": None, "error_source": None}
+    if exc is not None:
+        try:
+            name = type(exc).__name__
+            params["type_name"] = name if isinstance(name, str) else None
+        except BaseException as probe_exc:  # noqa: BLE001 - TS selects
+            errors["type_name_probe"] = probe_exc
+            params["error_source"] = "type_name_probe"
+    verdict = _disk_full_judge(params, errors)
+    while verdict.get("action") == "continue":
+        nxt = verdict.get("next")
+        if nxt == "code":
+            params = {"phase": "code", "code": None,
+                      "error_source": None}
+            try:
+                params["code"] = _int_fact(
+                    getattr(exc, "sqlite_errorcode", None))
+            except BaseException as probe_exc:  # noqa: BLE001
+                errors["code_probe"] = probe_exc
+                params["error_source"] = "code_probe"
+        elif nxt == "errno":
+            params = {"phase": "errno", "errno": None,
+                      "edquot_present": _EDQUOT_PRESENT,
+                      "error_source": None}
+            try:
+                params["errno"] = _int_fact(
+                    getattr(exc, "errno", None))
+            except BaseException as probe_exc:  # noqa: BLE001
+                errors["errno_probe"] = probe_exc
+                params["error_source"] = "errno_probe"
+        elif nxt == "text":
+            params = {"phase": "text", "present": None,
+                      "error_source": None}
+            try:
+                text = str.__getitem__(
+                    str(exc), slice(None)).lower()
+                params["present"] = [
+                    sub in text for sub in _DISK_FULL_SUBSTRINGS]
+            except BaseException as probe_exc:  # noqa: BLE001
+                errors["text_probe"] = probe_exc
+                params["error_source"] = "text_probe"
+        else:  # pragma: no cover - core contract guard
+            raise TypeError(f"disk full core bad next: {nxt!r}")
+        verdict = _disk_full_judge(params, errors)
+    return bool(verdict.get("value"))
 
 
 def pressure_enabled() -> bool:

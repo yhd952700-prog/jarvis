@@ -834,6 +834,90 @@ def _routine_fire_readiness(scheduler_host: Any, wired: bool) -> tuple:
     return check, ""
 
 
+def _audit_backup_view(raw: Any) -> Dict[str, Any]:
+    """Sanitized audit-backup status for the unauthenticated ready probe.
+
+    Source: ``AuditStore.get_stats()["backup"]`` (periodic verified-backup
+    producer).  Read tolerantly: the producer may not be merged/deployed
+    yet, so an absent key is the honest ``not_available`` (visible,
+    non-blocking) -- never dressed up as ``ok``.  A present but malformed
+    value fails closed as ``unknown``.  ``backup_path`` / tail hash / raw
+    error text never leave this function (paths must not leak).
+
+    States: ``ok`` | ``pending`` (enabled, first tick not yet run) |
+    ``failing`` (last attempt failed, backoff retry pending) | ``stale``
+    (claimed ok but older than two producer intervals) | ``disabled``
+    (operator turned the producer off) | ``not_available`` | ``unknown``.
+    """
+    if raw is None:
+        return {"state": "not_available"}
+    if not isinstance(raw, dict):
+        return {"state": "unknown"}
+
+    def _num(key: str):
+        value = raw.get(key)
+        return value if isinstance(value, (int, float)) and not isinstance(
+            value, bool
+        ) else None
+
+    view: Dict[str, Any] = {
+        "enabled": raw.get("enabled") if isinstance(raw.get("enabled"), bool) else None,
+        "ok": raw.get("ok") if isinstance(raw.get("ok"), bool) else None,
+        "last_backup_at": _num("last_backup_at"),
+        "last_backup_seq": _num("last_backup_seq"),
+        "last_attempt_at": _num("last_attempt_at"),
+        "consecutive_failures": _num("consecutive_failures"),
+        "next_attempt_at": _num("next_attempt_at"),
+        "interval_sec": _num("interval_sec"),
+        "generations": _num("generations"),
+    }
+    if view["enabled"] is False:
+        view["state"] = "disabled"
+        return view
+    if view["enabled"] is not True or view["ok"] is None:
+        view["state"] = "unknown"
+        return view
+    if view["ok"]:
+        if view["last_backup_at"] is None:
+            # Claims success with no install time: cannot prove a verified
+            # backup exists, so do not report ok.
+            view["state"] = "unknown"
+            return view
+        interval = view["interval_sec"]
+        if interval and interval > 0:
+            stale_after = max(2 * interval, interval + 300)
+            if time.time() - view["last_backup_at"] > stale_after:
+                view["state"] = "stale"
+                return view
+        view["state"] = "ok"
+        return view
+    # ok is False: either a failed attempt (failing) or no attempt yet.
+    if raw.get("last_error") or (view["consecutive_failures"] or 0) > 0:
+        view["state"] = "failing"
+    elif view["last_attempt_at"] is None and view["last_backup_at"] is None:
+        view["state"] = "pending"
+    else:
+        view["state"] = "unknown"
+    return view
+
+
+def _audit_segment_view(raw: Any) -> Optional[Dict[str, Any]]:
+    """Sanitized segment/gap info (no quarantine or backup paths)."""
+    if not isinstance(raw, dict):
+        return None
+    view: Dict[str, Any] = {
+        "gap_unknown": bool(raw.get("gap_unknown")),
+        "restored_from_backup": bool(raw.get("restored_from")),
+    }
+    if isinstance(raw.get("kind"), str):
+        view["kind"] = raw["kind"]
+    for key in ("tail_seq", "anchor_seq", "backup_tail_seq"):
+        value = raw.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            view[key] = value
+    return view
+
+
 def _readiness_payload_sync(
     trace_id: str,
     *,
@@ -1136,19 +1220,88 @@ def _readiness_payload_sync(
             # Never verified. Honest gap, not a proven break.
             evidence_status = "unverified"
 
+        # Four-state audit readiness (shard B), mapped onto the EXISTING
+        # ready semantics -- no second state system: overall ready|degraded
+        # (200|503) still derives from per-check healthy|degraded|unhealthy
+        # + blocks_readiness below.  ``state`` names WHY the audit check is
+        # not healthy:
+        #   ready         -- store available, no evidence gap, backup
+        #                    ok/disabled/pending/not_available, writes fine.
+        #                    Coverage unverified/pending stay non-gating
+        #                    (prior ruling above); evidence_status carries
+        #                    that truth separately.
+        #   degraded      -- transient write failure still retrying, or
+        #                    backup failing/stale/unknown, or an unrecognised
+        #                    store evidence value (fail-closed).  Blocking,
+        #                    but not reported as dead.
+        #   unavailable   -- store evidence unavailable, or the write path
+        #                    persistently failing.  unhealthy, blocking.
+        #   evidence_gap  -- segmented chain (post-quarantine segment
+        #                    continuation / restored backup with an anchored
+        #                    gap) or broken coverage.  Blocking even when
+        #                    the retained suffix verifies: a known hole in
+        #                    history must never read as fake-green.
+        # Priority: unavailable > evidence_gap > degraded > ready; every
+        # contributing signal stays visible in its own field regardless.
+        store_evidence = astats.get("evidence_status")
+        segment_view = _audit_segment_view(astats.get("segment"))
+        backup_view = _audit_backup_view(astats.get("backup"))
+        failure_kind = write_health.get("last_failure_kind")
+        failure_streak = write_health.get("failure_streak", 0) or 0
+        # Transient I/O faults (IOERR/busy) retry inside the append and on
+        # the next append after sentinel backoff.  While a retry is in
+        # flight -- or only a single transient failure has been seen -- the
+        # write path is degraded/retrying, not dead.  Repeated exhausted
+        # appends, or a non-transient kind, are unavailable.
+        write_retrying = bool(
+            write_failing
+            and failure_kind in ("io_error", "db_locked")
+            and ((write_health.get("inflight", 0) or 0) > 0 or failure_streak <= 1)
+        )
+        if store_evidence == "unavailable" or (write_failing and not write_retrying):
+            audit_state = "unavailable"
+        elif store_evidence == "segmented" or evidence_status == "broken":
+            audit_state = "evidence_gap"
+        elif (
+            write_retrying
+            or backup_view["state"] in ("failing", "stale", "unknown")
+            or (
+                store_evidence is not None
+                and store_evidence not in ("available", "segmented", "unavailable")
+            )
+        ):
+            audit_state = "degraded"
+        else:
+            audit_state = "ready"
+
         checks["audit_store"] = {
             # Availability: the store opened and answered. Reported separately
             # so a reachable-but-unverified store is never read as a verdict on
             # the evidence.
-            "availability": "available",
+            "availability": (
+                "unavailable" if store_evidence == "unavailable" else "available"
+            ),
+            # Four-state verdict above; ``status`` is its projection onto
+            # the existing per-check vocabulary that drives the 503 gate.
+            "state": audit_state,
+            "blocks_readiness": True,
             # Evidence integrity: the three honest values above.
             "evidence_status": evidence_status,
+            # Store-level evidence (AuditStore.get_stats): available |
+            # segmented | unavailable.  Absent only from a reporter that
+            # predates the field; coverage evidence_status still gates.
+            "store_evidence_status": store_evidence or "unknown",
+            "segment": segment_view,
+            "backup": backup_view,
+            "write_retrying": write_retrying,
             # A failing write path outranks "coverage pending": the chain is
             # actively losing records, so the gate MUST say so.
             "status": (
-                "unhealthy"
-                if write_failing
-                else ("degraded" if evidence_status == "broken" else "healthy")
+                "healthy"
+                if audit_state == "ready"
+                else "unhealthy"
+                if audit_state == "unavailable"
+                else "degraded"
             ),
             "total_events": astats.get("total_events", 0),
             "failures": astats.get("failures", 0),
@@ -1165,7 +1318,22 @@ def _readiness_payload_sync(
             "rooted_at_retention_floor": rooted_suffix,
             "retention_floor_seq": floor,
         }
-        if write_failing:
+        if write_failing and write_retrying:
+            # Transient fault, retry in progress: degraded, not dead -- but
+            # still loud and still blocking; a record may already be lost.
+            checks["audit_store"]["user_message"] = (
+                "审计写入暂时失败，正在自动重试；重试期间相关操作可能"
+                "没有被记录。系统仍可继续使用。"
+            )
+            checks["audit_store"]["display_status"] = "审计写入重试中"
+            checks["audit_store"]["fail_open"] = True
+            errors.append(
+                "Audit Write: transient "
+                f"{failure_kind} failure, retry in progress "
+                f"({failure_streak} consecutive failure(s)) "
+                "-- policy decisions may NOT be RECORDED until it recovers."
+            )
+        elif write_failing:
             # Fail-open is a deliberate availability trade-off, but it must be
             # LOUD: the user is told the audit trail stopped, in Chinese, at
             # the readiness edge -- not left reading a green "审计链正常".
@@ -1181,6 +1349,47 @@ def _readiness_payload_sync(
                 f"failure(s) (last kind: {write_health.get('last_failure_kind') or 'unknown'}) "
                 "-- policy decisions are NOT RECORDED (fail-open)."
             )
+        if store_evidence == "segmented":
+            gap_unknown = bool(segment_view and segment_view.get("gap_unknown"))
+            errors.append(
+                "Audit evidence gap: chain continues as a segment after "
+                "quarantine"
+                + (
+                    " with an UNKNOWN gap (quarantined tail unreadable)"
+                    if gap_unknown
+                    else " anchored past the quarantined tail"
+                )
+                + " -- history before the segment anchor is not in this "
+                "chain (evidence_gap)."
+            )
+            if not write_failing:
+                checks["audit_store"]["display_status"] = "审计证据有缺口"
+                checks["audit_store"]["user_message"] = (
+                    "审计链曾损坏隔离，现以新段续写，隔离前的历史不在"
+                    "当前链中。系统仍可继续使用，请保留隔离证据并尽快核查。"
+                )
+        elif store_evidence == "unavailable":
+            errors.append(
+                "Audit Store: unavailable (reopen retry after backoff; "
+                "evidence cannot be read or written)."
+            )
+        if backup_view["state"] in ("failing", "stale", "unknown"):
+            errors.append(
+                f"Audit backup: {backup_view['state']}"
+                + (
+                    f" ({backup_view.get('consecutive_failures')} consecutive "
+                    "failure(s), retry with backoff)"
+                    if backup_view["state"] == "failing"
+                    else " (no fresh verified backup to restore from)"
+                )
+                + " -- restore source is not proven fresh."
+            )
+            if not write_failing and store_evidence != "segmented":
+                checks["audit_store"]["display_status"] = "审计备份异常"
+                checks["audit_store"]["user_message"] = (
+                    "审计备份未成功或已过期，损坏时可能无法恢复到最新"
+                    "记录。系统仍可继续使用，请尽快检查数据目录。"
+                )
         if evidence_status == "pending":
             # Non-gating: this is the normal tail lag between checkpoints, so it
             # is phrased as a pending item -- NOT as "verification incomplete"
@@ -1208,7 +1417,13 @@ def _readiness_payload_sync(
         errors.append(f"Audit Store: {str(e)}")
         checks["audit_store"] = {
             "availability": "unavailable",
+            "state": "unavailable",
+            "blocks_readiness": True,
             "evidence_status": "unknown",
+            "store_evidence_status": "unavailable",
+            "segment": None,
+            "backup": {"state": "unknown"},
+            "write_retrying": False,
             "status": "unhealthy",
             "error": str(e),
         }

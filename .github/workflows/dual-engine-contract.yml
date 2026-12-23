@@ -39,6 +39,12 @@ on:
       - "src/common/date_parse.py"
       - "src/common/multipart_form.py"
       - "src/common/canary_gate.py"
+      - "src/common/capacity_budget.py"
+      - "src/common/disk_pressure.py"
+      - "src/common/semver.py"
+      - "src/backup/dr_readiness.py"
+      - "src/intelligence/causal_world.py"
+      - "src/gateway/main.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
       - "src/voice/vad.py"
@@ -319,6 +325,12 @@ on:
       - "src/common/date_parse.py"
       - "src/common/multipart_form.py"
       - "src/common/canary_gate.py"
+      - "src/common/capacity_budget.py"
+      - "src/common/disk_pressure.py"
+      - "src/common/semver.py"
+      - "src/backup/dr_readiness.py"
+      - "src/intelligence/causal_world.py"
+      - "src/gateway/main.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
       - "src/voice/vad.py"
@@ -836,6 +848,11 @@ jobs:
             tests/test_dual_engine_date_shape.py \
             tests/test_dual_engine_multipart_form.py \
             tests/test_dual_engine_canary_gate.py \
+            tests/test_dual_engine_capacity_budget.py \
+            tests/test_dual_engine_disk_full.py \
+            tests/test_dual_engine_semver.py \
+            tests/test_dual_engine_dr_readiness.py \
+            tests/test_dual_engine_causal_world.py \
             tests/test_dual_engine_vad.py \
             tests/test_dual_engine_stt.py \
             tests/test_dual_engine_task_priority.py \

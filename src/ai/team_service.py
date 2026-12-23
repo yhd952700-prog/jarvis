@@ -57,6 +57,26 @@ from src.common.state_audit import emit_avatar_event_safe
 
 logger = logging.getLogger(__name__)
 
+
+def _sync_team_task_to_ledger(record: Dict[str, Any], *, space_id: str = "") -> None:
+    """任务合一⑤前置：执行记录只写统一台账（source=team 实体 +
+    steps 执行记录 + runs 事件，旧 team_task_ 编号原样作 task_id），
+    A team_tasks 停写只读存量。store 已先落台账，本同步补
+    space_id 并幂等对齐；写失败只记日志、不拖垮派活，下次状态
+    触达幂等补齐。"""
+    try:
+        from src.gateway.task_ledger import get_task_ledger
+
+        meta = record.get("meta") or {}
+        get_task_ledger().sync_team_execution(
+            record,
+            space_id=space_id or str(meta.get("space_id") or "") or None,
+        )
+    except Exception:  # noqa: BLE001 - 台账同步不拖垮派活
+        logger.exception(
+            "team task ledger sync failed: %s", record.get("task_id"))
+
+
 # 异步派活默认超时（7-3 §4.1：与网关生成超时同一口径，默认 120 秒）。
 DEFAULT_DELEGATE_TIMEOUT_SECONDS = 120.0
 
@@ -322,6 +342,11 @@ class TeamService:
             if not self._recovered:
                 self._recovered = True
                 self.recover_unfinished()
+                # 任务合一③：存量逐行对账回填台账（幂等；无存量
+                # 不碰台账，失败只记日志不拖垮建队）。
+                from .team_reconcile import reconcile_team_tasks_safe
+
+                reconcile_team_tasks_safe(self._store)
 
     @property
     def manager_id(self) -> str:
@@ -504,6 +529,7 @@ class TeamService:
                 },
             )
             task_id = record["task_id"]
+            _sync_team_task_to_ledger(record, space_id=space_id)
             store.ensure_member(role.value, agent_id=target.id)
             store.record_message(
                 message_id=f"msg_{uuid.uuid4().hex[:12]}",
@@ -578,6 +604,8 @@ class TeamService:
         if not task_id:
             record = create_record()
             task_id = str(record["task_id"]) if record else ""
+            if record:
+                _sync_team_task_to_ledger(record, space_id=space_id)
         if store is not None and task_id:
             store.ensure_member(role.value, agent_id=target.id)
             store.record_message(
@@ -731,7 +759,9 @@ class TeamService:
         if outcome_box.get("status") != "completed":
             last_error = str(outcome_box.get("error") or "队员没有完成")
             if self._mark_final(task_id):
-                _safe(store.fail_task, task_id, last_error)
+                _rec = _safe(store.fail_task, task_id, last_error)
+                if _rec:
+                    _sync_team_task_to_ledger(_rec)
                 _feed_failure_retrospective(last_error)
             return
 
@@ -772,19 +802,23 @@ class TeamService:
                     waiting_on="模型配置", task_id=task_id or None)
             except Exception:  # noqa: BLE001
                 pass
-            _safe(
+            _rec = _safe(
                 store.block_task, task_id,
                 "没有配置模型，队员没法干活：请到「系统设置 → 模型与 Key」"
                 "配置模型后再派",
                 result_text=result_text, artifacts=artifacts,
             )
+            if _rec:
+                _sync_team_task_to_ledger(_rec)
             return
-        _safe(
+        _rec = _safe(
             store.complete_task, task_id,
             result_text=result_text, artifacts=artifacts,
             tokens_used=int(tokens) if isinstance(tokens, int) else None,
             tokens_estimated=not isinstance(tokens, int),
         )
+        if _rec:
+            _sync_team_task_to_ledger(_rec)
         # 技能草稿自动产出：任务已落 done 之后才触发，flag 默认关；
         # 入口永不抛异常，失败不影响任务结果。
         try:
@@ -864,7 +898,9 @@ class TeamService:
             before_start=lambda: (
                 emit_avatar_event_safe(target.id, "approval.granted",
                                        source="team_service.approve_task"),
-                store.mark_running(task_id),
+                _sync_team_task_to_ledger(
+                    store.mark_running(task_id),
+                    space_id=str(meta.get("space_id") or "")),
             ),
         )
         return result
@@ -877,6 +913,7 @@ class TeamService:
             record = self._store.reject_task(task_id, reason or "Hughes 拒绝了")
         except KeyError:
             return {"status": "failed", "error": f"unknown team task {task_id}"}
+        _sync_team_task_to_ledger(record)
         _audit(
             "team.reject", principal_id=principal, outcome="success",
             details={"task_id": task_id, "role": record["role"],
@@ -891,6 +928,7 @@ class TeamService:
         self._mark_final(task_id)
         try:
             record = self._store.cancel_task(task_id, reason or "Hughes 叫停")
+            _sync_team_task_to_ledger(record)
         except KeyError:
             result = {"status": "failed", "error": f"unknown team task {task_id}"}
         else:
@@ -918,7 +956,8 @@ class TeamService:
                 task_id = str(task["task_id"])
                 self._mark_final(task_id)
                 try:
-                    self._store.cancel_task(task_id, "急停：全队停下")
+                    _sync_team_task_to_ledger(
+                        self._store.cancel_task(task_id, "急停：全队停下"))
                 except KeyError:
                     continue
                 cancelled.append(task_id)
@@ -955,9 +994,9 @@ class TeamService:
             if only_stale and float(task.get("created_at") or 0) >= _PROCESS_STARTED_AT:
                 continue
             task_id = str(task["task_id"])
-            self._store.mark_interrupted(
+            _sync_team_task_to_ledger(self._store.mark_interrupted(
                 task_id, "网关重启前中断，未完成（重启后恢复，队员回空闲）"
-            )
+            ))
             interrupted.append(task_id)
         awaiting = [
             str(task["task_id"])

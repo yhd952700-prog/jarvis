@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 233 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 238 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3860,6 +3860,78 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   自 Python common/canary_gate.py 移入本核
   （Python 适配 src/dual_engine/canary_gate_judgement.py，
   仅 typed facts 进 IPC，channel 名原文不进，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine capacity budget judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/capacity-budget-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  容量预算硬闸判定（预算正数门、未采集跳过、用量非负门、
+  超预算 block、>=90% throttle、否则 allow）
+  自 Python common/capacity_budget.py 移入本核
+  （Python 适配 src/dual_engine/capacity_budget_judgement.py，
+  仅 typed facts 进 IPC，指标名原文不进，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine disk full judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/disk-full-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  磁盘满分类判定（None 假、AuditDiskFullError 类名真、
+  sqlite FULL 真/IOERR 带文本才真、errno ENOSPC/EDQUOT 真、
+  文本子串兜底）
+  自 Python common/disk_pressure.py 移入本核
+  （Python 适配 src/dual_engine/disk_full_judgement.py，
+  仅 typed facts 进 IPC，异常原文不进，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine semver judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/semver-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  严格 semver 解析与回滚旧版判定（严格 MAJOR.MINOR.PATCH
+  规范形等值门、PEP 440 全序比较、未知/不可解析保守判旧）
+  自 Python common/semver.py 移入本核
+  （Python 适配 src/dual_engine/semver_judgement.py，
+  仅 typed facts 进 IPC，原文不进，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine dr readiness judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/dr-readiness-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  异地灾备就绪判定（无本地备份/陈旧/未加密 high、local_ready、
+  恢复演练未验与异地未配 medium、ready=local 且异地已配）
+  自 Python backup/dr_readiness.py 移入本核
+  （Python 适配 src/dual_engine/dr_readiness_judgement.py，
+  仅 typed facts 进 IPC，status 原文不进，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine causal world judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/causal-world-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  因果可识别守卫与确定性状态沙盘判定（边形状/在图/环/样本
+  下限/混杂反驳理由旧序；initial 有限数/deltas/未知键/非负
+  守卫/trace）
+  自 Python intelligence/causal_world.py 移入本核
+  （Python 适配 src/dual_engine/causal_world_judgement.py，
+  仅 typed facts 进 IPC，边名/状态键/载荷原文不进，
   核心不可用 fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

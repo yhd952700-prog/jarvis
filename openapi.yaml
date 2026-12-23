@@ -379,6 +379,28 @@ components:
       - version
       title: AllowlistRollbackIn
       type: object
+    AnomalyIn:
+      properties:
+        rules:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 100
+          title: Rules
+          type: array
+        series:
+          additionalProperties: true
+          title: Series
+          type: object
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: AnomalyIn
+      type: object
     ApiDebugIn:
       properties:
         expect:
@@ -720,6 +742,27 @@ components:
           title: Network
           type: boolean
       title: ApproveRequest
+      type: object
+    AssessRequest:
+      properties:
+        kind:
+          maxLength: 64
+          minLength: 1
+          title: Kind
+          type: string
+        payload:
+          additionalProperties: true
+          title: Payload
+          type: object
+        space_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      required:
+      - kind
+      title: AssessRequest
       type: object
     AssignTaskRequest:
       description: '把一件事**直接指派**给某位指定员工（与"一句话自动拆解"分开的入口）。
@@ -1943,6 +1986,35 @@ components:
       - url
       title: BrowserNavigateRequest
       type: object
+    BudgetIn:
+      properties:
+        account:
+          maxLength: 200
+          minLength: 1
+          title: Account
+          type: string
+        cap:
+          maxLength: 32
+          minLength: 1
+          title: Cap
+          type: string
+        month:
+          maxLength: 7
+          minLength: 7
+          title: Month
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - account
+      - month
+      - cap
+      title: BudgetIn
+      type: object
     BudgetUpdateRequest:
       properties:
         calls_limit:
@@ -2064,6 +2136,79 @@ components:
       - start
       title: CalendarCreate
       type: object
+    CanaryIn:
+      properties:
+        bypass_release_gate:
+          default: false
+          title: Bypass Release Gate
+          type: boolean
+        metrics:
+          additionalProperties: true
+          title: Metrics
+          type: object
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: CanaryIn
+      type: object
+    CapacityIn:
+      properties:
+        budgets:
+          additionalProperties: true
+          title: Budgets
+          type: object
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        usage:
+          additionalProperties: true
+          title: Usage
+          type: object
+      required:
+      - space_id
+      title: CapacityIn
+      type: object
+    CardIn:
+      properties:
+        back:
+          maxLength: 1000
+          minLength: 1
+          title: Back
+          type: string
+        deck:
+          maxLength: 100
+          minLength: 1
+          title: Deck
+          type: string
+        front:
+          maxLength: 1000
+          minLength: 1
+          title: Front
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        today:
+          anyOf:
+          - maxLength: 10
+            type: string
+          - type: 'null'
+          title: Today
+      required:
+      - space_id
+      - deck
+      - front
+      - back
+      title: CardIn
+      type: object
     CardRequest:
       description: 危险动作确认卡的创建请求（模块级：FastAPI 要在模块全局解析到它）。
       properties:
@@ -2167,6 +2312,43 @@ components:
           - type: 'null'
           title: Visibility
       title: CategoryUpdate
+      type: object
+    CausalIn:
+      properties:
+        confounders_declared:
+          default: false
+          title: Confounders Declared
+        edges:
+          items: {}
+          maxItems: 2000
+          title: Edges
+          type: array
+        outcome:
+          maxLength: 200
+          minLength: 1
+          title: Outcome
+          type: string
+        refutation_done:
+          default: false
+          title: Refutation Done
+        sample_count:
+          default: 0
+          title: Sample Count
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        treatment:
+          maxLength: 200
+          minLength: 1
+          title: Treatment
+          type: string
+      required:
+      - space_id
+      - treatment
+      - outcome
+      title: CausalIn
       type: object
     ChatAttachment:
       description: P1-8 聊天附件引用：只认已上传文件的逻辑路径，服务端按磁盘实测回填。
@@ -2449,6 +2631,35 @@ components:
       - text
       title: ClaimIn
       type: object
+    ClarifyIn:
+      properties:
+        ambiguity:
+          default: false
+          title: Ambiguity
+        missing_params:
+          items:
+            type: string
+          maxItems: 200
+          title: Missing Params
+          type: array
+        reversible:
+          default: false
+          title: Reversible
+        risk:
+          maxLength: 16
+          minLength: 1
+          title: Risk
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - risk
+      title: ClarifyIn
+      type: object
     CloseDeliveryRequest:
       description: '提醒闭环（B 组）：做完了 / 再提醒我 / 不用了。
 
@@ -2469,6 +2680,44 @@ components:
           - type: 'null'
           title: Minutes
       title: CloseDeliveryRequest
+      type: object
+    CollabIn:
+      properties:
+        now:
+          default: 0
+          title: Now
+          type: number
+        peers:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 500
+          title: Peers
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        ttl_seconds:
+          default: 60
+          maximum: 86400.0
+          minimum: 0.0
+          title: Ttl Seconds
+          type: number
+        vector_a:
+          additionalProperties:
+            type: integer
+          title: Vector A
+          type: object
+        vector_b:
+          additionalProperties:
+            type: integer
+          title: Vector B
+          type: object
+      required:
+      - space_id
+      title: CollabIn
       type: object
     CompactSessionRequest:
       properties:
@@ -2502,6 +2751,33 @@ components:
       required:
       - name
       title: CompanyPatch
+      type: object
+    ConflictsIn:
+      properties:
+        buffer_minutes:
+          default: 0
+          maximum: 1440.0
+          minimum: 0.0
+          title: Buffer Minutes
+          type: integer
+        end:
+          format: date-time
+          title: End
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        start:
+          format: date-time
+          title: Start
+          type: string
+      required:
+      - space_id
+      - start
+      - end
+      title: ConflictsIn
       type: object
     ControlIn:
       properties:
@@ -2900,6 +3176,39 @@ components:
       - device_secret
       title: DeviceVerify
       type: object
+    DigestIn:
+      properties:
+        entries:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Entries
+          type: array
+        limit:
+          default: 50
+          maximum: 500.0
+          minimum: 1.0
+          title: Limit
+          type: integer
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        topics:
+          anyOf:
+          - additionalProperties:
+              items:
+                type: string
+              type: array
+            type: object
+          - type: 'null'
+          title: Topics
+      required:
+      - space_id
+      title: DigestIn
+      type: object
     DisableIn:
       properties:
         disabled:
@@ -3000,6 +3309,41 @@ components:
           - type: 'null'
           title: Space Id
       title: DisposeRequest
+      type: object
+    DocCommentIn:
+      properties:
+        anchor:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Anchor
+        body:
+          maxLength: 4000
+          minLength: 1
+          title: Body
+          type: string
+        doc_id:
+          maxLength: 200
+          minLength: 1
+          title: Doc Id
+          type: string
+        parent_id:
+          anyOf:
+          - maxLength: 64
+            type: string
+          - type: 'null'
+          title: Parent Id
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - doc_id
+      - body
+      title: DocCommentIn
       type: object
     DocumentUpdate:
       properties:
@@ -3113,6 +3457,105 @@ components:
           title: Name
       title: DuplicateRequest
       type: object
+    ESignApprovalIn:
+      properties:
+        approval_ref:
+          maxLength: 200
+          minLength: 1
+          title: Approval Ref
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - approval_ref
+      title: ESignApprovalIn
+      type: object
+    ESignCreateIn:
+      properties:
+        document_sha256:
+          maxLength: 64
+          minLength: 64
+          title: Document Sha256
+          type: string
+        signer_contact:
+          maxLength: 200
+          minLength: 1
+          title: Signer Contact
+          type: string
+        signer_name:
+          maxLength: 100
+          minLength: 1
+          title: Signer Name
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          title: Title
+          type: string
+      required:
+      - space_id
+      - title
+      - document_sha256
+      - signer_name
+      - signer_contact
+      title: ESignCreateIn
+      type: object
+    ESignSignatureIn:
+      properties:
+        evidence_ref:
+          maxLength: 200
+          minLength: 1
+          title: Evidence Ref
+          type: string
+        signer_name:
+          maxLength: 100
+          minLength: 1
+          title: Signer Name
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - signer_name
+      - evidence_ref
+      title: ESignSignatureIn
+      type: object
+    EdgeIn:
+      properties:
+        device:
+          additionalProperties: true
+          title: Device
+          type: object
+        model:
+          additionalProperties: true
+          title: Model
+          type: object
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        target:
+          default: local
+          maxLength: 32
+          title: Target
+          type: string
+      required:
+      - space_id
+      title: EdgeIn
+      type: object
     EmployeeBindingBody:
       properties:
         space_id:
@@ -3191,6 +3634,26 @@ components:
           title: Reason
           type: string
       title: EstopRequest
+      type: object
+    EvalIn:
+      properties:
+        deterministic_checks:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Deterministic Checks
+          type: array
+        judge_score:
+          title: Judge Score
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: EvalIn
       type: object
     EvaluatePost:
       properties:
@@ -3347,6 +3810,47 @@ components:
       - amount_cents
       title: ExpenseCreate
       type: object
+    ExperienceIn:
+      properties:
+        evidence_ref:
+          maxLength: 500
+          minLength: 1
+          title: Evidence Ref
+          type: string
+        expires_at:
+          anyOf:
+          - maxLength: 64
+            type: string
+          - type: 'null'
+          title: Expires At
+        key:
+          maxLength: 200
+          minLength: 1
+          title: Key
+          type: string
+        scope:
+          maxLength: 200
+          minLength: 1
+          title: Scope
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        text:
+          maxLength: 4000
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - space_id
+      - key
+      - text
+      - evidence_ref
+      - scope
+      title: ExperienceIn
+      type: object
     ExportAllRequest:
       properties:
         include_files:
@@ -3449,6 +3953,67 @@ components:
           type: object
       title: FireEventRequest
       type: object
+    FlagDefineIn:
+      properties:
+        allowlist:
+          items:
+            type: string
+          maxItems: 1000
+          title: Allowlist
+          type: array
+        approval_required:
+          default: false
+          title: Approval Required
+          type: boolean
+        key:
+          maxLength: 128
+          minLength: 1
+          title: Key
+          type: string
+        percentage:
+          default: 0
+          maximum: 100.0
+          minimum: 0.0
+          title: Percentage
+          type: integer
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        spaces:
+          items:
+            type: string
+          maxItems: 100
+          title: Spaces
+          type: array
+      required:
+      - space_id
+      - key
+      title: FlagDefineIn
+      type: object
+    FlagEvaluateIn:
+      properties:
+        key:
+          maxLength: 128
+          minLength: 1
+          title: Key
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        subject:
+          default: ''
+          maxLength: 200
+          title: Subject
+          type: string
+      required:
+      - space_id
+      - key
+      title: FlagEvaluateIn
+      type: object
     FollowUpIn:
       properties:
         assignee:
@@ -3477,6 +4042,72 @@ components:
       required:
       - space_id
       title: FollowupBody
+      type: object
+    ForecastGateIn:
+      properties:
+        action_kind:
+          maxLength: 64
+          minLength: 1
+          title: Action Kind
+          type: string
+        forecast:
+          title: Forecast
+        sample_count:
+          title: Sample Count
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - action_kind
+      title: ForecastGateIn
+      type: object
+    FreeSlotsIn:
+      properties:
+        buffer_minutes:
+          default: 0
+          maximum: 1440.0
+          minimum: 0.0
+          title: Buffer Minutes
+          type: integer
+        duration_minutes:
+          exclusiveMinimum: 0.0
+          maximum: 10080.0
+          title: Duration Minutes
+          type: integer
+        limit:
+          default: 20
+          exclusiveMinimum: 0.0
+          maximum: 100.0
+          title: Limit
+          type: integer
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        step_minutes:
+          default: 15
+          exclusiveMinimum: 0.0
+          maximum: 1440.0
+          title: Step Minutes
+          type: integer
+        window_end:
+          format: date-time
+          title: Window End
+          type: string
+        window_start:
+          format: date-time
+          title: Window Start
+          type: string
+      required:
+      - space_id
+      - window_start
+      - window_end
+      - duration_minutes
+      title: FreeSlotsIn
       type: object
     GateDecisionRequest:
       properties:
@@ -3746,6 +4377,29 @@ components:
           type: string
       title: GoogleImportIn
       type: object
+    GradeIn:
+      properties:
+        quality:
+          maximum: 5.0
+          minimum: 0.0
+          title: Quality
+          type: integer
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        today:
+          anyOf:
+          - maxLength: 10
+            type: string
+          - type: 'null'
+          title: Today
+      required:
+      - space_id
+      - quality
+      title: GradeIn
+      type: object
     GrantAllPost:
       properties:
         confirm:
@@ -3758,6 +4412,30 @@ components:
           - type: 'null'
           title: Expires At
       title: GrantAllPost
+      type: object
+    GraphIn:
+      properties:
+        at_time:
+          maxLength: 64
+          minLength: 1
+          title: At Time
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        triples:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Triples
+          type: array
+      required:
+      - space_id
+      - at_time
+      title: GraphIn
       type: object
     GroupChatCreateRequest:
       properties:
@@ -3819,6 +4497,74 @@ components:
           title: Detail
           type: array
       title: HTTPValidationError
+      type: object
+    HealthAckIn:
+      properties:
+        day:
+          maxLength: 10
+          minLength: 10
+          title: Day
+          type: string
+        schedule_id:
+          maxLength: 64
+          minLength: 1
+          title: Schedule Id
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        time:
+          maxLength: 5
+          minLength: 5
+          title: Time
+          type: string
+      required:
+      - space_id
+      - schedule_id
+      - day
+      - time
+      title: HealthAckIn
+      type: object
+    HealthScheduleIn:
+      properties:
+        kind:
+          maxLength: 20
+          minLength: 1
+          title: Kind
+          type: string
+        label:
+          maxLength: 200
+          minLength: 1
+          title: Label
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        times:
+          items:
+            type: string
+          maxItems: 24
+          minItems: 1
+          title: Times
+          type: array
+        weekdays:
+          anyOf:
+          - items:
+              type: integer
+            maxItems: 7
+            type: array
+          - type: 'null'
+          title: Weekdays
+      required:
+      - space_id
+      - label
+      - kind
+      - times
+      title: HealthScheduleIn
       type: object
     HireEmployeeRequest:
       description: 按名雇佣一个新 AI Employee 的请求体。
@@ -4004,6 +4750,41 @@ components:
       required:
       - source_dir
       title: InstallRequest
+      type: object
+    IntentIn:
+      properties:
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        text:
+          maxLength: 4000
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - space_id
+      - text
+      title: IntentIn
+      type: object
+    ItemsIn:
+      properties:
+        items:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Items
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: ItemsIn
       type: object
     JarvisRoutinesRequest:
       properties:
@@ -4767,6 +5548,30 @@ components:
           title: Text
       title: MemoryPatchRequest
       type: object
+    MemoryPlanIn:
+      properties:
+        entries:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Entries
+          type: array
+        now:
+          anyOf:
+          - maxLength: 64
+            type: string
+          - type: 'null'
+          title: Now
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: MemoryPlanIn
+      type: object
     MemoryUpdate:
       properties:
         clear_expiry:
@@ -4854,6 +5659,24 @@ components:
       - text
       title: MemoryWriteRequest
       type: object
+    MessagesIn:
+      properties:
+        messages:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Messages
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: MessagesIn
+      type: object
     MetricsResponse:
       description: GET /v1/metrics 的冻结响应结构。
       properties:
@@ -4911,6 +5734,46 @@ components:
       - gateway
       - components
       title: MetricsResponse
+      type: object
+    MinutesAlignIn:
+      properties:
+        date:
+          default: ''
+          maxLength: 32
+          title: Date
+          type: string
+        segments:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Segments
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        speaker_names:
+          additionalProperties:
+            type: string
+          title: Speaker Names
+          type: object
+        title:
+          default: ''
+          maxLength: 200
+          title: Title
+          type: string
+        turns:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Turns
+          type: array
+      required:
+      - space_id
+      title: MinutesAlignIn
       type: object
     MkdirRequest:
       properties:
@@ -5138,6 +6001,63 @@ components:
           - type: 'null'
           title: Timeout
       title: ModelUpdatePayload
+      type: object
+    MoneyTimeIn:
+      properties:
+        currency:
+          maxLength: 3
+          minLength: 3
+          title: Currency
+          type: string
+        fx_snapshot:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Fx Snapshot
+        max_age_seconds:
+          default: 3600
+          maximum: 2592000.0
+          minimum: 0.0
+          title: Max Age Seconds
+          type: integer
+        minor:
+          title: Minor
+          type: integer
+        now_utc:
+          anyOf:
+          - maxLength: 64
+            type: string
+          - type: 'null'
+          title: Now Utc
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        timestamp_utc:
+          maxLength: 64
+          minLength: 1
+          title: Timestamp Utc
+          type: string
+        to_currency:
+          anyOf:
+          - maxLength: 3
+            type: string
+          - type: 'null'
+          title: To Currency
+        zone:
+          maxLength: 64
+          minLength: 1
+          title: Zone
+          type: string
+      required:
+      - space_id
+      - timestamp_utc
+      - zone
+      - minor
+      - currency
+      title: MoneyTimeIn
       type: object
     NeutralNotFound:
       description: 越权与"不存在"同形的 404 实体（不暴露资源是否存在）。
@@ -5411,6 +6331,64 @@ components:
           type: string
       title: ObserveRequest
       type: object
+    OfferIn:
+      properties:
+        currency:
+          default: CNY
+          maxLength: 3
+          minLength: 3
+          title: Currency
+          type: string
+        item:
+          maxLength: 200
+          minLength: 1
+          title: Item
+          type: string
+        merchant:
+          maxLength: 200
+          minLength: 1
+          title: Merchant
+          type: string
+        price:
+          maxLength: 32
+          minLength: 1
+          title: Price
+          type: string
+        qty:
+          default: 1
+          maximum: 100000.0
+          minimum: 1.0
+          title: Qty
+          type: integer
+        recorded_at:
+          maxLength: 10
+          minLength: 10
+          title: Recorded At
+          type: string
+        shipping:
+          default: '0'
+          maxLength: 32
+          title: Shipping
+          type: string
+        source:
+          maxLength: 200
+          minLength: 1
+          title: Source
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - item
+      - merchant
+      - price
+      - source
+      - recorded_at
+      title: OfferIn
+      type: object
     OfficeLayoutUpdate:
       properties:
         expected_version:
@@ -5583,25 +6561,6 @@ components:
       - unit_cost
       title: OptionBody
       type: object
-    OwnershipIn:
-      properties:
-        agent_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Agent Id
-        company_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Company Id
-        space_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Space Id
-      title: OwnershipIn
-      type: object
     PairClaim:
       properties:
         code:
@@ -5716,6 +6675,94 @@ components:
       - token
       title: PeerIn
       type: object
+    PersonIn:
+      properties:
+        anniversary:
+          default: ''
+          maxLength: 10
+          title: Anniversary
+          type: string
+        birthday:
+          default: ''
+          maxLength: 10
+          title: Birthday
+          type: string
+        last_contacted:
+          default: ''
+          maxLength: 10
+          title: Last Contacted
+          type: string
+        min_interval_days:
+          default: 14
+          maximum: 3650.0
+          minimum: 0.0
+          title: Min Interval Days
+          type: integer
+        name:
+          maxLength: 100
+          minLength: 1
+          title: Name
+          type: string
+        relation:
+          default: ''
+          maxLength: 50
+          title: Relation
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        stale_days:
+          default: 90
+          maximum: 3650.0
+          minimum: 1.0
+          title: Stale Days
+          type: integer
+      required:
+      - space_id
+      - name
+      title: PersonIn
+      type: object
+    PhishingRequest:
+      properties:
+        known_domains:
+          items:
+            type: string
+          maxItems: 100
+          title: Known Domains
+          type: array
+        sender_domain:
+          anyOf:
+          - maxLength: 255
+            type: string
+          - type: 'null'
+          title: Sender Domain
+        text:
+          anyOf:
+          - maxLength: 20000
+            type: string
+          - type: 'null'
+          title: Text
+        url:
+          anyOf:
+          - maxLength: 4096
+            type: string
+          - type: 'null'
+          title: Url
+      title: PhishingRequest
+      type: object
+    PiiRequest:
+      properties:
+        text:
+          maxLength: 20000
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - text
+      title: PiiRequest
+      type: object
     PlanAmendRequest:
       properties:
         bot_id:
@@ -5778,6 +6825,30 @@ components:
       - steps
       title: PlanCreateRequest
       type: object
+    PlanIn:
+      properties:
+        resource_caps:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Resource Caps
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        steps:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Steps
+          type: array
+      required:
+      - space_id
+      title: PlanIn
+      type: object
     PolicyCreate:
       properties:
         description:
@@ -5834,6 +6905,21 @@ components:
           title: Include Files
           type: boolean
       title: PortableExportRequest
+      type: object
+    PostmortemIn:
+      properties:
+        record:
+          additionalProperties: true
+          title: Record
+          type: object
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: PostmortemIn
       type: object
     PptxRequest:
       properties:
@@ -6237,6 +7323,28 @@ components:
       - created_at
       title: QuarantinedMemoryRowResponse
       type: object
+    RecommendIn:
+      properties:
+        items:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Items
+          type: array
+        preferences:
+          additionalProperties: true
+          title: Preferences
+          type: object
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: RecommendIn
+      type: object
     RecordCreate:
       properties:
         bot_id:
@@ -6280,6 +7388,24 @@ components:
           title: Name
           type: string
       title: RecordingStopRequest
+      type: object
+    RecordsIn:
+      properties:
+        records:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Records
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: RecordsIn
       type: object
     RefreshRequest:
       properties:
@@ -6397,6 +7523,42 @@ components:
           type: array
       title: ReorderRequest
       type: object
+    ReportIn:
+      properties:
+        columns:
+          items:
+            type: string
+          maxItems: 50
+          minItems: 1
+          title: Columns
+          type: array
+        format:
+          default: markdown
+          maxLength: 16
+          title: Format
+          type: string
+        rows:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 5000
+          title: Rows
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        title:
+          default: ''
+          maxLength: 200
+          title: Title
+          type: string
+      required:
+      - space_id
+      - columns
+      title: ReportIn
+      type: object
     ResearchCreate:
       properties:
         claims:
@@ -6490,6 +7652,33 @@ components:
       - retention_days
       - max_total_bytes
       title: RetentionUpdate
+      type: object
+    RetryGateIn:
+      properties:
+        action_kind:
+          maxLength: 64
+          minLength: 1
+          title: Action Kind
+          type: string
+        attempts:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Attempts
+          type: array
+        max_attempts:
+          default: 3
+          title: Max Attempts
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - action_kind
+      title: RetryGateIn
       type: object
     RetryRequest:
       properties:
@@ -6817,6 +8006,34 @@ components:
           type: object
       title: RunRequest
       type: object
+    SandboxIn:
+      properties:
+        initial:
+          additionalProperties: true
+          title: Initial
+          type: object
+        nonnegative_keys:
+          items:
+            type: string
+          maxItems: 200
+          title: Nonnegative Keys
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        transitions:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Transitions
+          type: array
+      required:
+      - space_id
+      title: SandboxIn
+      type: object
     SaveFileContentRequest:
       properties:
         account:
@@ -6872,6 +8089,28 @@ components:
       - actual_model
       - baseline_model
       title: SavingsIn
+      type: object
+    ScoreOptionsIn:
+      properties:
+        options:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Options
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        weights:
+          additionalProperties: true
+          title: Weights
+          type: object
+      required:
+      - space_id
+      title: ScoreOptionsIn
       type: object
     SendBody:
       properties:
@@ -7047,6 +8286,30 @@ components:
       - kind
       - label
       title: SignalBody
+      type: object
+    SignalsIn:
+      properties:
+        now:
+          anyOf:
+          - maxLength: 64
+            type: string
+          - type: 'null'
+          title: Now
+        signals:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Signals
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: SignalsIn
       type: object
     SimulateBody:
       properties:
@@ -7325,6 +8588,22 @@ components:
       - text
       title: SlackSendIn
       type: object
+    SnapshotIn:
+      properties:
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        text:
+          default: ''
+          maxLength: 200000
+          title: Text
+          type: string
+      required:
+      - space_id
+      title: SnapshotIn
+      type: object
     SourceIn:
       properties:
         excerpt:
@@ -7413,6 +8692,17 @@ components:
       required:
       - space_id
       title: SpaceGrantIn
+      type: object
+    SpaceIn:
+      properties:
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: SpaceIn
       type: object
     SpaceMemberRequest:
       properties:
@@ -7596,6 +8886,60 @@ components:
       required:
       - space_id
       title: SubscriptionUpdate
+      type: object
+    SummaryIn:
+      properties:
+        max_sentences:
+          default: 3
+          title: Max Sentences
+        sentences:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 2000
+          title: Sentences
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      title: SummaryIn
+      type: object
+    SurveyIn:
+      properties:
+        min_sample:
+          default: 3
+          maximum: 1000.0
+          minimum: 1.0
+          title: Min Sample
+          type: integer
+        questions:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 100
+          minItems: 1
+          title: Questions
+          type: array
+        responses:
+          items:
+            additionalProperties: true
+            type: object
+          maxItems: 10000
+          title: Responses
+          type: array
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - questions
+      title: SurveyIn
       type: object
     TakeoverRequest:
       properties:
@@ -7893,43 +9237,6 @@ components:
       - command
       title: TerminalCommandRequest
       type: object
-    TestFieldIn:
-      properties:
-        bot_id:
-          default: ''
-          maxLength: 200
-          title: Bot Id
-          type: string
-        file_id:
-          default: ''
-          maxLength: 200
-          title: File Id
-          type: string
-        operation:
-          maxLength: 100
-          minLength: 1
-          title: Operation
-          type: string
-        query:
-          default: ''
-          maxLength: 500
-          title: Query
-          type: string
-        service_id:
-          maxLength: 100
-          minLength: 1
-          title: Service Id
-          type: string
-        space_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Space Id
-      required:
-      - service_id
-      - operation
-      title: TestFieldIn
-      type: object
     TestPayload:
       properties:
         api_key:
@@ -8030,6 +9337,40 @@ components:
       - text
       title: TextIngest
       type: object
+    TextParseIn:
+      properties:
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        text:
+          maxLength: 20000
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - space_id
+      - text
+      title: TextParseIn
+      type: object
+    TodayIn:
+      properties:
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        today:
+          anyOf:
+          - maxLength: 10
+            type: string
+          - type: 'null'
+          title: Today
+      required:
+      - space_id
+      title: TodayIn
+      type: object
     TokenRequest:
       properties:
         token:
@@ -8129,6 +9470,91 @@ components:
           title: Confirm
           type: boolean
       title: TrashPurgeRequest
+      type: object
+    TripIn:
+      properties:
+        destination:
+          default: ''
+          maxLength: 100
+          title: Destination
+          type: string
+        end:
+          maxLength: 10
+          minLength: 10
+          title: End
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        start:
+          maxLength: 10
+          minLength: 10
+          title: Start
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          title: Title
+          type: string
+      required:
+      - space_id
+      - title
+      - start
+      - end
+      title: TripIn
+      type: object
+    TripItemIn:
+      properties:
+        booked_ref:
+          default: ''
+          maxLength: 100
+          title: Booked Ref
+          type: string
+        cost:
+          default: '0'
+          maxLength: 32
+          title: Cost
+          type: string
+        currency:
+          default: CNY
+          maxLength: 3
+          minLength: 3
+          title: Currency
+          type: string
+        end:
+          maxLength: 32
+          minLength: 10
+          title: End
+          type: string
+        kind:
+          maxLength: 20
+          minLength: 1
+          title: Kind
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        start:
+          maxLength: 32
+          minLength: 10
+          title: Start
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          title: Title
+          type: string
+      required:
+      - space_id
+      - kind
+      - title
+      - start
+      - end
+      title: TripItemIn
       type: object
     TurnReportRequest:
       description: 前端上报一轮连续对话的诊断信息（只含文字与耗时，不含音频）。
@@ -8475,6 +9901,65 @@ components:
           title: Status
       title: UpdateSubtaskRequest
       type: object
+    UploadAppendIn:
+      properties:
+        chunk_base64:
+          default: ''
+          maxLength: 1400000
+          title: Chunk Base64
+          type: string
+        offset:
+          minimum: 0.0
+          title: Offset
+          type: integer
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - offset
+      title: UploadAppendIn
+      type: object
+    UploadCreateIn:
+      properties:
+        filename:
+          maxLength: 255
+          minLength: 1
+          title: Filename
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        total_bytes:
+          minimum: 0.0
+          title: Total Bytes
+          type: integer
+      required:
+      - space_id
+      - total_bytes
+      - filename
+      title: UploadCreateIn
+      type: object
+    VCardIn:
+      properties:
+        card:
+          additionalProperties: true
+          title: Card
+          type: object
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - card
+      title: VCardIn
+      type: object
     ValidationError:
       properties:
         ctx:
@@ -8615,20 +10100,6 @@ components:
       - agent_id
       title: VaultUseRequest
       type: object
-    VisibleBotsIn:
-      properties:
-        space_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Space Id
-        visible_bots:
-          items:
-            type: string
-          title: Visible Bots
-          type: array
-      title: VisibleBotsIn
-      type: object
     VoiceSettingsUpdate:
       description: 保存语音调参：静音阈值只认 400/600/800/1200 四档（7-5 §5.1）。
       properties:
@@ -8690,6 +10161,29 @@ components:
           title: Source
           type: string
       title: WakeRequest
+      type: object
+    WatchIn:
+      properties:
+        name:
+          maxLength: 120
+          minLength: 1
+          title: Name
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        url:
+          maxLength: 2000
+          minLength: 1
+          title: Url
+          type: string
+      required:
+      - space_id
+      - name
+      - url
+      title: WatchIn
       type: object
     WeightsDownload:
       properties:
@@ -8756,6 +10250,23 @@ components:
           title: Space Id
       title: WeightsSpace
       type: object
+    WhatsAppAccountConnectIn:
+      properties:
+        account_sid:
+          maxLength: 200
+          minLength: 1
+          title: Account Sid
+          type: string
+        auth_token:
+          maxLength: 500
+          minLength: 1
+          title: Auth Token
+          type: string
+      required:
+      - account_sid
+      - auth_token
+      title: WhatsAppAccountConnectIn
+      type: object
     WhatsAppSendIn:
       properties:
         approval_id:
@@ -8785,6 +10296,11 @@ components:
       type: object
     WordPressAccountConnectIn:
       properties:
+        app_password:
+          maxLength: 500
+          minLength: 1
+          title: App Password
+          type: string
         site_url:
           maxLength: 500
           minLength: 1
@@ -8794,11 +10310,6 @@ components:
           maxLength: 200
           minLength: 1
           title: Username
-          type: string
-        app_password:
-          maxLength: 500
-          minLength: 1
-          title: App Password
           type: string
       required:
       - site_url
@@ -9191,6 +10702,61 @@ components:
       - redirect_uri
       title: OAuthStartIn
       type: object
+    src__gateway__connect_apps__OwnershipIn:
+      properties:
+        company_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Company Id
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      title: OwnershipIn
+      type: object
+    src__gateway__connect_apps__TestFieldIn:
+      properties:
+        account_id:
+          maxLength: 200
+          minLength: 1
+          title: Account Id
+          type: string
+        bot_id:
+          default: ''
+          maxLength: 200
+          title: Bot Id
+          type: string
+        file_id:
+          default: ''
+          maxLength: 200
+          title: File Id
+          type: string
+        operation:
+          maxLength: 100
+          minLength: 1
+          title: Operation
+          type: string
+        query:
+          default: ''
+          maxLength: 500
+          title: Query
+          type: string
+      required:
+      - account_id
+      - operation
+      title: TestFieldIn
+      type: object
+    src__gateway__connect_apps__VisibleBotsIn:
+      properties:
+        visible_bots:
+          items:
+            type: string
+          title: Visible Bots
+          type: array
+      title: VisibleBotsIn
+      type: object
     src__gateway__connection_center__OAuthStartIn:
       properties:
         agent_id:
@@ -9223,6 +10789,76 @@ components:
       required:
       - redirect_uri
       title: OAuthStartIn
+      type: object
+    src__gateway__connection_center__OwnershipIn:
+      properties:
+        agent_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Agent Id
+        company_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Company Id
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      title: OwnershipIn
+      type: object
+    src__gateway__connection_center__TestFieldIn:
+      properties:
+        bot_id:
+          default: ''
+          maxLength: 200
+          title: Bot Id
+          type: string
+        file_id:
+          default: ''
+          maxLength: 200
+          title: File Id
+          type: string
+        operation:
+          maxLength: 100
+          minLength: 1
+          title: Operation
+          type: string
+        query:
+          default: ''
+          maxLength: 500
+          title: Query
+          type: string
+        service_id:
+          maxLength: 100
+          minLength: 1
+          title: Service Id
+          type: string
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+      required:
+      - service_id
+      - operation
+      title: TestFieldIn
+      type: object
+    src__gateway__connection_center__VisibleBotsIn:
+      properties:
+        space_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Space Id
+        visible_bots:
+          items:
+            type: string
+          title: Visible Bots
+          type: array
+      title: VisibleBotsIn
       type: object
     src__gateway__desktop_control__PauseRequest:
       properties:
@@ -21872,7 +23508,7 @@ paths:
       - connect-apps
   /v1/connect-apps/accounts/{account_id}/connect-slack:
     post:
-      description: 'Slack 双凭据连接（账号面等价旧专用连接；同上幂等口径）。'
+      description: Slack 双凭据连接（账号面等价旧专用连接；同上幂等口径）。
       operationId: connect_slack_v1_connect_apps_accounts__account_id__connect_slack_post
       parameters:
       - in: path
@@ -21925,8 +23561,7 @@ paths:
             application/json:
               schema:
                 additionalProperties: true
-                title: Response Connect Slack V1 Connect Apps Accounts  Account Id  Connect Slack
-                  Post
+                title: Response Connect Slack V1 Connect Apps Accounts  Account Id  Connect Slack Post
                 type: object
           description: Successful Response
         '422':
@@ -21938,9 +23573,81 @@ paths:
       summary: Connect Slack
       tags:
       - connect-apps
+  /v1/connect-apps/accounts/{account_id}/connect-whatsapp:
+    post:
+      description: 'WhatsApp Twilio 成对连接（B28 缺口处置；同上幂等口径，
+
+        无上游真验时 saved_unverified 不冒充 connected）。'
+      operationId: connect_whatsapp_v1_connect_apps_accounts__account_id__connect_whatsapp_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WhatsAppAccountConnectIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Connect Whatsapp V1 Connect Apps Accounts  Account Id  Connect Whatsapp
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Connect Whatsapp
+      tags:
+      - connect-apps
   /v1/connect-apps/accounts/{account_id}/connect-wordpress:
     post:
-      description: 'WordPress 多字段连接（账号面等价旧 connection-center 专用连接；Idempotency-Key 同键同体回放，密钥只入 sha256 指纹）。'
+      description: 'WordPress 多字段连接（账号面等价旧 connection-center 专用
+
+        连接；Idempotency-Key 同键同体回放，密钥只入 sha256 指纹）。'
       operationId: connect_wordpress_v1_connect_apps_accounts__account_id__connect_wordpress_post
       parameters:
       - in: path
@@ -22174,6 +23881,65 @@ paths:
       summary: Oauth Start
       tags:
       - connect-apps
+  /v1/connect-apps/accounts/{account_id}/ownership:
+    put:
+      description: 账号改绑归属（B28 缺口处置，旧 PUT ownership 等价）。
+      operationId: set_ownership_v1_connect_apps_accounts__account_id__ownership_put
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/src__gateway__connect_apps__OwnershipIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Set Ownership V1 Connect Apps Accounts  Account Id  Ownership Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Ownership
+      tags:
+      - connect-apps
   /v1/connect-apps/accounts/{account_id}/revoke:
     post:
       operationId: revoke_v1_connect_apps_accounts__account_id__revoke_post
@@ -22224,6 +23990,60 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Revoke
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/revoke-with-provider:
+    post:
+      description: 先服务商侧吊销再删本地（B28 缺口处置，旧 e11 等价）。
+      operationId: revoke_with_provider_v1_connect_apps_accounts__account_id__revoke_with_provider_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Revoke With Provider V1 Connect Apps Accounts  Account Id  Revoke With
+                  Provider Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Revoke With Provider
       tags:
       - connect-apps
   /v1/connect-apps/accounts/{account_id}/space-grants:
@@ -22340,6 +24160,67 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Set Tool Grant
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/visible-bots:
+    put:
+      description: '可见员工名单整表替换（B28 缺口处置，旧 visible-bots
+
+        等价；落 tool-grants ''*'' read/allow，名单外全删）。'
+      operationId: set_visible_bots_v1_connect_apps_accounts__account_id__visible_bots_put
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/src__gateway__connect_apps__VisibleBotsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Set Visible Bots V1 Connect Apps Accounts  Account Id  Visible Bots Put
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Visible Bots
       tags:
       - connect-apps
   /v1/connect-apps/activepieces/connect:
@@ -22521,6 +24402,9 @@ paths:
       - connect-apps
   /v1/connect-apps/catalog:
     get:
+      description: 'B28 服务目录：适配器+PROVIDERS 逐个核销清单（连接路径/
+
+        auth/scopes/OAuth 可用性），前端迁账号面的目录真源。'
       operationId: catalog_v1_connect_apps_catalog_get
       parameters:
       - in: header
@@ -22553,7 +24437,7 @@ paths:
             application/json:
               schema:
                 additionalProperties: true
-                title: Response Summary V1 Connect Apps Summary Get
+                title: Response Catalog V1 Connect Apps Catalog Get
                 type: object
           description: Successful Response
         '422':
@@ -22921,6 +24805,117 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Summary
+      tags:
+      - connect-apps
+  /v1/connect-apps/test-field/run:
+    post:
+      description: '账号面测试场只读运行（B28 缺口处置，旧 test-field
+
+        等价；写/发类 403 硬拒，未连接/未分配如实 blocked）。'
+      operationId: test_field_run_v1_connect_apps_test_field_run_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/src__gateway__connect_apps__TestFieldIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Test Field Run V1 Connect Apps Test Field Run Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Test Field Run
+      tags:
+      - connect-apps
+  /v1/connect-apps/test-field/runs:
+    get:
+      description: 测试场运行记录（与旧面同表；Space 成员门同旧口径）。
+      operationId: test_field_runs_v1_connect_apps_test_field_runs_get
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 20
+          maximum: 100
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Test Field Runs V1 Connect Apps Test Field Runs Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Test Field Runs
       tags:
       - connect-apps
   /v1/connection-center:
@@ -23316,7 +25311,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TestFieldIn'
+              $ref: '#/components/schemas/src__gateway__connection_center__TestFieldIn'
         required: true
       responses:
         '200':
@@ -23625,7 +25620,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/OwnershipIn'
+              $ref: '#/components/schemas/src__gateway__connection_center__OwnershipIn'
         required: true
       responses:
         '200':
@@ -23858,7 +25853,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/VisibleBotsIn'
+              $ref: '#/components/schemas/src__gateway__connection_center__VisibleBotsIn'
         required: true
       responses:
         '200':
@@ -25919,6 +27914,419 @@ paths:
       summary: Dashboard Summary
       tags:
       - dashboard
+  /v1/data/anomaly/evaluate:
+    post:
+      description: 只产告警 payload 不外发；冷却账本按 Space 隔离（写角色）。
+      operationId: anomaly_evaluate_v1_data_anomaly_evaluate_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnomalyIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Anomaly Evaluate
+      tags:
+      - data
+  /v1/data/competitor/watches:
+    get:
+      operationId: list_watches_v1_data_competitor_watches_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Watches
+      tags:
+      - data
+    post:
+      description: 只登记监视目标不抓取；电商域/私网/凭据 URL 拒绝 fail-closed。
+      operationId: add_watch_v1_data_competitor_watches_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WatchIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Watch
+      tags:
+      - data
+  /v1/data/competitor/watches/{watch_id}:
+    delete:
+      operationId: delete_watch_v1_data_competitor_watches__watch_id__delete
+      parameters:
+      - in: path
+        name: watch_id
+        required: true
+        schema:
+          title: Watch Id
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Watch
+      tags:
+      - data
+  /v1/data/competitor/watches/{watch_id}/snapshot:
+    post:
+      description: 只对调用方合规取得的文本快照做 diff；本面不发起网络请求。
+      operationId: record_snapshot_v1_data_competitor_watches__watch_id__snapshot_post
+      parameters:
+      - in: path
+        name: watch_id
+        required: true
+        schema:
+          title: Watch Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnapshotIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Record Snapshot
+      tags:
+      - data
+  /v1/data/market-intel/digest:
+    post:
+      description: 汇编调用方条目摘要（去重/主题标记）；不建第二阅读器不抓取。
+      operationId: market_intel_digest_v1_data_market_intel_digest_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DigestIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Market Intel Digest
+      tags:
+      - data
+  /v1/data/report/render:
+    post:
+      description: 只渲染调用方已按 Space/权限过滤的行；CSV 公式注入由薄层防护。
+      operationId: report_render_endpoint_v1_data_report_render_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Report Render Endpoint
+      tags:
+      - data
+  /v1/data/survey/analyze:
+    post:
+      description: PII 脱敏+小样本抑制由薄层判定；min_sample 不得低于 1。
+      operationId: survey_analyze_v1_data_survey_analyze_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SurveyIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Survey Analyze
+      tags:
+      - data
   /v1/desktop-control/bots/{bot_key}/browser:
     get:
       operationId: bot_browser_v1_desktop_control_bots__bot_key__browser_get
@@ -35158,6 +37566,1088 @@ paths:
       summary: Send Triage
       tags:
       - inbox-triage
+  /v1/intelligence/causal/check:
+    post:
+      operationId: causal_check_ep_v1_intelligence_causal_check_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CausalIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Causal Check Ep
+      tags:
+      - intelligence
+  /v1/intelligence/clarify/policy:
+    post:
+      operationId: clarify_policy_v1_intelligence_clarify_policy_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClarifyIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Clarify Policy
+      tags:
+      - intelligence
+  /v1/intelligence/conflict/scan:
+    post:
+      operationId: conflict_scan_ep_v1_intelligence_conflict_scan_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Conflict Scan Ep
+      tags:
+      - intelligence
+  /v1/intelligence/correction/postmortem-check:
+    post:
+      operationId: correction_postmortem_check_v1_intelligence_correction_postmortem_check_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostmortemIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Correction Postmortem Check
+      tags:
+      - intelligence
+  /v1/intelligence/correction/retry-gate:
+    post:
+      operationId: correction_retry_gate_v1_intelligence_correction_retry_gate_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetryGateIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Correction Retry Gate
+      tags:
+      - intelligence
+  /v1/intelligence/decision/forecast-gate:
+    post:
+      operationId: decision_forecast_gate_v1_intelligence_decision_forecast_gate_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForecastGateIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Decision Forecast Gate
+      tags:
+      - intelligence
+  /v1/intelligence/decision/opportunity-cards:
+    post:
+      operationId: decision_opportunity_cards_v1_intelligence_decision_opportunity_cards_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignalsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Decision Opportunity Cards
+      tags:
+      - intelligence
+  /v1/intelligence/decision/risk-signals:
+    post:
+      operationId: decision_risk_signals_v1_intelligence_decision_risk_signals_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignalsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Decision Risk Signals
+      tags:
+      - intelligence
+  /v1/intelligence/decision/score-options:
+    post:
+      operationId: decision_score_options_v1_intelligence_decision_score_options_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScoreOptionsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Decision Score Options
+      tags:
+      - intelligence
+  /v1/intelligence/emotion/triage:
+    post:
+      operationId: emotion_triage_ep_v1_intelligence_emotion_triage_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessagesIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Emotion Triage Ep
+      tags:
+      - intelligence
+  /v1/intelligence/evaluate/verdict:
+    post:
+      operationId: evaluate_verdict_v1_intelligence_evaluate_verdict_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvalIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Evaluate Verdict
+      tags:
+      - intelligence
+  /v1/intelligence/experience:
+    get:
+      operationId: list_experience_v1_intelligence_experience_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Experience
+      tags:
+      - intelligence
+    post:
+      operationId: add_experience_v1_intelligence_experience_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperienceIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Experience
+      tags:
+      - intelligence
+  /v1/intelligence/graph/path-check:
+    post:
+      operationId: graph_path_check_ep_v1_intelligence_graph_path_check_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GraphIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Graph Path Check Ep
+      tags:
+      - intelligence
+  /v1/intelligence/intent/gate:
+    post:
+      operationId: intent_gate_ep_v1_intelligence_intent_gate_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntentIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Intent Gate Ep
+      tags:
+      - intelligence
+  /v1/intelligence/memory/consolidation-plan:
+    post:
+      description: 记忆整理只出 dry-run 计划：不删、不改、不生效。
+      operationId: memory_consolidation_v1_intelligence_memory_consolidation_plan_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemoryPlanIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Memory Consolidation
+      tags:
+      - intelligence
+  /v1/intelligence/multimodal/manifest:
+    post:
+      operationId: multimodal_manifest_ep_v1_intelligence_multimodal_manifest_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ItemsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Multimodal Manifest Ep
+      tags:
+      - intelligence
+  /v1/intelligence/overview:
+    get:
+      operationId: overview_v1_intelligence_overview_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Overview
+      tags:
+      - intelligence
+  /v1/intelligence/plan/validate:
+    post:
+      operationId: plan_validate_ep_v1_intelligence_plan_validate_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Plan Validate Ep
+      tags:
+      - intelligence
+  /v1/intelligence/recommend/rule:
+    post:
+      operationId: recommend_rule_v1_intelligence_recommend_rule_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecommendIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Recommend Rule
+      tags:
+      - intelligence
+  /v1/intelligence/sandbox/state:
+    post:
+      operationId: sandbox_state_v1_intelligence_sandbox_state_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SandboxIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Sandbox State
+      tags:
+      - intelligence
+  /v1/intelligence/summary/extractive:
+    post:
+      operationId: summary_extractive_v1_intelligence_summary_extractive_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SummaryIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Summary Extractive
+      tags:
+      - intelligence
   /v1/kernels:
     get:
       description: 返回 14 个内核的实时生命周期快照（需有效人类令牌）。
@@ -38401,6 +41891,1155 @@ paths:
       summary: Post License Verify
       tags:
       - licensing
+  /v1/life/care/due:
+    get:
+      operationId: care_due_v1_life_care_due_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: query
+        name: today
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 10
+            type: string
+          - type: 'null'
+          title: Today
+      - in: query
+        name: lead_days
+        required: false
+        schema:
+          default: 7
+          maximum: 365
+          minimum: 0
+          title: Lead Days
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Care Due
+      tags:
+      - life
+  /v1/life/care/people:
+    get:
+      operationId: list_care_people_v1_life_care_people_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Care People
+      tags:
+      - life
+    post:
+      operationId: add_care_person_v1_life_care_people_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PersonIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Care Person
+      tags:
+      - life
+  /v1/life/care/people/{person_id}/contacted:
+    post:
+      operationId: care_contacted_v1_life_care_people__person_id__contacted_post
+      parameters:
+      - in: path
+        name: person_id
+        required: true
+        schema:
+          title: Person Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodayIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Care Contacted
+      tags:
+      - life
+  /v1/life/care/people/{person_id}/reminded:
+    post:
+      operationId: care_reminded_v1_life_care_people__person_id__reminded_post
+      parameters:
+      - in: path
+        name: person_id
+        required: true
+        schema:
+          title: Person Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodayIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Care Reminded
+      tags:
+      - life
+  /v1/life/health:
+    delete:
+      operationId: delete_health_v1_life_health_delete
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Health
+      tags:
+      - life
+  /v1/life/health/ack:
+    post:
+      operationId: health_ack_v1_life_health_ack_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HealthAckIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Health Ack
+      tags:
+      - life
+  /v1/life/health/due:
+    get:
+      operationId: health_due_v1_life_health_due_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: query
+        name: day
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 10
+            type: string
+          - type: 'null'
+          title: Day
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Health Due
+      tags:
+      - life
+  /v1/life/health/schedules:
+    get:
+      operationId: list_health_schedules_v1_life_health_schedules_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Health Schedules
+      tags:
+      - life
+    post:
+      description: kind 白名单（medication/checkup/habit）；不诊断、不给用药建议。
+      operationId: add_health_schedule_v1_life_health_schedules_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HealthScheduleIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Health Schedule
+      tags:
+      - life
+  /v1/life/household/budget:
+    post:
+      description: 只设预算上限；实际数读 finance_ledger 唯一账本，不另建账。
+      operationId: set_budget_v1_life_household_budget_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Set Budget
+      tags:
+      - life
+  /v1/life/household/report:
+    get:
+      operationId: household_report_v1_life_household_report_get
+      parameters:
+      - in: query
+        name: month
+        required: true
+        schema:
+          maxLength: 7
+          minLength: 7
+          title: Month
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Household Report
+      tags:
+      - life
+  /v1/life/shopping/compare:
+    get:
+      operationId: compare_offers_v1_life_shopping_compare_get
+      parameters:
+      - in: query
+        name: item
+        required: true
+        schema:
+          maxLength: 200
+          minLength: 1
+          title: Item
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: query
+        name: currency
+        required: false
+        schema:
+          default: CNY
+          maxLength: 3
+          minLength: 3
+          title: Currency
+          type: string
+      - in: query
+        name: today
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 10
+            type: string
+          - type: 'null'
+          title: Today
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Compare Offers
+      tags:
+      - life
+  /v1/life/shopping/offers:
+    post:
+      description: 只收人工录入报价（来源+日期必填）；无爬电商路径。
+      operationId: add_offer_v1_life_shopping_offers_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfferIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Offer
+      tags:
+      - life
+  /v1/life/study/cards:
+    post:
+      operationId: add_card_v1_life_study_cards_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Card
+      tags:
+      - life
+  /v1/life/study/cards/{card_id}/grade:
+    post:
+      operationId: grade_card_v1_life_study_cards__card_id__grade_post
+      parameters:
+      - in: path
+        name: card_id
+        required: true
+        schema:
+          title: Card Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GradeIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Grade Card
+      tags:
+      - life
+  /v1/life/study/due:
+    get:
+      operationId: study_due_v1_life_study_due_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: query
+        name: today
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 10
+            type: string
+          - type: 'null'
+          title: Today
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Study Due
+      tags:
+      - life
+  /v1/life/trips:
+    get:
+      operationId: list_trips_v1_life_trips_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Trips
+      tags:
+      - life
+    post:
+      operationId: create_trip_v1_life_trips_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TripIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Create Trip
+      tags:
+      - life
+  /v1/life/trips/{trip_id}/items:
+    post:
+      operationId: add_trip_item_v1_life_trips__trip_id__items_post
+      parameters:
+      - in: path
+        name: trip_id
+        required: true
+        schema:
+          title: Trip Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TripItemIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Trip Item
+      tags:
+      - life
+  /v1/life/trips/{trip_id}/summary:
+    get:
+      operationId: trip_summary_v1_life_trips__trip_id__summary_get
+      parameters:
+      - in: path
+        name: trip_id
+        required: true
+        schema:
+          title: Trip Id
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Trip Summary
+      tags:
+      - life
   /v1/mcp/call:
     post:
       description: 经真实 MCP 协议调一次内部只读工具。
@@ -41667,6 +46306,898 @@ paths:
       summary: Office Templates
       tags:
       - company-space
+  /v1/office/business-card/parse:
+    post:
+      description: 只解析 OCR 已得文本；saved 恒 False，不写联系人库。
+      operationId: business_card_parse_v1_office_business_card_parse_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextParseIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Business Card Parse
+      tags:
+      - office
+  /v1/office/business-card/parse-vcard:
+    post:
+      operationId: business_card_parse_vcard_v1_office_business_card_parse_vcard_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextParseIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Business Card Parse Vcard
+      tags:
+      - office
+  /v1/office/business-card/vcard:
+    post:
+      operationId: business_card_vcard_v1_office_business_card_vcard_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VCardIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Business Card Vcard
+      tags:
+      - office
+  /v1/office/doc-comments:
+    get:
+      operationId: list_doc_comments_v1_office_doc_comments_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: query
+        name: doc_id
+        required: true
+        schema:
+          maxLength: 200
+          minLength: 1
+          title: Doc Id
+          type: string
+      - in: query
+        name: include_resolved
+        required: false
+        schema:
+          default: true
+          title: Include Resolved
+          type: boolean
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Doc Comments
+      tags:
+      - office
+    post:
+      operationId: add_doc_comment_v1_office_doc_comments_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocCommentIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Doc Comment
+      tags:
+      - office
+  /v1/office/doc-comments/{comment_id}:
+    delete:
+      operationId: delete_doc_comment_v1_office_doc_comments__comment_id__delete
+      parameters:
+      - in: path
+        name: comment_id
+        required: true
+        schema:
+          title: Comment Id
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Doc Comment
+      tags:
+      - office
+  /v1/office/doc-comments/{comment_id}/resolve:
+    post:
+      operationId: resolve_doc_comment_v1_office_doc_comments__comment_id__resolve_post
+      parameters:
+      - in: path
+        name: comment_id
+        required: true
+        schema:
+          title: Comment Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Resolve Doc Comment
+      tags:
+      - office
+  /v1/office/esign:
+    get:
+      operationId: list_esign_v1_office_esign_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Esign
+      tags:
+      - office
+    post:
+      operationId: create_esign_v1_office_esign_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ESignCreateIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Create Esign
+      tags:
+      - office
+  /v1/office/esign/{request_id}/record-approval:
+    post:
+      operationId: esign_record_approval_v1_office_esign__request_id__record_approval_post
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          title: Request Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ESignApprovalIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Esign Record Approval
+      tags:
+      - office
+  /v1/office/esign/{request_id}/record-external-send:
+    post:
+      description: 只记录「已在外部渠道发送」主张；本面不发送，sent_externally 恒 False。
+      operationId: esign_record_external_send_v1_office_esign__request_id__record_external_send_post
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          title: Request Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Esign Record External Send
+      tags:
+      - office
+  /v1/office/esign/{request_id}/record-signature:
+    post:
+      description: 只记签署证据引用；legally_signed 恒 False，不宣称法律效力。
+      operationId: esign_record_signature_v1_office_esign__request_id__record_signature_post
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          title: Request Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ESignSignatureIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Esign Record Signature
+      tags:
+      - office
+  /v1/office/esign/{request_id}/request-approval:
+    post:
+      operationId: esign_request_approval_v1_office_esign__request_id__request_approval_post
+      parameters:
+      - in: path
+        name: request_id
+        required: true
+        schema:
+          title: Request Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Esign Request Approval
+      tags:
+      - office
+  /v1/office/invoice-fields/parse:
+    post:
+      description: 只解析 OCR 已得文本；auto_booked 恒 False，不自动入账。
+      operationId: invoice_fields_parse_v1_office_invoice_fields_parse_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TextParseIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Invoice Fields Parse
+      tags:
+      - office
+  /v1/office/meeting-minutes/align:
+    post:
+      operationId: meeting_minutes_align_v1_office_meeting_minutes_align_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MinutesAlignIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Meeting Minutes Align
+      tags:
+      - office
+  /v1/office/scheduling/conflicts:
+    post:
+      operationId: scheduling_conflicts_v1_office_scheduling_conflicts_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConflictsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Scheduling Conflicts
+      tags:
+      - office
+  /v1/office/scheduling/free-slots:
+    post:
+      operationId: scheduling_free_slots_v1_office_scheduling_free_slots_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FreeSlotsIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Scheduling Free Slots
+      tags:
+      - office
   /v1/offline/local-models:
     get:
       description: Local-model backend availability (honest per-backend reasons).
@@ -51470,6 +57001,326 @@ paths:
       summary: Scheduler Stats
       tags:
       - scheduler
+  /v1/security/assess:
+    post:
+      operationId: assess_v1_security_assess_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssessRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Assess V1 Security Assess Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Assess
+      tags:
+      - security-cluster
+  /v1/security/dr-readiness:
+    get:
+      operationId: dr_readiness_route_v1_security_dr_readiness_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Dr Readiness Route V1 Security Dr Readiness Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Dr Readiness Route
+      tags:
+      - security-cluster
+  /v1/security/overview:
+    get:
+      operationId: overview_v1_security_overview_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Overview V1 Security Overview Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Overview
+      tags:
+      - security-cluster
+  /v1/security/permission-audit:
+    get:
+      operationId: permission_audit_route_v1_security_permission_audit_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: query
+        name: stale_days
+        required: false
+        schema:
+          default: 90
+          maximum: 3650
+          minimum: 1
+          title: Stale Days
+          type: integer
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Permission Audit Route V1 Security Permission Audit Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Permission Audit Route
+      tags:
+      - security-cluster
+  /v1/security/phishing/check:
+    post:
+      operationId: phishing_check_v1_security_phishing_check_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PhishingRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Phishing Check V1 Security Phishing Check Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Phishing Check
+      tags:
+      - security-cluster
+  /v1/security/redaction/pii:
+    post:
+      operationId: redact_pii_v1_security_redaction_pii_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PiiRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Redact Pii V1 Security Redaction Pii Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Redact Pii
+      tags:
+      - security-cluster
+  /v1/security/vault-posture:
+    get:
+      operationId: vault_posture_route_v1_security_vault_posture_get
+      parameters:
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Vault Posture Route V1 Security Vault Posture Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Vault Posture Route
+      tags:
+      - security-cluster
   /v1/selfmod/proposals:
     get:
       description: 自改提案列表（Owner 专属）。
@@ -56173,9 +62024,9 @@ paths:
 
         清急停锁定与重启预算后真 respawn 并做健康握手；失败如实 503
 
-        带原因，绝不报假 ok。spawn+握手在探针线程池跑（15 秒预算），
+        带原因，绝不报假 ok。spawn+握手在探针线程池跑（预算由
 
-        不堵事件循环。'
+        startup_timeout_s 派生，默认 30 秒），不堵事件循环。'
       operationId: sidecar_restart_v1_system_sidecar_restart_post
       parameters:
       - in: header
@@ -58628,7 +64479,12 @@ paths:
       - team
   /v1/team/members/tasks:
     get:
-      description: 队员任务列表（最新在前；可按角色 / 状态筛）。
+      description: '队员任务列表（最新在前；可按角色 / 状态筛）。
+
+
+        任务合一第二期②：实体查统一台账（source=team），执行记录
+
+        补精确状态/进度/成果；存量无台账行不消失。'
       operationId: list_team_tasks_v1_team_members_tasks_get
       parameters:
       - in: query
@@ -58698,7 +64554,12 @@ paths:
       - ai-management
   /v1/team/members/tasks/{task_id}:
     get:
-      description: 一条队员任务 + 它的队内消息记录（同一 correlation_id）。
+      description: '一条队员任务 + 它的队内消息记录（同一 correlation_id）。
+
+
+        任务合一第二期②：实体查统一台账（source=team），执行记录
+
+        补精确状态/进度/成果；非 team 台账行不经此面泄漏。'
       operationId: get_team_task_v1_team_members_tasks__task_id__get
       parameters:
       - in: path
@@ -59567,6 +65428,559 @@ paths:
       summary: Get Task Events
       tags:
       - team
+  /v1/tech-cluster/canary/decide:
+    post:
+      operationId: canary_decide_v1_tech_cluster_canary_decide_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CanaryIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Canary Decide
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/capacity/assess:
+    post:
+      operationId: capacity_assess_v1_tech_cluster_capacity_assess_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapacityIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Capacity Assess
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/collab/check:
+    post:
+      operationId: collab_check_v1_tech_cluster_collab_check_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CollabIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Collab Check
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/edge/readiness:
+    post:
+      operationId: edge_readiness_route_v1_tech_cluster_edge_readiness_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EdgeIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Edge Readiness Route
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/feature-flags/define:
+    post:
+      operationId: flag_define_v1_tech_cluster_feature_flags_define_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlagDefineIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Flag Define
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/feature-flags/evaluate:
+    post:
+      operationId: flag_evaluate_v1_tech_cluster_feature_flags_evaluate_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlagEvaluateIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Flag Evaluate
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/money-time/convert:
+    post:
+      operationId: money_time_convert_v1_tech_cluster_money_time_convert_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoneyTimeIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Money Time Convert
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/overview:
+    get:
+      operationId: overview_v1_tech_cluster_overview_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Overview
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/uploads/ledger:
+    post:
+      operationId: upload_create_v1_tech_cluster_uploads_ledger_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadCreateIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Upload Create
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/uploads/ledger/{upload_id}/append:
+    post:
+      operationId: upload_append_v1_tech_cluster_uploads_ledger__upload_id__append_post
+      parameters:
+      - in: path
+        name: upload_id
+        required: true
+        schema:
+          title: Upload Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadAppendIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Upload Append
+      tags:
+      - tech-cluster
+  /v1/tech-cluster/uploads/ledger/{upload_id}/complete:
+    post:
+      operationId: upload_complete_v1_tech_cluster_uploads_ledger__upload_id__complete_post
+      parameters:
+      - in: path
+        name: upload_id
+        required: true
+        schema:
+          title: Upload Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Upload Complete
+      tags:
+      - tech-cluster
   /v1/tech-ops/api-debug/execute:
     post:
       operationId: api_debug_execute_v1_tech_ops_api_debug_execute_post

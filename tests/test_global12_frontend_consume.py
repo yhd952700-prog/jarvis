@@ -45,7 +45,7 @@ def test_frontend_consumes_pending_reminder_surface():
     assert page.count('request("/v1/reminders/pending")') == 1
     assert page.count("JarvisAdapter.pendingReminders()") == 2
     # ack 单通道：定义一处、宿主调用（toast 动作+提醒卡按钮）
-    assert page.count('"/v1/reminders/deliveries/"') == 1
+    assert page.count('"/v1/reminders/deliveries/"') == 2  # ci-am: 适配器 ack+close 两方法
     assert page.count("ackReminderDelivery(id)") == 2
     # 后端契约的 30 秒轮询与通知 toast 单通道
     assert "setInterval(pollPendingReminder,30000)" in page

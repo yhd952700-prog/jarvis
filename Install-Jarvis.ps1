@@ -1069,6 +1069,75 @@ function Assert-SafeInstallDir([string]$Path) {
   # 恢复。精确相等即拒；专用子目录
   # （Mullvad VPN\JarvisData、NordVPN\JarvisData）
   # 与普通同名目录照常放行。
+  # 云同步客户端数据根精确同拒（第二百零七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 206C 拒 VPN 客户端数据根，但云同步客户端数据根
+  # %LOCALAPPDATA%\Dropbox（info.json 账号/host
+  # 与同步实例状态）、%LOCALAPPDATA%\Google\DriveFS
+  # （账号缓存、离线文件与 lost_and_found）、
+  # %LOCALAPPDATA%\Box\Box（data 同步库、cache
+  # 离线缓存与 logs）与
+  # %LOCALAPPDATA%\Mega Limited\MEGAsync（同步
+  # 状态库与加密配置）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删同步账号、实例与离线文件状态，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Dropbox\JarvisData、Google\DriveFS\JarvisData）
+  # 与普通同名目录照常放行。
+  # 备份客户端数据根精确同拒（第二百零八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 207C 拒云同步客户端数据根，但备份客户端数据根
+  # %ProgramData%\Backblaze（bzdata 设置、文件清单
+  # 与恢复状态）、%ProgramData%\Acronis（各服务
+  # 日志、镜像与 InstallationCache）、
+  # %ProgramData%\Veeam（Endpoint 作业配置、日志
+  # 与 CBT 状态）与 %ProgramData%\CrashPlan
+  # （.identity 身份文件、cache 文件/版本清单与
+  # 日志）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删备份
+  # 作业、身份、目录清单与恢复状态，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （Backblaze\JarvisData、Veeam\JarvisData）
+  # 与普通同名目录照常放行。
+  # 端点安全客户端数据根精确同拒（第二百零九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 208C 拒备份客户端数据根，但端点安全客户端数据根
+  # %ProgramData%\Malwarebytes（MBAMService 与
+  # MBAMInstallerService 全局应用数据）、
+  # %ProgramData%\Kaspersky Lab（trace/dump、
+  # 报告与 QB 隔离备份）、%ProgramData%\Sophos
+  # （Endpoint Defense 取证快照与 AutoUpdate
+  # 仓库）与 %ProgramData%\AVAST Software
+  # （Avast 扫描报告与日志）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删防护状态、隔离、报告与更新
+  # 数据，再无恢复。精确相等即拒；专用子目录
+  # （Malwarebytes\JarvisData、Sophos\JarvisData）
+  # 游戏存档与世界数据根精确同拒（第二百一十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 209C 拒端点安全客户端数据根，但游戏存档与世界
+  # 数据根 %APPDATA%\.minecraft（Minecraft 世界
+  # 存档、资源包与截图）、%APPDATA%\Factorio
+  # （存档、模组与配置）、%APPDATA%\StardewValley
+  # （农场存档）与 %APPDATA%\Ryujinx（模拟器
+  # 存档、固件密钥与配置）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删世界、存档与模组，再无恢复。精确相等
+  # 即拒；专用子目录（.minecraft\JarvisData、
+  # Factorio\JarvisData）与普通同名目录照常放行。
+  # 财务记账客户端数据根精确同拒（第二百一十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 210C 拒游戏存档与世界数据根，但财务记账客户端
+  # 数据根 %APPDATA%\GnuCash（用户数据、已存报表与
+  # 配置）、%APPDATA%\Quicken（应用数据）、
+  # %ProgramData%\Intuit（QuickBooks 版本与公司文件
+  # 目录）与 %ProgramData%\Sage（Sage 50 Accounts
+  # 数据）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删账本、公司文件与
+  # 记账状态，再无恢复。精确相等即拒；专用子目录
+  # （GnuCash\JarvisData、Intuit\JarvisData）与普通
+  # 同名目录照常放行。
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1349,7 +1418,27 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mullvad VPN" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "NordVPN" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ProtonVPN" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ExpressVPN" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ExpressVPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Dropbox" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Google\DriveFS" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Box\Box" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mega Limited\MEGAsync" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Backblaze" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Acronis" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Veeam" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "CrashPlan" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Malwarebytes" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Kaspersky Lab" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Sophos" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "AVAST Software" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA ".minecraft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Factorio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "StardewValley" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ryujinx" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GnuCash" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Quicken" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Intuit" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Sage" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -2466,6 +2555,75 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 恢复。精确相等即拒；专用子目录
   # （Mullvad VPN\JarvisData、NordVPN\JarvisData）
   # 与普通同名目录照常放行。
+  # 云同步客户端数据根精确同拒（第二百零七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 206C 拒 VPN 客户端数据根，但云同步客户端数据根
+  # %LOCALAPPDATA%\Dropbox（info.json 账号/host
+  # 与同步实例状态）、%LOCALAPPDATA%\Google\DriveFS
+  # （账号缓存、离线文件与 lost_and_found）、
+  # %LOCALAPPDATA%\Box\Box（data 同步库、cache
+  # 离线缓存与 logs）与
+  # %LOCALAPPDATA%\Mega Limited\MEGAsync（同步
+  # 状态库与加密配置）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删同步账号、实例与离线文件状态，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Dropbox\JarvisData、Google\DriveFS\JarvisData）
+  # 与普通同名目录照常放行。
+  # 备份客户端数据根精确同拒（第二百零八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 207C 拒云同步客户端数据根，但备份客户端数据根
+  # %ProgramData%\Backblaze（bzdata 设置、文件清单
+  # 与恢复状态）、%ProgramData%\Acronis（各服务
+  # 日志、镜像与 InstallationCache）、
+  # %ProgramData%\Veeam（Endpoint 作业配置、日志
+  # 与 CBT 状态）与 %ProgramData%\CrashPlan
+  # （.identity 身份文件、cache 文件/版本清单与
+  # 日志）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删备份
+  # 作业、身份、目录清单与恢复状态，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （Backblaze\JarvisData、Veeam\JarvisData）
+  # 与普通同名目录照常放行。
+  # 端点安全客户端数据根精确同拒（第二百零九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 208C 拒备份客户端数据根，但端点安全客户端数据根
+  # %ProgramData%\Malwarebytes（MBAMService 与
+  # MBAMInstallerService 全局应用数据）、
+  # %ProgramData%\Kaspersky Lab（trace/dump、
+  # 报告与 QB 隔离备份）、%ProgramData%\Sophos
+  # （Endpoint Defense 取证快照与 AutoUpdate
+  # 仓库）与 %ProgramData%\AVAST Software
+  # （Avast 扫描报告与日志）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删防护状态、隔离、报告与更新
+  # 数据，再无恢复。精确相等即拒；专用子目录
+  # （Malwarebytes\JarvisData、Sophos\JarvisData）
+  # 游戏存档与世界数据根精确同拒（第二百一十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 209C 拒端点安全客户端数据根，但游戏存档与世界
+  # 数据根 %APPDATA%\.minecraft（Minecraft 世界
+  # 存档、资源包与截图）、%APPDATA%\Factorio
+  # （存档、模组与配置）、%APPDATA%\StardewValley
+  # （农场存档）与 %APPDATA%\Ryujinx（模拟器
+  # 存档、固件密钥与配置）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删世界、存档与模组，再无恢复。精确相等
+  # 即拒；专用子目录（.minecraft\JarvisData、
+  # Factorio\JarvisData）与普通同名目录照常放行。
+  # 财务记账客户端数据根精确同拒（第二百一十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 210C 拒游戏存档与世界数据根，但财务记账客户端
+  # 数据根 %APPDATA%\GnuCash（用户数据、已存报表与
+  # 配置）、%APPDATA%\Quicken（应用数据）、
+  # %ProgramData%\Intuit（QuickBooks 版本与公司文件
+  # 目录）与 %ProgramData%\Sage（Sage 50 Accounts
+  # 数据）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删账本、公司文件与
+  # 记账状态，再无恢复。精确相等即拒；专用子目录
+  # （GnuCash\JarvisData、Intuit\JarvisData）与普通
+  # 同名目录照常放行。
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -2746,7 +2904,27 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mullvad VPN" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "NordVPN" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ProtonVPN" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ExpressVPN" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ExpressVPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Dropbox" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Google\DriveFS" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Box\Box" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mega Limited\MEGAsync" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Backblaze" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Acronis" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Veeam" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "CrashPlan" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Malwarebytes" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Kaspersky Lab" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Sophos" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "AVAST Software" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA ".minecraft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Factorio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "StardewValley" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ryujinx" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GnuCash" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Quicken" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Intuit" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Sage" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
