@@ -2815,6 +2815,25 @@ begin
       '\Typora') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\calibre') or
+    { 通讯与媒体工具数据根精确同拒（第一百九十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Telegram Desktop
+      （Telegram Desktop tdata 会话、缓存与设置）、
+      %APPDATA%\Signal（Signal 本地消息数据库、附件
+      与配置）、%APPDATA%\Element（Element 会话、
+      加密存储与偏好）与 %APPDATA%\Spotify
+      （Spotify prefs、缓存与本地状态）本身三面
+      零覆盖——卸载递归删连带删通讯与媒体工具会话、
+      本地数据库、附件、设置与缓存，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Telegram Desktop') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Signal') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Element') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Spotify') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3830,6 +3849,25 @@ begin
       '\Typora') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\calibre') or
+    { 通讯与媒体工具数据根精确同拒（第一百九十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Telegram Desktop
+      （Telegram Desktop tdata 会话、缓存与设置）、
+      %APPDATA%\Signal（Signal 本地消息数据库、附件
+      与配置）、%APPDATA%\Element（Element 会话、
+      加密存储与偏好）与 %APPDATA%\Spotify
+      （Spotify prefs、缓存与本地状态）本身三面
+      零覆盖——卸载递归删连带删通讯与媒体工具会话、
+      本地数据库、附件、设置与缓存，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Telegram Desktop') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Signal') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Element') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Spotify') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

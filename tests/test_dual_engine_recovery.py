@@ -20149,3 +20149,163 @@ def test_capture_scan_survives_transient_entry_failure(
             sup._child = None
             sup._survivors.clear()
             sup.stop()
+
+
+def test_group_verdict_survives_transient_entry_failure(
+        monkeypatch, tmp_path):
+    # 190B: 189B guarded the capture scan's per-entry
+    # reads and 187B the signal's, but the verdict core
+    # behind _process_group_alive stayed bare:
+    # _group_alive's root-reuse read and zombie scan,
+    # and _descendants_alive per descendant. One
+    # transient failure on an unrelated /proc entry
+    # raised the whole verdict -- and with an empty
+    # snapshot the refresh gate reads _group_alive
+    # first, so the raise also kept the 85B/88B
+    # capture refresh from ever running: an in-group
+    # grandchild could spawn a setsid descendant and
+    # exit inside the failure window, after which the
+    # healed verdict read clean beside the orphan.
+    # Per-entry guards, doubt reads alive (never a
+    # false clean), every other entry still scans,
+    # and the refresh still runs.
+    import contextlib
+    import subprocess
+    import sys
+
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    failing_pids = [set()]
+
+    def flaky_stat(pid):
+        if pid in failing_pids[0]:
+            raise RuntimeError(
+                "injected transient /proc entry failure")
+        return real_stat(pid)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time;"
+         "s = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)']);"
+         "print(s.pid, flush=True);"
+         "time.sleep(60)"],
+        stdout=subprocess.PIPE, text=True,
+        start_new_session=True)
+    grandchild_pid = int(root.stdout.readline().split()[0])
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids():
+        return {
+            pid for pid, _start
+            in SidecarSupervisor._descendant_snapshot(root)}
+
+    try:
+        SidecarSupervisor._pin_root_identity(root)
+        os.kill(root.pid, signal.SIGKILL)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert not pid_dead(grandchild_pid)
+        # Root-reuse face: the dead root's own entry
+        # fails; doubt reads alive and the refresh
+        # still captures the in-group grandchild.
+        failing_pids[0] = {root.pid}
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        assert grandchild_pid in captured_pids()
+        # Refresh-gate face: snapshot emptied, an
+        # unrelated entry (this test process) fails
+        # through the zombie scan; the verdict still
+        # reads alive and the refresh re-captures the
+        # grandchild instead of raising before it.
+        root._descendants = set()
+        failing_pids[0] = {os.getpid()}
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        assert grandchild_pid in captured_pids()
+        # Descendant face: the captured grandchild's
+        # own entry fails; doubt reads alive, never
+        # clean, and it stays captured (189B prune).
+        failing_pids[0] = {grandchild_pid}
+        assert SidecarSupervisor._descendants_alive(
+            root) is True
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        assert grandchild_pid in captured_pids()
+        # Clean face: grandchild dead and the group
+        # empty, the healed verdict reads the true
+        # clean.
+        os.kill(grandchild_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(grandchild_pid), timeout_s=5.0)
+        failing_pids[0] = set()
+        assert SidecarSupervisor._process_group_alive(
+            root) is False
+        # Zombie-only face: killpg still succeeds over
+        # an unreaped zombie member, so zombie-only
+        # must be proven by the scan; with an unrelated
+        # entry failing, that proof carries doubt and
+        # reads alive rather than a false clean, and
+        # the healed scan proves the true clean.
+        import ctypes
+
+        libc = ctypes.CDLL("libc.so.6", use_errno=True)
+        previous = ctypes.c_int(0)
+        if libc.prctl(37, ctypes.byref(previous), 0, 0, 0) != 0 \
+                or libc.prctl(36, 1, 0, 0, 0) != 0:
+            pytest.skip("prctl subreaper unavailable")
+        pid_file = tmp_path / "gc.pid"
+        leader = subprocess.Popen(
+            [sys.executable, "-c",
+             "import os, time\n"
+             "gc = os.fork()\n"
+             "if gc == 0:\n"
+             "    os._exit(0)\n"
+             f"open({str(pid_file)!r}, 'w').write(str(gc))\n"
+             "time.sleep(0.6)\n"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True)
+        zombie_pid = None
+        try:
+            assert wait_until(
+                lambda: pid_file.exists(), timeout_s=5.0)
+            zombie_pid = int(
+                pid_file.read_text(encoding="utf-8"))
+            leader.wait(timeout=5)
+            assert wait_until(
+                lambda: (real_stat(zombie_pid) or ("",))[0]
+                == "Z", timeout_s=5.0)
+            failing_pids[0] = {os.getpid()}
+            assert SidecarSupervisor._process_group_alive(
+                leader) is True
+            failing_pids[0] = set()
+            assert SidecarSupervisor._process_group_alive(
+                leader) is False
+        finally:
+            failing_pids[0] = set()
+            if zombie_pid is not None:
+                with contextlib.suppress(
+                        ChildProcessError, OSError):
+                    os.waitpid(zombie_pid, os.WNOHANG)
+            if leader.poll() is None:
+                leader.kill()
+                leader.wait(timeout=5)
+            libc.prctl(36, previous.value, 0, 0, 0)
+    finally:
+        failing_pids[0] = set()
+        monkeypatch.undo()
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(grandchild_pid, signal.SIGKILL)
+        if root.poll() is None:
+            root.kill()
+            root.wait(timeout=5)

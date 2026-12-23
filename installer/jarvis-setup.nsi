@@ -1125,6 +1125,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\calibre"
     StrCpy $R0 1
   ${EndIf}
+  ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Telegram Desktop（Telegram Desktop tdata
+  ; 会话、缓存与设置）、$R3\Signal（Signal 本地
+  ; 消息数据库、附件与配置）、$R3\Element
+  ; （Element 会话、加密存储与偏好）与 $R3\Spotify
+  ; （Spotify prefs、缓存与本地状态）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删通讯与媒体工具会话、
+  ; 本地数据库、附件、设置与缓存，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\Telegram Desktop"
+  ${OrIf} ${DIR} == "$R3\Signal"
+  ${OrIf} ${DIR} == "$R3\Element"
+  ${OrIf} ${DIR} == "$R3\Spotify"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

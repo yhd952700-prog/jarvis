@@ -4905,15 +4905,33 @@ class SidecarSupervisor:
 
     @classmethod
     def _descendants_alive(cls, proc: subprocess.Popen) -> bool:
+        # Per-descendant guard (190B): 189B guarded the
+        # capture scan's entries and 187B the signal's,
+        # but this verdict read stayed bare, so one
+        # transient identity failure raised the whole
+        # group verdict. A failed descendant is doubt
+        # and doubt reads alive -- never a false clean
+        # over an unmeasured captured descendant; the
+        # remaining descendants still scan, and a proven
+        # live one answers at once. BaseException
+        # propagates.
+        doubt = False
         for pid, starttime in cls._descendant_snapshot(proc):
-            parsed = cls._proc_stat(pid)
+            try:
+                parsed = cls._proc_stat(pid)
+            except Exception:
+                logger.exception(
+                    "dual-engine descendant verdict read "
+                    "failed; reading alive")
+                doubt = True
+                continue
             if parsed is None:
                 continue
             state, _ppid, _pgrp, current_start = parsed
             if current_start == starttime \
                     and state not in ("Z", "X", "x"):
                 return True
-        return False
+        return doubt
 
     @classmethod
     def _signal_process_group(
@@ -5050,7 +5068,27 @@ class SidecarSupervisor:
             return True
         if os.name != "posix":
             return False
-        if SidecarSupervisor._root_pid_reused(proc):
+        try:
+            root_reused = SidecarSupervisor._root_pid_reused(
+                proc)
+        except Exception:
+            # Doubt reads alive (190B): the reuse verdict
+            # stayed bare after 187B guarded the signal's
+            # copy of it, so a transient identity failure
+            # raised the whole group verdict -- and on
+            # _process_group_alive's refresh gate (empty
+            # snapshot) the raise kept the 85B/88B capture
+            # refresh from running at all. Neither bool
+            # collapse is safe here (reused reads clean
+            # over a live in-group grandchild, not-reused
+            # adopts a possibly innocent group), so the
+            # unmeasured group stands until the read
+            # heals. BaseException propagates.
+            logger.exception(
+                "dual-engine root-identity verdict "
+                "failed; reading alive")
+            return True
+        if root_reused:
             # The group under this number belongs to the
             # unrelated leader that reused the dead root's
             # pid (87B); reading it as our survivor blocked
@@ -5086,16 +5124,40 @@ class SidecarSupervisor:
             # No /proc to prove zombie-only: fail-closed alive.
             return True
         found_member = False
+        doubt = False
         for entry in entries:
             if not entry.isdigit():
                 continue
-            parsed = SidecarSupervisor._proc_stat(int(entry))
+            # Per-entry guard (190B, the 189B capture
+            # scan's verdict twin): one transient read
+            # failure on an unrelated /proc entry raised
+            # the whole zombie scan, and through the
+            # refresh gate above it kept the capture
+            # refresh from running while an in-group
+            # grandchild could spawn a setsid descendant
+            # and exit -- the healed verdict then read
+            # clean beside the orphan. A failed entry is
+            # doubt for that entry only: the scan
+            # continues, a proven live member still
+            # answers at once, and zombie-only is proven
+            # only with no doubt standing, since the
+            # failed entry may itself be the live member.
+            # BaseException propagates.
+            try:
+                parsed = SidecarSupervisor._proc_stat(
+                    int(entry))
+            except Exception:
+                logger.exception(
+                    "dual-engine group verdict entry "
+                    "read failed; continuing scan")
+                doubt = True
+                continue
             if parsed is None or parsed[2] != proc.pid:
                 continue
             found_member = True
             if parsed[0] not in ("Z", "X", "x"):
                 return True
-        return not found_member
+        return doubt or not found_member
 
     @classmethod
     def _process_group_standing(

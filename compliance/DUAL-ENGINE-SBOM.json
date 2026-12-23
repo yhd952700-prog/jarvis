@@ -3004,6 +3004,21 @@
       "sbom_component_name": "paperclip/dual-engine-skill-frontmatter-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/name_clean.py Python judgement deleted (required-name clean judgement (empty-after-strip decision, length-limit decision, control-character gate, error-text selection and precedence) moved to TS sole authority; adapter probes in old order and extracts typed facts only, name text and label never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-name-clean-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS required-name clean judgement preserved (str(value or \"\") coercion before strip, strict greater-than limit, float limit NaN never too long, control gate only when caller binds reject_control and only codepoints below 32, empty beats too-long beats control).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/name-clean-judgement.ts (IPC name.clean; Python adapter src/dual_engine/name_clean_judgement.py + src/common/name_clean.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-name-clean-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

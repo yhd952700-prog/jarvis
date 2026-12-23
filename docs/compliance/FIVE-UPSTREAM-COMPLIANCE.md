@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `fd2255024bbcf330aa5c5fce9b47e2a2`, 147413 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `cb902328b8f2798ef1301b544662a147`, 147974 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4484,6 +4484,17 @@ SOFTWARE.
   refused); JARVIS skill-frontmatter-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/name-clean-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC name.clean
+  under the global_legacy envelope (payload
+  space_id/name_clean_space_id cross-space claim
+  refused); JARVIS name-clean-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/vad-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -4552,7 +4563,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `cfaaaaa95e7243d0fe341ea8ca1f6d70`, 342522 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3fa2e0a2154cef28639cc2fbebca104e`, 344146 bytes, verbatim)
 
 ````json
 {
@@ -8633,6 +8644,29 @@ SOFTWARE.
         "src/common/skill_frontmatter.py"
       ],
       "wiring_status": "wired default on: skill frontmatter judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated name verdict)",
+      "jarvis_path": "src/dual_engine/name_clean_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/name_clean_judgement.py",
+        "sidecar/src/name-clean-judgement.ts",
+        "src/common/name_clean.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 190th batch A (2026-12-22): required-name clean judgement (empty-after-strip decision, length-limit decision, control-character gate, error-text selection and precedence) moved to TS sole authority sidecar/src/name-clean-judgement.ts (IPC name.clean, global_legacy envelope); Python judgement in src/common/name_clean.py deleted, adapter probes in old order and extracts typed facts only, name text and label never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/name-clean-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/name_clean.py"
+      ],
+      "wiring_status": "wired default on: required-name clean judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -385,7 +385,7 @@ jobs:
           if-no-files-found: ignore
 
       # Gitleaks 密钥扫描（2026-12-20 安全门转硬门）：钉版二进制，硬门阻断；
-      # 既有 87 处误报（测试夹具/占位符，src 零处）登记 .gitleaks-baseline.json
+      # 既有 90 处误报（测试夹具/占位符，src 零处；含公开仓独有 w4-tools 3 处）登记 .gitleaks-baseline.json
       #（Secret 全 REDACTED），新泄漏即失败。--redact 永不回显密钥值。
       - name: Install Gitleaks (pinned)
         run: |

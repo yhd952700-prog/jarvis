@@ -855,6 +855,19 @@ function Assert-SafeInstallDir([string]$Path) {
   # 会话、设置、主题、模板与插件，再无恢复。精确相等
   # 即拒；专用子目录（Notion\JarvisData、
   # calibre\JarvisData）与普通同名目录照常放行。
+  # 通讯与媒体工具数据根精确同拒（第一百九十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 189C 拒笔记与写作工具数据根，但通讯与媒体工具数据根
+  # %APPDATA%\Telegram Desktop（Telegram Desktop
+  # tdata 会话、缓存与设置）、%APPDATA%\Signal
+  # （Signal 本地消息数据库、附件与配置）、
+  # %APPDATA%\Element（Element 会话、加密存储与
+  # 偏好）与 %APPDATA%\Spotify（Spotify prefs、
+  # 缓存与本地状态）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删通讯与媒体工具
+  # 会话、本地数据库、附件、设置与缓存，再无恢复。精确
+  # 相等即拒；专用子目录（Telegram Desktop\JarvisData、
+  # Spotify\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1067,7 +1080,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Notion" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Evernote" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Typora" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "calibre" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "calibre" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Telegram Desktop" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Signal" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Element" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Spotify" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1970,6 +1987,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 会话、设置、主题、模板与插件，再无恢复。精确相等
   # 即拒；专用子目录（Notion\JarvisData、
   # calibre\JarvisData）与普通同名目录照常放行。
+  # 通讯与媒体工具数据根精确同拒（第一百九十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 189C 拒笔记与写作工具数据根，但通讯与媒体工具数据根
+  # %APPDATA%\Telegram Desktop（Telegram Desktop
+  # tdata 会话、缓存与设置）、%APPDATA%\Signal
+  # （Signal 本地消息数据库、附件与配置）、
+  # %APPDATA%\Element（Element 会话、加密存储与
+  # 偏好）与 %APPDATA%\Spotify（Spotify prefs、
+  # 缓存与本地状态）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删通讯与媒体工具
+  # 会话、本地数据库、附件、设置与缓存，再无恢复。精确
+  # 相等即拒；专用子目录（Telegram Desktop\JarvisData、
+  # Spotify\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -2182,7 +2212,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Notion" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Evernote" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Typora" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "calibre" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "calibre" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Telegram Desktop" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Signal" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Element" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Spotify" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
