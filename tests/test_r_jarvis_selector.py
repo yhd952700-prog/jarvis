@@ -232,37 +232,49 @@ def test_vault_bind_jarvis_any_space_no_backdoor(tmp_path):
 
 
 def test_connection_ownership_bind_jarvis(tmp_path):
-    from src.gateway import connection_center as gcc
+    # 账号面等价（旧单条目面已删）：改绑 Space + 本体员工授权。
+    from src.gateway import connect_apps as gcc
+    from src.integrations.connect_apps import ConnectAppsService
     from src.integrations.connection_center import (
         ConnectionCenter, InMemoryCredentialVault)
     center = ConnectionCenter(path=str(tmp_path / "cc.db"),
                               vault=InMemoryCredentialVault())
-    center.connect_notion(token="<redacted>" + CANARY,
-                          validator=lambda t: True,
-                          space_id="space-a", company_id="co-a",
-                          agent_id="bot-a")
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
+    account = svc.create_account(
+        "notion", label="n", owner_principal="alice",
+        space_id="space-a", company_id="co-a")
+    svc.connect_api_key(account["account_id"],
+                        api_key="ntn_" + CANARY, actor="alice")
+    aid = account["account_id"]
     gcc.set_center(center)
+    gcc.set_service(svc)
     try:
         app = FastAPI()
         app.include_router(gcc.router)
         _override(app)
         client = TestClient(app, raise_server_exceptions=False)
-        # 改绑本体到另一真实 Space：全部空间语义放行。
+        # 改绑到另一真实 Space + 本体员工授权判定放行。
         rebound = client.put(
-            "/v1/connection-center/notion/ownership",
-            json={"space_id": "space-b", "company_id": "co-b",
-                  "agent_id": "jarvis"})
+            f"/v1/connect-apps/accounts/{aid}/ownership",
+            json={"space_id": "space-b", "company_id": "co-b"})
         assert rebound.status_code == 200, rebound.text
-        assert rebound.json()["ownership"]["agent_id"] == "jarvis"
-        assert rebound.json()["ownership"]["space_id"] == "space-b"
+        assert rebound.json()["space_id"] == "space-b"
         assert CANARY not in rebound.text
-        # 本体配错 company 配对仍拒绝，原归属不动。
+        r = client.put(f"/v1/connect-apps/accounts/{aid}/visible-bots",
+                       json={"visible_bots": ["jarvis"]})
+        assert r.status_code == 200, r.text
+        r = client.post(f"/v1/connect-apps/accounts/{aid}/authorize",
+                        json={"agent_id": "jarvis", "tool_id": "*",
+                              "operation": "read",
+                              "space_id": "space-b"})
+        assert r.json()["allowed"] is True, r.text
+        # 配错 company 配对仍拒绝，原归属不动。
         mismatch = client.put(
-            "/v1/connection-center/notion/ownership",
-            json={"space_id": "space-b", "company_id": "co-a",
-                  "agent_id": "jarvis"})
-        assert mismatch.status_code in (403, 404), mismatch.text
-        assert center.get("notion")["ownership"]["agent_id"] == "jarvis"
-        assert center.get("notion")["ownership"]["space_id"] == "space-b"
+            f"/v1/connect-apps/accounts/{aid}/ownership",
+            json={"space_id": "space-b", "company_id": "co-a"})
+        assert mismatch.status_code in (400, 403, 404), mismatch.text
+        assert svc.get_account(aid, is_root=True)["space_id"] == "space-b"
     finally:
         gcc.set_center(None)
+        gcc.set_service(None)

@@ -89,21 +89,21 @@ accounts/{id}/ownership（2026-12-23 缺口轮落地改绑端点）。
 console-src ConnectionsPage 同映射（另 ownership/visible-bots
 两处）。ui2-workbench 同步产物随界面线重建。
 
-## 旧路由删除前置（未删，不报假零）
+## 旧路由删除（2026-12-23 已删）
 
 旧 /v1/connection-center 共 16 路由：gateway/connection_center
 13 路（列表/详情/revoke/ownership/visible-bots/oauth start+
 callback/wordpress/notion/slack/test-field run+runs/google-drive
 files）+ e11_capabilities 3 路（channels/revoke-with-provider/
 verify；等价=catalog channel 标、账号 revoke-with-provider（2026-12-23 缺口轮落地）、
-accounts/{id}/health-check）。删除条件（治理登记在案）：前端
-队列迁完 + api_usage 计数观察归零，再删路由与单条目写面；
-test-field/google-drive 前端零调用但同受观察门，不提前硬删。
+accounts/{id}/health-check）。删除已执行：界面三面迁完 + 观察 epoch
+2026-12-23T12:54:22Z 后常驻网关账本零调用 + Hughes 批准，
+16 路由与单条目 HTTP 写面已删，openapi/api-client 同步，
+api_usage 登记随删，守卫改断言旧路由不存在+账号面等价在位。
 
 ## 剩余
 
-1. 界面队列迁移（ui2 11 处片A 已迁 + console ConnectionsPage
-   片B）后观察归零删旧 16 路由。
+1. 旧 16 路由已删（2026-12-23）；B28 转级复审待协调员合并后。
 2. visible-bots 整表等价端点已落地（落 tool-grants '*'），界面文案随界面队列确认；ownership 改绑端点已建。
 3. whatsapp Twilio 成对 connect-whatsapp 已落地；e11 服务商侧吊销已迁账号面 revoke-with-provider。
 4. B28 仍 B 级：适配器契约核销清单已落地，旧条目兼容面退役后转级复审。

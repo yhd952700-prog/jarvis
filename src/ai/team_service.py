@@ -61,7 +61,7 @@ logger = logging.getLogger(__name__)
 def _sync_team_task_to_ledger(record: Dict[str, Any], *, space_id: str = "") -> None:
     """任务合一⑤前置：执行记录只写统一台账（source=team 实体 +
     steps 执行记录 + runs 事件，旧 team_task_ 编号原样作 task_id），
-    A team_tasks 停写只读存量。store 已先落台账，本同步补
+    A team_tasks 已删/存量只读。store 已先落台账，本同步补
     space_id 并幂等对齐；写失败只记日志、不拖垮派活，下次状态
     触达幂等补齐。"""
     try:

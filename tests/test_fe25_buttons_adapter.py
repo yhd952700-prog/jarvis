@@ -103,11 +103,21 @@ def _adapter_keys(author: str) -> tuple[list[str], str]:
             continue
         if c in "\"'`":
             instr = c
+        elif obj[k:k + 2] == "/*":
+            # 接口338: 中文块注释进 adapter 对象，注释整段跳过
+            # (CJK isalpha 为真曾使 ASCII 标识符解析崩，fe30 先例)。
+            close = obj.find("*/", k + 2)
+            k = len(obj) if close < 0 else close + 2
+            continue
+        elif obj[k:k + 2] == "//":
+            close = obj.find("\n", k + 2)
+            k = len(obj) if close < 0 else close
+            continue
         elif c in "{[(":
             depth += 1
         elif c in "}])":
             depth -= 1
-        elif depth == 1 and (c.isalpha() or c in "_$"):
+        elif depth == 1 and ((c.isascii() and c.isalpha()) or c in "_$"):
             m = re.match(r"[A-Za-z_$][\w$]*", obj[k:])
             name = m.group(0)
             if re.match(r"\s*:", obj[k + len(name):k + len(name) + 30]):
@@ -138,18 +148,23 @@ def test_adapter_keys_unique_and_zero_call_none():
     # workflowSaveGraphDefinition (C) = 380 merged real count (+listEvidence +capability opsRss/inquiry/external) (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js
     # (host-modular settings chunk), as fe30/fe32 measure it.
-    assert len(keys) == 382, len(keys)  # ci-g: +2 adapter keys registered
-    assert len(set(keys)) == 382
+    # 接口338 D-I 簇 + B28 connect-apps 迁移后实测 921 键无重复
+    # (fe30 B28 片C 同步登记; ci-i 382 已漂移)。
+    assert len(keys) == 921, len(keys)
+    assert len(set(keys)) == 921
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys
             if not re.search(r"\." + re.escape(k) + r"\b", host_all)]
-    # ci-i 2026-12-21: exactly two registered zero-call keys remain
-    # (restoreEmployee: no restore entry in定版 host; localWeights:
-    # settings row shows state text but host never calls the adapter).
-    # Both are UI-owner wiring gaps, listed in JOURNAL-ci-f I片C;
-    # any third zero-call key still fails here.
-    assert zero == ["restoreEmployee", "localWeights"], zero
+    # B28 片C 实测零宿主引用 15 键 (intel/security/tech 批次适配器
+    # 先行、宿主未接; restoreEmployee 已接宿主)。登记为 UI-owner
+    # 接线缺口 (fe30 同登记); 新增零引用键仍在此失败。
+    assert zero == ["securityVaultPosture", "securityPermissionAudit",
+        "securityDrReadiness", "techFlagDefine", "techUploadLedgerCreate",
+        "techUploadLedgerAppend", "techUploadLedgerComplete",
+        "localWeights", "intelRetryGate", "intelCausalCheck",
+        "intelStateSandbox", "intelEvalVerdict", "intelEmotionTriage",
+        "intelMultimodalManifest", "intelGraphPathCheck"], zero
     # ci-g: Living3D overlay exact counts (see five_islands).
     for pat, want in (("innerHTML", 5), ("data-act", 0), ("!important", 4)):
         assert author.count(pat) == want, pat

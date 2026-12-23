@@ -4,8 +4,8 @@
 2. 按条目/按时间点恢复 ``POST /v1/accounts/restore/items``（导出清单
    补齐在 data_portability：决定规则/归档目标/Bot/企业知识库）；
 3. 逐调用传输预告 ``POST /v1/privacy/transmission-preview``；
-4. 第三方处理/保留告知 + 服务商侧吊销 + API-Key 被吊销主动发现 +
-   WhatsApp/Telegram/X 连接中心条目；
+4. 第三方处理/保留告知（渠道契约派生视图随告知返回；服务商侧
+   吊销与 Key 健康检查在 connect-apps 账号面）；
 5. 自定义端点纳入出站登记视图（未登记主机明确告知逃出登记表）。
 
 边界（法律审查未做）：不承诺完全隔离、撤销立即生效、一键全导出。
@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends
@@ -28,16 +28,12 @@ from .account_context import (
     AccountContext,
     deny,
     require_account_principal,
-    require_write_account_principal,
 )
 
 logger = logging.getLogger(__name__)
 
 accounts_router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 privacy_router = APIRouter(prefix="/v1/privacy", tags=["privacy"])
-connection_router = APIRouter(
-    prefix="/v1/connection-center", tags=["connection-center"]
-)
 
 
 # --------------------------------------------------------------------------- #
@@ -330,159 +326,12 @@ def third_party_notices(
     }
 
 
-@connection_router.get("/channels")
-def channel_connections(
-    context: AccountContext = Depends(require_account_principal),
-) -> Dict[str, Any]:
-    """WhatsApp/Telegram/X 在连接中心的状态（未接入如实标注）。"""
-    from .connection_center import get_center
-
-    center = get_center()
-    entries = []
-    for service_id, meta in CHANNEL_SERVICES.items():
-        entry = center.ensure_entry(service_id)
-        entries.append({
-            **entry,
-            "display_name": meta["display_name"],
-            "auth_method": meta["auth_method"],
-            "revoke_path": meta["revoke_path"],
-            "provider_revoke_supported": meta["provider_revoke_supported"],
-            "live": entry.get("status") == "connected",
-            "not_connected_note": (
-                None if entry.get("status") == "connected"
-                else "未接入：无真实账号凭据，不冒充已连接"
-            ),
-        })
-    return {"channels": entries}
-
-
-def provider_side_revoke(
-    service_id: str,
-    *,
-    transport: Optional[Callable[..., int]] = None,
-) -> Dict[str, Any]:
-    """尝试服务商侧吊销。无官方端点/无凭据/失败都如实返回，不假装成功。"""
-    from .connection_center import get_center
-
-    center = get_center()
-    entry = center.ensure_entry(service_id)
-    if entry.get("status") != "connected":
-        return {"service_id": service_id, "provider_revoke": "not_connected",
-                "detail": "本地无已连接凭据，未调用服务商吊销"}
-    revoke_url = PROVIDER_REVOKE_URLS.get(service_id)
-    if not revoke_url:
-        return {"service_id": service_id, "provider_revoke": "unsupported",
-                "detail": "该服务商无可用官方吊销端点或需在其控制台手动吊销；"
-                          "本地撤销只删本地凭据"}
-    # 取本地凭据尝试吊销（不打印、不回显）。
-    token = ""
-    try:
-        from src.integrations.connection_center import vault_id_for
-
-        # B14 单权威：条目状态/归属以 DB 行为准，vault 只存材料，
-        # 存量 sidecar 不再否决吊销取用。
-        raw = center.vault.get(vault_id_for(service_id))
-        token = str(raw or "")
-    except Exception:  # noqa: BLE001
-        token = ""
-    if not token:
-        return {"service_id": service_id, "provider_revoke": "no_credential",
-                "detail": "本地凭据不可读，未调用服务商吊销"}
-    if transport is None:
-        def transport(url: str, token_value: str) -> int:  # noqa: F811
-            import urllib.parse
-            import urllib.request
-
-            data = urllib.parse.urlencode({"token": token_value}).encode()
-            request = urllib.request.Request(url, data=data, method="POST")
-            try:
-                with urllib.request.urlopen(request, timeout=10) as response:
-                    return int(response.status)
-            except urllib.error.HTTPError as exc:  # noqa: F821
-                return int(exc.code)
-
-    try:
-        status = transport(revoke_url, token)
-    except Exception as exc:  # noqa: BLE001
-        return {"service_id": service_id, "provider_revoke": "failed",
-                "detail": f"服务商吊销调用失败：{type(exc).__name__}"}
-    ok = 200 <= int(status) < 300
-    return {"service_id": service_id,
-            "provider_revoke": "succeeded" if ok else "failed",
-            "provider_status": int(status)}
-
-
-@connection_router.post("/{service_id}/revoke-with-provider")
-def revoke_with_provider(
-    service_id: str,
-    context: AccountContext = Depends(require_write_account_principal),
-) -> Dict[str, Any]:
-    """先尝试服务商侧吊销，再删本地凭据；两段结果分别如实返回。"""
-    from .connection_center import get_center
-
-    provider_result = provider_side_revoke(service_id)
-    local = get_center().revoke(service_id, actor=context.principal)
-    get_identity_manager().record_event(
-        action="connection.revoke_with_provider",
-        actor=context.principal,
-        target=service_id,
-        outcome="allowed",
-        details={"provider_revoke": provider_result.get("provider_revoke")},
-    )
-    return {"ok": True, "provider": provider_result, "local": local,
-            "notice": "本地撤销不保证服务商侧已失效；以 provider 结果为准。"}
-
-
-def verify_connection(
-    service_id: str,
-    *,
-    transport: Optional[Callable[[str], int]] = None,
-) -> Dict[str, Any]:
-    """主动发现 API-Key/token 被服务商侧吊销：探活 401/403 即置 invalid。
-
-    无凭据/未连接如实返回；网络失败不误判为吊销。
-    """
-    from .connection_center import get_center
-
-    center = get_center()
-    entry = center.ensure_entry(service_id)
-    if entry.get("status") != "connected":
-        return {"service_id": service_id, "status": entry.get("status"),
-                "revoked_suspected": False, "detail": "未连接，无可验证凭据"}
-    if transport is None:
-        return {"service_id": service_id, "status": entry.get("status"),
-                "revoked_suspected": False,
-                "detail": "未配置探活传输，未做服务商侧验证（不冒充已验证）"}
-    try:
-        status = int(transport(service_id))
-    except Exception as exc:  # noqa: BLE001
-        return {"service_id": service_id, "status": entry.get("status"),
-                "revoked_suspected": False,
-                "detail": f"探活失败（网络类），不判定吊销：{type(exc).__name__}"}
-    if status in (401, 403):
-        center.revoke(service_id, actor="system:verify")
-        return {"service_id": service_id, "status": "invalid",
-                "revoked_suspected": True,
-                "detail": f"服务商返回 {status}，凭据疑似已被吊销，已置失效"}
-    return {"service_id": service_id, "status": entry.get("status"),
-            "revoked_suspected": False, "provider_status": status}
-
-
-@connection_router.post("/{service_id}/verify")
-def verify_connection_endpoint(
-    service_id: str,
-    context: AccountContext = Depends(require_write_account_principal),
-) -> Dict[str, Any]:
-    return verify_connection(service_id)
-
-
 __all__ = [
     "CHANNEL_SERVICES",
+    "PROVIDER_REVOKE_URLS",
     "accounts_router",
-    "connection_router",
     "privacy_router",
-    "provider_side_revoke",
     "restore_items",
+    "third_party_notices",
     "transmission_preview",
-    "verify_connection",
 ]

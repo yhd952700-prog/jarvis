@@ -18,7 +18,7 @@ support 工单无 Space 实体，登记无缺口）：
    collect_overview 计数只按 owners=[本人] 查台账，未传
    visible_space_ids——被移出成员 owner 本人仍搜到/导出甲 Space 任务
    标题与描述、总览计数含甲任务。
-4. connection_center test-field/runs 面：运行记录列表全集返回——任一
+4. connect-apps test-field/runs 面（旧 connection-center 已删）：运行记录列表全集返回——任一
    已认证成员见他 Space 运行的 bot_id/space_id/detail/summary 摘录与计数。
 修法收敛 space_guard 单权威（agent_space_member_ok /
 viewer_visible_space_ids），删 a2b 重复员工判定；不可见中性 404/列表
@@ -37,7 +37,7 @@ from fastapi.testclient import TestClient
 
 import src.kernels.identity as identity_module
 from src.company_space import _reset_company_space_store, get_company_space_store
-from src.gateway import a2a, a2b, connection_center, cost_metering_api, team
+from src.gateway import a2a, a2b, connect_apps, cost_metering_api, team
 from src.gateway.account_context import (
     AccountContext,
     require_account_principal,
@@ -116,7 +116,7 @@ def env(tmp_path, monkeypatch):
                       "created_at": 1000.0, "tasks": []})
     center = ConnectionCenter(str(tmp_path / "cc.db"),
                               vault=InMemoryCredentialVault())
-    connection_center.set_center(center)
+    connect_apps.set_center(center)
     _record(center, {"run_id": "run-a", "service_id": "google-drive",
                      "bot_id": "bot-a", "space_id": company["space_id"],
                      "operation": "list_files", "status": "ok",
@@ -137,7 +137,7 @@ def env(tmp_path, monkeypatch):
     holder = {"viewer": BOSS}
     app = FastAPI()
     for router in (team.router, a2a.router, a2b.router,
-                   cost_metering_api.router, connection_center.router):
+                   cost_metering_api.router, connect_apps.router):
         app.include_router(router)
     app.dependency_overrides[require_account_principal] = (
         lambda: ctx(holder["viewer"]))
@@ -146,7 +146,7 @@ def env(tmp_path, monkeypatch):
     client = TestClient(app, raise_server_exceptions=False)
     yield {"holder": holder, "client": client, "ctx": ctx,
            "space_id": company["space_id"], "store": store}
-    connection_center.set_center(None)
+    connect_apps.set_center(None)
     _reset_company_space_store()
     _reset_workbench_store()
     reset_task_ledger_instances()
@@ -260,7 +260,7 @@ def test_test_field_runs_cross_space_gated(env):
             # dave 是成员，正对照在下方；此处先移出再验不可见。
             assert env["store"].remove_member(env["space_id"], "dave",
                                                actor="alice")
-        body = c.get("/v1/connection-center/test-field/runs").json()
+        body = c.get("/v1/connect-apps/test-field/runs").json()
         ids = [r["run_id"] for r in body["runs"]]
         assert ids == ["run-legacy"], body
         assert body["count"] == 1, body
@@ -268,7 +268,7 @@ def test_test_field_runs_cross_space_gated(env):
     # 正对照：alice 成员、boss root 见全部运行与计数。
     for viewer in (ALICE, BOSS):
         _as(env, viewer)
-        body = c.get("/v1/connection-center/test-field/runs").json()
+        body = c.get("/v1/connect-apps/test-field/runs").json()
         assert {r["run_id"] for r in body["runs"]} == {
             "run-a", "run-legacy"}, body
         assert body["count"] == 2, body

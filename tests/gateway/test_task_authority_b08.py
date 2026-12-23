@@ -23,7 +23,10 @@ _KNOWN_TASK_TABLES = {
     ("src/gateway/task_ledger.py", "tasks"),
     ("src/gateway/task_ledger.py", "task_steps"),
     ("src/gateway/task_ledger.py", "task_runs"),
-    ("src/ai/team_store.py", "team_tasks"),
+    # A team_tasks 已删（新装不建、存量迁移后 DROP）；观察账本
+    # 两表仅存量库迁移期存在，随旧表一并删除，不是任务账。
+    ("src/ai/team_store.py", "team_task_write_obs"),
+    ("src/ai/team_store.py", "team_task_write_obs_meta"),
     ("src/team/store.py", "team_tasks"),
     ("src/team/store.py", "team_subtasks"),
     ("src/spaces/store.py", "space_tasks"),

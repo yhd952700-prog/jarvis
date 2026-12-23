@@ -104,6 +104,10 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/form-island.tsx",
         "workbench/i18n.ts",
         "workbench/icons.tsx",
+        "workbench/iface-f-actions.tsx",
+        "workbench/iface-g-actions.tsx",
+        "workbench/iface-h-actions.tsx",
+        "workbench/iface-i-actions.tsx",
         "workbench/islands.tsx",
         "workbench/jarvis-mascot-family-boot-override.js",
         "workbench/lazy-chunk.ts",
@@ -428,11 +432,17 @@ def test_org_stage_island_fourth_batch():
                  "function avHTML", "function stateBadgeHTML",
                  "function avatarIMG", "function memberFace",
                  "function layoutCollab", "jcToggleCompPanel",
-                 "comp-toggle", 'data-act="backFromSpace"',
+                 'data-act="backFromSpace"',
                  'data-act="addCoTask"', 'data-act="sendCoMsg"',
                  'data-act="openCompany"', "onchange=\"toggleCoTask",
                  'sendCoMsg()'):
         assert term not in author, term
+    # 2026-12-23 Hughes-approved right computer-zone collapse reuses
+    # the comp-toggle class for the new panel icon (toggleComp +
+    # compToggleBtn); the dead jcToggleCompPanel/compToggleHTML
+    # renderers above stay banned.
+    assert 'id="compToggleBtn"' in author
+    assert "function toggleComp" in author
     # Island wired through the single bridge; Paperclip layout reused.
     for term in ("mountOrgStageIsland", "orgStageBoot", "renderNav",
                  "renderOrg", "companySnapshot", "vaultSnapshot",

@@ -203,7 +203,7 @@ def test_frontend_honesty_contract():
     assert "activity: it.activity || null," in adapter
     assert "blocked_tasks: Array.isArray(it.blocked_tasks)" in adapter
     # 非 live 不造模拟回复、明示未执行；live 走真 Runtime 流。
-    assert "未连接模型，消息已记录，未执行。连接模型后它才能回复和干活。" in index
+    assert "消息先帮你记下了。连接一个模型后，它就能回复你、开始干活。" in index
     assert "if(LIVE){liveSend(t);return}" in index
     assert 'rawFetch("/v1/chat/stream"' in adapter
     # sendCore 单份（重复定义已删，监听不重复注册）。

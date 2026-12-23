@@ -159,7 +159,7 @@ def test_copy_sidecar_stages_sources_and_registration(tmp_path):
                 "packaging/dual-engine-manifest.json",
                 "compliance/DUAL-ENGINE-SBOM.json"):
         assert rel in stage._INSTALL_REQUIRED_PATHS, rel
-    assert len(stage._INSTALL_REQUIRED_PATHS) == 22  # B09 restic三件+B15 activepieces三件 (16->19->22)
+    assert len(stage._INSTALL_REQUIRED_PATHS) == 25  # B09 restic三件+B15 activepieces三件+agent-desktop三件 (16->19->22->25, AM installer_hash 同步漏钉)
 
 
 def _fake_go_pe(path):

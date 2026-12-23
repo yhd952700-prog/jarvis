@@ -31,7 +31,7 @@ def test_classify_candidate_and_legacy_boundaries():
     assert classify_template("/v1/spaces/{space_id}")["id"] == "B-01"
     assert classify_template("/v1/models/{model_id}") is None  # B23 deleted
     assert classify_template("/api/v2/model-hub/catalog/{model_id}") is None
-    assert classify_template("/v1/connection-center/x")["id"] == "B-14"
+    assert classify_template("/v1/connection-center/x") is None  # B-14 deleted 2026-12-23
     assert classify_template("/v1/team/members")["id"] == "B-17"
     assert classify_template("/v1/employees")["id"] == "B-17"
     # 前缀边界：model-hub 是权威面，不误计 legacy；chat 非登记面。

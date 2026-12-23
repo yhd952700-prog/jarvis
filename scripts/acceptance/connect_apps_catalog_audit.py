@@ -3,7 +3,7 @@
 
 用法: ~/workspace/tools-venv/bin/python scripts/acceptance/connect_apps_catalog_audit.py [--no-browser] [--json OUT]
 真值来源（不抄前端自述）:
-  - 连接中心 PROVIDERS + connect 端点 (src/integrations|gateway/connection_center.py)
+  - 连接引擎 PROVIDERS + 账号面 connect 端点 (src/integrations/connection_center.py + src/gateway/connect_apps.py)
   - legacy 状态平台 (src/integrations/connections.py 的 platform 字面量)
   - 适配器注册表 ADAPTER_CLASS_NAMES (src/integrations/registry.py)
 前端须以 APP_WIRING 明示每应用接线层级，未接入如实标「未接入」。
@@ -24,8 +24,13 @@ def backend_truth():
     sys.path.insert(0, str(ROOT))
     from src.integrations.connection_center import PROVIDERS
     from src.integrations.registry import ADAPTER_CLASS_NAMES
-    gw = (ROOT / "src/gateway/connection_center.py").read_text(encoding="utf-8")
-    token_connect = set(re.findall(r'@router\.post\("/([\w-]+)/connect"\)', gw))
+    gw = (ROOT / "src/gateway/connect_apps.py").read_text(encoding="utf-8")
+    # 账号面多字段/单 Key 连接端点 -> 服务（旧单条目 connect 已删）
+    token_connect = {svc for ep, svc in (
+        ("connect-wordpress", "wordpress"),
+        ("connect-slack", "slack"),
+        ("connect-api-key", "notion"),
+    ) if f"/accounts/{{account_id}}/{ep}" in gw}
     oauth_complete = {k for k, v in PROVIDERS.items()
                       if v.get("auth_method") == "oauth_authorization_code"
                       and v.get("authorize_url") and v.get("client_id_env")}
@@ -163,13 +168,10 @@ def live_status_audit():
     srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}/index.html?live=1"
-    fixture = {"connections": [
-        {"service_id": "google-drive", "status": "connected", "source": "connection_center",
-         "ownership": {"scope": "global_legacy"}},
-        {"service_id": "gmail", "status": "invalid", "source": "connection_center",
-         "ownership": {"scope": "global_legacy"}},
-        {"service_id": "notion", "status": "not_connected", "source": "connection_center",
-         "ownership": {"scope": "global_legacy"}}], "center": []}
+    fixture = {"accounts": [
+        {"account_id": "a1", "service_id": "google-drive", "status": "connected"},
+        {"account_id": "a2", "service_id": "gmail", "status": "invalid"},
+        {"account_id": "a3", "service_id": "notion", "status": "not_connected"}]}
     errors, seen = [], {}
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -181,7 +183,7 @@ def live_status_audit():
                 if "/v1/auth/local-session" in u:
                     r.fulfill(status=200, content_type="application/json",
                               body=json.dumps({"access_token": "audit-local-only", "principal": "audit"}))
-                elif "/v1/connection-center" in u:
+                elif "/v1/connect-apps/accounts" in u:
                     if mode == "error":
                         r.fulfill(status=500, content_type="application/json", headers={"Cache-Control":"no-store"}, body='{"detail":"audit"}')
                     else:

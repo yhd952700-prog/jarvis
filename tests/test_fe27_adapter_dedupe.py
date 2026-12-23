@@ -60,11 +60,11 @@ def test_deleted_duplicates_gone_canonical_wired():
 def test_skill_toggle_single_channel_literals():
     segment = _adapter_segment(_author())
     # One /enable + one /disable construction per toggle resource:
-    # chat-tools, mcp servers, routines, skills (canonical
-    # setSkillEnabled); /disable has one extra, the app-account
-    # disable endpoint. A resurrected enableSkill/disableSkill
-    # pair would push the counts to 5 and 6.
-    assert segment.count('"/enable"') == 4
-    assert segment.count('"/disable"') == 5
+    # channels, chat-tools, mcp servers, routines, skills (canonical
+    # setSkillEnabled) = 5 pairs; /enable has one extra (workflow
+    # definitions, no disable), /disable one extra (app-account).
+    # A resurrected enableSkill/disableSkill pair would push both +1.
+    assert segment.count('"/enable"') == 6
+    assert segment.count('"/disable"') == 6
     assert segment.count(
         'body: confirmBody || {}') == 1  # setSkillEnabled body

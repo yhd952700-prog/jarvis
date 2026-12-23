@@ -376,7 +376,7 @@ def get_github_digest(
     凭据两路：环境变量 PAT 优先；PAT 未配时落到连接中心 github 连接
     （OAuth 路）。两路都没有时 409，不编数据。
     """
-    from src.gateway.connection_center import get_center
+    from src.gateway.connect_apps import get_center
     from src.integrations.github_digest import is_github_configured
 
     center = get_center()
@@ -406,7 +406,7 @@ def search_notion_pages(
 
     没接通时 409，不编数据；上游调不通时错误如实带在 ``error`` 里。
     """
-    from src.gateway.connection_center import get_center
+    from src.gateway.connect_apps import get_center
     from src.integrations.notion_connect import is_notion_configured, search_notion
 
     center = get_center()
@@ -433,7 +433,7 @@ def get_notion_page_endpoint(
     没接通时 409；页面不存在或没分享给 Integration 时 404；上游
     其他错误 502。不编数据。
     """
-    from src.gateway.connection_center import get_center
+    from src.gateway.connect_apps import get_center
     from src.integrations.base_adapter import IntegrationError
     from src.integrations.notion_connect import get_notion_page, is_notion_configured
 
@@ -543,7 +543,7 @@ def send_slack(
     写操作：须带一张已批准的审批单号（``approval_id``）；没带单号
     或单号未批准时 403，适配器中央审批门 fail-closed，方法体不执行。
     """
-    from src.gateway.connection_center import get_center
+    from src.gateway.connect_apps import get_center
     from src.integrations.approval_gate import (
         ApprovalRequiredError,
         approval_context,
@@ -600,7 +600,7 @@ def list_slack_history(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """读 Slack 频道历史（只读，不用审批；没接通时 409，不编消息）。"""
-    from src.gateway.connection_center import get_center
+    from src.gateway.connect_apps import get_center
     from src.integrations.slack_status import _default_client, is_slack_configured
 
     center = get_center()

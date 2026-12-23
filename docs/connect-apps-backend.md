@@ -1,8 +1,10 @@
 # 连接应用中心后端契约（2026-12-17 后端线）
 
-复用既有 connection-center DB/vault(SecretStore)/connection_audit、
+复用连接引擎 DB/vault(SecretStore)/connection_audit、
 permission_center(RBAC/ABAC/Approval/Audit)、company_space(多公司
-Space 隔离)。旧单账号 API `/v1/connection-center/*` 不变。
+Space 隔离)。旧单账号 API `/v1/connection-center/*` 16 路由已于
+2026-12-23 经 Hughes 批准删除（观察窗零调用），账号面为唯一
+连接面；存量旧条目经 migrate-legacy 迁入账号。
 
 ## 八种状态
 not_connected 未连接 / pending_authorization 待授权 / connected 已连接 /

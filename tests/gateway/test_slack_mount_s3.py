@@ -100,16 +100,19 @@ def _env(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def _reset_center_singleton():
-    import src.gateway.connection_center as cc_module
+    import src.gateway.connect_apps as cc_module
 
     cc_module.set_center(None)
+    cc_module.set_service(None)
     yield
     cc_module.set_center(None)
+    cc_module.set_service(None)
 
 
 def _inject_center(monkeypatch, tmp_path, prefix="cc"):
     """注入 stub 中心（内存 vault），返回中心实例。"""
-    import src.gateway.connection_center as cc_module
+    import src.gateway.connect_apps as cc_module
+    from src.integrations.connect_apps import ConnectAppsService
     from src.integrations.connection_center import (
         ConnectionCenter,
         InMemoryCredentialVault,
@@ -119,14 +122,21 @@ def _inject_center(monkeypatch, tmp_path, prefix="cc"):
         path=str(tmp_path / f"{prefix}.db"), vault=InMemoryCredentialVault()
     )
     cc_module.set_center(center)
+    cc_module.set_service(ConnectAppsService(center))
     return center
 
 
 def _connect_slack(center):
-    return center.connect_slack(
+    # 账号面连接（旧单条目面已删）
+    import src.gateway.connect_apps as cc_module
+    svc = cc_module.get_service()
+    account = svc.create_account(
+        "slack", label="slack", owner_principal="root1")
+    return svc.connect_slack(
+        account["account_id"],
         bot_token=_FAKE_BOT_TOKEN,
         signing_secret=_FAKE_SIGNING_SECRET,
-        visible_bots=[],
+        actor="root1",
         validator=lambda token: True,  # 假上游 auth.test 通过
     )
 
@@ -336,22 +346,27 @@ def test_slack_connect_endpoint_stores_credentials(_env, monkeypatch, tmp_path):
     headers = _owner_headers(_env)
     center = _inject_center(monkeypatch, tmp_path, "slconn200")
     with TestClient(get_app()) as client:
+        created = client.post(
+            "/v1/connect-apps/accounts",
+            json={"service_id": "slack", "label": "slack"},
+            headers=headers)
+        assert created.status_code == 200, created.text
+        aid = created.json()["account_id"]
         resp = client.post(
-            "/v1/connection-center/slack/connect",
+            f"/v1/connect-apps/accounts/{aid}/connect-slack",
             json={
                 "bot_token": _FAKE_BOT_TOKEN,
                 "signing_secret": _FAKE_SIGNING_SECRET,
-                "visible_bots": [],
             },
             headers=headers,
         )
     assert resp.status_code == 200, resp.text
-    assert center.get("slack")["status"] == "connected"
-    stored = json.loads(center.vault.get("connctr/slack"))
+    assert resp.json()["status"] == "connected"
+    stored = json.loads(center.vault.get(resp.json()["credential_ref"]))
     assert stored["access_token"] == _FAKE_BOT_TOKEN
     with TestClient(get_app()) as client:
         resp = client.post(
-            "/v1/connection-center/slack/connect",
+            f"/v1/connect-apps/accounts/{aid}/connect-slack",
             json={"bot_token": "not-a-bot-token", "signing_secret": "s"},
             headers=headers,
         )

@@ -72,7 +72,7 @@ export function MobileFootView({ snap, bridge }: { snap: MobileSnapshot; bridge:
       <button type="button" className="side-brand ph-brand" aria-label="打开工作台菜单"
         aria-haspopup="true" aria-expanded={snap.menuOpen}
         onClick={() => bridge.onMenuToggle()}>
-        <img src={snap.eggSrc} alt="贾维斯" />
+        <img src={snap.eggSrc} alt="贾维斯" /><span className="foot-lb">菜单</span>
       </button>
       <button type="button" className="jc-bell" aria-label="通知" title="通知"
         onClick={(e) => { e.stopPropagation(); bridge.onBell(); }}>

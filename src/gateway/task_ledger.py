@@ -125,10 +125,11 @@ TASK_LEDGER_AUTHORITY: Dict[str, Dict[str, str]] = {
     "ai_team_store": {
         "role": "execution",
         "store": "jarvis_team.db: team_members/team_messages"
-                 "（team_tasks 存量只读，观察窗零写入后删表另批）",
+                 "（A team_tasks 已删：新装不建，存量观察零+对账零差"
+                 "+备份后自动 DROP，观察账本随表删）",
         "write": "队员/队内消息写 jarvis_team.db；任务实体+执行记录"
-                 "只写台账 source=team（steps/runs），停 A team_tasks 写",
-        "read": "/v1/team/members/tasks（台账执行记录 ∪ A 存量只读）",
+                 "只写台账 source=team（steps/runs）",
+        "read": "/v1/team/members/tasks（台账执行记录；删表前存量只读并入）",
     },
     "team_store": {
         "role": "execution",
@@ -3019,7 +3020,7 @@ class TaskLedger(SqliteTxMixin):
         assert task is not None  # noqa: S101
         return task
 
-    # ── 队员执行记录（任务合一⑤前置：停 A team_tasks 写）──
+    # ── 队员执行记录（任务合一⑤：A team_tasks 已删）──
     TEAM_EXECUTION_STEP_KEY = "team-execution"
 
     def sync_team_execution(
@@ -3029,7 +3030,7 @@ class TaskLedger(SqliteTxMixin):
         精确状态/进度/成果/来源/用量/审批 meta 全量落一条
         task_steps（step_key=team-execution，inputs.team_execution），
         每次变化追加一条 task_runs(team_execution) 事件。幂等：
-        记录未变不重复写 run。A team_tasks 自此只读存量。"""
+        记录未变不重复写 run。A team_tasks 已删/存量迁移后 DROP。"""
         tid = str(record.get("task_id") or "").strip()
         if not tid:
             raise LedgerError(400, "invalid_task", "任务编号不能为空")

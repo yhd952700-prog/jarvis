@@ -71,7 +71,10 @@ def test_picker_wired_single_source_both_pages():
     # 两页共用同一 AgentPicker（桌面+手机同源，无分叉实现）。
     for page in (conn, vault_page):
         assert "AgentPicker" in page and "useAgents" in page
-        assert "agentLabel" in page
+    # B28 账号面：连接面无 agent 归属字段可标注（员工可用性走
+    # visible-bots 名单），agentLabel 展示只剩 vault 面。
+    assert "agentLabel" in vault_page
+    assert "visible-bots" in conn
     for label in ("授权连接归属员工", "Notion 连接归属员工",
                   "网站连接归属员工", "Slack 连接归属员工",
                   "连接归属员工"):
@@ -88,7 +91,9 @@ def test_picker_wired_single_source_both_pages():
     assert "授权范围由后端固定" in conn
     assert "后端未给出可选授权范围，将按后端默认范围申请" in picker
     # payload 键真值（漂移门 subset 登记同步守卫键集）。
-    assert conn.count("agent_id: own.agent_id") == 5
+    # 连接面员工选择落 visible-bots 名单，不再带 agent_id payload。
+    assert conn.count("agent_id: own.agent_id") == 0
+    assert conn.count("/visible-bots`") == 2
     assert vault_page.count("agent_id: own.agent_id") == 2
     assert "scopes: scopeSel.scopes" in conn
 
@@ -251,61 +256,58 @@ def test_vault_agent_payloads_bind_clear_and_reject(tmp_path, monkeypatch):
 
 
 def test_connection_agent_and_scopes_payloads(tmp_path):
-    from src.gateway import connection_center as gcc
+    # 账号面等价（旧单条目面已删）：catalog scopes 枚举真源、
+    # 账号详情 scopes/员工授权、改绑/解绑。
+    from src.gateway import connect_apps as gcc
+    from src.integrations.connect_apps import ConnectAppsService
     from src.integrations.connection_center import (
         PROVIDERS, ConnectionCenter, InMemoryCredentialVault)
     center = ConnectionCenter(path=str(tmp_path / "cc.db"),
                               vault=InMemoryCredentialVault())
-    center.connect_notion(token="ntn_" + CANARY, validator=lambda t: True,
-                          space_id="space-a", company_id="co-a",
-                          agent_id="bot-a")
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
+    account = svc.create_account(
+        "notion", label="n", owner_principal="alice",
+        space_id="space-a", company_id="co-a")
+    svc.connect_api_key(account["account_id"],
+                        api_key="ntn_" + CANARY, actor="alice")
+    svc.set_visible_bots(account["account_id"], ["bot-a"], actor="alice")
+    aid = account["account_id"]
     gcc.set_center(center)
+    gcc.set_service(svc)
     try:
         app = FastAPI()
         app.include_router(gcc.router)
         _override(app)
         client = TestClient(app, raise_server_exceptions=False)
-        # 条目暴露后端真实 scopes 枚举（与 PROVIDERS 逐字一致），
-        # 已授权 scopes 与默认枚举不混。
-        detail = client.get("/v1/connection-center/notion")
+        detail = client.get(f"/v1/connect-apps/accounts/{aid}")
         assert detail.status_code == 200, detail.text
         assert detail.json()["default_scopes"] == \
             PROVIDERS["notion"]["default_scopes"]
-        assert detail.json()["ownership"]["agent_id"] == "bot-a"
+        assert [g["agent_id"] for g in detail.json()["tool_grants"]] \
+            == ["bot-a"]
         assert CANARY not in detail.text
-        # 首次连接尚无中心行：聚合 legacy 条目同样带枚举真源。
-        listing = client.get("/v1/connection-center")
-        github = [c for c in listing.json()["connections"]
+        # 目录枚举真源：未建号服务同样带 default_scopes。
+        catalog = client.get("/v1/connect-apps/catalog")
+        assert catalog.status_code == 200, catalog.text
+        github = [c for c in catalog.json()["services"]
                   if c["service_id"] == "github"]
         assert github and github[0]["default_scopes"] == \
             PROVIDERS["github"]["default_scopes"]
-        # 改绑同空间清员工：agent 显式 ""、空间保留。
+        # 清员工名单：visible-bots 空表 fail-closed。
         cleared = client.put(
-            "/v1/connection-center/notion/ownership",
-            json={"space_id": "space-a", "company_id": "co-a",
-                  "agent_id": ""})
-        assert cleared.json()["ownership"]["space_id"] == "space-a"
-        assert cleared.json()["ownership"]["agent_id"] is None
-        # 跨 Space 员工改绑中性 404，原归属不动。
-        cross = client.put(
-            "/v1/connection-center/notion/ownership",
-            json={"space_id": "space-a", "company_id": "co-a",
-                  "agent_id": "bot-b"})
-        assert cross.status_code == 404, cross.text
-        assert center.get("notion")["ownership"]["agent_id"] is None
-        # 全局三键显式 "" 解绑。
+            f"/v1/connect-apps/accounts/{aid}/visible-bots",
+            json={"visible_bots": []})
+        assert cleared.status_code == 200, cleared.text
+        assert svc.tool_grants(aid) == []
+        # 解绑回全局。
         unbound = client.put(
-            "/v1/connection-center/notion/ownership",
-            json={"space_id": "", "company_id": "", "agent_id": ""})
-        assert unbound.json()["ownership"] == LEGACY
-        # connect 保持态（省略三键）重连保留员工绑定。
-        center.set_ownership("notion", space_id="space-a",
-                             company_id="co-a", agent_id="bot-a")
-        again = center.connect_notion(
-            token="ntn_" + CANARY, validator=lambda t: True)
-        assert again["ownership"]["agent_id"] == "bot-a"
+            f"/v1/connect-apps/accounts/{aid}/ownership",
+            json={"space_id": None, "company_id": None})
+        assert unbound.json()["space_id"] is None
     finally:
         gcc.set_center(None)
+        gcc.set_service(None)
 
 
 def test_oauth_scopes_subset_default_and_empty_semantics(tmp_path,

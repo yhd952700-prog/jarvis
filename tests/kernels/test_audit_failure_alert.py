@@ -49,15 +49,28 @@ def test_failed_write_leaves_durable_alert(tmp_path):
     assert read_audit_failure_alerts(db_path) == []
     before = get_audit_failure_count()
 
-    # Deterministic failure: a closed connection raises ProgrammingError on
-    # first attempt (not a retryable OperationalError), so _write_with_retry
-    # propagates and _log_event_locked records the failure, then re-raises.
+    # Deterministic unhealable failure: a merely closed connection now
+    # self-heals (reopen once, retry) by design, so close it AND make the
+    # reopen impossible by replacing the db file with a directory.
+    # _log_event_locked must record the failure durably, then re-raise.
     store._conn.close()
-    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
-        store.log_event(
-            AuditEventType.STATE_CHANGE, "root", AuditScope.L1, "success",
-            {"action": "workflow.approval.decided"}, correlation_id="lost-1",
-        )
+    os.rename(db_path, db_path + ".bak")
+    for suffix in ("-wal", "-shm"):
+        if os.path.exists(db_path + suffix):
+            os.rename(db_path + suffix, db_path + suffix + ".bak")
+    os.mkdir(db_path)
+    try:
+        with pytest.raises(Exception, match="unable to open"):
+            store.log_event(
+                AuditEventType.STATE_CHANGE, "root", AuditScope.L1, "success",
+                {"action": "workflow.approval.decided"}, correlation_id="lost-1",
+            )
+    finally:
+        os.rmdir(db_path)
+        os.rename(db_path + ".bak", db_path)
+        for suffix in ("-wal", "-shm"):
+            if os.path.exists(db_path + suffix + ".bak"):
+                os.rename(db_path + suffix + ".bak", db_path + suffix)
 
     assert get_audit_failure_count() == before + 1
     alerts_path = audit_failure_alerts_path(db_path)
@@ -65,9 +78,11 @@ def test_failed_write_leaves_durable_alert(tmp_path):
     alerts = read_audit_failure_alerts(db_path)
     assert len(alerts) == 1
     assert alerts[0]["kind"] == "log_event"
-    assert "closed" in (alerts[0]["error"] or "").lower()
+    assert "unable to open" in (alerts[0]["error"] or "").lower()
     assert alerts[0]["db_path"] == db_path
-    stats = store.get_stats()
+    # The failed store sits in reopen-backoff; a fresh store on the
+    # restored file reports the same alert surface.
+    stats = AuditStore(db_path=db_path).get_stats()
     assert stats["failure_alerts_file"] == alerts_path
     assert stats["failures"] == before + 1
 

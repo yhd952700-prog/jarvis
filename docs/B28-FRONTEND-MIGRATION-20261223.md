@@ -273,3 +273,27 @@ gate 有效且 16 路零调用后删旧路由 + openapi/api-client
   ⑤ 完整回归 + Hughes 一次批准后合并，B28 转级复审。
 - 本片未删任何路由；剩余=真实观察读数（常驻网关跑新代码后
   管理员面核 gate）+ 服务商回调改址确认 + 删除批。
+
+## 删除批核销（2026-12-23，delete/connection-center-20261223）
+
+观察证据：常驻网关 19052 health 200，api_usage_observation.db
+counts 0 行，observation_started_at=1798031269.148
+（2026-12-23T13:07:49Z），epoch 2026-12-23T12:54:22Z 后零调用；
+Hughes 2026-12-23 批准删除。Hughes 从未正式安装、无旧生产
+数据/服务商旧回调登记，新 callback
+/v1/connect-apps/oauth/callback/{service_id} 保留。
+
+删除五步执行：① 服务商回调改址确认（无旧登记）；② 删 16
+路由 + main 两处挂载 + 单条目 HTTP 写面（gateway/
+connection_center.py 整删、e11 channels/revoke-with-provider/
+verify 及旧 helper 删），get_center/set_center 单例迁
+gateway/connect_apps.py，self_heal 聚合与 test-field 改读
+账号面，旧 aggregate_statuses/run_test_field 删，账号面补
+502 可读映射；引擎 integrations/connection_center.py 保留为
+账号面基座（PROVIDERS/vault/DB/OAuth + migrate-legacy）。
+③ openapi 手术移 16 路径 + 4 孤儿 schema，api-client 重生。
+④ 脚本/测试/文档/登记同步：api_usage 三登记随删，守卫
+test_b28_connection_center_observation 改断言旧路由不存在 +
+账号面等价在位。⑤ 独立分支提交待协调员串行 CAS 合并，
+未动固定名/staging/releases/latest，未改界面形态，
+enterprise/ee 未碰。B28 转级复审待合并后。

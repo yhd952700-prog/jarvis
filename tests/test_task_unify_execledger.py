@@ -1,18 +1,21 @@
-"""任务合一⑤前置：执行记录迁台账 runs/steps + 停 A team_tasks 写。
+"""任务合一⑤：执行记录迁台账 runs/steps + 删 A team_tasks。
 
 新派活/进度/终态/待批全生命周期只写统一台账（tasks 实体 +
-task_steps 执行记录 + task_runs 事件），A team_tasks 只读存量；
-观察窗在停写后自动开窗（已有 epoch 不重置），窗内零 A 写入。
+task_steps 执行记录 + task_runs 事件）；新装不建 A 旧表，
+存量行在观察窗内只读、状态变化只进台账（删表门见
+test_task_unify_drop_old_table）。
 """
+import json
 import sqlite3
 
 from src.ai.team_store import TeamStore
 
 
-def _a_task_rows(tmp_path):
+def _tables(tmp_path):
     conn = sqlite3.connect(str(tmp_path / "team.db"))
     try:
-        return conn.execute("SELECT COUNT(*) FROM team_tasks").fetchone()[0]
+        return {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         conn.close()
 
@@ -34,9 +37,9 @@ def test_lifecycle_writes_ledger_not_a_table(tmp_path):
     # 终态守卫：晚归结果不改写。
     assert store.fail_task(held["task_id"], "晚归")["status"] == "done"
 
-    assert _a_task_rows(tmp_path) == 0
+    assert "team_tasks" not in _tables(tmp_path)
     obs = store.task_write_observation()
-    assert obs["gate_valid"] is True and obs["zero_writes"] is True
+    assert obs["dropped"] is True and obs["zero_writes"] is True
 
     ledger = store._ledger()  # 同进程复用，避免稀疏树 sidecar 归一
     conn = sqlite3.connect(str(tmp_path / "jarvis_tasks.db"))
@@ -67,22 +70,41 @@ def test_reopen_reads_execution_from_ledger(tmp_path):
         task["task_id"]]
     member = second.get_member("coder")
     assert member["current_task"]["task_id"] == task["task_id"]
-    assert _a_task_rows(tmp_path) == 0
-    # 重开不重置观察 epoch。
-    assert second.task_write_observation()["epoch"] == \
-        first.task_write_observation()["epoch"]
+    assert "team_tasks" not in _tables(tmp_path)
+    assert second.task_write_observation()["dropped"] is True
 
 
 def test_legacy_stock_readable_and_transition_stops_a_write(tmp_path):
     path = str(tmp_path / "team.db")
-    store = TeamStore(path)
+    # 存量库播种：旧表 + 观察账本（窗内有写入，暂不删表）。
+    from src.ai.team_store import _OBS_SCHEMA
     conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE team_tasks (task_id TEXT PRIMARY KEY,"
+        " role TEXT NOT NULL, agent_id TEXT NOT NULL, title TEXT NOT NULL,"
+        " plan_id TEXT NOT NULL DEFAULT '',"
+        " status TEXT NOT NULL DEFAULT 'pending',"
+        " step_index INTEGER NOT NULL DEFAULT 0,"
+        " step_total INTEGER NOT NULL DEFAULT 1,"
+        " result_text TEXT NOT NULL DEFAULT '',"
+        " artifacts_json TEXT NOT NULL DEFAULT '[]',"
+        " sources_json TEXT NOT NULL DEFAULT '[]',"
+        " error TEXT NOT NULL DEFAULT '', tokens_used INTEGER,"
+        " tokens_estimated INTEGER NOT NULL DEFAULT 0,"
+        " created_at REAL NOT NULL, started_at REAL, ended_at REAL,"
+        " correlation_id TEXT NOT NULL DEFAULT '',"
+        " meta_json TEXT NOT NULL DEFAULT '{}');")
+    conn.executescript(_OBS_SCHEMA)
+    conn.execute(
+        "INSERT INTO team_task_write_obs_meta(id, epoch, baseline_json)"
+        " VALUES (1, 1000.0, ?)", (json.dumps({}),))
     conn.execute(
         "INSERT INTO team_tasks(task_id, role, agent_id, title, status,"
         " step_index, step_total, created_at, correlation_id, meta_json)"
         " VALUES ('team_task_legacy', 'researcher', 'agent-1', '旧活',"
         " 'running', 1, 2, 1000.0, 'corr-legacy', '{}')")
     conn.commit(); conn.close()
+    store = TeamStore(path)
     assert store.get_task("team_task_legacy")["title"] == "旧活"
     store.begin_task_write_observation()
     done = store.complete_task("team_task_legacy", "旧活干完")

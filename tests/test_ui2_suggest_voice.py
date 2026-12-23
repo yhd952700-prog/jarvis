@@ -32,7 +32,7 @@ def test_suggestion_copy_not_duplicated_with_greeting():
 def test_suggestion_no_model_is_honest_not_fake_done():
     # 等强重定向（清理版入口）：未连模型时消息只记录、明示未
     # 执行，不假装开始/完成；live 未配模型另有横幅指去连接。
-    assert "未连接模型，消息已记录，未执行。连接模型后它才能回复和干活。" in SRC
+    assert "消息先帮你记下了。连接一个模型后，它就能回复你、开始干活。" in SRC
     assert 'if(info&&info.needsModelSetup)liveBanner("ok","尚未连接模型，去菜单「连接模型」添加",false)' in SRC
 
 

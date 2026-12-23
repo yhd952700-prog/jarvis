@@ -74,15 +74,19 @@ def test_picker_wired_single_source_both_pages():
     assert "/ownership`" in conn  # PUT 改绑端点已接线
     assert "条目归属空间" in vault_page
     # payload 带真值键（漂移门 subset 登记同步守卫键集）。
-    assert conn.count("space_id: own.space_id") == 5
-    assert conn.count("company_id: own.company_id") == 5
+    # B28 账号面迁移后连接面收敛为 3 处 payload 构造（建账号 +
+    # 两处 ownership PUT 改绑），不再是旧五通道各一份。
+    assert conn.count("space_id: own.space_id") == 3
+    assert conn.count("company_id: own.company_id") == 3
     assert vault_page.count("space_id: own.space_id") == 2
     assert vault_page.count("company_id: own.company_id") == 2
-    # q 批：agent_id 三态同带（保持省略/显式清空/真值）。
-    assert conn.count("agent_id: own.agent_id") == 5
+    # q 批 agent_id 三态只剩 vault 面；连接面 B28 账号面无 agent
+    # 归属字段，员工选择落 visible-bots 名单（两处 PUT：连接成功
+    # 写所选员工 + 详情可用名单编辑）。
+    assert conn.count("agent_id: own.agent_id") == 0
     assert vault_page.count("agent_id: own.agent_id") == 2
-    # visible-bots 写作用域带条目自身归属真值，legacy 省略不编造。
-    assert "space_id: selected?.ownership?.space_id || undefined" in conn
+    assert conn.count("/visible-bots`") == 2
+    assert "{ visible_bots: [agentId] }" in conn
 
 
 def test_ownership_lib_contract_via_node(tmp_path):
@@ -200,46 +204,47 @@ def test_vault_picker_payloads_bind_global_and_preserve(tmp_path,
 
 
 def test_connection_picker_payloads_preserve_bind_unbind(tmp_path):
-    from src.gateway import connection_center as gcc
+    # 账号面等价（旧单条目面已删）：改绑/解绑/visible-bots。
+    from src.gateway import connect_apps as gcc
+    from src.integrations.connect_apps import ConnectAppsService
     from src.integrations.connection_center import (
         ConnectionCenter, InMemoryCredentialVault)
     center = ConnectionCenter(path=str(tmp_path / "cc.db"),
                               vault=InMemoryCredentialVault())
-    center.connect_notion(token="ntn-" + CANARY, validator=lambda t: True,
-                          space_id="space-a", company_id="co-a")
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
+    account = svc.create_account(
+        "notion", label="n", owner_principal="alice",
+        space_id="space-a", company_id="co-a")
+    svc.connect_api_key(account["account_id"],
+                        api_key="ntn_" + CANARY, actor="alice")
+    aid = account["account_id"]
     gcc.set_center(center)
+    gcc.set_service(svc)
     try:
         app = FastAPI()
         app.include_router(gcc.router)
         _override(app)
         client = TestClient(app, raise_server_exceptions=False)
         # 详情改绑 picker payload：绑乙空间真值配对。
-        moved = client.put("/v1/connection-center/notion/ownership",
+        moved = client.put(f"/v1/connect-apps/accounts/{aid}/ownership",
                            json={"space_id": "space-b",
                                  "company_id": "co-b"})
         assert moved.status_code == 200, moved.text
-        assert moved.json()["ownership"]["space_id"] == "space-b"
+        assert moved.json()["space_id"] == "space-b"
         assert CANARY not in moved.text
-        # visible-bots 带条目自身 space_id 真值保存成功。
-        bots = client.put("/v1/connection-center/notion/visible-bots",
-                          json={"visible_bots": ["bot-a"],
-                                "space_id": "space-b"})
+        # visible-bots 保存成功。
+        bots = client.put(f"/v1/connect-apps/accounts/{aid}/visible-bots",
+                          json={"visible_bots": ["bot-a"]})
         assert bots.status_code == 200, bots.text
-        # 改选全局：显式 "" 解绑回 global_legacy，连接值保留。
-        unbound = client.put("/v1/connection-center/notion/ownership",
-                             json={"space_id": "", "company_id": ""})
-        assert unbound.json()["ownership"] == LEGACY
-        assert center.vault.get("connctr/notion") is not None
-        # connect 保持态（省略归属键）重连不改归属：先绑甲再省略重连。
-        center.set_ownership("notion", space_id="space-a",
-                             company_id="co-a")
-        again = center.connect_notion(
-            token="ntn-" + CANARY + "2", validator=lambda t: True)
-        assert again["ownership"]["space_id"] == "space-a"
-        # connect 显式全局（picker 选全局）解绑，不静默保留。
-        cleared = center.connect_notion(
-            token="ntn-" + CANARY + "3", validator=lambda t: True,
-            space_id="", company_id="")
-        assert cleared["ownership"] == LEGACY
+        # 改选全局：解绑回无 Space，连接值保留。
+        unbound = client.put(f"/v1/connect-apps/accounts/{aid}/ownership",
+                             json={"space_id": None, "company_id": None})
+        assert unbound.status_code == 200, unbound.text
+        assert unbound.json()["space_id"] is None
+        assert center.vault.get(
+            unbound.json()["credential_ref"]) is not None
+        assert unbound.json()["status"] == "connected"
     finally:
         gcc.set_center(None)
+        gcc.set_service(None)

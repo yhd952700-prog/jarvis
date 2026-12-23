@@ -2,9 +2,9 @@
 
 钉住本轮接线：
 
-* 连接入口 ``POST /v1/connection-center/notion/connect``（API Key
-  型，不走 OAuth）：提交时默认 validator 走适配器 ``connect()``
-  （GET users/me）实测；token 无效 → 400，网络不通 → 502；
+* 连接入口账号面 ``POST /v1/connect-apps/accounts/{id}/connect-api-key``
+  （API Key 型，不走 OAuth；旧单条目面 2026-12-23 已删）：提交时
+  上游校验（GET users/me）实测；token 无效 → 400；
   管理面继续要求人类鉴权（无 bearer → 401）。
 * 调用入口 ``GET /v1/connections/notion/search`` 与
   ``GET /v1/connections/notion/pages/{page_id}``（只读）：没接通
@@ -87,16 +87,19 @@ def _env(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def _reset_center_singleton():
-    import src.gateway.connection_center as cc_module
+    import src.gateway.connect_apps as cc_module
 
     cc_module.set_center(None)
+    cc_module.set_service(None)
     yield
     cc_module.set_center(None)
+    cc_module.set_service(None)
 
 
-def _inject_center(monkeypatch, tmp_path, prefix="cc"):
-    """注入真中心（内存 vault），返回中心实例。"""
-    import src.gateway.connection_center as cc_module
+def _inject_center(monkeypatch, tmp_path, prefix="cc", verifier=True):
+    """注入真中心（内存 vault）+ 账号服务，返回中心实例。"""
+    import src.gateway.connect_apps as cc_module
+    from src.integrations.connect_apps import ConnectAppsService
     from src.integrations.connection_center import (
         ConnectionCenter,
         InMemoryCredentialVault,
@@ -106,6 +109,8 @@ def _inject_center(monkeypatch, tmp_path, prefix="cc"):
         path=str(tmp_path / f"{prefix}.db"), vault=InMemoryCredentialVault()
     )
     cc_module.set_center(center)
+    cc_module.set_service(ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: verifier))
     return center
 
 
@@ -130,10 +135,21 @@ def _fake_validator_bad(token):
     return False
 
 
-def _connect_notion_ok(client, headers):
+def _create_notion_account(client, headers):
     resp = client.post(
-        "/v1/connection-center/notion/connect",
-        json={"token": "ntn_fake-token", "visible_bots": []},
+        "/v1/connect-apps/accounts",
+        json={"service_id": "notion", "label": "notion"},
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()["account_id"]
+
+
+def _connect_notion_ok(client, headers):
+    aid = _create_notion_account(client, headers)
+    resp = client.post(
+        f"/v1/connect-apps/accounts/{aid}/connect-api-key",
+        json={"api_key": "ntn_fake-token"},
         headers=headers,
     )
     assert resp.status_code == 200, resp.text
@@ -182,14 +198,10 @@ def test_notion_connect_no_bearer_returns_401(_env, monkeypatch, tmp_path):
 
     _env("n401")
     _inject_center(monkeypatch, tmp_path, "n401")
-    monkeypatch.setattr(
-        "src.integrations.connection_center._default_notion_validator",
-        _fake_validator_ok,
-    )
     with TestClient(get_app()) as client:
         resp = client.post(
-            "/v1/connection-center/notion/connect",
-            json={"token": "ntn_fake-token"},
+            "/v1/connect-apps/accounts/x/connect-api-key",
+            json={"api_key": "ntn_fake-token"},
         )
     assert resp.status_code == 401, resp.text
 
@@ -200,22 +212,22 @@ def test_notion_connect_owner_bearer_valid_token_returns_200(_env, monkeypatch, 
 
     headers = _owner_headers(_env)
     center = _inject_center(monkeypatch, tmp_path, "n200")
-    monkeypatch.setattr(
-        "src.integrations.connection_center._default_notion_validator",
-        _fake_validator_ok,
-    )
     with TestClient(get_app()) as client:
+        aid = _create_notion_account(client, headers)
         resp = client.post(
-            "/v1/connection-center/notion/connect",
-            json={"token": "ntn_fake-token", "visible_bots": ["bot-a"]},
+            f"/v1/connect-apps/accounts/{aid}/connect-api-key",
+            json={"api_key": "ntn_fake-token"},
             headers=headers,
         )
-    assert resp.status_code == 200, resp.text
+        assert resp.status_code == 200, resp.text
+        resp2 = client.put(
+            f"/v1/connect-apps/accounts/{aid}/visible-bots",
+            json={"visible_bots": ["bot-a"]}, headers=headers)
+        assert resp2.status_code == 200, resp2.text
     assert resp.json().get("status") == "connected"
     assert "ntn_fake-token" not in resp.text
-    stored = json.loads(center.vault.get("connctr/notion"))
+    stored = json.loads(center.vault.get(resp.json()["credential_ref"]))
     assert stored["access_token"] == "ntn_fake-token"
-    assert center.get("notion")["status"] == "connected"
 
 
 def test_notion_connect_bad_token_returns_400(_env, monkeypatch, tmp_path):
@@ -223,20 +235,19 @@ def test_notion_connect_bad_token_returns_400(_env, monkeypatch, tmp_path):
     from src.gateway.main import get_app
 
     headers = _owner_headers(_env)
-    center = _inject_center(monkeypatch, tmp_path, "n400")
-    monkeypatch.setattr(
-        "src.integrations.connection_center._default_notion_validator",
-        _fake_validator_bad,
-    )
+    center = _inject_center(monkeypatch, tmp_path, "n400", verifier=False)
     with TestClient(get_app()) as client:
+        aid = _create_notion_account(client, headers)
         resp = client.post(
-            "/v1/connection-center/notion/connect",
-            json={"token": "ntn_bad-token"},
+            f"/v1/connect-apps/accounts/{aid}/connect-api-key",
+            json={"api_key": "ntn_bad-token"},
             headers=headers,
         )
+        got = client.get(f"/v1/connect-apps/accounts/{aid}",
+                         headers=headers)
     assert resp.status_code == 400, resp.text
-    assert center.vault.get("connctr/notion") is None
-    assert center.get("notion") is None
+    assert got.json()["status"] == "invalid"
+    assert not got.json().get("credential_ref")
 
 
 def test_notion_search_not_connected_returns_409(_env, monkeypatch, tmp_path):
@@ -260,10 +271,6 @@ def test_notion_search_uses_center_token(_env, monkeypatch, tmp_path):
 
     headers = _owner_headers(_env)
     _inject_center(monkeypatch, tmp_path, "nsearch")
-    monkeypatch.setattr(
-        "src.integrations.connection_center._default_notion_validator",
-        _fake_validator_ok,
-    )
     seen: dict = {}
     _fake_adapter_methods(monkeypatch, seen)
     with TestClient(get_app()) as client:
@@ -286,10 +293,6 @@ def test_notion_get_page_uses_center_token(_env, monkeypatch, tmp_path):
 
     headers = _owner_headers(_env)
     _inject_center(monkeypatch, tmp_path, "npage")
-    monkeypatch.setattr(
-        "src.integrations.connection_center._default_notion_validator",
-        _fake_validator_ok,
-    )
     seen: dict = {}
     _fake_adapter_methods(monkeypatch, seen)
     with TestClient(get_app()) as client:
@@ -311,10 +314,6 @@ def test_notion_get_page_missing_returns_404(_env, monkeypatch, tmp_path):
 
     headers = _owner_headers(_env)
     _inject_center(monkeypatch, tmp_path, "n404")
-    monkeypatch.setattr(
-        "src.integrations.connection_center._default_notion_validator",
-        _fake_validator_ok,
-    )
 
     def _fake_get_page_missing(self, page_id):
         raise IntegrationError("Object not found.", status_code=404)

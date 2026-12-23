@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.gateway import auth as auth_mod
-from src.gateway import connection_center as gcc
+from src.gateway import connect_apps as gcc
 from src.gateway import model_hub_api, vault
 from src.gateway.ai_management import GoalViewer
 from src.integrations.connection_center import (
@@ -370,29 +370,46 @@ def test_connection_oauth_callback_agent_moved_rejected(center, _seed):
 
 
 def test_connection_member_only_own_space_agent(center):
+    # 账号面无 agent 归属字段：员工可用性走 tool grant + authorize
+    # 空间门——他 Space 员工授权判定拒绝，自己 Space 员工放行。
+    from src.integrations.connect_apps import ConnectAppsService
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
     gcc.set_center(center)
+    gcc.set_service(svc)
     try:
         app = FastAPI()
         app.include_router(gcc.router)
         _ctx_override(app, principal="bob", is_root=False)
         client = TestClient(app, raise_server_exceptions=False)
-        # 成员 bob 绑自己 Space 却挂 alice Space 的员工：404 零落库
-        r = client.post("/v1/connection-center/slack/connect", json={
-            "bot_token": "xoxb-x", "signing_secret": CANARY,
-            "space_id": "space-c", "company_id": "co-c",
-            "agent_id": "bot-a"})
-        assert r.status_code == 404, r.text
-        assert r.json()["detail"]["code"] == "agent_not_found"
-        assert center.get("slack") is None
-        # 自己 Space 内员工可绑
-        r = client.post("/v1/connection-center/slack/connect", json={
-            "bot_token": "xoxb-x", "signing_secret": CANARY,
-            "space_id": "space-c", "company_id": "co-c",
-            "agent_id": "bot-c"})
+        r = client.post("/v1/connect-apps/accounts", json={
+            "service_id": "slack", "label": "s",
+            "space_id": "space-c", "company_id": "co-c"})
         assert r.status_code == 200, r.text
-        assert r.json()["ownership"]["agent_id"] == "bot-c"
+        aid = r.json()["account_id"]
+        r = client.post(f"/v1/connect-apps/accounts/{aid}/connect-slack",
+                        json={"bot_token": "xoxb-x",
+                              "signing_secret": CANARY})
+        assert r.status_code == 200, r.text
+        # alice Space 的员工 bot-a：未授权判定拒绝（fail-closed）
+        r = client.post(f"/v1/connect-apps/accounts/{aid}/authorize",
+                        json={"agent_id": "bot-a", "tool_id": "*",
+                              "operation": "read",
+                              "space_id": "space-c"})
+        assert r.status_code == 200, r.text
+        assert r.json()["allowed"] is False
+        # 自己 Space 内员工 bot-c 授权后放行
+        r = client.put(f"/v1/connect-apps/accounts/{aid}/visible-bots",
+                       json={"visible_bots": ["bot-c"]})
+        assert r.status_code == 200, r.text
+        r = client.post(f"/v1/connect-apps/accounts/{aid}/authorize",
+                        json={"agent_id": "bot-c", "tool_id": "*",
+                              "operation": "read",
+                              "space_id": "space-c"})
+        assert r.json()["allowed"] is True, r.text
     finally:
         gcc.set_center(None)
+        gcc.set_service(None)
 
 
 # ------------------------------------------------------------------- auth

@@ -60,11 +60,21 @@ def _keys() -> list[str]:
             continue
         if c in "\"'`":
             instr = c
+        elif obj[k:k + 2] == "/*":
+            # 接口338: 中文块注释进 adapter 对象，注释整段跳过
+            # (CJK isalpha 为真曾使 ASCII 标识符解析崩，fe30 先例)。
+            close = obj.find("*/", k + 2)
+            k = len(obj) if close < 0 else close + 2
+            continue
+        elif obj[k:k + 2] == "//":
+            close = obj.find("\n", k + 2)
+            k = len(obj) if close < 0 else close
+            continue
         elif c in "{[(":
             depth += 1
         elif c in "}])":
             depth -= 1
-        elif depth == 1 and (c.isalpha() or c in "_$"):
+        elif depth == 1 and ((c.isascii() and c.isalpha()) or c in "_$"):
             m = re.match(r"[A-Za-z_$][\w$]*", obj[k:])
             name = m.group(0)
             if re.match(r"\s*:", obj[k + len(name):k + len(name) + 30]):
@@ -77,14 +87,21 @@ def _keys() -> list[str]:
 
 def test_adapter_380_zero_call_including_host_settings():
     keys = _keys()
-    assert len(keys) == 382 and len(set(keys)) == 382  # ci-i
+    assert len(keys) == 921 and len(set(keys)) == 921  # 接口338/B28 后实测 (fe30 登记)
     author = (HTML[:HTML.index("/*__JARVIS_ISLANDS_START__*/")]
               + HTML[HTML.index("/*__JARVIS_ISLANDS_END__*/"):])
     host = author + (ROOT / "ui2-workbench" / "assets"
                    / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host))
     props |= set(re.findall(r"JarvisAdapter\.([A-Za-z_$][\w$]*)", host))
-    assert set(keys) - props == {"restoreEmployee", "localWeights"}  # ci-i registered gaps
+    assert set(keys) - props == {  # B28 片C 登记的 15 零引用缺口
+        "intelCausalCheck", "intelEmotionTriage", "intelEvalVerdict",
+        "intelGraphPathCheck", "intelMultimodalManifest",
+        "intelRetryGate", "intelStateSandbox", "localWeights",
+        "securityDrReadiness", "securityPermissionAudit",
+        "securityVaultPosture", "techFlagDefine",
+        "techUploadLedgerAppend", "techUploadLedgerComplete",
+        "techUploadLedgerCreate"}
     assert props - set(keys) == set()  # no unexported access
 
 

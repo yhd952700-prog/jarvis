@@ -4,7 +4,9 @@
 + 查资料/整理/提醒/写代码，按需出现，没派过活时列表为空）、
 队内消息记录落 jarvis_team.db。派给队员的任务实体与执行记录
 自任务合一⑤前置起只写统一台账（source=team，steps/runs），
-A team_tasks 只读存量、停写（观察窗零写入后删表另批报 Hughes）。
+A team_tasks 存量只读；Hughes 2026-12-23 批准删旧表后，
+新装不再建该表，存量库在观察窗零写入+对账零差+备份校验后
+自动 DROP（见 drop_legacy_team_tasks_if_safe，失败不删）。
 
 空白开局（Hughes 2026-11-14 ~14:33 定，前台不预摆）：全新库不
 再播种 5 名固定队员；队员记录只在派活（create_task /
@@ -24,7 +26,9 @@ create_held_task）或雇佣（ensure_member）时按需建一条。已种下的
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -84,6 +88,8 @@ ESCALATE_AFTER_FAILURES = 2
 #: 本模块在该进程里的导入，所以这条线仍能区分新旧。
 STORE_MODULE_IMPORTED_AT = time.time()
 
+logger = logging.getLogger(__name__)
+
 _LEDGER_CACHE: Dict[str, Any] = {}
 _LEDGER_CACHE_LOCK = threading.Lock()
 
@@ -97,30 +103,6 @@ CREATE TABLE IF NOT EXISTS team_members (
     escalated INTEGER NOT NULL DEFAULT 0,
     updated_at REAL NOT NULL
 );
-CREATE TABLE IF NOT EXISTS team_tasks (
-    task_id TEXT PRIMARY KEY,
-    role TEXT NOT NULL,
-    agent_id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    plan_id TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'pending',
-    step_index INTEGER NOT NULL DEFAULT 0,
-    step_total INTEGER NOT NULL DEFAULT 1,
-    result_text TEXT NOT NULL DEFAULT '',
-    artifacts_json TEXT NOT NULL DEFAULT '[]',
-    sources_json TEXT NOT NULL DEFAULT '[]',
-    error TEXT NOT NULL DEFAULT '',
-    tokens_used INTEGER,
-    tokens_estimated INTEGER NOT NULL DEFAULT 0,
-    created_at REAL NOT NULL,
-    started_at REAL,
-    ended_at REAL,
-    correlation_id TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS idx_team_tasks_role_status
-    ON team_tasks(role, status);
-CREATE INDEX IF NOT EXISTS idx_team_tasks_created
-    ON team_tasks(created_at DESC);
 CREATE TABLE IF NOT EXISTS team_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     message_id TEXT NOT NULL,
@@ -133,7 +115,11 @@ CREATE TABLE IF NOT EXISTS team_messages (
 );
 CREATE INDEX IF NOT EXISTS idx_team_messages_corr
     ON team_messages(correlation_id);
+"""
 
+# 旧表观察账本：仅存量库（已有 team_tasks）才建；新装不建旧表，
+# 也不建观察账本。team_tasks 本身的 DDL 已删除，永不新建。
+_OBS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS team_task_write_obs (
     op TEXT PRIMARY KEY,
     write_count INTEGER NOT NULL DEFAULT 0,
@@ -239,14 +225,45 @@ class TeamStore(SqliteCloseMixin):
         apply_no_mmap(self._conn)  # charter decision 2: never WAL (-shm mmap + quota = SIGBUS)
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=10000")
+        self._legacy_present = False
+        self._obs_epoch_at_open: Optional[float] = None
+        self._legacy_drop_report: Optional[Dict[str, Any]] = None
         with self._lock:
+            existing = {
+                row[0] for row in self._conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'")
+            }
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
-            self._migrate()
-            # 空白开局：全新库不再播种固定队员（旧 ensure_seed 已删）。
-            # 队员记录只在派活/雇佣时由 ensure_member 按需建。
-            # 停写已落地：观察窗无 epoch 时自动开窗，已有不重置。
-            self._begin_observation_if_absent_locked()
+            # 新装/已删表：不建 team_tasks 也不建观察账本。
+            self._legacy_present = "team_tasks" in existing
+            if self._legacy_present:
+                if "team_task_write_obs_meta" not in existing:
+                    # 跳版升级（观察账本尚不存在）：补建触发器账本，
+                    # 本次只开窗不删表，下次打开才凭窗内零写入删。
+                    self._conn.executescript(_OBS_SCHEMA)
+                    self._conn.commit()
+                self._migrate()
+                row = self._conn.execute(
+                    "SELECT epoch FROM team_task_write_obs_meta WHERE id=1"
+                ).fetchone()
+                self._obs_epoch_at_open = (
+                    float(row[0]) if row is not None and row[0] is not None
+                    else None)
+                # 停写已落地：观察窗无 epoch 时自动开窗，已有不重置。
+                # 本次新开的 epoch 不作删表依据（_obs_epoch_at_open
+                # 保持 None），防零观察假零。
+                self._begin_observation_if_absent_locked()
+            else:
+                self._migrate()
+        if self._legacy_present and self._obs_epoch_at_open is not None:
+            # 删旧表迁移：任一门失败只记日志不拖垮建队，表保留
+            # 待下次打开/显式重试（fail-closed）。
+            try:
+                self._legacy_drop_report = \
+                    self.drop_legacy_team_tasks_if_safe()
+            except Exception:  # noqa: BLE001 - 迁移失败不拖垮启动
+                logger.exception("legacy team_tasks drop failed")
 
     def _migrate(self) -> None:
         """已建库的增量列（老库没有就补，不丢数据）。"""
@@ -254,7 +271,7 @@ class TeamStore(SqliteCloseMixin):
             row[1]
             for row in self._conn.execute("PRAGMA table_info(team_tasks)")
         }
-        if "meta_json" not in task_cols:
+        if task_cols and "meta_json" not in task_cols:
             self._conn.execute(
                 "ALTER TABLE team_tasks ADD COLUMN meta_json TEXT NOT NULL DEFAULT '{}'"
             )
@@ -274,9 +291,7 @@ class TeamStore(SqliteCloseMixin):
                 )
         self._conn.commit()
 
-
     # ── 执行记录台账面（任务合一⑤前置：停 A team_tasks 写）──
-
     def _ledger(self) -> Any:
         """统一台账实例（懒建）。显式 team db 路径（测试隔离）时
         台账落同目录 jarvis_tasks.db；生产默认走台账默认路径，
@@ -307,17 +322,30 @@ class TeamStore(SqliteCloseMixin):
             record, space_id=str(meta.get("space_id") or "") or None)
 
     def _legacy_task(self, task_id: str) -> Optional[Dict[str, Any]]:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT * FROM team_tasks WHERE task_id = ?", (task_id,)
-            ).fetchone()
+        if not self._legacy_present:
+            return None
+        try:
+            with self._lock:
+                row = self._conn.execute(
+                    "SELECT * FROM team_tasks WHERE task_id = ?", (task_id,)
+                ).fetchone()
+        except sqlite3.OperationalError:
+            self._legacy_present = False  # 他进程已删表
+            return None
         return _row_to_task(row) if row is not None else None
 
     def _legacy_all_tasks(self) -> List[Dict[str, Any]]:
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM team_tasks ORDER BY created_at ASC, task_id ASC"
-            ).fetchall()
+        if not self._legacy_present:
+            return []
+        try:
+            with self._lock:
+                rows = self._conn.execute(
+                    "SELECT * FROM team_tasks"
+                    " ORDER BY created_at ASC, task_id ASC"
+                ).fetchall()
+        except sqlite3.OperationalError:
+            self._legacy_present = False  # 他进程已删表
+            return []
         return [_row_to_task(row) for row in rows]
 
     def _all_executions(self) -> List[Dict[str, Any]]:
@@ -363,7 +391,13 @@ class TeamStore(SqliteCloseMixin):
     )
 
     def begin_task_write_observation(self) -> Dict[str, Any]:
-        """开启观察窗：记 epoch 与当前计数基线。停写后才可调用。"""
+        """开启观察窗：记 epoch 与当前计数基线。停写后才可调用。
+
+        旧表已删/新装时无窗可开，返回已删状态，绝不复活旧表。
+        重置 epoch 后本进程内不再删表（删表只认打开时已存在的
+        epoch），须重新打开凭新窗零写入执行。"""
+        if not self._legacy_present:
+            return self.task_write_observation()
         with self._lock:
             counts = {
                 row[0]: int(row[1])
@@ -384,8 +418,15 @@ class TeamStore(SqliteCloseMixin):
     def task_write_observation(self) -> Dict[str, Any]:
         """观察读数。zero_writes 仅 gate 有效且窗内差分全零时为真；
         零写入只表示窗内未见写入，不构成删表授权（Hughes 批准另行）。"""
+        if not self._legacy_present:
+            return {
+                "gate_valid": True, "zero_writes": True, "dropped": True,
+                "epoch": None, "writes_since_epoch": 0,
+                "by_op": {"insert": 0, "update": 0, "delete": 0},
+                "reason": "legacy team_tasks dropped",
+            }
         out: Dict[str, Any] = {
-            "gate_valid": False, "zero_writes": False,
+            "gate_valid": False, "zero_writes": False, "dropped": False,
             "epoch": None, "writes_since_epoch": None,
             "by_op": {}, "reason": "",
         }
@@ -431,6 +472,187 @@ class TeamStore(SqliteCloseMixin):
         except Exception as exc:  # 账本损坏 fail-closed，不读成零
             out["reason"] = f"observation unreadable: {type(exc).__name__}"
             return out
+
+    # ── 任务合一⑤删 A 旧表（Hughes 2026-12-23 批准）──
+
+    @staticmethod
+    def _legacy_rows_hash(records: List[Dict[str, Any]]) -> str:
+        payload = json.dumps(
+            records, sort_keys=True, ensure_ascii=False, default=str)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def _backup_legacy_db(self, rows_hash: str, row_count: int) -> str:
+        """删表前整库备份到同目录并校验存量行数+哈希。
+
+        文件名按存量哈希定名：同存量重试复用已校验备份，不堆
+        副本；校验不过抛错，调用方 fail-closed 不删表。"""
+        backup = f"{self._db_path}.team-tasks-backup-{rows_hash[:16]}.db"
+
+        def verify(path: str) -> bool:
+            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            conn.row_factory = sqlite3.Row
+            try:
+                rows = conn.execute(
+                    "SELECT * FROM team_tasks"
+                    " ORDER BY created_at ASC, task_id ASC").fetchall()
+            finally:
+                conn.close()
+            records = [_row_to_task(row) for row in rows]
+            return (len(records) == row_count
+                    and self._legacy_rows_hash(records) == rows_hash)
+
+        if os.path.exists(backup):
+            if verify(backup):
+                return backup
+            raise OSError("existing legacy backup failed verification")
+        tmp = f"{backup}.tmp-{os.getpid()}"
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            dest = sqlite3.connect(tmp)
+            try:
+                self._conn.backup(dest)
+            finally:
+                dest.close()
+            if not verify(tmp):
+                raise OSError("legacy backup verification failed")
+            with open(tmp, "rb") as fh:
+                os.fsync(fh.fileno())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, backup)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
+        return backup
+
+    def drop_legacy_team_tasks_if_safe(self) -> Dict[str, Any]:
+        """安全删 A 旧表 team_tasks + 观察触发器/账本。
+
+        全部门同时成立才删，任一失败不删（fail-closed，可重试）：
+        ①观察 epoch 在本进程打开前已存在且未被重置（本次新开窗
+        不算观察）；②gate_valid 且窗内 zero_writes；③对账零差
+        ——存量实体全迁台账（missing/mismatched/conflicts/
+        manual_override/failures 全零）且每条存量在台账有执行
+        记录（实体齐但 step 缺失先回填再复核）；④整库备份校验
+        通过；⑤DROP 事务内复核观察零与存量哈希未变。
+        已删/新装幂等返回 already_dropped。"""
+        report: Dict[str, Any] = {
+            "dropped": False, "already_dropped": False, "reason": "",
+            "backup_path": None, "legacy_rows": None,
+            "observation": None, "reconcile": None,
+        }
+        with self._lock:
+            if not self._legacy_present:
+                report.update(dropped=True, already_dropped=True,
+                              reason="legacy team_tasks already absent")
+                return report
+            obs = self.task_write_observation()
+            report["observation"] = obs
+            if (self._obs_epoch_at_open is None
+                    or obs.get("epoch") != self._obs_epoch_at_open):
+                report["reason"] = (
+                    "observation epoch not pre-existing at open;"
+                    " reopen after the window")
+                return report
+            if not obs["gate_valid"] or not obs["zero_writes"]:
+                report["reason"] = obs["reason"] or "observation gate closed"
+                return report
+            legacy = self._legacy_all_tasks()
+            report["legacy_rows"] = len(legacy)
+            try:
+                from src.ai.team_reconcile import reconcile_team_tasks
+
+                ledger = self._ledger()
+                reconcile_team_tasks(self, ledger, apply=True)
+                missing_exec = [
+                    record for record in legacy
+                    if ledger.get_team_execution(
+                        str(record["task_id"])) is None
+                ]
+                if missing_exec:
+                    # 实体已对齐但执行记录 step 缺失：回填后复核；
+                    # 冲突/人工接管时 sync 会抛错或覆盖，先查报告。
+                    pre = reconcile_team_tasks(self, ledger, apply=False)
+                    if pre["conflicts"] or pre["manual_override"]:
+                        report["reconcile"] = pre
+                        report["reason"] = "reconcile not zero-diff"
+                        return report
+                    for record in missing_exec:
+                        meta = record.get("meta") or {}
+                        ledger.sync_team_execution(
+                            record,
+                            space_id=str(meta.get("space_id") or "") or None)
+                final = reconcile_team_tasks(self, ledger, apply=False)
+            except Exception as exc:  # noqa: BLE001 - 失败不删
+                logger.exception("legacy drop reconcile failed")
+                report["reason"] = f"reconcile failed: {type(exc).__name__}"
+                return report
+            report["reconcile"] = {
+                key: final[key] for key in (
+                    "store_total", "ledger_team_total", "matched",
+                    "missing_in_ledger", "mismatched", "conflicts",
+                    "orphans_in_ledger", "manual_override",
+                    "failure_total", "zero_diff")
+            }
+            if (final["missing_in_ledger"] or final["mismatched"]
+                    or final["conflicts"] or final["manual_override"]
+                    or final["failure_total"]):
+                report["reason"] = "reconcile not zero-diff"
+                return report
+            still_missing = [
+                str(record["task_id"]) for record in legacy
+                if ledger.get_team_execution(str(record["task_id"])) is None
+            ]
+            if still_missing:
+                report["reason"] = (
+                    f"execution records missing in ledger:"
+                    f" {len(still_missing)}")
+                return report
+            rows_hash = self._legacy_rows_hash(legacy)
+            try:
+                report["backup_path"] = self._backup_legacy_db(
+                    rows_hash, len(legacy))
+            except Exception as exc:  # noqa: BLE001 - 备份失败不删
+                logger.exception("legacy drop backup failed")
+                report["reason"] = f"backup failed: {type(exc).__name__}"
+                return report
+            try:
+                self._conn.commit()
+                self._conn.execute("BEGIN IMMEDIATE")
+                try:
+                    obs_now = self.task_write_observation()
+                    rows_now = self._legacy_all_tasks()
+                    if (not obs_now["gate_valid"]
+                            or not obs_now["zero_writes"]
+                            or obs_now.get("epoch")
+                            != self._obs_epoch_at_open
+                            or self._legacy_rows_hash(rows_now) != rows_hash):
+                        self._conn.rollback()
+                        report["reason"] = "legacy table changed during drop"
+                        return report
+                    for trigger in self._OBS_TRIGGERS:
+                        self._conn.execute(
+                            f"DROP TRIGGER IF EXISTS {trigger}")
+                    self._conn.execute("DROP TABLE team_tasks")
+                    self._conn.execute(
+                        "DROP TABLE IF EXISTS team_task_write_obs")
+                    self._conn.execute(
+                        "DROP TABLE IF EXISTS team_task_write_obs_meta")
+                    self._conn.commit()
+                except BaseException:
+                    self._conn.rollback()
+                    raise
+            except Exception as exc:  # noqa: BLE001 - 失败不删
+                logger.exception("legacy drop transaction failed")
+                report["reason"] = f"drop failed: {type(exc).__name__}"
+                return report
+            self._legacy_present = False
+            report.update(dropped=True, reason="")
+            logger.info(
+                "legacy team_tasks dropped: rows=%s backup=%s",
+                len(legacy), report["backup_path"])
+            return report
 
     # ── 队员 ──
 

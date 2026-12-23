@@ -4380,12 +4380,10 @@ def get_app() -> FastAPI:
     # E11 五项（Wave 5 D 线）：账号注销、按条目/时间点恢复、传输预告、
     # 第三方告知/服务商吊销/Key 吊销发现、自定义端点登记视图。
     from .e11_capabilities import accounts_router as e11_accounts_router
-    from .e11_capabilities import connection_router as e11_connection_router
     from .e11_capabilities import privacy_router as e11_privacy_router
 
     app.include_router(e11_accounts_router, dependencies=[Depends(_require_human)])
     app.include_router(e11_privacy_router, dependencies=[Depends(_require_human)])
-    app.include_router(e11_connection_router, dependencies=[Depends(_require_human)])
     _startup_mark("路由：e11 capabilities（五项）完成")
 
     # S3-4 数据可携带补齐：Owner 一键导出四类（记忆/文件/Bot 配置/台账）
@@ -4553,17 +4551,10 @@ def get_app() -> FastAPI:
 
     app.include_router(a3_meetings_router, dependencies=[Depends(_require_human)])
     app.include_router(a3_connections_router, dependencies=[Depends(_require_human)])
-    # S3-3 CONNCTR：连接中心后端数据面（合并 UI 排 A3 后，本期只有后端）
-    from .connection_center import callback_router as connctr_callback_router
-    from .connection_center import router as connctr_router
-
-    app.include_router(connctr_router, dependencies=[Depends(_require_human)])
-    # OAuth 回调不走人类登录：浏览器重定向不带 bearer，鉴权靠 state +
-    # code 一次性交换，所以回调小路由不挂全局 _require_human（与
-    # channels webhook 同款做法；其余连接中心端点继续要求人类鉴权）。
-    app.include_router(connctr_callback_router)
     # 连接应用中心后端（2026-12-17）：多账号/八状态/三级权限/健康异常，
-    # 复用 connection-center 的 DB/vault/审计；回调同口径靠 state。
+    # 复用连接引擎 DB/vault/审计；回调靠 state+code 一次性交换。
+    # 旧 /v1/connection-center 16 路由已于 2026-12-23 经 Hughes
+    # 批准删除（观察窗零调用），账号面为唯一连接面。
     from .connect_apps import callback_router as connect_apps_callback_router
     from .connect_apps import router as connect_apps_router
 

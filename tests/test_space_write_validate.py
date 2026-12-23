@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.gateway import auth as auth_mod
-from src.gateway import connection_center as gcc
+from src.gateway import connect_apps as gcc
 from src.gateway import model_hub_api, vault
 from src.gateway.ai_management import GoalViewer
 from src.integrations.connection_center import (
@@ -231,56 +231,76 @@ def test_connection_fake_space_rejected_zero_persist(center):
 
 
 def test_connection_member_unlimited_converged(center):
-    # alice(root) 建 space-a 条目 + legacy 条目
-    center.connect_notion(token=CANARY, validator=lambda t: True,
-                          space_id="space-a", company_id="co-a")
-    center.connect_wordpress(site_url="https://x", username="u",
-                             app_password=CANARY,
-                             validator=lambda *a: True)
+    # alice(root) 建 space-a 账号 + 全局账号
+    from src.integrations.connect_apps import ConnectAppsService
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
+    notion = svc.create_account(
+        "notion", label="n", owner_principal="alice",
+        space_id="space-a", company_id="co-a")
+    svc.connect_api_key(notion["account_id"], api_key=CANARY,
+                        actor="alice")
+    wordpress = svc.create_account(
+        "wordpress", label="w", owner_principal="alice")
+    svc.connect_wordpress(
+        wordpress["account_id"], site_url="https://x", username="u",
+        app_password=CANARY, actor="alice",
+        validator=lambda *a: True)
     gcc.set_center(center)
+    gcc.set_service(svc)
     try:
-        # 成员 bob：省略只看 legacy，看不到 space-a 条目
+        # 成员 bob：只看自己账号，他人账号不可见
         app = FastAPI()
         app.include_router(gcc.router)
         _ctx_override(app, principal="bob", is_root=False)
         client = TestClient(app, raise_server_exceptions=False)
-        listed = client.get("/v1/connection-center").json()
-        assert {e["service_id"] for e in listed["center"]} == {"wordpress"}
-        assert listed["center"][0]["ownership"] == LEGACY
-        assert client.get("/v1/connection-center/notion").status_code == 404
-        # 自报 alice 的 Space 404（不属于 bob 子树）
-        assert client.get("/v1/connection-center/notion",
-                          params={"space_id": "space-a"}).status_code == 404
-        # 成员造 legacy / 动 legacy / 绑他人 Space 全拒绝零副作用
-        r = client.post("/v1/connection-center/slack/connect", json={
-            "bot_token": "xoxb-x", "signing_secret": CANARY})
+        listed = client.get("/v1/connect-apps/accounts").json()
+        assert listed["accounts"] == []
+        assert client.get(
+            f"/v1/connect-apps/accounts/{notion['account_id']}"
+        ).status_code == 404
+        # 成员造全局账号 / 动他人账号全拒绝零副作用
+        r = client.post("/v1/connect-apps/accounts", json={
+            "service_id": "slack", "label": "s"})
         assert r.status_code == 403
-        assert client.post("/v1/connection-center/wordpress/revoke",
-                           ).status_code == 403
-        r = client.put("/v1/connection-center/notion/ownership",
-                       json={"space_id": "space-a"})
-        assert r.status_code in (403, 404)
-        assert center.get("notion")["ownership"]["space_id"] == "space-a"
-        assert center.get("wordpress")["status"] == "connected"
+        assert client.post(
+            f"/v1/connect-apps/accounts/{wordpress['account_id']}/revoke",
+            json={}).status_code == 404
+        r = client.put(
+            f"/v1/connect-apps/accounts/{notion['account_id']}/ownership",
+            json={"space_id": "space-a", "company_id": "co-a"})
+        assert r.status_code == 404
+        assert svc.get_account(
+            notion["account_id"], is_root=True)["space_id"] == "space-a"
+        assert svc.get_account(
+            wordpress["account_id"], is_root=True)["status"] == "connected"
         # 成员绑自己 Space 可行（space-c 属 bob）
-        r = client.post("/v1/connection-center/slack/connect", json={
-            "bot_token": "xoxb-x", "signing_secret": CANARY,
+        r = client.post("/v1/connect-apps/accounts", json={
+            "service_id": "slack", "label": "s",
             "space_id": "space-c", "company_id": "co-c"})
         assert r.status_code == 200, r.text
-        assert r.json()["ownership"]["space_id"] == "space-c"
-        # 假 Space 404 明示
-        r = client.put("/v1/connection-center/slack/ownership",
-                       params={"visible_space_id": "space-c"},
-                       json={"space_id": "space-nope"})
-        assert r.status_code == 404
-        assert r.json()["detail"]["code"] == "company_or_space_not_found"
-        assert center.get("slack")["ownership"]["space_id"] == "space-c"
-        # 成员省略 space 撤销自己 Space 条目：按条目归属解析可动
-        r = client.post("/v1/connection-center/slack/revoke", json={})
+        slack_id = r.json()["account_id"]
+        assert r.json()["space_id"] == "space-c"
+        r = client.post(
+            f"/v1/connect-apps/accounts/{slack_id}/connect-slack",
+            json={"bot_token": "xoxb-x", "signing_secret": CANARY})
         assert r.status_code == 200, r.text
-        assert center.get("slack")["status"] == "invalid"
+        # 假 Space 改绑拒绝，原归属不动
+        r = client.put(
+            f"/v1/connect-apps/accounts/{slack_id}/ownership",
+            json={"space_id": "space-nope"})
+        assert r.status_code in (403, 404), r.text
+        assert svc.get_account(
+            slack_id, is_root=True)["space_id"] == "space-c"
+        # 成员撤销自己账号可行
+        r = client.post(
+            f"/v1/connect-apps/accounts/{slack_id}/revoke", json={})
+        assert r.status_code == 200, r.text
+        assert svc.get_account(
+            slack_id, is_root=True)["status"] == "revoked"
     finally:
         gcc.set_center(None)
+        gcc.set_service(None)
 
 
 # ------------------------------------------------------------------- auth

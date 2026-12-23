@@ -5,8 +5,8 @@ connected 失效回未验证，真实测试成功才 connected。
 C1 Connect Apps：任意非空 Key 不再 connected——无上游验证能力
 标已保存待验证，真验通过才 connected；本地健康检查不升格，
 upstream probe 成功才升格。
-C2 聚合：env 已配置报 configured_unverified、MCP enabled 报
-enabled_unverified，未探活不报 connected。
+C2 账号面：目录/账号列表未真连接不报 connected（旧聚合
+configured_unverified/enabled_unverified 投影已随旧面删除）。
 """
 import json
 
@@ -19,7 +19,7 @@ from src.integrations.connect_apps import (
     verify_api_key_upstream,
 )
 from src.integrations.connection_center import (
-    ConnectionCenter, InMemoryCredentialVault, aggregate_statuses,
+    ConnectionCenter, InMemoryCredentialVault,
 )
 from src.model_hub.service import ModelHubService, ValidationError
 from src.security.secret_store import InMemorySecretStore
@@ -210,32 +210,19 @@ def test_c1_legacy_slack_wordpress_unverified(tmp_path):
 
 
 # ---------------------------------------------------------------- C2
-def test_c2_aggregate_configured_enabled_unverified(tmp_path):
+def test_c2_account_surface_no_fake_connected(tmp_path):
     center = ConnectionCenter(path=str(tmp_path / "cc.db"),
                               vault=InMemoryCredentialVault())
-    center.upsert_connected("github", scopes=[],
-                            credential_ref="connctr/github",
-                            visible_bots=[])
-    mcp = tmp_path / "servers.json"
-    mcp.write_text(json.dumps({"servers": [
-        {"name": "on", "enabled": True},
-        {"name": "off", "enabled": False}]}), encoding="utf-8")
-    agg = {a["service_id"]: a for a in aggregate_statuses(
-        center, mcp_path=str(mcp),
-        legacy=[{"platform": "gmail", "configured": True,
-                 "status": "configured"},
-                {"platform": "slack", "configured": False,
-                 "status": "not_configured"}])}
-    # env 已配置 != connected
-    assert agg["gmail"]["status"] == "configured_unverified"
-    assert agg["gmail"]["status_label"] == "已配置未验证"
-    assert agg["gmail"]["verified"] is False
-    assert agg["slack"]["status"] == "not_connected"
-    # MCP enabled != connected
-    assert agg["mcp:on"]["status"] == "enabled_unverified"
-    assert agg["mcp:on"]["status_label"] == "已启用未验证"
-    assert agg["mcp:on"]["verified"] is False
-    assert agg["mcp:off"]["status"] == "not_connected"
-    # 中心真连接条目仍 connected
-    assert agg["github"]["status"] == "connected"
-    assert agg["github"]["verified"] is True
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: None)
+    # 无账号时账号列表为空，目录不带 connected 状态冒充。
+    assert svc.list_accounts(is_root=True) == []
+    from src.integrations.connection_center import PROVIDERS
+    assert "status" not in PROVIDERS["gmail"]  # 目录契约不冒充状态
+    # 未真验的 Key 只标 saved_unverified，绝不 connected。
+    account = svc.create_account(
+        "notion", label="n", owner_principal="hughes")
+    out = svc.connect_api_key(account["account_id"], api_key="<redacted>",
+                              actor="hughes")
+    assert out["status"] == "saved_unverified"
+    assert out["status"] != "connected"

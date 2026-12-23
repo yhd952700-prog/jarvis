@@ -1,4 +1,5 @@
-"""S3-3 CONNCTR 子集测试：连接中心数据面 + stub OAuth 全链 + 技能包立项。"""
+"""连接引擎子集测试：引擎数据面 + stub OAuth 全链 + 技能包立项。
+旧 /v1/connection-center HTTP 面已删，网关部分走 connect-apps 账号面。"""
 import json
 import os
 import pathlib
@@ -7,7 +8,7 @@ import pytest
 
 from src.integrations.connection_center import (
     BotNotVisibleError, ConnectionCenter, InMemoryCredentialVault,
-    OAuthStateError, aggregate_statuses, vault_id_for,
+    OAuthStateError, vault_id_for,
 )
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -25,7 +26,7 @@ def _stub_exchange(payload):
 
 def test_oauth_full_chain_stub(center, monkeypatch):
     monkeypatch.setenv("JARVIS_GITHUB_OAUTH_CLIENT_ID", "stub-client")
-    start = center.begin_oauth("github", redirect_uri="http://127.0.0.1:8765/v1/connection-center/oauth/callback/github")
+    start = center.begin_oauth("github", redirect_uri="http://127.0.0.1:8765/v1/connect-apps/oauth/callback/github")
     assert "github.com/login/oauth/authorize" in start["authorize_url"]
     assert start["state"] in start["authorize_url"]
     entry = center.handle_oauth_callback("github", code="stub-code", state=start["state"], token_exchange=_stub_exchange, visible_bots=["bot-a"])
@@ -84,15 +85,19 @@ def test_wordpress_app_password(center):
         center.connect_wordpress(site_url="https://example.com", username="admin", app_password="bad", validator=lambda u, n, p: False)
 
 
-def test_aggregate_readonly(center, tmp_path):
-    mcp = tmp_path / "servers.json"
-    mcp.write_text(json.dumps({"servers": [{"name": "demo", "enabled": True}]}), encoding="utf-8")
-    center.upsert_connected("github", scopes=[], credential_ref="connctr/github", visible_bots=[])
-    agg = aggregate_statuses(center, mcp_path=str(mcp), legacy=[{"platform": "gmail", "configured": False, "status": "not_configured"}])
-    sources = {a["service_id"]: a["source"] for a in agg}
-    assert sources["github"] == "connection_center"
-    assert sources["mcp:demo"] == "mcp_servers_json"
-    assert sources["gmail"] == "integrations"
+def test_account_list_readonly(center):
+    # 旧聚合投影已删；账号面列表只读且不冒充未连接服务。
+    from src.integrations.connect_apps import ConnectAppsService
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
+    assert svc.list_accounts(is_root=True) == []
+    account = svc.create_account(
+        "github", label="gh", owner_principal="hughes")
+    svc.connect_api_key(account["account_id"], api_key="<redacted>",
+                        actor="hughes")
+    rows = svc.list_accounts(is_root=True)
+    assert [r["service_id"] for r in rows] == ["github"]
+    assert rows[0]["status"] == "connected"
 
 
 def test_skill_package_manifests_parse():
@@ -108,41 +113,51 @@ def test_skill_package_manifests_parse():
 
 
 def test_gateway_router_endpoints(center, monkeypatch):
+    from types import SimpleNamespace
+
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from src.gateway import connection_center as gw
-    from src.gateway.account_context import (
-        require_account_principal,
-        require_write_account_principal,
-    )
+    from src.gateway import connect_apps as gw
+    from src.integrations.connect_apps import ConnectAppsService
 
-    class Ctx:
-        principal = "owner"
-
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
+    gw.set_service(svc)
     gw.set_center(center)
     app = FastAPI()
     app.include_router(gw.router)
-    app.dependency_overrides[require_account_principal] = lambda: Ctx()
-    # R5-1：revoke / visible-bots 改走写角色门（require_write_account_principal），
-    # 否则真实依赖会要求 bearer token 而返回 401。
-    app.dependency_overrides[require_write_account_principal] = lambda: Ctx()
-    monkeypatch.setenv("JARVIS_GITHUB_OAUTH_CLIENT_ID", "stub-client")
-    # 假上游 users/me 通过（真校验口径由回归测试锁定，不碰真网）
+    ctx = SimpleNamespace(principal="owner", is_root=True,
+                          subtree=("owner",))
+    app.dependency_overrides[gw.require_account_principal] = lambda: ctx
+    app.dependency_overrides[gw.require_write_account_principal] = \
+        lambda: ctx
     import src.integrations.connection_center as _cc_mod
     monkeypatch.setattr(_cc_mod, "_default_wordpress_validator",
                         lambda u, n, p: True)
     try:
         with TestClient(app) as client:
-            r = client.post("/v1/connection-center/wordpress/connect", json={"site_url": "https://example.com", "username": "admin", "app_password": "pw", "visible_bots": ["bot-a"]})
+            r = client.post("/v1/connect-apps/accounts", json={
+                "service_id": "wordpress", "label": "wp"})
+            assert r.status_code == 200, r.text
+            aid = r.json()["account_id"]
+            r = client.post(
+                f"/v1/connect-apps/accounts/{aid}/connect-wordpress",
+                json={"site_url": "https://example.com",
+                      "username": "admin", "app_password": "pw"})
             assert r.status_code == 200 and r.json()["status"] == "connected"
             assert "pw" not in r.text
-            r = client.get("/v1/connection-center")
-            assert r.status_code == 200 and any(c["service_id"] == "wordpress" for c in r.json()["center"])
-            r = client.post("/v1/connection-center/wordpress/revoke")
-            assert r.status_code == 200 and r.json()["status"] == "invalid"
-            r = client.get("/v1/connection-center/nope")
+            r = client.get("/v1/connect-apps/accounts")
+            assert r.status_code == 200 and any(
+                c["service_id"] == "wordpress"
+                for c in r.json()["accounts"])
+            r = client.post(f"/v1/connect-apps/accounts/{aid}/revoke")
+            assert r.status_code == 200 and r.json()["status"] == "revoked"
+            r = client.get("/v1/connect-apps/accounts/nope")
             assert r.status_code == 404
+            # 旧面已删
+            assert client.get("/v1/connection-center").status_code == 404
     finally:
+        gw.set_service(None)
         gw.set_center(None)
 
 
@@ -263,35 +278,48 @@ def test_owner_access_token_not_connected_raises(center):
 
 
 def test_gateway_gmail_oauth_start_and_callback(center, monkeypatch):
+    from types import SimpleNamespace
+
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from src.gateway import connection_center as gw
-    from src.gateway.account_context import require_account_principal
+    from src.gateway import connect_apps as gw
+    from src.integrations.connect_apps import ConnectAppsService
 
-    class Ctx:
-        principal = "owner"
-
+    svc = ConnectAppsService(center)
+    gw.set_service(svc)
     gw.set_center(center)
     app = FastAPI()
     app.include_router(gw.router)
-    # 回调走单独的小路由（不挂 _require_human），与 main.py 挂载方式一致。
+    # 回调走单独的小路由（不挂 _require_human），与 main.py 挂载一致。
     app.include_router(gw.callback_router)
-    app.dependency_overrides[require_account_principal] = lambda: Ctx()
+    ctx = SimpleNamespace(principal="owner", is_root=True,
+                          subtree=("owner",))
+    app.dependency_overrides[gw.require_account_principal] = lambda: ctx
+    app.dependency_overrides[gw.require_write_account_principal] = \
+        lambda: ctx
     monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_ID", "stub-g")
     monkeypatch.setenv("JARVIS_GOOGLE_OAUTH_CLIENT_SECRET", "stub-secret")
     monkeypatch.setattr(ConnectionCenter, "_default_token_exchange", staticmethod(lambda url, payload: {"access_token": "gmail-access-1", "refresh_token": "gmail-refresh-1", "expires_in": 3600, "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"}))
     try:
         with TestClient(app) as client:
-            r = client.post("/v1/connection-center/gmail/oauth/start", json={"redirect_uri": "http://127.0.0.1:8765/v1/connection-center/oauth/callback/gmail"})
-            assert r.status_code == 200
+            r = client.post("/v1/connect-apps/accounts", json={
+                "service_id": "gmail", "label": "gmail"})
+            assert r.status_code == 200, r.text
+            aid = r.json()["account_id"]
+            r = client.post(
+                f"/v1/connect-apps/accounts/{aid}/oauth/start",
+                json={"redirect_uri": "http://127.0.0.1:8765/v1/connect-apps/oauth/callback/gmail"})
+            assert r.status_code == 200, r.text
             url = urllib.parse.unquote(r.json()["authorize_url"])
             assert "prompt=consent" in url and "access_type=offline" in url
             assert "https://www.googleapis.com/auth/gmail.readonly" in url
             assert "https://www.googleapis.com/auth/gmail.send" in url
-            r = client.get("/v1/connection-center/oauth/callback/gmail", params={"code": "stub-code", "state": r.json()["state"]})
+            r = client.get("/v1/connect-apps/oauth/callback/gmail", params={"code": "stub-code", "state": r.json()["state"]})
             assert r.status_code == 200 and r.json()["status"] == "connected"
-            r = client.get("/v1/connection-center")
-            gmail = [c for c in r.json()["center"] if c["service_id"] == "gmail"]
+            r = client.get("/v1/connect-apps/accounts")
+            gmail = [c for c in r.json()["accounts"]
+                     if c["service_id"] == "gmail"]
             assert gmail and gmail[0]["status"] == "connected"
     finally:
+        gw.set_service(None)
         gw.set_center(None)

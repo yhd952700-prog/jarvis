@@ -603,7 +603,7 @@ def user_facing_failure(exc: BaseException, model: Optional[str] = None) -> str:
     通用文案对空回复/断流/超时都是误导：空回复不是网络问题，断流不是彻底
     失败，超时更不该让用户去查 API Key（配置完全正确也会超时）。
     """
-    from src.common.error_types import ProviderEmptyResponseError
+    from error_types import ProviderEmptyResponseError
 
     # 多模型回落失败：消息里已经逐条列了模型名与真实原因，直接展示，
     # 不能再套一层"这次没有拿到回复"把清单盖掉。
@@ -1120,7 +1120,7 @@ def _is_retryable_failure(exc: BaseException) -> bool:
     "等了几秒还是不行"。额度耗尽的 429 同样不该重试——再打几次不会让
     余额变多，只会让上游多记几次失败。
     """
-    from src.common.error_types import ProviderEmptyResponseError
+    from error_types import ProviderEmptyResponseError
 
     # 多模型回落失败：每个候选都已经试过一次，整体再重试只会让用户多等。
     if isinstance(exc, ProviderChainError):
@@ -1347,7 +1347,7 @@ def _require_nonempty_text(label: str, text: str, detail: str = "模型返回为
     ``chat`` / ``chat_stream`` 不经过 ``generate_with_retry``，此前空回复直接
     返回 ``""`` 并被上层记成 ``completed``。空内容不是成功，这里显式失败。
     """
-    from src.common.error_types import ProviderEmptyResponseError
+    from error_types import ProviderEmptyResponseError
 
     if text is None or not str(text).strip():
         raise ProviderEmptyResponseError(label, detail=detail)
@@ -1749,7 +1749,7 @@ def _iter_sse_text(
             _raise_invalid_response(label)
 
     if content_chars == 0:
-        from src.common.error_types import ProviderEmptyResponseError
+        from error_types import ProviderEmptyResponseError
 
         raise ProviderEmptyResponseError(label, detail="流式响应没有产生任何文本")
     if truncated_reason:
@@ -1857,7 +1857,7 @@ def _iter_ndjson_text(
             )
         _raise_invalid_response(label)
     if content_chars == 0:
-        from src.common.error_types import ProviderEmptyResponseError
+        from error_types import ProviderEmptyResponseError
 
         raise ProviderEmptyResponseError(label, detail="流式响应没有产生任何文本")
     if truncated_reason:
@@ -2116,7 +2116,7 @@ class BaseProvider:
                 of surfacing as a bare ``""``.
         """
         import time
-        from src.common.error_types import ProviderEmptyResponseError
+        from error_types import ProviderEmptyResponseError
 
         # 非流式路径没有 SSE 通道，界面拿不到"正在重试"：调用方可以传一个
         # 同步回调，由上层转成进度提示（不能传给 generate，它不认识这个参数）。
@@ -2457,7 +2457,7 @@ class ProviderChainError(RuntimeError):
 
 def _attempt_failure_reason(exc: BaseException) -> Dict[str, str]:
     """把一次失败的尝试翻成 ``{reason, kind}``；不含任何上游原文。"""
-    from src.common.error_types import ProviderEmptyResponseError
+    from error_types import ProviderEmptyResponseError
 
     if isinstance(exc, ProviderEmptyResponseError):
         return {"reason": "模型没有返回内容，请重试或换一个模型", "kind": "empty_response"}

@@ -1,6 +1,6 @@
 """任务合一第二期③：A 存量任务与统一台账逐行对账。
 
-A 表（team_tasks）此后只是执行记录句柄，任务实体以统一台账
+A 表（team_tasks）删表前只是存量句柄，任务实体以统一台账
 （source=team，旧 team_task_ 编号原样作 task_id）为准。本模块
 按旧编号逐行比对两边：
 
@@ -10,8 +10,10 @@ A 表（team_tasks）此后只是执行记录句柄，任务实体以统一台�
   修正；人工接管（human_hold）是有意覆盖，只计数不覆盖；
 * 冲突（同编号台账行 source 不是 team）：只报不碰，绝不抢
   别域任务；
-* 孤儿（台账 team 行在 A 无执行记录）：只报不删，删除另批
-  报 Hughes。
+* 孤儿（台账 team 行在 A 无执行记录）：只报不删。删 A 旧表
+  的门在 team_store.drop_legacy_team_tasks_if_safe：本对账
+  missing/mismatched/conflicts/manual_override 全零且每条
+  存量有台账执行记录才删（孤儿是停写后新任务，不阻断）。
 
 默认只读对账（apply=False）；apply 幂等，第二次跑应零差
 （孤儿/冲突/人工接管除外，如实留在报告里）。

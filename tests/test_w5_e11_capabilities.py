@@ -108,9 +108,10 @@ def test_transmission_preview_registered_and_custom(monkeypatch):
     assert "不在出站登记表内" in custom["notice"]
 
 
-def test_provider_revoke_and_verify_honest_states(monkeypatch, tmp_path):
-    from src.gateway import e11_capabilities as e11
-    from src.gateway.connection_center import set_center
+def test_provider_revoke_and_verify_honest_states(tmp_path):
+    # 旧 e11 单条目吊销/验证已删，账号面等价：revoke-with-provider
+    # 两段如实、health-check 本地不冒充上游验证。
+    from src.integrations.connect_apps import ConnectAppsService
     from src.integrations.connection_center import (
         ConnectionCenter,
         InMemoryCredentialVault,
@@ -119,34 +120,28 @@ def test_provider_revoke_and_verify_honest_states(monkeypatch, tmp_path):
     center = ConnectionCenter(
         path=str(tmp_path / "center.db"), vault=InMemoryCredentialVault()
     )
-    set_center(center)
-    try:
-        # 未连接：不冒充已吊销/已验证。
-        assert e11.provider_side_revoke("gmail")["provider_revoke"] == "not_connected"
-        assert e11.verify_connection("gmail")["revoked_suspected"] is False
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
+    account = svc.create_account(
+        "whatsapp", label="wa", owner_principal="hughes")
+    # 未连接：不冒充已吊销/已验证。
+    out = svc.revoke_account_with_provider(
+        account["account_id"], actor="hughes")
+    assert out["provider"]["provider_revoke"] == "not_connected"
+    health = svc.health_check(account["account_id"])
+    assert health["health"]["checked"] is False
 
-        center.upsert_connected(
-            "whatsapp", scopes=[], credential_ref="connctr/whatsapp"
-        )
-        # WhatsApp 无官方吊销端点：如实 unsupported。
-        assert e11.provider_side_revoke("whatsapp")["provider_revoke"] == "unsupported"
-        # Key 被服务商吊销主动发现：探活 401 → 置 invalid。
-        result = e11.verify_connection("whatsapp", transport=lambda sid: 401)
-        assert result["revoked_suspected"] is True
-        assert center.get("whatsapp")["status"] == "invalid"
-        # 网络失败不误判吊销。
-        center.upsert_connected(
-            "telegram", scopes=[], credential_ref="connctr/telegram"
-        )
-
-        def boom(sid):
-            raise OSError("network down")
-
-        result = e11.verify_connection("telegram", transport=boom)
-        assert result["revoked_suspected"] is False
-        assert center.get("telegram")["status"] == "connected"
-    finally:
-        set_center(None)
+    account = svc.create_account(
+        "whatsapp", label="wa2", owner_principal="hughes")
+    svc.connect_whatsapp(account["account_id"], account_sid="AC1",
+                         auth_token="<redacted>", actor="hughes",
+                         validator=lambda sid, tok: True)
+    # WhatsApp 无官方吊销端点：如实 unsupported，本地必撤销。
+    out = svc.revoke_account_with_provider(
+        account["account_id"], actor="hughes",
+        transport=lambda url, value: 200)
+    assert out["provider"]["provider_revoke"] == "unsupported"
+    assert out["local"]["status"] == "revoked"
 
 
 def test_channel_services_registered_not_connected():

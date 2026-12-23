@@ -50,7 +50,7 @@ def test_no_native_select_or_handrolled_switch_tablist_left():
             assert "<select" not in src, f.name
             assert "</select>" not in src, f.name
         total += src.count("<FormSelect")
-    assert total == 54, total  # ci-i measured
+    assert total == 63, total  # ci-an measured (iface338 panels + org-stage native selects converted to FormSelect)
     skills = (WB / "skills-island.tsx").read_text(encoding="utf-8")
     assert "<FormSwitch" in skills and 'role="switch"' not in skills
     settings = (WB / "settings-island.tsx").read_text(encoding="utf-8")

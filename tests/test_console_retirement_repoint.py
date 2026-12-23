@@ -1582,10 +1582,17 @@ def test_step6_contracts_gate_ui2_not_legacy(tmp_path: Path) -> None:
     with pytest.raises(AssertionError, match="未真消费契约端点"):
         check(build(tmp_path / "c",
                     ui2=clean_ui2.replace("/v1/goals", ""), legacy=None))
-    # ui2 新增消费 legacy-only 端点 -> 漂移照报。
-    with pytest.raises(AssertionError, match="legacy-only"):
-        check(build(tmp_path / "d",
-                    ui2=clean_ui2 + " /v1/workflows", legacy=None))
+    # ui2 新增消费 legacy-only 端点 -> 漂移照报。/v1/workflows 已于
+    # ci-am 移入 UI2_ENDPOINTS 必查面、LEGACY_ONLY 现为空集，故合成
+    # 探针端点验证门的判别力，不拿已合法消费的端点当漂移示例。
+    gate.LEGACY_ONLY_ENDPOINTS = ("/v1/legacy-only-probe",)
+    try:
+        with pytest.raises(AssertionError, match="legacy-only"):
+            check(build(tmp_path / "d",
+                        ui2=clean_ui2 + " /v1/legacy-only-probe",
+                        legacy=None))
+    finally:
+        gate.LEGACY_ONLY_ENDPOINTS = ()
     # 旧面在位残缺 -> 照报，不被 ui2 齐全掩盖。
     with pytest.raises(AssertionError, match="残缺照报"):
         check(build(tmp_path / "e", ui2=clean_ui2,

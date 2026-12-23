@@ -59,7 +59,7 @@ def test_prototype_error_wording_no_backend():
     # 等强重定向：原型/演示文案只说未连接与未执行，绝不叫用户
     # 「检查后端」；模式徽标明示演示/本地数据。
     assert "检查后端" not in INDEX
-    assert "未连接模型，消息已记录，未执行。连接模型后它才能回复和干活。" in INDEX
+    assert "消息先帮你记下了。连接一个模型后，它就能回复你、开始干活。" in INDEX
     assert "演示/本地数据，未接真实后端" in INDEX
     assert 'document.body.dataset.mode = mode.live ? "live" : "prototype";' in INDEX
 

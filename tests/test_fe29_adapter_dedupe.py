@@ -105,11 +105,21 @@ def _keys_and_host(author: str) -> tuple[list[str], str]:
             continue
         if c in "\"'`":
             instr = c
+        elif obj[k:k + 2] == "/*":
+            # 接口338: 中文块注释进 adapter 对象，注释整段跳过
+            # (CJK isalpha 为真曾使 ASCII 标识符解析崩，fe30 先例)。
+            close = obj.find("*/", k + 2)
+            k = len(obj) if close < 0 else close + 2
+            continue
+        elif obj[k:k + 2] == "//":
+            close = obj.find("\n", k + 2)
+            k = len(obj) if close < 0 else close
+            continue
         elif c in "{[(":
             depth += 1
         elif c in "}])":
             depth -= 1
-        elif depth == 1 and (c.isalpha() or c in "_$"):
+        elif depth == 1 and ((c.isascii() and c.isalpha()) or c in "_$"):
             m = re.match(r"[A-Za-z_$][\w$]*", obj[k:])
             name = m.group(0)
             if re.match(r"\s*:", obj[k + len(name):k + len(name) + 30]):
@@ -128,16 +138,24 @@ def test_host_properties_exactly_equal_exported_keys():
     # global29 merge +localWeights (B) +workflowGraphDefinitions/
     # workflowSaveGraphDefinition (C) = 380 merged real count (+listEvidence +capability opsRss/inquiry/external) (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js.
-    assert len(keys) == 382, len(keys)  # ci-i: +restoreEmployee/archiveEmployee axis
-    assert len(set(keys)) == 382
+    # 接口338 D-I 簇 + B28 迁移后实测 921 (fe30 B28 片C 同登记)。
+    assert len(keys) == 921, len(keys)
+    assert len(set(keys)) == 921
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))
     props |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)", host_all))
-    # ci-i: no unexported host access; zero-call is exactly the two
-    # registered UI-owner gaps (restoreEmployee/localWeights, fe25).
+    # No unexported host access; zero-call is exactly the 15
+    # registered UI-owner gaps (fe25/fe30 B28 片C 登记).
     assert props - set(keys) == set(), sorted(props - set(keys))
-    assert set(keys) - props == {"restoreEmployee", "localWeights"}
+    assert set(keys) - props == {
+        "intelCausalCheck", "intelEmotionTriage", "intelEvalVerdict",
+        "intelGraphPathCheck", "intelMultimodalManifest",
+        "intelRetryGate", "intelStateSandbox", "localWeights",
+        "securityDrReadiness", "securityPermissionAudit",
+        "securityVaultPosture", "techFlagDefine",
+        "techUploadLedgerAppend", "techUploadLedgerComplete",
+        "techUploadLedgerCreate"}
     assert "gatewayReconnect" in keys
 
 
@@ -163,11 +181,20 @@ def test_same_signature_groups_only_registered_three():
         groups[(methods, lits)].append(name)
     dup = {sig: sorted(names) for sig, names in groups.items()
            if len(names) > 1}
+    # B28 connect-apps 迁移新增三组同签名但差异化: catalog 列表
+    # 聚合 vs 单服务详情; 账号 id 直达 vs 服务->账号解析+归属
+    # (oauth start / revoke)。非别名重复, 登记在此。
     assert dup == {
         (("GET?",), ("/v1/chat/history?session_id=",)):
             ["loadHistory", "loadHistoryBySession", "loadOlderHistory"],
+        (("GET?",), ("/v1/connect-apps/catalog",)):
+            ["connectionDetail", "loadConnections"],
         (("PATCH",), ("/api/v2/model-hub/providers/",)):
             ["patchProvider", "setProviderOwnership"],
+        (("POST",), ("/oauth/start", "/v1/connect-apps/accounts/")):
+            ["startAppOAuth", "startConnectionOAuth"],
+        (("POST",), ("/revoke", "/v1/connect-apps/accounts/")):
+            ["revokeAppAccount", "revokeConnection"],
         (("POST",), ("/v1/accounts/delete-my-data",)):
             ["deleteMyDataConfirm", "deleteMyDataPreview"],
     }, dup
@@ -178,10 +205,14 @@ def test_toggle_branches_have_no_single_branch_sibling():
     # Branch-literal census across the adapter segment: each
     # count is exactly the registered toggle constructions
     # (/disable carries the extra app-account endpoint, fe27).
+    # 接口338 簇后实测: 每字面量均为不同资源/方法的单通道构造
+    # (enable/disable 6 资源, pause/resume 员工 v1+agents v2+内核,
+    # approve/reject 各审批资源单通道; reject 少 1 因
+    # external-plugins 只有 approve)。
     for lit, count in (
-        ('"/enable"', 4), ('"/disable"', 5),
-        ('"/pause"', 1), ('"/resume"', 1),
-        ('"/approve"', 2), ('"/reject"', 2),
+        ('"/enable"', 6), ('"/disable"', 6),
+        ('"/pause"', 3), ('"/resume"', 3),
+        ('"/approve"', 9), ('"/reject"', 8),
         ('"/allow-once"', 1), ('"/deny"', 1),
     ):
         assert segment.count(lit) == count, (lit, segment.count(lit))
@@ -201,13 +232,13 @@ def test_delegation_and_differentiation_markers_present():
     assert segment.count('action:"assign"') == 1
     # Method-differentiated same-path trios / pairs.
     assert segment.count('"/budget"') == 3
-    assert segment.count('"/curated-memory"') == 3
+    assert segment.count('"/curated-memory"') == 4  # GET/POST/DELETE/PATCH
     assert 'request("/v1/a2a/settings")' in segment
     assert '"/v1/a2a/settings", { method: "PUT"' in segment
     assert 'request("/v1/files"' in segment
     assert '"/v1/files"+qsOf([["path",path]]),{method:"DELETE"}' in segment
     # disposeApprovalCard: DELETE vs /invalidate branches.
-    assert segment.count('"/v1/approvals/"') == 2
+    assert segment.count('"/v1/approvals/"') == 4  # DELETE/invalidate/approve/reject
     assert '{ method: "DELETE", body: body }' in segment
     assert '"/invalidate"' in segment
     # Export channels stay distinct: JSON vs blob zip.

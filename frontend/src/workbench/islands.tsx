@@ -181,7 +181,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
       <div className="empty-create">
         <h2 className="empty-welcome-t">欢迎来到贾维斯</h2>
         <p className="empty-welcome-p">第一位员工将成为 CEO，管理所有空间负责人，向你汇报。</p>
-        <p className="empty-welcome-p">创建后，左边是员工，中间对话派活，右边看他的电脑、任务和成果。</p>
+        <p className="empty-welcome-p">三步开始：创建 CEO → 连接模型 → 派第一个任务。左边员工，中间对话，右边电脑与成果。</p>
         <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
       </div>
     );

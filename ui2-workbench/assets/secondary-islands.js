@@ -17706,12 +17706,12 @@ function Fe({ title: e, actions: t, defaults: n, spaces: r, onAction: l }) {
       /* @__PURE__ */ o.jsxs("label", { children: [
         "操作",
         /* @__PURE__ */ o.jsx(
-          "select",
+          Q,
           {
             value: v.id,
             "aria-label": e + "操作",
-            onChange: (j) => {
-              s(j.target.value), S(""), b("");
+            onValueChange: (j) => {
+              s(j), S(""), b("");
             },
             children: g.map((j) => /* @__PURE__ */ o.jsx("optgroup", { label: j, children: t.filter((x) => x.group === j).map((x) => /* @__PURE__ */ o.jsx("option", { value: x.id, children: x.label }, x.id)) }, j))
           }
@@ -17747,11 +17747,11 @@ function Fe({ title: e, actions: t, defaults: n, spaces: r, onAction: l }) {
         ] }, j.k) : j.type === "space" ? /* @__PURE__ */ o.jsxs("label", { children: [
           j.label,
           /* @__PURE__ */ o.jsxs(
-            "select",
+            Q,
             {
               value: k(j),
               "aria-label": j.label,
-              onChange: (N) => A(N.target.value),
+              onValueChange: (N) => A(N),
               children: [
                 /* @__PURE__ */ o.jsx("option", { value: "", children: "请选择空间" }),
                 (r ?? []).map((N) => /* @__PURE__ */ o.jsx("option", { value: N.id, children: N.name }, N.id))
@@ -17761,11 +17761,11 @@ function Fe({ title: e, actions: t, defaults: n, spaces: r, onAction: l }) {
         ] }, j.k) : j.type === "select" || j.type === "boolselect" ? /* @__PURE__ */ o.jsxs("label", { children: [
           j.label,
           /* @__PURE__ */ o.jsx(
-            "select",
+            Q,
             {
               value: k(j),
               "aria-label": j.label,
-              onChange: (N) => A(N.target.value),
+              onValueChange: (N) => A(N),
               children: j.type === "boolselect" ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
                 /* @__PURE__ */ o.jsx("option", { value: "", children: "不改" }),
                 /* @__PURE__ */ o.jsx("option", { value: "true", children: "是" }),
@@ -25680,7 +25680,7 @@ function cT({
 }) {
   const n = rT(e.sources);
   return /* @__PURE__ */ o.jsxs("section", { className: "bc-sec", "data-bc-zone": "results", children: [
-    /* @__PURE__ */ o.jsx("h4", { children: "成果" }),
+    /* @__PURE__ */ o.jsx("h4", { children: "交付文件" }),
     e.live ? e.loading && n.length === 0 ? /* @__PURE__ */ o.jsx(Ln, { label: "正在读取成果…", rows: 2, className: "bc-note" }) : n.length === 0 ? /* @__PURE__ */ o.jsx(
       ke,
       {

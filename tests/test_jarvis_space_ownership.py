@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.gateway import connection_center as gcc
+from src.gateway import connect_apps as gcc
 from src.gateway import vault
 from src.gateway.ai_management import GoalViewer
 from src.integrations.connection_center import (
@@ -239,26 +239,41 @@ def test_model_hub_jarvis_ownership_scoped(tmp_path):
 def test_connection_member_jarvis_own_space_only(tmp_path):
     center = ConnectionCenter(path=str(tmp_path / "cc.db"),
                               vault=InMemoryCredentialVault())
+    from src.integrations.connect_apps import ConnectAppsService
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
     gcc.set_center(center)
+    gcc.set_service(svc)
     try:
         app = FastAPI()
         app.include_router(gcc.router)
         _ctx_override(app, principal="bob", is_root=False)
         client = TestClient(app, raise_server_exceptions=False)
-        # 成员借本体写他人 Space：中性 404 零落库
-        r = client.post("/v1/connection-center/slack/connect", json={
-            "bot_token": "xoxb-x", "signing_secret": CANARY,
-            "space_id": "space-a", "company_id": "co-a",
-            "agent_id": "jarvis"})
+        # 成员写他人 Space：中性 404 零落库
+        r = client.post("/v1/connect-apps/accounts", json={
+            "service_id": "slack", "label": "s",
+            "space_id": "space-a", "company_id": "co-a"})
         assert r.status_code == 404, r.text
-        assert center.get("slack") is None
-        # 自己 Space 内配本体归属可写
-        r = client.post("/v1/connection-center/slack/connect", json={
-            "bot_token": "xoxb-x", "signing_secret": CANARY,
-            "space_id": "space-c", "company_id": "co-c",
-            "agent_id": "jarvis"})
+        assert svc.list_accounts(is_root=True) == []
+        # 自己 Space 内建号 + 本体员工授权判定放行（全部空间语义）
+        r = client.post("/v1/connect-apps/accounts", json={
+            "service_id": "slack", "label": "s",
+            "space_id": "space-c", "company_id": "co-c"})
         assert r.status_code == 200, r.text
-        assert r.json()["ownership"]["agent_id"] == "jarvis"
-        assert r.json()["ownership"]["space_id"] == "space-c"
+        aid = r.json()["account_id"]
+        assert r.json()["space_id"] == "space-c"
+        r = client.post(f"/v1/connect-apps/accounts/{aid}/connect-slack",
+                        json={"bot_token": "xoxb-x",
+                              "signing_secret": CANARY})
+        assert r.status_code == 200, r.text
+        r = client.put(f"/v1/connect-apps/accounts/{aid}/visible-bots",
+                       json={"visible_bots": ["jarvis"]})
+        assert r.status_code == 200, r.text
+        r = client.post(f"/v1/connect-apps/accounts/{aid}/authorize",
+                        json={"agent_id": "jarvis", "tool_id": "*",
+                              "operation": "read",
+                              "space_id": "space-c"})
+        assert r.json()["allowed"] is True, r.text
     finally:
         gcc.set_center(None)
+        gcc.set_service(None)

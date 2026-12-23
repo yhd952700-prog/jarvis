@@ -40,7 +40,8 @@ def test_stage_payload_copies_ui2_and_requires_it():
     assert "ui2-workbench/adapter.js" not in required  # F-02 旧 fork 已删
     # 19 = 基础10 + 双引擎六项（sidecar 入口/go-engine/node.exe/
     # LICENSE/manifest/SBOM，第十九批 C）+ restic 三项（B09）
-    assert len(required) == 22
+    # 22 + agent-desktop 三件（exe/LICENSE/manifest，AM 同步漏钉）
+    assert len(required) == 25
 
 
 def test_linux_probe_tree_and_upgrade_zip_carry_ui2():

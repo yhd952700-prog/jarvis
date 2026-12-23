@@ -95,14 +95,14 @@
 
 ### 设计规则（不动）
 
-- OAuth 回调不走人类登录：浏览器重定向不带 bearer，鉴权靠 state + code 一次性交换（state 是服务端内存随机值、回调时校验）。2026-12-02 之前整个连接中心路由组挂在人类鉴权下，回调先被挡 401，GitHub、Google Drive、Gmail 三家全中；本轮已把回调小路由单独挂载（回归测试 `tests/gateway/test_connection_center_callback_mount_s3.py`）。其余连接中心端点继续要求人类鉴权。
+- OAuth 回调不走人类登录：浏览器重定向不带 bearer，鉴权靠 state + code 一次性交换（state 是服务端内存随机值、回调时校验）。2026-12-02 之前整个连接中心路由组挂在人类鉴权下，回调先被挡 401，GitHub、Google Drive、Gmail 三家全中；本轮已把回调小路由单独挂载（回归测试 `tests/gateway/test_connection_center_callback_mount_s3.py`）。其余账号面端点继续要求人类鉴权。旧 /v1/connection-center 面已于 2026-12-23 删除，OAuth 回调为 /v1/connect-apps/oauth/callback/{service_id}。
 - state 在进程内存：网关在 begin_oauth 与回调之间重启会丢 state、回调变 400；持久化待 R7 再定，本轮只记录。
 - 知识库那篇 GitHub App 指南（webhook、Checks API、自动代码审查）是未实现 aspiration，主树没有任何 GitHub webhook 接收端代码；实际接通走上面两条路，不建 GitHub App、不需要 webhook。
 
 ## Notion（官方 REST API，内部 Integration token）
 
 - 路：Notion 官方 REST API（`https://api.notion.com/v1/`），内部 Integration 的 secret token（Bearer），不走 OAuth。适配器 `NotionAdapter`（982 行全功能：数据库/页面/块/搜索/用户）以前无生产调用方，只活在注册表一行映射里；本轮起由连接中心 + 网关只读入口接线。
-- 连接中心 API Key 路：provider `notion`，auth_method `api_key`，凭据存 vault `connctr/notion`（格式与 GitHub 同款 `{"access_token": token}` JSON，接线方一律走 `owner_access_token` / `access_token_for_bot` 取裸 token，绝不直接把整段 JSON 当 Bearer 发）。Notion token 默认不过期（只可撤销），provider 标 `token_non_expiring`，中心见此标志按“不过期”处理。连接入口 `POST /v1/connection-center/notion/connect`（表单填 token；提交时默认 validator 走适配器 `connect()` 即 GET users/me 实测：token 无效 401/403 → 400，网络不通 → 502）。状态口径 `not_connected` / `connected` / `invalid` 与其余 provider 一致；撤销删凭据 + 置 invalid + 审计。
+- 连接中心 API Key 路：provider `notion`，auth_method `api_key`，凭据存 vault `connctr/notion`（格式与 GitHub 同款 `{"access_token": token}` JSON，接线方一律走 `owner_access_token` / `access_token_for_bot` 取裸 token，绝不直接把整段 JSON 当 Bearer 发）。Notion token 默认不过期（只可撤销），provider 标 `token_non_expiring`，中心见此标志按“不过期”处理。连接入口账号面 `POST /v1/connect-apps/accounts/{account_id}/connect-api-key`（先建 notion 账号再填 token；提交时上游校验 GET users/me 实测：token 无效 → 400）。状态口径 `not_connected` / `connected` / `invalid` 与其余 provider 一致；撤销删凭据 + 置 invalid + 审计。
 - 网关只读入口：`GET /v1/connections/notion/search?query=…&page_size=…`（搜已分享的页面与数据库）、`GET /v1/connections/notion/pages/{page_id}`（取单个页面）。没接通时 409，不编数据；页面不存在或没分享给 Integration 时 404；上游其他错误 502。写操作（建页/改属性/写块）本轮不暴露——随审批门控后通。
 - 权限模型（不是故障）：Integration 只能看到明确分享给它的页面/数据库。不分享的页面 Jarvis 看不到；搜索结果为空时先查分享，不先查代码。
 
@@ -135,12 +135,12 @@
 ### 接入步骤（需主人动手的部分）
 
 1. 在 api.slack.com/apps 建一个 Slack App（从零新建，不用任何模板），在 OAuth & Permissions 里给 Bot Token 加权限：`channels:history`、`channels:read`、`chat:write`、`users:read`、`files:write`、`app_mentions:read`，把 App 装进工作区。
-2. 把 Bot User OAuth Token（以 `xoxb-` 开头）和 Basic Information 里的 Signing Secret 填进 Jarvis 设置页 → 连接中心 → 连接 Slack（或调 `POST /v1/connection-center/slack/connect`）。
+2. 把 Bot User OAuth Token（以 `xoxb-` 开头）和 Basic Information 里的 Signing Secret 填进 Jarvis 设置页 → 连接中心 → 连接 Slack（或调账号面 `POST /v1/connect-apps/accounts/{account_id}/connect-slack`（先建 slack 账号））。
 3. 入站要再配：Slack App → Event Subscriptions → Request URL 填 Jarvis 的 `https://<公网地址>/v1/slack/events`，订阅要收的事件；Interactive Components → Request URL 填 `https://<公网地址>/v1/slack/interactive`。URL 验证时 Jarvis 回 challenge 即可。
 4. 发消息先在审批中心拿一张已批准的审批单，再调发消息端点并带上 `approval_id`。
 
 ### 设计规则（不动）
 
-- 入站接收端不走人类登录：Slack 推送不带 bearer，鉴权靠 `X-Slack-Signature` + `X-Slack-Request-Timestamp` 在端点内验（与 channels webhook / connection-center 回调同款做法；回归测试 `tests/gateway/test_slack_mount_s3.py`）。管理面（连接中心连接、发消息、读历史）继续要求人类鉴权。
+- 入站接收端不走人类登录：Slack 推送不带 bearer，鉴权靠 `X-Slack-Signature` + `X-Slack-Request-Timestamp` 在端点内验（与 channels webhook / connect-apps 回调同款做法；回归测试 `tests/gateway/test_slack_mount_s3.py`）。管理面（账号面连接、发消息、读历史）继续要求人类鉴权。
 - 验签失败或时间戳超过 5 分钟一律 401；Slack 未连接（无 Signing Secret）时入站 409，不假装在线。
 - 知识库那篇 Slack 集成指南里的 NATS 事件总线、api-gateway 插件挂载与 slash 命令是未实现 aspiration，主树没有任何 NATS 代码与 slash 命令接收端；实际接通走上面这条路。slash 命令与聊天回路是第二步跟进项。

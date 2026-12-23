@@ -109,7 +109,7 @@ CLUSTERS = [
                ("GET", "/v1/connect-apps/summary"),
                ("GET", "/api/v2/model-hub/catalog"),
                ("GET", "/api/v2/model-hub/presets"),
-               ("GET", "/v1/connection-center")]),
+               ("GET", "/v1/connect-apps/accounts")]),
     ("C知识文件日历", [("GET", "/v1/knowledge/status"),
                       ("GET", "/v1/knowledge/documents"),
                       ("GET", "/v1/calendar/events"),

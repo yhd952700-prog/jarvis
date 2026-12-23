@@ -79,6 +79,9 @@ def test_api_key_value_never_crosses_ipc(ts_core):
 def test_register_custom_preset_roundtrip(ts_core, tmp_path, monkeypatch):
     import src.ai.vendor_presets as presets
 
+    # B23: storage authority is the Model Hub DB table, not the legacy
+    # JSON overlay (overlay is a one-time migration source only).
+    monkeypatch.setenv("JARVIS_MODEL_HUB_DB", str(tmp_path / "model_hub.db"))
     overlay = tmp_path / "custom.json"
     monkeypatch.setattr(presets, "_custom_presets_path", lambda: overlay)
     candidate = presets.register_custom_preset({
@@ -86,7 +89,8 @@ def test_register_custom_preset_roundtrip(ts_core, tmp_path, monkeypatch):
         "model": "m1", "hint": "",
     })
     assert candidate["id"] == "newco"
-    assert json.loads(overlay.read_text(encoding="utf-8")) == [candidate]
+    assert presets.load_custom_presets() == [candidate]
+    assert not overlay.exists()
     with pytest.raises(ValueError, match="兼容预设 id 重复：newco"):
         presets.register_custom_preset({
             "id": "newco", "label": "N", "base_url": "https://x.example",
@@ -97,8 +101,8 @@ def test_register_custom_preset_roundtrip(ts_core, tmp_path, monkeypatch):
             "id": "other", "label": "N", "base_url": "https://x.example",
             "model": "m", "hint": "", "api_key": "secret-value",
         })
-    # Refusals never write the overlay.
-    assert json.loads(overlay.read_text(encoding="utf-8")) == [candidate]
+    # Refusals never write the store.
+    assert presets.load_custom_presets() == [candidate]
 
 
 def test_space_mismatch_refused():
@@ -127,6 +131,7 @@ def test_core_unavailable_fails_closed(monkeypatch, tmp_path):
         return contract.VendorPresetClient(transport)
 
     monkeypatch.setattr(contract, "default_client", down_client)
+    monkeypatch.setenv("JARVIS_MODEL_HUB_DB", str(tmp_path / "model_hub.db"))
     overlay = tmp_path / "custom.json"
     monkeypatch.setattr(presets, "_custom_presets_path", lambda: overlay)
     with pytest.raises(SidecarUnavailableError):

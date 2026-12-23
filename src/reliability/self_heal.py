@@ -176,18 +176,21 @@ def _probe_supervised(name: str, label: str) -> Dict[str, Any]:
 
 
 def _probe_connectors() -> Dict[str, Any]:
-    from src.gateway.connection_center import get_center
-    from src.integrations.connection_center import aggregate_statuses
-    rows = aggregate_statuses(get_center(), space_id=None)
+    # 内部聚合改读账号面（旧单条目聚合已随 16 路由删除）：
+    # 只数 connect-apps 账号状态，不读旧条目投影。
+    from src.gateway.connect_apps import get_center
+    from src.integrations.connect_apps import ConnectAppsService
+    rows = ConnectAppsService(get_center()).list_accounts(is_root=True)
     counts: Dict[str, int] = {}
     for r in rows:
         s = str(r.get("status") or "unknown")
         counts[s] = counts.get(s, 0) + 1
     bad = sum(v for k, v in counts.items()
-              if k in ("error", "revoked", "expired"))
+              if k in ("error", "revoked", "expired", "invalid",
+                       "degraded"))
     return {"state": "degraded" if bad else "ok",
-            "detail": f"连接器共 {len(rows)} 项，异常 {bad} 项"
-            "（异常不自动重连，授权须在连接中心操作）",
+            "detail": f"连接账号共 {len(rows)} 项，异常 {bad} 项"
+            "（异常不自动重连，授权须在连接应用中心操作）",
             "counts": counts}
 
 

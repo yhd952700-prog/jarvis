@@ -5,9 +5,8 @@ PROVIDERS（9 个，含 gmail/google-drive/whatsapp/telegram/x 等无
 适配器类的渠道服务），重叠服务只登记一次。每一行如实标注：
 适配器类、写方法数（中央审批门覆盖口径）、auth 形态、默认 scopes、
 OAuth 是否真可用、上游单 Key 是否可验、账号面连接路径。前端迁
-账号面时读 ``GET /v1/connect-apps/catalog`` 取服务目录，不再依赖
-旧 ``/v1/connection-center`` 聚合列表；旧路由删除前置见
-docs/B28-ADAPTER-CONTRACT-20261223.md 界面队列。
+账号面读 ``GET /v1/connect-apps/catalog`` 取服务目录（旧
+``/v1/connection-center`` 聚合列表已于 2026-12-23 删除）。
 """
 from __future__ import annotations
 

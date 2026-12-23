@@ -147,7 +147,6 @@ def env(tmp_path, monkeypatch):
     from src.workflow.engine import reset_workflow_runtime
     from src.workflow.store import reset_workflow_stores
     from src.gateway import connect_apps as _ca
-    from src.gateway import connection_center as _cc
     from src.gateway import model_hub_api as _mh
     from src.gateway.task_ledger import reset_task_ledger_instances
     from src.gateway.ai_management import AIStateManager
@@ -155,7 +154,7 @@ def env(tmp_path, monkeypatch):
         _reset_workbench_store(); _reset_company_space_store()
         _reset_idempotency_store()
         reset_workflow_stores(); reset_workflow_runtime()
-        _ca.set_service(None); _cc.set_center(None)
+        _ca.set_service(None); _ca.set_center(None)
         _mh._service = None
         reset_task_ledger_instances()
         AIStateManager._instance = None
@@ -434,15 +433,21 @@ def test_approvals_center_allow_always_replay(client):
 
 def test_wordpress_connect_and_subtask_replay(client, env):
     h = _auth(client)
+    created = client.post("/v1/connect-apps/accounts", headers=h, json={
+        "service_id": "wordpress", "label": "wp"})
+    assert created.status_code == 200, created.text
+    aid = created.json()["account_id"]
     payload = {"site_url": "https://example.com", "username": "admin",
-               "app_password": "wp-secret-1", "visible_bots": []}
-    r, hk = _replay(client, "/v1/connection-center/wordpress/connect",
-                    payload, h, "wp-conn-1")
+               "app_password": "wp-secret-1"}
+    r, hk = _replay(
+        client, f"/v1/connect-apps/accounts/{aid}/connect-wordpress",
+        payload, h, "wp-conn-1")
     assert r.status_code == 200, r.text
     assert "wp-secret-1" not in r.text
-    r = client.post("/v1/connection-center/wordpress/connect",
-                    json={**payload, "app_password": "wp-secret-2"},
-                    headers=hk)
+    r = client.post(
+        f"/v1/connect-apps/accounts/{aid}/connect-wordpress",
+        json={**payload, "app_password": "wp-secret-2"},
+        headers=hk)
     assert r.status_code == 409, r.text
     raw = sqlite3.connect(env["JARVIS_IDEMPOTENCY_DB"]).execute(
         "SELECT fingerprint, response_body FROM idempotency_keys").fetchall()

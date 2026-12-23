@@ -97,11 +97,21 @@ def _keys(author: str) -> list[str]:
             continue
         if c in "\"'`":
             instr = c
+        elif obj[k:k + 2] == "/*":
+            # 接口338: 中文块注释进 adapter 对象，注释整段跳过
+            # (CJK isalpha 为真曾使 ASCII 标识符解析崩，fe30 先例)。
+            close = obj.find("*/", k + 2)
+            k = len(obj) if close < 0 else close + 2
+            continue
+        elif obj[k:k + 2] == "//":
+            close = obj.find("\n", k + 2)
+            k = len(obj) if close < 0 else close
+            continue
         elif c in "{[(":
             depth += 1
         elif c in "}])":
             depth -= 1
-        elif depth == 1 and (c.isalpha() or c in "_$"):
+        elif depth == 1 and ((c.isascii() and c.isalpha()) or c in "_$"):
             m = re.match(r"[A-Za-z_$][\w$]*", obj[k:])
             name = m.group(0)
             if re.match(r"\s*:", obj[k + len(name):k + len(name) + 30]):
@@ -116,8 +126,9 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
     defs = [(m.start(), m.group(1), m.group(2)) for m in re.finditer(
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
-    assert len(defs) == 438, len(defs)  # ci-i: +archiveEmployee/restoreEmployee
-    assert len({name for _, name, _ in defs}) == 438
+    # 接口338 D-I 簇 + B28 迁移后实测 640 定义无重名 (ci-an)。
+    assert len(defs) == 640, len(defs)
+    assert len({name for _, name, _ in defs}) == 640
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -132,7 +143,7 @@ def test_qs_trio_converged_and_dead_internal_deleted():
         assert not re.search(r"\b" + gone + r"\b", author), gone
     # One canonical definition + 13 repointed call sites.
     assert author.count("function spaceIdQs(spaceId)") == 1
-    assert len(re.findall(r"\bspaceIdQs\(spaceId\)", author)) == 14  # def + 13 calls
+    assert len(re.findall(r"\bspaceIdQs\(spaceId\)", author)) == 18  # def + 17 calls (接口338 簇新增调用)
     # Differentiated siblings registered, not merged: spaceQs
     # omits only on undefined/null, chatSpaceQs takes a separator.
     assert "spaceId === undefined || spaceId === null" in author
@@ -144,7 +155,7 @@ def test_no_dead_or_identical_internal_definitions():
     keys = set(_keys(author))
     bodies = _bodies(_segment(author))
     internal = {k: v for k, v in bodies.items() if k not in keys}
-    assert len(internal) == 62, len(internal)
+    assert len(internal) == 79, len(internal)  # 接口338/B28 后实测 (ci-an)
     # Every internal definition is referenced at least once
     # beyond its own definition (call, callback, or exported
     # value); a definition-only internal is dead and must go.

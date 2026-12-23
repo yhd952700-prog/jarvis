@@ -28,6 +28,7 @@ import {
   useJarvisDndSensors,
 } from "./dnd-shared";
 import { lazyImport } from "./lazy-chunk";
+import { FormSelect } from "./form-island";
 // Ownership/state badges + ownership picker: cards-island is the
 // single rendering authority (batch4 semantic merge).
 import { OwnBadge, OwnPick, StateBadge } from "./cards-island";
@@ -841,8 +842,8 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
       <div style={{ display: "flex", flexDirection: "column",
         gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
         <label>操作
-          <select value={action.id} aria-label={title + "操作"}
-            onChange={(e) => { setActionId(e.target.value);
+          <FormSelect value={action.id} aria-label={title + "操作"}
+            onValueChange={(v) => { setActionId(v);
               setErr(""); setResult(""); }}>
             {groups.map((g) => (
               <optgroup key={g} label={g}>
@@ -851,7 +852,7 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
                 ))}
               </optgroup>
             ))}
-          </select>
+          </FormSelect>
         </label>
         {(action.fields ?? []).map((f) => {
           const key = action.id + ":" + f.k;
@@ -874,19 +875,19 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
           );
           if (f.type === "space") return (
             <label key={f.k}>{f.label}
-              <select value={valOf(f)} aria-label={f.label}
-                onChange={(e) => set(e.target.value)}>
+              <FormSelect value={valOf(f)} aria-label={f.label}
+                onValueChange={(v) => set(v)}>
                 <option value="">请选择空间</option>
                 {(spaces ?? []).map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
-              </select>
+              </FormSelect>
             </label>
           );
           if (f.type === "select" || f.type === "boolselect") return (
             <label key={f.k}>{f.label}
-              <select value={valOf(f)} aria-label={f.label}
-                onChange={(e) => set(e.target.value)}>
+              <FormSelect value={valOf(f)} aria-label={f.label}
+                onValueChange={(v) => set(v)}>
                 {f.type === "boolselect" ? (<>
                   <option value="">不改</option>
                   <option value="true">是</option>
@@ -897,7 +898,7 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
                     <option key={o} value={o}>{o}</option>
                   ))}
                 </>)}
-              </select>
+              </FormSelect>
             </label>
           );
           if (f.type === "textarea" || f.type === "json") return (

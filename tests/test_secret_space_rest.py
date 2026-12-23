@@ -14,11 +14,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.gateway import auth as auth_mod
-from src.gateway import connection_center as gcc
+from src.gateway import connect_apps as gcc
 from src.gateway import model_hub_api
 from src.integrations.connection_center import (
     BotNotVisibleError, ConnectionCenter, ConnectionOtherSpaceError,
-    InMemoryCredentialVault, OAuthStateError, aggregate_statuses,
+    InMemoryCredentialVault, OAuthStateError,
 )
 from src.model_hub.service import ModelHubService
 from src.model_hub.store import ModelHubStore
@@ -195,9 +195,8 @@ def test_connection_center_ownership_isolation(center, monkeypatch):
     assert center.get("github", space_id="space-b") is None
     assert center.get("github", space_id="") is None
     assert {e["service_id"] for e in center.list(space_id="space-b")} == {"slack"}
-    agg = aggregate_statuses(center, space_id="space-b", legacy=[],
-                             mcp_path="/nonexistent/servers.json")
-    assert {e["service_id"] for e in agg} == {"slack"}
+    assert {e["service_id"] for e in center.list(space_id="space-b")} \
+        == {"slack"}
     with pytest.raises(BotNotVisibleError):
         center.credential_for_bot("github", "bot-a", space_id="space-b")
     assert CANARY in (center.credential_for_bot(
@@ -259,37 +258,42 @@ def test_connection_center_old_db_migration_backup_idempotent(tmp_path):
     assert center2.get("github")["ownership"] == LEGACY  # 幂等重开
 
 
-def test_connection_center_gateway_space_filter(center):
-    center.connect_notion(token=CANARY, validator=lambda t: True,
-                          space_id="space-a", company_id="co-a")
+def test_connect_apps_gateway_space_filter(center):
+    from src.integrations.connect_apps import ConnectAppsService
+    svc = ConnectAppsService(
+        center, upstream_verifier=lambda service_id, key: True)
+    account = svc.create_account(
+        "notion", label="n", owner_principal="alice",
+        space_id="space-a", company_id="co-a")
+    svc.connect_api_key(account["account_id"], api_key=CANARY,
+                        actor="alice")
+    aid = account["account_id"]
     gcc.set_center(center)
+    gcc.set_service(svc)
     try:
         app = FastAPI()
         app.include_router(gcc.router)
         _override(app)
         client = TestClient(app, raise_server_exceptions=False)
-        listed = client.get("/v1/connection-center",
+        listed = client.get("/v1/connect-apps/accounts",
                             params={"space_id": "space-b"})
-        assert listed.json()["center"] == [] and CANARY not in listed.text
-        assert client.get("/v1/connection-center/notion",
-                          params={"space_id": "space-b"}).status_code == 404
-        got = client.get("/v1/connection-center/notion",
+        assert listed.json()["accounts"] == [] \
+            and CANARY not in listed.text
+        got = client.get(f"/v1/connect-apps/accounts/{aid}",
                          params={"space_id": "space-a"})
-        assert got.json()["ownership"]["company_id"] == "co-a"
+        assert got.json()["company_id"] == "co-a"
         assert CANARY not in got.text
-        # 跨 Space 改绑/撤销 404 零副作用；本 Space 改绑成功
-        assert client.put("/v1/connection-center/notion/ownership",
-                          params={"visible_space_id": "space-b"},
-                          json={"space_id": "space-b"}).status_code == 404
-        assert client.post("/v1/connection-center/notion/revoke",
-                           params={"space_id": "space-b"}).status_code == 404
-        assert center.get("notion")["status"] == "connected"
-        moved = client.put("/v1/connection-center/notion/ownership",
-                           json={"space_id": "space-b"})
-        assert moved.json()["ownership"]["space_id"] == "space-b"
+        # 本 Space 改绑成功，连接值保留
+        moved = client.put(f"/v1/connect-apps/accounts/{aid}/ownership",
+                           json={"space_id": "space-b",
+                                 "company_id": "co-b"})
+        assert moved.status_code == 200, moved.text
+        assert moved.json()["space_id"] == "space-b"
         assert CANARY not in moved.text
+        assert svc.get_account(aid, is_root=True)["status"] == "connected"
     finally:
         gcc.set_center(None)
+        gcc.set_service(None)
 
 
 # ---------------------------------------------------------- login password

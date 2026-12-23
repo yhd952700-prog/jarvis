@@ -663,7 +663,7 @@ export function FilesIslandView({
   const artifacts = normalizeArtifacts(snap.sources);
   return (
     <section className="bc-sec" data-bc-zone="results">
-      <h4>成果</h4>
+      <h4>交付文件</h4>
       {!snap.live ? (
         <div className="bc-note">未连接后端，成果连接后显示。</div>
       ) : snap.loading && artifacts.length === 0 ? (

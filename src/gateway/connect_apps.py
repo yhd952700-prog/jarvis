@@ -1,8 +1,8 @@
 """连接应用中心 HTTP 面（2026-12-17 任务书后端线）。
 
 前缀 /v1/connect-apps，管理面在 main.py 挂 _require_human；
-OAuth 回调小路由靠 state+code 一次性交换单独挂载（与既有
-connection-center 回调同口径）。本面只回账号元数据与授权裁定，
+OAuth 回调小路由靠 state+code 一次性交换单独挂载（state 校验
++ code 一次性交换）。本面只回账号元数据与授权裁定，
 永不回凭证明文（员工不读 Token；Runtime 内部取用走
 ConnectAppsService.credential_for_tool，无 HTTP 入口）。
 
@@ -25,18 +25,37 @@ from src.integrations.connect_apps import (
     AccountNotFoundError, ConnectAppsService, RevokedCredentialError,
     verify_api_key_upstream,
 )
-from src.integrations.connection_center import OAuthStateError
+from src.integrations.connection_center import (
+    ConnectionCenter, OAuthStateError,
+)
 from .account_context import (
     AccountContext, require_account_principal,
     require_write_account_principal,
 )
-from .connection_center import get_center
 from .idempotency import idempotent_response
 from .space_guard import effective_space_scope, require_space_context
 
 router = APIRouter(prefix="/v1/connect-apps", tags=["connect-apps"])
 callback_router = APIRouter(prefix="/v1/connect-apps",
                             tags=["connect-apps"])
+
+_center_singleton: Optional[ConnectionCenter] = None
+
+
+def get_center() -> ConnectionCenter:
+    """连接引擎单例（账号面唯一入口；旧单条目 HTTP 面已删，
+    引擎 DB/vault/PROVIDERS 由账号面复用）。"""
+    global _center_singleton
+    if _center_singleton is None:
+        _center_singleton = ConnectionCenter()
+    return _center_singleton
+
+
+def set_center(center: Optional[ConnectionCenter]) -> None:
+    """测试注入 stub 中心/vault。"""
+    global _center_singleton
+    _center_singleton = center
+
 
 _service: Optional[ConnectAppsService] = None
 
@@ -79,6 +98,23 @@ def _err(exc: Exception) -> HTTPException:
     if isinstance(exc, ValueError):
         return HTTPException(400, detail={
             "code": "validation_error", "message": str(exc)})
+    # 连接失败 502 诚实原因（旧单条目面同口径移植）：凭据后端/
+    # 网络类异常回可行动文案，原始内部细节不进响应。
+    from urllib.error import URLError
+
+    from src.security.secret_store import SecretBackendUnavailable
+
+    from .display import UserReadableHTTPException
+    if isinstance(exc, SecretBackendUnavailable):
+        return UserReadableHTTPException(
+            status_code=502,
+            detail="凭据后端不可用，连接暂无法保存："
+                   "请先配置加密凭据存储后重试，连接未保存。")
+    if isinstance(exc, (URLError, OSError)):
+        return UserReadableHTTPException(
+            status_code=502,
+            detail="连接失败：无法连通上游服务，"
+                   "请检查网络后重试，连接未保存。")
     raise exc
 
 

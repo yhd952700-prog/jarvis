@@ -324,7 +324,7 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # 5 innerHTML (static template/clear) + 4 !important exact-locked,
     # any growth still fails.
-    assert author.count("innerHTML") == 6  # B28 片C 同步后实测（原登记 5）
+    assert author.count("innerHTML") == 5  # ci-an 实测 (B28 登记 6 后一处已删)
     assert author.count("data-act") == 0
     assert author.count("!important") == 4
     assert author.count("addEventListener") == 2

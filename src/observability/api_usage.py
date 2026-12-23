@@ -12,8 +12,8 @@ Hughes 批准；本模块只计数，不删、不改任何路由行为。
   凭证、principal、IP。调用方类别由 UA 粗分类得出，UA 原文不落盘。
 * 只观察登记面：196 候选剩余组前缀（2026-12-20 五批删 126 ops
   后余 72 ops：retain 50/deprecate 13/HOLD 2/前端在用恢复 7）与
-  legacy 面（B-01 /v1/spaces、B-14
-  /v1/connection-center、B-17 /v1/team + /v1/employees）。
+  legacy 面（B-01 /v1/spaces、B-17 /v1/team + /v1/employees；
+  B-14 /v1/connection-center 已于 2026-12-23 删除撤登记）。
   其余请求零写入，标签空间有界（登记面路由数固定）。
 * 双引擎口径（Hughes 2026-12-19「要带双引擎」）：Python 网关是
   状态单一真相，Node sidecar 只做执行、不持有业务状态、不双写；
@@ -71,16 +71,6 @@ LEGACY_SURFACES: Dict[str, Dict[str, str]] = {
         "clear_condition": "前端已零调用（实测 0）；观察窗内运行时零调用"
                            "+legacy 空间回填对账后撤兼容面，删 spaces.db 走删除门",
     },
-    "/v1/connection-center": {
-        "id": "B-14",
-        "authority": "connect_apps+vault",
-        "clear_condition": "B28 旧 16 路由：界面已全迁 connect-apps "
-                           "账号面（2026-12-23 ui2 11 处 + console 10 处"
-                           " + 产物三面旧字面全零，清单 "
-                           "docs/B28-FRONTEND-MIGRATION-20261223.md）；"
-                           "观察 epoch 后 gate 有效且零调用 + 静态十查"
-                           " + 回归 + Hughes 批准才删，不提前硬删",
-    },
     "/v1/team": {
         "id": "B-17",
         "authority": "workbench bots",
@@ -95,44 +85,15 @@ LEGACY_SURFACES: Dict[str, Dict[str, str]] = {
     },
 }
 
-#: B28 旧 connection-center 16 路由实盘清单（gateway/connection_center
-#: 13 路 + gateway/e11_capabilities 3 路，2026-12-23 核销）。观察
-#: gate 以此对账：路由表登记不全时零调用不构成删除证据。守卫
-#: tests/observability/test_b28_connection_center_observation.py
-#: 逐条比对网关源码装饰器，增删路由必须同步本清单与迁移清单。
-CONNECTION_CENTER_OPS: Tuple[Tuple[str, str], ...] = (
-    ("GET", "/v1/connection-center"),
-    ("POST", "/v1/connection-center/test-field/run"),
-    ("GET", "/v1/connection-center/test-field/runs"),
-    ("GET", "/v1/connection-center/google-drive/files"),
-    ("GET", "/v1/connection-center/{service_id}"),
-    ("POST", "/v1/connection-center/{service_id}/revoke"),
-    ("PUT", "/v1/connection-center/{service_id}/ownership"),
-    ("PUT", "/v1/connection-center/{service_id}/visible-bots"),
-    ("POST", "/v1/connection-center/{service_id}/oauth/start"),
-    ("GET", "/v1/connection-center/oauth/callback/{service_id}"),
-    ("POST", "/v1/connection-center/wordpress/connect"),
-    ("POST", "/v1/connection-center/notion/connect"),
-    ("POST", "/v1/connection-center/slack/connect"),
-    ("GET", "/v1/connection-center/channels"),
-    ("POST", "/v1/connection-center/{service_id}/revoke-with-provider"),
-    ("POST", "/v1/connection-center/{service_id}/verify"),
-)
-
 #: 已知完整 op 清单的 legacy 面（gate 登记完整性对账用）。
-_KNOWN_SURFACE_OPS: Dict[str, Tuple[Tuple[str, str], ...]] = {
-    "/v1/connection-center": CONNECTION_CENTER_OPS,
-}
+#: B-14 connection-center 已删除，其登记随删（2026-12-23）。
+_KNOWN_SURFACE_OPS: Dict[str, Tuple[Tuple[str, str], ...]] = {}
 
 #: legacy 面观察 epoch（Unix 秒）：调用方迁移落地时刻。此前调用是
 #: 迁移前预期流量，永久计入会使观察窗永远无法归零；gate 只计
 #: epoch 后调用（last_seen >= epoch），epoch 前调用如实单列
-#: pre_epoch_ops 不隐藏。epoch 后仍有调用（旧安装前端/外部客户端）
-#: 照常使 gate 无效。connection-center epoch = 界面三面全零产物
-#: 重建合并时刻 2026-12-23T12:54:22Z（integration 5e1daa536）。
-SURFACE_EPOCHS: Dict[str, float] = {
-    "/v1/connection-center": 1798030462.0,
-}
+#: pre_epoch_ops 不隐藏。epoch 后仍有调用照常使 gate 无效。
+SURFACE_EPOCHS: Dict[str, float] = {}
 
 _CALLER_CLASSES = ("browser", "desktop", "automation", "sidecar", "unknown")
 _CLIENT_HEADER_VALUES = {

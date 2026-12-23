@@ -953,7 +953,7 @@ def _probe(cfg: Dict[str, Any]) -> Dict[str, Any]:
         # 200 + 空内容以前被当成"测试成功"（假绿）：界面显示已连接，但用户
         # 一发消息就只剩「…」。测试连接必须和真实对话用同一条判空标准。
         if reply is None or not str(reply).strip():
-            from src.common.error_types import ProviderEmptyResponseError
+            from error_types import ProviderEmptyResponseError
 
             raise ProviderEmptyResponseError(
                 cfg.get("provider") or "unknown",
