@@ -29959,3 +29959,298 @@ def test_cleanup_handoff_terminal_landing_confirms_registry(
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_monitor_death_landing_confirms_registry(monkeypatch):
+    # 233B: 212B-232B confirmed the group, signal,
+    # capture, descendant, survivors-all-dead,
+    # fully-stopped, startup, failed-orphan, cleanup
+    # and orphan handoff synchronous retire gates,
+    # successor, monitor FAILED orphan, monitor
+    # cleanup+STOPPED, monitor FAILED cleanup
+    # landing, blocked resume, cleanup landing
+    # confirm window, orphan aux, cleanup
+    # still-owed, stop still-owed, monitor loop-top
+    # retire and cleanup handoff terminal landing
+    # clean candidates, but the monitor death
+    # landing still took one registry snapshot as
+    # the whole candidate set for its terminal /
+    # cleanup-reaper / orphan-reaper verdicts.
+    # Registration runs concurrently (containment
+    # survivor appends blocked on the registry lock
+    # during the verdict, landing right after it),
+    # so a live orphan could register after that
+    # snapshot and before the clean answer landed;
+    # the dying monitor then landed FAILED (or
+    # skipped the terminal landing) with no reaper
+    # standing over it, beside the serving child
+    # the orphan face exists to spare. A clean
+    # candidate confirms with a second registry
+    # read and judges only the candidates that
+    # read alone shows, on the same terms as the
+    # first: a proven live new candidate stands
+    # the same reaper the first read would have
+    # (orphan-only beside a serving child, cleanup
+    # otherwise) and is reaped, a failed confirm
+    # verdict is doubt and reads standing on the
+    # 176B terms, and a dead new candidate doubts
+    # nothing, so the landing still lands once the
+    # tree is truly dead. The confirm read
+    # re-checks the generation / state / child /
+    # ownership-flag fence: a fence that moved
+    # meanwhile is the superseding actor's
+    # ownership, never a reason to land FAILED or
+    # stand this landing's reaper beside it. The
+    # landing lock re-checks the known set (227B
+    # terms) so a candidate registering during the
+    # confirm verdict itself is handed to the
+    # reaper to re-measure, not dropped. Held
+    # candidates cannot revive between the reads:
+    # a dead candidate's tree cannot spawn, and
+    # its pump handles were fixed before it could
+    # stand in any of these slots. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    verdict_failures: dict[int, list] = {}
+    # The held dead candidate's first death-landing
+    # verdict carries the scripted registration,
+    # modelling a concurrent containment append in
+    # the snapshot-to-landing window.
+    hook: dict = {"pid": None, "count": 0, "script": None}
+
+    def flaky_alive(cls, proc):
+        if proc.pid == hook["pid"]:
+            hook["count"] += 1
+            if hook["count"] == 1 and hook["script"]:
+                script, hook["script"] = hook["script"], None
+                script()
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    dead_child = _Child(proc=dead_proc(), token="")
+
+    def make_sup(state=SupervisorState.RUNNING):
+        serving = spawn()
+        serving_child = _Child(proc=serving, token="")
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=60.0,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        armed = {"capture": True}
+
+        def capture():
+            if armed["capture"]:
+                armed["capture"] = False
+                raise RuntimeError(
+                    "injected monitor death")
+
+        sup._capture_supervised_trees = capture
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = state
+            sup._child = (
+                serving_child
+                if state is SupervisorState.RUNNING
+                else dead_child)
+            sup._survivors = [dead_child]
+            sup._monitor = threading.current_thread()
+            generation = sup._generation
+        hook["pid"] = dead_child.proc.pid
+        hook["count"] = 0
+        hook["script"] = None
+        return sup, generation, serving, armed
+
+    def lander(sup, child, fence=False):
+        def land():
+            with sup._lock:
+                if child not in sup._survivors:
+                    sup._survivors.append(child)
+                if fence:
+                    sup._generation += 1
+        return land
+
+    try:
+        # Concurrent-registration orphan face: a
+        # live orphan registers in the death
+        # snapshot-to-landing window beside the
+        # serving child. The landing must stand
+        # the orphan reaper, reap it, and never
+        # touch the serving process.
+        orphan = spawn()
+        orphan_child = _Child(proc=orphan, token="")
+        sup, generation, serving, _armed = make_sup()
+        hook["script"] = lander(sup, orphan_child)
+        sup._monitor_loop(generation)
+        assert sup.state is SupervisorState.FAILED
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), (
+            "monitor death landing left a live "
+            "orphan registered after its registry "
+            "snapshot with no reaper")
+        assert serving.poll() is None, (
+            "monitor death confirm reap harmed "
+            "the serving process")
+        # Healed clean face: nothing registers;
+        # FAILED lands and no reaper stands
+        # instead of wedging on the extra read.
+        sup, generation, serving, _armed = make_sup()
+        sup._monitor_loop(generation)
+        assert sup.state is SupervisorState.FAILED
+        with sup._lock:
+            assert sup._monitor is (
+                threading.current_thread())
+        assert serving.poll() is None
+        # Dead-new-candidate face: a concurrent
+        # registration of only an already-dead
+        # survivor doubts nothing.
+        dead_new = _Child(proc=dead_proc(), token="")
+        sup, generation, serving, _armed = make_sup()
+        hook["script"] = lander(sup, dead_new)
+        sup._monitor_loop(generation)
+        assert sup.state is SupervisorState.FAILED
+        with sup._lock:
+            assert sup._monitor is (
+                threading.current_thread()), (
+                "monitor death landing wedged over "
+                "a dead confirm-only candidate")
+        assert serving.poll() is None
+        # Confirm-failure face: a confirm-only
+        # live candidate whose verdict fails is
+        # doubt on the 176B terms; the orphan
+        # reaper stands and reaps it once the
+        # verdict heals.
+        other = spawn()
+        other_child = _Child(proc=other, token="")
+        verdict_failures[other.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        sup, generation, serving, _armed = make_sup()
+        hook["script"] = lander(sup, other_child)
+        sup._monitor_loop(generation)
+        assert sup.state is SupervisorState.FAILED
+        assert wait_until(
+            lambda: other.poll() is not None,
+            timeout_s=10.0), (
+            "monitor death landing read clean "
+            "over a failed confirm-only verdict")
+        verdict_failures.clear()
+        assert serving.poll() is None
+        # Fence face: a live candidate registering
+        # while the generation fence moves is the
+        # superseding actor's ownership; this
+        # landing neither lands FAILED nor reaps
+        # beside it. Restoring the fence reaps
+        # the same candidate, so the face is the
+        # fence, not a dead candidate.
+        third = spawn()
+        third_child = _Child(proc=third, token="")
+        sup, generation, serving, armed = make_sup()
+        hook["script"] = lander(
+            sup, third_child, fence=True)
+        sup._monitor_loop(generation)
+        assert sup.state is SupervisorState.RUNNING
+        assert third.poll() is None, (
+            "monitor death landing reaped the "
+            "superseding actor's survivor")
+        assert serving.poll() is None
+        with sup._lock:
+            sup._generation = generation
+        hook["count"] = 0
+        armed["capture"] = True
+        sup._monitor_loop(generation)
+        assert sup.state is SupervisorState.FAILED
+        assert wait_until(
+            lambda: third.poll() is not None,
+            timeout_s=10.0), (
+            "monitor death landing read clean "
+            "over the live candidate once the "
+            "fence restored")
+        assert serving.poll() is None
+        # Cleanup face: the same window on a
+        # non-RUNNING landing stands the cleanup
+        # reaper instead of the orphan reaper.
+        fourth = spawn()
+        fourth_child = _Child(proc=fourth, token="")
+        sup, generation, serving, _armed = make_sup(
+            state=SupervisorState.FAILED)
+        hook["script"] = lander(sup, fourth_child)
+        sup._monitor_loop(generation)
+        assert sup.state is SupervisorState.FAILED
+        assert wait_until(
+            lambda: fourth.poll() is not None,
+            timeout_s=10.0), (
+            "monitor death cleanup landing left "
+            "a live survivor registered after "
+            "its registry snapshot with no "
+            "reaper")
+        assert serving.poll() is None
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow.
+        fifth = spawn()
+        fifth_child = _Child(proc=fifth, token="")
+        verdict_failures[fifth.pid] = [
+            KeyboardInterrupt(
+                "injected confirm interruption"), 1]
+        sup, generation, serving, _armed = make_sup()
+        hook["script"] = lander(sup, fifth_child)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup._monitor_loop(generation)
+        finally:
+            verdict_failures.clear()
+        assert fifth.poll() is None, (
+            "monitor death landing reaped over "
+            "a confirm interruption")
+        assert sup.state is SupervisorState.RUNNING
+        assert serving.poll() is None
+    finally:
+        hook["script"] = None
+        verdict_failures.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

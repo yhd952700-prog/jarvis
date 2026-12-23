@@ -5020,6 +5020,29 @@
                 "src/common/feature_flags.py"
           ],
           "wiring_status": "wired default on: feature flags judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated survey analysis verdict)",
+          "jarvis_path": "src/dual_engine/survey_analysis_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/survey_analysis_judgement.py",
+                "sidecar/src/survey-analysis-judgement.ts",
+                "src/data_ops/survey_analysis.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 233rd batch A (2026-12-23): survey analysis verdicts moved to TS sole authority sidecar/src/survey-analysis-judgement.ts (IPC survey.analysis, stripped caller Space envelope, blank Space via global_legacy); Python judgement in src/data_ops/survey_analysis.py deleted, adapter probes in old order and extracts typed facts only, Space/question id/type/option text/answer content/text samples never cross IPC and are refilled locally, email/phone redaction stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/survey-analysis-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/data_ops/survey_analysis.py"
+          ],
+          "wiring_status": "wired default on: survey analysis judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

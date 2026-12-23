@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5c421d584d3de83e7af0c1b11c3cb44e`, 171122 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9bcaea8104a3c48fa58dd91813bcd405`, 171745 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,19 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/survey-analysis-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC survey.analysis
+  under the stripped caller Space envelope, blank Space via
+  global_legacy
+  (payload space_id/survey_analysis_space_id cross-space claim
+  refused); JARVIS survey-analysis-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/feature-flags-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5053,7 +5066,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f86e5110f17e376472a55461a059ae0a`, 412099 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `d46efcb97f8d94d16139ef14b5d84769`, 413921 bytes, verbatim)
 
 ````json
 {
@@ -10078,6 +10091,29 @@ SOFTWARE.
                 "src/common/feature_flags.py"
           ],
           "wiring_status": "wired default on: feature flags judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated survey analysis verdict)",
+          "jarvis_path": "src/dual_engine/survey_analysis_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/survey_analysis_judgement.py",
+                "sidecar/src/survey-analysis-judgement.ts",
+                "src/data_ops/survey_analysis.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 233rd batch A (2026-12-23): survey analysis verdicts moved to TS sole authority sidecar/src/survey-analysis-judgement.ts (IPC survey.analysis, stripped caller Space envelope, blank Space via global_legacy); Python judgement in src/data_ops/survey_analysis.py deleted, adapter probes in old order and extracts typed facts only, Space/question id/type/option text/answer content/text samples never cross IPC and are refilled locally, email/phone redaction stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/survey-analysis-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/data_ops/survey_analysis.py"
+          ],
+          "wiring_status": "wired default on: survey analysis judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

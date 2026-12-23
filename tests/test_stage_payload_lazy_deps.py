@@ -101,7 +101,6 @@ DEGRADE_ALLOWLIST = {
 
 #: 未在 pyproject 主依赖/optional 声明的第三方导入：登记理由，不强制打包。
 UNDECLARED_ALLOWLIST = {
-    "cron": "终端检测模式的惰性探测导入，缺失降级；未声明依赖",
     "headroom": "上下文压缩引擎本体按裁剪设计不进声明面（--no-deps 随包，trimmed 集成）",
     "kokoro": "voice extra 只声明 kokoro-onnx；kokoro 本体未声明，TTS 惰性导入",
     "plugins": "插件动态命名空间，不是发行包",

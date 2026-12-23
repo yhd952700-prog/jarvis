@@ -3680,6 +3680,21 @@
     "sbom_component_name": "paperclip/dual-engine-feature-flags-judgement",
     "type": "upstream_core_port",
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/data_ops/survey_analysis.py Python judgement deleted (survey analysis verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, Space/question id/type/option text/answer content/text samples never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-survey-analysis-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS survey-analysis judgement preserved (Space/question/responses/min_sample gates, small-sample suppression, choice counts/percents, scale validity and mean/median/min/max, text answered/average/sample selection; redaction stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/survey-analysis-judgement.ts (IPC survey.analysis; Python adapter src/dual_engine/survey_analysis_judgement.py + src/data_ops/survey_analysis.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-survey-analysis-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 }
   ],
   "date": "2026-12-19",

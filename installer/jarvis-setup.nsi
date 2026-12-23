@@ -1814,6 +1814,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Proxima Software\FontExpert"
     StrCpy $R0 1
   ${EndIf}
+  ; 家庭媒体服务器数据根精确同拒（第二百三十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\Plex Media Server（Plex 媒体库数据库、
+  ; 元数据与设置）、$R3\Emby-Server（Emby Server
+  ; 配置、用户、数据库、插件与元数据）、
+  ; $R7\Jellyfin\Server（Jellyfin 媒体库数据库、
+  ; 配置与日志）与 $R7\UMS（Universal Media
+  ; Server 配置档与媒体数据库）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删媒体库数据库、元数据、用户
+  ; 与服务器设置，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\Plex Media Server"
+  ${OrIf} ${DIR} == "$R3\Emby-Server"
+  ${OrIf} ${DIR} == "$R7\Jellyfin\Server"
+  ${OrIf} ${DIR} == "$R7\UMS"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

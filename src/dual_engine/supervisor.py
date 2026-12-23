@@ -10856,11 +10856,20 @@ class SidecarSupervisor:
                     if isinstance(exc, Exception):
                         return
                     raise
+                landed_state = self._state
+                held_child = self._child
+                held_survivors = list(self._survivors)
+                held_candidates = [
+                    self._child, *held_survivors]
+                held_blocked = (
+                    self._recovery_blocked_by_survivor)
+                held_cleanup = self._cleanup_survivor_only
+                held_emergency = self._emergency_stopped
                 terminal = (
-                    self._state in (SupervisorState.STOPPED,
-                                    SupervisorState.FAILED)
-                    and self._child is None
-                    and not self._survivors)
+                    landed_state in (SupervisorState.STOPPED,
+                                     SupervisorState.FAILED)
+                    and held_child is None
+                    and not held_survivors)
                 # Survivor ownership (120B): this landing
                 # cleared the blocked / cleanup flags and
                 # started no reaper, so a monitor dying over
@@ -10894,17 +10903,16 @@ class SidecarSupervisor:
                 # re-measures it once the verdict heals.
                 reaper_needed = (
                     not terminal
-                    and (self._recovery_blocked_by_survivor
-                         or self._cleanup_survivor_only
-                         or self._state
+                    and (held_blocked
+                         or held_cleanup
+                         or landed_state
                          is not SupervisorState.RUNNING)
                     and any(
                         self._survivor_standing(candidate)
-                        for candidate in (
-                            self._child, *self._survivors)))
+                        for candidate in held_candidates))
                 reaper_preserve_failed = (
                     self._cleanup_preserve_failed
-                    if self._cleanup_survivor_only else True)
+                    if held_cleanup else True)
                 # Orphan ownership (122B): the exclusion
                 # above is right for the serving child --
                 # the cleanup reaper would kill it -- but
@@ -10929,33 +10937,196 @@ class SidecarSupervisor:
                 # reported child itself.
                 orphan_reaper_needed = (
                     not terminal
-                    and not self._emergency_stopped
-                    and not self._recovery_blocked_by_survivor
-                    and not self._cleanup_survivor_only
-                    and (self._state
+                    and not held_emergency
+                    and not held_blocked
+                    and not held_cleanup
+                    and (landed_state
                          is SupervisorState.RUNNING
-                         or (self._state
+                         or (landed_state
                              is SupervisorState.FAILED
-                             and self._child is not None
-                             and self._child.proc.poll()
+                             and held_child is not None
+                             and held_child.proc.poll()
                              is None))
                     and any(
                         self._survivor_standing(candidate)
-                        for candidate in self._survivors))
+                        for candidate in held_survivors))
                 if orphan_reaper_needed:
                     reaper_needed = False
-                if not terminal:
-                    # No recovery will re-measure these
-                    # (49B): the dead child's metrics must
-                    # not stand beside the honest FAILED
-                    # below.
+            # Clean-candidate confirm (233B): 212B-232B
+            # confirmed the group, signal, capture,
+            # descendant, survivors-all-dead,
+            # fully-stopped, startup, failed-orphan,
+            # cleanup and orphan handoff synchronous
+            # retire gates, successor, monitor FAILED
+            # orphan, monitor cleanup+STOPPED, monitor
+            # FAILED cleanup landing, blocked resume,
+            # cleanup landing confirm window, orphan
+            # aux, cleanup still-owed, stop still-owed,
+            # monitor loop-top retire and cleanup
+            # handoff terminal landing clean
+            # candidates, but this death landing still
+            # took one registry snapshot as the whole
+            # candidate set for its terminal /
+            # cleanup-reaper / orphan-reaper verdicts.
+            # Registration runs concurrently
+            # (containment survivor appends blocked on
+            # the registry lock during the verdict,
+            # landing right after it), so a live
+            # orphan could register after that
+            # snapshot and before the clean answer
+            # landed; the dying monitor then landed
+            # FAILED (or skipped the terminal landing)
+            # with no reaper standing over it, beside
+            # the serving child the orphan face exists
+            # to spare. A clean candidate confirms
+            # with a second registry read and judges
+            # only the candidates that read alone
+            # shows, on the same terms as the first:
+            # a proven live new candidate stands the
+            # same reaper the first read would have
+            # (orphan-only beside a serving child,
+            # cleanup otherwise, under the landed
+            # truth on the terminal face), a failed
+            # confirm verdict is doubt and reads
+            # standing on the 176B terms above, and a
+            # dead new candidate doubts nothing, so
+            # the landing still lands once the tree
+            # is truly dead. The confirm read
+            # re-checks the fence above: a generation
+            # / state / child / ownership-flag fence
+            # that moved meanwhile is the superseding
+            # actor's ownership, never a reason to
+            # land FAILED or stand this landing's
+            # reaper beside it. The landing lock
+            # re-checks the known set (227B terms)
+            # so a candidate registering during the
+            # confirm verdict itself is handed to
+            # the reaper to re-measure, not dropped;
+            # a dead late candidate retires there and
+            # doubts nothing. Held candidates cannot
+            # revive between the reads: a dead
+            # candidate's tree cannot spawn, and its
+            # pump handles were fixed before it could
+            # stand in any of these slots.
+            # BaseException propagates.
+            clean_candidate = (
+                not reaper_needed
+                and not orphan_reaper_needed)
+            known = {
+                id(c) for c in held_candidates
+                if c is not None}
+
+            def confirm_face() -> None:
+                nonlocal reaper_needed
+                nonlocal orphan_reaper_needed
+                nonlocal reaper_preserve_failed
+                if terminal:
+                    reaper_needed = True
+                    reaper_preserve_failed = (
+                        landed_state
+                        is SupervisorState.FAILED)
+                elif (not held_emergency
+                        and not held_blocked
+                        and not held_cleanup
+                        and (landed_state
+                             is SupervisorState.RUNNING
+                             or (landed_state
+                                 is SupervisorState.FAILED
+                                 and held_child is not None
+                                 and held_child.proc.poll()
+                                 is None))):
+                    orphan_reaper_needed = True
+                elif (held_blocked or held_cleanup
+                        or landed_state
+                        is not SupervisorState.RUNNING):
+                    reaper_needed = True
+                # Emergency RUNNING: the latch's kill
+                # actor owns every survivor (122B).
+
+            def fence_moved_locked() -> bool:
+                return (
+                    generation != self._generation
+                    or self._state is not landed_state
+                    or self._child is not held_child
+                    or self._recovery_blocked_by_survivor
+                    != held_blocked
+                    or self._cleanup_survivor_only
+                    != held_cleanup
+                    or self._emergency_stopped
+                    != held_emergency
+                    or (self._monitor is not None
+                        and self._monitor is not (
+                            threading.current_thread())
+                        and self._monitor.is_alive()))
+
+            if clean_candidate:
+                with self._lock:
+                    if fence_moved_locked():
+                        if isinstance(exc, Exception):
+                            return
+                        raise
+                    confirm = [
+                        self._child, *self._survivors]
+                confirm_only = [
+                    c for c in confirm
+                    if c is not None
+                    and id(c) not in known]
+                if any(
+                        self._survivor_standing(candidate)
+                        for candidate in confirm_only):
+                    confirm_face()
+                known |= {
+                    id(c) for c in confirm
+                    if c is not None}
+                with self._lock:
+                    if fence_moved_locked():
+                        if isinstance(exc, Exception):
+                            return
+                        raise
+                    if (not reaper_needed
+                            and not orphan_reaper_needed
+                            and any(
+                                c is not None
+                                and id(c) not in known
+                                for c in (self._child,
+                                          *self._survivors))):
+                        confirm_face()
+                    if not terminal:
+                        # No recovery will re-measure
+                        # these (49B): the dead child's
+                        # metrics must not stand beside
+                        # the honest FAILED below.
+                        self.cold_start_ms = None
+                        self._node_version = None
+                        self._last_error = (
+                            "sidecar monitor failed: "
+                            f"{exc}")[:300]
+                        self._recovery_blocked_by_survivor = (
+                            False)
+                        self._cleanup_survivor_only = False
+            elif not terminal:
+                with self._lock:
                     self.cold_start_ms = None
                     self._node_version = None
                     self._last_error = (
-                        f"sidecar monitor failed: {exc}")[:300]
+                        f"sidecar monitor failed: {exc}"
+                    )[:300]
                     self._recovery_blocked_by_survivor = False
                     self._cleanup_survivor_only = False
-            if not terminal:
+            if terminal and reaper_needed:
+                # A confirm-only survivor under an
+                # already-landed terminal truth: stand
+                # the cleanup reaper under that truth
+                # (153B terms), never overwrite it.
+                with self._lock:
+                    if self._monitor is (
+                            threading.current_thread()):
+                        self._monitor = None
+                self._stand_cleanup_reaper_or_handoff(
+                    generation,
+                    preserve_failed=reaper_preserve_failed,
+                    landed_states=(landed_state,))
+            elif not terminal:
                 # Honest FAILED (needs manual restart),
                 # never stuck RESTARTING with a dead
                 # monitor and no recovery surface. The
@@ -11021,7 +11192,6 @@ class SidecarSupervisor:
                             SupervisorState.FAILED)
             if not isinstance(exc, Exception):
                 raise
-
     def _probe_health(self, child: _Child, generation: int) -> bool:
         """Watchdog probe; True when the wedged child was killed.
 

@@ -349,7 +349,8 @@ def test_pins_and_config_present():
         entry["Secret"] == "REDACTED" for entry in baseline)
     assert gate.PIP_AUDIT_IGNORE == [
         "PYSEC-2026-4403", "PYSEC-2026-4404",
-        "PYSEC-2026-4405", "PYSEC-2026-4406"]
+        "PYSEC-2026-4405", "PYSEC-2026-4406",
+        "CVE-2026-137940"]
     ci = (REPO_ROOT / ".github/workflows/ci.yml").read_text()
     assert "security_gate.py --hard" in ci
     assert "--baseline-path .gitleaks-baseline.json" in ci

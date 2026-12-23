@@ -1437,6 +1437,22 @@ function Assert-SafeInstallDir([string]$Path) {
   # 子目录（FontBase\JarvisData、
   # Extensis\Connect Fonts\JarvisData）
   # 与普通同名目录照常放行。
+  # 家庭媒体服务器数据根精确同拒（第二百三十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 232C 拒字体管理工具数据根，但家庭媒体服务器
+  # 数据根 %LOCALAPPDATA%\Plex Media Server（Plex
+  # 媒体库数据库、元数据与设置）、%APPDATA%\
+  # Emby-Server（Emby Server 配置、用户、数据库、
+  # 插件与元数据）、%ProgramData%\Jellyfin\Server
+  # （Jellyfin 媒体库数据库、配置与日志）与
+  # %ProgramData%\UMS（Universal Media Server
+  # 配置档与媒体数据库）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删媒体库数据库、元数据、用户与服务器设置，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （Plex Media Server\JarvisData、
+  # Jellyfin\Server\JarvisData）与普通同名目录
+  # 照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1821,7 +1837,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "FontBase" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Extensis\Connect Fonts" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Extensis\Suitcase Fusion" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Proxima Software\FontExpert" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Proxima Software\FontExpert" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Plex Media Server" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Emby-Server" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Jellyfin\Server" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "UMS" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3306,6 +3326,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 子目录（FontBase\JarvisData、
   # Extensis\Connect Fonts\JarvisData）
   # 与普通同名目录照常放行。
+  # 家庭媒体服务器数据根精确同拒（第二百三十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 232C 拒字体管理工具数据根，但家庭媒体服务器
+  # 数据根 %LOCALAPPDATA%\Plex Media Server（Plex
+  # 媒体库数据库、元数据与设置）、%APPDATA%\
+  # Emby-Server（Emby Server 配置、用户、数据库、
+  # 插件与元数据）、%ProgramData%\Jellyfin\Server
+  # （Jellyfin 媒体库数据库、配置与日志）与
+  # %ProgramData%\UMS（Universal Media Server
+  # 配置档与媒体数据库）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删媒体库数据库、元数据、用户与服务器设置，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （Plex Media Server\JarvisData、
+  # Jellyfin\Server\JarvisData）与普通同名目录
+  # 照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -3690,7 +3726,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "FontBase" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Extensis\Connect Fonts" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Extensis\Suitcase Fusion" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Proxima Software\FontExpert" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Proxima Software\FontExpert" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Plex Media Server" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Emby-Server" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Jellyfin\Server" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "UMS" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

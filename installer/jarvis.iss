@@ -3654,6 +3654,27 @@ begin
       '\Extensis\Suitcase Fusion') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Proxima Software\FontExpert') or
+    { 家庭媒体服务器数据根精确同拒（第二百三十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Plex Media Server（Plex
+      媒体库数据库、元数据与设置）、%APPDATA%\
+      Emby-Server（Emby Server 配置、用户、数据库、
+      插件与元数据）、%ProgramData%\Jellyfin\Server
+      （Jellyfin 媒体库数据库、配置与日志）与
+      %ProgramData%\UMS（Universal Media Server
+      配置档与媒体数据库）本身三面零覆盖——卸载
+      递归删连带删媒体库数据库、元数据、用户与
+      服务器设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Plex Media Server') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Emby-Server') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Jellyfin\Server') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\UMS') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5508,6 +5529,27 @@ begin
       '\Extensis\Suitcase Fusion') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Proxima Software\FontExpert') or
+    { 家庭媒体服务器数据根精确同拒（第二百三十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Plex Media Server（Plex
+      媒体库数据库、元数据与设置）、%APPDATA%\
+      Emby-Server（Emby Server 配置、用户、数据库、
+      插件与元数据）、%ProgramData%\Jellyfin\Server
+      （Jellyfin 媒体库数据库、配置与日志）与
+      %ProgramData%\UMS（Universal Media Server
+      配置档与媒体数据库）本身三面零覆盖——卸载
+      递归删连带删媒体库数据库、元数据、用户与
+      服务器设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Plex Media Server') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Emby-Server') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Jellyfin\Server') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\UMS') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
