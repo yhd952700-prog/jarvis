@@ -1377,6 +1377,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 恢复。精确相等即拒；专用子目录（Fluent Reader\
   # JarvisData、RSS Guard 5\JarvisData）与普通同名
   # 目录照常放行。
+  # 终端模拟器数据根精确同拒（第二百二十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 228C 拒 RSS 订阅阅读器数据根，但终端模拟器
+  # 数据根 %APPDATA%\alacritty（Alacritty
+  # alacritty.toml 配置）、%APPDATA%\Tabby（Tabby
+  # config.yaml 配置档与设置）、%APPDATA%\Hyper
+  # （Hyper .hyper.js 配置与插件）与
+  # %APPDATA%\electerm（electerm 已存连接、设置
+  # 与数据库）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删终端
+  # 模拟器配置、配置档、插件、已存连接与数据库，
+  # 再无恢复。精确相等即拒；专用子目录（alacritty\
+  # JarvisData、Tabby\JarvisData）与普通同名
+  # 目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1745,7 +1759,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Fluent Reader" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RSS Guard 5" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "QuiteRss" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FeedDemon" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FeedDemon" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "alacritty" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tabby" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Hyper" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "electerm" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3170,6 +3188,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 恢复。精确相等即拒；专用子目录（Fluent Reader\
   # JarvisData、RSS Guard 5\JarvisData）与普通同名
   # 目录照常放行。
+  # 终端模拟器数据根精确同拒（第二百二十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 228C 拒 RSS 订阅阅读器数据根，但终端模拟器
+  # 数据根 %APPDATA%\alacritty（Alacritty
+  # alacritty.toml 配置）、%APPDATA%\Tabby（Tabby
+  # config.yaml 配置档与设置）、%APPDATA%\Hyper
+  # （Hyper .hyper.js 配置与插件）与
+  # %APPDATA%\electerm（electerm 已存连接、设置
+  # 与数据库）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删终端
+  # 模拟器配置、配置档、插件、已存连接与数据库，
+  # 再无恢复。精确相等即拒；专用子目录（alacritty\
+  # JarvisData、Tabby\JarvisData）与普通同名
+  # 目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -3538,7 +3570,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Fluent Reader" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RSS Guard 5" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "QuiteRss" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FeedDemon" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FeedDemon" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "alacritty" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tabby" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Hyper" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "electerm" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -416,6 +416,7 @@ export const METHOD_SCHEMAS: Record<
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
+  "media.image_batch": opMethod(1),
   "intel.graph_summary": opMethod(1),
   "activity.rows": opMethod(1),
   "team.reconcile": opMethod(1),

@@ -264,6 +264,7 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchImageBatch } from "./image-batch-judgement.ts";
 import { dispatchGraphSummary } from "./graph-summary-judgement.ts";
 import { dispatchActivityRows } from "./activity-rows-judgement.ts";
 import { dispatchTeamReconcile } from "./team-reconcile-judgement.ts";
@@ -768,6 +769,7 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "media.image_batch":
     case "intel.graph_summary":
     case "activity.rows":
     case "team.reconcile":
@@ -2075,6 +2077,12 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "media.image_batch"
+                                            ? dispatchImageBatch({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

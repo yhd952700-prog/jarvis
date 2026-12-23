@@ -3131,3 +3131,15 @@ SOFTWARE.
   refused); JARVIS graph-summary-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+- sidecar/src/image-batch-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC media.image_batch
+  under the caller true Space envelope, blank claim global_legacy
+  (payload space_id/image_batch_space_id cross-space claim
+  refused); JARVIS image-batch-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).

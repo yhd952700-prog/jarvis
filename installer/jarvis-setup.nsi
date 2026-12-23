@@ -1746,6 +1746,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\FeedDemon"
     StrCpy $R0 1
   ${EndIf}
+  ; 终端模拟器数据根精确同拒（第二百二十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\alacritty（Alacritty alacritty.toml
+  ; 配置）、$R3\Tabby（Tabby config.yaml 配置档
+  ; 与设置）、$R3\Hyper（Hyper .hyper.js 配置与
+  ; 插件）与 $R3\electerm（electerm 已存连接、
+  ; 设置与数据库）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删终端模拟器配置、配置档、插件、已存连接
+  ; 与数据库，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\alacritty"
+  ${OrIf} ${DIR} == "$R3\Tabby"
+  ${OrIf} ${DIR} == "$R3\Hyper"
+  ${OrIf} ${DIR} == "$R3\electerm"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

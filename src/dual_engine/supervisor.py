@@ -8801,9 +8801,68 @@ class SidecarSupervisor:
                 candidates = [self._child,
                               self._spawning_child,
                               *self._survivors]
-            return any(
-                self._survivor_alive(candidate)
-                for candidate in candidates)
+            if any(self._survivor_alive(candidate)
+                   for candidate in candidates):
+                return True
+            # Clean-candidate confirm (229B): 220B
+            # confirmed this handoff's synchronous
+            # retire gate above with a second registry
+            # read and 228B confirmed the orphan
+            # handoff aux retire / still-owed gate, but
+            # this aux-start still-owed retry gate
+            # still took one registry snapshot as the
+            # whole candidate set. Registration runs
+            # concurrently (containment survivor
+            # appends, a held spawning survivor
+            # appended by the handoff aux), so a live
+            # survivor could register after the
+            # snapshot above and before the clean
+            # answer landed; the aux-start retry then
+            # stood down with no cleanup reaper and no
+            # handoff aux standing over it under this
+            # landing's truth. A clean candidate
+            # confirms with a second registry read and
+            # judges only the candidates that read
+            # alone shows, on the same terms as the
+            # first: a proven live new candidate keeps
+            # the handoff owed, a failed confirm
+            # verdict is doubt and reads owed on the
+            # 164B terms, and a dead new candidate
+            # doubts nothing, so the retry still stands
+            # down once the tree is truly dead. The
+            # confirm read re-checks the fence above: a
+            # generation / landed-state fence that
+            # moved meanwhile is the superseding
+            # actor's ownership, never a reason to keep
+            # this handoff owed beside it. Held
+            # candidates cannot revive between the
+            # reads: a dead candidate's tree cannot
+            # spawn, and its pump handles were fixed
+            # before it could stand in any of these
+            # slots. BaseException propagates.
+            with self._lock:
+                if (generation != self._generation
+                        or self._state
+                        not in landed_states):
+                    return False
+                confirm = [self._child,
+                           self._spawning_child,
+                           *self._survivors]
+            held = {
+                id(c) for c in candidates
+                if c is not None}
+            try:
+                return any(
+                    self._survivor_alive(candidate)
+                    for candidate in confirm
+                    if candidate is not None
+                    and id(candidate) not in held)
+            except Exception:
+                logger.exception(
+                    "dual-engine cleanup survivor "
+                    "still-owed confirm verdict failed; "
+                    "retrying")
+                return True
 
         # Resilient aux start (166B): this start ran exactly
         # once under suppress, so a transient thread-start
@@ -8992,7 +9051,7 @@ class SidecarSupervisor:
                     return None
                 confirm = list(self._survivors)
             held = {id(c) for c in held_candidates}
-            try:
+            try:  # nosemgrep: jarvis-swallow-exception-return-success
                 return any(
                     self._survivor_alive(candidate)
                     for candidate in confirm

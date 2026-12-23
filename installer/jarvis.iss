@@ -3571,6 +3571,25 @@ begin
       '\QuiteRss') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\FeedDemon') or
+    { 终端模拟器数据根精确同拒（第二百二十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\alacritty（Alacritty alacritty.toml
+      配置）、%APPDATA%\Tabby（Tabby config.yaml
+      配置档与设置）、%APPDATA%\Hyper（Hyper
+      .hyper.js 配置与插件）与 %APPDATA%\electerm
+      （electerm 已存连接、设置与数据库）本身三面
+      零覆盖——卸载递归删连带删终端模拟器配置、
+      配置档、插件、已存连接与数据库，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\alacritty') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Tabby') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Hyper') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\electerm') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5342,6 +5361,25 @@ begin
       '\QuiteRss') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\FeedDemon') or
+    { 终端模拟器数据根精确同拒（第二百二十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\alacritty（Alacritty alacritty.toml
+      配置）、%APPDATA%\Tabby（Tabby config.yaml
+      配置档与设置）、%APPDATA%\Hyper（Hyper
+      .hyper.js 配置与插件）与 %APPDATA%\electerm
+      （electerm 已存连接、设置与数据库）本身三面
+      零覆盖——卸载递归删连带删终端模拟器配置、
+      配置档、插件、已存连接与数据库，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\alacritty') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Tabby') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Hyper') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\electerm') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

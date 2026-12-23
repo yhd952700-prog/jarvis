@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5d769ce713ce5a5fae06e8027b78e589`, 168670 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `719f3687647a7eb98e48ae39d3757011`, 169273 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5002,9 +5002,21 @@ SOFTWARE.
   refused); JARVIS graph-summary-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+- sidecar/src/image-batch-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC media.image_batch
+  under the caller true Space envelope, blank claim global_legacy
+  (payload space_id/image_batch_space_id cross-space claim
+  refused); JARVIS image-batch-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `de69ab267327b7b97c61aa4ce888b4b8`, 405121 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5577727debc084adb5e0ec49a236b7fa`, 406812 bytes, verbatim)
 
 ````json
 {
@@ -9937,6 +9949,29 @@ SOFTWARE.
                 "src/intelligence/graph_summary_memory.py"
           ],
           "wiring_status": "wired default on: graph summary judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated image batch verdict)",
+          "jarvis_path": "src/dual_engine/image_batch_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/image_batch_judgement.py",
+                "sidecar/src/image-batch-judgement.ts",
+                "src/ai/image_batch.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 229th batch A (2026-12-23): batch image conversion verdicts moved to TS sole authority sidecar/src/image-batch-judgement.ts (IPC media.image_batch, true Space envelope, blank claim global_legacy); Python judgement in src/ai/image_batch.py deleted, adapter probes in old order and extracts typed facts only, image bytes/file names/Space text/target-format text/exception text never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/image-batch-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/ai/image_batch.py"
+          ],
+          "wiring_status": "wired default on: image batch judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

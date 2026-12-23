@@ -4928,6 +4928,29 @@
                 "src/intelligence/graph_summary_memory.py"
           ],
           "wiring_status": "wired default on: graph summary judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated image batch verdict)",
+          "jarvis_path": "src/dual_engine/image_batch_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/image_batch_judgement.py",
+                "sidecar/src/image-batch-judgement.ts",
+                "src/ai/image_batch.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 229th batch A (2026-12-23): batch image conversion verdicts moved to TS sole authority sidecar/src/image-batch-judgement.ts (IPC media.image_batch, true Space envelope, blank claim global_legacy); Python judgement in src/ai/image_batch.py deleted, adapter probes in old order and extracts typed facts only, image bytes/file names/Space text/target-format text/exception text never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/image-batch-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/ai/image_batch.py"
+          ],
+          "wiring_status": "wired default on: image batch judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

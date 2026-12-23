@@ -28737,3 +28737,325 @@ def test_orphan_handoff_aux_retire_confirms_registry(
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_cleanup_handoff_still_owed_confirms_registry(
+        monkeypatch):
+    # 229B: 220B confirmed the cleanup handoff's
+    # synchronous retire gate with a second registry
+    # read and 228B confirmed the orphan handoff
+    # aux retire / still-owed gate, but the cleanup
+    # handoff aux-start still-owed retry gate still
+    # took one registry snapshot as the whole
+    # candidate set. Registration runs concurrently
+    # (containment survivor appends, a held spawning
+    # survivor appended by the handoff aux), so a
+    # live survivor could register after that
+    # snapshot and before the clean answer landed;
+    # the aux-start retry then stood down with no
+    # cleanup reaper and no handoff aux standing
+    # over it under the FAILED landing. A clean
+    # candidate confirms with a second registry
+    # read and judges only the candidates that read
+    # alone shows, on the same terms as the first:
+    # a proven live new candidate keeps the handoff
+    # owed until the aux stands, a failed confirm
+    # verdict is doubt and reads owed on the 164B
+    # terms, and a dead new candidate doubts
+    # nothing, so the retry still stands down once
+    # the tree is truly dead. The confirm read
+    # re-checks the generation / landed-state fence:
+    # a fence that moved meanwhile is the
+    # superseding actor's ownership, never a reason
+    # to stand this handoff beside it. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_start_aux = SidecarSupervisor.__dict__[
+        "_start_aux_thread"]
+    land_script: list[object] = []
+    start_aux_script: list[object] = []
+    verdict_failures: dict[int, list] = {}
+
+    def flaky_alive(cls, proc):
+        if land_script:
+            step = land_script.pop(0)
+            if callable(step):
+                step()
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining is None:
+                raise exc
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        return real_alive(cls, proc)
+
+    def scripted_start_aux(self, name, target):
+        if start_aux_script:
+            step = start_aux_script.pop(0)
+            if isinstance(step, BaseException):
+                raise step
+        return real_start_aux(self, name, target)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_start_aux_thread",
+        scripted_start_aux)
+    procs: list = []
+    sups: list = []
+    releases: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    dead_root = spawn()
+    dead_root.kill()
+    assert dead_root.wait(timeout=5) == -signal.SIGKILL
+
+    def make_sup(orphan_child):
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        release = threading.Event()
+        releases.append(release)
+        fenced = threading.Thread(
+            target=release.wait, daemon=True)
+        fenced.start()
+        with sup._lock:
+            sup._state = SupervisorState.FAILED
+            sup._child = None
+            sup._spawning_child = None
+            sup._survivors = [orphan_child]
+            sup._monitor = fenced
+        sup._capture_supervised_trees = lambda: None
+        return sup, release
+
+    def handoff(sup, script):
+        start_aux_script.clear()
+        start_aux_script.append(RuntimeError(
+            "injected aux start failure"))
+        land_script.clear()
+        land_script.extend(script)
+        sup._stand_cleanup_reaper_or_handoff(
+            sup._generation, preserve_failed=True,
+            landed_states=(SupervisorState.FAILED,))
+
+    def killer(proc, extra=None):
+        def kill():
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            if extra is not None:
+                extra()
+        return kill
+
+    def lander(sup, child):
+        def land():
+            with sup._lock:
+                if child not in sup._survivors:
+                    sup._survivors.append(child)
+        return land
+
+    try:
+        # Concurrent-registration face: the aux
+        # start fails transiently; in the still-owed
+        # verdict the held survivor dies while a
+        # second live survivor registers
+        # concurrently. The retry must not stand
+        # down over it: the confirm read judges the
+        # new candidate, keeps the handoff owed, the
+        # aux stands on the next attempt and the
+        # survivor is reaped once the fenced monitor
+        # exits.
+        orphan1 = spawn()
+        sup, release = make_sup(
+            _Child(proc=orphan1, token=""))
+        orphan2 = spawn()
+        orphan2_child = _Child(proc=orphan2, token="")
+        handoff(sup, [None,
+                      killer(orphan1,
+                             lander(sup, orphan2_child)),
+                      None])
+        assert sup._aux_threads, (
+            "cleanup handoff aux-start retry stood "
+            "down over a live survivor registered "
+            "after its registry snapshot")
+        release.set()
+        assert wait_until(
+            lambda: orphan2.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup handoff left the concurrently "
+            "registered survivor ownerless")
+        assert wait_until(
+            lambda: not sup._aux_threads
+            and (sup._monitor is None
+                 or not sup._monitor.is_alive()),
+            timeout_s=10.0), (
+            "cleanup handoff did not settle")
+        # Healed clean face: the held survivor dies
+        # in the still-owed verdict and nothing
+        # registers; the retry stands down with no
+        # aux instead of wedging on the extra read.
+        orphan1 = spawn()
+        sup, release = make_sup(
+            _Child(proc=orphan1, token=""))
+        handoff(sup, [None, killer(orphan1)])
+        assert not sup._aux_threads, (
+            "cleanup handoff stood an aux over a "
+            "truly dead tree")
+        release.set()
+        # Dead-new-candidate face: a concurrent
+        # registration of only an already-dead
+        # survivor doubts nothing.
+        orphan1 = spawn()
+        sup, release = make_sup(
+            _Child(proc=orphan1, token=""))
+        dead_child = _Child(proc=dead_root, token="")
+        handoff(sup, [None,
+                      killer(orphan1,
+                             lander(sup, dead_child)),
+                      None])
+        assert not sup._aux_threads, (
+            "cleanup handoff stood an aux over a "
+            "dead confirm-only candidate")
+        release.set()
+        # Confirm-failure face: a confirm-only live
+        # candidate whose verdict fails is doubt on
+        # the 164B terms, never a stand-down; once
+        # the verdict heals the standing aux hands
+        # it to the reaper.
+        orphan1 = spawn()
+        sup, release = make_sup(
+            _Child(proc=orphan1, token=""))
+        other = spawn()
+        other_child = _Child(proc=other, token="")
+        verdict_failures[other.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        handoff(sup, [None,
+                      killer(orphan1,
+                             lander(sup, other_child)),
+                      None])
+        verdict_failures.clear()
+        assert sup._aux_threads, (
+            "cleanup handoff aux-start retry stood "
+            "down over a failed confirm-only verdict")
+        release.set()
+        assert wait_until(
+            lambda: other.poll() is not None,
+            timeout_s=15.0), (
+            "cleanup handoff left the confirm-only "
+            "survivor ownerless after the verdict "
+            "healed")
+        assert wait_until(
+            lambda: not sup._aux_threads
+            and (sup._monitor is None
+                 or not sup._monitor.is_alive()),
+            timeout_s=10.0), (
+            "cleanup handoff did not settle")
+        # Fence face: a live candidate registering
+        # while the generation fence moves is the
+        # superseding actor's ownership; the confirm
+        # must not keep this handoff owed beside it.
+        # Restoring the fence stands the aux over
+        # the same candidate, so the face is the
+        # fence, not a dead candidate.
+        orphan1 = spawn()
+        sup, release = make_sup(
+            _Child(proc=orphan1, token=""))
+        generation = sup._generation
+        third = spawn()
+        third_child = _Child(proc=third, token="")
+
+        def land_third_fenced():
+            with sup._lock:
+                if third_child not in sup._survivors:
+                    sup._survivors.append(third_child)
+                sup._generation = generation + 1
+
+        handoff(sup, [None,
+                      killer(orphan1, land_third_fenced)])
+        assert not sup._aux_threads, (
+            "cleanup handoff kept standing beside "
+            "the superseding actor")
+        assert third.poll() is None, (
+            "cleanup handoff reaped the superseding "
+            "actor's survivor")
+        with sup._lock:
+            sup._generation = generation
+        start_aux_script.clear()
+        land_script.clear()
+        sup._stand_cleanup_reaper_or_handoff(
+            generation, preserve_failed=True,
+            landed_states=(SupervisorState.FAILED,))
+        assert sup._aux_threads, (
+            "cleanup handoff read clean over the "
+            "live candidate once the fence restored")
+        release.set()
+        assert wait_until(
+            lambda: third.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup handoff left the restored-fence "
+            "candidate ownerless")
+        assert wait_until(
+            lambda: not sup._aux_threads
+            and (sup._monitor is None
+                 or not sup._monitor.is_alive()),
+            timeout_s=10.0), (
+            "cleanup handoff did not settle")
+        # Interruption face: a BaseException confirm
+        # failure in the still-owed gate is not
+        # doubt to swallow.
+        orphan1 = spawn()
+        sup, release = make_sup(
+            _Child(proc=orphan1, token=""))
+        fourth = spawn()
+        fourth_child = _Child(proc=fourth, token="")
+        verdict_failures[fourth.pid] = [
+            KeyboardInterrupt(
+                "injected confirm interruption"), None]
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                handoff(sup, [None,
+                              killer(
+                                  orphan1,
+                                  lander(
+                                      sup, fourth_child)),
+                              None])
+        finally:
+            verdict_failures.clear()
+        assert fourth.poll() is None, (
+            "cleanup handoff reaped over a confirm "
+            "interruption")
+        release.set()
+    finally:
+        land_script.clear()
+        start_aux_script.clear()
+        verdict_failures.clear()
+        for release in releases:
+            release.set()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
