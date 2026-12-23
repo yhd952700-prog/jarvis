@@ -37,6 +37,7 @@ import {
   ORG_GEOMETRY, type LayoutNode,
 } from "./org-layout";
 import { EmptyState, ErrorRetry } from "./state-island";
+import { I_ORG_ACTIONS } from "./iface-i-actions";
 
 /* ---------- navigation (menu four items) ---------- */
 export interface NavSnapshot { current: string }
@@ -80,6 +81,8 @@ export interface OrgBridge {
   // same updateEmployee face as the right-click 移至 menu.
   onMoveEmployee(id: string, companyId: string): void;
   onOrgAction?: OrgActionFn;
+  // iface338 I: company office panel.
+  onIAction?: OrgActionFn;
 }
 
 function SpaceDrop({ id, name }: { id: string; name: string }) {
@@ -312,11 +315,17 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
     handleRef.current?.unmount();
     handleRef.current = null;
   }, []);
-  const panel = bridge.onOrgAction ? (
-    <ActionPanel title="组织管理（公司 / 空间 / 节点 / 模板 / 群聊）"
-      actions={ORG_ACTIONS} spaces={snap.spaces}
-      onAction={bridge.onOrgAction} />
-  ) : null;
+  const panel = (<>
+    {bridge.onOrgAction ? (
+      <ActionPanel title="组织管理（公司 / 空间 / 节点 / 模板 / 群聊）"
+        actions={ORG_ACTIONS} spaces={snap.spaces}
+        onAction={bridge.onOrgAction} />
+    ) : null}
+    {bridge.onIAction ? (
+      <ActionPanel title="公司办公室管理" actions={I_ORG_ACTIONS}
+        spaces={snap.spaces} onAction={bridge.onIAction} />
+    ) : null}
+  </>);
   if (!hasEmployees) return (<>
     <OrgStaticView snap={snap} bridge={bridge} />{panel}</>);
   const root = (
@@ -742,7 +751,7 @@ export function VaultView({ snap, bridge }:
 export interface OrgActionField {
   k: string; label: string;
   type?: "text" | "textarea" | "number" | "checkbox" | "boolselect"
-    | "json" | "list" | "nulltext" | "space" | "select";
+    | "json" | "list" | "nulltext" | "space" | "select" | "file" | "files";
   req?: boolean; def?: string; options?: string[];
 }
 export interface OrgAction {
@@ -760,6 +769,7 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
 }) {
   const [actionId, setActionId] = useState(actions[0]?.id ?? "");
   const [vals, setVals] = useState<Record<string, string>>({});
+  const [fileVals, setFileVals] = useState<Record<string, File[]>>({});
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
   const [err, setErr] = useState("");
@@ -777,6 +787,16 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
     const body: Record<string, unknown> = {};
     let hasBody = false;
     for (const f of action.fields ?? []) {
+      if (f.type === "file" || f.type === "files") {
+        const picked = fileVals[action.id + ":" + f.k] ?? [];
+        if (!picked.length) {
+          if (f.req) { setErr("请填写：" + f.label); return; }
+          continue;
+        }
+        if (f.type === "files") payload[f.k] = picked;
+        else payload[f.k] = picked[0];
+        continue;
+      }
       const raw = valOf(f).trim();
       let v: unknown;
       if (f.type === "checkbox") v = raw === "true";
@@ -837,6 +857,14 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
           const key = action.id + ":" + f.k;
           const set = (v: string) =>
             setVals((s) => ({ ...s, [key]: v }));
+          if (f.type === "file" || f.type === "files") return (
+            <label key={f.k}>{f.label}
+              <input type="file" aria-label={f.label}
+                multiple={f.type === "files"}
+                onChange={(e) => setFileVals((s) => ({
+                  ...s, [key]: [...(e.target.files ?? [])] }))} />
+            </label>
+          );
           if (f.type === "checkbox") return (
             <label key={f.k}>
               <input type="checkbox" checked={valOf(f) === "true"}

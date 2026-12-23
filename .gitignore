@@ -83,6 +83,11 @@ htmlcov/
 .tox/
 dist/
 build/
+# OpenClaw vendor slice A: typebox vendored source closure lives
+# under build/ by upstream layout; it is shipped source, not a
+# build artifact.
+!src/integrations/openclaw/ts_runtime/vendor/deps/typebox/build/
+!src/integrations/openclaw/ts_runtime/vendor/deps/typebox/build/**
 
 # ===== 错位文件 =====
 =1.0.0

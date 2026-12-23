@@ -103,3 +103,12 @@ def delete_all(*, space_id: str, path: Optional[Path] = None) -> int:
                          if a.get("space_id") != space]
         save(_NAME, _ENV, state, path)
     return before - len(state["schedules"])
+
+
+def list_schedules(*, space_id: str,
+                   path: Optional[Path] = None) -> Dict[str, Any]:
+    space = require_space(space_id)
+    rows = [dict(r) for r in _state(path)["schedules"]
+            if r.get("space_id") == space]
+    return {"schedules": rows, "count": len(rows),
+            "bot_readable": False, "sent_externally": False}

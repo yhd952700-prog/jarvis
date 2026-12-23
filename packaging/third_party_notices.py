@@ -140,6 +140,8 @@ DUAL_ENGINE_MARKERS: Tuple[str, ...] = (
     "runtime-node/LICENSE",
     "jarvis-node-sidecar 1.0.0",
     "jarvis-go-engine 1.0.0",
+    "typebox 1.4.5",
+    "libphonenumber-js 1.13.17",
     "Agno dual-engine review debate",
     "913d32f069ad1f7762e12e010662a1cb4a6b2aa8",
     "CrewAI dual-engine review debate",

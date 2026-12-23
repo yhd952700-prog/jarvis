@@ -20,6 +20,15 @@ plaintext credential fields and approval-bypass flags are refused
 fail-closed and surfaced to the audit sink; handler exceptions are
 converted to a sanitised error frame (never echoing payload values).
 
+Spend/action kinds (model.stream, tool.execute) must first pass
+the injected host budget checker, and sensitive tool categories
+must carry an approval_id the injected host approval verifier
+confirms as a real approved decision -- a sidecar-claimed
+approval_id alone is never truth. Missing/raising gates refuse
+fail-closed and the handler never runs. Handler results are
+scanned before returning: plaintext credential fields refuse the
+whole result, keeping the sidecar zero-credential invariant.
+
 This does not wire ``agent.step``: it stays 503 ``runtime_not_wired``
 until the ruling acceptance (true provider stream, Space/approval/
 budget negative tests, Windows real machine, pinned Node) is green.
@@ -28,7 +37,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping
 
-from .runtime import RuntimeContractError, _scan_forbidden
+from .runtime import _CREDENTIAL_REF, RuntimeContractError, _scan_forbidden
 
 HOST_REQUEST_KINDS = frozenset({
     "model.stream", "tool.execute", "approval.check", "budget.check",
@@ -43,6 +52,17 @@ _SENSITIVE = frozenset({
 
 Handler = Callable[[dict[str, Any]], Any]
 AuditSink = Callable[[dict[str, Any]], None]
+# Host gates, injected by the Python wiring (never sidecar truth):
+# approval_verifier(req) -> bool: the claimed approval_id is a real,
+# approved, non-Bot decision for this run/category.
+# budget_checker(req) -> bool | {"allowed": bool, ...}: spend for
+# this run is within budget. Missing/raising gates fail closed for
+# the kinds that spend or act externally.
+ApprovalVerifier = Callable[[dict[str, Any]], Any]
+BudgetChecker = Callable[[dict[str, Any]], Any]
+
+# Kinds that spend budget / act: budget gate must pass first.
+_SPEND_KINDS = frozenset({"model.stream", "tool.execute"})
 
 
 def _error_frame(req_id: Any, reason: str, message: str) -> dict[str, Any]:
@@ -66,6 +86,8 @@ class HostCallbackDispatcher:
         employee_id: str,
         handlers: Mapping[str, Handler] | None = None,
         audit: AuditSink | None = None,
+        approval_verifier: ApprovalVerifier | None = None,
+        budget_checker: BudgetChecker | None = None,
     ) -> None:
         if not space_id or not employee_id:
             raise RuntimeContractError(
@@ -75,6 +97,8 @@ class HostCallbackDispatcher:
         self.employee_id = employee_id
         self._handlers = dict(handlers or {})
         self._audit = audit
+        self._approval_verifier = approval_verifier
+        self._budget_checker = budget_checker
 
     def _refuse(self, req_id: Any, kind: Any, reason: str,
                 message: str) -> dict[str, Any]:
@@ -120,6 +144,17 @@ class HostCallbackDispatcher:
             _scan_forbidden(payload)
         except RuntimeContractError as exc:
             return self._refuse(req_id, kind, exc.reason, str(exc))
+        credential_ref = payload.get("credential_ref")
+        if credential_ref is not None and not (
+            isinstance(credential_ref, str)
+            and _CREDENTIAL_REF.match(credential_ref)
+        ):
+            return self._refuse(
+                req_id, kind, "credential_ref_invalid",
+                "credential_ref must be a vault:// reference")
+        req = {"space_id": self.space_id,
+               "employee_id": self.employee_id,
+               "kind": kind, "payload": payload}
         for field in ("space_id", "delegate_space_id", "target_space_id"):
             claimed = payload.get(field)
             if claimed is not None and claimed != self.space_id:
@@ -139,17 +174,73 @@ class HostCallbackDispatcher:
                     return self._refuse(
                         req_id, kind, "self_approve_forbidden",
                         "a bot cannot approve its own sensitive action")
+                # Presence of an approval_id is a sidecar claim, not
+                # truth: the host must verify a real approved
+                # decision. No verifier / verifier error / not
+                # approved all fail closed before any execution.
+                if self._approval_verifier is None:
+                    return self._refuse(
+                        req_id, kind, "approval_unverifiable",
+                        "no host approval verifier installed; refusing "
+                        "sensitive execution instead of trusting the "
+                        "claimed approval_id")
+                try:
+                    approved = self._approval_verifier(req)
+                except Exception:  # sanitised, fail closed
+                    return self._refuse(
+                        req_id, kind, "approval_unverifiable",
+                        "host approval verification failed")
+                if not approved:
+                    return self._refuse(
+                        req_id, kind, "approval_not_approved",
+                        "claimed approval is not an approved decision "
+                        "for this run")
+        if kind in _SPEND_KINDS:
+            # Budget gate before any spend/action (ruling: approval
+            # and budget pass the Python gate first). A missing or
+            # failing checker refuses; the handler never runs.
+            if self._budget_checker is None:
+                return self._refuse(
+                    req_id, kind, "budget_unverifiable",
+                    "no host budget checker installed; refusing "
+                    "instead of spending unverified")
+            try:
+                verdict = self._budget_checker(req)
+            except RuntimeContractError as exc:
+                return self._refuse(req_id, kind, exc.reason, str(exc))
+            except Exception:  # sanitised, fail closed
+                return self._refuse(
+                    req_id, kind, "budget_unverifiable",
+                    "host budget check failed")
+            allowed = (verdict.get("allowed") if isinstance(verdict, dict)
+                       else verdict)
+            if not allowed:
+                return self._refuse(
+                    req_id, kind, "budget_exceeded",
+                    "run budget exceeded; refusing before spend")
         handler = self._handlers.get(kind)
         if handler is None:
             return self._refuse(req_id, kind, "handler_unwired",
                                 f"host handler for {kind} not installed; "
                                 "refusing instead of faking")
         try:
-            result = handler({"space_id": self.space_id,
-                              "employee_id": self.employee_id,
-                              "payload": payload})
+            result = handler(req)
+        except RuntimeContractError as exc:
+            # Host-authored refusal (e.g. provider_unconfigured):
+            # reason passes through, message is host text that must
+            # never carry payload/secret values (handler contract).
+            return self._refuse(req_id, kind, exc.reason, str(exc))
         except Exception:  # sanitised: never echo payload/secret values
             return self._refuse(req_id, kind, "handler_error",
                                 f"host handler for {kind} failed")
+        try:
+            # Results travel back into the sidecar: a handler result
+            # carrying plaintext credential fields is refused whole,
+            # never forwarded (sidecar zero-credential invariant).
+            _scan_forbidden(result)
+        except RuntimeContractError as exc:
+            return self._refuse(req_id, kind, exc.reason,
+                                "host handler result refused: "
+                                "plaintext credential field")
         return {"type": "host.response", "id": req_id, "ok": True,
                 "result": result}

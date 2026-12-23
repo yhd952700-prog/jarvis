@@ -25,7 +25,7 @@
     "connection": {
       "service_id": "wordpress",
       "method": "application_password",
-      "connect_endpoint": "POST /v1/connection-center/wordpress/connect",
+      "connect_endpoint": "POST /v1/connect-apps/accounts/{account_id}/connect-wordpress",
       "validation": "GET wp-json/wp/v2/users/me (wordpress_adapter.connect)",
       "password_collected": false,
       "credential_ref": "connctr/wordpress",
@@ -38,7 +38,7 @@
     "approval": {
       "on_connect": "owner_enters_application_password",
       "on_first_run": "skill_runtime_first_run_approval",
-      "on_revoke": "POST /v1/connection-center/wordpress/revoke"
+      "on_revoke": "POST /v1/connect-apps/accounts/{account_id}/revoke"
     }
   }
 }

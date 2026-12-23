@@ -89,8 +89,9 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
   if (!snap.employees.length) {
     if (!snap.total && !snap.query)
       return (
-        <div className="empty-create">
-          <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
+        <div className="roster-empty-note">
+          <b>还没有员工</b>
+          <p>创建第一位员工后，他会出现在这里。</p>
         </div>
       );
     if (snap.query)
@@ -172,6 +173,9 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
   if (snap.emptyCreate)
     return (
       <div className="empty-create">
+        <h2 className="empty-welcome-t">欢迎来到贾维斯</h2>
+        <p className="empty-welcome-p">第一位员工将成为 CEO，管理所有空间负责人，向你汇报。</p>
+        <p className="empty-welcome-p">创建后，左边是员工，中间对话派活，右边看他的电脑、任务和成果。</p>
         <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
       </div>
     );

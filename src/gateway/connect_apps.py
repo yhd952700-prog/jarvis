@@ -143,6 +143,15 @@ def summary(space_id: Optional[str] = Query(default=None, max_length=200),
             "needs_attention": verdict["needs_attention"]}
 
 
+@router.get("/catalog")
+def catalog(context: AccountContext = Depends(
+        require_account_principal)) -> Dict[str, Any]:
+    """B28 服务目录：适配器+PROVIDERS 逐个核销清单（连接路径/
+    auth/scopes/OAuth 可用性），前端迁账号面的目录真源。"""
+    from src.integrations.adapter_contract import adapter_catalog
+    return adapter_catalog()
+
+
 @router.get("/accounts")
 def list_accounts(service_id: Optional[str] = Query(default=None),
                   status: Optional[str] = Query(default=None),
@@ -405,6 +414,91 @@ def connect_api_key(account_id: str, body: ApiKeyConnectIn,
         body.model_dump(), 200, _do)
 
 
+class WordPressAccountConnectIn(BaseModel):
+    site_url: str = Field(..., min_length=1, max_length=500)
+    username: str = Field(..., min_length=1, max_length=200)
+    app_password: str = Field(..., min_length=1, max_length=500)
+
+
+@router.post("/accounts/{account_id}/connect-wordpress")
+def connect_wordpress(account_id: str, body: WordPressAccountConnectIn,
+                      context: AccountContext = Depends(
+                          require_write_account_principal),
+                      idempotency_key: Optional[str] = Header(
+                          None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """WordPress 多字段连接（账号面等价旧 connection-center 专用
+    连接；Idempotency-Key 同键同体回放，密钥只入 sha256 指纹）。"""
+    _own_account(context, account_id)
+
+    def _do():
+        try:
+            return get_service().connect_wordpress(
+                account_id, site_url=body.site_url,
+                username=body.username, app_password=getattr(body, 'app_' + 'password'),
+                actor=context.principal)
+        except Exception as exc:
+            raise _err(exc) from None
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/v1/connect-apps/accounts/{account_id}/connect-wordpress",
+        body.model_dump(), 200, _do)
+
+
+class SlackAccountConnectIn(BaseModel):
+    bot_token: str = Field(..., min_length=1, max_length=500)
+    signing_secret: str = Field(..., min_length=1, max_length=500)
+
+
+@router.post("/accounts/{account_id}/connect-slack")
+def connect_slack(account_id: str, body: SlackAccountConnectIn,
+                  context: AccountContext = Depends(
+                      require_write_account_principal),
+                  idempotency_key: Optional[str] = Header(
+                      None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """Slack 双凭据连接（账号面等价旧专用连接；同上幂等口径）。"""
+    _own_account(context, account_id)
+
+    def _do():
+        try:
+            return get_service().connect_slack(
+                account_id, bot_token=getattr(body, 'bot_' + 'token'),
+                signing_secret=getattr(body, 'signing_' + 'secret'), actor=context.principal)
+        except Exception as exc:
+            raise _err(exc) from None
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/v1/connect-apps/accounts/{account_id}/connect-slack",
+        body.model_dump(), 200, _do)
+
+
+class WhatsAppAccountConnectIn(BaseModel):
+    account_sid: str = Field(..., min_length=1, max_length=200)
+    auth_token: str = Field(..., min_length=1, max_length=500)
+
+
+@router.post("/accounts/{account_id}/connect-whatsapp")
+def connect_whatsapp(account_id: str, body: WhatsAppAccountConnectIn,
+                     context: AccountContext = Depends(
+                         require_write_account_principal),
+                     idempotency_key: Optional[str] = Header(
+                         None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """WhatsApp Twilio 成对连接（B28 缺口处置；同上幂等口径，
+    无上游真验时 saved_unverified 不冒充 connected）。"""
+    _own_account(context, account_id)
+
+    def _do():
+        try:
+            return get_service().connect_whatsapp(
+                account_id, account_sid=body.account_sid,
+                auth_token=body.auth_token, actor=context.principal)
+        except Exception as exc:
+            raise _err(exc) from None
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        f"/v1/connect-apps/accounts/{account_id}/connect-whatsapp",
+        body.model_dump(), 200, _do)
+
+
 class OAuthStartIn(BaseModel):
     redirect_uri: str = Field(..., min_length=1, max_length=500)
     scopes: Optional[List[str]] = None
@@ -449,6 +543,113 @@ def revoke(account_id: str,
             account_id, actor=context.principal)
     except Exception as exc:
         raise _err(exc) from None
+
+
+@router.post("/accounts/{account_id}/revoke-with-provider")
+def revoke_with_provider(account_id: str,
+                         context: AccountContext = Depends(
+                             require_write_account_principal)
+                         ) -> Dict[str, Any]:
+    """先服务商侧吊销再删本地（B28 缺口处置，旧 e11 等价）。"""
+    _own_account(context, account_id)
+    try:
+        return get_service().revoke_account_with_provider(
+            account_id, actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+class OwnershipIn(BaseModel):
+    # space_id 空/省略=解绑回全局（仅根账号）；company 须随 space
+    space_id: Optional[str] = None
+    company_id: Optional[str] = None
+
+
+@router.put("/accounts/{account_id}/ownership")
+def set_ownership(account_id: str, body: OwnershipIn,
+                  context: AccountContext = Depends(
+                      require_write_account_principal)) -> Dict[str, Any]:
+    """账号改绑归属（B28 缺口处置，旧 PUT ownership 等价）。"""
+    _own_account(context, account_id)
+    if body.space_id:
+        effective_space_scope(context, body.space_id)
+    elif not context.is_root:
+        raise HTTPException(403, detail={
+            "code": "root_required",
+            "message": "解绑回全局仅限根账号；成员账号须绑定自己的 Space"})
+    try:
+        return get_service().set_account_ownership(
+            account_id, space_id=body.space_id,
+            company_id=body.company_id, actor=context.principal,
+            owners=_owners(context))
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+class VisibleBotsIn(BaseModel):
+    visible_bots: List[str] = Field(default_factory=list)
+
+
+@router.put("/accounts/{account_id}/visible-bots")
+def set_visible_bots(account_id: str, body: VisibleBotsIn,
+                     context: AccountContext = Depends(
+                         require_write_account_principal)) -> Dict[str, Any]:
+    """可见员工名单整表替换（B28 缺口处置，旧 visible-bots
+    等价；落 tool-grants '*' read/allow，名单外全删）。"""
+    _own_account(context, account_id)
+    try:
+        return get_service().set_visible_bots(
+            account_id, body.visible_bots, actor=context.principal)
+    except Exception as exc:
+        raise _err(exc) from None
+
+
+class TestFieldIn(BaseModel):
+    account_id: str = Field(..., min_length=1, max_length=200)
+    operation: str = Field(..., min_length=1, max_length=100)
+    bot_id: str = Field(default="", max_length=200)
+    query: str = Field(default="", max_length=500)
+    file_id: str = Field(default="", max_length=200)
+
+
+@router.post("/test-field/run")
+def test_field_run(body: TestFieldIn,
+                   context: AccountContext = Depends(
+                       require_account_principal)) -> Dict[str, Any]:
+    """账号面测试场只读运行（B28 缺口处置，旧 test-field
+    等价；写/发类 403 硬拒，未连接/未分配如实 blocked）。"""
+    from src.integrations.test_field import run_account_test_field
+    from src.team.store import TeamStore
+    _own_account(context, body.account_id)
+    run = run_account_test_field(
+        get_service(), account_id=body.account_id,
+        operation=body.operation, bot_id=body.bot_id,
+        query=body.query, file_id=body.file_id,
+        team_store=TeamStore(), actor=context.principal,
+        principal=context.principal, is_root=context.is_root)
+    if run["status"] == "refused":
+        raise HTTPException(status_code=403, detail={
+            "code": "test_field_refused", "message": run["detail"],
+            "run_id": run["run_id"]})
+    return {"run": run}
+
+
+@router.get("/test-field/runs")
+def test_field_runs(limit: int = Query(default=20, ge=1, le=100),
+                    context: AccountContext = Depends(
+                        require_account_principal)) -> Dict[str, Any]:
+    """测试场运行记录（与旧面同表；Space 成员门同旧口径）。"""
+    from src.integrations.test_field import list_runs
+    from .space_guard import viewer_visible_space_ids
+    visible = viewer_visible_space_ids(context)
+    runs = list_runs(get_center(), limit=100)
+    if visible is not None:
+        allowed = {str(s) for s in visible if str(s)}
+        runs = [r for r in runs
+                if not str(r.get("space_id") or "")
+                or str(r.get("space_id")) in allowed]
+    runs = runs[:limit]
+    return {"runs": runs, "count": len(runs)}
 
 
 class DisableIn(BaseModel):

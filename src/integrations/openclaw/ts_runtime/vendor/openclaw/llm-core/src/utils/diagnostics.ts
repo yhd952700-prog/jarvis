@@ -1,4 +1,4 @@
-import { Guard } from "typebox/guard";
+import { Guard } from "../../../../deps/typebox/build/guard/index.mjs";
 import type { AssistantMessage } from "../types.ts";
 
 export type ProviderRefusalReview = {

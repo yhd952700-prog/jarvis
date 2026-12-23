@@ -136,3 +136,89 @@ suite; python 5 direct-loaded, pytest sparse tree unavailable).
 `agent.step` remains 503 `runtime_not_wired` and the Python loop is
 not deleted until ruling acceptance: vendor dep sources in bundle,
 8 upstream suites green, true provider stream, Windows, pinned Node.
+
+## Vendor slice A (2026-12-23, branch openclaw-vendor-20261223)
+
+`typebox@1.4.5` + `libphonenumber-js@1.13.17` source closures are
+vendored in `vendor/deps/` (see `vendor/deps/README.md` for the exact
+registered subset, provenance integrity and placement ruling) and
+ship with the app tree (`src/`), never as `node_modules`. All bare
+`typebox` / `libphonenumber-js` specifiers in the vendored cores are
+rewritten to relative imports; the npm `dependencies` entries are
+removed from this package and the three core `package.json` files
+(dev-only `vitest`/`ws` remain for the upstream suites). Registered
+in `packaging/dual-engine-manifest.json` (`vendored_dependencies`),
+`compliance/DUAL-ENGINE-SBOM.json` + root SBOM, NOTICES section 8;
+payload gate `vendored_deps_problems` pins both trees by file count
++ tree sha256 and rejects bare specifiers / `node_modules`.
+Sidecar payload and its zero-dependency contract are unchanged;
+`agent.step` remains 503 `runtime_not_wired` and the Python loop is
+not deleted. Remaining acceptance: 8 upstream suites needing
+gateway/provider/run-node-script code, true provider stream,
+Windows real machine, pinned Node 24.24.0.
+
+Provider slice B (2026-12-23): `src/dual_engine/host_model_stream.py`
+is the real `model.stream` host handler -- provider resolved only in
+Python via Model Hub (`provider_for_agent`, vault-backed credential
+into Python memory only; sidecar-proposed `credential_ref` never
+selects a credential), text chunks only back. Dispatcher now also
+gates spend kinds on the host budget checker, verifies sensitive-tool
+approvals against the host approval verifier (claimed approval_id
+alone is not truth), validates `credential_ref` shape, and scans
+handler results for plaintext credential fields. Negatives green
+(python 15 passed; node 13). True provider stream is UNVERIFIED: no
+Hughes-connected Model Hub provider on the dev machine (Key decision
+is his); the env-gated acceptance test
+(`JARVIS_OPENCLAW_PROVIDER_ACCEPTANCE=1`) skips honestly until one is
+connected. `agent.step` stays 503.
+
+## 8-suites slice C (2026-12-23, OpenClaw acceptance restart)
+
+Audit: `JOURNAL-openclaw-8suites-audit-20261223.md` (programme dir).
+Result: upstream vitest 48/56 -> 52/56 files green (node v24.22.1
+local, pinned 24.24.0 still unverified; four newly green files run
+serially, 13 tests; agent-loop.retention child timed out once at the
+15s helper bound under host load ~20-35 and passed on single-file
+rerun, 9.5s -- load flake, bound kept at upstream semantics).
+
+- `agent-loop.prepare-arguments.test.ts`: import adapted to the
+  already-vendored `./errors.ts` (upstream plugin-sdk file is a pure
+  re-export of that class). Zero vendor, assertions unchanged.
+- Retention trio (`agent-loop.retention`, `truncate.retention`,
+  llm-core `event-stream`): `vendor/test/helpers/run-node-script.ts`
+  is a JARVIS-written minimal **test-only** helper (~110 lines,
+  `node --expose-gc` spawn, 64KB bounded output, 15s timeout,
+  abort-signal kill). The upstream helper was rejected: its closure
+  (managed-child-process + runtime-worker-url/daemon surface) is a
+  second process-management authority. The helper is not vendored
+  upstream code, is imported only by tests, and never ships in the
+  sidecar payload. Child entries verified directly: Node type
+  stripping covers the agent-core closure and the bare
+  `@openclaw/ai/event-stream` import resolves through the workspace
+  links when dev `node_modules` is installed (never committed).
+- Registered not-applicable (4, deliberately not green, no fake
+  build scripts, no provider/gateway/session vendoring):
+  1. `normalization-core/package-exports.test.ts` -- asserts the
+     upstream monorepo build layout (`dist/*.mjs`, `scripts.build`,
+     `packages/` cwd); the vendor form is intentionally src-direct
+     with no dist build. Tests layout, not vendored behaviour.
+  2. `agent-loop.degenerate-output.test.ts` -- needs the upstream
+     OpenAI-completions transport + provider layer (env-api-keys
+     reads Keys from env, conflicting with sidecar zero-credential /
+     Model Hub sole Key authority). Equivalent risk is covered by
+     the host model-stream contract tests + true provider stream
+     acceptance.
+  3. `agent-loop.responses-continuation.test.ts` -- provider-layer
+     Responses continuation/replay (+ model-catalog package);
+     belongs to Model Hub / host-callback acceptance, not vendoring.
+  4. `agent-loop.async-tools.test.ts` -- provider + gateway-client +
+     sessions/subagents/cron/bash registries, overlapping JARVIS
+     task/approval/Space sole authority. Async tool/yield semantics
+     are host tool-callback responsibility here; an adapted rewrite
+     is optional P2 only if it becomes an `agent.step` wiring gate,
+     and would be registered as adapted, not upstream-green.
+
+`agent.step` remains 503 `runtime_not_wired`; the four registrations
+are not wiring prerequisites. Remaining acceptance: true provider
+stream (Hughes Model Hub Key decision), Windows real machine,
+pinned Node 24.24.0, CI full tree.

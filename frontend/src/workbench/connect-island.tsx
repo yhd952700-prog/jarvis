@@ -13,6 +13,8 @@
 import React, { useRef, useState } from "react";
 import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
+import { ActionPanel, type OrgActionFn } from "./org-stage-island";
+import { F_CONNECT_ACTIONS } from "./iface-f-actions";
 
 export interface ConnectModel {
   id: string; pk: string; isGlobal: boolean; isFallback: boolean;
@@ -75,6 +77,8 @@ export interface ConnectBridge {
   // (backend state verbatim, secrets redacted by host); keys in the form
   // are memory-only and cleared by the island after each action.
   onModelExtra?(action: string, form: Record<string, string>): Promise<string>;
+  // iface338 F: local-model weights/offline management panel.
+  onFAction?: OrgActionFn;
 }
 
 // Wizard state machine (Paperclip ConnectionSetupFlow shape): choose a path,
@@ -597,6 +601,10 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         <ProviderCard key={p.id} p={p} snap={snap} bridge={bridge} />
       ))}
       <ModelExtraCard snap={snap} bridge={bridge} />
+      {snap.live && bridge.onFAction && (
+        <ActionPanel title="本地模型与离线管理" actions={F_CONNECT_ACTIONS}
+          onAction={bridge.onFAction} />
+      )}
     </>
   );
 }

@@ -142,14 +142,22 @@ def test_deletion_gate_requires_full_window_zero_hits(
     )
 
     monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
+    # B5 分片C 收紧：ready 须持久账本证据（内存零命中重启即遗忘），
+    # 本例以账本文件落观察窗，满窗判定口径不变。
+    monkeypatch.setenv(
+        "JARVIS_LEGACY_CONSOLE_OBSERVATION_FILE",
+        str(tmp_path / "legacy-observation.json"))
     app = _app(tmp_path)
     # 窗口不足：零命中也不 ready。
     gate = legacy_console_observation(app)["deletion_gate"]
     assert gate["ready"] is False
     assert gate["status"] == "blocked_window"
-    # 满窗 + 旧包在位 + 双归零才 ready。
+    # 满窗 + 旧包在位 + 双归零 + 持久账本才 ready。
     app.state.legacy_console_observation_started_at = (
         time.time() - LEGACY_OBSERVATION_MIN_WINDOW_S - 1)
+    from src.gateway.console_static import _save_observation_ledger
+
+    _save_observation_ledger(app)
     observation = legacy_console_observation(app)
     assert observation["offline_unknown"] is False
     assert observation["deletion_gate"]["ready"] is True

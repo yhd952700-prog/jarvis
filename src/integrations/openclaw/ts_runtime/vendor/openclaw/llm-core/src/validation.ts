@@ -1,10 +1,10 @@
 import { parseLocalSchemaRefPointer } from "@openclaw/normalization-core/json-schema";
 import { parseStrictFiniteNumber } from "@openclaw/normalization-core/number-coercion";
 import { filterStringEntries } from "@openclaw/normalization-core/string-normalization";
-import { Compile } from "typebox/compile";
-import type { TLocalizedValidationError } from "typebox/error";
-import { CheckContext, CheckSchema, Pointer, Stack } from "typebox/schema";
-import { Convert, Errors } from "typebox/value";
+import { Compile } from "../../../deps/typebox/build/compile/index.mjs";
+import type { TLocalizedValidationError } from "../../../deps/typebox/build/error/index.mjs";
+import { CheckContext, CheckSchema, Pointer, Stack } from "../../../deps/typebox/build/schema/index.mjs";
+import { Convert, Errors } from "../../../deps/typebox/build/value/index.mjs";
 import { getRuntimeExecutionProfile } from "../../../standalone-runtime-profile.mjs";
 import type { Tool, ToolCall } from "./types.ts";
 

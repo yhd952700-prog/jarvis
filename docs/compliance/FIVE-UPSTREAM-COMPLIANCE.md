@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c91dd7ecfc19a2ed4b27c5082649d70e`, 155956 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d364ec243fa86dd6daf352c8219f2020`, 157098 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4605,6 +4605,28 @@ SOFTWARE.
   refused); JARVIS pkce-verifier-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/multipart-form-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC multipart.form
+  under the global_legacy envelope (payload
+  space_id/multipart_form_space_id cross-space claim
+  refused); JARVIS multipart-form-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/canary-gate-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC canary.gate
+  under the global_legacy envelope (payload
+  space_id/canary_gate_space_id cross-space claim
+  refused); JARVIS canary-gate-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/date-shape-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -4717,7 +4739,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5b35a1c21da560cd5b9a77d37a722910`, 368612 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `bf76646d8e7e32ae529c8e14f74ee4f9`, 372197 bytes, verbatim)
 
 ````json
 {
@@ -9098,6 +9120,52 @@ SOFTWARE.
         "src/common/pkce.py"
       ],
       "wiring_status": "wired default on: pkce-verifier judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated multipart-form verdict)",
+      "jarvis_path": "src/dual_engine/multipart_form_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/multipart_form_judgement.py",
+        "sidecar/src/multipart-form-judgement.ts",
+        "src/common/multipart_form.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 205th batch A (2026-12-23): multipart-form judgement (empty field set refused, per-field name/value-kind/filename/content-type shape checks in legacy order, top-level Content-Disposition filename NUL gate) moved to TS sole authority sidecar/src/multipart-form-judgement.ts (IPC multipart.form, global_legacy envelope); Python judgement in src/common/multipart_form.py deleted, adapter probes in old order staged per field and extracts typed facts only, field names/filenames/values/content-type text never cross IPC, requests-toolbelt encoding stays local, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/multipart-form-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/multipart_form.py"
+      ],
+      "wiring_status": "wired default on: multipart-form judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated canary-gate verdict)",
+      "jarvis_path": "src/dual_engine/canary_gate_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/canary_gate_judgement.py",
+        "sidecar/src/canary-gate-judgement.ts",
+        "src/common/canary_gate.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 206th batch A (2026-12-23): canary-gate judgement (rollout_pct non-bool number in 0..100, error_rate/max_error_rate/samples/min_samples each non-bool number >= 0 in legacy order, insufficient samples holds, error rate above gate rolls back, otherwise promotes, bypasses_release_gate always false) moved to TS sole authority sidecar/src/canary-gate-judgement.ts (IPC canary.gate, global_legacy envelope); Python judgement in src/common/canary_gate.py deleted, adapter probes in old order staged rollout-first then all four decide fields and extracts typed facts only, channel names never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/canary-gate-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/canary_gate.py"
+      ],
+      "wiring_status": "wired default on: canary-gate judgement"
     },
     {
       "dependencies_introduced": [],

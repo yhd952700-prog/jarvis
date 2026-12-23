@@ -511,7 +511,12 @@ _NODE_SPECIFIER_RE = re.compile(r"node:[a-z0-9_]+(?:/[a-z0-9_]+)?")
 #: NOTICE/SBOM as the Hermes hardline port; every other shipped
 #: core must be reachable from server.ts (sixteenth C) or it is
 #: unregistered dead code riding the payload.
-_TEST_ONLY_CORES = {"src/security/command-hardline.ts"}
+_TEST_ONLY_CORES = {"src/security/command-hardline.ts",
+                    # OpenClaw host reverse-callback proxy
+                    # (2026-12-23 ruling (a)): test-only until
+                    # agent.step wiring acceptance; not
+                    # reachable from server.ts by design.
+                    "src/runtime/host-callback.ts"}
 
 
 
@@ -1001,6 +1006,8 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-byte-format-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-byte-format-judgement'),
     ('paperclip-csv-guard-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-csv-guard-judgement'),
     ('paperclip-pkce-verifier-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-pkce-verifier-judgement'),
+    ('paperclip-multipart-form-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-multipart-form-judgement'),
+    ('paperclip-canary-gate-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-canary-gate-judgement'),
     ('paperclip-date-shape-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-date-shape-judgement'),
     ('paperclip-deep-research-tool-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-deep-research-tool-judgement'),
     ('paperclip-plugin-tool-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-plugin-tool-judgement'),
@@ -1019,7 +1026,148 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-aggregate-result', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-aggregate-result'),
     ('openclaw-utf16-slice', '66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b', 'MIT', 'upstream_core_port', 'append', 'openclaw/dual-engine-utf16-slice'),
     ('jarvis-go-engine', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-go-engine'),
+    ('typebox', '1.4.5', 'MIT', 'vendored_dependency', 'append', 'typebox'),
+    ('libphonenumber-js', '1.13.17', 'MIT', 'vendored_dependency', 'append', 'libphonenumber-js'),
 }
+
+
+#: Vendored runtime dependencies (OpenClaw vendor slice A,
+#: 2026-12-23): typebox/libphonenumber-js sources ship with the
+#: app tree beside the OpenClaw cores, never as node_modules.
+#: Each tree is pinned by file count + tree sha256 over sorted
+#: "relpath\\0file-sha256" lines; a coordinated drift of the
+#: sources, manifest and SBOM still fails here until this
+#: registry moves in the same batch.
+_VENDORED_DEPS = {
+    "typebox": {
+        "version": "1.4.5",
+        "root": "src/integrations/openclaw/ts_runtime/vendor/deps/typebox",
+        "files": 1371,
+        "tree_sha256": (
+            "752b6d4d69efc18f0ffc97ca6029e25e1b5e3101feb7c0a6d7430c9"
+            "1637d330b"),
+    },
+    "libphonenumber-js": {
+        "version": "1.13.17",
+        "root": (
+            "src/integrations/openclaw/ts_runtime/vendor/deps/"
+            "libphonenumber-js"),
+        "files": 97,
+        "tree_sha256": (
+            "6b6165a131da1c6cde230340c7b34ea842ddfd505130e96c5815a55"
+            "2e671c43b"),
+    },
+}
+_BARE_DEP_SPECIFIER_RE = re.compile(
+    r"""["'](?:typebox|libphonenumber-js)(?:/[^"']*)?["']""")
+_RELATIVE_SPECIFIER_RE = re.compile(
+    r"""(?:from|import)\s*\(?\s*["'](\.[^"']+)["']""")
+
+
+def vendored_deps_problems(source_root: Path) -> list[str]:
+    """Vendored dep trees exact (OpenClaw vendor slice A).
+
+    Skipped only where the ts_runtime tree is absent (payload
+    surfaces that never carried it); where present, each tree
+    must match its registered count/tree hash, carry no
+    node_modules/symlink/test file, its package.json must name
+    the pinned version, every relative import inside the deps
+    must resolve, and the OpenClaw cores must not reintroduce
+    bare typebox/libphonenumber-js specifiers (which would
+    silently require node_modules at runtime).
+    """
+    source_root = Path(source_root)
+    ts_runtime = (source_root / "src" / "integrations" /
+                  "openclaw" / "ts_runtime")
+    if not ts_runtime.is_dir():
+        return []
+    problems: list[str] = []
+    for name, registered in _VENDORED_DEPS.items():
+        root = source_root / registered["root"]
+        if not root.is_dir() or root.is_symlink():
+            problems.append(
+                f"vendored dependency {name} tree missing: "
+                f"{registered['root']}")
+            continue
+        files = []
+        for path in sorted(root.rglob("*")):
+            rel = path.relative_to(root).as_posix()
+            if "node_modules" in path.relative_to(root).parts:
+                if path.is_file() or path.is_symlink():
+                    problems.append(
+                        f"vendored dependency {name} contains "
+                        f"node_modules: {rel}")
+                continue
+            if path.is_symlink():
+                problems.append(
+                    f"vendored dependency {name} contains "
+                    f"symlink: {rel}")
+            elif path.is_file():
+                if re.search(r"\.(test|spec)\.[cm]?[tj]sx?$", rel):
+                    problems.append(
+                        f"vendored dependency {name} contains "
+                        f"test file: {rel}")
+                files.append(rel)
+            elif not path.is_dir():
+                problems.append(
+                    f"vendored dependency {name} contains "
+                    f"non-regular file: {rel}")
+        digest = hashlib.sha256()
+        for rel in sorted(files):
+            digest.update(
+                f"{rel}\0{_sha256(root / rel)}\n".encode())
+        if len(files) != registered["files"] or \
+                digest.hexdigest() != registered["tree_sha256"]:
+            problems.append(
+                f"vendored dependency {name} tree drift: "
+                f"{len(files)} files (registered "
+                f"{registered['files']}), tree sha256 "
+                f"{digest.hexdigest()} != registered "
+                f"{registered['tree_sha256']}")
+        package = _load_json(
+            root / "package.json", problems,
+            f"vendored dependency {name} package.json")
+        if package is not None and (
+                package.get("name") != name or
+                package.get("version") != registered["version"] or
+                package.get("license") != "MIT"):
+            problems.append(
+                f"vendored dependency {name} package.json "
+                "identity drift (name/version/license)")
+        for rel in files:
+            if not rel.endswith((".mjs", ".js")):
+                continue
+            try:
+                text = (root / rel).read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                problems.append(
+                    f"vendored dependency {name} file not "
+                    f"valid UTF-8: {rel}")
+                continue
+            for match in _RELATIVE_SPECIFIER_RE.finditer(text):
+                target = posixpath.normpath(posixpath.join(
+                    posixpath.dirname(rel), match.group(1)))
+                if target.startswith("../") or \
+                        not (root / target).is_file():
+                    problems.append(
+                        f"vendored dependency {name} unresolved "
+                        f"relative import {match.group(1)!r} "
+                        f"in {rel}")
+    cores = ts_runtime / "vendor" / "openclaw"
+    if cores.is_dir():
+        for path in sorted(cores.rglob("*.ts")):
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                continue
+            if _BARE_DEP_SPECIFIER_RE.search(text):
+                problems.append(
+                    "OpenClaw core reintroduced bare vendored-dep "
+                    "specifier (node_modules would be required): "
+                    f"{path.relative_to(source_root).as_posix()}")
+    return problems
 
 
 def validate_sbom_registration(
@@ -1154,6 +1302,8 @@ def validate_sbom_registration(
                     ("cpython", "PSF-2.0"),
                     ("jarvis-node-sidecar", "Proprietary"),
                     ("jarvis-go-engine", "Proprietary"),
+                    ("typebox", "MIT"),
+                    ("libphonenumber-js", "MIT"),
                 ) if name == prefix or name.startswith(prefix + "-")),
                 None)
             if expected_license is None or \
@@ -1190,7 +1340,8 @@ def validate_sbom_registration(
                     "runtime", "first_party",
                     "upstream_core_port",
                     "upstream_security_port",
-                    "upstream_governance_model") or \
+                    "upstream_governance_model",
+                    "vendored_dependency") or \
                 any(field in entry and not (
                     isinstance(entry[field], str)
                     and entry[field].strip())
@@ -1219,7 +1370,8 @@ def validate_sbom_registration(
                 not re.fullmatch(
                     r"\d+\.\d+\.\d+"
                     if entry.get("type") in (
-                        "runtime", "first_party")
+                        "runtime", "first_party",
+                        "vendored_dependency")
                     else r"[0-9a-f]{40}",
                     str(entry.get("version") or "")) or \
                 not (entry.get("sbom_component_name") == name
@@ -1249,6 +1401,9 @@ def validate_sbom_registration(
             "cpython": ({"runtime"}, "already_registered_native"),
             "jarvis-node-sidecar": ({"first_party"}, "append"),
             "jarvis-go-engine": ({"first_party"}, "append"),
+            "typebox": ({"vendored_dependency"}, "append"),
+            "libphonenumber-js": (
+                {"vendored_dependency"}, "append"),
         }.get(name, (
             {"upstream_core_port", "upstream_security_port",
              "upstream_governance_model"}, "append"))
@@ -1487,6 +1642,11 @@ def validate_sbom_registration(
                 problems.append(
                     "总 SBOM cpython 版本与 manifest python "
                     "钉版不一致")
+    # Vendored dep trees (OpenClaw vendor slice A): manifest /
+    # SBOM registration above proves the paperwork agrees; the
+    # shipped sources themselves must match the registered
+    # trees where the ts_runtime tree is in place.
+    problems.extend(vendored_deps_problems(source_root))
 
     return problems
 
@@ -1510,7 +1670,10 @@ def payload_registration_dir_problems(
                        "dual-engine-manifest.prev.json",
                        # restic 钉版清单随包必备（stage_payload
                        # REQUIRED_PAYLOAD_FILES），同为登记件。
-                       "restic-manifest.json"}),
+                       "restic-manifest.json",
+                       # activepieces 钉版清单随包必备（B15），
+                       # 同为登记件。
+                       "activepieces-manifest.json"}),
         ("compliance", {"DUAL-ENGINE-SBOM.json"}),
     )
     for rel_dir, allowed in surfaces:

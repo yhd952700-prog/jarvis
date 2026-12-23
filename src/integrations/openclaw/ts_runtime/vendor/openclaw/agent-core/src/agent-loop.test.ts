@@ -1,7 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 import { createAssistantMessageEventStream } from "@openclaw/ai/event-stream";
 import { providerToolResultObserver } from "@openclaw/ai/internal/shared";
-import { Type } from "typebox";
+import { Type } from "../../../deps/typebox/build/index.mjs";
 import { describe, expect, it, vi } from "vitest";
 import { createDeferred } from "../../../test/helpers/promise.ts";
 import { runAgentLoop, runAgentLoopContinue } from "./agent-loop.ts";

@@ -57,7 +57,8 @@ def _pinned_version(v: Any) -> Version | None:
 #: 放行，清单面漂移无门；新增字段须同步改这里（fail-closed）。
 _EXACT_KEYS = {
     "manifest": {"schema_version", "python", "node", "sidecar",
-                 "bundling", "upgrade", "authority", "sbom"},
+                 "bundling", "upgrade", "authority",
+                 "vendored_dependencies", "sbom"},
     "python": {"version", "license", "note"},
     "node": {"version", "license", "engines", "source",
              "payload_executable", "payload_license", "pin_surfaces",
@@ -121,6 +122,42 @@ def _tuple_field(value: Any) -> tuple:
 #: in one commit, fail-closed until then.
 PINNED_NODE_VERSION_TEXT = "24.24.0"
 PINNED_SIDECAR_VERSION_TEXT = "1.0.0"
+
+#: Vendored runtime dependencies (OpenClaw vendor slice A,
+#: 2026-12-23): typebox/libphonenumber-js sources ship with the
+#: app tree beside their consumer, never as node_modules and
+#: never as sidecar npm dependencies. Exact registration --
+#: name/version/license/path/license_file/integrity -- so a
+#: re-pin or path drift fails closed until validator, manifest,
+#: SBOM, NOTICES and the payload tree hash move in one batch.
+PINNED_VENDORED_DEPENDENCIES = (
+    {
+        "name": "typebox",
+        "version": "1.4.5",
+        "license": "MIT",
+        "path": "src/integrations/openclaw/ts_runtime/vendor/deps/typebox",
+        "license_file": (
+            "src/integrations/openclaw/ts_runtime/vendor/licenses/"
+            "typebox-LICENSE.txt"),
+        "integrity": (
+            "sha512-cRcb2hVtmv4XEQlXpKsEHYAjCHMKrhl1DFnCR50JiqUsd54OGk"
+            "ipWGgeedUVbAzBlbIFnQN9AULbcIe2mRuVnA=="),
+    },
+    {
+        "name": "libphonenumber-js",
+        "version": "1.13.17",
+        "license": "MIT",
+        "path": (
+            "src/integrations/openclaw/ts_runtime/vendor/deps/"
+            "libphonenumber-js"),
+        "license_file": (
+            "src/integrations/openclaw/ts_runtime/vendor/licenses/"
+            "libphonenumber-js-LICENSE.txt"),
+        "integrity": (
+            "sha512-V92dxRHhYTsHF5B6IjR8rtKW6qL7xKuERPFFqZt7XQl8A+Nikb"
+            "wEzjhxGpM+R6JnWjaL7/wokWSdTG/eyYAscQ=="),
+    },
+)
 
 
 def validate_manifest(manifest: Any) -> list[str]:
@@ -354,6 +391,26 @@ def validate_manifest(manifest: Any) -> list[str]:
                 type(AUTHORITY_DECLARATION[key]):
             errors.append(f"authority.{key} must be "
                           f"{AUTHORITY_DECLARATION[key]!r}")
+
+    vendored = manifest.get("vendored_dependencies")
+    if not isinstance(vendored, list) or \
+            len(vendored) != len(PINNED_VENDORED_DEPENDENCIES):
+        errors.append(
+            "vendored_dependencies must register exactly the "
+            "pinned vendored set (typebox, libphonenumber-js)")
+    else:
+        for entry, pinned in zip(
+                vendored, PINNED_VENDORED_DEPENDENCIES):
+            if not isinstance(entry, Mapping) or \
+                    set(entry) != set(pinned) | {"note"} or \
+                    any(entry.get(key) != value
+                        for key, value in pinned.items()) or \
+                    not _nonblank(entry.get("note")):
+                errors.append(
+                    "vendored_dependencies entry must match the "
+                    f"pinned registration for {pinned['name']!r} "
+                    "(name/version/license/path/license_file/"
+                    "integrity exact, note non-blank)")
 
     sbom = _section(manifest, "sbom", errors)
     _exact_keys("sbom", sbom, errors)

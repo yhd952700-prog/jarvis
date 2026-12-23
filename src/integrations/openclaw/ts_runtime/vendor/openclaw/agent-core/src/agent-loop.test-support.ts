@@ -8,7 +8,7 @@ import type {
   Message,
   UserMessage,
 } from "@openclaw/llm-core";
-import { Type } from "typebox";
+import { Type } from "../../../deps/typebox/build/index.mjs";
 import { makeProviderModel } from "../../ai/src/providers/provider-model.test-support.ts";
 import { createAssistantOutput } from "../../ai/src/transports/assistant-output.ts";
 import { runAgentLoop } from "./agent-loop.ts";

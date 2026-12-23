@@ -137,6 +137,25 @@ globalThis.fetch = async (url, opts = {}) => {
           ownership: { scope: "global_legacy", space_id: null,
             company_id: null, agent_id: null, isolated: false } }] },
     ] };
+  } else if (u.endsWith("/v1/connect-apps/catalog")) {
+    payload = { services: [
+      { service_id: "notion", display_name: "Notion" },
+      { service_id: "github", display_name: "GitHub" }] };
+  } else if (u.includes("/v1/connect-apps/accounts?service_id=")) {
+    const sid = decodeURIComponent(u.split("service_id=")[1].split("&")[0]);
+    payload = { accounts: [{ account_id: "acct-" + sid, service_id: sid,
+      status: "connected", verified: true,
+      space_id: sid === "github" ? "space-a" : "space-b",
+      company_id: sid === "github" ? "co-a" : "co-b",
+      updated_at: 1 }], count: 1 };
+  } else if (u.includes("/v1/connect-apps/accounts")) {
+    payload = { accounts: [
+      { account_id: "acct-notion", service_id: "notion",
+        status: "connected", verified: true, space_id: "space-b",
+        company_id: "co-b", updated_at: 1 },
+      { account_id: "acct-github", service_id: "github",
+        status: "connected", verified: true, space_id: "space-a",
+        company_id: "co-a", updated_at: 1 }], count: 2 };
   } else if (u.includes("/oauth/start")) {
     payload = { authorization_url: "https://example.invalid/auth",
       state: "st-1",
@@ -221,21 +240,26 @@ console.log(JSON.stringify(out));
     assert any("/oauth/refresh?space_id=space-a" in u for u in urls)
     assert any("/test-connection?space_id=" in u for u in urls)
     assert any("/discover-models?space_id=space-a" in u for u in urls)
-    assert any(u.endswith("/v1/connection-center?space_id=space-b")
+    # B28 界面迁片A：列表 catalog+accounts 合并，详情/写操作解析账号
+    assert any(u.endswith("/v1/connect-apps/catalog") for u in urls)
+    assert any("/v1/connect-apps/accounts?space_id=space-b" in u
                for u in urls)
-    assert any(u.endswith("/v1/connection-center/notion?space_id=space-b")
+    assert any("/v1/connect-apps/accounts?service_id=notion" in u
                for u in urls)
-    revoke = next(b for (m, u), b in calls.items() if "/revoke" in u)
-    assert revoke == {"space_id": "space-b"}
-    visible = next(b for (m, u), b in calls.items() if "/visible-bots" in u)
-    assert visible["space_id"] == "space-b"
+    assert not any("/v1/connection-center" in u for u in urls)
+    revoke = next(b for (m, u), b in calls.items()
+                  if u.endswith("/accounts/acct-notion/revoke"))
+    assert revoke == {}
+    visible = next(b for (m, u), b in calls.items()
+                   if u.endswith("/accounts/acct-notion/visible-bots"))
+    assert visible == {"visible_bots": ["bot-1"]}
     own_put = next((u, b) for (m, u), b in calls.items()
                    if m == "PUT" and "/ownership" in u)
-    assert "visible_space_id=space-b" in own_put[0]
+    assert own_put[0].endswith("/accounts/acct-notion/ownership")
     assert own_put[1] == {"space_id": "space-a", "company_id": "co-a"}
     conn_oauth = next(b for (m, u), b in calls.items()
-                      if "/connection-center/github/oauth/start" in u)
-    assert conn_oauth["space_id"] == "space-a"
+                      if u.endswith("/accounts/acct-github/oauth/start"))
+    assert conn_oauth["redirect_uri"] == "http://127.0.0.1/cb"
     assert any(u.endswith("/v1/vault/entries?space_id=space-a")
                for u in urls)
     vault_create = next(b for (m, u), b in calls.items()

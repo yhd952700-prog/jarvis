@@ -563,13 +563,18 @@ WRITE_CALLS: dict[Site, str] = {
     (('pages/Computers.tsx', 'POST', '/v1/sync/run', 'json', frozenset({'peer'}))): 'subset',
     (('pages/Settings.tsx', 'POST', '/v1/sync/enable', 'json', frozenset({'enabled'}))): 'exact',
     (('pages/Settings.tsx', 'POST', '/v1/sync/run', 'json', frozenset({'peer'}))): 'subset',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start', 'json', frozenset({'agent_id', 'company_id', 'redirect_uri', 'scopes', 'space_id'}))): 'subset',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/${encodeURIComponent(serviceId)}/revoke', 'none', frozenset())): 'empty',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/notion/connect', 'json', frozenset({'agent_id', 'company_id', 'space_id', 'token', 'visible_bots'}))): 'subset',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/slack/connect', 'json', frozenset({'agent_id', 'bot_token', 'company_id', 'signing_secret', 'space_id', 'visible_bots'}))): 'subset',
-    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connection-center/wordpress/connect', 'json', frozenset({'agent_id', 'app_password', 'company_id', 'site_url', 'space_id', 'username', 'visible_bots'}))): 'subset',
-    (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connection-center/${encodeURIComponent(serviceId)}/ownership', 'json', frozenset({'agent_id', 'company_id', 'space_id'}))): 'subset',
-    (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots', 'json', frozenset({'space_id', 'visible_bots'}))): 'subset',
+    # B28 界面迁移：ConnectionsPage 旧单条目面 7 写点迁账号面
+    # /v1/connect-apps（建账号 + connect-*/oauth/start/revoke/
+    # ownership/visible-bots 共 8 点；员工选择落 visible-bots，
+    # 账号面无 agent 归属字段）。
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connect-apps/accounts', 'json', frozenset({'company_id', 'service_id', 'space_id'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/connect-api-key', 'json', frozenset({'api_key'}))): 'subset',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/connect-slack', 'json', frozenset({'bot_token', 'signing_secret'}))): 'exact',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/connect-wordpress', 'json', frozenset({'app_password', 'site_url', 'username'}))): 'exact',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/oauth/start', 'json', frozenset({'redirect_uri', 'scopes'}))): 'exact',
+    (('pages/ConnectionsPage.tsx', 'POST', '/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/revoke', 'none', frozenset())): 'empty',
+    (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/ownership', 'json', frozenset({'company_id', 'space_id'}))): 'exact',
+    (('pages/ConnectionsPage.tsx', 'PUT', '/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/visible-bots', 'json', frozenset({'visible_bots'}))): 'exact',
     (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/emergency-stop', 'json', frozenset({'reason'}))): 'subset',
     (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/emergency-stop/clear', 'none', frozenset())): 'empty',
     (('pages/GovernancePage.tsx', 'POST', '/v1/governance/control/pause', 'json', frozenset({'reason', 'scope', 'target'}))): 'exact',

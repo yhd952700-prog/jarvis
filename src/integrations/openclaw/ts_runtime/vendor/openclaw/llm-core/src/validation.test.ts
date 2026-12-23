@@ -1,5 +1,5 @@
-import { Type, type TSchema } from "typebox";
-import { Settings } from "typebox/system";
+import { Type, type TSchema } from "../../../deps/typebox/build/index.mjs";
+import { Settings } from "../../../deps/typebox/build/system/index.mjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeExecutionProfile } from "../../../standalone-runtime-profile.mjs";
 import type { Tool } from "./types.ts";

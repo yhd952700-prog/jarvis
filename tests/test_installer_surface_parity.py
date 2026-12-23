@@ -2045,10 +2045,10 @@ def test_nsi_required_file_check_does_not_abort_when_present() -> None:
     checks = re.findall(
         r'\$\{IfNot\} \$\{FileExists\} "\$INSTDIR\\([^"]+)"', block
     )
-    assert len(checks) == 19, f"NSI 必备文件结构化核对须 19 项，实测 {checks}"
+    assert len(checks) == 25, f"NSI 必备文件结构化核对须 25 项，实测 {checks}"
     # 每项缺失才弹窗+中止，且 EndIf 收尾（存在时整段跳过继续收尾）。
-    assert block.count("${EndIf}") == 19
-    assert block.count("Abort") == 19
+    assert block.count("${EndIf}") == 25
+    assert block.count("Abort") == 25
     # 哈希清单在位核对同口径，且在写卸载入口/收尾 PS1 之前。
     manifest = '${IfNot} ${FileExists} "$INSTDIR\\install-manifest.json"'
     assert manifest in NSI, "NSI install-manifest.json 核对未结构化"
@@ -13356,4 +13356,205 @@ def test_password_vault_tool_data_roots_rejected_all_faces() -> None:
     preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，密码保险库数据根"
+        "数据目录被绕过")
+
+
+def test_crypto_wallet_tool_data_roots_rejected_all_faces() -> None:
+    """205C: crypto wallet tool data roots, all faces.
+
+    %APPDATA%\\Exodus (encrypted wallet, assets and
+    account state), %APPDATA%\\Electrum (wallet files,
+    keys and settings), %APPDATA%\\Ledger Live
+    (accounts, devices and settings) and
+    %APPDATA%\\Sparrow (wallets, keystores and
+    settings) are in no exact set on any face. Chosen
+    as program, data or backup dir, recursive
+    deletion removes wallet files, keys and account
+    state, with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百零五批 C" in text, (
+            f"{face} 加密货币钱包数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\exodus",
+        "c:\\users\\u\\appdata\\roaming\\electrum",
+        "c:\\users\\u\\appdata\\roaming\\ledger live",
+        "c:\\users\\u\\appdata\\roaming\\sparrow",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\Exodus")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\Electrum\\")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\Ledger Live")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\Sparrow")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\Exodus\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\Electrum\\JarvisData")
+    assert not is_root("D:\\Ledger Live")
+    assert not is_root("D:\\Sparrow")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Exodus"),
+        ("{userappdata}", "Electrum"),
+        ("{userappdata}", "Ledger Live"),
+        ("{userappdata}", "Sparrow"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺加密货币钱包数据根 "
+                f"{const} {leaf}")
+        assert "加密货币钱包数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Exodus"),
+        ("APPDATA", "Electrum"),
+        ("APPDATA", "Ledger Live"),
+        ("APPDATA", "Sparrow"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺加密货币钱包数据根 "
+                f"{env} {leaf}")
+        assert "加密货币钱包数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百零五批 C" in macro
+    for var, leaf in (
+            ("$R3", "Exodus"),
+            ("$R3", "Electrum"),
+            ("$R3", "Ledger Live"),
+            ("$R3", "Sparrow")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 加密货币钱包数据根宏缺 {var} {leaf}")
+    assert "加密货币钱包数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，加密货币钱包数据根"
+        "数据目录被绕过")
+
+
+
+def test_vpn_client_data_roots_rejected_all_faces() -> None:
+    """206C: VPN client data roots, all faces.
+
+    %LOCALAPPDATA%\\Mullvad VPN (daemon settings and
+    gui_settings.json), %LOCALAPPDATA%\\NordVPN (app
+    cache, account and settings state),
+    %LOCALAPPDATA%\\ProtonVPN (app logs, session and
+    settings) and %LOCALAPPDATA%\\ExpressVPN (app
+    logs, account and settings state) are in no exact
+    set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes VPN
+    account, session and settings state, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百零六批 C" in text, (
+            f"{face} VPN客户端数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\mullvad vpn",
+        "c:\\users\\u\\appdata\\local\\nordvpn",
+        "c:\\users\\u\\appdata\\local\\protonvpn",
+        "c:\\users\\u\\appdata\\local\\expressvpn",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\Users\\u\\AppData\\Local\\Mullvad VPN")
+    assert is_root("C:\\Users\\u\\AppData\\Local\\NordVPN\\")
+    assert is_root("C:\\Users\\u\\AppData\\Local\\ProtonVPN")
+    assert is_root("C:\\Users\\u\\AppData\\Local\\ExpressVPN")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Local\\Mullvad VPN\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Local\\NordVPN\\JarvisData")
+    assert not is_root("D:\\ProtonVPN")
+    assert not is_root("D:\\ExpressVPN")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "Mullvad VPN"),
+        ("{localappdata}", "NordVPN"),
+        ("{localappdata}", "ProtonVPN"),
+        ("{localappdata}", "ExpressVPN"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺VPN客户端数据根 "
+                f"{const} {leaf}")
+        assert "VPN客户端数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("LOCALAPPDATA", "Mullvad VPN"),
+        ("LOCALAPPDATA", "NordVPN"),
+        ("LOCALAPPDATA", "ProtonVPN"),
+        ("LOCALAPPDATA", "ExpressVPN"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺VPN客户端数据根 "
+                f"{env} {leaf}")
+        assert "VPN客户端数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百零六批 C" in macro
+    for var, leaf in (
+            ("$R4", "Mullvad VPN"),
+            ("$R4", "NordVPN"),
+            ("$R4", "ProtonVPN"),
+            ("$R4", "ExpressVPN")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI VPN客户端数据根宏缺 {var} {leaf}")
+    assert "VPN客户端数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，VPN客户端数据根"
         "数据目录被绕过")

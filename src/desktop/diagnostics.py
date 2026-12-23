@@ -218,6 +218,12 @@ _INSTALL_REQUIRED_ENTRIES = (
     ("runtime-agent-desktop/agent-desktop.exe", "file"),
     ("runtime-agent-desktop/LICENSE", "file"),
     ("packaging/agent-desktop-manifest.json", "file"),
+    # Activepieces piece 运行时随包三件（B15）：钉版 piece
+    # node_modules + runner + 钉版清单，缺一 piece 执行面静默
+    # 不可用，装后自检必须拦住。
+    ("src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json", "file"),
+    ("src/integrations/activepieces/runtime/runner.cjs", "file"),
+    ("packaging/activepieces-manifest.json", "file"),
 )
 
 #: index.html 里指向本地的脚本 / 样式 / 图标引用。
@@ -875,10 +881,14 @@ def _collect_installation(
 
 def _read_providers() -> dict[str, Any]:
     """只读打开模型配置库，**只取名称/类型/模型/地址与"有没有填 Key"**，从不解密密钥。"""
-    db_path = Path(
-        os.environ.get("JARVIS_MODEL_CONFIG_DB")
-        or resolve_data_dir() / "model_registry.sqlite3"
-    )
+    # B23：主表默认在 Hub DB；显式 JARVIS_MODEL_CONFIG_DB 覆盖落点优先。
+    explicit = os.environ.get("JARVIS_MODEL_CONFIG_DB")
+    if explicit:
+        db_path = Path(explicit)
+    else:
+        from ..model_hub.store import default_db_path
+
+        db_path = Path(default_db_path())
     if not _safe_is_file(db_path):
         return {"source": db_path.name, "available": False, "models": []}
     uri = f"file:{db_path.as_posix()}?mode=ro"
@@ -890,7 +900,8 @@ def _read_providers() -> dict[str, Any]:
             }
             # 只取"有没有填"这个布尔值，从不解密、也不读取密钥内容。
             key_column = next(
-                (name for name in ("api_key_enc", "api_key_encrypted") if name in columns),
+                (name for name in ("credential_ref", "api_key_enc",
+                                   "api_key_encrypted") if name in columns),
                 None,
             )
             selected = "name, provider, model, base_url, enabled, is_default"

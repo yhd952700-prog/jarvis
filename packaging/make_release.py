@@ -153,6 +153,9 @@ REQUIRED_RELEASE_FILES = (
     "runtime-agent-desktop/agent-desktop.exe",
     "runtime-agent-desktop/LICENSE",
     "packaging/agent-desktop-manifest.json",
+    "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json",
+    "src/integrations/activepieces/runtime/runner.cjs",
+    "packaging/activepieces-manifest.json",
 )
 
 # 与 src/upgrade/manager.py 的默认 install_roots / protected_paths 保持一致。

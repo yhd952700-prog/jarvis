@@ -1,4 +1,4 @@
-import { CheckContext, CheckSchema, Errors, Stack } from "typebox/schema";
+import { CheckContext, CheckSchema, Errors, Stack } from "../../../deps/typebox/build/schema/index.mjs";
 import {
   normalizeTypeBoxValidationErrors,
   type JsonSchemaValue,

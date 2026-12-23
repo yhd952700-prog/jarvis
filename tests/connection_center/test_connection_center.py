@@ -104,7 +104,7 @@ def test_skill_package_manifests_parse():
         conn = spec.metadata["connection"]
         assert conn["password_collected"] is False
         assert conn["credential_ref"].startswith("connctr/")
-        assert spec.metadata["approval"]["on_revoke"].startswith("POST /v1/connection-center/")
+        assert spec.metadata["approval"]["on_revoke"].startswith("POST /v1/connect-apps/accounts/")
 
 
 def test_gateway_router_endpoints(center, monkeypatch):

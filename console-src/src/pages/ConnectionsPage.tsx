@@ -10,59 +10,131 @@ import {
 } from "../components/OwnershipPicker";
 import {
   PRESERVE_SELECTION,
-  agentLabel,
-  agentSelectionOf,
   ownershipFields,
   ownershipLabel,
   parseDefaultScopes,
   scopesPayload,
   selectionOf,
+  type OwnershipFields,
   type OwnershipView,
 } from "../lib/ownership";
 
-// 连接中心 (S3-3 CONNCTR UI-READINESS): aggregated list from the
-// connection center + integrations + tool services (read-only),
-// detail, OAuth start, WordPress application-password connect,
-// Notion internal-integration token connect,
-// Slack Bot Token + Signing Secret connect,
-// one-click revoke (entry stays, status becomes 已失效), and the
-// per-service list of helpers allowed to use it (full-list submit).
+// 连接应用（B28 界面迁移）：服务目录 catalog + 多账号 accounts
+// 客户端合并为一列——有账号的服务逐账号一行（可多账号），无账号
+// 的目录服务一行未连接占位。详情/OAuth/WordPress/Notion/Slack
+// 连接/撤销/可用名单/归属全部走账号面 /v1/connect-apps；连接类
+// 动作先建账号（同归属已有活账号则复用重连，不造重复），再调
+// 账号的 connect-*/oauth/start。员工选择落 visible-bots 名单
+// （账号面无 agent 归属字段，员工可用性即 tool-grants 名单）。
 
-type Conn = {
+type CatalogService = {
   service_id: string;
   display_name?: string;
+  auth_method?: string | null;
+  oauth_available?: boolean;
+  default_scopes?: string[];
+};
+
+type Account = {
+  account_id: string;
+  service_id: string;
+  display_name?: string;
+  label?: string;
   status: string;
-  source?: string;
+  status_label?: string;
+  auth_method?: string;
+  scopes?: string[];
+  default_scopes?: string[];
+  has_credential?: boolean;
+  space_id?: string | null;
+  company_id?: string | null;
+  connected_at?: number | null;
+  last_used_at?: number | null;
+};
+
+type AccountDetail = Account & {
+  tool_grants?: { agent_id: string; tool_id: string }[];
+};
+
+type Conn = {
+  account_id?: string;
+  service_id: string;
+  display_name?: string;
+  label?: string;
+  status: string;
+  status_label?: string;
   auth_method?: string;
   oauth_available?: boolean;
   scopes?: string[];
   default_scopes?: string[];
   visible_bots?: string[];
-  connected_at?: number | null;
-  last_used?: number | null;
+  has_credential?: boolean;
   ownership?: OwnershipView;
 };
 
-type ListPayload = { connections: Conn[]; center: Conn[] };
-
-const SOURCE_LABEL: Record<string, string> = {
-  connection_center: "连接中心",
-  integrations: "已接入服务",
-  mcp_servers_json: "工具服务",
-};
+type ListPayload = { connections: Conn[] };
 
 const STATUS_LABEL: Record<string, string> = {
   connected: "已连接",
   not_connected: "未连接",
-  invalid: "已失效",
+  pending_authorization: "待授权",
+  saved_unverified: "已保存待验证",
+  degraded: "异常降级",
+  expired: "已过期",
+  invalid: "凭证无效",
+  revoked: "已撤销",
+  disabled: "已停用",
 };
 
-// B28: OAuth 可用性由后端契约派生（payload oauth_available），前端不硬编码服务集。
+// B28: OAuth 可用性由后端契约派生（catalog oauth_available），前端不硬编码服务集。
+
+function accountConn(a: Account, svc?: CatalogService): Conn {
+  return {
+    account_id: a.account_id,
+    service_id: a.service_id,
+    display_name: svc?.display_name || a.display_name,
+    label: a.label,
+    status: a.status,
+    status_label: a.status_label,
+    auth_method: a.auth_method || svc?.auth_method || undefined,
+    oauth_available: svc?.oauth_available,
+    scopes: a.scopes,
+    default_scopes:
+      a.default_scopes && a.default_scopes.length
+        ? a.default_scopes
+        : svc?.default_scopes,
+    has_credential: a.has_credential,
+    ownership: { space_id: a.space_id, company_id: a.company_id },
+  };
+}
+
+async function loadConnections(): Promise<ListPayload> {
+  const [catalog, accounts] = await Promise.all([
+    api.get<{ services: CatalogService[] }>("/v1/connect-apps/catalog"),
+    api.get<{ accounts: Account[] }>("/v1/connect-apps/accounts"),
+  ]);
+  const byService = new Map(catalog.services.map((s) => [s.service_id, s]));
+  const rows: Conn[] = accounts.accounts.map((a) =>
+    accountConn(a, byService.get(a.service_id)),
+  );
+  const withAccount = new Set(accounts.accounts.map((a) => a.service_id));
+  for (const svc of catalog.services) {
+    if (!withAccount.has(svc.service_id)) {
+      rows.push({
+        service_id: svc.service_id,
+        display_name: svc.display_name,
+        status: "not_connected",
+        auth_method: svc.auth_method || undefined,
+        oauth_available: svc.oauth_available,
+        default_scopes: svc.default_scopes,
+      });
+    }
+  }
+  return { connections: rows };
+}
 
 export default function ConnectionsPage() {
-  const { state, reload } = useLoad<ListPayload>(() =>
-    api.get<ListPayload>("/v1/connection-center"),
-  );
+  const { state, reload } = useLoad<ListPayload>(loadConnections);
   const [selected, setSelected] = useState<Conn | null>(null);
   const [notice, setNotice] = useState("");
   const [botsDraft, setBotsDraft] = useState("");
@@ -72,20 +144,22 @@ export default function ConnectionsPage() {
   const [degraded, setDegraded] = useState<string[]>([]);
   const { companies, loadError: companiesError } = useCompanies();
   const { agents, loadError: agentsError } = useAgents();
-  // 归属选择（p1）：默认保持现有归属（重连不改、新建落 global_legacy
-  // 明示），选空间带真值 space_id/company_id，选全局即显式解绑。
+  // 归属选择：默认保持现有归属（重连复用同归属账号、不改归属；
+  // 无账号新建落全局并明示），选空间带真值 space_id/company_id，
+  // 选全局即显式全局。显式选了与既有账号不同的空间时新建该空间
+  // 的账号（多账号面），不静默改绑既有账号。
   const [oauthOwn, setOauthOwn] = useState(PRESERVE_SELECTION);
   const [wpOwn, setWpOwn] = useState(PRESERVE_SELECTION);
   const [notionOwn, setNotionOwn] = useState(PRESERVE_SELECTION);
   const [slackOwn, setSlackOwn] = useState(PRESERVE_SELECTION);
   const [detailOwn, setDetailOwn] = useState("");
-  // 员工选择（q 批）：与空间选择配对，换空间即清员工（跨 Space
-  // 绑定后端拒绝，不留假选项）；详情默认条目当前绑定真值。
+  // 员工选择（q 批）：与空间选择配对，换空间即清员工；连接成功后
+  // 所选员工写入该账号 visible-bots 名单（未选 = 名单不动/为空，
+  // 没有助手能用，fail-closed）。
   const [oauthAgent, setOauthAgent] = useState("");
   const [wpAgent, setWpAgent] = useState("");
   const [notionAgent, setNotionAgent] = useState("");
   const [slackAgent, setSlackAgent] = useState("");
-  const [detailAgent, setDetailAgent] = useState("");
   // scopes 选择（q 批）：按服务分开，null=未改（后端默认省略）。
   const [oauthScopes, setOauthScopes] = useState<
     Record<string, string[] | null>
@@ -100,32 +174,84 @@ export default function ConnectionsPage() {
     };
   }
 
+  // 建账号或复用同归属活账号重连：保持归属时复用该服务任一活
+  // 账号；显式归属时只复用同空间账号，不同空间新建（多账号）。
+  async function ensureAccount(
+    serviceId: string,
+    selection: string,
+    own: OwnershipFields,
+  ): Promise<string> {
+    const listed = await api.get<{ accounts: Account[] }>(
+      `/v1/connect-apps/accounts?service_id=${encodeURIComponent(serviceId)}`,
+    );
+    const live = listed.accounts.filter((a) => a.status !== "revoked");
+    const match =
+      selection === PRESERVE_SELECTION
+        ? live[0]
+        : live.find(
+            (a) => (a.space_id || null) === (own.space_id || null),
+          );
+    if (match) return match.account_id;
+    const created = await api.post<Account>("/v1/connect-apps/accounts", {
+      service_id: serviceId,
+      space_id: own.space_id || undefined,
+      company_id: own.company_id || undefined,
+    });
+    return created.account_id;
+  }
+
+  // 所选员工写入可用名单；失败不冒充连接失败，如实回报名单未存。
+  async function applyAgent(
+    accountId: string,
+    agentId: string,
+  ): Promise<boolean> {
+    if (!agentId) return true;
+    try {
+      await api.put(
+        `/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/visible-bots`,
+        { visible_bots: [agentId] },
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function openDetail(c: Conn) {
-    if (c.source && c.source !== "connection_center") {
+    if (!c.account_id) {
       setSelected(c);
       return;
     }
     try {
-      const detail = await api.get<Conn>(
-        `/v1/connection-center/${encodeURIComponent(c.service_id)}`,
+      const detail = await api.get<AccountDetail>(
+        `/v1/connect-apps/accounts/${encodeURIComponent(c.account_id)}`,
       );
-      setSelected(detail);
-      setDetailOwn(selectionOf(detail.ownership));
-      setDetailAgent(agentSelectionOf(detail.ownership));
-      setBotsDraft((detail.visible_bots || []).join(", "));
+      const merged: Conn = {
+        ...accountConn(detail),
+        oauth_available: c.oauth_available,
+        default_scopes:
+          detail.default_scopes && detail.default_scopes.length
+            ? detail.default_scopes
+            : c.default_scopes,
+        visible_bots: (detail.tool_grants || [])
+          .filter((g) => g.tool_id === "*")
+          .map((g) => g.agent_id),
+      };
+      setSelected(merged);
+      setDetailOwn(selectionOf(merged.ownership));
+      setBotsDraft((merged.visible_bots || []).join(", "));
     } catch {
-      // Degraded: one source unavailable — show what the list gave us.
+      // Degraded: detail unavailable — show what the list gave us.
       setSelected(c);
       setDetailOwn(selectionOf(c.ownership));
-      setDetailAgent(agentSelectionOf(c.ownership));
       setBotsDraft((c.visible_bots || []).join(", "));
       setDegraded((d) => [...d, c.service_id]);
     }
   }
 
-  async function startOAuth(serviceId: string) {
+  async function startOAuth(row: Conn) {
     setNotice("");
-    const row = rows.find((c) => c.service_id === serviceId);
+    const serviceId = row.service_id;
     const scopeSel = scopesPayload(
       parseDefaultScopes(row),
       oauthScopes[serviceId] ?? null,
@@ -136,18 +262,36 @@ export default function ConnectionsPage() {
     }
     try {
       const own = ownershipFields(companies, oauthOwn, oauthAgent);
+      const accountId =
+        row.account_id ||
+        (await ensureAccount(serviceId, oauthOwn, own));
+      if (
+        row.account_id &&
+        oauthOwn !== PRESERVE_SELECTION &&
+        (row.ownership?.space_id || null) !== (own.space_id || null)
+      ) {
+        await api.put(
+          `/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/ownership`,
+          {
+            space_id: own.space_id || undefined,
+            company_id: own.company_id || undefined,
+          },
+        );
+      }
       const out = await api.post<{ authorize_url: string }>(
-        `/v1/connection-center/${encodeURIComponent(serviceId)}/oauth/start`,
+        `/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/oauth/start`,
         {
-          redirect_uri: `${window.location.origin}/v1/connection-center/oauth/callback/${serviceId}`,
+          redirect_uri: `${window.location.origin}/v1/connect-apps/oauth/callback/${serviceId}`,
           scopes: scopeSel.scopes,
-          space_id: own.space_id,
-          company_id: own.company_id,
-          agent_id: own.agent_id,
         },
       );
+      const agentOk = await applyAgent(accountId, own.agent_id || "");
       window.open(out.authorize_url, "_blank", "noopener");
-      setNotice("已打开服务商的授权页面，请在那边确认授权。");
+      setNotice(
+        agentOk
+          ? "已打开服务商的授权页面，请在那边确认授权。"
+          : "已打开服务商的授权页面，请在那边确认授权。可用名单没保存成功，授权后请在详情里补名单。",
+      );
     } catch (err) {
       setNotice(humanOAuthError(err));
     }
@@ -158,17 +302,22 @@ export default function ConnectionsPage() {
     setNotice("");
     try {
       const own = ownershipFields(companies, wpOwn, wpAgent);
-      await api.post("/v1/connection-center/wordpress/connect", {
-        site_url: wp.site_url,
-        username: wp.username,
-        app_password: wp.app_password,
-        visible_bots: [],
-        space_id: own.space_id,
-        company_id: own.company_id,
-        agent_id: own.agent_id,
-      });
+      const accountId = await ensureAccount("wordpress", wpOwn, own);
+      await api.post(
+        `/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/connect-wordpress`,
+        {
+          site_url: wp.site_url,
+          username: wp.username,
+          app_password: wp.app_password,
+        },
+      );
+      const agentOk = await applyAgent(accountId, own.agent_id || "");
       setWp({ site_url: "", username: "", app_password: "" });
-      setNotice("网站已连接。");
+      setNotice(
+        agentOk
+          ? "网站已连接。"
+          : "网站已连接，但可用名单没保存成功，请在详情里补名单。",
+      );
       reload();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "连接没成功，请检查填写内容。");
@@ -180,15 +329,18 @@ export default function ConnectionsPage() {
     setNotice("");
     try {
       const own = ownershipFields(companies, notionOwn, notionAgent);
-      await api.post("/v1/connection-center/notion/connect", {
-        token: notion.token,
-        visible_bots: [],
-        space_id: own.space_id,
-        company_id: own.company_id,
-        agent_id: own.agent_id,
-      });
+      const accountId = await ensureAccount("notion", notionOwn, own);
+      await api.post(
+        `/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/connect-api-key`,
+        { api_key: notion.token },
+      );
+      const agentOk = await applyAgent(accountId, own.agent_id || "");
       setNotion({ token: "" });
-      setNotice("Notion 已连接。记得把要用的页面/数据库分享给这个 Integration，不然 Jarvis 看不到它们。");
+      setNotice(
+        agentOk
+          ? "Notion 已连接。记得把要用的页面/数据库分享给这个 Integration，不然 Jarvis 看不到它们。"
+          : "Notion 已连接，但可用名单没保存成功，请在详情里补名单。记得把要用的页面/数据库分享给这个 Integration。",
+      );
       reload();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "连接没成功，请检查填写内容。");
@@ -200,26 +352,34 @@ export default function ConnectionsPage() {
     setNotice("");
     try {
       const own = ownershipFields(companies, slackOwn, slackAgent);
-      await api.post("/v1/connection-center/slack/connect", {
-        bot_token: slack.bot_token,
-        signing_secret: slack.signing_secret,
-        visible_bots: [],
-        space_id: own.space_id,
-        company_id: own.company_id,
-        agent_id: own.agent_id,
-      });
+      const accountId = await ensureAccount("slack", slackOwn, own);
+      await api.post(
+        `/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/connect-slack`,
+        {
+          bot_token: slack.bot_token,
+          signing_secret: slack.signing_secret,
+        },
+      );
+      const agentOk = await applyAgent(accountId, own.agent_id || "");
       setSlack({ bot_token: "", signing_secret: "" });
-      setNotice("Slack 已连接。");
+      setNotice(
+        agentOk
+          ? "Slack 已连接。"
+          : "Slack 已连接，但可用名单没保存成功，请在详情里补名单。",
+      );
       reload();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "连接没成功，请检查填写内容。");
     }
   }
-  async function revoke(serviceId: string) {
+
+  async function revoke(accountId: string) {
     setNotice("");
     try {
-      await api.post(`/v1/connection-center/${encodeURIComponent(serviceId)}/revoke`);
-      setNotice("已撤销这个连接。它会保留在列表里并标为已失效，方便日后查阅。");
+      await api.post(
+        `/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/revoke`,
+      );
+      setNotice("已撤销这个连接。它会保留在列表里并标为已撤销，方便日后查阅。");
       setSelected(null);
       reload();
     } catch (err) {
@@ -227,17 +387,12 @@ export default function ConnectionsPage() {
     }
   }
 
-  async function saveBots(serviceId: string) {
+  async function saveBots(accountId: string) {
     const bots = botsDraft.split(",").map((s) => s.trim()).filter(Boolean);
     try {
       await api.put(
-        `/v1/connection-center/${encodeURIComponent(serviceId)}/visible-bots`,
-        {
-          visible_bots: bots,
-          // 写作用域带条目自身归属真值；global_legacy 条目省略，
-          // 后端按条目归属解析，不编造空间。
-          space_id: selected?.ownership?.space_id || undefined,
-        },
+        `/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/visible-bots`,
+        { visible_bots: bots },
       );
       setNotice("可用名单已保存。名单为空时，没有助手能用这个连接。");
       reload();
@@ -246,21 +401,20 @@ export default function ConnectionsPage() {
     }
   }
 
-  async function saveOwnership(serviceId: string) {
-    const own = ownershipFields(companies, detailOwn, detailAgent);
+  async function saveOwnership(accountId: string) {
+    const own = ownershipFields(companies, detailOwn);
     try {
       await api.put(
-        `/v1/connection-center/${encodeURIComponent(serviceId)}/ownership`,
+        `/v1/connect-apps/accounts/${encodeURIComponent(accountId)}/ownership`,
         {
-          space_id: own.space_id,
-          company_id: own.company_id,
-          agent_id: own.agent_id,
+          space_id: own.space_id || undefined,
+          company_id: own.company_id || undefined,
         },
       );
       setNotice(
         detailOwn
           ? "归属已保存：这个连接只在本空间可见可用。"
-          : "归属已保存：这个连接是全局旧条目，未隔离（global_legacy）。",
+          : "归属已保存：这个连接是全局条目，未隔离。",
       );
       reload();
     } catch (err) {
@@ -299,16 +453,20 @@ export default function ConnectionsPage() {
       <StateView state={state} empty={rows.length === 0} emptyText="还没有任何连接。在下方连接第一个服务吧。">
         <ul className="a3-list">
           {rows.map((c) => (
-            <li key={`${c.source || "center"}:${c.service_id}`} className="a3-card">
+            <li key={c.account_id || `catalog:${c.service_id}`} className="a3-card">
               <button type="button" className="wb-quiet-btn a3-card-main" onClick={() => openDetail(c)}>
-                <span className="a3-card-title">{c.display_name || c.service_id}</span>
-                <span className="a3-tag">{SOURCE_LABEL[c.source || "connection_center"] || "连接"}</span>
-                <span className="a3-tag">{STATUS_LABEL[c.status] || c.status}</span>
-                {c.source === "connection_center" && (
+                <span className="a3-card-title">
+                  {c.display_name || c.service_id}
+                  {c.label && c.label !== c.service_id
+                    ? `（${c.label}）`
+                    : ""}
+                </span>
+                <span className="a3-tag">{c.account_id ? "连接账号" : "服务目录"}</span>
+                <span className="a3-tag">
+                  {c.status_label || STATUS_LABEL[c.status] || c.status}
+                </span>
+                {c.account_id && (
                   <span className="a3-tag">{ownershipLabel(c.ownership, companies)}</span>
-                )}
-                {c.source === "connection_center" && (
-                  <span className="a3-tag">{agentLabel(c.ownership, agents)}</span>
                 )}
               </button>
               {c.oauth_available && c.status !== "connected" && (
@@ -321,13 +479,13 @@ export default function ConnectionsPage() {
                       setOauthScopes((m) => ({ ...m, [c.service_id]: sel }))
                     }
                   />
-                  <button type="button" className="wb-primary-btn" onClick={() => startOAuth(c.service_id)}>
+                  <button type="button" className="wb-primary-btn" onClick={() => startOAuth(c)}>
                     去授权连接
                   </button>
                 </>
               )}
-              {c.source === "connection_center" && c.status === "connected" && (
-                <button type="button" className="wb-quiet-btn" onClick={() => revoke(c.service_id)}>
+              {c.account_id && c.has_credential && c.status !== "revoked" && (
+                <button type="button" className="wb-quiet-btn" onClick={() => revoke(c.account_id as string)}>
                   撤销连接
                 </button>
               )}
@@ -339,41 +497,33 @@ export default function ConnectionsPage() {
       {selected && (
         <div className="a3-panel">
           <h2>{selected.display_name || selected.service_id}</h2>
-          <p>状态：{STATUS_LABEL[selected.status] || selected.status}</p>
+          <p>状态：{selected.status_label || STATUS_LABEL[selected.status] || selected.status}</p>
           {selected.scopes && selected.scopes.length > 0 && (
             <p>授权范围：{selected.scopes.join("、")}</p>
           )}
-          {selected.source === "connection_center" ? (
+          {selected.account_id ? (
             <>
-              <p>当前归属：{ownershipLabel(selected.ownership, companies)} · {agentLabel(selected.ownership, agents)}</p>
+              <p>当前归属：{ownershipLabel(selected.ownership, companies)}</p>
               <OwnershipPicker
                 label="连接归属空间"
                 value={detailOwn}
-                onChange={ownSetter(setDetailOwn, setDetailAgent)}
+                onChange={setDetailOwn}
                 companies={companies}
                 loadError={companiesError}
               />
-              <AgentPicker
-                label="连接归属员工"
-                value={detailAgent}
-                onChange={setDetailAgent}
-                agents={agents}
-                spaceSelection={detailOwn}
-                loadError={agentsError}
-              />
-              <button type="button" className="wb-primary-btn" onClick={() => saveOwnership(selected.service_id)}>
+              <button type="button" className="wb-primary-btn" onClick={() => saveOwnership(selected.account_id as string)}>
                 保存归属
               </button>
               <label className="a3-field">
                 能使用这个连接的助手（用逗号分开，留空 = 谁都不能用）
                 <input value={botsDraft} onChange={(e) => setBotsDraft(e.target.value)} />
               </label>
-              <button type="button" className="wb-primary-btn" onClick={() => saveBots(selected.service_id)}>
+              <button type="button" className="wb-primary-btn" onClick={() => saveBots(selected.account_id as string)}>
                 保存名单
               </button>
             </>
           ) : (
-            <p>这个条目来自其他服务清单，这里只能查看，不能在这里改动。</p>
+            <p>这个服务还没有连接账号。授权连接或在下方表单连接后，这里可以改归属和可用名单。</p>
           )}
         </div>
       )}

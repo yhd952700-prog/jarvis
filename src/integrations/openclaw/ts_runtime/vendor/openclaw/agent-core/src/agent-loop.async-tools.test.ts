@@ -11,7 +11,7 @@ import type {
   ToolCall,
 } from "@openclaw/llm-core";
 import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses.js";
-import { Type } from "typebox";
+import { Type } from "../../../deps/typebox/build/index.mjs";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 import { createRequesterYieldCallback } from "../../../src/agents/openclaw-tools.requester-yield.ts";

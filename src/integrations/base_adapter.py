@@ -45,7 +45,9 @@ class IntegrationConfig:
     """Configuration for an integration adapter."""
     name: str
     base_url: str
-    auth_type: AuthType = AuthType.API_KEY
+    # 默认 NONE = 未指定：各适配器 __init__ 据此填自声明 auth。
+    # 旧默认 API_KEY 使 27 个适配器的默认赋值全成死代码（B28 核销）。
+    auth_type: AuthType = AuthType.NONE
     api_key: Optional[str] = None
     client_id: Optional[str] = None
     client_secret: Optional[str] = None

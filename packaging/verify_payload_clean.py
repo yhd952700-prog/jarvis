@@ -113,6 +113,9 @@ REQUIRED_INSTALL_FILES = (
     "runtime-restic/restic.exe",           # 钉版 restic 0.20.0 增量引擎
     "runtime-restic/LICENSE",              # restic BSD-2-Clause 全文
     "packaging/restic-manifest.json",      # restic 钉版清单（sha256）
+    "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json",  # B15 钉版 piece 本体
+    "src/integrations/activepieces/runtime/runner.cjs",  # B15 piece runner
+    "packaging/activepieces-manifest.json",  # B15 activepieces 钉版清单
 )
 
 #: 剪枝清单与运行期守卫（``stage_payload._prune_payload`` 产出）。

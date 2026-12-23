@@ -5008,6 +5008,55 @@ class SidecarSupervisor:
         # doubts one pass without being signalled and
         # the healed cadence scan measures the tree
         # again.
+        # Reused-parent doubt (205B): 204B judged a
+        # gone or zombie intermediate parent, but a
+        # live setsid descendant whose ppid pointed at
+        # an intermediate that died mid-scan and whose
+        # pid was already reused by a live unrelated
+        # process was reached by nobody and left no
+        # doubt -- the judgement below skipped every
+        # live scanned parent, and a chain direct-read
+        # through the reused number exited outside, so
+        # the scan reported success and once the
+        # descendant reparented no scan could find it
+        # beside the false clean. A birth parent starts
+        # no later than its child, so a parent or chain
+        # ancestor whose starttime is after the child's
+        # is a reused number, not the parent the ppid
+        # named: relevant doubt on the 195B terms, and
+        # nothing is adopted on the doubt pass, so an
+        # unrelated reused-looking parent doubts one
+        # pass without being signalled and the healed
+        # cadence scan measures the tree again.
+        # Outside-number doubt (206B): 204B judged a
+        # gone or zombie intermediate parent and 205B
+        # a reused one, but the judgement below still
+        # skipped every child whose ppid named a
+        # proven-outside number (the root's strict
+        # ancestors) before judging that parent, and
+        # the chain walk exited outside at such a
+        # number without reading it. The outside set
+        # holds pid numbers, not identities: a root
+        # ancestor read early in the scan can die,
+        # its number be reused by our uncaptured
+        # intermediate, and that intermediate die
+        # again before its entry is read, so a live
+        # setsid descendant whose ppid names the
+        # number was reached by nobody and the scan
+        # reported success beside the false clean
+        # once it reparented. Outside proof needs a
+        # live entry at the number: a gone, zombie
+        # or failed outside parent is judged up the
+        # ppid chain on the 202B/204B terms, a live
+        # outside parent still exits with no doubt,
+        # and nothing is adopted on the doubt pass,
+        # so an unrelated outside parent dying
+        # mid-scan doubts one pass without being
+        # signalled and the healed cadence scan
+        # measures the tree again. This process and
+        # a child started before the pinned root
+        # cannot be the root's descendant and stay
+        # exempt from the judgement itself.
         absent_parent_doubt = False
         root_proven_reused = proc.poll() is not None \
             and root_parsed is not None \
@@ -5017,11 +5066,19 @@ class SidecarSupervisor:
                 break
             if parsed is None or pid in seen:
                 continue
-            state, ppid, _pgrp, _starttime = parsed
+            state, ppid, _pgrp, starttime = parsed
+            if state in ("Z", "X", "x") \
+                    or pid == os.getpid() \
+                    or (pin is not None
+                        and starttime < pin):
+                continue
             parent = scanned.get(ppid)
-            if state in ("Z", "X", "x") or ppid <= 1 \
+            if parent is not None \
+                    and parent[3] > starttime:
+                absent_parent_doubt = True
+                break
+            if ppid <= 1 \
                     or ppid == os.getpid() \
-                    or ppid in outside \
                     or (parent is not None
                         and parent[0] not in ("Z", "X", "x")):
                 continue
@@ -5029,8 +5086,7 @@ class SidecarSupervisor:
             chain_seen: set[int] = set()
             while True:
                 if current <= 1 \
-                        or current == os.getpid() \
-                        or current in outside:
+                        or current == os.getpid():
                     break
                 if current in chain_seen \
                         or len(chain_seen) >= 128:
@@ -5055,6 +5111,9 @@ class SidecarSupervisor:
                     if ancestor is None:
                         absent_parent_doubt = True
                         break
+                if ancestor[3] > starttime:
+                    absent_parent_doubt = True
+                    break
                 if current == proc.pid:
                     if not root_proven_reused:
                         absent_parent_doubt = True
@@ -5065,6 +5124,10 @@ class SidecarSupervisor:
                 if ancestor[2] == proc.pid \
                         and not root_proven_reused:
                     absent_parent_doubt = True
+                    break
+                if current in outside \
+                        and ancestor[0] not in (
+                            "Z", "X", "x"):
                     break
                 current = ancestor[1]
         return not (

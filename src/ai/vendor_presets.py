@@ -277,8 +277,8 @@ __all__ = [
 # 标准流程沉淀为：register_custom_preset（加预设，过同一套校验）→ 网关
 # onboard 端点验活 → ModelConfigStore 落配置后自动进路由候选
 # （catalog_from_store 读的就是配置表）→ pricing_status 决定账本可计价性
-# （未定价 = unknown，绝不记 0）。运行时预设存独立 JSON overlay，
-# 不改本文件的内置表；内置表仍是随版本发布的规范源。
+# （未定价 = unknown，绝不记 0）。运行时预设存 Model Hub DB 的 custom_vendor_presets 表
+# （B23 合并，旧 JSON overlay 只作迁移源），不改内置表。
 # --------------------------------------------------------------------------- #
 
 _CUSTOM_PRESETS_ENV = "JARVIS_VENDOR_PRESETS_FILE"
@@ -294,8 +294,15 @@ def _custom_presets_path():
     )
 
 
-def load_custom_presets() -> List[Dict[str, Optional[str]]]:
-    """读运行时预设 overlay；文件缺失/损坏一律按"没有"处理并记 warning。"""
+def _hub_store():
+    from src.model_hub.store import ModelHubStore
+
+    return ModelHubStore()
+
+
+def _migrate_legacy_presets(store) -> None:
+    """旧 JSON overlay 一次性迁入 Hub DB（B23）：INSERT OR IGNORE，
+    旧文件保留不删、不再写；已迁行以 DB 为准不被旧文件覆盖。"""
     import json
     import logging
 
@@ -304,18 +311,31 @@ def load_custom_presets() -> List[Dict[str, Optional[str]]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return []
+        return
     except Exception:  # noqa: BLE001 - overlay 是不可信输入，坏了不能带崩预设面
         logger.warning("custom vendor presets file %s unreadable", path, exc_info=True)
-        return []
+        return
     if not isinstance(data, list):
         logger.warning("custom vendor presets file %s is not a list", path)
-        return []
-    out: List[Dict[str, Optional[str]]] = []
+        return
     for item in data:
         if isinstance(item, dict) and item.get("id"):
-            out.append({str(k): (None if v is None else str(v)) for k, v in item.items()})
-    return out
+            store.insert_custom_preset(
+                {str(k): (None if v is None else str(v))
+                 for k, v in item.items()},
+                ignore_existing=True)
+
+
+def load_custom_presets() -> List[Dict[str, Optional[str]]]:
+    """读运行时预设：唯一权威是 Model Hub DB 的
+    custom_vendor_presets 表（B23 非凭证存储合并）；旧 JSON
+    overlay 只作一次性迁移源。"""
+    store = _hub_store()
+    try:
+        _migrate_legacy_presets(store)
+        return store.list_custom_presets()
+    finally:
+        store.close()
 
 
 def all_compat_presets() -> List[Dict[str, Optional[str]]]:
@@ -383,9 +403,6 @@ def register_custom_preset(item: Dict[str, Optional[str]]) -> Dict[str, Optional
     落盘。判定拒绝仍抛 ``ValueError``（网关 400 契约不变）；核心
     不可用上抛且不落盘（fail-closed）。返回落盘后的预设 dict。
     """
-    import json
-
-    from src.common.atomic_write import atomic_write_bytes
     from src.dual_engine.vendor_preset import (
         GLOBAL_SPACE,
         VendorPresetRefusalError,
@@ -415,10 +432,9 @@ def register_custom_preset(item: Dict[str, Optional[str]]) -> Dict[str, Optional
     except VendorPresetRefusalError as exc:
         raise ValueError(str(exc)) from exc
     candidate = dict(result["candidate"])
-    existing.append(candidate)
-    path = _custom_presets_path()
-    atomic_write_bytes(
-        path,
-        json.dumps(existing, ensure_ascii=False, indent=2).encode("utf-8"),
-    )
+    store = _hub_store()
+    try:
+        store.insert_custom_preset(candidate)
+    finally:
+        store.close()
     return dict(candidate)

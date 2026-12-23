@@ -377,8 +377,20 @@ globalThis.location = { search: "?live=1", origin: "http://127.0.0.1" };
 globalThis.fetch = async (url, opts={}) => {
   calls.push([opts.method || "GET", String(url),
               opts.body ? JSON.parse(opts.body) : null]);
-  const body = String(url).includes("local-session")
-    ? { access_token: "test-token", principal: "owner" } : {};
+  const u = String(url);
+  let body = {};
+  if (u.includes("local-session")) body = { access_token: "x" };
+  else if (u.endsWith("/v1/connect-apps/catalog")) body = { services: [
+    { service_id: "notion x", display_name: "Notion X" },
+    { service_id: "notion", display_name: "Notion" },
+    { service_id: "wordpress", display_name: "WordPress" },
+    { service_id: "slack", display_name: "Slack" }] };
+  else if (u.includes("/v1/connect-apps/accounts?service_id=")) {
+    const sid = decodeURIComponent(u.split("service_id=")[1].split("&")[0]);
+    body = { accounts: [{ account_id: "acct-" + sid, service_id: sid,
+      status: "connected", verified: true, space_id: null,
+      updated_at: 1 }], count: 1 };
+  }
   return { ok: true, status: 200, text: async () => JSON.stringify(body) };
 };
 eval(fs.readFileSync(process.argv[2], "utf8"));
@@ -387,9 +399,10 @@ await A.connectionDetail("notion x");
 await A.startConnectionOAuth("notion", "http://127.0.0.1/cb", ["read"]);
 await A.revokeConnection("notion");
 await A.setConnectionVisibleBots("notion", ["b1"]);
-await A.connectWordpress({ site_url: "https://example.com" });
+await A.connectWordpress({ site_url: "https://example.com",
+  username: "u", app_password: "p" });
 await A.connectNotion({ token: "x" });
-await A.connectSlack({ token: "x" });
+await A.connectSlack({ bot_token: "xoxb-x", signing_secret: "s" });
 await A.opsLayer0(); await A.opsFleet(); await A.opsInbox();
 await A.opsUnitCost(); await A.opsRouting(); await A.opsBalanceAlerts();
 await A.setOpsBalanceAlert("open ai", { alert_ratio: 0.8 });
@@ -445,13 +458,21 @@ console.log(JSON.stringify({ calls, v1, v2, v3 }));
     data = json.loads(out.stdout.strip().splitlines()[-1])
     calls = [(c[0], c[1]) for c in data["calls"]]
     expected = [
-        ("GET", "/v1/connection-center/notion%20x"),
-        ("POST", "/v1/connection-center/notion/oauth/start"),
-        ("POST", "/v1/connection-center/notion/revoke"),
-        ("PUT", "/v1/connection-center/notion/visible-bots"),
-        ("POST", "/v1/connection-center/wordpress/connect"),
-        ("POST", "/v1/connection-center/notion/connect"),
-        ("POST", "/v1/connection-center/slack/connect"),
+        # B28 界面迁片A：旧单条目面 7 处全走账号面（先解析账号）
+        ("GET", "/v1/connect-apps/catalog"),
+        ("GET", "/v1/connect-apps/accounts?service_id=notion%20x"),
+        ("GET", "/v1/connect-apps/accounts?service_id=notion"),
+        ("POST", "/v1/connect-apps/accounts/acct-notion/oauth/start"),
+        ("GET", "/v1/connect-apps/accounts?service_id=notion"),
+        ("POST", "/v1/connect-apps/accounts/acct-notion/revoke"),
+        ("GET", "/v1/connect-apps/accounts?service_id=notion"),
+        ("PUT", "/v1/connect-apps/accounts/acct-notion/visible-bots"),
+        ("GET", "/v1/connect-apps/accounts?service_id=wordpress"),
+        ("POST", "/v1/connect-apps/accounts/acct-wordpress/connect-wordpress"),
+        ("GET", "/v1/connect-apps/accounts?service_id=notion"),
+        ("POST", "/v1/connect-apps/accounts/acct-notion/connect-api-key"),
+        ("GET", "/v1/connect-apps/accounts?service_id=slack"),
+        ("POST", "/v1/connect-apps/accounts/acct-slack/connect-slack"),
         ("GET", "/v1/ops/layer0"), ("GET", "/v1/ops/fleet"),
         ("GET", "/v1/ops/inbox"), ("GET", "/v1/ops/unit-cost"),
         ("GET", "/v1/ops/routing"), ("GET", "/v1/ops/balance-alerts"),

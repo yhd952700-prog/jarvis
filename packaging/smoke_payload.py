@@ -338,6 +338,38 @@ def _dual_engine_check(payload: Path) -> Tuple[str, str]:
                     "go-engine hello verified")
 
 
+def _restic_check(payload: Path) -> Tuple[str, str]:
+    """B09 restic 随包面冒烟门（B5 分片C）：此前冒烟完全不看
+    runtime-restic——payload 缺 restic.exe/LICENSE、manifest 钉版
+    漂移都能冒烟 PASS，装完增量备份才发现未安装。Windows 上真跑
+    ``restic.exe version`` 认钉版；跨平台以 manifest 钉版 + 文件
+    在位核查并如实登记未执行（与双引擎门同口径）。"""
+    manifest_path = payload / "packaging" / "restic-manifest.json"
+    exe = payload / "runtime-restic" / "restic.exe"
+    license_path = payload / "runtime-restic" / "LICENSE"
+    missing = [str(p.relative_to(payload)) for p in
+               (manifest_path, exe, license_path) if not p.is_file()]
+    if missing:
+        return "FAIL", f"runtime-restic missing: {', '.join(missing)}"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except ValueError:
+        return "FAIL", "restic-manifest.json unparseable"
+    pin = str(manifest.get("version") or "")
+    if pin != "0.20.0" or manifest.get("license") != "BSD-2-Clause":
+        return "FAIL", f"restic manifest pin drift: {pin!r}"
+    if sys.platform != "win32":
+        return "PASS", (f"restic {pin} manifest + runtime-restic "
+                        f"present; exe not executed on {sys.platform}")
+    proc = subprocess.run(
+        [str(exe), "version"], capture_output=True, text=True,
+        timeout=30)
+    found = (proc.stdout or "").strip()
+    if pin not in found:
+        return "FAIL", f"bundled restic version {found!r} != pinned {pin}"
+    return "PASS", f"restic version {found!r} verified"
+
+
 def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
     report: Dict[str, Any] = {"payload": str(payload), "steps": {}}
     if not (payload / "runtime" / "python.exe").is_file():
@@ -347,6 +379,11 @@ def smoke(payload: Path) -> Tuple[Dict[str, Any], int]:
     report["steps"]["dual_engine_payload"] = dual_status
     report["steps"]["dual_engine_detail"] = dual_detail
     if dual_status != "PASS":
+        return report, 1
+    restic_status, restic_detail = _restic_check(payload)
+    report["steps"]["restic_payload"] = restic_status
+    report["steps"]["restic_detail"] = restic_detail
+    if restic_status != "PASS":
         return report, 1
 
     data_dir = Path(tempfile.mkdtemp(prefix="jarvis-smoke-"))

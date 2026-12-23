@@ -119,3 +119,13 @@ def trip_summary(*, space_id: str, trip_id: str,
             "conflicts": conflicts, "outside_window": outside,
             "booking_placed": False,
             "note": "只规划不预订；订票订房花费恒 Hughes 确认"}
+
+
+def list_trips(*, space_id: str,
+               path: Optional[Path] = None) -> Dict[str, Any]:
+    space = require_space(space_id)
+    rows = [{k: v for k, v in t.items() if k != "items"}
+            | {"item_count": len(t.get("items", []))}
+            for t in _load(path)["trips"] if t.get("space_id") == space]
+    rows.sort(key=lambda t: t["start"])
+    return {"trips": rows, "count": len(rows), "booking_placed": False}

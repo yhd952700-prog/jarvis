@@ -9,7 +9,7 @@
   * ``installer/jarvis.iss`` 装后核对块（REQUIRED-FILES-CHECK 标记内，
     第二十批 C 补：Inno 是 CI 真安装器，此前无装后核对）；
   * ``packaging/stage_payload.py`` 的 ``_INSTALL_REQUIRED_PATHS``（打包时对
-    这 19 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
+    这 25 项逐项算 SHA256 写进随包的 ``install-manifest.json``）。
 
 另钉住双引擎根传播（第二十批 C）：升级器 INSTALL_ROOTS 覆盖升级包
 全部根、双引擎三根严格剪枝、ISS [InstallDelete] 整根清、生命周期

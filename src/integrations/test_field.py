@@ -209,3 +209,142 @@ def run_test_field(center: Any, *, service_id: str, operation: str,
             except Exception:
                 pass
     return _record(center, run)
+
+
+def run_account_test_field(svc: Any, *, account_id: str,
+                           operation: str, bot_id: str = "",
+                           query: str = "", file_id: str = "",
+                           drive_client_factory: Optional[Callable] = None,
+                           team_store: Any = None,
+                           actor: str = "owner",
+                           principal: Optional[str] = None,
+                           is_root: bool = False) -> Dict[str, Any]:
+    """账号面测试场（B28 缺口处置，旧 test-field 等价）。
+
+    同一白名单/禁外发/落记录口径；连接状态与员工分配走多账号
+    三级授权（tool grant），不再依赖旧单条目 visible_bots。
+    运行记录与旧面同表（center 同库），runs 列表一处看全。
+    """
+    center = svc.center
+    account = svc.get_account(account_id, owner_principal=principal,
+                              is_root=is_root)
+    service_id = str((account or {}).get("service_id") or "")
+    operation = (operation or "").strip()
+    run: Dict[str, Any] = {
+        "run_id": f"tf-{uuid.uuid4().hex[:12]}",
+        "service_id": service_id, "bot_id": bot_id or "",
+        "space_id": str((account or {}).get("space_id") or ""),
+        "operation": operation, "status": "blocked", "detail": "",
+        "summary": {"account_id": account_id}, "task_id": "",
+        "created_at": time.time(), "external_send": False,
+    }
+    allowed = READONLY_OPS.get(service_id, _GENERIC_READONLY)
+    if operation not in allowed:
+        run["status"] = "refused"
+        run["detail"] = (
+            f"测试场只允许只读操作 {list(allowed)}；「{operation}」"
+            + ("属写/外发类，硬拒不执行。" if any(
+                h in operation for h in _WRITE_HINTS)
+               else "不在白名单，硬拒不执行。"))
+        return _record(center, run)
+    if not account or account.get("status") != "connected":
+        run["detail"] = (
+            f"账号未连接（状态 "
+            f"{(account or {}).get('status') or 'not_found'}），"
+            "测试场如实阻塞：先完成官方授权连接，再跑只读测试。")
+        run["summary"]["connected"] = False
+        return _record(center, run)
+    if bot_id:
+        decision = svc.authorize(
+            account_id, agent_id=bot_id, tool_id="*",
+            operation="read", space_id=account.get("space_id"),
+            principal=principal, is_root=is_root, actor=actor)
+        if not decision.get("allowed"):
+            run["detail"] = (
+                "员工未分配该账号（fail-closed）："
+                f"{decision.get('reason') or decision.get('level')}")
+            run["summary"].update({"connected": True,
+                                   "allocated": False})
+            return _record(center, run)
+    if team_store is not None:
+        try:
+            task = team_store.create_task(
+                f"[测试场] {service_id} {operation} 只读验证", actor)
+            run["task_id"] = str(task.get("task_id") or "")
+        except Exception as exc:  # noqa: BLE001
+            run["summary"]["task_error"] = str(exc)[:200]
+    try:
+        if operation == "status":
+            run["summary"].update({
+                "connected": True,
+                "scopes": account.get("scopes") or [],
+                "visible_bots": sorted({
+                    g["agent_id"] for g in svc.tool_grants(account_id)
+                    if g.get("tool_id") == "*"
+                    and g.get("policy") != "deny"}),
+                "last_used": account.get("last_used_at"),
+            })
+            run["status"] = "completed"
+            run["detail"] = "连接状态只读查看完成，未调用外部写接口。"
+        elif service_id == "google-drive":
+            if bot_id:
+                token = svc.credential_for_tool(
+                    account_id, agent_id=bot_id, tool_id="*",
+                    operation="read",
+                    space_id=account.get("space_id"),
+                    principal=principal, is_root=is_root)
+            else:
+                raw = svc.vault.get(account["credential_ref"]) \
+                    if account.get("credential_ref") else None
+                try:
+                    doc = json.loads(raw or "{}")
+                except ValueError:
+                    doc = {}
+                token = str(doc.get("access_token") or raw or "")
+            if not token:
+                raise RuntimeError("凭据不可读")
+            client = drive_client_factory(token) \
+                if drive_client_factory is not None else None
+            if client is None:
+                from .google_drive import DriveClient
+                client = DriveClient(token)
+            if operation == "list_files":
+                files = client.list_files(query=query, page_size=20)
+                kinds = Counter(f["mime_type"] or "未知" for f in files)
+                run["summary"].update({
+                    "file_count": len(files),
+                    "mime_types": dict(kinds),
+                    "total_size": sum(f["size"] or 0 for f in files),
+                    "names": [f["name"] for f in files[:10]],
+                })
+                run["detail"] = (
+                    f"Drive 只读列出 {len(files)} 个文件并完成类型/大小"
+                    "分析；未写、未分享、未外发。")
+            else:  # read_file
+                if not file_id:
+                    run["detail"] = "read_file 需指定 file_id（先跑 list_files 拿 id）。"
+                    return _record(center, run)
+                doc = client.read_text(file_id)
+                text = doc.get("text") or ""
+                run["summary"].update({
+                    "name": doc.get("name"),
+                    "mime_type": doc.get("mime_type"),
+                    "chars": doc.get("chars"),
+                    "lines": text.count("\n") + 1,
+                    "truncated": bool(doc.get("truncated")),
+                    "excerpt": text[:500],
+                })
+                run["detail"] = "Drive 只读读取文本并完成长度/行数分析；正文不落审计。"
+            run["status"] = "completed"
+    except Exception as exc:  # noqa: BLE001
+        run["status"] = "blocked"
+        run["detail"] = f"只读调用未完成（如实阻塞，不编结果）：{exc}"[:500]
+    finally:
+        if team_store is not None and run.get("task_id"):
+            try:
+                team_store.update_task_status(
+                    run["task_id"],
+                    "done" if run["status"] == "completed" else "failed")
+            except Exception:
+                pass
+    return _record(center, run)

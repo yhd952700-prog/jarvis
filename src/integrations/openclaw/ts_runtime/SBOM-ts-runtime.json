@@ -7,17 +7,17 @@
           "version": "1.4.5",
           "license": "MIT",
           "license_file": "src/integrations/openclaw/ts_runtime/vendor/licenses/typebox-LICENSE.txt",
-          "note": "upstream-pinned exact; dev/test install verified 2026-12-22; NOT yet in sidecar bundle (node_modules does not ship; packaging gate decision pending)"
+          "note": "upstream-pinned exact; vendored source closure shipped in src/integrations/openclaw/ts_runtime/vendor/deps/typebox (2026-12-23, relative imports, no node_modules); registered in packaging/dual-engine-manifest.json vendored_dependencies + compliance/DUAL-ENGINE-SBOM.json + NOTICES section 8; payload gate pins tree count/sha256"
         },
         {
           "name": "libphonenumber-js",
           "version": "1.13.17",
           "license": "MIT (metadata Apache-2.0)",
           "license_file": "src/integrations/openclaw/ts_runtime/vendor/licenses/libphonenumber-js-LICENSE.txt + libphonenumber-js-LICENSE.Apache.txt",
-          "note": "upstream-pinned exact via normalization-core; NOT yet in sidecar bundle"
+          "note": "upstream-pinned exact; vendored source closure shipped in src/integrations/openclaw/ts_runtime/vendor/deps/libphonenumber-js (2026-12-23, relative imports, no node_modules); registered in packaging/dual-engine-manifest.json vendored_dependencies + compliance/DUAL-ENGINE-SBOM.json + NOTICES section 8; payload gate pins tree count/sha256"
         }
       ],
-      "feature_flag": "none (not wired into sidecar, not default-on; agent.step 503 runtime_not_wired pending host provider/tool callback ruling + sidecar bundle packaging decision)",
+      "feature_flag": "none (not wired into sidecar, not default-on; agent.step 503 runtime_not_wired pending host provider/tool callback acceptance; vendored deps ship with app tree, sidecar payload unchanged)",
       "jarvis_path": "src/integrations/openclaw/ts_runtime/",
       "license": "MIT",
       "license_file": "src/integrations/openclaw/ts_runtime/vendor/LICENSE (verbatim upstream)",
@@ -49,7 +49,7 @@
         "scripts/lib/workspace-package-entries.mts",
         "scripts/lib/record-shared.mjs"
       ],
-      "wiring_status": "vendored in-tree tier1-b 2026-12-22 with @openclaw/ai four-symbol seam (verbatim small closure, not stub); smoke.mjs green incl agent-loop entry; upstream vitest runnable subset 48/56 files 883 tests passed, 1 repo-layout test failed (package-exports), 8 suites need gateway/provider/run-node-script deps not vendored",
+      "wiring_status": "vendored in-tree tier1-b 2026-12-22 with @openclaw/ai four-symbol seam (verbatim small closure, not stub); smoke.mjs green incl agent-loop entry; upstream vitest runnable subset 48/56 files 883 tests passed, 1 repo-layout test failed (package-exports), 8 suites need gateway/provider/run-node-script deps not vendored; 2026-12-23 vendor slice A: typebox/libphonenumber-js source closures vendored in vendor/deps, bare specifiers rewritten to relative imports, npm dependencies removed from ts_runtime/agent-core/llm-core/normalization-core package.json (dev-only vitest/ws remain); 2026-12-23 8-suites slice C: prepare-arguments import adapted to vendored ./errors.ts (zero vendor), JARVIS-written test-only vendor/test/helpers/run-node-script.ts (not upstream code, not in sidecar payload) greens retention trio, upstream vitest 48/56 -> 52/56 files; package-exports/degenerate-output/responses-continuation/async-tools registered not-applicable in ts_runtime README (repo-layout / provider / gateway+session second-system), not faked green",
       "dev_dependencies": [
         {
           "name": "vitest",

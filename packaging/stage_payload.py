@@ -17,7 +17,7 @@
         Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
         assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
-        install-manifest.json  ← 19 项必备文件 SHA256（随包安装，装后自检凭它比对）
+        install-manifest.json  ← 25 项必备文件 SHA256（随包安装，装后自检凭它比对）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -86,6 +86,16 @@ AGENT_DESKTOP_STAGING_DIR = REPO_ROOT / "packaging" / "agent-desktop-runtime"
 AGENT_DESKTOP_LICENSE_TEXT = (
     REPO_ROOT / "packaging" / "licenses" / "Apache-2.0.txt"
 )
+#: Activepieces piece-http 钉版清单 + 运行时源目录（B15 正式包带
+#: runtime node_modules）：node_modules 本体不入库，构建时由
+#: packaging/fetch_activepieces_runtime.py 按 lock npm ci 暂存，
+#: 或用 JARVIS_ACTIVEPIECES_RUNTIME_DIR 指向预构建 runtime 目录；
+#: copy_activepieces_runtime 按 lock 精确集校验后随包。
+ACTIVEPIECES_MANIFEST = REPO_ROOT / "packaging" / "activepieces-manifest.json"
+ACTIVEPIECES_RUNTIME_DIR = (
+    REPO_ROOT / "src" / "integrations" / "activepieces" / "runtime"
+)
+
 
 #: 上游 wheel **未随包**许可证文本的发行包：构建时把上游 LICENSE 原文补进
 #: ``*.dist-info/licenses/``。key 为 METADATA ``Name`` 的小写形式，
@@ -214,7 +224,7 @@ SOURCE_TEST_EXCLUDES: Tuple[str, ...] = (
 
 #: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
-#: tests/test_installer_required_files.py）。打包时对这 19 项逐项算 SHA256
+#: tests/test_installer_required_files.py）。打包时对这 25 项逐项算 SHA256
 #: 写进随包的 install-manifest.json（app 根，随安装复制）。
 _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "src/__init__.py",
@@ -246,6 +256,12 @@ _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "runtime-agent-desktop/agent-desktop.exe",
     "runtime-agent-desktop/LICENSE",
     "packaging/agent-desktop-manifest.json",
+    # Activepieces piece 运行时随包必备（B15）：钉版 piece 的
+    # node_modules 本体 + runner + 钉版清单，缺一 piece 执行面
+    # 静默不可用（runtime_available=False），装后自检必须拦住。
+    "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json",
+    "src/integrations/activepieces/runtime/runner.cjs",
+    "packaging/activepieces-manifest.json",
 )
 
 #: ``config/`` 里绝不进包的东西：凭据、身份登记表、私钥、容器环境变量。
@@ -1327,6 +1343,149 @@ def copy_agent_desktop(
             "agent_desktop_runtime": "bundled",
             "agent_desktop_sha256": digest,
             "agent_desktop_exe_sha256": exe_digest}
+
+
+def copy_activepieces_runtime(
+    app_dir: Path,
+    *,
+    require: bool = True,
+    runtime_dir: Path | None = None,
+    manifest_path: Path | None = None,
+) -> Dict[str, Any]:
+    """把钉版 Activepieces piece 运行时（node_modules）带进安装树（B15）。
+
+    真相源是 ``packaging/activepieces-manifest.json``：piece 名/版本/
+    MIT/lock sha256/integrity 钉版。node_modules 本体不入库：构建时
+    先跑 ``packaging/fetch_activepieces_runtime.py``（按仓库
+    ``runtime/package-lock.json`` npm ci），或用
+    ``JARVIS_ACTIVEPIECES_RUNTIME_DIR`` 指向预构建 runtime 目录。
+    本函数按 lock 的 packages 精确集校验暂存树（每包在位且版本
+    与 lock 一致、lock 字节哈希与清单一致），拒绝 ee /
+    piece-cloud-oauth2 / telemetry 件与符号链接；Windows payload
+    （``require=True``）缺失或漂移即中止出包，绝不静默出一个
+    piece 执行面不可用的包；探测树 ``require=False`` 如实登记
+    skipped-missing。落点与 adapter 运行时路径一致：
+    ``src/integrations/activepieces/runtime/``（package.json /
+    package-lock.json / runner.cjs / node_modules），钉版清单随包
+    于 ``packaging/activepieces-manifest.json``。
+    """
+    manifest_file = (Path(manifest_path) if manifest_path
+                     else ACTIVEPIECES_MANIFEST)
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"packaging/activepieces-manifest.json 无法解析：{exc}，"
+            "拒绝出包。") from exc
+    if manifest.get("name") != "@activepieces/piece-http" or \
+            manifest.get("version") != "0.13.8" or \
+            manifest.get("license") != "MIT" or \
+            not manifest.get("lock_sha256") or \
+            not manifest.get("integrity"):
+        raise SystemExit(
+            "activepieces 钉版清单漂移（名/版本/许可证/哈希），拒绝出包。")
+    if runtime_dir is None:
+        env = os.environ.get("JARVIS_ACTIVEPIECES_RUNTIME_DIR", "").strip()
+        runtime_dir = Path(env) if env else ACTIVEPIECES_RUNTIME_DIR
+    runtime_dir = Path(runtime_dir)
+    node_modules = runtime_dir / "node_modules"
+    if not node_modules.is_dir():
+        if require:
+            raise SystemExit(
+                f"activepieces runtime node_modules 缺失：{node_modules} "
+                "不存在，拒绝出包（先跑 python "
+                "packaging/fetch_activepieces_runtime.py 按 lock 暂存，"
+                "或设 JARVIS_ACTIVEPIECES_RUNTIME_DIR 指向预构建 "
+                "runtime 目录）。")
+        return {"activepieces_version": manifest["version"],
+                "activepieces_runtime": "skipped-missing"}
+    lock_file = runtime_dir / "package-lock.json"
+    try:
+        lock_bytes = lock_file.read_bytes()
+        lock = json.loads(lock_bytes)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"activepieces runtime package-lock.json 无法解析：{exc}，"
+            "拒绝出包。") from exc
+    if hashlib.sha256(lock_bytes).hexdigest() != manifest["lock_sha256"]:
+        raise SystemExit(
+            "activepieces runtime lock sha256 与钉版清单不符，拒绝出包。")
+    packages = {
+        rel: meta for rel, meta in (lock.get("packages") or {}).items()
+        if rel.startswith("node_modules/")
+    }
+    piece_rel = "node_modules/@activepieces/piece-http"
+    if packages.get(piece_rel, {}).get("version") != manifest["version"] or \
+            packages.get(piece_rel, {}).get("integrity") != \
+            manifest["integrity"]:
+        raise SystemExit(
+            "activepieces lock 内 piece 版本/integrity 与钉版清单不符，"
+            "拒绝出包。")
+    # 精确集：暂存 node_modules 的包集必须恰为 lock 包集（.bin /
+    # .package-lock.json 是 npm 本地元数据，不随包、也不算漂移）。
+    staged: Set[str] = set()
+    for path in node_modules.rglob("*"):
+        rel = path.relative_to(runtime_dir).as_posix()
+        parts = rel.split("/")
+        if path.is_symlink():
+            raise SystemExit(
+                f"activepieces runtime 含符号链接 {rel}，拒绝出包。")
+        if any(part in ("ee", "piece-cloud-oauth2", "telemetry")
+               or part.startswith("piece-cloud-oauth2")
+               for part in parts):
+            raise SystemExit(
+                f"activepieces runtime 含禁用件 {rel}"
+                "（ee/cloud-oauth2/telemetry 永不随包），拒绝出包。")
+        if len(parts) > 3 and parts[1].startswith("@"):
+            staged.add("/".join(parts[:3]))
+        elif len(parts) > 2 and not parts[1].startswith((".", "@")):
+            staged.add("/".join(parts[:2]))
+    if staged != set(packages):
+        raise SystemExit(
+            "activepieces runtime node_modules 包集与 lock 精确集不符："
+            f"缺失 {sorted(set(packages) - staged)}，"
+            f"多余 {sorted(staged - set(packages))}，拒绝出包。")
+    for rel, meta in packages.items():
+        pkg_file = runtime_dir / rel / "package.json"
+        try:
+            pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SystemExit(
+                f"activepieces runtime {rel}/package.json 无法解析："
+                f"{exc}，拒绝出包。") from exc
+        expected_name = rel[len("node_modules/"):]
+        if pkg.get("name") != expected_name or \
+                pkg.get("version") != meta.get("version"):
+            raise SystemExit(
+                f"activepieces runtime {rel} 名/版本漂移"
+                f"（{pkg.get('name')}@{pkg.get('version')}），拒绝出包。")
+    for name in ("package.json", "runner.cjs"):
+        if not (runtime_dir / name).is_file():
+            raise SystemExit(
+                f"activepieces runtime 缺 {name}，拒绝出包。")
+    dest = app_dir / "src" / "integrations" / "activepieces" / "runtime"
+    if dest.is_symlink() or (dest / "node_modules").is_symlink():
+        raise SystemExit(
+            "payload activepieces runtime 是符号链接，拒绝出包。")
+    dest.mkdir(parents=True, exist_ok=True)
+    stale = dest / "node_modules"
+    if stale.exists():
+        shutil.rmtree(stale)
+    for name in ("package.json", "package-lock.json", "runner.cjs"):
+        shutil.copyfile(runtime_dir / name, dest / name)
+    file_count = 0
+    for rel in sorted(packages):
+        source = runtime_dir / rel
+        target = dest / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(source, target)
+        file_count += sum(1 for p in target.rglob("*") if p.is_file())
+    manifest_dest = app_dir / "packaging" / "activepieces-manifest.json"
+    manifest_dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(manifest_file, manifest_dest)
+    return {"activepieces_version": manifest["version"],
+            "activepieces_runtime": "bundled",
+            "activepieces_files": file_count}
 
 
 def copy_sidecar(
@@ -2721,6 +2880,10 @@ def build(out_dir: Path, version: str, prune: bool = True,
     print(f"      agent-desktop -> {agent_desktop_info['agent_desktop_version']} "
           f"（{agent_desktop_info['agent_desktop_runtime']}，"
           "runtime-agent-desktop/agent-desktop.exe）")
+    activepieces_info = copy_activepieces_runtime(app_dir)
+    print(f"      activepieces -> {activepieces_info['activepieces_version']} "
+          f"（{activepieces_info['activepieces_runtime']}，"
+          "src/integrations/activepieces/runtime/node_modules）")
     sidecar_info = copy_sidecar(app_dir)
     print(f"      sidecar  -> {sidecar_info['sidecar_files']} 个文件"
           f"（v{sidecar_info['sidecar_version']}）+ runtime-node "
@@ -2765,7 +2928,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
     icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
-    # 随包哈希清单：对 19 项必备文件逐项算 SHA256 写进安装树根（随包安装，
+    # 随包哈希清单：对 25 项必备文件逐项算 SHA256 写进安装树根（随包安装，
     # 装后自检与运行期诊断凭它比对；任一缺失即打包失败，不出坏包）。
     try:
         install_manifest = write_install_manifest(

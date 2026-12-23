@@ -1,5 +1,5 @@
-import { Guard } from "typebox/guard";
-import { Check } from "typebox/schema";
+import { Guard } from "../../../deps/typebox/build/guard/index.mjs";
+import { Check } from "../../../deps/typebox/build/schema/index.mjs";
 import { isRecord, isStringArray } from "./record-coerce.ts";
 
 type JsonSchemaObject = Record<string, unknown>;

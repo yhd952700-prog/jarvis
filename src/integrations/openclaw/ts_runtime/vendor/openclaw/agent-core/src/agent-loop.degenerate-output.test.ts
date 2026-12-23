@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import { Type } from "typebox";
+import { Type } from "../../../deps/typebox/build/index.mjs";
 import { describe, expect, it } from "vitest";
 import {
   startSse,

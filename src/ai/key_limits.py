@@ -15,9 +15,11 @@
   （``BUDGET_GUARD_NOTE``）不拦截，但在状态面如实标注
   ``spend_pricing_status="unknown"``，不假装已受控。
 
-存储：独立 SQLite 文件 ``key_limits.sqlite3``（数据根下），
-可用 ``JARVIS_KEY_LIMITS_DB`` 覆盖。只存 config_id 与限额数字，
-没有任何凭据材料，因此可以随普通数据备份走。
+存储：Model Hub catalogue DB（``model_hub.db``）的 ``key_limits``
+表（B23 非凭证存储合并；原独立 ``key_limits.sqlite3`` 只作一次性
+迁移源、不再写）。可用 ``JARVIS_KEY_LIMITS_DB`` 显式覆盖落点
+（测试隔离）。只存 config_id 与限额数字，没有任何凭据材料，
+因此可以随普通数据备份走。
 """
 
 from __future__ import annotations
@@ -97,10 +99,21 @@ class KeyLimitStore:
     """限额表读写（线程安全、单文件 SQLite）。"""
 
     def __init__(self, db_path: Optional[str] = None) -> None:
-        self._db_path = str(
-            db_path
-            or data_store_path("key_limits.sqlite3", env_var=ENV_DB)
-        )
+        # B23：默认落 Model Hub DB（与 catalogue 同库）；显式
+        # db_path / JARVIS_KEY_LIMITS_DB 仍可覆盖（测试隔离），
+        # 覆盖时不迁旧库（除非 JARVIS_KEY_LIMITS_LEGACY_DB 明示）。
+        explicit = db_path or os.environ.get(ENV_DB, "").strip() or None
+        if explicit:
+            self._db_path = str(explicit)
+            self._legacy_db = os.environ.get(
+                "JARVIS_KEY_LIMITS_LEGACY_DB", "").strip() or None
+        else:
+            from src.model_hub.store import default_db_path
+
+            self._db_path = str(default_db_path())
+            self._legacy_db = os.environ.get(
+                "JARVIS_KEY_LIMITS_LEGACY_DB", "").strip() or str(
+                data_store_path("key_limits.sqlite3"))
         self._lock = threading.RLock()
         self._conn: Optional[sqlite3.Connection] = None
 
@@ -115,8 +128,38 @@ class KeyLimitStore:
                 conn.execute("PRAGMA secure_delete=ON")
                 conn.executescript(_SCHEMA)
                 conn.commit()
+                self._migrate_legacy(conn)
                 self._conn = conn
             return self._conn
+
+    def _migrate_legacy(self, conn: sqlite3.Connection) -> None:
+        """旧独立 key_limits.sqlite3 一次性迁入 Hub DB（B23）：
+        INSERT OR IGNORE 幂等，旧文件保留不删、不再写；已迁行
+        以 Hub DB 为准。旧库缺失/损坏只记日志不带崩限额面。"""
+        legacy = self._legacy_db
+        if not legacy or os.path.abspath(legacy) == os.path.abspath(
+                self._db_path) or not os.path.isfile(legacy):
+            return
+        try:
+            src = sqlite3.connect(f"file:{legacy}?mode=ro", uri=True)
+            try:
+                rows = src.execute(
+                    "SELECT config_id, allowed_models, period_days,"
+                    " spend_cap, status, status_reason, updated_at,"
+                    " updated_by FROM key_limits").fetchall()
+            finally:
+                src.close()
+        except sqlite3.Error:
+            logger.warning("legacy key_limits db %s unreadable", legacy,
+                           exc_info=True)
+            return
+        if rows:
+            conn.executemany(
+                "INSERT OR IGNORE INTO key_limits (config_id,"
+                " allowed_models, period_days, spend_cap, status,"
+                " status_reason, updated_at, updated_by)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            conn.commit()
 
     @staticmethod
     def _row_to_dict(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:

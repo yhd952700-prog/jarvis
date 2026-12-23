@@ -1043,6 +1043,32 @@ function Assert-SafeInstallDir([string]$Path) {
   # 状态与设置，再无恢复。精确相等即拒；专用
   # 子目录（LastPass\JarvisData、NordPass\JarvisData）
   # 与普通同名目录照常放行。
+  # 加密货币钱包数据根精确同拒（第二百零五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 204C 拒密码保险库数据根，但加密货币钱包数据根
+  # %APPDATA%\Exodus（加密钱包、资产与账号状态）、
+  # %APPDATA%\Electrum（钱包文件、密钥与设置）、
+  # %APPDATA%\Ledger Live（账户、设备与设置）与
+  # %APPDATA%\Sparrow（钱包、密钥库与设置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删钱包文件、密钥
+  # 与账户状态，再无恢复。精确相等即拒；专用
+  # 子目录（Exodus\JarvisData、Electrum\JarvisData）
+  # 与普通同名目录照常放行。
+  # VPN客户端数据根精确同拒（第二百零六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 205C 拒加密货币钱包数据根，但 VPN 客户端数据根
+  # %LOCALAPPDATA%\Mullvad VPN（守护进程设置与
+  # gui_settings.json）、%LOCALAPPDATA%\NordVPN
+  # （应用缓存、账号与设置状态）、
+  # %LOCALAPPDATA%\ProtonVPN（应用日志、会话与
+  # 设置）与 %LOCALAPPDATA%\ExpressVPN（应用
+  # 日志、账号与设置状态）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删 VPN 账号、会话与设置状态，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Mullvad VPN\JarvisData、NordVPN\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1315,7 +1341,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "LastPass" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Dashlane" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "NordPass" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RoboForm" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RoboForm" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Exodus" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Electrum" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ledger Live" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sparrow" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mullvad VPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "NordVPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ProtonVPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ExpressVPN" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -2406,6 +2440,32 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 状态与设置，再无恢复。精确相等即拒；专用
   # 子目录（LastPass\JarvisData、NordPass\JarvisData）
   # 与普通同名目录照常放行。
+  # 加密货币钱包数据根精确同拒（第二百零五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 204C 拒密码保险库数据根，但加密货币钱包数据根
+  # %APPDATA%\Exodus（加密钱包、资产与账号状态）、
+  # %APPDATA%\Electrum（钱包文件、密钥与设置）、
+  # %APPDATA%\Ledger Live（账户、设备与设置）与
+  # %APPDATA%\Sparrow（钱包、密钥库与设置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删钱包文件、密钥
+  # 与账户状态，再无恢复。精确相等即拒；专用
+  # 子目录（Exodus\JarvisData、Electrum\JarvisData）
+  # 与普通同名目录照常放行。
+  # VPN客户端数据根精确同拒（第二百零六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 205C 拒加密货币钱包数据根，但 VPN 客户端数据根
+  # %LOCALAPPDATA%\Mullvad VPN（守护进程设置与
+  # gui_settings.json）、%LOCALAPPDATA%\NordVPN
+  # （应用缓存、账号与设置状态）、
+  # %LOCALAPPDATA%\ProtonVPN（应用日志、会话与
+  # 设置）与 %LOCALAPPDATA%\ExpressVPN（应用
+  # 日志、账号与设置状态）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删 VPN 账号、会话与设置状态，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Mullvad VPN\JarvisData、NordVPN\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -2678,7 +2738,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "LastPass" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Dashlane" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "NordPass" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RoboForm" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RoboForm" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Exodus" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Electrum" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ledger Live" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sparrow" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mullvad VPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "NordVPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ProtonVPN" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ExpressVPN" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3209,7 +3277,13 @@ $RequiredFiles = @(
   "compliance/DUAL-ENGINE-SBOM.json",
   "runtime-restic/restic.exe",
   "runtime-restic/LICENSE",
-  "packaging/restic-manifest.json"
+  "packaging/restic-manifest.json",
+  "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json",
+  "src/integrations/activepieces/runtime/runner.cjs",
+  "packaging/activepieces-manifest.json",
+  "runtime-agent-desktop/agent-desktop.exe",
+  "runtime-agent-desktop/LICENSE",
+  "packaging/agent-desktop-manifest.json"
 )
 # REQUIRED-FILES-LIST-END
 

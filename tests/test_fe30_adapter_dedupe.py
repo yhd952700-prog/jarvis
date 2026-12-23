@@ -290,15 +290,22 @@ def test_duplicate_path_literal_census_registered():
         "/curated-memory": 3, "/disable": 5,
         "/employee-bindings/": 2, "/enable": 4, "/oauth/start": 2,
         "/permission-profile": 2, "/reject": 2, "/restore": 2,
-        "/revoke": 2, "/run": 2, "/terminal/sessions/": 2,
+        "/revoke": 6, "/run": 2, "/terminal/sessions/": 2,
         "/v1/a2a/notifications/": 2, "/v1/a2a/settings": 2,
         "/v1/accounts/delete-my-data": 2, "/v1/approvals/": 2,
         "/v1/chat/history?session_id=": 3, "/v1/chat/sessions/": 5,
         "/v1/companies": 2, "/v1/companies/": 2,
-        "/v1/connect-apps/accounts": 2,
-        "/v1/connect-apps/accounts/": 9,
+        # B28 界面迁片A：旧 connection-center 字面清零，账号面
+        # 字面按 ui2-clean 实查登记（catalog/connect-api-key/
+        # visible-bots 新重复字面，accounts 集合/成员计数更新；
+        # /revoke 含模型/账号撤销多资源同后缀）。
+        "/connect-api-key": 2,
+        "/v1/connect-apps/accounts": 5,
+        "/v1/connect-apps/accounts/": 16,
+        "/v1/connect-apps/catalog": 2,
+        "/visible-bots": 2,
         "/v1/connect-apps/exceptions/": 2,
-        "/v1/connection-center/": 5, "/v1/cross-device/devices/": 3,
+        "/v1/cross-device/devices/": 3,
         "/v1/desktop-control/sessions/": 3, "/v1/employees/": 3,
         "/v1/files": 2, "/v1/files/trash/": 2, "/v1/files/upload": 2,
         "/v1/mcp/servers": 2, "/v1/mcp/servers/": 4,

@@ -64,7 +64,6 @@
   },
   "dependencies": {
     "@openclaw/llm-core": "file:../llm-core",
-    "@openclaw/normalization-core": "file:../normalization-core",
-    "typebox": "1.4.5"
+    "@openclaw/normalization-core": "file:../normalization-core"
   }
 }

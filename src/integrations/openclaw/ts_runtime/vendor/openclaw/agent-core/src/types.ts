@@ -12,7 +12,7 @@ import type {
   Tool,
   ToolResultMessage,
 } from "@openclaw/llm-core";
-import type { Static, TSchema } from "typebox";
+import type { Static, TSchema } from "../../../deps/typebox/build/index.mjs";
 import type { ToolInterruptions } from "./tool-interruption.ts";
 import type { ToolRepeatState, ToolRepeatVerdict } from "./tool-repeat-guard.ts";
 

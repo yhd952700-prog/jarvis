@@ -123,6 +123,17 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_agent ON audit_events(agent_id);
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_events(ts);
+-- B23 非凭证存储合并：运行时新厂商预设原独立 JSON overlay
+-- （vendor_presets_custom.json），现并入 Hub catalogue DB；
+-- 旧 JSON 只作一次性迁移源（INSERT OR IGNORE），不再写。
+CREATE TABLE IF NOT EXISTS custom_vendor_presets (
+    preset_id  TEXT PRIMARY KEY,
+    label      TEXT,
+    base_url   TEXT,
+    model      TEXT,
+    hint       TEXT,
+    created_at TEXT NOT NULL
+);
 """
 
 _PROVIDER_COLS = (
@@ -329,6 +340,30 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
             f"UPDATE {table} SET {', '.join(sets)} WHERE {pk_col} = ?",
             tuple(params))
         return getter(pk)
+
+    # ------------------------------------------------------------------ #
+    # Custom vendor presets (B23: merged from JSON overlay into Hub DB)
+    # ------------------------------------------------------------------ #
+    def list_custom_presets(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT preset_id, label, base_url, model, hint "
+                "FROM custom_vendor_presets ORDER BY created_at, preset_id"
+            ).fetchall()
+        return [{"id": r["preset_id"], "label": r["label"],
+                 "base_url": r["base_url"], "model": r["model"],
+                 "hint": r["hint"]} for r in rows]
+
+    def insert_custom_preset(self, item: Dict[str, Any], *,
+                             ignore_existing: bool = False) -> None:
+        verb = "INSERT OR IGNORE" if ignore_existing else "INSERT"
+        self._execute(
+            f"{verb} INTO custom_vendor_presets "
+            "(preset_id, label, base_url, model, hint, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (str(item["id"]), item.get("label"), item.get("base_url"),
+             item.get("model"), item.get("hint"), utc_now_iso()),
+        )
 
     def _global_pk(self, column):
         """get_global_default/fallback_pk 唯一判定（backend-five23）。"""

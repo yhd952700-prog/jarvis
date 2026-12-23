@@ -25,10 +25,15 @@
 没有密钥就无法加密，此时**拒绝保存带密钥的配置**（fail-closed），而不是把
 明文写进数据库或静默丢弃密钥。
 
-路径：
+路径（B23 主表合并）：
 
-* ``JARVIS_MODEL_CONFIG_DB``（默认 ``data/model_registry.sqlite3``，已被 ``data/``
-  忽略规则覆盖）
+* 默认落 Model Hub catalogue DB（``model_hub.db`` 的
+  ``ai_model_configs`` / ``ai_model_config_meta`` 表，与 custom
+  presets / key_limits 同库，一职责一权威）；旧独立
+  ``data/model_registry.sqlite3`` 只作一次性迁移源，行迁入后旧表
+  DROP、文件保留。凭证材料只进 vault，表内只留 ``credential_ref``。
+* ``JARVIS_MODEL_CONFIG_DB`` 显式覆盖落点（测试/验收隔离），覆盖时
+  不迁旧库，除非 ``JARVIS_MODEL_CONFIG_LEGACY_DB`` 明示迁移源。
 """
 from __future__ import annotations
 
@@ -62,6 +67,8 @@ from src.common.singleton import LazySingleton
 logger = logging.getLogger("jarvis.ai.model_config")
 
 MODEL_CONFIG_DB_ENV = "JARVIS_MODEL_CONFIG_DB"
+#: 旧独立注册表文件（一次性迁移源）显式指定；未设时按历史默认解析。
+MODEL_CONFIG_LEGACY_DB_ENV = "JARVIS_MODEL_CONFIG_LEGACY_DB"
 MODEL_CONFIG_KEY_ENV = "JARVIS_MODEL_CONFIG_KEY"
 MODEL_CONFIG_KEY_FILE_ENV = "JARVIS_MODEL_CONFIG_KEY_FILE"
 #: 设为 0/off 时跳过"旧 .env 配置迁移"（测试用；生产保持默认开启）。
@@ -367,14 +374,24 @@ class ModelConfigStore:
 
     def __init__(self, db_path: Optional[str] = None, key_path: Optional[str] = None,
                  vault: Any = None) -> None:
-        self._db_path = str(
-            db_path
-            or resolve_store_path(
-                "model_registry.sqlite3",
-                DEFAULT_DB_PATH,
-                env_var=MODEL_CONFIG_DB_ENV,
-            )
-        )
+        # B23 主表合并：默认落 Model Hub DB（与 catalogue / custom
+        # presets / key_limits 同库）；旧 model_registry.sqlite3 只作
+        # 一次性迁移源。显式 db_path / JARVIS_MODEL_CONFIG_DB 为覆盖
+        # 落点（测试/验收隔离），覆盖时不迁旧库，除非
+        # JARVIS_MODEL_CONFIG_LEGACY_DB 明示迁移源。
+        explicit = db_path or os.environ.get(
+            MODEL_CONFIG_DB_ENV, "").strip() or None
+        legacy_env = os.environ.get(
+            MODEL_CONFIG_LEGACY_DB_ENV, "").strip() or None
+        if explicit:
+            self._db_path = str(explicit)
+            self._legacy_db_path: Optional[str] = legacy_env
+        else:
+            from src.model_hub.store import default_db_path
+
+            self._db_path = str(default_db_path())
+            self._legacy_db_path = legacy_env or resolve_store_path(
+                "model_registry.sqlite3", DEFAULT_DB_PATH)
         self._key_path = str(
             key_path
             or resolve_store_path(
@@ -407,6 +424,9 @@ class ModelConfigStore:
                     # 空闲，密文仍留在库文件里，拿到密钥文件即可离线解开。
                     conn.execute("PRAGMA secure_delete=ON")
                     conn.executescript(_SCHEMA)
+                    # 先迁旧独立注册表（行+meta），再跑本库 schema
+                    # 迁移：timeout 地板等标记以迁入的 meta 为准。
+                    self._migrate_legacy_registry(conn)
                     self._migrate_schema(conn)
                     conn.commit()
                 except (sqlite3.Error, OSError) as exc:
@@ -428,6 +448,120 @@ class ModelConfigStore:
             f"无法写入模型配置（磁盘可能已满、数据目录只读或文件被占用）：{exc}。"
             "已有配置保持不变。",
         )
+
+    #: 主表非凭证列（迁移/备份同口径；凭证材料只在 vault）。
+    _CONFIG_COLUMNS = (
+        "id", "name", "provider", "model", "base_url", "credential_ref",
+        "owner_principal", "timeout", "is_default", "enabled",
+        "last_verified_at", "created_at", "updated_at",
+    )
+
+    def _store_exists(self) -> bool:
+        """本库或待迁旧库任一存在即视为有配置（触发连接与迁移）。"""
+        if Path(self._db_path).exists():
+            return True
+        return bool(self._legacy_db_path
+                    and Path(self._legacy_db_path).exists())
+
+    def _migrate_legacy_registry(self, conn: sqlite3.Connection) -> None:
+        """旧独立 ``model_registry.sqlite3`` 一次性迁入 Hub DB（B23）。
+
+        顺序：旧库先补列 + ``api_key_enc`` 逐行迁 vault（解不开的
+        行密文原样保留在旧表）→ 非凭证行 ``INSERT OR IGNORE`` 入
+        Hub（Hub 已有行不覆盖；仅补同步此前被拦的
+        ``credential_ref``）→ meta 标记迁入 → 全部行确认在 Hub 且
+        无残留密文时 DROP 旧两表（文件保留）。同名冲突/密文被拦
+        时旧表保留、下次打开重试，绝不假删、绝不把密文写进 Hub。
+        旧库缺失/损坏只记日志不带崩模型面（与 key_limits 同口径）。
+        """
+        legacy = self._legacy_db_path
+        if not legacy or not os.path.isfile(legacy):
+            return
+        if os.path.abspath(legacy) == os.path.abspath(self._db_path):
+            return
+        try:
+            src = sqlite3.connect(legacy, check_same_thread=False)
+        except sqlite3.Error:
+            logger.warning("legacy model registry %s unreadable", legacy,
+                           exc_info=True)
+            return
+        src.row_factory = sqlite3.Row
+        try:
+            src.execute("PRAGMA secure_delete=ON")
+            tables = {r[0] for r in src.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            if "ai_model_configs" not in tables:
+                return
+            columns = {r[1] for r in src.execute(
+                "PRAGMA table_info(ai_model_configs)")}
+            for col, ddl in (
+                ("credential_ref", "TEXT"),
+                ("owner_principal", "TEXT NOT NULL DEFAULT ''"),
+                ("last_verified_at", "TEXT"),
+            ):
+                if col not in columns:
+                    src.execute(
+                        f"ALTER TABLE ai_model_configs ADD COLUMN {col} {ddl}")
+                    columns.add(col)
+            src.commit()
+            if "api_key_enc" in columns:
+                # 凭证先入 vault；全迁完该列在旧库内被 DROP，
+                # 被拦行保留列与密文（护凭证）。
+                self._migrate_credential_column(src)
+                columns = {r[1] for r in src.execute(
+                    "PRAGMA table_info(ai_model_configs)")}
+            rows = src.execute(
+                f"SELECT {', '.join(self._CONFIG_COLUMNS)} "
+                "FROM ai_model_configs").fetchall()
+            cols = ", ".join(self._CONFIG_COLUMNS)
+            marks = ", ".join("?" * len(self._CONFIG_COLUMNS))
+            for row in rows:
+                conn.execute(
+                    f"INSERT OR IGNORE INTO ai_model_configs ({cols}) "
+                    f"VALUES ({marks})",
+                    tuple(row[c] for c in self._CONFIG_COLUMNS))
+                if row["credential_ref"]:
+                    # 此前被拦、此次凭证已迁入 vault 的行：只补
+                    # credential_ref，不覆盖 Hub 侧后续编辑。
+                    conn.execute(
+                        "UPDATE ai_model_configs SET credential_ref = ? "
+                        "WHERE id = ? AND credential_ref IS NULL",
+                        (row["credential_ref"], row["id"]))
+            if "ai_model_config_meta" in tables:
+                for key, value in src.execute(
+                        "SELECT key, value FROM ai_model_config_meta"):
+                    conn.execute(
+                        "INSERT OR IGNORE INTO ai_model_config_meta "
+                        "(key, value) VALUES (?, ?)", (key, value))
+            conn.commit()
+            present = {r[0] for r in conn.execute(
+                "SELECT id FROM ai_model_configs")}
+            missing = [r["id"] for r in rows if r["id"] not in present]
+            blocked = 0
+            if "api_key_enc" in columns:
+                blocked = src.execute(
+                    "SELECT COUNT(*) FROM ai_model_configs "
+                    "WHERE api_key_enc IS NOT NULL AND api_key_enc != ''"
+                ).fetchone()[0]
+            if missing or blocked:
+                logger.warning(
+                    "legacy model registry retained (%d row(s) not in "
+                    "Hub, %d credential(s) blocked); will retry on "
+                    "next open", len(missing), blocked)
+                return
+            src.execute("DROP TABLE IF EXISTS ai_model_configs")
+            src.execute("DROP TABLE IF EXISTS ai_model_config_meta")
+            src.commit()
+            src.execute("VACUUM")
+            logger.info(
+                "legacy model registry migrated into Hub DB (%d row(s)); "
+                "legacy tables dropped", len(rows))
+        except sqlite3.Error:
+            logger.warning("legacy model registry %s migration failed",
+                           legacy, exc_info=True)
+            conn.rollback()
+        finally:
+            src.close()
 
     def _migrate_schema(self, conn: sqlite3.Connection) -> None:
         """就地补列（幂等）：旧库没有 ``owner_principal`` 时加上，不重建表。
@@ -583,9 +717,15 @@ class ModelConfigStore:
         用独立只读连接，避免 ``_connect()`` 的建表/迁移副作用；库不存在或暂时
         读不了时按"没有"处理，让正常的新装流程仍能生成密钥。
         """
-        db_path = Path(self._db_path)
-        if not db_path.exists():
-            return False
+        # 本库与待迁旧库都查：被拦的旧密文仍在旧表里。
+        for candidate in (self._db_path, self._legacy_db_path):
+            if candidate and Path(candidate).exists() and \
+                    self._file_has_encrypted_rows(Path(candidate)):
+                return True
+        return False
+
+    @staticmethod
+    def _file_has_encrypted_rows(db_path: Path) -> bool:
         try:
             # 只读查询：库文件已存在时 connect 不会新建库；不执行任何 DDL/DML。
             conn = sqlite3.connect(str(db_path), timeout=2)
@@ -903,7 +1043,7 @@ class ModelConfigStore:
         默认（``visible_to=None``）与旧行为完全一致，供进程内部与旧调用方使用。
         """
         with self._lock:
-            if not Path(self._db_path).exists():
+            if not self._store_exists():
                 return []
             conn = self._connect()
             rows = conn.execute(
@@ -945,7 +1085,7 @@ class ModelConfigStore:
         返回 ``None``。
         """
         with self._lock:
-            if not Path(self._db_path).exists():
+            if not self._store_exists():
                 return None
             conn = self._connect()
             rows = conn.execute(
@@ -999,7 +1139,7 @@ class ModelConfigStore:
         禁用（``enabled=0``）的模型不参与解析。
         """
         with self._lock:
-            if not Path(self._db_path).exists():
+            if not self._store_exists():
                 return None
             conn = self._connect()
             if model_id:

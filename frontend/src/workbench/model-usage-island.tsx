@@ -26,6 +26,8 @@ import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
 import { DataTable } from "./data-table";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { ActionPanel, type OrgAction, type OrgActionFn }
+  from "./org-stage-island";
 
 export interface UsageRow {
   label: string; calls: number; tokens: number;
@@ -97,6 +99,7 @@ export interface UsageBridge {
   onSoftThreshold(usd: number): void;
   onRemoveBudget(name: string): void;
   onGoModels(): void;
+  onEAction?: OrgActionFn;
 }
 
 // Unpriced cost is unknown, never zero (Paperclip Costs shows the known
@@ -510,6 +513,10 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                 )}
               </>
             )}
+      {snap.live && bridge.onEAction && (
+        <ActionPanel title="用量成本与账本（额度熔断 / 节省对比 / 评估 / 账本 / 回滚记录）"
+          actions={E_USAGE_ACTIONS} onAction={bridge.onEAction} />
+      )}
     </>
   );
 }
@@ -551,3 +558,19 @@ export function mountApprovalTierIsland(
 ) {
   return renderInto(el.id, <ApprovalTier snap={snap} bridge={bridge} />);
 }
+
+/* 接口338 E簇用量面板：每动作对应 Adapter 真方法，经宿主
+   jcEActionDispatch 分发；用量只在设置，演示模式不显示。 */
+export const E_USAGE_ACTIONS: OrgAction[] = [
+ {"id": "usageSpendGate", "label": "花费硬闸总览", "group": "用量与成本"},
+ {"id": "costMeteringCap", "label": "员工额度熔断判定", "group": "用量与成本", "fields": [{"k": "botId", "label": "员工 ID", "req": true}]},
+ {"id": "costMeteringSavings", "label": "节省对比估算", "group": "用量与成本", "fields": [{"k": "body.tokens_in", "label": "输入 Token", "def": "0", "type": "number"}, {"k": "body.tokens_out", "label": "输出 Token", "def": "0", "type": "number"}, {"k": "body.actual_model", "label": "实际模型", "req": true}, {"k": "body.baseline_model", "label": "对比模型", "req": true}]},
+ {"id": "upgradeRollbackRecords", "label": "升级回滚记录", "group": "用量与成本"},
+ {"id": "llmEvalSummary", "label": "LLM 评估汇总", "group": "评估", "fields": [{"k": "spaceId", "label": "空间 ID（可选）"}]},
+ {"id": "llmEvalScore", "label": "LLM 评估打分入账", "group": "评估", "fields": [{"k": "body.space_id", "label": "空间 ID", "req": true}, {"k": "body.metric", "label": "指标名", "req": true}, {"k": "body.output", "label": "待评输出", "type": "textarea", "req": true}, {"k": "body.reference", "label": "参考答案（可选）", "type": "textarea"}, {"k": "body.dataset", "label": "数据集名（可选）"}]},
+ {"id": "listLedgerExpenses", "label": "账本列表", "group": "账本", "fields": [{"k": "year", "label": "年份（可选）", "type": "number"}, {"k": "month", "label": "月份（可选）", "type": "number"}]},
+ {"id": "createLedgerExpense", "label": "记一笔账", "group": "账本", "fields": [{"k": "body.occurred_on", "label": "日期（YYYY-MM-DD）", "req": true}, {"k": "body.amount_cents", "label": "金额（分）", "type": "number", "req": true}, {"k": "body.category", "label": "类别", "def": "其他"}, {"k": "body.merchant", "label": "商户"}, {"k": "body.note", "label": "备注"}]},
+ {"id": "ledgerExpenseFromImage", "label": "拍照记账（识别草稿）", "group": "账本", "fields": [{"k": "file", "label": "收据图片", "type": "file", "req": true}]},
+ {"id": "confirmLedgerExpense", "label": "确认草稿入账", "group": "账本", "fields": [{"k": "body.occurred_on", "label": "日期（YYYY-MM-DD）", "req": true}, {"k": "body.amount_cents", "label": "金额（分）", "type": "number", "req": true}, {"k": "body.category", "label": "类别", "def": "其他"}, {"k": "body.merchant", "label": "商户"}, {"k": "body.note", "label": "备注"}, {"k": "body.ocr_text", "label": "识别原文（可选）", "type": "textarea"}]},
+ {"id": "deleteLedgerExpense", "label": "删除一笔账", "group": "账本", "fields": [{"k": "expenseId", "label": "账目 ID", "req": true}], "confirm": "确认删除这笔账？"},
+];

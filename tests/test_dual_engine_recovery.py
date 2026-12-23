@@ -23220,3 +23220,604 @@ def test_capture_gone_or_zombie_intermediate_parent_doubt(
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=5)
+
+
+def test_capture_reused_parent_starttime_is_doubt(
+        monkeypatch, tmp_path):
+    # 205B: 204B judged a gone or zombie intermediate
+    # parent, but a live setsid descendant whose ppid
+    # pointed at an intermediate that died mid-scan
+    # and whose pid was already reused by a live
+    # unrelated process was reached by nobody and left
+    # no doubt at all -- the absent-parent judgement
+    # skipped every live scanned parent, and a chain
+    # direct-read through the reused number exited
+    # outside, so the scan reported success and once
+    # the descendant reparented no scan could find it
+    # beside the false clean. A birth parent starts no
+    # later than its child, so a parent (or chain
+    # ancestor) whose starttime is after the child's
+    # is a reused number, not the parent the ppid
+    # named: relevant doubt on the 195B terms, nothing
+    # adopted or signalled on the doubt pass, and the
+    # healed cadence scan measures the tree again, so
+    # an unrelated reused-looking parent doubts one
+    # pass without being adopted or signalled.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    real_listdir = os.listdir
+    overrides: dict[int, object] = {}
+    omit_counts: dict[int, int] = {}
+
+    def flaky_listdir(path="."):
+        entries = real_listdir(path)
+        if path != "/proc":
+            return entries
+        kept = []
+        for entry in entries:
+            if entry.isdigit() \
+                    and omit_counts.get(int(entry), 0) > 0:
+                omit_counts[int(entry)] -= 1
+                continue
+            kept.append(entry)
+        return kept
+
+    def flaky_stat(pid):
+        parsed = real_stat(pid)
+        override = overrides.get(pid)
+        if override is None:
+            return parsed
+        if callable(override):
+            return override(parsed)
+        return override
+
+    monkeypatch.setattr(os, "listdir", flaky_listdir)
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    procs: list = []
+    pids: list[int] = []
+
+    def spawn(code, *args):
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code, *args],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in real_snapshot(SidecarSupervisor, proc)}
+
+    def reused_after(child_pid):
+        return real_stat(child_pid)[3] + 100000
+
+    tree_code = (
+        "import subprocess, sys, time;"
+        "a = subprocess.Popen([sys.executable, '-c',"
+        " sys.argv[1]], stdout=subprocess.PIPE,"
+        " text=True);"
+        "print(a.pid, flush=True);"
+        "print(a.stdout.readline(), flush=True);"
+        "time.sleep(60)")
+    a_code = (
+        "import subprocess, sys, time;"
+        "b = subprocess.Popen([sys.executable, '-c',"
+        " 'import time; time.sleep(60)'],"
+        " start_new_session=True);"
+        "c = subprocess.Popen([sys.executable, '-c',"
+        " 'import time; time.sleep(60)']);"
+        "print(b.pid, c.pid, flush=True);"
+        "time.sleep(60)")
+    try:
+        # Reused-intermediate face: the uncaptured
+        # in-group intermediate reads as a live
+        # unrelated process started after its setsid
+        # child (its pid reused mid-scan); group
+        # adoption still captures its in-group child,
+        # its setsid child is reached by nobody, and
+        # the pass must report doubt, not success.
+        root = spawn(tree_code, a_code)
+        a_pid = int(root.stdout.readline().split()[0])
+        b_pid, c_pid = (
+            int(word)
+            for word in root.stdout.readline().split())
+        pids.extend([a_pid, b_pid, c_pid])
+        SidecarSupervisor._pin_root_identity(root)
+        overrides[a_pid] = lambda parsed: (
+            "S", os.getpid(), os.getpid(),
+            reused_after(b_pid))
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root), (
+                "capture reported success over a reused "
+                "intermediate parent whose setsid child "
+                "went unmeasured")
+        assert c_pid in captured_pids(root)
+        assert a_pid not in captured_pids(root)
+        assert b_pid not in captured_pids(root)
+        overrides.clear()
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert {a_pid, b_pid, c_pid} <= captured_pids(root)
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: all(
+                pid_dead(pid)
+                for pid in (a_pid, b_pid, c_pid)),
+            timeout_s=15.0)
+        assert not SidecarSupervisor._process_group_alive(root)
+
+        # Absent-intermediate face: the intermediate is
+        # omitted from the enumeration and its direct
+        # chain read finds the reused number started
+        # after the setsid child; exiting outside
+        # through that number is not outside proof.
+        root4 = spawn(tree_code, a_code)
+        a4_pid = int(root4.stdout.readline().split()[0])
+        b4_pid, c4_pid = (
+            int(word)
+            for word in root4.stdout.readline().split())
+        pids.extend([a4_pid, b4_pid, c4_pid])
+        SidecarSupervisor._pin_root_identity(root4)
+        overrides[a4_pid] = lambda parsed: (
+            "S", os.getpid(), os.getpid(),
+            reused_after(b4_pid))
+        omit_counts[a4_pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root4), (
+                "capture reported success through a "
+                "reused absent intermediate parent")
+        assert c4_pid in captured_pids(root4)
+        assert b4_pid not in captured_pids(root4)
+        overrides.clear()
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root4)
+        assert {a4_pid, b4_pid, c4_pid} \
+            <= captured_pids(root4)
+        SidecarSupervisor._signal_process_group(
+            root4, signal.SIGKILL)
+        assert root4.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: all(
+                pid_dead(pid)
+                for pid in (a4_pid, b4_pid, c4_pid)),
+            timeout_s=15.0)
+
+        # Reused-root face: the dead root's pid reads
+        # as a live leader started after our setsid
+        # child whose stale ppid still names the root;
+        # proven reuse of the number does not prove
+        # the child outside, so the pass doubts and
+        # adopts nothing.
+        root2 = spawn(
+            "import subprocess, sys, time;"
+            "s = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(60)'],"
+            " start_new_session=True);"
+            "print(s.pid, flush=True); time.sleep(60)")
+        s_pid = int(root2.stdout.readline().split()[0])
+        pids.append(s_pid)
+        SidecarSupervisor._pin_root_identity(root2)
+        root2.kill()
+        root2.wait(timeout=5)
+        overrides[s_pid] = lambda parsed: (
+            parsed[0], root2.pid, parsed[2], parsed[3])
+        overrides[root2.pid] = lambda parsed: (
+            "S", os.getpid(), root2.pid,
+            reused_after(s_pid))
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root2), (
+                "capture reported success beside a live "
+                "setsid child of the reused root number, "
+                "captured by nobody")
+        assert s_pid not in captured_pids(root2)
+        assert not pid_dead(s_pid)
+        overrides.clear()
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root2)
+        assert s_pid not in captured_pids(root2)
+        assert not pid_dead(s_pid)
+
+        # Unrelated face: an unrelated parent reading
+        # as started after its child doubts one pass
+        # without either being adopted or signalled,
+        # and the healed scan succeeds over the
+        # measured tree.
+        root3 = spawn(
+            "import subprocess, sys, time;"
+            "s = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(60)'],"
+            " start_new_session=True);"
+            "print(s.pid, flush=True); time.sleep(60)")
+        member_pid = int(root3.stdout.readline().split()[0])
+        unrelated = spawn(
+            "import subprocess, sys, time;"
+            "k = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(60)']);"
+            "print(k.pid, flush=True); time.sleep(60)")
+        k_pid = int(unrelated.stdout.readline().split()[0])
+        pids.extend([member_pid, k_pid])
+        SidecarSupervisor._pin_root_identity(root3)
+        overrides[unrelated.pid] = lambda parsed: (
+            parsed[0], parsed[1], parsed[2],
+            reused_after(k_pid))
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert member_pid in captured_pids(root3)
+        assert k_pid not in captured_pids(root3)
+        assert unrelated.pid not in captured_pids(root3)
+        assert not pid_dead(k_pid)
+        overrides.clear()
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert member_pid in captured_pids(root3)
+        assert k_pid not in captured_pids(root3)
+        # Outside-exemption face: a ppid naming this
+        # process is proven outside only while that
+        # entry can be the birth parent; reading as
+        # started after the child, it is a reused
+        # number and the exemption does not cover it.
+        overrides[k_pid] = lambda parsed: (
+            parsed[0], os.getpid(), parsed[2], parsed[3])
+        overrides[os.getpid()] = lambda parsed: (
+            parsed[0], parsed[1], parsed[2],
+            reused_after(k_pid))
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert k_pid not in captured_pids(root3)
+        assert not pid_dead(k_pid)
+        overrides.clear()
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert k_pid not in captured_pids(root3)
+        SidecarSupervisor._signal_process_group(
+            root3, signal.SIGKILL)
+        assert root3.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(member_pid), timeout_s=15.0)
+        assert not pid_dead(k_pid)
+        assert not pid_dead(unrelated.pid)
+    finally:
+        overrides.clear()
+        omit_counts.clear()
+        monkeypatch.undo()
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def test_capture_outside_number_gone_parent_is_doubt(
+        monkeypatch, tmp_path):
+    # 206B: 204B judged a gone or zombie intermediate
+    # parent and 205B a reused one, but the
+    # absent-parent judgement still skipped every
+    # child whose ppid named a proven-outside number
+    # (the root's strict ancestors) before judging
+    # that parent at all, and the chain walk exited
+    # outside at such a number without reading it.
+    # The outside set holds pid numbers, not
+    # identities: a root ancestor read early in the
+    # scan can die, its number be reused by our
+    # uncaptured intermediate, and that intermediate
+    # die again before its own entry is read, so a
+    # live setsid descendant whose ppid names the
+    # number was reached by nobody, the outside
+    # exemption read the gone or zombie parent as
+    # proven outside, and the scan reported success
+    # beside the false clean once the descendant
+    # reparented. Outside proof needs a live entry
+    # at the number: a gone, zombie or failed
+    # outside parent is judged up the ppid chain on
+    # the 202B/204B terms, a live outside parent
+    # still exits with no doubt, and nothing is
+    # adopted or signalled on the doubt pass, so an
+    # unrelated outside parent dying mid-scan doubts
+    # one pass and the healed cadence scan measures
+    # the tree again.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    real_listdir = os.listdir
+    overrides: dict[int, object] = {}
+    omit_counts: dict[int, int] = {}
+
+    def flaky_listdir(path="."):
+        entries = real_listdir(path)
+        if path != "/proc":
+            return entries
+        kept = []
+        for entry in entries:
+            if entry.isdigit() \
+                    and omit_counts.get(int(entry), 0) > 0:
+                omit_counts[int(entry)] -= 1
+                continue
+            kept.append(entry)
+        return kept
+
+    def flaky_stat(pid):
+        parsed = real_stat(pid)
+        override = overrides.get(pid)
+        if override is None:
+            return parsed
+        if callable(override):
+            return override(parsed)
+        return override
+
+    monkeypatch.setattr(os, "listdir", flaky_listdir)
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    procs: list = []
+    pids: list[int] = []
+
+    def spawn(code, *args):
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code, *args],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in real_snapshot(SidecarSupervisor, proc)}
+
+    tree_code = (
+        "import subprocess, sys, time;"
+        "a = subprocess.Popen([sys.executable, '-c',"
+        " sys.argv[1]], stdout=subprocess.PIPE,"
+        " text=True);"
+        "print(a.pid, flush=True);"
+        "print(a.stdout.readline(), flush=True);"
+        "time.sleep(60)")
+    a_code = (
+        "import subprocess, sys, time;"
+        "b = subprocess.Popen([sys.executable, '-c',"
+        " 'import time; time.sleep(60)'],"
+        " start_new_session=True);"
+        "c = subprocess.Popen([sys.executable, '-c',"
+        " 'import time; time.sleep(60)']);"
+        "print(b.pid, c.pid, flush=True);"
+        "time.sleep(60)")
+    try:
+        # Gone-outside-number face: the uncaptured
+        # in-group intermediate is gone at its stat
+        # read and its number also stands in the
+        # outside set (the root's ancestor number,
+        # reused by the intermediate mid-scan); group
+        # adoption still captures its in-group child,
+        # its setsid child is reached by nobody, and
+        # the pass must report doubt, not success.
+        root = spawn(tree_code, a_code)
+        a_pid = int(root.stdout.readline().split()[0])
+        b_pid, c_pid = (
+            int(word)
+            for word in root.stdout.readline().split())
+        pids.extend([a_pid, b_pid, c_pid])
+        SidecarSupervisor._pin_root_identity(root)
+        overrides[a_pid] = lambda parsed: None
+        overrides[root.pid] = lambda parsed: (
+            parsed[0], a_pid, parsed[2], parsed[3])
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root), (
+                "capture reported success over a gone "
+                "intermediate whose number stood in "
+                "the outside set, its setsid child "
+                "unmeasured")
+        assert c_pid in captured_pids(root)
+        assert a_pid not in captured_pids(root)
+        assert b_pid not in captured_pids(root)
+        # Healed face: the cadence rescan captures
+        # the whole subtree and the sweep reaches
+        # every descendant.
+        overrides.clear()
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert {a_pid, b_pid, c_pid} <= captured_pids(root)
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: all(
+                pid_dead(pid)
+                for pid in (a_pid, b_pid, c_pid)),
+            timeout_s=15.0)
+        assert wait_until(
+            lambda: not SidecarSupervisor
+            ._process_group_alive(root), timeout_s=15.0)
+
+        # Zombie-outside-number face: an uncaptured
+        # setsid intermediate reads zombie under the
+        # dead root, whose number reads reused and
+        # whose ancestor link puts the intermediate
+        # number in the outside set; it roots no
+        # walk (not root, captured or group member),
+        # ascending its ppid reaches the reused
+        # root number started after the child, so
+        # the pass doubts and adopts nothing.
+        root2 = spawn(
+            "import subprocess, sys, time;"
+            "m = subprocess.Popen([sys.executable, '-c',"
+            " sys.argv[1]], stdout=subprocess.PIPE,"
+            " text=True, start_new_session=True);"
+            "print(m.pid, flush=True);"
+            "print(m.stdout.readline(), flush=True);"
+            "time.sleep(60)",
+            "import subprocess, sys, time;"
+            "s = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(60)'],"
+            " start_new_session=True);"
+            "print(s.pid, flush=True); time.sleep(60)")
+        m_pid = int(root2.stdout.readline().split()[0])
+        s_pid = int(root2.stdout.readline().split()[0])
+        pids.extend([m_pid, s_pid])
+        SidecarSupervisor._pin_root_identity(root2)
+        root2.kill()
+        root2.wait(timeout=5)
+        overrides[m_pid] = lambda parsed: (
+            "Z", root2.pid, parsed[2], parsed[3])
+        overrides[root2.pid] = lambda parsed: (
+            "S", m_pid, root2.pid,
+            real_stat(s_pid)[3] + 100000)
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root2), (
+                "capture reported success beside a "
+                "live setsid child of a zombie "
+                "intermediate whose number stood in "
+                "the outside set")
+        assert m_pid not in captured_pids(root2)
+        assert s_pid not in captured_pids(root2)
+        assert not pid_dead(s_pid)
+        overrides.clear()
+
+        # Chain-exit face: the setsid intermediate is
+        # omitted from the enumeration and its direct
+        # chain read ascends to an outside number
+        # gone at its stat read; exiting outside at
+        # that number without reading it is not
+        # outside proof.
+        root4 = spawn(
+            "import subprocess, sys, time;"
+            "a = subprocess.Popen([sys.executable, '-c',"
+            " sys.argv[1]], stdout=subprocess.PIPE,"
+            " text=True, start_new_session=True);"
+            "print(a.pid, flush=True);"
+            "print(a.stdout.readline(), flush=True);"
+            "time.sleep(60)",
+            "import subprocess, sys, time;"
+            "b = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(60)'],"
+            " start_new_session=True);"
+            "print(b.pid, flush=True); time.sleep(60)")
+        a4_pid = int(root4.stdout.readline().split()[0])
+        b4_pid = int(root4.stdout.readline().split()[0])
+        unrelated = spawn(
+            "import time; time.sleep(60)")
+        pids.extend([a4_pid, b4_pid])
+        SidecarSupervisor._pin_root_identity(root4)
+        overrides[a4_pid] = lambda parsed: (
+            parsed[0], unrelated.pid, a4_pid, parsed[3])
+        overrides[unrelated.pid] = lambda parsed: None
+        overrides[root4.pid] = lambda parsed: (
+            parsed[0], unrelated.pid, parsed[2],
+            parsed[3])
+        omit_counts[a4_pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root4), (
+                "capture reported success exiting "
+                "outside at a gone outside number "
+                "above an absent intermediate")
+        assert b4_pid not in captured_pids(root4)
+        assert not pid_dead(b4_pid)
+        overrides.clear()
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root4)
+        assert {a4_pid, b4_pid} <= captured_pids(root4)
+        SidecarSupervisor._signal_process_group(
+            root4, signal.SIGKILL)
+        assert root4.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: all(
+                pid_dead(pid) for pid in (a4_pid, b4_pid)),
+            timeout_s=15.0)
+
+        # Unrelated faces: a live outside parent
+        # still proves its child outside with no
+        # doubt and no adoption; the same parent gone
+        # at its stat read doubts one pass without
+        # either being adopted or signalled, and the
+        # healed scan succeeds over the measured tree.
+        root3 = spawn(
+            "import subprocess, sys, time;"
+            "s = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(60)'],"
+            " start_new_session=True);"
+            "print(s.pid, flush=True); time.sleep(60)")
+        member_pid = int(root3.stdout.readline().split()[0])
+        unrelated3 = spawn(
+            "import subprocess, sys, time;"
+            "k = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(60)']);"
+            "print(k.pid, flush=True); time.sleep(60)")
+        k_pid = int(unrelated3.stdout.readline().split()[0])
+        pids.extend([member_pid, k_pid])
+        SidecarSupervisor._pin_root_identity(root3)
+        overrides[root3.pid] = lambda parsed: (
+            parsed[0], unrelated3.pid, parsed[2],
+            parsed[3])
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert member_pid in captured_pids(root3)
+        assert k_pid not in captured_pids(root3)
+        assert unrelated3.pid not in captured_pids(root3)
+        overrides[unrelated3.pid] = lambda parsed: None
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root3), (
+                "capture reported success beside a "
+                "live child of a gone outside parent")
+        assert k_pid not in captured_pids(root3)
+        assert unrelated3.pid not in captured_pids(root3)
+        assert not pid_dead(k_pid)
+        overrides.clear()
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert member_pid in captured_pids(root3)
+        assert k_pid not in captured_pids(root3)
+        SidecarSupervisor._signal_process_group(
+            root3, signal.SIGKILL)
+        assert root3.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(member_pid), timeout_s=15.0)
+        assert not pid_dead(k_pid)
+        assert not pid_dead(unrelated3.pid)
+    finally:
+        overrides.clear()
+        omit_counts.clear()
+        monkeypatch.undo()
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)

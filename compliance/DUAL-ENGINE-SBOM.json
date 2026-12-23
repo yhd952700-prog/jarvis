@@ -3201,6 +3201,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/multipart_form.py Python judgement deleted (multipart-form judgement (empty field set refused, per-field name/value-kind/filename/content-type shape checks in legacy order, top-level Content-Disposition filename NUL gate) moved to TS sole authority; adapter probes in old order staged per field and extracts typed facts only, field names/filenames/values/content-type text never cross IPC, requests-toolbelt encoding stays local, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-multipart-form-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS multipart-form judgement preserved (legacy check order, content-type token/token shape gate, trailing-newline quirk, probe errors raise only when earlier checks pass).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/multipart-form-judgement.ts (IPC multipart.form; Python adapter src/dual_engine/multipart_form_judgement.py + src/common/multipart_form.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-multipart-form-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/canary_gate.py Python judgement deleted (canary-gate judgement (rollout_pct non-bool number in 0..100, error_rate/max_error_rate/samples/min_samples each non-bool number >= 0 in legacy order, insufficient samples holds, error rate above gate rolls back, otherwise promotes, bypasses_release_gate always false) moved to TS sole authority; adapter probes in old order staged rollout-first then all four decide fields and extracts typed facts only, channel names never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-canary-gate-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS canary-gate judgement preserved (legacy check order, NaN decide-field quirk, exact rational numeric comparison, probe errors raise only where legacy raised them).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/canary-gate-judgement.ts (IPC canary.gate; Python adapter src/dual_engine/canary_gate_judgement.py + src/common/canary_gate.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-canary-gate-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/date_parse.py Python judgement deleted (date-shape judgement (only complete year-month-day strings pass, routed dayfirst for the legacy slash d/m/Y shape and yearfirst for ISO / Y/M/D / compact YYYYMMDD / month-name shapes, everything else refused before dateutil ever sees it) moved to TS sole authority; adapter probes in old order and extracts typed facts only, date text itself never crosses IPC, dateutil parsing and aware-to-UTC conversion stay local, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
@@ -3229,6 +3259,36 @@
       "sbom_component_name": "paperclip/dual-engine-deep-research-tool-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "name": "typebox",
+      "version": "1.4.5",
+      "license": "MIT",
+      "type": "vendored_dependency",
+      "sbom_action": "append",
+      "sbom_component_name": "typebox",
+      "license_file": "src/integrations/openclaw/ts_runtime/vendor/licenses/typebox-LICENSE.txt",
+      "notice_note": "Vendored source closure shipped with app tree src/ (no node_modules); NOTICES section 8; deps/README.md registration.",
+      "paths": [
+        "src/integrations/openclaw/ts_runtime/vendor/deps/typebox"
+      ],
+      "ported_into": "src/integrations/openclaw/ts_runtime/vendor/deps/typebox",
+      "pinned_in": "packaging/dual-engine-manifest.json"
+    },
+    {
+      "name": "libphonenumber-js",
+      "version": "1.13.17",
+      "license": "MIT",
+      "type": "vendored_dependency",
+      "sbom_action": "append",
+      "sbom_component_name": "libphonenumber-js",
+      "license_file": "src/integrations/openclaw/ts_runtime/vendor/licenses/libphonenumber-js-LICENSE.txt",
+      "notice_note": "Vendored min+metadata.min source closure shipped with app tree src/ (no node_modules); LICENSE.Apache beside MIT license; NOTICES section 8.",
+      "paths": [
+        "src/integrations/openclaw/ts_runtime/vendor/deps/libphonenumber-js"
+      ],
+      "ported_into": "src/integrations/openclaw/ts_runtime/vendor/deps/libphonenumber-js",
+      "pinned_in": "packaging/dual-engine-manifest.json"
     }
   ],
   "date": "2026-12-19",

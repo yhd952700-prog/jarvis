@@ -81,6 +81,26 @@
     "second_truth_forbidden": true,
     "credentials": "vault_ref_only"
   },
+  "vendored_dependencies": [
+    {
+      "name": "typebox",
+      "version": "1.4.5",
+      "license": "MIT",
+      "path": "src/integrations/openclaw/ts_runtime/vendor/deps/typebox",
+      "license_file": "src/integrations/openclaw/ts_runtime/vendor/licenses/typebox-LICENSE.txt",
+      "integrity": "sha512-cRcb2hVtmv4XEQlXpKsEHYAjCHMKrhl1DFnCR50JiqUsd54OGkipWGgeedUVbAzBlbIFnQN9AULbcIe2mRuVnA==",
+      "note": "OpenClaw agent-core/llm-core/normalization-core 运行时依赖，vendor 源码随 app 树 src/ 随包（不随包 node_modules），相对导入；未接进 sidecar 前不进 sidecar payload，agent.step 保持 503。"
+    },
+    {
+      "name": "libphonenumber-js",
+      "version": "1.13.17",
+      "license": "MIT",
+      "path": "src/integrations/openclaw/ts_runtime/vendor/deps/libphonenumber-js",
+      "license_file": "src/integrations/openclaw/ts_runtime/vendor/licenses/libphonenumber-js-LICENSE.txt",
+      "integrity": "sha512-V92dxRHhYTsHF5B6IjR8rtKW6qL7xKuERPFFqZt7XQl8A+NikbwEzjhxGpM+R6JnWjaL7/wokWSdTG/eyYAscQ==",
+      "note": "OpenClaw normalization-core phone-presentation 运行时依赖（min+metadata.min 闭包），vendor 源码随 app 树 src/ 随包（不随包 node_modules），相对导入；LICENSE.Apache 同在 vendor/licenses/。"
+    }
+  ],
   "sbom": {
     "registration": "compliance/DUAL-ENGINE-SBOM.json",
     "root_sbom": "docs/compliance/sbom-cyclonedx.json",

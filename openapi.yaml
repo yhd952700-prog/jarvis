@@ -7228,6 +7228,23 @@ components:
           title: Name
       title: SkillUpdateRequest
       type: object
+    SlackAccountConnectIn:
+      properties:
+        bot_token:
+          maxLength: 500
+          minLength: 1
+          title: Bot Token
+          type: string
+        signing_secret:
+          maxLength: 500
+          minLength: 1
+          title: Signing Secret
+          type: string
+      required:
+      - bot_token
+      - signing_secret
+      title: SlackAccountConnectIn
+      type: object
     SlackConnectIn:
       properties:
         agent_id:
@@ -8765,6 +8782,29 @@ components:
       - to
       - text
       title: WhatsAppSendIn
+      type: object
+    WordPressAccountConnectIn:
+      properties:
+        site_url:
+          maxLength: 500
+          minLength: 1
+          title: Site Url
+          type: string
+        username:
+          maxLength: 200
+          minLength: 1
+          title: Username
+          type: string
+        app_password:
+          maxLength: 500
+          minLength: 1
+          title: App Password
+          type: string
+      required:
+      - site_url
+      - username
+      - app_password
+      title: WordPressAccountConnectIn
       type: object
     WordPressConnectIn:
       properties:
@@ -21830,6 +21870,142 @@ paths:
       summary: Connect Api Key
       tags:
       - connect-apps
+  /v1/connect-apps/accounts/{account_id}/connect-slack:
+    post:
+      description: 'Slack 双凭据连接（账号面等价旧专用连接；同上幂等口径）。'
+      operationId: connect_slack_v1_connect_apps_accounts__account_id__connect_slack_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SlackAccountConnectIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Connect Slack V1 Connect Apps Accounts  Account Id  Connect Slack
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Connect Slack
+      tags:
+      - connect-apps
+  /v1/connect-apps/accounts/{account_id}/connect-wordpress:
+    post:
+      description: 'WordPress 多字段连接（账号面等价旧 connection-center 专用连接；Idempotency-Key 同键同体回放，密钥只入 sha256 指纹）。'
+      operationId: connect_wordpress_v1_connect_apps_accounts__account_id__connect_wordpress_post
+      parameters:
+      - in: path
+        name: account_id
+        required: true
+        schema:
+          title: Account Id
+          type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WordPressAccountConnectIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Connect Wordpress V1 Connect Apps Accounts  Account Id  Connect Wordpress
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Connect Wordpress
+      tags:
+      - connect-apps
   /v1/connect-apps/accounts/{account_id}/disable:
     post:
       operationId: disable_v1_connect_apps_accounts__account_id__disable_post
@@ -22341,6 +22517,52 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Activepieces Status
+      tags:
+      - connect-apps
+  /v1/connect-apps/catalog:
+    get:
+      operationId: catalog_v1_connect_apps_catalog_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Summary V1 Connect Apps Summary Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Catalog
       tags:
       - connect-apps
   /v1/connect-apps/exceptions:

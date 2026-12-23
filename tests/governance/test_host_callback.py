@@ -4,10 +4,12 @@ agent.step wiring is not claimed here."""
 from src.dual_engine.host_callback import HostCallbackDispatcher
 
 
-def _dispatcher(handlers=None, audit=None):
+def _dispatcher(handlers=None, audit=None, **gates):
+    gates.setdefault("budget_checker", lambda req: True)
+    gates.setdefault("approval_verifier", lambda req: True)
     return HostCallbackDispatcher(
         space_id="space-1", employee_id="bot-1",
-        handlers=handlers or {}, audit=audit)
+        handlers=handlers or {}, audit=audit, **gates)
 
 
 def _frame(kind="model.stream", payload=None, **over):

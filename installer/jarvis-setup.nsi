@@ -1356,6 +1356,37 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\RoboForm"
     StrCpy $R0 1
   ${EndIf}
+  ; 加密货币钱包数据根精确同拒（第二百零五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Exodus（加密钱包、资产与账号状态）、
+  ; $R3\Electrum（钱包文件、密钥与设置）、
+  ; $R3\Ledger Live（账户、设备与设置）与
+  ; $R3\Sparrow（钱包、密钥库与设置）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删钱包文件、
+  ; 密钥与账户状态，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\Exodus"
+  ${OrIf} ${DIR} == "$R3\Electrum"
+  ${OrIf} ${DIR} == "$R3\Ledger Live"
+  ${OrIf} ${DIR} == "$R3\Sparrow"
+    StrCpy $R0 1
+  ${EndIf}
+  ; VPN客户端数据根精确同拒（第二百零六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\Mullvad VPN（守护进程设置与
+  ; gui_settings.json）、$R4\NordVPN（应用缓存、
+  ; 账号与设置状态）、$R4\ProtonVPN（应用日志、
+  ; 会话与设置）与 $R4\ExpressVPN（应用日志、
+  ; 账号与设置状态）本身三面零覆盖——卸载
+  ; RMDir /r 连带删 VPN 账号、会话与设置状态，
+  ; 再无恢复。精确相等即拒；专用子目录照常
+  ; 放行。$R4 空串不误拒。
+  ${If} ${DIR} == "$R4\Mullvad VPN"
+  ${OrIf} ${DIR} == "$R4\NordVPN"
+  ${OrIf} ${DIR} == "$R4\ProtonVPN"
+  ${OrIf} ${DIR} == "$R4\ExpressVPN"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"
@@ -2191,6 +2222,30 @@ Section "Jarvis 程序文件" SecMain
   ${EndIf}
   ${IfNot} ${FileExists} "$INSTDIR\packaging\restic-manifest.json"
     MessageBox MB_ICONSTOP "安装不完整：缺少 packaging/restic-manifest.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\integrations\activepieces\runtime\node_modules\@activepieces\piece-http\package.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\integrations\activepieces\runtime\runner.cjs"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/integrations/activepieces/runtime/runner.cjs。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\packaging\activepieces-manifest.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 packaging/activepieces-manifest.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-agent-desktop\agent-desktop.exe"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-agent-desktop/agent-desktop.exe。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\runtime-agent-desktop\LICENSE"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 runtime-agent-desktop/LICENSE。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\packaging\agent-desktop-manifest.json"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 packaging/agent-desktop-manifest.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
     Abort
   ${EndIf}
   ; REQUIRED-FILES-CHECK-END

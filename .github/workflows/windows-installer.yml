@@ -160,6 +160,26 @@ jobs:
           python packaging\fetch_restic.py --platform windows_amd64
           Get-ChildItem packaging\restic-runtime
 
+      # Activepieces piece 运行时（B15 正式包 staging 闸）：
+      # stage_payload copy_activepieces_runtime 拒绝无 node_modules
+      # 出包；按 activepieces-manifest.json + lock 钉版 npm ci 暂存
+      # （--ignore-scripts），node_modules 不入库。
+      - name: Fetch pinned Activepieces piece runtime (lock verified)
+        shell: pwsh
+        run: |
+          python packaging\fetch_activepieces_runtime.py
+          Get-ChildItem src\integrations\activepieces\runtime\node_modules\@activepieces\piece-http
+
+      # agent-desktop 随包归档（正式包 staging 闸）：stage_payload
+      # copy_agent_desktop 拒绝无归档出包，暂存目录不入库；按
+      # agent-desktop-manifest.json 钉版下载官方归档并 sha256
+      # 校验后才许组装（哈希不符脚本即失败，绝不静默跳过）。
+      - name: Fetch pinned agent-desktop archive (sha256 verified)
+        shell: pwsh
+        run: |
+          python packaging\fetch_agent_desktop.py --platform windows_amd64
+          Get-ChildItem packaging\agent-desktop-runtime
+
       - name: Prepare release venv (locked requirements.txt)
         shell: pwsh
         run: |
@@ -203,6 +223,9 @@ jobs:
                            "dist\payload\app\compliance\DUAL-ENGINE-SBOM.json",
                            "dist\payload\app\runtime-node\node.exe",
                            "dist\payload\app\runtime-node\LICENSE",
+                           "dist\payload\app\runtime-agent-desktop\agent-desktop.exe",
+                           "dist\payload\app\runtime-agent-desktop\LICENSE",
+                           "dist\payload\app\packaging\agent-desktop-manifest.json",
                            "dist\payload\app\packaging\dual-engine-manifest.json")) {
             if (-not (Test-Path $p)) { throw "Missing payload file: $p" }
           }
@@ -311,7 +334,7 @@ jobs:
           Copy-Item installer\jarvis.iss "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Force
           $oldVer0 = (Select-String -Path "$env:RUNNER_TEMP\old-tree\src\version.py" -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           $iss = (Get-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Raw) -replace '#define AppVersion "[^"]+"', "#define AppVersion `"$oldVer0`""
-          foreach ($dual in @('sidecar\src\server.ts','go-engine\bin\jarvis-go-engine.exe','runtime-node\node.exe','runtime-node\LICENSE','packaging\dual-engine-manifest.json','compliance\DUAL-ENGINE-SBOM.json','runtime-restic\restic.exe','runtime-restic\LICENSE','packaging\restic-manifest.json')) { $iss = $iss.Replace($dual, 'src\__init__.py') }
+          foreach ($dual in @('sidecar\src\server.ts','go-engine\bin\jarvis-go-engine.exe','runtime-node\node.exe','runtime-node\LICENSE','packaging\dual-engine-manifest.json','compliance\DUAL-ENGINE-SBOM.json','runtime-restic\restic.exe','runtime-restic\LICENSE','packaging\restic-manifest.json','src\integrations\activepieces\runtime\node_modules\@activepieces\piece-http\package.json','src\integrations\activepieces\runtime\runner.cjs','packaging\activepieces-manifest.json','runtime-agent-desktop\agent-desktop.exe','runtime-agent-desktop\LICENSE','packaging\agent-desktop-manifest.json')) { $iss = $iss.Replace($dual, 'src\__init__.py') }
           $iss | Set-Content "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Encoding utf8
           Push-Location "$env:RUNNER_TEMP\old-tree"
           $env:JARVIS_BUILD_ALLOW_DIRTY = "1"

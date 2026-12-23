@@ -22,6 +22,8 @@ import { FormSegmented } from "./form-island";
 import { TerminalView, type TerminalSnapshot } from "./terminal-island";
 import { createRoot, type Root } from "react-dom/client";
 import { EmptyState, LoadingSkeleton } from "./state-island";
+import { ActionPanel, type OrgActionFn } from "./org-stage-island";
+import { G_COMPUTER_ACTIONS } from "./iface-g-actions";
 
 export interface ComputerStatus {
   botId: string; mode: string; kind: string; state: string;
@@ -68,6 +70,8 @@ export interface ComputerBridge {
   onExpand(): void;
   onAction(kind: string, arg?: string): void;
   onSupplyMaterial(taskId: string): void;
+  // iface338 G: right-zone computer management panel.
+  onGAction?: OrgActionFn;
 }
 
 const STATE_LABEL: Record<string, string> = {
@@ -277,6 +281,10 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
               <small>在该员工聊天里回复/补信息后自动退出等待</small></div>
           </section>
         ))}
+        {snap.live && bridge.onGAction && (
+          <ActionPanel title="电脑会话管理" actions={G_COMPUTER_ACTIONS}
+            onAction={bridge.onGAction} />
+        )}
         {(snap.blocked.length > 0 || snap.materialMsg) && (
           <section className="bc-sec">
             <h4>受阻任务<span className="bc-tag">{snap.live ? "真实状态事件" : "未接通"}</span></h4>

@@ -3092,6 +3092,44 @@ begin
       '\NordPass') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\RoboForm') or
+    { 加密货币钱包数据根精确同拒（第二百零五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Exodus
+      （加密钱包、资产与账号状态）、
+      %APPDATA%\Electrum（钱包文件、密钥与设置）、
+      %APPDATA%\Ledger Live（账户、设备与设置）与
+      %APPDATA%\Sparrow（钱包、密钥库与设置）
+      本身三面零覆盖——卸载递归删连带删钱包文件、
+      密钥与账户状态，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Exodus') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Electrum') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ledger Live') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sparrow') or
+    { VPN客户端数据根精确同拒（第二百零六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Mullvad VPN（守护进程设置与
+      gui_settings.json）、%LOCALAPPDATA%\NordVPN
+      （应用缓存、账号与设置状态）、
+      %LOCALAPPDATA%\ProtonVPN（应用日志、会话与
+      设置）与 %LOCALAPPDATA%\ExpressVPN（应用
+      日志、账号与设置状态）本身三面零覆盖——
+      卸载递归删连带删 VPN 账号、会话与设置
+      状态，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Mullvad VPN') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\NordVPN') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\ProtonVPN') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\ExpressVPN') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -4384,6 +4422,44 @@ begin
       '\NordPass') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\RoboForm') or
+    { 加密货币钱包数据根精确同拒（第二百零五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Exodus
+      （加密钱包、资产与账号状态）、
+      %APPDATA%\Electrum（钱包文件、密钥与设置）、
+      %APPDATA%\Ledger Live（账户、设备与设置）与
+      %APPDATA%\Sparrow（钱包、密钥库与设置）
+      本身三面零覆盖——卸载递归删连带删钱包文件、
+      密钥与账户状态，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Exodus') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Electrum') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ledger Live') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sparrow') or
+    { VPN客户端数据根精确同拒（第二百零六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Mullvad VPN（守护进程设置与
+      gui_settings.json）、%LOCALAPPDATA%\NordVPN
+      （应用缓存、账号与设置状态）、
+      %LOCALAPPDATA%\ProtonVPN（应用日志、会话与
+      设置）与 %LOCALAPPDATA%\ExpressVPN（应用
+      日志、账号与设置状态）本身三面零覆盖——
+      卸载递归删连带删 VPN 账号、会话与设置
+      状态，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Mullvad VPN') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\NordVPN') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\ProtonVPN') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\ExpressVPN') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5345,7 +5421,7 @@ var
   I, J, P, Q: Integer;
 begin
   { ; REQUIRED-FILES-CHECK-BEGIN }
-  SetArrayLength(RequiredFiles, 19);
+  SetArrayLength(RequiredFiles, 25);
   RequiredFiles[0] := 'src\__init__.py';
   RequiredFiles[1] := 'src\gateway\__init__.py';
   RequiredFiles[2] := 'src\desktop\__init__.py';
@@ -5365,6 +5441,12 @@ begin
   RequiredFiles[16] := 'runtime-restic\restic.exe';
   RequiredFiles[17] := 'runtime-restic\LICENSE';
   RequiredFiles[18] := 'packaging\restic-manifest.json';
+  RequiredFiles[19] := 'src\integrations\activepieces\runtime\node_modules\@activepieces\piece-http\package.json';
+  RequiredFiles[20] := 'src\integrations\activepieces\runtime\runner.cjs';
+  RequiredFiles[21] := 'packaging\activepieces-manifest.json';
+  RequiredFiles[22] := 'runtime-agent-desktop\agent-desktop.exe';
+  RequiredFiles[23] := 'runtime-agent-desktop\LICENSE';
+  RequiredFiles[24] := 'packaging\agent-desktop-manifest.json';
   { ; REQUIRED-FILES-CHECK-END }
   Problems := '';
   Manifest := '';

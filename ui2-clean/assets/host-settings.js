@@ -224,6 +224,9 @@ var settingsBridge={
    if(el&&el.offsetParent!==null)el.scrollIntoView({block:"start"})},80)}},
  onImport:function(file){window.setImport(file)},
  onOps:function(act,id){opsAction(act,id||"")},
+ onFAction:function(a,p){return window.jcFActionDispatch?jcFActionDispatch(a,p):Promise.reject(new Error("管理分发未就绪"))},
+ onHAction:function(a,p){return window.jcHActionDispatch?jcHActionDispatch(a,p):Promise.reject(new Error("管理分发未就绪"))},
+ onIAction:function(a,p){return window.jcIActionDispatch?jcIActionDispatch(a,p):Promise.reject(new Error("管理分发未就绪"))},
  onLegacy:function(act,kind,id,spaceId){
   if(window.legacyAction)legacyAction(act,kind,id,spaceId)},
  onExportClaim:function(act,kind,id,owner){
@@ -231,7 +234,12 @@ var settingsBridge={
  onP35:function(group,kind,value){if(window.p35Action)p35Action(group,kind,value)},
  onP35Ops:function(p){return window.p35OpsAction?p35OpsAction(p):undefined},
  onPair:function(act,a,b){if(window.pairAction)pairAction(act,a,b)},
- onPwa:function(act){if(window.pwaAction)pwaAction(act)}};
+ onPwa:function(act){if(window.pwaAction)pwaAction(act)},
+ onOwnerAction:function(a,p){
+  if(!window.jcOwnerActionDispatch)
+   return Promise.reject(new Error("主人隐私/语音管理未就绪，请重新打开设置页"));
+  return window.jcOwnerActionDispatch(a,p)},
+ onEAction:function(a,p){return window.jcEActionDispatch(a,p)}};
 window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();
  window.renderSettings()};
 var opsSt={rssSubs:[],rssEntries:[],rssMsg:"",triageItems:[],triageMsg:"",triageErr:"",loaded:false,health:null,healthErr:"",subsystems:null,subsystemsErr:"",scheduler:null,schedulerErr:"",tracing:null,tracingErr:"",notify:null,notifyErr:"",mediaTools:null,mediaToolsErr:"",logs:null,logsErr:"",egress:null,egressErr:"",identity:null,identityErr:"",plugins:null,pluginsErr:"",fleet:null,fleetErr:"",routing:null,routingErr:"",daily:null,dailyErr:"",ranking:null,rankingErr:"",inbox:null,inboxErr:"",kb:null,kbErr:"",kbScoped:false,kbDetail:"",kbDocs:"",memGraph:null,memGraphErr:"",memGraphScoped:false,identityDetail:"",identityPerms:"",readyDetail:"",desktopDetail:"",ledger:null,ledgerErr:"",skillRun:null,skillRunErr:"",routineRun:null,routineRunErr:"",auditTrend:null,auditTrendErr:"",about:null,up:null,upErr:"",backup:null,list:null,audit:null,auditErr:"",devices:null,err:"",confirm:"",pair:"",busy:""};

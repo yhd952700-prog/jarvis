@@ -11,15 +11,15 @@ B=仍有成熟候选未清完（不报假零）、C=承重自研/非账语义（
 |---|---|---|---|
 | B08 | C | Pipecat 与现有语音唯一权威（src/voice session/turns/vad/providers/stt/tts/wake）整面重复；pyproject/requirements/src/voice 零 pipecat，oss-registry pipecat-ai used:no + BSD-2-Clause + 触发条件登记；守卫 test_patchzero_s3 | 全双工语音立项时复查：先 POC 证明不造第二语音权威才引入 |
 | B09 | A | age 权威 pyrage（src/backup/age_crypto.py）；restic 0.20.0 BSD-2-Clause 官方 sha256 钉版 packaging/restic-manifest.json，stage_payload.copy_restic 校验 fail-closed 随包 runtime-restic/，运行期优先随包路径；guarded：formal_package_built=false 如实，正式包未打、Windows 真机未验 | 正式包真打 + Windows 真机备份/恢复验收后去 guarded 标注 |
-| B15 | B | Activepieces 执行面已接通 POST execute 三级授权、不建第二 Workflow 引擎；piece runtime 未实跑、api-client 未重生 | 清除条件：piece runtime 实跑证据 + api-client 重生对账后转 A 复审 |
+| B15 | B | Activepieces 执行面已接通 POST execute 三级授权、不建第二 Workflow 引擎；piece runtime 已实跑、api-client 已重生；正式包带 runtime node_modules 机制已落地（packaging/activepieces-manifest.json 钉版 lock sha256/integrity，fetch_activepieces_runtime npm ci 暂存，stage_payload.copy_activepieces_runtime 按 lock 精确集校验 fail-closed 随包，必备清单 22 项五面同步，CI fetch 步在位；formal_package_built=false 如实） | 清除条件：正式包真打 + Windows 真机 piece 执行验收后转 A 复审 |
 | B19 | B | console 旧树仍在（console/console-src 合计 175 文件在 HEAD）；退役十查未全过（步1 主树落定/观察归零/回滚 env/老包真机），禁硬删 | 清除条件：十查全过（步1 落定+观察积累+老包升级真机）后删旧树 |
 | B20 | B | console-src 双源仍在（106 文件量级），构建面已迁 ui2、部署 env 旧包清零钉 ui2；作者源未收敛单源 | 清除条件：随 B19 十查核销后 console-src 退役、frontend 岛单源 |
 | B21 | C | 唯一可决账 workflow_approvals（ai_gate/host_command 真并入、旧表迁入 DROP、不双写、引擎拒直批 409）；余4项逐项证实非账：pc claim 租约状态机同库 BEGIN IMMEDIATE 原子（拆账破 at-most-once）、agent 策略 PK 配置、sovereignty 内存短 TTL（落账即 fail-open）、站立规则非待决实例；行为守卫 test_patchzero_s3 四项 | pc claim 语义若将来有等价单账方案（同事务 claim+consume+指纹绑定）再议合并；其余三项非账不合并 |
 | B22 | C | a2a PushHub 删自有注册表改内核 EventBus 单传输门面（push.* + pinned 槽）；avatar 单 kernel 订阅映射 push.*、删第二 PushHub 队列订阅；chat/gateway SSE 与 a2a WS 为总线之上运输面非第二总线 | 新事件通道立项时复查：只许挂 EventBus 单传输，禁新起总线 |
-| B23 | B | 旧 /v1/models* 15+5 路由真删、Hub catalog/presets/auto-pick 等价面在位、生产调用方零旧引用；凭证列删除门 + env 兜底仍在 | 清除条件：凭证列删除门过（备份/账号验收面等价）+ env 兜底退役后转级复审 |
+| B23 | B | 旧 /v1/models* 15+5 路由真删、Hub catalog/presets/auto-pick 等价面在位、生产调用方零旧引用；凭证列删除门已落地（vault 唯一材料）、env 兜底已删只作迁移源；非凭证旁存储已并入 Hub DB（custom vendor presets JSON→custom_vendor_presets 表、key_limits 独立 sqlite→key_limits 表，旧文件一次性迁移源） | 清除条件：ai_model_config 主表（owner_principal/key 语义）与 Hub catalog 等价合并后转级复审 |
 | B25 | C | routines 表唯一 src/tasks/routines.py（全仓 CREATE TABLE routines 一处）、gateway 只 API、missed-run/调度判定 TS routines-schedule 唯一、cron 日历 croniter；守卫 test_b13s2 钉住，无第二调度权威可删 | 调度语义改版（多机/云）时复查 APScheduler 等候选 |
 | B27 | A | DelegationRegistry 唯一 src/ai/delegation_registry.py（Hermes 移植模型 + TS 准入判定），orchestration/team_service/review 全经登记；守卫 test_b13s2 钉住，无第二登记表 | 委派语义扩面时守单登记表，禁第二派活面 |
-| B28 | B | 连接器重复登记字面真删、连接归属双写收敛单权威 DB（vault 只存材料、sidecar 写面真删）；约40适配器契约扩面未逐个核销、B14 旧条目兼容面仍在 | 清除条件：适配器契约逐个核销清单 + 旧条目兼容面退役后转级复审 |
+| B28 | B | 连接器重复登记字面真删、连接归属双写收敛单权威 DB（vault 只存材料、sidecar 写面真删）；27适配器+9 PROVIDERS=32服务契约逐个核销清单已落地（catalog 端点+守卫测试，docs/B28-ADAPTER-CONTRACT-20261223.md）、复合凭证账号面等价已补；B14 旧条目兼容面+旧16路由仍在（界面队列未迁） | 清除条件：前端迁账号面+api_usage观察归零删旧路由、旧条目兼容面退役后转级复审 |
 | B29 | C | 终端单权威守卫在案；真 PTY 与逐命令审批语义冲突（pywinpty 真机触发），xterm 呈现已 A；不造第二终端权威 | Windows 真机 pywinpty 实测 + 审批语义等价方案齐后复查 |
 | B30 | C | legacy Space 自动回填接通；global_legacy 认领面承重（claim 可认领、30 天默认不可见、数据保留），员工旧名承重；不自动删 | Hughes 认领/退役裁定后另批清理，禁自动删除 |
 

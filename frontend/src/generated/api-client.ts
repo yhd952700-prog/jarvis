@@ -218,6 +218,8 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getaccountv1connectappsaccountsaccountidget: { method: "GET", path: "/v1/connect-apps/accounts/{account_id}" },
   authorizev1connectappsaccountsaccountidauthorizepost: { method: "POST", path: "/v1/connect-apps/accounts/{account_id}/authorize" },
   connectapikeyv1connectappsaccountsaccountidconnectapikeypost: { method: "POST", path: "/v1/connect-apps/accounts/{account_id}/connect-api-key" },
+  connectslackv1connectappsaccountsaccountidconnectslackpost: { method: "POST", path: "/v1/connect-apps/accounts/{account_id}/connect-slack" },
+  connectwordpressv1connectappsaccountsaccountidconnectwordpresspost: { method: "POST", path: "/v1/connect-apps/accounts/{account_id}/connect-wordpress" },
   disablev1connectappsaccountsaccountiddisablepost: { method: "POST", path: "/v1/connect-apps/accounts/{account_id}/disable" },
   healthcheckv1connectappsaccountsaccountidhealthcheckpost: { method: "POST", path: "/v1/connect-apps/accounts/{account_id}/health-check" },
   oauthstartv1connectappsaccountsaccountidoauthstartpost: { method: "POST", path: "/v1/connect-apps/accounts/{account_id}/oauth/start" },
@@ -227,6 +229,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   activepiecesconnectv1connectappsactivepiecesconnectpost: { method: "POST", path: "/v1/connect-apps/activepieces/connect" },
   activepiecesexecutev1connectappsactivepiecesexecutepost: { method: "POST", path: "/v1/connect-apps/activepieces/execute" },
   activepiecesstatusv1connectappsactivepiecesstatusget: { method: "GET", path: "/v1/connect-apps/activepieces/status" },
+  catalogv1connectappscatalogget: { method: "GET", path: "/v1/connect-apps/catalog" },
   exceptionsv1connectappsexceptionsget: { method: "GET", path: "/v1/connect-apps/exceptions" },
   ackincidentv1connectappsexceptionsincidentidackpost: { method: "POST", path: "/v1/connect-apps/exceptions/{incident_id}/ack" },
   resolveincidentv1connectappsexceptionsincidentidresolvepost: { method: "POST", path: "/v1/connect-apps/exceptions/{incident_id}/resolve" },
@@ -356,6 +359,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   mailtestv1enterprisemailtestpost: { method: "POST", path: "/v1/enterprise/mail/test" },
   listeventsv1eventsget: { method: "GET", path: "/v1/events" },
   listpersistedeventhistoryv1eventshistoryget: { method: "GET", path: "/v1/events/history" },
+  streamsignalsv1eventssignalsstreamget: { method: "GET", path: "/v1/events/signals/stream" },
   streameventsv1eventsstreamget: { method: "GET", path: "/v1/events/stream" },
   latestevidencev1evidenceget: { method: "GET", path: "/v1/evidence" },
   runresearchv1evidenceresearchpost: { method: "POST", path: "/v1/evidence/research" },
@@ -842,6 +846,8 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   ledgerrollbackv1tasksledgerrollbackpost: { method: "POST", path: "/v1/tasks/ledger/rollback" },
   ledgerstatusv1tasksledgerstatusget: { method: "GET", path: "/v1/tasks/ledger/status" },
   gettaskv1taskstaskidget: { method: "GET", path: "/v1/tasks/{task_id}" },
+  dispatchstatusendpointv1taskstaskiddispatchget: { method: "GET", path: "/v1/tasks/{task_id}/dispatch" },
+  dispatchtaskendpointv1taskstaskiddispatchpost: { method: "POST", path: "/v1/tasks/{task_id}/dispatch" },
   materialsuppliedtaskv1taskstaskidmaterialsuppliedpost: { method: "POST", path: "/v1/tasks/{task_id}/material-supplied" },
   settaskpriorityv1taskstaskidprioritypatch: { method: "PATCH", path: "/v1/tasks/{task_id}/priority" },
   retrytaskendpointv1taskstaskidretrypost: { method: "POST", path: "/v1/tasks/{task_id}/retry" },
@@ -853,6 +859,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   deletesubtaskendpointv1taskstaskidsubtasksstepkeydelete: { method: "DELETE", path: "/v1/tasks/{task_id}/subtasks/{step_key}" },
   updatesubtaskendpointv1taskstaskidsubtasksstepkeypatch: { method: "PATCH", path: "/v1/tasks/{task_id}/subtasks/{step_key}" },
   takeovertaskv1taskstaskidtakeoverpost: { method: "POST", path: "/v1/tasks/{task_id}/takeover" },
+  waketaskendpointv1taskstaskidwakepost: { method: "POST", path: "/v1/tasks/{task_id}/wake" },
   listdraftsv1teachdraftsget: { method: "GET", path: "/v1/teach/drafts" },
   getdraftv1teachdraftsdraftidget: { method: "GET", path: "/v1/teach/drafts/{draft_id}" },
   updatedraftv1teachdraftsdraftidpatch: { method: "PATCH", path: "/v1/teach/drafts/{draft_id}" },
@@ -1014,4 +1021,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1012;
+export const API_OPERATION_COUNT = 1019;

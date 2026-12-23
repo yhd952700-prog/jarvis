@@ -34,7 +34,7 @@
       "method": "oauth_authorization_code",
       "authorize_url": "https://github.com/login/oauth/authorize",
       "token_url": "https://github.com/login/oauth/access_token",
-      "callback": "GET /v1/connection-center/oauth/callback/github",
+      "callback": "GET /v1/connect-apps/oauth/callback/github",
       "password_collected": false,
       "credential_ref": "connctr/github",
       "scopes": [
@@ -45,7 +45,7 @@
     "approval": {
       "on_connect": "owner_oauth_consent",
       "on_first_run": "skill_runtime_first_run_approval",
-      "on_revoke": "POST /v1/connection-center/github/revoke"
+      "on_revoke": "POST /v1/connect-apps/accounts/{account_id}/revoke"
     }
   }
 }

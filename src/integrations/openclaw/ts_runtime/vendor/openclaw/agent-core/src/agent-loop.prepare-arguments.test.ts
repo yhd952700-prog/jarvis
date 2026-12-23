@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { ToolArgumentValidationError } from "../../../src/plugin-sdk/tool-plugin.ts";
+// JARVIS adaptation (2026-12-23): upstream re-exports this class from
+// src/plugin-sdk/tool-plugin.ts; the class itself lives in the already
+// vendored ./errors.ts, so import it directly instead of vendoring the
+// plugin-sdk surface (assertions unchanged).
+import { ToolArgumentValidationError } from "./errors.ts";
 import {
   captureAgentLoop,
   collectEvents,

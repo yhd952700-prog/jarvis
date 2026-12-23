@@ -111,3 +111,12 @@ def mark_contacted(*, space_id: str, person_id: str, today: str,
                    path: Optional[Path] = None) -> Dict[str, Any]:
     return _update(require_space(space_id), person_id,
                    "last_contacted", today, path)
+
+
+def list_people(*, space_id: str,
+                path: Optional[Path] = None) -> Dict[str, Any]:
+    space = require_space(space_id)
+    rows = [dict(p) for p in load(_NAME, _ENV, "people", path)["people"]
+            if p.get("space_id") == space]
+    rows.sort(key=lambda p: p["name"])
+    return {"people": rows, "count": len(rows), "sent_externally": False}

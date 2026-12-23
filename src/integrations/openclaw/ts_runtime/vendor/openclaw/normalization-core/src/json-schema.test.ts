@@ -2,7 +2,7 @@ import {
   normalizeJsonSchemaForTypeBox,
   normalizeTypeBoxValidationErrors,
 } from "@openclaw/normalization-core/json-schema";
-import { Compile } from "typebox/schema";
+import { Compile } from "../../../deps/typebox/build/schema/index.mjs";
 import { expect, it } from "vitest";
 
 it("repairs colliding patterns without losing __proto__", () => {

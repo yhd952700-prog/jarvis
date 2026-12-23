@@ -432,6 +432,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "csv.guard": _op_method(1),
     "pkce.verifier": _op_method(1),
     "date.shape": _op_method(1),
+    "multipart.form": _op_method(1),
+    "canary.gate": _op_method(1),
     "voice.vad": _op_method(1),
     "voice.stt": _op_method(1),
     "task.priority": _op_method(1),

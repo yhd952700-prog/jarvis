@@ -4750,3 +4750,43 @@ def _date_shape_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _multipart_form_ts_core(monkeypatch):
+    """Multipart-form judgement sole authority is the TS
+    core (dual205 A): inject the explicit resident
+    test transport so multipart-form tests judge through
+    sidecar/src/multipart-form-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.multipart_form_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _canary_gate_ts_core(monkeypatch):
+    """Canary-gate judgement sole authority is the TS
+    core (dual206 A): inject the explicit resident
+    test transport so canary-gate tests judge through
+    sidecar/src/canary-gate-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.canary_gate_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

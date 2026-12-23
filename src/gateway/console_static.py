@@ -86,6 +86,7 @@ Contract
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import logging
 import os
 import re
@@ -400,6 +401,134 @@ def _register_manifest_mime() -> None:
 #: 绝不构成可删证据（patch-zero s1 步1 落定方案）。
 LEGACY_OBSERVATION_MIN_WINDOW_S = 30 * 24 * 3600
 
+#: 观察账本持久化（B5 分片C，2026-12-23）：此前计数与观察窗只活在
+#: 进程内存，重启即清零重计——30 天窗永远攒不满、重启前命中被遗忘，
+#: 双归零证据结构性不可达。账本落盘后跨重启续计；显式文件 env 优先，
+#: 否则 JARVIS_DATA_DIR 下固定名；两者皆无则仅内存，删除门如实
+#: 报 observation_not_persisted，绝不以内存零命中冒充可删证据。
+OBSERVATION_FILE_ENV = "JARVIS_LEGACY_CONSOLE_OBSERVATION_FILE"
+_OBSERVATION_LEDGER_NAME = "legacy-console-observation.json"
+_ledger_lock = threading.Lock()
+
+
+def _observation_ledger_path() -> Optional[Path]:
+    explicit = (os.environ.get(OBSERVATION_FILE_ENV) or "").strip()
+    if explicit:
+        return Path(explicit).expanduser()
+    data_dir = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
+    if data_dir:
+        return Path(data_dir).expanduser() / _OBSERVATION_LEDGER_NAME
+    return None
+
+
+def _load_observation_ledger(path: Path):
+    """读账本：返回 (dict|None, error|None)。缺席=(None,None)；
+    损坏/形态不对=(None, 原因)，调用方 fail-closed 不读作零。"""
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None, None
+    except OSError as exc:
+        return None, f"unreadable:{exc.__class__.__name__}"
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None, "unreadable:invalid_json"
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        return None, "unreadable:schema"
+    for key in ("prefix_hits", "root_fallback_hits",
+                "internal_hits", "external_hits"):
+        if not isinstance(data.get(key), int) or data[key] < 0:
+            return None, "unreadable:counters"
+    if not isinstance(data.get("observation_started_at"), (int, float)):
+        return None, "unreadable:started_at"
+    if not isinstance(data.get("client_versions", {}), dict):
+        return None, "unreadable:client_versions"
+    return data, None
+
+
+def _save_observation_ledger(app: FastAPI) -> None:
+    """原子落账：写前重读合并（计数取大、起点取早）防多进程互覆
+    丢命中；写失败记 ledger_error，删除门 fail-closed。"""
+    state = app.state
+    path = getattr(state, "legacy_console_observation_file", None)
+    if not path:
+        return
+    path = Path(path)
+    with _ledger_lock:
+        existing, error = _load_observation_ledger(path)
+        if error is not None:
+            state.legacy_console_ledger_error = error
+            return
+        existing = existing or {}
+        buckets = dict(existing.get("client_versions") or {})
+        for version, count in dict(
+                getattr(state, "legacy_console_client_versions", {})
+                or {}).items():
+            buckets[version] = max(int(buckets.get(version, 0) or 0),
+                                   int(count or 0))
+        started_candidates = [
+            float(v) for v in (
+                existing.get("observation_started_at"),
+                getattr(state, "legacy_console_observation_started_at",
+                        None))
+            if isinstance(v, (int, float))]
+        last_at = getattr(state, "legacy_console_last_hit_at", None)
+        if not isinstance(last_at, (int, float)) or (
+                isinstance(existing.get("last_hit_at"), (int, float))
+                and existing["last_hit_at"] > last_at):
+            last = {k: existing.get(k) for k in (
+                "last_hit_at", "last_hit_surface", "last_hit_method",
+                "last_hit_path", "last_client_version")}
+        else:
+            last = {
+                "last_hit_at": last_at,
+                "last_hit_surface": getattr(
+                    state, "legacy_console_last_hit_surface", None),
+                "last_hit_method": getattr(
+                    state, "legacy_console_last_hit_method", None),
+                "last_hit_path": getattr(
+                    state, "legacy_console_last_hit_path", None),
+                "last_client_version": getattr(
+                    state, "legacy_console_last_client_version", None),
+            }
+        payload = {
+            "schema_version": 1,
+            "observation_started_at": (
+                min(started_candidates) if started_candidates
+                else time.time()),
+            "prefix_hits": max(
+                int(existing.get("prefix_hits", 0) or 0),
+                int(getattr(state, "legacy_console_hits", 0) or 0)),
+            "root_fallback_hits": max(
+                int(existing.get("root_fallback_hits", 0) or 0),
+                int(getattr(state, "legacy_console_root_hits", 0) or 0)),
+            "internal_hits": max(
+                int(existing.get("internal_hits", 0) or 0),
+                int(getattr(state, "legacy_console_internal_hits", 0)
+                    or 0)),
+            "external_hits": max(
+                int(existing.get("external_hits", 0) or 0),
+                int(getattr(state, "legacy_console_external_hits", 0)
+                    or 0)),
+            "client_versions": buckets,
+            **last,
+        }
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + f".tmp{os.getpid()}")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False),
+                           encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            state.legacy_console_ledger_error = (
+                f"unwritable:{exc.__class__.__name__}")
+            logger.warning("旧入口观察账本落盘失败（删除门 fail-closed）",
+                           exc_info=True)
+            return
+        state.legacy_console_ledger_error = None
+
+
 _CLIENT_VERSION_RE = re.compile(r"(?:Jarvis|jarvis)[ /]([0-9]+(?:\.[0-9]+){1,3})")
 _VERSION_VALUE_RE = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}$")
 _MAX_CLIENT_VERSION_BUCKETS = 32
@@ -467,6 +596,11 @@ def legacy_console_observation(app: FastAPI) -> dict:
         int(max(0.0, time.time() - float(started_at)))
         if started_at is not None else None
     )
+    ledger_file = getattr(state, "legacy_console_observation_file", None)
+    ledger_error = getattr(state, "legacy_console_ledger_error", None)
+    persisted = bool(
+        ledger_file and not ledger_error
+        and Path(str(ledger_file)).is_file())
     offline_unknown = started_at is None or not bundle_present
     reasons: list = []
     if started_at is None:
@@ -475,14 +609,26 @@ def legacy_console_observation(app: FastAPI) -> dict:
     elif not bundle_present:
         status = "unknown_offline"
         reasons.append("legacy_bundle_absent_offline_unknown_not_zero")
+    elif ledger_error:
+        # 账本损坏/不可写：历史命中不可知，绝不读作零。
+        status = "unknown_offline"
+        reasons.append("observation_ledger_unreadable")
+        reasons.append(str(ledger_error))
     elif total_hits > 0:
         status = "blocked_hits"
         reasons.append(f"legacy_hits={total_hits}")
     elif window_s is None or window_s < LEGACY_OBSERVATION_MIN_WINDOW_S:
         status = "blocked_window"
         reasons.append("observation_window_below_minimum")
+    elif not persisted:
+        # 内存零命中不是持久证据：重启即遗忘命中。
+        status = "blocked_unpersisted"
+        reasons.append("observation_not_persisted")
     else:
         status = "ready"
+    if not persisted and not ledger_error \
+            and status not in ("blocked_unpersisted",):
+        reasons.append("observation_not_persisted")
     if bool(getattr(state, "rollback_env_configured", False)):
         reasons.append("rollback_env_still_configured_ignored")
     return {
@@ -514,6 +660,8 @@ def legacy_console_observation(app: FastAPI) -> dict:
             getattr(state, "console_dist_configured", False)),
         "observation_started_at": started_at,
         "observation_window_s": window_s,
+        "observation_persisted": persisted,
+        "observation_ledger_error": ledger_error,
         "offline_unknown": offline_unknown,
         "deletion_gate": {
             "ready": status == "ready",
@@ -722,6 +870,7 @@ def mount_console(
         state.legacy_console_last_client_version = version
         total = int(getattr(state, "legacy_console_hits", 0) or 0) + int(
             getattr(state, "legacy_console_root_hits", 0) or 0)
+        _save_observation_ledger(app)
         if total == 1:
             logger.warning(
                 "旧 console 入口被访问（退役观察计数开始，surface=%s）；"
@@ -891,6 +1040,53 @@ def mount_console(
     # 否则重挂载会把已观察时长清零、双归零证据被人为缩短。
     if getattr(app.state, "legacy_console_observation_started_at", None) is None:
         app.state.legacy_console_observation_started_at = time.time()
+    # 持久账本续计（B5 分片C）：重启后计数/窗起点/分桶/最后命中
+    # 从账本恢复（取大/取早合并）；账本损坏记 error、删除门
+    # fail-closed，绝不把不可读读成零。无账本路径时仅内存。
+    ledger_path = _observation_ledger_path()
+    app.state.legacy_console_observation_file = (
+        str(ledger_path) if ledger_path is not None else None)
+    app.state.legacy_console_ledger_error = None
+    if ledger_path is not None:
+        ledger, ledger_error = _load_observation_ledger(ledger_path)
+        if ledger_error is not None:
+            app.state.legacy_console_ledger_error = ledger_error
+            logger.warning(
+                "旧入口观察账本不可读（%s），删除门 fail-closed",
+                ledger_error)
+        elif ledger is not None:
+            app.state.legacy_console_hits = max(
+                app.state.legacy_console_hits, ledger["prefix_hits"])
+            app.state.legacy_console_root_hits = max(
+                app.state.legacy_console_root_hits,
+                ledger["root_fallback_hits"])
+            app.state.legacy_console_internal_hits = max(
+                app.state.legacy_console_internal_hits,
+                ledger["internal_hits"])
+            app.state.legacy_console_external_hits = max(
+                app.state.legacy_console_external_hits,
+                ledger["external_hits"])
+            buckets = dict(ledger.get("client_versions") or {})
+            for version, count in app.state.legacy_console_client_versions.items():
+                buckets[version] = max(int(buckets.get(version, 0) or 0),
+                                       int(count or 0))
+            app.state.legacy_console_client_versions = buckets
+            app.state.legacy_console_observation_started_at = min(
+                float(app.state.legacy_console_observation_started_at),
+                float(ledger["observation_started_at"]))
+            if getattr(app.state, "legacy_console_last_hit_at", None) is None:
+                app.state.legacy_console_last_hit_at = ledger.get(
+                    "last_hit_at")
+                app.state.legacy_console_last_hit_surface = ledger.get(
+                    "last_hit_surface")
+                app.state.legacy_console_last_hit_method = ledger.get(
+                    "last_hit_method")
+                app.state.legacy_console_last_hit_path = ledger.get(
+                    "last_hit_path")
+                app.state.legacy_console_last_client_version = ledger.get(
+                    "last_client_version")
+        if app.state.legacy_console_ledger_error is None:
+            _save_observation_ledger(app)
     app.state.configured_default_entry = entry
     app.state.default_entry = (
         root_candidates[0][0] if root_candidates else None

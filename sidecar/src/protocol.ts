@@ -394,6 +394,8 @@ export const METHOD_SCHEMAS: Record<
   "csv.guard": opMethod(1),
   "pkce.verifier": opMethod(1),
   "date.shape": opMethod(1),
+  "multipart.form": opMethod(1),
+  "canary.gate": opMethod(1),
   "voice.vad": opMethod(1),
   "voice.stt": opMethod(1),
   "task.priority": opMethod(1),

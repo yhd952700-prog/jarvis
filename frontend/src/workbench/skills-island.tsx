@@ -18,6 +18,9 @@ import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
 export { IconSvg, type IconNode };
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { ActionPanel, type OrgActionFn } from "./org-stage-island";
+import { F_SKILLS_ACTIONS } from "./iface-f-actions";
+import { G_SKILLS_ACTIONS } from "./iface-g-actions";
 
 export interface SkillItem {
   id: string; name: string; description: string; risk: string;
@@ -113,6 +116,10 @@ export interface SkillsBridge {
   onMcpEditSave(name: string, form: { transport: string; command: string;
     url: string; spaceId: string }): Promise<string>;
   onMcpDeleteConfirm(name: string): Promise<string>;
+  // iface338 F: external plugins / MCP call / translate panel.
+  onFAction?: OrgActionFn;
+  // iface338 G: skills library management panel.
+  onGAction?: OrgActionFn;
 }
 
 function BuiltinCards({ title, items, bridge }:
@@ -471,6 +478,14 @@ function SkillsPage({ snap, bridge }:
       </>) : snap.live ? null : (
         <p>演示模式未连接后端，常用服务目录不显示假数据。</p>)}
     </>)}
+    {snap.live && bridge.onFAction && (
+      <ActionPanel title="外部插件与 MCP 管理" actions={F_SKILLS_ACTIONS}
+        onAction={bridge.onFAction} />
+    )}
+    {snap.live && bridge.onGAction && (
+      <ActionPanel title="技能库管理" actions={G_SKILLS_ACTIONS}
+        onAction={bridge.onGAction} />
+    )}
   </>);
 }
 

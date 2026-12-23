@@ -24,7 +24,10 @@ Hughes 批准；本模块只计数，不删、不改任何路由行为。
 resolve_store_path 落数据根，重启不归零——零调用证据跨重启成立。
 观察起点在建库时写入 meta，snapshot 如实报告观察时长；
 观察时长不足时零调用只表示「观察窗内未见调用」，不构成删除授权。
-写入失败 fail-open：计数绝不拖垮请求，失败计入 dropped 暴露。
+写入失败 fail-open：计数绝不拖垮请求，失败计入 dropped 暴露；
+但证据读数 fail-closed（B28，console 账本先例）：账本损坏/形态
+不对/有 dropped/登记不全时 snapshot 的 observation_gate 无效、
+零调用清单清空，不可读绝不读成零调用。
 
 观察时钟启动（2026-12-20 分片 A 审计修复）：网关 lifespan 启动即调
 ``start_observation()`` 建库写起点，不再等首个登记面请求——惰性建库
@@ -71,8 +74,12 @@ LEGACY_SURFACES: Dict[str, Dict[str, str]] = {
     "/v1/connection-center": {
         "id": "B-14",
         "authority": "connect_apps+vault",
-        "clear_condition": "前端仍调用（实测 19 处引用）；旧条目迁多账号"
-                           "+调用方迁 connect-apps 后观察归零，写面先降 409",
+        "clear_condition": "B28 旧 16 路由：前端仍调用（2026-12-23 实测 "
+                           "ui2-clean 11 处 + console-src 10 处，清单 "
+                           "docs/B28-FRONTEND-MIGRATION-20261223.md）；"
+                           "界面队列迁 connect-apps 账号面后观察归零"
+                           "（observation_gate 有效且零调用）才删，"
+                           "不提前硬删",
     },
     "/v1/team": {
         "id": "B-17",
@@ -86,6 +93,35 @@ LEGACY_SURFACES: Dict[str, Dict[str, str]] = {
         "clear_condition": "前端仍调用（实测 13 处引用）；employee_store "
                            "运行态迁 bots/advanced_config 后写面降 409 归档",
     },
+}
+
+#: B28 旧 connection-center 16 路由实盘清单（gateway/connection_center
+#: 13 路 + gateway/e11_capabilities 3 路，2026-12-23 核销）。观察
+#: gate 以此对账：路由表登记不全时零调用不构成删除证据。守卫
+#: tests/observability/test_b28_connection_center_observation.py
+#: 逐条比对网关源码装饰器，增删路由必须同步本清单与迁移清单。
+CONNECTION_CENTER_OPS: Tuple[Tuple[str, str], ...] = (
+    ("GET", "/v1/connection-center"),
+    ("POST", "/v1/connection-center/test-field/run"),
+    ("GET", "/v1/connection-center/test-field/runs"),
+    ("GET", "/v1/connection-center/google-drive/files"),
+    ("GET", "/v1/connection-center/{service_id}"),
+    ("POST", "/v1/connection-center/{service_id}/revoke"),
+    ("PUT", "/v1/connection-center/{service_id}/ownership"),
+    ("PUT", "/v1/connection-center/{service_id}/visible-bots"),
+    ("POST", "/v1/connection-center/{service_id}/oauth/start"),
+    ("GET", "/v1/connection-center/oauth/callback/{service_id}"),
+    ("POST", "/v1/connection-center/wordpress/connect"),
+    ("POST", "/v1/connection-center/notion/connect"),
+    ("POST", "/v1/connection-center/slack/connect"),
+    ("GET", "/v1/connection-center/channels"),
+    ("POST", "/v1/connection-center/{service_id}/revoke-with-provider"),
+    ("POST", "/v1/connection-center/{service_id}/verify"),
+)
+
+#: 已知完整 op 清单的 legacy 面（gate 登记完整性对账用）。
+_KNOWN_SURFACE_OPS: Dict[str, Tuple[Tuple[str, str], ...]] = {
+    "/v1/connection-center": CONNECTION_CENTER_OPS,
 }
 
 _CALLER_CLASSES = ("browser", "desktop", "automation", "sidecar", "unknown")
@@ -175,6 +211,13 @@ class ApiUsageStore:
 
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
             conn = connect_no_mmap(self.db_path, check_same_thread=False)
+            # 损坏 fail-closed（B28，console 账本先例）：完整性不过或
+            # 表形态不对绝不缓存连接、绝不把不可读当零调用；调用方
+            # record/start fail-open 不拖垮请求，snapshot 如实报错。
+            check = conn.execute("PRAGMA quick_check").fetchone()
+            if not check or check[0] != "ok":
+                conn.close()
+                raise ValueError("api_usage ledger integrity check failed")
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS api_usage_counts ("
                 " method TEXT NOT NULL, template TEXT NOT NULL,"
@@ -194,6 +237,13 @@ class ApiUsageStore:
                 (repr(time.time()),),
             )
             conn.commit()
+            cols = [r[1] for r in conn.execute(
+                "PRAGMA table_info(api_usage_counts)")]
+            if cols != ["method", "template", "status_class",
+                        "caller_class", "group_name", "surface", "count",
+                        "first_seen", "last_seen"]:
+                conn.close()
+                raise ValueError("api_usage ledger schema mismatch")
             self._conn = conn
         return self._conn
 
@@ -243,19 +293,38 @@ class ApiUsageStore:
         candidate_ops: Iterable[Tuple[str, str]] = (),
         legacy_ops: Iterable[Tuple[str, str]] = (),
     ) -> Dict[str, Any]:
-        """可查询统计面：计数、零调用清单、观察窗。只读，不改计数。"""
-        with self._lock:
-            conn = self._connect()
-            rows = conn.execute(
-                "SELECT method, template, status_class, caller_class,"
-                " group_name, surface, count, first_seen, last_seen"
-                " FROM api_usage_counts ORDER BY count DESC, template, method"
-            ).fetchall()
-            started_row = conn.execute(
-                "SELECT value FROM api_usage_meta"
-                " WHERE key = 'observation_started_at'"
-            ).fetchone()
-        started = float(started_row[0]) if started_row else None
+        """可查询统计面：计数、零调用清单、观察窗。只读，不改计数。
+
+        账本损坏 fail-closed（B28）：不抛错给管理员面、不把不可读
+        读成零——observation_ledger_error 在位、零调用清单清空、
+        每面 observation_gate 无效，删除门不得据此推进。
+        """
+        ledger_error: Optional[str] = None
+        rows: List[Any] = []
+        started: Optional[float] = None
+        try:
+            with self._lock:
+                conn = self._connect()
+                rows = conn.execute(
+                    "SELECT method, template, status_class, caller_class,"
+                    " group_name, surface, count, first_seen, last_seen"
+                    " FROM api_usage_counts"
+                    " ORDER BY count DESC, template, method"
+                ).fetchall()
+                started_row = conn.execute(
+                    "SELECT value FROM api_usage_meta"
+                    " WHERE key = 'observation_started_at'"
+                ).fetchone()
+            started = float(started_row[0]) if started_row else None
+            if started is not None and not started > 0:
+                raise ValueError("observation_started_at invalid")
+            for row in rows:
+                if int(row[6]) < 0 or float(row[7]) > float(row[8]):
+                    raise ValueError("api_usage count row invalid")
+        except Exception as exc:  # noqa: BLE001 - fail-closed 读数
+            ledger_error = f"{type(exc).__name__}: {exc}"
+            rows = []
+            started = None
         now = time.time()
         ops: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for method, template, scls, ccls, group, surface, count, first, last in rows:
@@ -272,6 +341,8 @@ class ApiUsageStore:
         called = set(ops)
 
         def _zero(registered: Iterable[Tuple[str, str]]) -> List[Dict[str, str]]:
+            if ledger_error is not None:
+                return []  # 不可读不读成零调用
             return [
                 {"method": m, "template": t}
                 for m, t in sorted(set(registered)) if (m, t) not in called
@@ -282,18 +353,42 @@ class ApiUsageStore:
         surfaces: Dict[str, Dict[str, Any]] = {}
         for prefix, meta in LEGACY_SURFACES.items():
             mine = [e for e in ops.values() if e["surface"] == prefix]
+            total = sum(e["count"] for e in mine)
+            registered_here = {
+                op for op in legacy_registered if _under(op[1], prefix)}
+            reasons: List[str] = []
+            if ledger_error is not None:
+                reasons.append("observation_ledger_unreadable")
+            if not started:
+                reasons.append("observation_not_started")
+            if self._dropped:
+                reasons.append("dropped_writes")
+            if total > 0:
+                reasons.append("calls_observed")
+            known = _KNOWN_SURFACE_OPS.get(prefix)
+            if known is not None:
+                if not set(known) <= registered_here:
+                    reasons.append("registered_ops_incomplete")
+            elif not registered_here:
+                reasons.append("no_registered_ops")
             surfaces[prefix] = {
                 **meta,
-                "total_calls": sum(e["count"] for e in mine),
+                "total_calls": total,
                 "called_ops": len(mine),
-                "registered_ops": sum(
-                    1 for _m, t in legacy_registered if _under(t, prefix)),
+                "registered_ops": len(registered_here),
+                "observation_gate": {
+                    "zero_call_evidence_valid": not reasons,
+                    "reasons": reasons,
+                },
             }
         return {
             "observation_started_at": started,
             "observation_days": (
                 round((now - started) / 86400.0, 3) if started else 0.0),
             "dropped_writes": self._dropped,
+            "observation_ledger_error": ledger_error,
+            "observation_persisted": (
+                ledger_error is None and Path(self.db_path).is_file()),
             "total_calls": sum(e["count"] for e in ops.values()),
             "candidate196": {
                 "registered_ops": len(candidate_registered),

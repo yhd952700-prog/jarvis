@@ -33,7 +33,7 @@
       "method": "oauth_authorization_code",
       "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
       "token_url": "https://oauth2.googleapis.com/token",
-      "callback": "GET /v1/connection-center/oauth/callback/google-drive",
+      "callback": "GET /v1/connect-apps/oauth/callback/google-drive",
       "password_collected": false,
       "credential_ref": "connctr/google",
       "shared_with": "google_workspace (Gmail/Calendar, JARVIS_GOOGLE_ACCESS_TOKEN 存量入口)",
@@ -44,7 +44,7 @@
     "approval": {
       "on_connect": "owner_oauth_consent",
       "on_first_run": "skill_runtime_first_run_approval",
-      "on_revoke": "POST /v1/connection-center/google-drive/revoke"
+      "on_revoke": "POST /v1/connect-apps/accounts/{account_id}/revoke"
     }
   }
 }

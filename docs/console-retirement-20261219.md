@@ -1330,3 +1330,33 @@ ui2 优先、NSI 任一标志、签章 ui2 必签，老包真机待测）；Work
 随删除批删）；回滚已备且收敛为 git 历史（运行时开关已删）。
 剩余清除条件即步1 方案①②：观察满窗双归零或 Hughes 裁定 +
 老包真机/CI 证据，之后原子删除批。
+
+## B5 分片C 十查余项 + B09 guarded 前置（基线 c13505f77，分支 patch/b5c-console-restic-20261223）
+
+十查未全过，**不硬删 console/console-src**（基线仍跟踪 69/106）。
+真缺口已修：观察计数此前只活在进程内存，重启清零重计 30 天窗、
+重启前命中遗忘，双归零证据结构性不可达。现观察账本持久化
+（`JARVIS_LEGACY_CONSOLE_OBSERVATION_FILE` 显式文件优先，否则
+`JARVIS_DATA_DIR/legacy-console-observation.json`；原子写、写前
+重读合并计数取大/起点取早防多进程互覆）；账本损坏/不可写删除门
+fail-closed（`observation_ledger_unreadable`，绝不读作零）；无账本
+路径仅内存时满窗零命中也不 ready（`blocked_unpersisted`）。
+`legacy_console_observation` 新增 `observation_persisted` /
+`observation_ledger_error`，startup/api-usage 双读者同源自动带出。
+
+证据清单自动化：`scripts/b5_console_restic_evidence.py` 实探十查
+（计数/引用面/env/插件/CSS/构建/Worker/测试打包/回滚）+ B09
+restic 去 guarded 前置（manifest 钉版、12 面 parity、正式包、
+Windows 真机），外部证据文件校验 kind/commit 与 HEAD 全等/
+新鲜度/result/detail，观察导出另验 deletion_gate.ready+双归零+
+持久+满窗；缺证据恒 blocked、退出码 2，绝不造假绿。当前实测
+blocked 项：动态路由观察（待实机满窗导出）、构建（Dockerfile COPY
+console + first-run-e2e 仍建 console-src，随删除批）、外部兼容
+（老包升级真机/CI 证据待录）、B09 正式包真打 + Windows 真机。
+
+B09 表面缺口同片补齐：`packaging/PAYLOAD-CONTENT.md` 增 restic
+随包行（此前整面缺席）；`packaging/smoke_payload.py` 增
+`_restic_check` 冒烟门（manifest 钉版 0.20.0 + runtime-restic
+在位，Windows 真跑 `restic.exe version` 认版，跨平台如实登记
+未执行）。formal_package_built 仍如实 false，不去 guarded。
+未动固定名/staging/releases/latest，enterprise/ee 未碰，未改界面。

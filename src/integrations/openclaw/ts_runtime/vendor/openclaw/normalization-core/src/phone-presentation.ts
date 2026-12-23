@@ -1,5 +1,5 @@
-import { parsePhoneNumberFromString } from "libphonenumber-js/min";
-import metadata from "libphonenumber-js/min/metadata";
+import { parsePhoneNumberFromString } from "../../../deps/libphonenumber-js/min/index.js";
+import metadata from "../../../deps/libphonenumber-js/metadata.min.json.js";
 
 const sharedCountryCallingCodes = new Set(
   Object.entries(metadata.country_calling_codes)

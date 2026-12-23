@@ -25,7 +25,12 @@ import { DataTable } from "./data-table";
 import { auditLogLines, loadLogViewer, type AuditLineSnap }
   from "./log-lines";
 import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { ActionPanel, type OrgAction, type OrgActionFn }
+  from "./org-stage-island";
+import { F_SETTINGS_ACTIONS } from "./iface-f-actions";
+import { H_SETTINGS_ACTIONS } from "./iface-h-actions";
 import { loadAssist, type DiffFile } from "./assist-loader";
+import { I_SETTINGS_ACTIONS } from "./iface-i-actions";
 
 export interface P35CardSnap { busy: string; kind: string; text: string }
 export interface SettingsSnapshot {
@@ -180,6 +185,14 @@ export interface SettingsBridge {
   onP35Ops(p: P35OpsPayload): Promise<void> | void;
   onPair(act: string, a: string, b: string): void;
   onPwa(act: string): void;
+  onOwnerAction?: OrgActionFn;
+  onEAction?: OrgActionFn;
+  // iface338 F: network/devices + memory management panel.
+  onFAction?: OrgActionFn;
+  // iface338 H: global policy + chat extensions + inbox sync panel.
+  onHAction?: OrgActionFn;
+  // iface338 I: upgrade/license, backup, notifications, code graph.
+  onIAction?: OrgActionFn;
 }
 
 const GROUPS: [string, string][] = [
@@ -1133,6 +1146,51 @@ function P35OpsFold({ group, snap, bridge }: {
               {inp("permAction", "动作如read", 95)}
               {btn("试算权限", "do", "perm-evaluate")}
             </>)}
+          {row("安全簇总览",
+            "保险库姿态（不读凭据值）/权限审计（只读）/灾备就绪（异地未批不上传），当前空间口径",
+            btn("看安全总览", "do", "security-overview"))}
+          {row("钓鱼检查",
+            "链接或文本发后端规则判定，凭据不回显；未命中不等于安全保证",
+            <>
+              {inp("secPhishUrl", "链接如https://…", 200)}
+              {inp("secPhishText", "或粘贴可疑文本", 200)}
+              {btn("检查钓鱼", "do", "security-phishing")}
+            </>)}
+          {row("PII 脱敏",
+            "手机号/身份证/银行卡等脱敏，原文不回显不保存",
+            <>
+              {inp("secPiiText", "要脱敏的文本", 220)}
+              {btn("脱敏", "do", "security-pii")}
+            </>)}
+          {row("安全判定",
+            "身份/平台/供应链判定（如 mfa/sso/session_policy/sandbox/lockfile/sbom/vuln_report）；参数 JSON，勿填明文凭据，空间型判定按当前空间",
+            <>
+              {inp("secAssessKind", "判定类型如mfa", 130)}
+              {inp("secAssessJson", "参数JSON可空", 220)}
+              {btn("运行判定", "do", "security-assess")}
+            </>)}
+          {row("技术簇总览",
+            "功能开关/时区货币/续传账本/协作冲突/边缘/容量/灰度判定 + 存量保留登记，当前空间口径；灰度不绕正式包门",
+            btn("看技术总览", "do", "tech-overview"))}
+          {row("功能开关",
+            "填开关名评估当前空间是否开启（未定义默认关；变更须 Owner，须审批的开关不绕审批）",
+            <>
+              {inp("techFlagKey", "开关名如new_ui", 160)}
+              {btn("评估开关", "do", "tech-flag")}
+            </>)}
+          {row("时区货币",
+            "参数 JSON：timestamp_utc（带 Z/偏移）/zone/minor（整数最小单位）/currency，可带汇率快照换算（无来源或过期拒绝）",
+            <>
+              {inp("techMoneyJson", "参数JSON", 220)}
+              {btn("换算", "do", "tech-money-time")}
+            </>)}
+          {row("技术判定",
+            "类型 collab/edge/capacity/canary + 参数 JSON；协作冲突不自动合并，边缘不出网，灰度不绕正式包门，续传账本不落盘（真上传走文件）",
+            <>
+              {inp("techAssessKind", "类型如canary", 130)}
+              {inp("techAssessJson", "参数JSON可空", 220)}
+              {btn("运行判定", "do", "tech-assess")}
+            </>)}
           {row("成员邮箱检查",
             "拼写与允许域名（只建议、不阻断）",
             <>
@@ -1700,6 +1758,10 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           </Line>
           <div data-jc-card="plugin" />
           <div data-jc-card="file" />
+          {snap.live && bridge.onEAction && (
+            <ActionPanel title="运维与审计（审计 / 成本异常 / 黄金回归 / 内核）"
+              actions={E_OPS_ACTIONS} onAction={bridge.onEAction} />
+          )}
         </div>
       </Fold>
       <P35Card group="a" snap={snap} bridge={bridge} />
@@ -1712,6 +1774,10 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <ExportClaimFold snap={snap} bridge={bridge} />
       <PairFold snap={snap} bridge={bridge} />
       <PwaFold snap={snap} bridge={bridge} />
+      {snap.live && bridge.onOwnerAction && (
+        <ActionPanel title="语音管理（调参 / 声纹唤醒 / 字幕分离翻译）"
+          actions={VOICE_ACTIONS} onAction={bridge.onOwnerAction} />
+      )}
       <Fold id="data" summary="数据与隐私" snap={snap} bridge={bridge}>
         <div className="card">
           <Line t="导出 Bot" d="导出员工名单，不含密钥">
@@ -1726,6 +1792,51 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   );
 }
 
+
+/* 接口338 D簇：主人隐私/保险箱 + 语音真管理面板（目录式动作，
+   每动作对应 Adapter 真方法经宿主分发；演示模式不显示假入口）。
+   owner/members 后端已删（单主人无账号体系）不在此造入口。 */
+const OWNER_ACTIONS: OrgAction[] = [
+ {"id": "getOwnerMe", "label": "主人身份", "group": "主人与隐私"},
+ {"id": "listOwnerTasks", "label": "主人全部任务", "group": "主人与隐私"},
+ {"id": "listOwnerEntries", "label": "工作台条目清单", "group": "主人与隐私", "fields": [{"k": "includeInternal", "label": "含内部条目", "type": "checkbox"}]},
+ {"id": "exportPortableData", "label": "一键导出全部数据 ZIP", "group": "主人与隐私", "fields": [{"k": "body.include_files", "label": "带工作区文件", "type": "checkbox", "def": "true"}], "confirm": "确认导出记忆/文件/Bot配置/台账为 ZIP 并下载？凭据命中会中止导出。"},
+ {"id": "privacyEgressWithCustom", "label": "出站清单（含自定义）", "group": "主人与隐私"},
+ {"id": "privacyThirdPartyNotices", "label": "第三方通知/许可", "group": "主人与隐私"},
+ {"id": "privacyTransmissionPreview", "label": "传输预览（发什么给谁）", "group": "主人与隐私", "fields": [{"k": "body.host", "label": "目标主机或完整地址"}, {"k": "body.provider", "label": "提供方"}, {"k": "body.model", "label": "模型"}, {"k": "body.message_chars", "label": "消息字数", "type": "number", "def": "0"}, {"k": "body.include_history", "label": "含历史", "type": "checkbox", "def": "true"}, {"k": "body.include_knowledge", "label": "含知识库", "type": "checkbox"}, {"k": "body.include_memory", "label": "含记忆", "type": "checkbox"}]},
+ {"id": "listNetGuardAllowlist", "label": "网络白名单", "group": "网络白名单"},
+ {"id": "addNetGuardAllowlist", "label": "加白名单主机", "group": "网络白名单", "fields": [{"k": "body.host", "label": "主机名", "req": true}, {"k": "body.label", "label": "这是什么端点", "req": true}, {"k": "body.reason", "label": "为什么要加", "req": true}, {"k": "body.expires_at", "label": "到期（YYYY-MM-DD，空=永不过期）"}], "confirm": "确认把该主机加入网络白名单？"},
+ {"id": "replaceNetGuardAllowlist", "label": "整表替换白名单", "group": "网络白名单", "fields": [{"k": "body.entries", "label": "条目 JSON 数组", "type": "json", "req": true}], "confirm": "确认整表替换网络白名单？旧表将被覆盖。"},
+ {"id": "deleteNetGuardAllowlist", "label": "删白名单主机", "group": "网络白名单", "fields": [{"k": "host", "label": "主机名", "req": true}], "confirm": "确认删除该白名单主机？"},
+ {"id": "getOwnerProfile", "label": "我的画像", "group": "主人画像"},
+ {"id": "updateOwnerProfile", "label": "更新画像", "group": "主人画像", "fields": [{"k": "body.display_name", "label": "称呼"}, {"k": "body.interest", "label": "兴趣"}, {"k": "body.expertise", "label": "专长"}, {"k": "body.preference", "label": "单条偏好 JSON {key,value}", "type": "json"}, {"k": "body.fact", "label": "单条事实 JSON {key,value}", "type": "json"}, {"k": "body.relationship", "label": "关系 JSON {who,relation}", "type": "json"}]},
+ {"id": "listProfilePending", "label": "待确认画像事实", "group": "主人画像"},
+ {"id": "approveProfilePending", "label": "批准待确认事实", "group": "主人画像", "fields": [{"k": "pendingId", "label": "待确认 ID", "req": true}]},
+ {"id": "rejectProfilePending", "label": "拒绝待确认事实", "group": "主人画像", "fields": [{"k": "pendingId", "label": "待确认 ID", "req": true}], "confirm": "确认拒绝这条待确认事实？"},
+ {"id": "deleteProfileFact", "label": "删画像事实", "group": "主人画像", "fields": [{"k": "key", "label": "事实键", "req": true}], "confirm": "确认删除这条画像事实？"},
+ {"id": "deleteProfilePreference", "label": "删画像偏好", "group": "主人画像", "fields": [{"k": "key", "label": "偏好键", "req": true}], "confirm": "确认删除这条画像偏好？"},
+ {"id": "clearOwnerProfile", "label": "清空我的画像", "group": "主人画像", "confirm": "确认清空全部画像？此操作不可撤销。"},
+ {"id": "requestVaultEntryUse", "label": "申请使用保险箱条目", "group": "保险箱", "fields": [{"k": "entryId", "label": "保险箱条目 ID", "req": true}, {"k": "body.agent_id", "label": "使用员工 ID", "req": true}, {"k": "body.purpose", "label": "用途"}], "confirm": "确认建使用申请？批准后员工才能用，明文不回传。"},
+];
+const VOICE_ACTIONS: OrgAction[] = [
+ {"id": "getVoiceSettings", "label": "语音调参", "group": "语音设置"},
+ {"id": "updateVoiceSettings", "label": "保存语音调参", "group": "语音设置", "fields": [{"k": "body.min_silence_duration_ms", "label": "静音阈值毫秒（400/600/800/1200）", "type": "number", "req": true, "def": "800"}, {"k": "body.interrupt_min_ms", "label": "打断最短毫秒", "type": "number"}, {"k": "body.interrupt_cooldown_ms", "label": "打断冷却毫秒", "type": "number"}]},
+ {"id": "listVoiceTurns", "label": "语音轮次诊断", "group": "语音设置", "fields": [{"k": "conversationId", "label": "会话 ID（可选）"}]},
+ {"id": "reportVoiceTurn", "label": "上报语音轮次", "group": "语音设置", "fields": [{"k": "body.conversation_id", "label": "会话 ID", "req": true}, {"k": "body.turn_id", "label": "轮次 ID"}, {"k": "body.transcript", "label": "转写文字", "type": "textarea"}, {"k": "body.reply_chars", "label": "回复字数", "type": "number"}, {"k": "body.interrupted", "label": "被打断", "type": "checkbox"}, {"k": "body.interrupt_reason", "label": "打断原因"}]},
+ {"id": "voiceTranscribeSegments", "label": "录音转字幕段", "group": "语音处理", "fields": [{"k": "file", "label": "录音文件", "type": "file", "req": true}, {"k": "language", "label": "语言", "def": "zh"}, {"k": "diarize", "label": "附说话人", "type": "checkbox"}]},
+ {"id": "voiceDiarize", "label": "说话人分离", "group": "语音处理", "fields": [{"k": "file", "label": "录音文件", "type": "file", "req": true}, {"k": "numSpeakers", "label": "说话人数（-1=自动）", "type": "number", "def": "-1"}]},
+ {"id": "voiceTranslate", "label": "语音文本翻译", "group": "语音处理", "fields": [{"k": "body.text", "label": "原文", "type": "textarea", "req": true}, {"k": "body.target_language", "label": "目标语言", "req": true}, {"k": "body.source_language", "label": "源语言", "def": "auto"}, {"k": "body.agent_id", "label": "员工 ID（可选）"}, {"k": "body.space_id", "label": "空间 ID（可选）"}]},
+ {"id": "voiceprintEnroll", "label": "录入声纹", "group": "声纹与唤醒", "fields": [{"k": "files", "label": "声纹录音（可多选）", "type": "files", "req": true}], "confirm": "确认录入声纹？"},
+ {"id": "deleteVoiceprintEnroll", "label": "删除声纹", "group": "声纹与唤醒", "confirm": "确认删除已录入声纹？"},
+ {"id": "voiceprintCalibrate", "label": "声纹校准", "group": "声纹与唤醒"},
+ {"id": "voiceprintModelDownload", "label": "下载声纹模型", "group": "声纹与唤醒", "confirm": "确认开始下载声纹模型（联网一次）？"},
+ {"id": "voiceprintModelDownloadStatus", "label": "声纹模型下载进度", "group": "声纹与唤醒"},
+ {"id": "voiceWakeCheck", "label": "唤醒词验证", "group": "声纹与唤醒", "fields": [{"k": "file", "label": "录音文件", "type": "file", "req": true}]},
+ {"id": "voiceWakeListening", "label": "常驻监听开关", "group": "声纹与唤醒", "fields": [{"k": "body.enabled", "label": "开启常驻监听", "type": "checkbox"}], "confirm": "确认切换常驻监听？开要先有唤醒模型。"},
+ {"id": "voiceWakeKwsModelDownload", "label": "下载唤醒模型", "group": "声纹与唤醒", "confirm": "确认开始下载唤醒模型（约32MB，联网一次）？"},
+ {"id": "voiceWakeKwsModelStatus", "label": "唤醒模型下载进度", "group": "声纹与唤醒"},
+ {"id": "voiceWakeModelDownload", "label": "下载旧唤醒小模型", "group": "声纹与唤醒", "confirm": "确认开始下载旧 Vosk 小模型（约44MB）？"},
+];
 function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   return (
     <div className="set-wrap">
@@ -1776,10 +1887,26 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             <Line t="应用权限" d="已连接应用的授权范围">
               <button className="chip" onClick={() => bridge.onGo("apps")}>前往连接应用 →</button>
             </Line>
+            {snap.live && bridge.onOwnerAction && (
+              <ActionPanel title="主人隐私 / 保险箱（画像 / 白名单 / 导出 / 使用申请）"
+                actions={OWNER_ACTIONS} onAction={bridge.onOwnerAction} />
+            )}
             <Line t="设备" d="手机与手表等设备配对、绑定与撤销">
               <button className="chip"
                 onClick={() => bridge.onSimple("devices")}>前往设备管理 →</button>
             </Line>
+            {snap.live && bridge.onFAction && (
+              <ActionPanel title="网络设备与记忆管理" actions={F_SETTINGS_ACTIONS}
+                onAction={bridge.onFAction} />
+             )}
+            {snap.live && bridge.onHAction && (
+              <ActionPanel title="全局权限策略、聊天扩展与收件箱管理"
+                actions={H_SETTINGS_ACTIONS} onAction={bridge.onHAction} />
+             )}
+            {snap.live && bridge.onIAction && (
+              <ActionPanel title="升级许可、备份、通知与代码图谱管理"
+                actions={I_SETTINGS_ACTIONS} onAction={bridge.onIAction} />
+            )}
           </div>
         )}
         {snap.cur === "vault" && (
@@ -1803,3 +1930,24 @@ export function mountSettingsIsland(
 ) {
   return renderInto(el.id, <SettingsPage snap={snap} bridge={bridge} />);
 }
+
+/* 接口338 E簇运维面板：每动作对应 Adapter 真方法，经宿主
+   jcEActionDispatch 分发；演示模式不显示，失败诚实报错。 */
+export const E_OPS_ACTIONS: OrgAction[] = [
+ {"id": "listAuditEvents", "label": "审计事件列表", "group": "审计", "fields": [{"k": "principal", "label": "主体（可选）"}, {"k": "action", "label": "动作名（可选）"}, {"k": "outcome", "label": "结果（可选）"}, {"k": "correlationId", "label": "关联 ID（可选）"}, {"k": "eventType", "label": "事件类型（可选）"}, {"k": "limit", "label": "条数", "def": "50", "type": "number"}, {"k": "reverse", "label": "最新在前", "type": "checkbox"}]},
+ {"id": "getAuditEvent", "label": "审计事件详情", "group": "审计", "fields": [{"k": "seq", "label": "审计序号", "req": true}]},
+ {"id": "exportAuditEvents", "label": "导出审计归档", "group": "审计", "fields": [{"k": "sinceSeq", "label": "起始序号（之后）", "def": "0", "type": "number"}, {"k": "limit", "label": "条数上限", "def": "5000", "type": "number"}]},
+ {"id": "apiUsageObservation", "label": "接口调用观察统计", "group": "运维"},
+ {"id": "systemSettingsAggregate", "label": "系统设置聚合（模型/日志/用量/账号）", "group": "运维"},
+ {"id": "opsCostAnomaly", "label": "成本异常扫描（只读）", "group": "运维"},
+ {"id": "opsCostAnomalyScanPause", "label": "成本异常扫描并暂停异常员工", "group": "运维", "confirm": "确认扫描并暂停花费异常的员工？"},
+ {"id": "opsDailySummaryGenerate", "label": "生成每日汇总", "group": "运维"},
+ {"id": "chaosDrillLast", "label": "最近一次混沌演练报告", "group": "运维"},
+ {"id": "goldenRun", "label": "黄金回归运行", "group": "黄金回归", "fields": [{"k": "body.agent_id", "label": "员工 ID（空=全局默认模型）"}, {"k": "body.outputs", "label": "答卷 JSON（可选，填了只打分不调模型）", "type": "json"}]},
+ {"id": "goldenBaseline", "label": "设为黄金回归基线", "group": "黄金回归", "confirm": "确认把最近一次运行设为基线？"},
+ {"id": "listKernels", "label": "内核生命周期快照", "group": "内核"},
+ {"id": "kernelsInit", "label": "初始化已存在内核", "group": "内核", "confirm": "确认驱动已存在内核进入就绪？"},
+ {"id": "kernelsShutdown", "label": "停止全部内核", "group": "内核", "confirm": "确认停止全部内核？相关功能将不可用。"},
+ {"id": "kernelPause", "label": "暂停内核", "group": "内核", "fields": [{"k": "name", "label": "内核名", "req": true}], "confirm": "确认暂停该内核？"},
+ {"id": "kernelResume", "label": "恢复内核", "group": "内核", "fields": [{"k": "name", "label": "内核名", "req": true}]},
+];

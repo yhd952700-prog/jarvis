@@ -37,6 +37,8 @@ on:
       - "src/common/csv_guard.py"
       - "src/common/pkce.py"
       - "src/common/date_parse.py"
+      - "src/common/multipart_form.py"
+      - "src/common/canary_gate.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
       - "src/voice/vad.py"
@@ -315,6 +317,8 @@ on:
       - "src/common/csv_guard.py"
       - "src/common/pkce.py"
       - "src/common/date_parse.py"
+      - "src/common/multipart_form.py"
+      - "src/common/canary_gate.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
       - "src/voice/vad.py"
@@ -830,6 +834,8 @@ jobs:
             tests/test_dual_engine_csv_guard.py \
             tests/test_dual_engine_pkce_verifier.py \
             tests/test_dual_engine_date_shape.py \
+            tests/test_dual_engine_multipart_form.py \
+            tests/test_dual_engine_canary_gate.py \
             tests/test_dual_engine_vad.py \
             tests/test_dual_engine_stt.py \
             tests/test_dual_engine_task_priority.py \

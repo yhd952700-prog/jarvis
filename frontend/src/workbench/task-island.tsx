@@ -44,6 +44,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { DataTable, type ColumnDef } from "./data-table";
 import { RichTextMount } from "./rich-text-mount";
 import { EmptyState } from "./state-island";
+import { ActionPanel, type OrgAction, type OrgActionFn }
+  from "./org-stage-island";
+import { F_TASK_ACTIONS } from "./iface-f-actions";
+import { G_TASK_ACTIONS } from "./iface-g-actions";
+import { H_TASK_ACTIONS } from "./iface-h-actions";
+import { I_TASK_ACTIONS } from "./iface-i-actions";
 
 import {
   DndContext,
@@ -151,6 +157,16 @@ export interface TaskBridge {
   ): Promise<IslandWorkflowDefinition>;
   onInquiryCreate(text: string): Promise<boolean>;
   onInquiryRequestSend(id: string): void;
+  onTeamAction?: OrgActionFn;
+  onEAction?: OrgActionFn;
+  // iface338 F: briefing/radar + scheduler/task-ledger panel.
+  onFAction?: OrgActionFn;
+  // iface338 G: approval center management panel.
+  onGAction?: OrgActionFn;
+  // iface338 H: plans/goals + projects + evidence panel.
+  onHAction?: OrgActionFn;
+  // iface338 I: teach recordings/drafts + external requests panel.
+  onIAction?: OrgActionFn;
 }
 
 const CANCELLABLE = ["pending", "pending_assignment", "running", "reviewing"];
@@ -1155,11 +1171,62 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
           )}
         </div>
       ) : null}
+      {snap.live && bridge.onTeamAction && (
+        <ActionPanel title="团队任务管理（派活 / 队员任务 / 小队成员）"
+          actions={TEAM_ACTIONS} onAction={bridge.onTeamAction} />
+      )}
       <WorkflowGraphSection snap={snap} bridge={bridge} />
+      {snap.live && bridge.onEAction && (
+        <ActionPanel title="工作流与例程（流程定义 / 触发 / 例程设置 / 电脑自动化）"
+          actions={E_WORKFLOW_ACTIONS} onAction={bridge.onEAction} />
+       )}
+      {snap.live && bridge.onFAction && (
+        <ActionPanel title="简报雷达与任务台账管理" actions={F_TASK_ACTIONS}
+          onAction={bridge.onFAction} />
+       )}
+      {snap.live && bridge.onGAction && (
+        <ActionPanel title="审批中心管理" actions={G_TASK_ACTIONS}
+          onAction={bridge.onGAction} />
+       )}
+      {snap.live && bridge.onHAction && (
+        <ActionPanel title="计划目标、项目与证据管理" actions={H_TASK_ACTIONS}
+          onAction={bridge.onHAction} />
+       )}
+      {snap.live && bridge.onIAction && (
+        <ActionPanel title="示教与对外请求管理" actions={I_TASK_ACTIONS}
+          onAction={bridge.onIAction} />
+      )}
     </>
   );
 }
 
+
+/* 接口338 D簇：团队任务真管理面板（目录式动作，每动作对应
+   Adapter 真方法经宿主分发；演示模式不显示假入口）。
+   a2b/delegate 后端已删不在此造入口。 */
+const TEAM_ACTIONS: OrgAction[] = [
+ {"id": "delegateTeamTask", "label": "队长派活", "group": "团队派活", "fields": [{"k": "body.role", "label": "队员角色"}, {"k": "body.task", "label": "任务", "type": "textarea", "req": true}, {"k": "body.plan_id", "label": "计划 ID"}, {"k": "body.step_total", "label": "步数", "type": "number", "def": "1"}, {"k": "body.timeout", "label": "超时秒（1-600）", "type": "number", "def": "120"}, {"k": "body.approval_required", "label": "危险动作先审批", "type": "checkbox"}, {"k": "body.danger_kind", "label": "危险类型"}], "confirm": "确认派活给队员？"},
+ {"id": "createTeamTask", "label": "交团队任务", "group": "团队派活", "fields": [{"k": "body.title", "label": "任务标题", "req": true}, {"k": "body.auto_advance", "label": "建完立即推进", "type": "checkbox", "def": "true"}], "confirm": "确认交团队任务并拆子任务？"},
+ {"id": "listTeamTasks", "label": "团队任务列表", "group": "团队任务", "fields": [{"k": "limit", "label": "条数", "type": "number", "def": "20"}]},
+ {"id": "getTeamTask", "label": "团队任务详情", "group": "团队任务", "fields": [{"k": "taskId", "label": "团队任务 ID", "req": true}]},
+ {"id": "advanceTeamTask", "label": "推进团队任务", "group": "团队任务", "fields": [{"k": "taskId", "label": "团队任务 ID", "req": true}], "confirm": "确认推进该团队任务？"},
+ {"id": "listTeamTaskEvents", "label": "团队任务事件", "group": "团队任务", "fields": [{"k": "taskId", "label": "团队任务 ID", "req": true}]},
+ {"id": "listTeamMemberTasks", "label": "队员任务列表", "group": "队员任务", "fields": [{"k": "role", "label": "队员角色"}, {"k": "status", "label": "状态"}, {"k": "limit", "label": "条数", "type": "number", "def": "50"}]},
+ {"id": "getTeamMemberTask", "label": "队员任务详情", "group": "队员任务", "fields": [{"k": "taskId", "label": "队员任务 ID", "req": true}]},
+ {"id": "approveTeamMemberTask", "label": "批准队员任务", "group": "队员任务", "fields": [{"k": "taskId", "label": "队员任务 ID", "req": true}], "confirm": "确认批准该队员任务？"},
+ {"id": "rejectTeamMemberTask", "label": "驳回队员任务", "group": "队员任务", "fields": [{"k": "taskId", "label": "队员任务 ID", "req": true}, {"k": "body.reason", "label": "驳回原因"}], "confirm": "确认驳回该队员任务？"},
+ {"id": "cancelTeamMemberTask", "label": "叫停队员任务", "group": "队员任务", "fields": [{"k": "taskId", "label": "队员任务 ID", "req": true}], "confirm": "确认叫停该队员任务？"},
+ {"id": "getTeamMemberTaskArtifact", "label": "读任务产物", "group": "队员任务", "fields": [{"k": "taskId", "label": "队员任务 ID", "req": true}, {"k": "name", "label": "产物名", "req": true}]},
+ {"id": "listTeamMembers", "label": "小队成员", "group": "小队成员"},
+ {"id": "createTeamMember", "label": "新增小队成员", "group": "小队成员", "fields": [{"k": "body.kind", "label": "成员类型", "req": true}, {"k": "body.name", "label": "成员名字", "req": true}, {"k": "body.model_id", "label": "模型配置 ID（可选）"}]},
+ {"id": "patchTeamMember", "label": "改小队成员", "group": "小队成员", "fields": [{"k": "memberId", "label": "成员 ID", "req": true}, {"k": "body.name", "label": "新名"}, {"k": "body.kind", "label": "新类型"}, {"k": "body.model_id", "label": "模型配置 ID"}, {"k": "body.active", "label": "启用", "type": "boolselect"}]},
+ {"id": "getTeamMemberModel", "label": "队员模型", "group": "小队成员", "fields": [{"k": "role", "label": "队员角色", "req": true}]},
+ {"id": "setTeamMemberModel", "label": "配队员模型", "group": "小队成员", "fields": [{"k": "role", "label": "队员角色", "req": true}, {"k": "body.model_config_id", "label": "模型配置 ID（空=共用默认）"}]},
+ {"id": "claimNextMarketTask", "label": "认领下一单", "group": "团队运维", "fields": [{"k": "body.bot_id", "label": "员工 ID", "req": true}], "confirm": "确认让该员工认领下一单？"},
+ {"id": "recoverTeamTasks", "label": "恢复团队任务", "group": "团队运维", "confirm": "确认恢复中断的团队任务？"},
+ {"id": "stopAllTeamTasks", "label": "叫停全部团队任务", "group": "团队运维", "confirm": "确认叫停全部在跑团队任务？"},
+ {"id": "summarizeTeamTasks", "label": "汇总团队任务", "group": "团队运维", "fields": [{"k": "body.plan_id", "label": "计划 ID"}, {"k": "body.task_ids", "label": "任务 ID（逗号分隔）", "type": "list"}]},
+];
 function taskColumns(
   snap: TaskSnapshot, bridge: TaskBridge,
 ): ColumnDef<IslandTask, any>[] {
@@ -1238,3 +1305,26 @@ export function renderTaskIsland(
   root.render(<TaskList snap={snap} bridge={bridge} />);
   return true;
 }
+
+/* 接口338 E簇工作流面板：每动作对应 Adapter 真方法，经宿主
+   jcEActionDispatch 分发；演示模式不显示，危险动作先确认。 */
+export const E_WORKFLOW_ACTIONS: OrgAction[] = [
+ {"id": "workflowTemplates", "label": "流程模板", "group": "工作流"},
+ {"id": "workflowDuplicate", "label": "复制流程定义", "group": "工作流", "fields": [{"k": "defId", "label": "流程定义 ID", "req": true}, {"k": "body.name", "label": "副本名（可选）"}]},
+ {"id": "workflowSetEnabled", "label": "启用/停用流程定义", "group": "工作流", "fields": [{"k": "defId", "label": "流程定义 ID", "req": true}, {"k": "body.enabled", "label": "启用", "def": "true", "type": "boolselect"}]},
+ {"id": "workflowExport", "label": "导出流程定义", "group": "工作流", "fields": [{"k": "defId", "label": "流程定义 ID", "req": true}]},
+ {"id": "workflowImport", "label": "导入流程定义", "group": "工作流", "fields": [{"k": "body", "label": "导出的流程 JSON", "type": "json", "req": true}], "confirm": "确认导入该流程定义？"},
+ {"id": "workflowRunDefinition", "label": "运行流程定义", "group": "工作流", "fields": [{"k": "defId", "label": "流程定义 ID", "req": true}, {"k": "body.bot_id", "label": "执行员工 ID（可选）"}, {"k": "body.inputs", "label": "输入变量 JSON（可选）", "type": "json"}], "confirm": "确认真实运行该流程？"},
+ {"id": "workflowCancelRun", "label": "取消流程运行", "group": "工作流", "fields": [{"k": "runId", "label": "运行 ID", "req": true}], "confirm": "确认取消该流程运行？"},
+ {"id": "workflowFireEvent", "label": "触发流程事件", "group": "工作流", "fields": [{"k": "eventName", "label": "事件名", "req": true}, {"k": "body.payload", "label": "事件载荷 JSON（可选）", "type": "json"}], "confirm": "确认触发该事件？可能启动流程。"},
+ {"id": "workflowTriggersTick", "label": "手动推进触发器", "group": "工作流", "confirm": "确认手动推进一次触发器？"},
+ {"id": "listGoalWorkflows", "label": "目标工作流状态列表", "group": "目标工作流"},
+ {"id": "getGoalWorkflow", "label": "目标工作流详情", "group": "目标工作流", "fields": [{"k": "goalId", "label": "目标 ID", "req": true}]},
+ {"id": "routinesSettings", "label": "例行程序全局设置", "group": "例程"},
+ {"id": "automationObserve", "label": "观察前台窗口（只读）", "group": "电脑自动化", "fields": [{"k": "body.space_id", "label": "空间 ID"}, {"k": "body.scope", "label": "范围", "def": "window", "type": "select", "options": ["window", "screen"]}, {"k": "body.include_elements", "label": "读控件结构", "type": "checkbox"}]},
+ {"id": "automationAction", "label": "电脑操作（打开/聚焦/关闭）", "group": "电脑自动化", "fields": [{"k": "body.space_id", "label": "空间 ID"}, {"k": "body.action", "label": "动作", "def": "list_windows", "type": "select", "req": true, "options": ["list_windows", "foreground", "open", "focus", "close"]}, {"k": "body.app", "label": "程序（open 时）", "type": "select", "options": ["notepad", "explorer", "browser"]}, {"k": "body.window_title", "label": "窗口标题（focus/close 时）"}, {"k": "body.confirmed", "label": "已确认执行", "type": "checkbox"}], "confirm": "确认执行该电脑操作？"},
+ {"id": "automationEstop", "label": "急停电脑自动化", "group": "电脑自动化", "fields": [{"k": "body.reason", "label": "原因", "def": "manual"}], "confirm": "确认急停？后续电脑操作将被冻结。"},
+ {"id": "automationEstopReset", "label": "解除急停", "group": "电脑自动化", "confirm": "确认解除急停？"},
+ {"id": "automationShell", "label": "Shell 命令（危险命令进审批）", "group": "电脑自动化", "fields": [{"k": "body.command", "label": "命令", "type": "textarea", "req": true}, {"k": "body.use_shell", "label": "经 shell 解释", "type": "checkbox"}, {"k": "body.space_id", "label": "空间 ID（可选）"}], "confirm": "确认提交该命令？危险命令只建审批单，不直接执行。"},
+ {"id": "automationShellExecute", "label": "执行已批准的 Shell 命令", "group": "电脑自动化", "fields": [{"k": "approvalId", "label": "审批 ID", "req": true}], "confirm": "确认执行这条已批准命令？批准只能用一次。"},
+];

@@ -180,10 +180,11 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                 <input id="fRole" value={adv.role}
                   onChange={(e) => set({ role: e.target.value })} />
               </FormField>
+              {adv.identity !== "chief" && (
               <FormField label="部门（可选）" htmlFor="fDept">
                 <input id="fDept" value={adv.dept} placeholder="可选部门，例如：销售部"
                   onChange={(e) => set({ dept: e.target.value })} />
-              </FormField>
+              </FormField>)}
               <p className="field-hint">生日就是创建日，创建后不可改。性格连上真模型后由它自己讲述。</p>
             </>)}
             {i === 1 && (<>

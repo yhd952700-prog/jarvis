@@ -2294,6 +2294,11 @@ async def lifespan(app: FastAPI):
             from ..ai.conversation_store import DEFAULT_DB_PATH as _conversation_db
         except Exception:  # noqa: BLE001 - 自检不能因导入失败而中断
             _conversation_db = str(_data_dir / "conversation_store.db")
+        try:
+            from ..model_hub.store import default_db_path as _hub_db
+            _model_db = _hub_db()
+        except Exception:  # noqa: BLE001 - 自检不能因导入失败而中断
+            _model_db = str(_data_dir / "model_hub.db")
         boot_report.emit_startup_check(
             data_dir=_data_dir,
             log_dir=_log_dir,
@@ -2301,10 +2306,11 @@ async def lifespan(app: FastAPI):
                 "audit": (os.environ.get("AUDIT_DB_PATH") or "").strip() or "",
                 "conversation": (os.environ.get("CONVERSATION_DB_PATH") or "").strip()
                 or _conversation_db,
+                # B23：主表默认在 Hub DB（标签保留兼容日志解析）。
                 "model_registry": (
                     os.environ.get("JARVIS_MODEL_CONFIG_DB") or ""
                 ).strip()
-                or str(_data_dir / "model_registry.sqlite3"),
+                or _model_db,
             },
             host=(
                 os.environ.get("JARVIS_LISTEN_HOST")
@@ -3214,6 +3220,8 @@ def get_app() -> FastAPI:
     # honest HTTP statuses instead of letting the catch-all handler turn
     # "needs a human approval" into a 500 internal error.
     from ..kernels._crosscutting import PolicyDeferredError, PolicyDeniedError
+    from ..dual_engine.computer import SidecarUnavailableError
+    from ..dual_engine.protocol import SidecarError
 
     app = FastAPI(
         title=f"{BRAND_LOCKUP} Gateway",
@@ -3738,6 +3746,34 @@ def get_app() -> FastAPI:
             },
         )
 
+    # 双引擎 sidecar 不可用是诚实降级（503），不是 500 内部错误：
+    # 2026-12-23 live E2E 实测 sidecar 启动超时被锁 FAILED 后，依赖
+    # TS 判定的端点（建 Bot/connect 汇总/语音/用量/项目/图谱等）
+    # 一律 500，用户无从知道是判定服务没起来。已逐端点映射 503 的
+    # 路径（workbench 建 Bot 等）不受影响，本 handler 只兜未映射的。
+    async def sidecar_unavailable_handler(request: Request, exc: Exception):
+        trace_id = getattr(request.state, "trace_id", None) or "unknown"
+        logger.warning(
+            "sidecar unavailable path=%s method=%s trace_id=%s: %s",
+            request.url.path, request.method, trace_id, exc,
+        )
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "sidecar_unavailable",
+                "detail": (
+                    "双引擎判定服务暂时不可用，本次操作没有完成；"
+                    "请到设置 → 系统健康重启双引擎后重试。"
+                ),
+                "trace_id": trace_id,
+            },
+            headers={"X-Trace-ID": trace_id},
+        )
+
+    app.add_exception_handler(SidecarUnavailableError,
+                              sidecar_unavailable_handler)
+    app.add_exception_handler(SidecarError, sidecar_unavailable_handler)
+
     # ==================== Include routers =============
     _startup_mark("中间件注册完成，开始注册路由")
 
@@ -4049,6 +4085,11 @@ def get_app() -> FastAPI:
     from .vault import build_router as _build_vault_router
 
     app.include_router(_build_vault_router(_workflow_viewer))
+    # 安全簇候选（2026-12-23）：安全5+安全20 只读/判定面，Owner 专属，
+    # 鉴权在端点内做，与 vault 同一做法；状态型台账不暴露（见模块头）。
+    from .security_cluster import build_router as _build_security_router
+
+    app.include_router(_build_security_router(_workflow_viewer))
     # 示教模式（S3-2 TEACH）：录制 → 草案 → 确认成例程，鉴权在端点内做。
     from .teach import build_router as _build_teach_router
 
@@ -4458,6 +4499,39 @@ def get_app() -> FastAPI:
     app.include_router(multimodal_router, dependencies=[Depends(_require_human)])
     app.include_router(f_calendar_router, dependencies=[Depends(_require_human)])
     app.include_router(f_ledger_router, dependencies=[Depends(_require_human)])
+
+    # 办公簇（2026-12-23）：排期/纪要对齐/批注/签台账/发票字段/名片，
+    # 路由内 Space 成员门 fail-closed，不发送不自批不自动入账。
+    from .office_api import router as office_router
+
+    app.include_router(office_router, dependencies=[Depends(_require_human)])
+
+    # 数据簇（2026-12-23）：报表/异常告警/竞品监视/市场情报/问卷分析，
+    # 路由内 Space 成员门 fail-closed，竞品不抓取、告警不外发。
+    from .data_api import router as data_router
+
+    app.include_router(data_router, dependencies=[Depends(_require_human)])
+    # 生活簇（2026-12-23）：旅行/购物手动比价/家庭预算/健康提醒/
+    # 学习卡/关怀提醒，路由内 Space 成员门 fail-closed，健康面
+    # Owner 专属 Bot 不可读，不预订不下单不爬电商不外发。
+    from .life_api import router as life_router
+
+    app.include_router(life_router, dependencies=[Depends(_require_human)])
+    # 技术簇（2026-12-23）：功能开关/时区货币/续传账本/协作冲突/
+    # 边缘/容量/灰度，路由内 Space 成员门 fail-closed，开关变更
+    # Owner 专属，灰度不绕正式包门，续传落盘仍归 tus 权威。
+    from .tech_cluster_api import router as tech_cluster_router
+
+    app.include_router(tech_cluster_router,
+                       dependencies=[Depends(_require_human)])
+
+    # 智能簇（2026-12-23）：决策/评分/风险/机会/复盘/澄清/冲突/
+    # 推荐/意图/摘要/记忆整理 dry-run，路由内 Space 成员门
+    # fail-closed，auto_applied 恒 False 只建议不自动执行。
+    from .intelligence_api import router as intelligence_router
+
+    app.include_router(intelligence_router,
+                       dependencies=[Depends(_require_human)])
 
     # 大升级第二季 V2(b)：简报语音播报（生成→合成→控制台逐段播放）。
     from .briefing import router as v2_briefing_router

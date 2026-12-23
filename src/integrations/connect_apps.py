@@ -188,7 +188,8 @@ def _material_from_stored(raw: str) -> str:
     if isinstance(doc, dict):
         parts = [str(doc.get(k) or "") for k in
                  ("access_token", "refresh_token", "api_key",
-                  "app_password", "bot_token")]
+                  "app_password", "bot_token", "account_sid",
+                  "auth_token")]
         joined = "\x00".join(p for p in parts if p)
         return joined or raw
     return raw or ""
@@ -753,6 +754,110 @@ class ConnectAppsService(SqlitePathConnectMixin):
             account, stored, api_key, use_scopes, actor,
             verified=verdict is True)
 
+    # -- B28 多字段凭据账号面等价（旧 connection-center 专用连接） ----
+    def connect_wordpress(self, account_id: str, *, site_url: str,
+                          username: str, app_password: str,
+                          actor: str = "",
+                          validator: Optional[Callable] = None
+                          ) -> Dict[str, Any]:
+        """WordPress 应用密码连接（账号面）：站点+用户名+应用密码
+        成对保存，格式与旧中心条目同键，运行面读取不分叉。上游
+        真验通过才 connected，明确拒绝不保存，无法确认
+        saved_unverified。"""
+        account = self._require(account_id)
+        if account["service_id"] != "wordpress":
+            raise ValueError("该账号不是 WordPress 服务，不能走此连接")
+        site_url = str(site_url or "").strip()
+        username = str(username or "").strip()
+        if not site_url or not username or not app_password:
+            raise ValueError("WordPress 站点地址、用户名、应用密码不能为空")
+        check = validator or getattr(self, "_wordpress_validator", None)
+        if check is None:
+            from .connection_center import _default_wordpress_validator
+            check = _default_wordpress_validator
+        verdict = check(site_url, username, app_password)
+        if verdict is False:
+            raise ValueError(
+                "WordPress 凭据校验失败（/wp-json/wp/v2/users/me 未通过）")
+        stored = json.dumps({
+            "site_url": site_url, "username": username,
+            "app_password": app_password,
+            "adapter": "WordPressAdapter/BasicAuth-application-password"})
+        material = json.dumps(
+            [site_url, username, app_password], ensure_ascii=False)
+        return self._store_credential(
+            account, stored, material,
+            list(PROVIDERS["wordpress"]["default_scopes"]), actor,
+            verified=verdict is True)
+
+    def connect_slack(self, account_id: str, *, bot_token: str,
+                      signing_secret: str, actor: str = "",
+                      validator: Optional[Callable] = None
+                      ) -> Dict[str, Any]:
+        """Slack Bot Token + Signing Secret 连接（账号面）：双凭据
+        成对保存，slack_account_credentials 同格式读取。"""
+        account = self._require(account_id)
+        if account["service_id"] != "slack":
+            raise ValueError("该账号不是 Slack 服务，不能走此连接")
+        bot_token = str(bot_token or "").strip()
+        if not bot_token.startswith("xoxb-"):
+            raise ValueError(
+                "Slack Bot Token 须以 xoxb- 开头（Slack App → "
+                "OAuth & Permissions → Bot User OAuth Token）")
+        if not str(signing_secret or "").strip():
+            raise ValueError(
+                "Slack Signing Secret 不能为空（Slack App → "
+                "Basic Information → Signing Secret）")
+        check = validator or getattr(self, "_slack_validator", None)
+        if check is None:
+            from .connection_center import _default_slack_validator
+            check = _default_slack_validator
+        verdict = check(bot_token)
+        if verdict is False:
+            raise ValueError("Slack Bot Token 上游校验失败（auth.test 未通过），未保存")
+        stored = json.dumps({
+            "access_token": bot_token,
+            "signing_secret": signing_secret,
+            "adapter": "SlackAdapter/Bearer-bot-token"})
+        material = json.dumps([bot_token, signing_secret])
+        return self._store_credential(
+            account, stored, material,
+            list(PROVIDERS["slack"]["default_scopes"]), actor,
+            verified=verdict is True)
+
+    def connect_whatsapp(self, account_id: str, *, account_sid: str,
+                         auth_token: str, actor: str = "",
+                         validator: Optional[Callable] = None
+                         ) -> Dict[str, Any]:
+        """WhatsApp（Twilio）SID+Token 成对连接（B28 缺口处置）。
+
+        成对保存、材料指纹含双字段；validator 注入真验（Twilio
+        账号探活）通过才 connected，明确拒绝不保存，无验证能力
+        saved_unverified 如实标注，绝不单 Token 冒充成对连接。
+        """
+        account = self._require(account_id)
+        if account["service_id"] != "whatsapp":
+            raise ValueError("该账号不是 WhatsApp 服务，不能走此连接")
+        account_sid = str(account_sid or "").strip()
+        auth_token = str(auth_token or "").strip()
+        if not account_sid or not auth_token:
+            raise ValueError(
+                "WhatsApp 需 Twilio Account SID 与 Auth Token 成对填写")
+        verdict = validator(account_sid, auth_token) \
+            if validator is not None else None
+        if verdict is False:
+            raise ValueError("Twilio 凭据校验失败，未保存")
+        stored = json.dumps({
+            "account_sid": account_sid, "auth_token": auth_token,
+            "adapter": "WhatsAppAdapter/Twilio-basic-auth"})
+        # 材料口径与 _material_from_stored 一致，撤销指纹可重算检出
+        material = f"{account_sid}\x00{auth_token}"
+        return self._store_credential(
+            account, stored, material,
+            list(PROVIDERS.get("whatsapp", {}).get(
+                "default_scopes") or []), actor,
+            verified=verdict is True)
+
     def connect_local_runtime(self, account_id: str, *,
                               probe: Callable[[], bool],
                               actor: str = "") -> Dict[str, Any]:
@@ -1012,6 +1117,149 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 " ORDER BY agent_id, tool_id",
                 (account_id, agent_id, agent_id)).fetchall()
         return [dict(r) for r in rows]
+
+    # -- B28 界面迁移缺口处置（旧 ownership/visible-bots/
+    #    revoke-with-provider 账号面等价，界面迁后删旧路由） ----
+    def set_account_ownership(self, account_id: str, *,
+                              space_id: Optional[str] = None,
+                              company_id: Optional[str] = None,
+                              actor: str = "",
+                              owners=None) -> Dict[str, Any]:
+        """账号改绑/解绑归属 Space（旧 PUT ownership 等价）。
+
+        目标 Space 须真实存在且属调用者子树（validator 裁定）；
+        解绑回全局由网关限根账号。改绑不触碰凭据；同服务同主人
+        同名同归属已有活账号时拒绝，避免改绑造重复账号。
+        """
+        account = self._require(account_id)
+        space_id = str(space_id or "").strip() or None
+        company_id = str(company_id or "").strip() or None
+        self._validate_space(space_id, company_id, owners=owners)
+        with self._conn() as c:
+            dup = c.execute(
+                "SELECT account_id FROM connection_accounts"
+                " WHERE service_id=? AND owner_principal=? AND label=?"
+                " AND COALESCE(space_id,'')=COALESCE(?,'')"
+                " AND status!='revoked' AND account_id!=?",
+                (account["service_id"], account["owner_principal"],
+                 account["label"], space_id, account_id)).fetchone()
+            if dup:
+                raise ValueError(
+                    "目标归属下已有同名账号，改绑会造重复，请先处理")
+            c.execute(
+                "UPDATE connection_accounts SET space_id=?,"
+                "company_id=?,updated_at=? WHERE account_id=?",
+                (space_id, company_id, time.time(), account_id))
+            self._audit(c, account_id, "ownership_changed", actor,
+                        f"space={space_id or 'global'}")
+        return self._require(account_id)
+
+    def set_visible_bots(self, account_id: str, bots: List[str],
+                         actor: str = "") -> Dict[str, Any]:
+        """可见员工名单整表替换（旧 PUT visible-bots 等价）。
+
+        名单内员工获 '*' 工具 read/allow 授权；名单外员工该账号
+        全部工具授权删除（fail-closed，旧名单语义：不在名单即
+        不可用）。逐工具精细授权仍走 set_tool_grant。
+        """
+        self._require(account_id)
+        clean = sorted({str(b or "").strip() for b in (bots or [])
+                        if str(b or "").strip()})
+        with self._conn() as c:
+            if clean:
+                marks = ",".join("?" * len(clean))
+                c.execute(
+                    "DELETE FROM connection_tool_grants"
+                    f" WHERE account_id=? AND agent_id NOT IN ({marks})",
+                    (account_id, *clean))
+            else:
+                c.execute(
+                    "DELETE FROM connection_tool_grants"
+                    " WHERE account_id=?", (account_id,))
+            for agent_id in clean:
+                c.execute(
+                    "INSERT INTO connection_tool_grants(account_id,"
+                    "agent_id,tool_id,access,policy,granted_by,"
+                    "updated_at) VALUES(?,?,'*','read','allow',?,?)"
+                    " ON CONFLICT(account_id,agent_id,tool_id)"
+                    " DO UPDATE SET access='read',policy='allow',"
+                    "granted_by=excluded.granted_by,"
+                    "updated_at=excluded.updated_at",
+                    (account_id, agent_id, actor, time.time()))
+            self._audit(c, account_id, "visible_bots_updated", actor,
+                        ",".join(clean))
+        return {"account_id": account_id, "visible_bots": clean}
+
+    def revoke_account_with_provider(
+            self, account_id: str, actor: str = "",
+            transport: Optional[Callable[..., int]] = None
+    ) -> Dict[str, Any]:
+        """先尝试服务商侧吊销，再删本地凭据（旧 e11 等价）。
+
+        两段结果分别如实返回；无官方端点/无凭据/失败不假装
+        成功，本地撤销照常执行。吊销 URL 派生自 PROVIDERS
+        契约 revoke_url，不另登记第二份。
+        """
+        account = self._require(account_id)
+        service_id = account["service_id"]
+        revoke_url = (PROVIDERS.get(service_id) or {}).get("revoke_url")
+        if account["status"] != "connected":
+            provider = {"service_id": service_id,
+                        "provider_revoke": "not_connected",
+                        "detail": "本地无已连接凭据，未调用服务商吊销"}
+        elif not revoke_url:
+            provider = {"service_id": service_id,
+                        "provider_revoke": "unsupported",
+                        "detail": "该服务商无可用官方吊销端点或需在其"
+                                  "控制台手动吊销；本地撤销只删本地凭据"}
+        else:
+            raw = None
+            if account["credential_ref"]:
+                try:
+                    raw = self.vault.get(account["credential_ref"])
+                except Exception:  # noqa: BLE001
+                    raw = None
+            material = _material_from_stored(raw or "")
+            token_value = material.split("\x00")[0] if material else ""
+            if not token_value:
+                provider = {"service_id": service_id,
+                            "provider_revoke": "no_credential",
+                            "detail": "本地凭据不可读，未调用服务商吊销"}
+            else:
+                if transport is None:
+                    def transport(url, value):  # noqa: F811
+                        import urllib.error
+                        import urllib.parse
+                        import urllib.request
+                        data = urllib.parse.urlencode(
+                            {"token": value}).encode()
+                        request = urllib.request.Request(
+                            url, data=data, method="POST")
+                        try:
+                            with urllib.request.urlopen(
+                                    request, timeout=10) as resp:
+                                return int(resp.status)
+                        except urllib.error.HTTPError as exc:
+                            return int(exc.code)
+                try:
+                    status = int(transport(revoke_url, token_value))
+                    provider = {
+                        "service_id": service_id,
+                        "provider_revoke": "succeeded"
+                        if 200 <= status < 300 else "failed",
+                        "provider_status": status}
+                except Exception as exc:  # noqa: BLE001
+                    provider = {"service_id": service_id,
+                                "provider_revoke": "failed",
+                                "detail": "服务商吊销调用失败："
+                                          f"{type(exc).__name__}"}
+        local = self.revoke_account(account_id, actor=actor)
+        with self._conn() as c:
+            self._audit(c, account_id, "revoke_with_provider", actor,
+                        f"provider={provider['provider_revoke']}")
+        return {"ok": True, "provider": provider, "local": local,
+                "notice": "本地撤销不保证服务商侧已失效；"
+                          "以 provider 结果为准。"}
 
     def _tool_grant(self, account_id, agent_id, tool_id):
         with self._conn() as c:

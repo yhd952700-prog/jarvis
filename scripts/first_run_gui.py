@@ -1351,7 +1351,7 @@ class _WizardWindow:
                 "· 只有 API Key 加密保存；对话、知识库、审计是本地明文 SQLite，"
                 "不逐条加密，建议开启 Windows BitLocker。\n"
                 "· 备份：退出程序后复制整个目录（必须包含 data\\model_config.key 和 "
-                "data\\model_registry.sqlite3）。\n"
+                "data\\model_hub.db）。\n"
                 "· 卸载默认保留数据，只有连续两次确认才会删除。"
             ),
             fg="#555555", anchor="w", justify="left", wraplength=620,
@@ -1519,7 +1519,7 @@ class _WizardWindow:
         self._tk.Label(
             frame,
             text=(
-                "Key 只保存在本机数据目录的 data\\model_registry.sqlite3，"
+                "Key 只保存在本机保险库（vault），模型配置在 data\\model_hub.db，"
                 "由 AES-256-GCM 加密，不会写进明文配置；"
                 "解密用的 data\\model_config.key 在同目录，仅当前 Windows 用户可读。\n"
                 "删除：系统设置 → 模型与 Key → 删除该模型，Key 会一起删除。\n"

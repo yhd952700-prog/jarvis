@@ -1,9 +1,5 @@
 {
-  "dependencies": {
-    "libphonenumber-js": "1.13.17",
-    "typebox": "1.4.5"
-  },
-  "description": "Node sidecar TS runtime candidate: vendored OpenClaw agent-core+llm-core+normalization-core + @openclaw/ai four-symbol seam (MIT 66c4daa). Not wired into sidecar/default-off; agent.step still 503 runtime_not_wired pending host provider/tool callback ruling.",
+  "description": "Node sidecar TS runtime candidate: vendored OpenClaw agent-core+llm-core+normalization-core + @openclaw/ai four-symbol seam (MIT 66c4daa) + vendored typebox 1.4.5/libphonenumber-js 1.13.17 sources in vendor/deps (relative imports, no node_modules at runtime). Not wired into sidecar/default-off; agent.step still 503 runtime_not_wired pending host provider/tool callback ruling acceptance.",
   "engines": {
     "node": ">=24"
   },
