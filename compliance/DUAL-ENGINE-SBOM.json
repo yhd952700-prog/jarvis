@@ -3635,6 +3635,51 @@
     "sbom_component_name": "paperclip/dual-engine-image-batch-judgement",
     "type": "upstream_core_port",
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/common/resumable_upload.py Python judgement deleted (resumable upload ledger verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, chunk bytes/file names/session ids/Space text/exception text never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-resumable-upload-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS resumable-upload judgement preserved (space/total/filename create gates, session/Space match, already-complete, exact-offset, chunk-exceeds and incomplete-complete gates, new offset arithmetic).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/resumable-upload-judgement.ts (IPC upload.resumable; Python adapter src/dual_engine/resumable_upload_judgement.py + src/common/resumable_upload.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-resumable-upload-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/common/text_table.py Python judgement deleted (text table verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, cell/header/record/separator text and exception text never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-text-table-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS text-table judgement preserved (empty-header/rule/cap/separator/ragged gates, sanitize actions, column width max+cap, rule-line mode, record key union).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/text-table-judgement.ts (IPC text.table; Python adapter src/dual_engine/text_table_judgement.py + src/common/text_table.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-text-table-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/common/feature_flags.py Python judgement deleted (feature flag verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, flag key/Space/subject/allowlist contents and exception text never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-feature-flags-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS feature-flags judgement preserved (define key/percentage gates, undefined/missing-context/allowlist/Space-scope/full-rollout/space-scope/default-off selection, deterministic percentage bucket; approval_required echoed as a boolean fact and refilled exactly locally, approval authority untouched).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/feature-flags-judgement.ts (IPC feature.flags; Python adapter src/dual_engine/feature_flags_judgement.py + src/common/feature_flags.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-feature-flags-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 }
   ],
   "date": "2026-12-19",

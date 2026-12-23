@@ -91,8 +91,13 @@ GITLEAKS_PIN = "8.24.3"  # MIT, Go binary; CI installs this pinned release.
 # pydantic-core, so PYSEC-2026-4403/4405 (loads) are unreachable.
 # 4404/4406 (dumps buffer) remain theoretical until upstream ships a
 # fix -- recheck on every orjson bump and drop ignores then.
+# pillow 13.0.0 CVE-2026-137940 (2026-12-23): ImageMath DIV_I/MOD_I
+# INT32_MIN/-1 overflow; fix 13.1.0 not yet on PyPI. JARVIS never
+# calls ImageMath (grep src/ scripts/ = 0), unreachable. Drop ignore
+# when pillow >=13.1.0 locks.
 PIP_AUDIT_IGNORE = ["PYSEC-2026-4403", "PYSEC-2026-4404",
-                    "PYSEC-2026-4405", "PYSEC-2026-4406"]
+                    "PYSEC-2026-4405", "PYSEC-2026-4406",
+                    "CVE-2026-137940"]
 
 
 

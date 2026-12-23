@@ -15919,3 +15919,309 @@ def test_terminal_emulator_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，终端模拟器"
         "数据根数据目录被绕过")
+
+
+def test_dj_software_data_roots_rejected_all_faces() -> None:
+    """230C: DJ software data roots, all faces.
+
+    %LOCALAPPDATA%\\VirtualDJ (VirtualDJ database.xml,
+    settings, playlists and history), %LOCALAPPDATA%\\
+    Serato (Serato library database, history and
+    preferences), %LOCALAPPDATA%\\Native Instruments\\
+    Traktor (Traktor streaming and analysis data) and
+    %APPDATA%\\Pioneer\\rekordbox6 (rekordbox library
+    database, cues and playlists) are in no exact set
+    on any face. Chosen as program, data or backup
+    dir, recursive deletion removes DJ library
+    databases, playlists, cue points, history and
+    settings, with no recovery. Reject exactly on
+    all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百三十批 C" in text, (
+            f"{face} DJ软件数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\virtualdj",
+        "c:\\users\\u\\appdata\\local\\serato",
+        "c:\\users\\u\\appdata\\local\\native instruments\\traktor",
+        "c:\\users\\u\\appdata\\roaming\\pioneer\\rekordbox6",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(local + "\\VirtualDJ")
+    assert is_root(local + "\\Serato\\")
+    assert is_root(local + "\\Native Instruments\\Traktor")
+    assert is_root(roaming + "\\Pioneer\\rekordbox6")
+    assert not is_root(local + "\\VirtualDJ\\JarvisData")
+    assert not is_root(local + "\\Serato\\JarvisData")
+    assert not is_root("D:\\VirtualDJ")
+    assert not is_root("D:\\Serato")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "VirtualDJ"),
+        ("{localappdata}", "Serato"),
+        ("{localappdata}", "Native Instruments\\Traktor"),
+        ("{userappdata}", "Pioneer\\rekordbox6"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺DJ软件"
+                f"数据根 {const} {leaf}")
+        assert "DJ软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("LOCALAPPDATA", "VirtualDJ"),
+        ("LOCALAPPDATA", "Serato"),
+        ("LOCALAPPDATA", "Native Instruments\\Traktor"),
+        ("APPDATA", "Pioneer\\rekordbox6"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺DJ软件"
+                f"数据根 {env} {leaf}")
+        assert "DJ软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百三十批 C" in macro
+    for var, leaf in (
+            ("$R4", "VirtualDJ"),
+            ("$R4", "Serato"),
+            ("$R4", "Native Instruments\\Traktor"),
+            ("$R3", "Pioneer\\rekordbox6")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI DJ软件数据根宏缺 {var} {leaf}")
+    assert "DJ软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，DJ软件"
+        "数据根数据目录被绕过")
+
+
+def test_peripheral_config_data_roots_rejected_all_faces() -> None:
+    """231C: peripheral configuration software data roots.
+
+    %LOCALAPPDATA%\\LGHUB (Logitech G HUB settings.db,
+    device profiles and settings), %LOCALAPPDATA%\\
+    Razer (Razer Synapse local device data),
+    %APPDATA%\\Corsair (CORSAIR iCUE profiles and
+    CUE Backup) and %APPDATA%\\Elgato\\StreamDeck
+    (Stream Deck profiles and profile backups) are
+    in no exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion removes
+    peripheral profiles, macros, lighting and
+    settings, with no recovery. Reject exactly on
+    all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百三十一批 C" in text, (
+            f"{face} 外设配置软件数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\lghub",
+        "c:\\users\\u\\appdata\\local\\razer",
+        "c:\\users\\u\\appdata\\roaming\\corsair",
+        "c:\\users\\u\\appdata\\roaming\\elgato\\streamdeck",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(local + "\\LGHUB")
+    assert is_root(local + "\\Razer\\")
+    assert is_root(roaming + "\\Corsair")
+    assert is_root(roaming + "\\Elgato\\StreamDeck")
+    assert not is_root(local + "\\LGHUB\\JarvisData")
+    assert not is_root(roaming + "\\Corsair\\JarvisData")
+    assert not is_root("D:\\LGHUB")
+    assert not is_root("D:\\Corsair")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "LGHUB"),
+        ("{localappdata}", "Razer"),
+        ("{userappdata}", "Corsair"),
+        ("{userappdata}", "Elgato\\StreamDeck"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺外设配置软件"
+                f"数据根 {const} {leaf}")
+        assert "外设配置软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("LOCALAPPDATA", "LGHUB"),
+        ("LOCALAPPDATA", "Razer"),
+        ("APPDATA", "Corsair"),
+        ("APPDATA", "Elgato\\StreamDeck"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺外设配置软件"
+                f"数据根 {env} {leaf}")
+        assert "外设配置软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百三十一批 C" in macro
+    for var, leaf in (
+            ("$R4", "LGHUB"),
+            ("$R4", "Razer"),
+            ("$R3", "Corsair"),
+            ("$R3", "Elgato\\StreamDeck")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 外设配置软件数据根宏缺 {var} {leaf}")
+    assert "外设配置软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，外设配置软件"
+        "数据根数据目录被绕过")
+
+
+def test_font_manager_data_roots_rejected_all_faces() -> None:
+    """232C: font manager tool data roots.
+
+    %APPDATA%\\FontBase (FontBase collections, tags
+    and settings), %LOCALAPPDATA%\\Extensis\\
+    Connect Fonts (Connect Fonts font vault),
+    %LOCALAPPDATA%\\Extensis\\Suitcase Fusion
+    (Suitcase Fusion font vault) and %APPDATA%\\
+    Proxima Software\\FontExpert (FontExpert
+    known-fonts database and library data) are in
+    no exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion removes
+    font collections, vaults, tags and settings,
+    with no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name dirs
+    stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百三十二批 C" in text, (
+            f"{face} 字体管理工具数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\fontbase",
+        "c:\\users\\u\\appdata\\local\\extensis\\connect fonts",
+        "c:\\users\\u\\appdata\\local\\extensis\\suitcase fusion",
+        "c:\\users\\u\\appdata\\roaming\\proxima software\\fontexpert",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\FontBase")
+    assert is_root(local + "\\Extensis\\Connect Fonts\\")
+    assert is_root(local + "\\Extensis\\Suitcase Fusion")
+    assert is_root(roaming + "\\Proxima Software\\FontExpert")
+    assert not is_root(roaming + "\\FontBase\\JarvisData")
+    assert not is_root(
+        local + "\\Extensis\\Connect Fonts\\JarvisData")
+    assert not is_root("D:\\FontBase")
+    assert not is_root("D:\\Extensis\\Connect Fonts")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "FontBase"),
+        ("{localappdata}", "Extensis\\Connect Fonts"),
+        ("{localappdata}", "Extensis\\Suitcase Fusion"),
+        ("{userappdata}", "Proxima Software\\FontExpert"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺字体管理工具"
+                f"数据根 {const} {leaf}")
+        assert "字体管理工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "FontBase"),
+        ("LOCALAPPDATA", "Extensis\\Connect Fonts"),
+        ("LOCALAPPDATA", "Extensis\\Suitcase Fusion"),
+        ("APPDATA", "Proxima Software\\FontExpert"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺字体管理工具"
+                f"数据根 {env} {leaf}")
+        assert "字体管理工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百三十二批 C" in macro
+    for var, leaf in (
+            ("$R3", "FontBase"),
+            ("$R4", "Extensis\\Connect Fonts"),
+            ("$R4", "Extensis\\Suitcase Fusion"),
+            ("$R3", "Proxima Software\\FontExpert")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 字体管理工具数据根宏缺 {var} {leaf}")
+    assert "字体管理工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，字体管理工具"
+        "数据根数据目录被绕过")

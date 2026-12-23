@@ -1735,11 +1735,11 @@ def _is_shell_token_spliced_gateway_lifecycle(command: str) -> bool:
     ``_normalize_command_for_detection`` strips backslash escapes, so ``kick\\start`` already reaches the
     launchctl pattern above. See #80269.
     """
-    try:
-        from cron.lifecycle_guard import contains_gateway_lifecycle_command
-    except Exception:
-        return False
-    return contains_gateway_lifecycle_command(command)
+    # ci-av 2026-12-23: hermes `cron.lifecycle_guard` is not shipped
+    # in this tree; the lazy import always failed and this layer
+    # always returned False. Keep the honest no-op until the guard
+    # is actually ported (do not fake the delegation).
+    return False
 
 
 def _upload_flag_owner_ranges(command: str) -> tuple[list[int], list[int]]:

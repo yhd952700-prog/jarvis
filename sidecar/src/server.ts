@@ -264,6 +264,9 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchFeatureFlags } from "./feature-flags-judgement.ts";
+import { dispatchTextTable } from "./text-table-judgement.ts";
+import { dispatchResumableUpload } from "./resumable-upload-judgement.ts";
 import { dispatchImageBatch } from "./image-batch-judgement.ts";
 import { dispatchGraphSummary } from "./graph-summary-judgement.ts";
 import { dispatchActivityRows } from "./activity-rows-judgement.ts";
@@ -769,6 +772,9 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "feature.flags":
+    case "text.table":
+    case "upload.resumable":
     case "media.image_batch":
     case "intel.graph_summary":
     case "activity.rows":
@@ -2077,6 +2083,24 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "feature.flags"
+                                            ? dispatchFeatureFlags({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "text.table"
+                                            ? dispatchTextTable({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "upload.resumable"
+                                            ? dispatchResumableUpload({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

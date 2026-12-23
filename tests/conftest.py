@@ -5274,3 +5274,66 @@ def _image_batch_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _resumable_upload_ts_core(monkeypatch):
+    """Resumable upload judgement sole authority
+    is the TS core (dual230 A): inject the explicit
+    resident test transport so resumable upload
+    tests judge through
+    sidecar/src/resumable-upload-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.resumable_upload_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _text_table_ts_core(monkeypatch):
+    """Text table judgement sole authority
+    is the TS core (dual231 A): inject the explicit
+    resident test transport so text table
+    tests judge through
+    sidecar/src/text-table-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.text_table_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _feature_flags_ts_core(monkeypatch):
+    """Feature flag judgement sole authority
+    is the TS core (dual232 A): inject the explicit
+    resident test transport so feature flag
+    tests judge through
+    sidecar/src/feature-flags-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.feature_flags_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

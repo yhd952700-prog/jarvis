@@ -3143,3 +3143,40 @@ SOFTWARE.
   refused); JARVIS image-batch-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+- sidecar/src/resumable-upload-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC upload.resumable
+  under the caller true Space envelope, blank/non-text claim
+  global_legacy (payload space_id/resumable_upload_space_id
+  cross-space claim refused); JARVIS resumable-upload-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/text-table-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC text.table
+  under the global_legacy envelope, no Space claimed
+  (payload space_id/text_table_space_id cross-space claim
+  refused); JARVIS text-table-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/feature-flags-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC feature.flags
+  under the caller true Space envelope on evaluate, blank/non-text
+  Space and define via global_legacy
+  (payload space_id/feature_flags_space_id cross-space claim
+  refused); JARVIS feature-flags-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).

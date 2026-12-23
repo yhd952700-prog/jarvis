@@ -417,6 +417,15 @@ IMPORT_ROOT_ALIASES: Dict[str, str] = {
     "win32gui": "pywin32",
     "win32process": "pywin32",
     "pywintypes": "pywin32",
+    "win32crypt": "pywin32",
+    "win32file": "pywin32",
+    "win32pipe": "pywin32",
+    "win32security": "pywin32",
+    # ci-av 2026-12-23: optional-extra distributions whose import root
+    # differs from the PyPI name (declared in pyproject extras).
+    "kokoro": "kokoro-onnx",
+    "llama_cpp": "llama-cpp-python",
+    "pydantic_ai": "pydantic-ai-slim",
 }
 
 

@@ -3590,6 +3590,70 @@ begin
       '\Hyper') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\electerm') or
+    { DJ软件数据根精确同拒（第二百三十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\VirtualDJ（VirtualDJ
+      database.xml 数据库、设置、播放列表与历史）、
+      %LOCALAPPDATA%\Serato（Serato 曲库数据库、
+      历史与偏好）、%LOCALAPPDATA%\Native
+      Instruments\Traktor（Traktor 流媒体与分析
+      数据）与 %APPDATA%\Pioneer\rekordbox6
+      （rekordbox 曲库数据库、cue 点与播放列表）
+      本身三面零覆盖——卸载递归删连带删 DJ 曲库
+      数据库、播放列表、cue 点、历史与设置，
+      再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\VirtualDJ') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Serato') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Native Instruments\Traktor') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Pioneer\rekordbox6') or
+    { 外设配置软件数据根精确同拒（第二百三十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\LGHUB（Logitech G HUB
+      settings.db 设备配置与设置）、
+      %LOCALAPPDATA%\Razer（Razer Synapse 本地
+      设备数据）、%APPDATA%\Corsair（CORSAIR
+      iCUE 配置文件与 CUE Backup）与
+      %APPDATA%\Elgato\StreamDeck（Stream Deck
+      配置文件与配置备份）本身三面零覆盖——
+      卸载递归删连带删外设配置、宏、灯效与
+      设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LGHUB') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Razer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Corsair') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Elgato\StreamDeck') or
+    { 字体管理工具数据根精确同拒（第二百三十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\FontBase（FontBase 收藏、标签
+      与设置）、%LOCALAPPDATA%\Extensis\
+      Connect Fonts（Connect Fonts 字体库）、
+      %LOCALAPPDATA%\Extensis\Suitcase Fusion
+      （Suitcase Fusion 字体库）与 %APPDATA%\
+      Proxima Software\FontExpert（FontExpert
+      已知字体数据库与库数据）本身三面零覆盖——
+      卸载递归删连带删字体收藏、字体库、标签与
+      设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FontBase') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Extensis\Connect Fonts') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Extensis\Suitcase Fusion') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Proxima Software\FontExpert') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5380,6 +5444,70 @@ begin
       '\Hyper') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\electerm') or
+    { DJ软件数据根精确同拒（第二百三十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\VirtualDJ（VirtualDJ
+      database.xml 数据库、设置、播放列表与历史）、
+      %LOCALAPPDATA%\Serato（Serato 曲库数据库、
+      历史与偏好）、%LOCALAPPDATA%\Native
+      Instruments\Traktor（Traktor 流媒体与分析
+      数据）与 %APPDATA%\Pioneer\rekordbox6
+      （rekordbox 曲库数据库、cue 点与播放列表）
+      本身三面零覆盖——卸载递归删连带删 DJ 曲库
+      数据库、播放列表、cue 点、历史与设置，
+      再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\VirtualDJ') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Serato') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Native Instruments\Traktor') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Pioneer\rekordbox6') or
+    { 外设配置软件数据根精确同拒（第二百三十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\LGHUB（Logitech G HUB
+      settings.db 设备配置与设置）、
+      %LOCALAPPDATA%\Razer（Razer Synapse 本地
+      设备数据）、%APPDATA%\Corsair（CORSAIR
+      iCUE 配置文件与 CUE Backup）与
+      %APPDATA%\Elgato\StreamDeck（Stream Deck
+      配置文件与配置备份）本身三面零覆盖——
+      卸载递归删连带删外设配置、宏、灯效与
+      设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LGHUB') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Razer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Corsair') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Elgato\StreamDeck') or
+    { 字体管理工具数据根精确同拒（第二百三十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\FontBase（FontBase 收藏、标签
+      与设置）、%LOCALAPPDATA%\Extensis\
+      Connect Fonts（Connect Fonts 字体库）、
+      %LOCALAPPDATA%\Extensis\Suitcase Fusion
+      （Suitcase Fusion 字体库）与 %APPDATA%\
+      Proxima Software\FontExpert（FontExpert
+      已知字体数据库与库数据）本身三面零覆盖——
+      卸载递归删连带删字体收藏、字体库、标签与
+      设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FontBase') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Extensis\Connect Fonts') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Extensis\Suitcase Fusion') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Proxima Software\FontExpert') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

@@ -1391,6 +1391,52 @@ function Assert-SafeInstallDir([string]$Path) {
   # 再无恢复。精确相等即拒；专用子目录（alacritty\
   # JarvisData、Tabby\JarvisData）与普通同名
   # 目录照常放行。
+  # DJ软件数据根精确同拒（第二百三十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 229C 拒终端模拟器数据根，但 DJ软件
+  # 数据根 %LOCALAPPDATA%\VirtualDJ（VirtualDJ
+  # database.xml 数据库、设置、播放列表与历史）、
+  # %LOCALAPPDATA%\Serato（Serato 曲库数据库、
+  # 历史与偏好）、%LOCALAPPDATA%\Native Instruments\
+  # Traktor（Traktor 流媒体与分析数据）与
+  # %APPDATA%\Pioneer\rekordbox6（rekordbox 曲库
+  # 数据库、cue 点与播放列表）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删 DJ 曲库数据库、播放列表、cue 点、
+  # 历史与设置，再无恢复。精确相等即拒；专用
+  # 子目录（VirtualDJ\JarvisData、Serato\JarvisData）
+  # 与普通同名目录照常放行。
+  # 外设配置软件数据根精确同拒（第二百三十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 230C 拒 DJ软件数据根，但外设配置软件
+  # 数据根 %LOCALAPPDATA%\LGHUB（Logitech G HUB
+  # settings.db 设备配置与设置）、
+  # %LOCALAPPDATA%\Razer（Razer Synapse 本地
+  # 设备数据）、%APPDATA%\Corsair（CORSAIR iCUE
+  # 配置文件与 CUE Backup）与
+  # %APPDATA%\Elgato\StreamDeck（Stream Deck
+  # 配置文件与配置备份）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删外设配置、宏、灯效与设置，
+  # 再无恢复。精确相等即拒；专用
+  # 子目录（LGHUB\JarvisData、Corsair\JarvisData）
+  # 与普通同名目录照常放行。
+  # 字体管理工具数据根精确同拒（第二百三十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 231C 拒外设配置软件数据根，但字体管理工具
+  # 数据根 %APPDATA%\FontBase（FontBase 收藏、
+  # 标签与设置）、%LOCALAPPDATA%\Extensis\
+  # Connect Fonts（Connect Fonts 字体库）、
+  # %LOCALAPPDATA%\Extensis\Suitcase Fusion
+  # （Suitcase Fusion 字体库）与 %APPDATA%\
+  # Proxima Software\FontExpert（FontExpert
+  # 已知字体数据库与库数据）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删字体收藏、字体库、标签与设置，
+  # 再无恢复。精确相等即拒；专用
+  # 子目录（FontBase\JarvisData、
+  # Extensis\Connect Fonts\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1763,7 +1809,19 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "alacritty" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tabby" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Hyper" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "electerm" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "electerm" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "VirtualDJ" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Serato" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Native Instruments\Traktor" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pioneer\rekordbox6" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LGHUB" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Razer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Corsair" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Elgato\StreamDeck" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FontBase" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Extensis\Connect Fonts" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Extensis\Suitcase Fusion" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Proxima Software\FontExpert" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3202,6 +3260,52 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 再无恢复。精确相等即拒；专用子目录（alacritty\
   # JarvisData、Tabby\JarvisData）与普通同名
   # 目录照常放行。
+  # DJ软件数据根精确同拒（第二百三十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 229C 拒终端模拟器数据根，但 DJ软件
+  # 数据根 %LOCALAPPDATA%\VirtualDJ（VirtualDJ
+  # database.xml 数据库、设置、播放列表与历史）、
+  # %LOCALAPPDATA%\Serato（Serato 曲库数据库、
+  # 历史与偏好）、%LOCALAPPDATA%\Native Instruments\
+  # Traktor（Traktor 流媒体与分析数据）与
+  # %APPDATA%\Pioneer\rekordbox6（rekordbox 曲库
+  # 数据库、cue 点与播放列表）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删 DJ 曲库数据库、播放列表、cue 点、
+  # 历史与设置，再无恢复。精确相等即拒；专用
+  # 子目录（VirtualDJ\JarvisData、Serato\JarvisData）
+  # 与普通同名目录照常放行。
+  # 外设配置软件数据根精确同拒（第二百三十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 230C 拒 DJ软件数据根，但外设配置软件
+  # 数据根 %LOCALAPPDATA%\LGHUB（Logitech G HUB
+  # settings.db 设备配置与设置）、
+  # %LOCALAPPDATA%\Razer（Razer Synapse 本地
+  # 设备数据）、%APPDATA%\Corsair（CORSAIR iCUE
+  # 配置文件与 CUE Backup）与
+  # %APPDATA%\Elgato\StreamDeck（Stream Deck
+  # 配置文件与配置备份）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删外设配置、宏、灯效与设置，
+  # 再无恢复。精确相等即拒；专用
+  # 子目录（LGHUB\JarvisData、Corsair\JarvisData）
+  # 与普通同名目录照常放行。
+  # 字体管理工具数据根精确同拒（第二百三十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 231C 拒外设配置软件数据根，但字体管理工具
+  # 数据根 %APPDATA%\FontBase（FontBase 收藏、
+  # 标签与设置）、%LOCALAPPDATA%\Extensis\
+  # Connect Fonts（Connect Fonts 字体库）、
+  # %LOCALAPPDATA%\Extensis\Suitcase Fusion
+  # （Suitcase Fusion 字体库）与 %APPDATA%\
+  # Proxima Software\FontExpert（FontExpert
+  # 已知字体数据库与库数据）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删字体收藏、字体库、标签与设置，
+  # 再无恢复。精确相等即拒；专用
+  # 子目录（FontBase\JarvisData、
+  # Extensis\Connect Fonts\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -3574,7 +3678,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "alacritty" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tabby" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Hyper" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "electerm" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "electerm" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "VirtualDJ" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Serato" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Native Instruments\Traktor" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pioneer\rekordbox6" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LGHUB" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Razer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Corsair" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Elgato\StreamDeck" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FontBase" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Extensis\Connect Fonts" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Extensis\Suitcase Fusion" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Proxima Software\FontExpert" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

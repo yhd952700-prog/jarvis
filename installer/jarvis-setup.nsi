@@ -1762,6 +1762,58 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\electerm"
     StrCpy $R0 1
   ${EndIf}
+  ; DJ软件数据根精确同拒（第二百三十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\VirtualDJ（VirtualDJ database.xml
+  ; 数据库、设置、播放列表与历史）、$R4\Serato
+  ; （Serato 曲库数据库、历史与偏好）、
+  ; $R4\Native Instruments\Traktor（Traktor
+  ; 流媒体与分析数据）与 $R3\Pioneer\rekordbox6
+  ; （rekordbox 曲库数据库、cue 点与播放列表）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删 DJ
+  ; 曲库数据库、播放列表、cue 点、历史与设置，
+  ; 再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\VirtualDJ"
+  ${OrIf} ${DIR} == "$R4\Serato"
+  ${OrIf} ${DIR} == "$R4\Native Instruments\Traktor"
+  ${OrIf} ${DIR} == "$R3\Pioneer\rekordbox6"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 外设配置软件数据根精确同拒（第二百三十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\LGHUB（Logitech G HUB settings.db
+  ; 设备配置与设置）、$R4\Razer（Razer Synapse
+  ; 本地设备数据）、$R3\Corsair（CORSAIR iCUE
+  ; 配置文件与 CUE Backup）与
+  ; $R3\Elgato\StreamDeck（Stream Deck 配置
+  ; 文件与配置备份）本身三面零覆盖——卸载
+  ; RMDir /r 连带删外设配置、宏、灯效与设置，
+  ; 再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\LGHUB"
+  ${OrIf} ${DIR} == "$R4\Razer"
+  ${OrIf} ${DIR} == "$R3\Corsair"
+  ${OrIf} ${DIR} == "$R3\Elgato\StreamDeck"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 字体管理工具数据根精确同拒（第二百三十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\FontBase（FontBase 收藏、标签与设置）、
+  ; $R4\Extensis\Connect Fonts（Connect Fonts
+  ; 字体库）、$R4\Extensis\Suitcase Fusion
+  ; （Suitcase Fusion 字体库）与
+  ; $R3\Proxima Software\FontExpert（FontExpert
+  ; 已知字体数据库与库数据）本身三面零覆盖——卸载
+  ; RMDir /r 连带删字体收藏、字体库、标签与设置，
+  ; 再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\FontBase"
+  ${OrIf} ${DIR} == "$R4\Extensis\Connect Fonts"
+  ${OrIf} ${DIR} == "$R4\Extensis\Suitcase Fusion"
+  ${OrIf} ${DIR} == "$R3\Proxima Software\FontExpert"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

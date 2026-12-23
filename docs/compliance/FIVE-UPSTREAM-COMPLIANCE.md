@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `719f3687647a7eb98e48ae39d3757011`, 169273 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5c421d584d3de83e7af0c1b11c3cb44e`, 171122 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5014,9 +5014,46 @@ SOFTWARE.
   refused); JARVIS image-batch-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+
+- sidecar/src/resumable-upload-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC upload.resumable
+  under the caller true Space envelope, blank/non-text claim
+  global_legacy (payload space_id/resumable_upload_space_id
+  cross-space claim refused); JARVIS resumable-upload-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/text-table-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC text.table
+  under the global_legacy envelope, no Space claimed
+  (payload space_id/text_table_space_id cross-space claim
+  refused); JARVIS text-table-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/feature-flags-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC feature.flags
+  under the caller true Space envelope on evaluate, blank/non-text
+  Space and define via global_legacy
+  (payload space_id/feature_flags_space_id cross-space claim
+  refused); JARVIS feature-flags-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5577727debc084adb5e0ec49a236b7fa`, 406812 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f86e5110f17e376472a55461a059ae0a`, 412099 bytes, verbatim)
 
 ````json
 {
@@ -9972,6 +10009,75 @@ SOFTWARE.
                 "src/ai/image_batch.py"
           ],
           "wiring_status": "wired default on: image batch judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated resumable upload verdict)",
+          "jarvis_path": "src/dual_engine/resumable_upload_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/resumable_upload_judgement.py",
+                "sidecar/src/resumable-upload-judgement.ts",
+                "src/common/resumable_upload.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 230th batch A (2026-12-23): resumable upload ledger verdicts moved to TS sole authority sidecar/src/resumable-upload-judgement.ts (IPC upload.resumable, true Space envelope, blank/non-text claim global_legacy); Python judgement in src/common/resumable_upload.py deleted, adapter probes in old order and extracts typed facts only, chunk bytes/file names/session ids/Space text/exception text never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/resumable-upload-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/resumable_upload.py"
+          ],
+          "wiring_status": "wired default on: resumable upload judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated text table verdict)",
+          "jarvis_path": "src/dual_engine/text_table_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/text_table_judgement.py",
+                "sidecar/src/text-table-judgement.ts",
+                "src/common/text_table.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 231st batch A (2026-12-23): text table verdicts moved to TS sole authority sidecar/src/text-table-judgement.ts (IPC text.table, global_legacy envelope, no Space claimed); Python judgement in src/common/text_table.py deleted, adapter probes in old order and extracts typed facts only, cell/header/record/separator text and exception text never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/text-table-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/text_table.py"
+          ],
+          "wiring_status": "wired default on: text table judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated feature flag verdict)",
+          "jarvis_path": "src/dual_engine/feature_flags_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/feature_flags_judgement.py",
+                "sidecar/src/feature-flags-judgement.ts",
+                "src/common/feature_flags.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 232nd batch A (2026-12-23): feature flag verdicts moved to TS sole authority sidecar/src/feature-flags-judgement.ts (IPC feature.flags, caller true Space envelope on evaluate, blank/non-text Space and define via global_legacy); Python judgement in src/common/feature_flags.py deleted, adapter probes in old order and extracts typed facts only, flag key/Space/subject/allowlist contents and exception text never cross IPC, core unavailable fails closed. approval_required echoed as a boolean fact and refilled exactly locally; approval authority untouched, a flag never bypasses approval. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/feature-flags-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/feature_flags.py"
+          ],
+          "wiring_status": "wired default on: feature flags judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",
