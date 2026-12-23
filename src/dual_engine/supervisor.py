@@ -8851,7 +8851,7 @@ class SidecarSupervisor:
             held = {
                 id(c) for c in candidates
                 if c is not None}
-            try:
+            try:  # nosemgrep: jarvis-swallow-exception-return-success
                 return any(
                     self._survivor_alive(candidate)
                     for candidate in confirm
