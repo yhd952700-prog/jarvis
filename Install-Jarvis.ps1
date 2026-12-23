@@ -827,6 +827,34 @@ function Assert-SafeInstallDir([string]$Path) {
   # 插件，再无恢复。精确相等即拒；专用子目录
   # （audacity\JarvisData、obs-studio\JarvisData）
   # 与普通同名目录照常放行。
+  # 文档与阅读工具数据根精确同拒（第一百八十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 187C 拒音视频工具数据根，但文档与阅读工具数据根
+  # %APPDATA%\LibreOffice（LibreOffice 4\user 配置档：
+  # 扩展、自定义词典与模板）、%APPDATA%\Adobe（Adobe
+  # 各产品偏好与 Acrobat DC 自定义图章）、
+  # %LOCALAPPDATA%\SumatraPDF（SumatraPDF-settings.txt
+  # 设置与缩略图缓存，亦为每用户默认安装目录）与
+  # %APPDATA%\Zotero（Zotero\Profiles 配置档偏好与
+  # 扩展）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删文档与阅读工具
+  # 配置档、偏好、图章与扩展，再无恢复。精确相等
+  # 即拒；专用子目录（LibreOffice\JarvisData、
+  # SumatraPDF\JarvisData）与普通同名目录照常放行。
+  # 笔记与写作工具数据根精确同拒（第一百八十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 188C 拒文档与阅读工具数据根，但笔记与写作工具数据根
+  # %APPDATA%\Notion（Notion 桌面版会话、离线缓存与
+  # 偏好）、%APPDATA%\Evernote（Evernote 本地笔记
+  # 数据库）、%APPDATA%\Typora（Typora settings.toml
+  # 设置、themes 主题、templates 模板与 snippets）与
+  # %APPDATA%\calibre（calibre 配置目录：
+  # customize.py.json、gui.json 与 plugins 插件）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删笔记与写作工具本地数据库、
+  # 会话、设置、主题、模板与插件，再无恢复。精确相等
+  # 即拒；专用子目录（Notion\JarvisData、
+  # calibre\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1031,7 +1059,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "audacity" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "obs-studio" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "HandBrake" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vlc" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vlc" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LibreOffice" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Adobe" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SumatraPDF" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zotero" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Notion" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Evernote" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Typora" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "calibre" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -1906,6 +1942,34 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 插件，再无恢复。精确相等即拒；专用子目录
   # （audacity\JarvisData、obs-studio\JarvisData）
   # 与普通同名目录照常放行。
+  # 文档与阅读工具数据根精确同拒（第一百八十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 187C 拒音视频工具数据根，但文档与阅读工具数据根
+  # %APPDATA%\LibreOffice（LibreOffice 4\user 配置档：
+  # 扩展、自定义词典与模板）、%APPDATA%\Adobe（Adobe
+  # 各产品偏好与 Acrobat DC 自定义图章）、
+  # %LOCALAPPDATA%\SumatraPDF（SumatraPDF-settings.txt
+  # 设置与缩略图缓存，亦为每用户默认安装目录）与
+  # %APPDATA%\Zotero（Zotero\Profiles 配置档偏好与
+  # 扩展）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删文档与阅读工具
+  # 配置档、偏好、图章与扩展，再无恢复。精确相等
+  # 即拒；专用子目录（LibreOffice\JarvisData、
+  # SumatraPDF\JarvisData）与普通同名目录照常放行。
+  # 笔记与写作工具数据根精确同拒（第一百八十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 188C 拒文档与阅读工具数据根，但笔记与写作工具数据根
+  # %APPDATA%\Notion（Notion 桌面版会话、离线缓存与
+  # 偏好）、%APPDATA%\Evernote（Evernote 本地笔记
+  # 数据库）、%APPDATA%\Typora（Typora settings.toml
+  # 设置、themes 主题、templates 模板与 snippets）与
+  # %APPDATA%\calibre（calibre 配置目录：
+  # customize.py.json、gui.json 与 plugins 插件）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删笔记与写作工具本地数据库、
+  # 会话、设置、主题、模板与插件，再无恢复。精确相等
+  # 即拒；专用子目录（Notion\JarvisData、
+  # calibre\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -2110,7 +2174,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "audacity" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "obs-studio" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "HandBrake" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vlc" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vlc" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LibreOffice" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Adobe" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SumatraPDF" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zotero" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Notion" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Evernote" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Typora" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "calibre" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

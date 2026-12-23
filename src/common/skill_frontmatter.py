@@ -6,7 +6,7 @@
 ``integrations/hermes/skill_draft._frontmatter_shape`` 各写一套
 逐行找 ``---`` 分界循环，现均委托本模块，手写分界已删。
 
-产品契约外壳（判定语义仍 JARVIS，不外移）：
+产品契约外壳（判定语义归 TS 唯一权威，见下）：
 - 只认文档首行恰好 ``---``（BOM 可在前；库默认 ``-{3,}`` 收紧为
   恰好三横线，``----``/前导空行/``...`` 结尾一律不认，fail-closed，
   与 Hermes TS 判定同口径）；
@@ -17,6 +17,21 @@
   ``error``（畸形 YAML/非映射/别名，error 为不回显原文的类文案）/
   ``ok``（映射）。调用方按各自契约映射，绝不猜测补齐；
 - frontmatter 缺失直接 ImportError，绝不回落手写分界（第二权威）。
+
+Judgement sole authority (dual-engine 189A): the frontmatter
+verdicts (first-line boundary decision, split-failure mapping,
+load-error classification, none/empty/error/ok status and
+error-text selection, body-source selection) live ONLY in the
+TS core ``sidecar/src/skill-frontmatter-judgement.ts`` (IPC
+``skill.frontmatter``, global_legacy envelope); the former
+Python judgement in this module was deleted. This module is
+now a thin adapter probing in the old order and extracting
+typed facts (first-line character-class runs, probe
+error-kind codes, data-shape booleans); skill text, YAML
+data, body and error text never cross IPC and are refilled
+locally. The python-frontmatter/PyYAML hardened parsing
+below stays Python data plane. Core unavailable fails
+closed -- no frontmatter verdict is fabricated locally.
 """
 
 from __future__ import annotations
@@ -76,6 +91,9 @@ class _HardenedYAMLHandler(YAMLHandler):
 
 
 _HANDLER = _HardenedYAMLHandler()
+# Boundary judgement lives in the TS core; this pattern is
+# kept only to reproduce the old TypeError probe when an
+# evil split returns a non-str first line.
 _FIRST_LINE = re.compile(r"^---[ \t]*$")
 
 
@@ -87,35 +105,129 @@ class SkillFrontmatter:
     error: Optional[str] = None
 
 
+def _judge(phase: str, params: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.skill_frontmatter_judgement import judge
+
+    verdict = judge(
+        "skill_frontmatter_judgement", {"phase": phase, **params})
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"skill frontmatter probe {source} failed "
+            "without a captured error")
+    return verdict
+
+
+def _first_line_runs(first_line: str) -> tuple[list[list[int]], bool]:
+    """Character-class runs of the first line as typed facts.
+
+    Classes: 1=dash, 2=space/tab, 0=other. Only the first
+    four runs cross; a passing line has at most two runs, so
+    capping can never flip the TS verdict. The exact str
+    value is read past any subclass __iter__/__str__ override,
+    matching what the old regex match saw.
+    """
+    runs: list[list[int]] = []
+    runs_capped = False
+    for ch in str.__str__(first_line):
+        cls = 1 if ch == "-" else 2 if ch in " \t" else 0
+        if runs and runs[-1][0] == cls:
+            runs[-1][1] += 1
+        elif len(runs) < 4:
+            runs.append([cls, 1])
+        else:
+            runs_capped = True
+            break
+    return runs, runs_capped
+
+
 def parse_skill_frontmatter(text: Any) -> SkillFrontmatter:
     """Locate + parse a leading YAML frontmatter block (syntax only)."""
-    if not isinstance(text, str):
+    errors: dict[str, BaseException] = {}
+    is_str = isinstance(text, str)
+    params: dict[str, Any] = {
+        "is_str": is_str, "runs": [], "runs_capped": False}
+    stripped: Any = None
+    if is_str:
+        try:
+            stripped = text.lstrip("\ufeff")
+            first_line = stripped.split("\n", 1)[0].rstrip("\r")
+        except BaseException as exc:  # noqa: BLE001 - TS selects source
+            errors["boundary_probe"] = exc
+            params["error_source"] = "boundary_probe"
+        else:
+            if isinstance(first_line, str):
+                runs, runs_capped = _first_line_runs(first_line)
+                params["runs"] = runs
+                params["runs_capped"] = runs_capped
+            else:
+                try:
+                    _FIRST_LINE.match(first_line)
+                except BaseException as exc:  # noqa: BLE001
+                    errors["boundary_probe"] = exc
+                    params["error_source"] = "boundary_probe"
+    verdict = _judge("boundary", params, errors)
+    if verdict.get("action") == "not_text":
         return SkillFrontmatter(status="none")
-    stripped = text.lstrip("\ufeff")
-    first_line = stripped.split("\n", 1)[0].rstrip("\r")
-    if not _FIRST_LINE.match(first_line):
+    if verdict.get("action") != "proceed":
         return SkillFrontmatter(status="none", body=text)
+
+    classify: dict[str, Any] = {"split_error_kind": 0}
     try:
         fm, content = _HANDLER.split(stripped)
-    except ValueError:
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["split_probe"] = exc
+        classify["split_error_kind"] = (
+            1 if isinstance(exc, ValueError) else 2)
+        _judge("classify", classify, errors)
         return SkillFrontmatter(status="none", body=text)
-    body = content.strip("\r\n")
+
+    body: Any = None
+    converted: Any = None
+    load_exc: BaseException | None = None
     try:
-        data = _HANDLER.load(fm)
-    except ValueError as exc:
-        return SkillFrontmatter(status="error", body=body, error=str(exc))
-    except yaml.YAMLError:
-        return SkillFrontmatter(
-            status="error", body=body,
-            error="frontmatter is not valid YAML")
-    if data is None:
+        body = content.strip("\r\n")
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["strip_probe"] = exc
+        classify["strip_error"] = "strip_probe"
+    else:
+        try:
+            data = _HANDLER.load(fm)
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["load_probe"] = exc
+            load_exc = exc
+            if isinstance(exc, ValueError):
+                classify["load_error_kind"] = 1
+            elif isinstance(exc, yaml.YAMLError):
+                classify["load_error_kind"] = 2
+            else:
+                classify["load_error_kind"] = 3
+        else:
+            classify["load_error_kind"] = 0
+            classify["data_is_none"] = data is None
+            classify["data_is_dict"] = isinstance(data, dict)
+            if isinstance(data, dict):
+                try:
+                    converted = {
+                        str(key): value
+                        for key, value in data.items()}
+                except BaseException as exc:  # noqa: BLE001
+                    errors["convert_probe"] = exc
+                    classify["convert_error"] = "convert_probe"
+    verdict = _judge("classify", classify, errors)
+    action = verdict.get("action")
+    if action == "error":
+        source = verdict.get("error_source")
+        if source == "load_value_error":
+            error = str(load_exc)
+        elif source == "yaml_error":
+            error = "frontmatter is not valid YAML"
+        else:
+            error = "frontmatter must be a YAML mapping"
+        return SkillFrontmatter(status="error", body=body, error=error)
+    if action == "empty":
         return SkillFrontmatter(status="empty", body=body)
-    if not isinstance(data, dict):
-        return SkillFrontmatter(
-            status="error", body=body,
-            error="frontmatter must be a YAML mapping")
-    return SkillFrontmatter(
-        status="ok",
-        data={str(key): value for key, value in data.items()},
-        body=body,
-    )
+    return SkillFrontmatter(status="ok", data=converted, body=body)

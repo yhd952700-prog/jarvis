@@ -52,11 +52,14 @@ def check(name: str, cond: bool, detail: str = "") -> None:
 
 
 def main() -> int:
-    from src.ai.lcore import LCore
+    from src.ai.tool_registry import ToolRouter
+    from src.ai.tools_local import build_local_tool_registry
     from src.ai.agent_runtime import AgentRuntime
 
-    lcore = LCore(scope="L1", register_local_tools=True)
-    runtime = AgentRuntime(scope="L1", capability_executor=lcore.capability_executor())
+    registry = build_local_tool_registry()
+    runtime = AgentRuntime(
+        scope="L1",
+        capability_executor=ToolRouter(registry).as_capability_executor())
 
     # ---- Test 1: REAL file write from natural language -------------------
     gw = os.environ["JARVIS_WORKSPACE_ROOT"]
@@ -102,11 +105,11 @@ def main() -> int:
     # 唯一执行工具置为 SUSPENDED（真实运维动作：工具被策略停用），同一 goal 必须
     # 诚实失败。本探针之后只剩只读审计，无需恢复工具状态。
     unserved_capability = "network_bus"
-    serving = lcore.tools.list_active_by_capability(unserved_capability)
+    serving = registry.list_active_by_capability(unserved_capability)
     check("T3 premise: the capability had a tool to suspend",
           bool(serving), f"capability={unserved_capability} tools={len(serving)}")
     for tool in serving:
-        lcore.tools.suspend(tool.tool_id)
+        registry.suspend(tool.tool_id)
     goal3 = "search the web for today's weather in Shenzhen"
     res3 = runtime.run_goal(goal_text=goal3, goal_id="t3", scope="L1")
     honest_fail = bool(res3.context and res3.context.failed_tasks) or res3.state.value == "failed"

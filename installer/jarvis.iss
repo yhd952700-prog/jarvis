@@ -2774,6 +2774,47 @@ begin
       '\HandBrake') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\vlc') or
+    { 文档与阅读工具数据根精确同拒（第一百八十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\LibreOffice
+      （LibreOffice 4\user 配置档：扩展、自定义词典
+      与模板）、%APPDATA%\Adobe（Adobe 各产品偏好与
+      Acrobat DC 自定义图章）、%LOCALAPPDATA%\SumatraPDF
+      （SumatraPDF-settings.txt 设置与缩略图缓存，亦为
+      每用户默认安装目录）与 %APPDATA%\Zotero
+      （Zotero\Profiles 配置档偏好与扩展）本身三面
+      零覆盖——卸载递归删连带删文档与阅读工具配置档、
+      偏好、图章与扩展，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LibreOffice') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Adobe') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\SumatraPDF') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Zotero') or
+    { 笔记与写作工具数据根精确同拒（第一百八十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Notion
+      （Notion 桌面版会话、离线缓存与偏好）、
+      %APPDATA%\Evernote（Evernote 本地笔记数据库）、
+      %APPDATA%\Typora（Typora settings.toml 设置、
+      themes 主题、templates 模板与 snippets）与
+      %APPDATA%\calibre（calibre 配置目录：
+      customize.py.json、gui.json 与 plugins 插件）
+      本身三面零覆盖——卸载递归删连带删笔记与写作
+      工具本地数据库、会话、设置、主题、模板与
+      插件，再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Notion') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Evernote') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Typora') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\calibre') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3748,6 +3789,47 @@ begin
       '\HandBrake') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\vlc') or
+    { 文档与阅读工具数据根精确同拒（第一百八十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\LibreOffice
+      （LibreOffice 4\user 配置档：扩展、自定义词典
+      与模板）、%APPDATA%\Adobe（Adobe 各产品偏好与
+      Acrobat DC 自定义图章）、%LOCALAPPDATA%\SumatraPDF
+      （SumatraPDF-settings.txt 设置与缩略图缓存，亦为
+      每用户默认安装目录）与 %APPDATA%\Zotero
+      （Zotero\Profiles 配置档偏好与扩展）本身三面
+      零覆盖——卸载递归删连带删文档与阅读工具配置档、
+      偏好、图章与扩展，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LibreOffice') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Adobe') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\SumatraPDF') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Zotero') or
+    { 笔记与写作工具数据根精确同拒（第一百八十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Notion
+      （Notion 桌面版会话、离线缓存与偏好）、
+      %APPDATA%\Evernote（Evernote 本地笔记数据库）、
+      %APPDATA%\Typora（Typora settings.toml 设置、
+      themes 主题、templates 模板与 snippets）与
+      %APPDATA%\calibre（calibre 配置目录：
+      customize.py.json、gui.json 与 plugins 插件）
+      本身三面零覆盖——卸载递归删连带删笔记与写作
+      工具本地数据库、会话、设置、主题、模板与
+      插件，再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Notion') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Evernote') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Typora') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\calibre') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

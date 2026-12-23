@@ -18,11 +18,28 @@
 助手 system prompt、桌面关于页）都应走它；模块级常量
 ``BRAND_NAME_EN`` / ``BRAND_NAME_ZH`` / ``BRAND_LOCKUP`` 只保留
 出厂默认值，供构建期门禁与测试钉住默认值使用。
+
+Judgement sole authority (dual-engine 188A): the brand verdicts
+(workspace-settings dict-or-empty selection, workspace-name
+whitespace collapse + empty/cap validation, custom/default
+name-source + customized + lockup-form selection, english-name
+choice on rename) live ONLY in the TS core
+``sidecar/src/brand-judgement.ts`` (IPC ``brand.judgement``,
+global_legacy envelope); the former Python judgement in this
+module was deleted. This module is now a thin adapter probing
+in the old order and extracting typed facts (per-codepoint
+whitespace classes, truthiness/equality probe booleans,
+error-kind codes, cap facts); workspace names and factory
+defaults never cross IPC and are refilled locally. The
+file/JSON probes and the atomic write stay Python data plane.
+Core unavailable fails closed -- no brand verdict is
+fabricated locally.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import threading
 from pathlib import Path
 from typing import Any
@@ -51,6 +68,20 @@ _NAME_EN_KEY = "name_en"
 _lock = threading.Lock()
 
 
+def _judge(phase: str, params: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.brand_judgement import judge
+
+    verdict = judge("brand_judgement", {"phase": phase, **params})
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"brand probe {source} failed without a captured error")
+    return verdict
+
+
 def _workspace_settings_path() -> str:
     from src.common.data_paths import data_store_path
 
@@ -59,22 +90,102 @@ def _workspace_settings_path() -> str:
 
 def load_workspace_settings() -> dict[str, Any]:
     """读工作台名字配置文件；不存在/损坏时返回空字典（走默认值）。"""
+    errors: dict[str, BaseException] = {}
+    raw: Any = None
+    error_kind = 0
     try:
         raw = json.loads(read_text_with_retry(_workspace_settings_path()))
-    except (OSError, ValueError):
-        return {}
-    return raw if isinstance(raw, dict) else {}
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["load_probe"] = exc
+        if isinstance(exc, OSError):
+            error_kind = 1
+        elif isinstance(exc, ValueError):
+            error_kind = 2
+        else:
+            error_kind = 3
+    verdict = _judge(
+        "load_settings",
+        {"error_kind": error_kind, "is_dict": isinstance(raw, dict)},
+        errors,
+    )
+    return raw if verdict.get("action") == "use" else {}
+
+
+def _cap_fact(max_len: Any, errors: dict[str, BaseException]) -> dict[str, Any]:
+    if isinstance(max_len, bool):
+        return {"kind": "bool", "value": int(max_len)}
+    if isinstance(max_len, int):
+        if max_len > 2**53:
+            return {"kind": "pos_inf"}
+        if max_len < -(2**53):
+            return {"kind": "neg_inf"}
+        return {"kind": "int", "value": max_len}
+    if isinstance(max_len, float):
+        if math.isnan(max_len):
+            return {"kind": "nan"}
+        if math.isinf(max_len):
+            return {"kind": "pos_inf" if max_len > 0 else "neg_inf"}
+        return {"kind": "float", "value": max_len}
+    try:
+        0 > max_len  # noqa: B015, SIM300 - comparison probe, TS selects source
+    except BaseException as exc:  # noqa: BLE001
+        errors["max_len_probe"] = exc
+    return {"kind": "other"}
 
 
 def _clean_name(value: Any, *, field: str, max_len: int) -> str:
-    if not isinstance(value, str):
+    errors: dict[str, BaseException] = {}
+    is_str = isinstance(value, str)
+    classes: list[int] = []
+    params: dict[str, Any] = {"is_str": is_str}
+    if is_str:
+        try:
+            classes = [1 if ch.isspace() else 0 for ch in value]
+        except BaseException as exc:  # noqa: BLE001 - TS selects source
+            errors["classes_probe"] = exc
+            params["error_source"] = "classes_probe"
+    params["classes"] = classes
+    params["max_len"] = _cap_fact(max_len, errors)
+    verdict = _judge("clean_name", params, errors)
+    action = verdict.get("action")
+    if action == "not_text":
         raise ValueError(f"{field} 必须是文字")
-    cleaned = " ".join(value.split()).strip()
-    if not cleaned:
+    if action == "empty":
         raise ValueError(f"{field} 不能为空")
-    if len(cleaned) > max_len:
+    if action == "too_long":
         raise ValueError(f"{field} 最多 {max_len} 个字")
-    return cleaned
+    text = value if is_str else ""
+    return "".join(
+        " " if start < 0 else text[start:end]
+        for start, end in verdict["segments"]
+    )
+
+
+def _name_probe(settings: dict[str, Any], key: str,
+                errors: dict[str, BaseException],
+                prefix: str) -> tuple[dict[str, Any], Any]:
+    """Probe one custom-name slot in the old order: get,
+    truthiness, then str() of a truthy custom value. The
+    custom text stays local for refill; only facts cross."""
+    facts: dict[str, Any] = {}
+    custom_text: Any = None
+    try:
+        raw = settings.get(key)
+        truthy = bool(raw)
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        name = f"{prefix}_probe"
+        errors[name] = exc
+        facts["error"] = name
+        return facts, custom_text
+    facts["truthy"] = truthy
+    if truthy:
+        try:
+            custom_text = str(raw)
+        except BaseException as exc:  # noqa: BLE001
+            name = f"{prefix}_str"
+            errors[name] = exc
+            facts["str_error"] = name
+    return facts, custom_text
 
 
 def resolve_brand() -> dict[str, Any]:
@@ -85,16 +196,40 @@ def resolve_brand() -> dict[str, Any]:
     个中文名“阿强”，界面显示“阿强”而不是“阿强 · 阿强”）。
     """
     settings = load_workspace_settings()
-    name_zh = str(settings.get(_NAME_ZH_KEY) or BRAND_NAME_ZH)
-    name_en = str(settings.get(_NAME_EN_KEY) or BRAND_NAME_EN)
-    customized = bool(settings.get(_NAME_ZH_KEY) or settings.get(_NAME_EN_KEY))
-    lockup = name_zh if name_en == name_zh else f"{name_en} · {name_zh}"
+    errors: dict[str, BaseException] = {}
+    zh_facts, zh_custom = _name_probe(settings, _NAME_ZH_KEY, errors, "zh")
+    en_facts, en_custom = _name_probe(settings, _NAME_EN_KEY, errors, "en")
+    customized_facts: dict[str, Any] = {}
+    try:
+        customized_facts["truthy"] = bool(
+            settings.get(_NAME_ZH_KEY) or settings.get(_NAME_EN_KEY))
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["customized_probe"] = exc
+        customized_facts["error"] = "customized_probe"
+    zh_candidate = zh_custom if zh_facts.get("truthy") else BRAND_NAME_ZH
+    en_candidate = en_custom if en_facts.get("truthy") else BRAND_NAME_EN
+    eq_facts: dict[str, Any] = {}
+    try:
+        eq_facts["eq"] = bool(en_candidate == zh_candidate)
+    except BaseException as exc:  # noqa: BLE001 - TS selects source
+        errors["eq_probe"] = exc
+        eq_facts["error"] = "eq_probe"
+    verdict = _judge(
+        "resolve",
+        {"zh": zh_facts, "en": en_facts,
+         "customized": customized_facts, "eq": eq_facts},
+        errors,
+    )
+    name_zh = zh_custom if verdict.get("zh_custom") else BRAND_NAME_ZH
+    name_en = en_custom if verdict.get("en_custom") else BRAND_NAME_EN
+    lockup = name_zh if verdict.get("lockup_single") \
+        else f"{name_en} · {name_zh}"
     return {
         "name_en": name_en,
         "name_zh": name_zh,
         "lockup": lockup,
         "category": BRAND_CATEGORY,
-        "customized": customized,
+        "customized": bool(verdict.get("customized")),
     }
 
 
@@ -105,9 +240,18 @@ def set_workspace_name(name_zh: str, name_en: str | None = None) -> dict[str, An
     校验失败抛 ``ValueError``，不写文件。
     """
     cleaned_zh = _clean_name(name_zh, field="中文名", max_len=40)
+    errors: dict[str, BaseException] = {}
+    choice: dict[str, Any] = {"is_none": name_en is None}
+    if name_en is not None:
+        try:
+            choice["truthy"] = bool(str(name_en).strip())
+        except BaseException as exc:  # noqa: BLE001 - TS selects source
+            errors["en_probe"] = exc
+            choice["error"] = "en_probe"
+    verdict = _judge("set_en_choice", choice, errors)
     cleaned_en = (
         _clean_name(name_en, field="英文名", max_len=80)
-        if name_en is not None and str(name_en).strip()
+        if verdict.get("action") == "clean_en"
         else cleaned_zh
     )
     path = _workspace_settings_path()

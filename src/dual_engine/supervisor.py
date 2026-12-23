@@ -4438,11 +4438,31 @@ class SidecarSupervisor:
         group, and the group read as our survivor forever.
         Called only on a just-spawned proc, whose /proc entry
         is ours even if it already exited (zombie); capture
-        pins the same way while the root still polls alive."""
+        pins the same way while the root still polls alive.
+
+        Doubt leaves the root unpinned (188B): 187B guarded
+        the signal's identity reads, but this pin stayed
+        bare on both post-Popen faces, so a transient
+        identity-read failure contained and raised raw out
+        of the node verify and containment-killed the
+        healthy just-spawned child on the spawn face. The
+        capture cadence re-pins while the root polls alive,
+        and _root_pid_reused already reads a missing pin
+        fail-closed (an entry at the dead root's pid is a
+        reuse until proven ours), so an unpinned interval
+        never signals an unverified group. A BaseException
+        interruption still propagates into the 107B
+        containment untouched."""
         if os.name != "posix" \
                 or getattr(proc, "_root_starttime", None) is not None:
             return
-        parsed = cls._proc_stat(proc.pid)
+        try:
+            parsed = cls._proc_stat(proc.pid)
+        except Exception:
+            logger.exception(
+                "dual-engine root-identity pin failed; "
+                "capture will re-pin")
+            return
         if parsed is not None:
             proc._root_starttime = parsed[3]  # type: ignore[attr-defined]
 
@@ -4500,7 +4520,31 @@ class SidecarSupervisor:
         for entry in entries:
             if not entry.isdigit():
                 continue
-            parsed = cls._proc_stat(int(entry))
+            # Per-entry guard (189B): 161B guarded this
+            # scan's faces and 187B the signal's
+            # per-descendant reads, but one transient
+            # read failure on any /proc entry -- an
+            # unrelated process nobody supervises --
+            # raised the whole scan, so no descendant
+            # was captured that pass; on the pre-signal
+            # face the group signal still went out, the
+            # root died, the ppid chain broke, and a
+            # setsid descendant the scan would have
+            # recorded lived on beside the clean kill.
+            # A failed entry is doubt for that entry
+            # only, on the unparsable-entry terms below:
+            # scanned None keeps it captured against the
+            # prune, leaves the root unpinned for the
+            # next scan (188B), and a captured root is
+            # not walked this pass; every other entry
+            # still scans. BaseException propagates.
+            try:
+                parsed = cls._proc_stat(int(entry))
+            except Exception:
+                logger.exception(
+                    "dual-engine descendant capture entry "
+                    "read failed; continuing scan")
+                parsed = None
             scanned[int(entry)] = parsed
             if parsed is None:
                 continue

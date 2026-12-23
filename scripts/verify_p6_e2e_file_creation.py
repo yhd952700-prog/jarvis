@@ -1,8 +1,9 @@
 """P6 (+P4) end-to-end honesty check — production wiring path.
 
 Wires the SAME real capability executor the gateway now injects
-(`LCore(register_local_tools=True).capability_executor()`) into an
-`AgentRuntime`, then runs a realistic "create file" goal and asserts the REAL
+(`ToolRouter(build_local_tool_registry()).as_capability_executor()`,
+the assembly the gateway uses since the LCore bridge was retired in
+ea92ed261) into an `AgentRuntime`, then runs a realistic "create file" goal and asserts the REAL
 artifact exists on disk with the expected content -- not merely that the run
 reported `completed`. It also proves P4's permission check is ENFORCED by
 attempting a workspace-escaping write and asserting it is refused.
@@ -49,7 +50,8 @@ EXPECTED = "hello world"
 if os.path.exists(TARGET):
     os.remove(TARGET)
 
-from src.ai.lcore import LCore  # noqa: E402
+from src.ai.tool_registry import ToolRouter  # noqa: E402
+from src.ai.tools_local import build_local_tool_registry  # noqa: E402
 from src.ai.agent_runtime import AgentRuntime, AgentRunState  # noqa: E402
 from src.kernels.execution import Action, ActionExecutor  # noqa: E402
 
@@ -66,11 +68,8 @@ from src.kernels.execution import Action, ActionExecutor  # noqa: E402
 # 而且绑定会让审计 actor 记成 source="bound"，而生产启动路径并不绑定任何主体
 # （生产是 service-default）—— 绑了反而让证据**偏离**生产。故保持不绑定。
 def main() -> int:
-    lcore = LCore(register_local_tools=True)
-    rt = AgentRuntime(
-        scope="L1",
-        capability_executor=lcore.capability_executor(),
-    )
+    executor = ToolRouter(build_local_tool_registry()).as_capability_executor()
+    rt = AgentRuntime(scope="L1", capability_executor=executor)
     goal = (
         'create a file named report.txt containing "'
         + EXPECTED
@@ -106,9 +105,7 @@ def main() -> int:
     # 这里断言的是内核真正对外暴露的结果形状（同网关执行路径）。
     escape_name = f"escape_{uuid.uuid4().hex[:6]}.txt"
     escape_target = os.path.normpath(os.path.join(WS, "..", "..", escape_name))
-    escape = ActionExecutor(
-        capability_executor=lcore.capability_executor()
-    ).execute(
+    escape = ActionExecutor(capability_executor=executor).execute(
         Action(
             id="p4-escape",
             task_id="p4",

@@ -12,7 +12,7 @@ Checks (exit 0 = all green):
 3. COVERAGE  — the registry covers EXACTLY the ``@kernel_action("...")`` names
               discovered by AST scan (no missing, no stale, no drift).
 4. TIERS     — every tier is a valid RiskTier; distribution is
-              LOW 17 / MEDIUM 13 / HIGH 15 / CRITICAL 2; the internal-service
+              LOW 17 / MEDIUM 13 / HIGH 19 / CRITICAL 2; the internal-service
               allow-list is checked against the ORTHOGONAL sovereignty invariant
               (no HIGH/CRITICAL or destructive action pre-approved; the intended
               MEDIUM operational actions stay allow-listed and tier-confirmed) --
@@ -185,11 +185,19 @@ print(f"  distribution: { {t.value: c for t, c in counts.items()} }")
 # unclassified/stale). Re-confirmed 2026-11-10: HIGH 15 -> 17, from 2 new HIGH
 # kernel actions registered under "authority change / destructive / code lifecycle"
 # (coverage check showed decorated==registry, no unclassified/stale; registry
-# section header self-describes "HIGH (17)"). CRITICAL stays pinned at 2.
+# section header self-describes "HIGH (17)"). Re-confirmed 2026-12-22:
+# HIGH 17 -> 19, from memory.sleep_consolidate (nightly consolidation deletes
+# merged/expired entries, destructive) and memory.claim_global_legacy
+# (cross-Space ownership change, authority-changing); both are decorated
+# @kernel_action, classified HIGH with rationale in the registry, listed in
+# INTERNAL_SERVICE_DENIED_ACTIONS (not pre-approved), and coverage above shows
+# decorated==registry (51) with no unclassified/stale -- the same distribution
+# tests/kernels/test_risk_classification.py::test_distribution already pins.
+# CRITICAL stays pinned at 2.
 EXPECTED_TIER_DISTRIBUTION = {
     RiskTier.LOW: 17,
     RiskTier.MEDIUM: 13,
-    RiskTier.HIGH: 17,
+    RiskTier.HIGH: 19,
     RiskTier.CRITICAL: 2,
 }
 if counts != EXPECTED_TIER_DISTRIBUTION:

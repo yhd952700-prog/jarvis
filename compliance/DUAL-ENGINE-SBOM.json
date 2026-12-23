@@ -2916,6 +2916,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/brand.py Python judgement deleted (brand judgement (workspace-settings dict-or-empty selection, workspace-name whitespace collapse + empty/cap validation, custom/default name-source + customized + lockup-form selection, english-name choice on rename) moved to TS sole authority; adapter probes in old order and extracts typed facts only, file/JSON probes and atomic write stay Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-brand-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS brand judgement preserved (missing/corrupt/non-dict settings select empty, only OSError/ValueError load failures swallowed; name collapse+strip before empty then cap check; falsy custom name falls back to factory default, customized tracks either truthy; equal names render lockup once; blank english reuses cleaned chinese).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/brand-judgement.ts (IPC brand.judgement; Python adapter src/dual_engine/brand_judgement.py + src/brand.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-brand-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/voice/vad.py Python judgement deleted (vad judgement (model-path env/default selection, vad_status three-tier selection with detail/engine strings, RMS-fallback speech threshold comparison, sherpa Silero config constants, sherpa feed/detected verdict, factory choice with construction-failure fallback) moved to TS sole authority; adapter probes in old order and extracts typed facts only, numpy RMS computation/sherpa-onnx engine/filesystem probes stay Python data plane, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
@@ -2972,6 +2987,21 @@
       "ported_into": "sidecar/src/reminder-settings-judgement.ts (IPC reminder.settings; Python adapter src/dual_engine/reminder_settings_judgement.py + src/tasks/reminders.py)",
       "sbom_action": "append",
       "sbom_component_name": "paperclip/dual-engine-reminder-settings-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/skill_frontmatter.py Python judgement deleted (skill frontmatter judgement (first-line boundary decision, split-failure mapping, load-error classification, none/empty/error/ok status and error-text selection, body-source selection) moved to TS sole authority; adapter probes in old order and extracts typed facts only, python-frontmatter/PyYAML hardened parsing stays Python data plane, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-skill-frontmatter-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS skill frontmatter judgement preserved (only exactly three dashes plus spaces/tabs opens a block; split ValueError maps to none with original text as body; load ValueError surfaces its message, YAML error the fixed text; None document empty, non-mapping the fixed mapping error).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/skill-frontmatter-judgement.ts (IPC skill.frontmatter; Python adapter src/dual_engine/skill_frontmatter_judgement.py + src/common/skill_frontmatter.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-skill-frontmatter-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }

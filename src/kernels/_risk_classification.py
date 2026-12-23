@@ -96,12 +96,12 @@ class ActionRisk(NamedTuple):
 
 
 # --------------------------------------------------------------------------- #
-# The 44 actions, classified by a single mechanical rubric (so the table is
+# The 51 actions, classified by a single mechanical rubric (so the table is
 # auditable, not a matter of taste):
 #
 #   LOW      = query / compute / bookkeeping: no authority change, no
-#              destruction. (Equals INTERNAL_SERVICE_ALLOWED_ACTIONS -- the
-#              pre-approved internal-service set; see test cross-check.)
+#              destruction. (Not the internal-service allow-list: that is an
+#              orthogonal dimension, see src/kernels/policy.)
 #   MEDIUM   = reversible operational authority/state change, bounded blast
 #              radius (scope, planning state, topology add/remove, quota
 #              lifecycle, trust-score write, identity creation).
@@ -116,7 +116,7 @@ class ActionRisk(NamedTuple):
 # --------------------------------------------------------------------------- #
 
 KERNEL_ACTION_RISK: Dict[str, ActionRisk] = {
-    # ---- LOW (15): query / compute / bookkeeping ------------------------- #
+    # ---- LOW (17): query / compute / bookkeeping ------------------------- #
     "context.compress": ActionRisk(
         RiskTier.LOW, False, False,
         "上下文压缩：计算/簿记，不改变权限、不销毁记录。",
@@ -188,7 +188,7 @@ KERNEL_ACTION_RISK: Dict[str, ActionRisk] = {
         "读取访问决策：查询，非权限变更。",
     ),
 
-    # ---- MEDIUM (12): reversible operational authority/state ------------- #
+    # ---- MEDIUM (13): reversible operational authority/state ------------- #
     "context.set_scope": ActionRisk(
         RiskTier.MEDIUM, True, False,
         "切换活动作用域：权限维度变化，但操作性、可逆。",
@@ -254,7 +254,7 @@ KERNEL_ACTION_RISK: Dict[str, ActionRisk] = {
         "/v1/profile/preferences/{key}，require_human_principal，"
         "且 key 前缀由服务端锁到本人命名空间。",
     ),
-    # ---- HIGH (17): authority change / destructive / code lifecycle ------ #
+    # ---- HIGH (19 incl. delete_by_key above): authority/destructive -- #
     "identity.grant_permission": ActionRisk(
         RiskTier.HIGH, True, False,
         "授予权限：权限变更。",

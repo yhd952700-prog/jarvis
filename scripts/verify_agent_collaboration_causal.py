@@ -51,7 +51,8 @@ os.environ["AUDIT_DB_PATH"] = os.path.join(ROOT, "audit.db")
 os.environ["JARVIS_MEMORY_DB_PATH"] = os.path.join(ROOT, "memory.db")
 
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402
-from src.ai.lcore import LCore  # noqa: E402
+from src.ai.tool_registry import ToolRouter  # noqa: E402
+from src.ai.tools_local import build_local_tool_registry  # noqa: E402
 from src.kernels.memory import MemoryKernel, MemoryTier, MemoryScope  # noqa: E402
 
 GOAL = 'create a file named report.txt containing "hello"'
@@ -90,8 +91,8 @@ def _run(tag, agent_ids=None, memory=None, poison=False):
                   tier=MemoryTier.LONG_TERM, scope=MemoryScope.L1,
                   tags={"semantic", "learning"})
 
-    lcore = LCore(scope="L1", register_local_tools=True)
-    rt = AgentRuntime(scope="L1", capability_executor=lcore.capability_executor(),
+    executor = ToolRouter(build_local_tool_registry()).as_capability_executor()
+    rt = AgentRuntime(scope="L1", capability_executor=executor,
                       memory=mem)
     if agent_ids is not None:
         rt.engine.decomposer.agent_ids = agent_ids
@@ -197,8 +198,8 @@ def main():
     ws = os.path.join(ROOT, "arm3_control")
     os.makedirs(ws, exist_ok=True)
     os.environ["JARVIS_WORKSPACE_ROOT"] = ws
-    lcore = LCore(scope="L1", register_local_tools=True)
-    rt = AgentRuntime(scope="L1", capability_executor=lcore.capability_executor(),
+    executor = ToolRouter(build_local_tool_registry()).as_capability_executor()
+    rt = AgentRuntime(scope="L1", capability_executor=executor,
                       memory=shared)
     rt.run_goal('create a file named OTHER.txt containing "different"',
                 goal_id="g_ctrl")

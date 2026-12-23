@@ -377,6 +377,8 @@ export const METHOD_SCHEMAS: Record<
   "voice.audio_decode": opMethod(1),
   "voice.tts": opMethod(1),
   "session.lifecycle": opMethod(1),
+  "brand.judgement": opMethod(1),
+  "skill.frontmatter": opMethod(1),
   "voice.vad": opMethod(1),
   "voice.stt": opMethod(1),
   "task.priority": opMethod(1),

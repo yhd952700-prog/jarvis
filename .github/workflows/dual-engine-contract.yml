@@ -26,6 +26,8 @@ on:
       - "src/voice/audio_decode.py"
       - "src/voice/tts.py"
       - "src/integrations/hermes/session_lifecycle.py"
+      - "src/brand.py"
+      - "src/common/skill_frontmatter.py"
       - "src/voice/vad.py"
       - "src/voice/stt.py"
       - "src/common/task_priority.py"
@@ -291,6 +293,8 @@ on:
       - "src/voice/audio_decode.py"
       - "src/voice/tts.py"
       - "src/integrations/hermes/session_lifecycle.py"
+      - "src/brand.py"
+      - "src/common/skill_frontmatter.py"
       - "src/voice/vad.py"
       - "src/voice/stt.py"
       - "src/common/task_priority.py"
@@ -787,6 +791,8 @@ jobs:
             tests/test_dual_engine_audio_decode.py \
             tests/test_dual_engine_tts.py \
             tests/test_dual_engine_session_lifecycle.py \
+            tests/test_dual_engine_brand.py \
+            tests/test_dual_engine_skill_frontmatter.py \
             tests/test_dual_engine_vad.py \
             tests/test_dual_engine_stt.py \
             tests/test_dual_engine_task_priority.py \

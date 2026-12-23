@@ -3941,6 +3941,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated brand verdict)",
+      "jarvis_path": "src/dual_engine/brand_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/brand_judgement.py",
+        "sidecar/src/brand-judgement.ts",
+        "src/brand.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 188th batch A (2026-12-22): brand judgement (workspace-settings dict-or-empty selection, workspace-name whitespace collapse + empty/cap validation, custom/default name-source + customized + lockup-form selection, english-name choice on rename) moved to TS sole authority sidecar/src/brand-judgement.ts (IPC brand.judgement, global_legacy envelope); Python judgement in src/brand.py deleted, adapter probes in old order and extracts typed facts only, file/JSON probes and atomic write stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/brand-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/brand.py"
+      ],
+      "wiring_status": "wired default on: brand judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated vad verdict)",
       "jarvis_path": "src/dual_engine/vad_judgement.py",
       "jarvis_paths": [
@@ -4030,6 +4053,29 @@
         "src/tasks/reminders.py"
       ],
       "wiring_status": "wired default on: reminder-settings judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated frontmatter verdict)",
+      "jarvis_path": "src/dual_engine/skill_frontmatter_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_frontmatter_judgement.py",
+        "sidecar/src/skill-frontmatter-judgement.ts",
+        "src/common/skill_frontmatter.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 189th batch A (2026-12-22): skill frontmatter judgement (first-line boundary decision, split-failure mapping, load-error classification, none/empty/error/ok status and error-text selection, body-source selection) moved to TS sole authority sidecar/src/skill-frontmatter-judgement.ts (IPC skill.frontmatter, global_legacy envelope); Python judgement in src/common/skill_frontmatter.py deleted, adapter probes in old order and extracts typed facts only, python-frontmatter/PyYAML hardened parsing stays Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-frontmatter-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/skill_frontmatter.py"
+      ],
+      "wiring_status": "wired default on: skill frontmatter judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

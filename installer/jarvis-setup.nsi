@@ -1091,6 +1091,40 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\vlc"
     StrCpy $R0 1
   ${EndIf}
+  ; 文档与阅读工具数据根精确同拒（第一百八十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\LibreOffice（LibreOffice 4\user 配置档：扩展、
+  ; 自定义词典与模板）、$R3\Adobe（Adobe 各产品偏好与
+  ; Acrobat DC 自定义图章）、$R4\SumatraPDF
+  ; （SumatraPDF-settings.txt 设置与缩略图缓存，亦为
+  ; 每用户默认安装目录）与 $R3\Zotero
+  ; （Zotero\Profiles 配置档偏好与扩展）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删文档与阅读工具
+  ; 配置档、偏好、图章与扩展，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R3/$R4 空串不误拒。
+  ${If} ${DIR} == "$R3\LibreOffice"
+  ${OrIf} ${DIR} == "$R3\Adobe"
+  ${OrIf} ${DIR} == "$R4\SumatraPDF"
+  ${OrIf} ${DIR} == "$R3\Zotero"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 笔记与写作工具数据根精确同拒（第一百八十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Notion（Notion 桌面版会话、离线缓存与偏好）、
+  ; $R3\Evernote（Evernote 本地笔记数据库）、
+  ; $R3\Typora（Typora settings.toml 设置、themes
+  ; 主题、templates 模板与 snippets）与 $R3\calibre
+  ; （calibre 配置目录：customize.py.json、gui.json
+  ; 与 plugins 插件）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删笔记与写作工具本地数据库、会话、设置、
+  ; 主题、模板与插件，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\Notion"
+  ${OrIf} ${DIR} == "$R3\Evernote"
+  ${OrIf} ${DIR} == "$R3\Typora"
+  ${OrIf} ${DIR} == "$R3\calibre"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

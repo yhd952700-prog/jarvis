@@ -22,8 +22,8 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 70,
-  "EndLine": 70,
+  "StartLine": 65,
+  "EndLine": 65,
   "StartColumn": 36,
   "EndColumn": 92,
   "Match": "secrets.JARVIS_E2E_API_KEY || REDACTED ",
@@ -37,7 +37,7 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": ".github/workflows/first-run-e2e.yml:generic-api-key:70"
+  "Fingerprint": ".github/workflows/first-run-e2e.yml:generic-api-key:65"
  },
  {
   "RuleID": "curl-auth-header",
@@ -46,7 +46,7 @@
   "EndLine": 74,
   "StartColumn": 17,
   "EndColumn": 77,
-  "Match": "curl -fsS http://127.0.0.1:8010/v1/health \u003e/dev/null 2\u003e\u00261; then break; fi\n            sleep 1\n          done\n          curl -fsS -H \"Authorization: Bearer REDACTED\"",
+  "Match": "curl -fsS http://127.0.0.1:8010/v1/health >/dev/null 2>&1; then break; fi\n            sleep 1\n          done\n          curl -fsS -H \"Authorization: Bearer REDACTED\"",
   "Secret": "REDACTED",
   "File": ".github/workflows/deployed-stack-verification.yml",
   "SymlinkFile": "",
@@ -382,8 +382,8 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 173,
-  "EndLine": 173,
+  "StartLine": 174,
+  "EndLine": 174,
   "StartColumn": 11,
   "EndColumn": 70,
   "Match": "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY\": \"REDACTED\"",
@@ -397,7 +397,7 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/company_space/test_p1_casbin_member_policy.py:generic-api-key:173"
+  "Fingerprint": "tests/company_space/test_p1_casbin_member_policy.py:generic-api-key:174"
  },
  {
   "RuleID": "jwt",
@@ -622,8 +622,8 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 676,
-  "EndLine": 676,
+  "StartLine": 682,
+  "EndLine": 682,
   "StartColumn": 12,
   "EndColumn": 56,
   "Match": "Sec-WebSocket-Key: REDACTED\\r",
@@ -637,7 +637,7 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/gateway/test_loopback_defaults_and_host_guard.py:generic-api-key:676"
+  "Fingerprint": "tests/gateway/test_loopback_defaults_and_host_guard.py:generic-api-key:682"
  },
  {
   "RuleID": "generic-api-key",
@@ -682,8 +682,8 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 35,
-  "EndLine": 35,
+  "StartLine": 36,
+  "EndLine": 36,
   "StartColumn": 2,
   "EndColumn": 37,
   "Match": "PASSWORD = \"REDACTED\"",
@@ -697,13 +697,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/gateway/test_ui2_backend_supplement.py:generic-api-key:35"
+  "Fingerprint": "tests/gateway/test_ui2_backend_supplement.py:generic-api-key:36"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 195,
-  "EndLine": 195,
+  "StartLine": 196,
+  "EndLine": 196,
   "StartColumn": 11,
   "EndColumn": 75,
   "Match": "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY\": \"REDACTED\"",
@@ -717,7 +717,7 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/gateway/test_ui2_backend_supplement.py:generic-api-key:195"
+  "Fingerprint": "tests/gateway/test_ui2_backend_supplement.py:generic-api-key:196"
  },
  {
   "RuleID": "generic-api-key",
@@ -782,8 +782,8 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 19,
-  "EndLine": 19,
+  "StartLine": 20,
+  "EndLine": 20,
   "StartColumn": 2,
   "EndColumn": 37,
   "Match": "PASSWORD = \"REDACTED\"",
@@ -797,7 +797,7 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/integrations/test_rakazo_wire.py:generic-api-key:19"
+  "Fingerprint": "tests/integrations/test_rakazo_wire.py:generic-api-key:20"
  },
  {
   "RuleID": "generic-api-key",
@@ -1284,8 +1284,8 @@
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
   "StartLine": 119,
   "EndLine": 119,
-  "StartColumn": 42,
-  "EndColumn": 65,
+  "StartColumn": 57,
+  "EndColumn": 80,
   "Match": "api_key=\"REDACTED\"",
   "Secret": "REDACTED",
   "File": "tests/test_gateway_models_api.py",
@@ -1302,8 +1302,8 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 471,
-  "EndLine": 471,
+  "StartLine": 481,
+  "EndLine": 481,
   "StartColumn": 10,
   "EndColumn": 45,
   "Match": "secret = \"REDACTED\"",
@@ -1317,13 +1317,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:471"
+  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:481"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 675,
-  "EndLine": 675,
+  "StartLine": 685,
+  "EndLine": 685,
   "StartColumn": 60,
   "EndColumn": 84,
   "Match": "api_key=\"REDACTED\"",
@@ -1337,13 +1337,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:675"
+  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:685"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 691,
-  "EndLine": 691,
+  "StartLine": 701,
+  "EndLine": 701,
   "StartColumn": 19,
   "EndColumn": 45,
   "Match": "api_key\": \"REDACTED\"",
@@ -1357,13 +1357,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:691"
+  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:701"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 706,
-  "EndLine": 706,
+  "StartLine": 716,
+  "EndLine": 716,
   "StartColumn": 55,
   "EndColumn": 79,
   "Match": "api_key=\"REDACTED\"",
@@ -1377,13 +1377,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:706"
+  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:716"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 724,
-  "EndLine": 724,
+  "StartLine": 734,
+  "EndLine": 734,
   "StartColumn": 15,
   "EndColumn": 41,
   "Match": "api_key\": \"REDACTED\"",
@@ -1397,13 +1397,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:724"
+  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:734"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 917,
-  "EndLine": 917,
+  "StartLine": 930,
+  "EndLine": 930,
   "StartColumn": 43,
   "EndColumn": 67,
   "Match": "api_key\": \"REDACTED\"",
@@ -1417,13 +1417,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:917"
+  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:930"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 935,
-  "EndLine": 935,
+  "StartLine": 948,
+  "EndLine": 948,
   "StartColumn": 19,
   "EndColumn": 43,
   "Match": "api_key\": \"REDACTED\"",
@@ -1437,7 +1437,7 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:935"
+  "Fingerprint": "tests/test_gateway_models_api.py:generic-api-key:948"
  },
  {
   "RuleID": "generic-api-key",
@@ -1502,8 +1502,8 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 260,
-  "EndLine": 260,
+  "StartLine": 327,
+  "EndLine": 327,
   "StartColumn": 24,
   "EndColumn": 51,
   "Match": "key=REDACTED ",
@@ -1517,7 +1517,7 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_plugin_auto_start_status.py:generic-api-key:260"
+  "Fingerprint": "tests/test_plugin_auto_start_status.py:generic-api-key:327"
  },
  {
   "RuleID": "generic-api-key",
@@ -1542,11 +1542,11 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 127,
-  "EndLine": 127,
-  "StartColumn": 44,
-  "EndColumn": 70,
-  "Match": "password\": \"REDACTED\"",
+  "StartLine": 126,
+  "EndLine": 126,
+  "StartColumn": 54,
+  "EndColumn": 78,
+  "Match": "password=\"REDACTED\"",
   "Secret": "REDACTED",
   "File": "tests/test_workspace_name.py",
   "SymlinkFile": "",
@@ -1557,16 +1557,16 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_workspace_name.py:generic-api-key:127"
+  "Fingerprint": "tests/test_workspace_name.py:generic-api-key:126"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 132,
-  "EndLine": 132,
-  "StartColumn": 44,
-  "EndColumn": 68,
-  "Match": "secret\": \"REDACTED\"",
+  "StartLine": 128,
+  "EndLine": 128,
+  "StartColumn": 53,
+  "EndColumn": 75,
+  "Match": "secret=\"REDACTED\"",
   "Secret": "REDACTED",
   "File": "tests/test_workspace_name.py",
   "SymlinkFile": "",
@@ -1577,7 +1577,7 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "tests/test_workspace_name.py:generic-api-key:132"
+  "Fingerprint": "tests/test_workspace_name.py:generic-api-key:128"
  },
  {
   "RuleID": "generic-api-key",
@@ -1602,8 +1602,8 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 2419,
-  "EndLine": 2419,
+  "StartLine": 2493,
+  "EndLine": 2493,
   "StartColumn": 8,
   "EndColumn": 48,
   "Match": "IDEM_STORE_KEY = \"REDACTED\"",
@@ -1617,13 +1617,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "ui2-clean/index.html:generic-api-key:2419"
+  "Fingerprint": "ui2-clean/index.html:generic-api-key:2493"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 2419,
-  "EndLine": 2419,
+  "StartLine": 2493,
+  "EndLine": 2493,
   "StartColumn": 8,
   "EndColumn": 48,
   "Match": "IDEM_STORE_KEY = \"REDACTED\"",
@@ -1637,73 +1637,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "ui2-workbench/index.html:generic-api-key:2419"
+  "Fingerprint": "ui2-workbench/index.html:generic-api-key:2493"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 13,
-  "EndLine": 13,
-  "StartColumn": 2,
-  "EndColumn": 34,
-  "Match": "PASSWORD = 'REDACTED'",
-  "Secret": "REDACTED",
-  "File": "w4-tools/w4-debug-406-425.py",
-  "SymlinkFile": "",
-  "Commit": "",
-  "Entropy": 3.5464394,
-  "Author": "",
-  "Email": "",
-  "Date": "",
-  "Message": "",
-  "Tags": [],
-  "Fingerprint": "w4-tools/w4-debug-406-425.py:generic-api-key:13"
- },
- {
-  "RuleID": "generic-api-key",
-  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 12,
-  "EndLine": 12,
-  "StartColumn": 2,
-  "EndColumn": 38,
-  "Match": "PASSWORD = 'REDACTED'",
-  "Secret": "REDACTED",
-  "File": "w4-tools/w4-probe-425.py",
-  "SymlinkFile": "",
-  "Commit": "",
-  "Entropy": 3.751629,
-  "Author": "",
-  "Email": "",
-  "Date": "",
-  "Message": "",
-  "Tags": [],
-  "Fingerprint": "w4-tools/w4-probe-425.py:generic-api-key:12"
- },
- {
-  "RuleID": "generic-api-key",
-  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 12,
-  "EndLine": 12,
-  "StartColumn": 2,
-  "EndColumn": 38,
-  "Match": "PASSWORD = 'REDACTED'",
-  "Secret": "REDACTED",
-  "File": "w4-tools/w4-probe-420.py",
-  "SymlinkFile": "",
-  "Commit": "",
-  "Entropy": 3.6368423,
-  "Author": "",
-  "Email": "",
-  "Date": "",
-  "Message": "",
-  "Tags": [],
-  "Fingerprint": "w4-tools/w4-probe-420.py:generic-api-key:12"
- },
- {
-  "RuleID": "generic-api-key",
-  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 7036,
-  "EndLine": 7036,
+  "StartLine": 7259,
+  "EndLine": 7259,
   "StartColumn": 6,
   "EndColumn": 31,
   "Match": "SKEY=\"REDACTED\"",
@@ -1717,13 +1657,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "ui2-clean/index.html:generic-api-key:7036"
+  "Fingerprint": "ui2-clean/index.html:generic-api-key:7259"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 7036,
-  "EndLine": 7036,
+  "StartLine": 7259,
+  "EndLine": 7259,
   "StartColumn": 6,
   "EndColumn": 31,
   "Match": "SKEY=\"REDACTED\"",
@@ -1737,6 +1677,66 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "ui2-workbench/index.html:generic-api-key:7036"
+  "Fingerprint": "ui2-workbench/index.html:generic-api-key:7259"
+ },
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 846,
+  "EndLine": 846,
+  "StartColumn": 8,
+  "EndColumn": 78,
+  "Match": "paperclip-ops-token-report', 'REDACTED'",
+  "Secret": "REDACTED",
+  "File": "packaging/dual_engine_payload.py",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 3.578213,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "Fingerprint": "packaging/dual_engine_payload.py:generic-api-key:846"
+ },
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 854,
+  "EndLine": 854,
+  "StartColumn": 8,
+  "EndColumn": 71,
+  "Match": "paperclip-key-limit', 'REDACTED'",
+  "Secret": "REDACTED",
+  "File": "packaging/dual_engine_payload.py",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 3.578213,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "Fingerprint": "packaging/dual_engine_payload.py:generic-api-key:854"
+ },
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 86,
+  "EndLine": 86,
+  "StartColumn": 16,
+  "EndColumn": 47,
+  "Match": "api_key=REDACTED ",
+  "Secret": "REDACTED",
+  "File": "tests/test_cap02_inbox_triage.py",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 4.523562,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "Fingerprint": "tests/test_cap02_inbox_triage.py:generic-api-key:86"
  }
 ]

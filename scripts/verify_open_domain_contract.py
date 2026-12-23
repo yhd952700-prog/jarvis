@@ -18,7 +18,7 @@ goal that was never completable produces a real side effect on disk.
 
 ``src/ai/planner_contract.py`` fixes this at the source: when an
 ``executable_capabilities`` provider is wired into ``AgentRuntime`` (the gateway
-does this via ``LCore.executable_capabilities()``), the wrapped decomposer
+does this via ``executable_capabilities(registry)``), the wrapped decomposer
 validates, *before any task runs*, that every planned capability has a real
 executor. If one is missing it raises ``PlannerContractError`` naming it -- the
 goal fails fast with an actionable reason and **no partial side effects**.
@@ -68,7 +68,8 @@ os.environ["AUDIT_DB_PATH"] = os.path.join(ROOT, "audit.db")
 os.environ["JARVIS_MEMORY_DB_PATH"] = os.path.join(ROOT, "memory.db")
 
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402
-from src.ai.lcore import LCore  # noqa: E402
+from src.ai.tool_registry import ToolRouter, executable_capabilities  # noqa: E402
+from src.ai.tools_local import build_local_tool_registry  # noqa: E402
 
 # Same six shapes the causality-coverage probe uses, with the capability the
 # deterministic decomposer is EXPECTED to emit and whether it should now
@@ -116,14 +117,14 @@ def _run(label: str, text: str) -> dict:
     ws = os.path.join(ROOT, label)
     os.makedirs(ws, exist_ok=True)
     # The file-write tool binds its root at registration time, so the workspace
-    # env MUST be set before LCore is constructed.
+    # env MUST be set before the local tools are registered.
     os.environ["JARVIS_WORKSPACE_ROOT"] = ws
-    lcore = LCore(scope="L1", register_local_tools=True)
-    provider = lcore.executable_capabilities()
+    registry = build_local_tool_registry()
+    provider = executable_capabilities(registry)
     real = set(provider())
     rt = AgentRuntime(
         scope="L1",
-        capability_executor=lcore.capability_executor(),
+        capability_executor=ToolRouter(registry).as_capability_executor(),
         executable_capabilities=lambda: real - WITHHELD_CAPABILITIES,
     )
     r = rt.run_goal(text, goal_id=f"g_{label}")

@@ -19946,3 +19946,206 @@ def test_signal_verdicts_survive_transient_failure(
             sup._child = None
             sup._survivors.clear()
             sup.stop()
+
+
+def test_root_identity_pin_survives_transient_failure(
+        monkeypatch):
+    # 188B: 187B guarded the signal's identity reads, but
+    # the root-identity pin itself stayed bare on both
+    # post-Popen faces. A transient _proc_stat failure
+    # inside the pin contained and raised raw out of the
+    # node verify, and containment-killed the healthy
+    # just-spawned child on the spawn face -- a false
+    # kill for a read the capture scan redoes on its
+    # cadence while the root polls alive (87B), with
+    # _root_pid_reused already fail-closed while the pin
+    # is missing. Doubt leaves the root unpinned for the
+    # next capture scan; a BaseException interruption
+    # still propagates into 107B containment untouched.
+    real_pin = SidecarSupervisor.__dict__[
+        "_pin_root_identity"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+
+    def run_mode(fail_on: int) -> None:
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=10.0, shutdown_grace_s=2.0,
+            request_timeout_s=5.0, backoff_base_s=0.1,
+            backoff_max_s=1.0, health_probe_interval_s=0.2,
+            health_probe_timeout_s=2.0))
+        pins = [0]
+
+        def flaky_pin(cls, proc):
+            pins[0] += 1
+            if pins[0] != fail_on:
+                return real_pin(cls, proc)
+
+            def failing_stat(pid):
+                if pid == proc.pid:
+                    raise RuntimeError(
+                        "injected transient pin identity "
+                        "failure")
+                return real_stat(pid)
+
+            monkeypatch.setattr(
+                SidecarSupervisor, "_proc_stat",
+                staticmethod(failing_stat))
+            try:
+                return real_pin(cls, proc)
+            finally:
+                monkeypatch.setattr(
+                    SidecarSupervisor, "_proc_stat",
+                    staticmethod(real_stat))
+
+        monkeypatch.setattr(
+            SidecarSupervisor, "_pin_root_identity",
+            classmethod(flaky_pin))
+        try:
+            sup.start()
+            assert pins[0] >= 2, pins
+            status = sup.status()
+            assert status["state"] == "running", status
+            assert status["pid"] is not None, status
+            # The capture cadence re-pins the serving root
+            # while it polls alive, healing the doubt.
+            assert wait_until(
+                lambda: getattr(
+                    sup._child.proc, "_root_starttime",
+                    None) is not None,
+                timeout_s=5.0), sup.status()
+            sup.stop()
+            assert sup.is_fully_stopped(), sup.status()
+        finally:
+            monkeypatch.undo()
+            sup._child = None
+            sup._survivors.clear()
+            sup.stop()
+
+    # Verify face: the first pin is the verify runtime's.
+    run_mode(1)
+    # Spawn face: the second pin is the serving child's.
+    run_mode(2)
+
+
+def test_capture_scan_survives_transient_entry_failure(
+        monkeypatch):
+    # 189B: 161B guarded the capture scan's faces and
+    # 187B guarded the signal's per-descendant reads,
+    # but the scan's own per-entry _proc_stat stayed
+    # bare: one transient read failure on any /proc
+    # entry -- an unrelated process nobody supervises
+    # -- raised the whole scan, so no descendant was
+    # captured that pass. On the pre-signal face that
+    # is fatal to the sweep: the group signal still
+    # goes out (161B best-effort), the root dies, the
+    # ppid chain breaks, and a setsid descendant the
+    # scan would have recorded lives on beside the
+    # clean-reported kill. A failed entry is doubt for
+    # that entry only (the unparsable-entry terms the
+    # scan already keeps: prune never drops it, the
+    # root pin waits for the next scan, a captured
+    # root is not walked this pass); every other entry
+    # still scans and the tree is captured.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    failing_pids = [set()]
+
+    def flaky_stat(pid):
+        if pid in failing_pids[0]:
+            raise RuntimeError(
+                "injected transient /proc entry failure")
+        return real_stat(pid)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    procs = []
+    stray_pids = []
+    sups = []
+
+    def spawn_tree():
+        root = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        procs.append(root)
+        setsid_pid = int(root.stdout.readline().split()[0])
+        stray_pids.append(setsid_pid)
+        return root, setsid_pid
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    try:
+        # Scan face: an unrelated entry (this test
+        # process) fails through the whole scan; the
+        # setsid grandchild is still captured, and a
+        # second scan whose grandchild entry itself
+        # fails keeps it captured (doubt never prunes).
+        root, setsid_pid = spawn_tree()
+        SidecarSupervisor._pin_root_identity(root)
+        failing_pids[0] = {os.getpid()}
+        SidecarSupervisor._capture_descendants(root)
+        captured = {
+            pid for pid, _start
+            in SidecarSupervisor._descendant_snapshot(root)}
+        assert setsid_pid in captured, captured
+        failing_pids[0] = {setsid_pid}
+        SidecarSupervisor._capture_descendants(root)
+        captured = {
+            pid for pid, _start
+            in SidecarSupervisor._descendant_snapshot(root)}
+        assert setsid_pid in captured, captured
+        failing_pids[0] = set()
+        os.kill(root.pid, signal.SIGKILL)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(setsid_pid, signal.SIGKILL)
+        # Signal face: nothing captured yet, the
+        # unrelated entry fails through the kill's
+        # pre-signal capture; the scan still records
+        # the setsid grandchild while the ppid chain
+        # exists, the sweep signals it individually,
+        # and the kill reports the true clean instead
+        # of leaving it beside a clean verdict.
+        sup = SidecarSupervisor(SidecarConfig(
+            shutdown_grace_s=0.2))
+        sups.append(sup)
+        root2, setsid2_pid = spawn_tree()
+        SidecarSupervisor._pin_root_identity(root2)
+        child = _Child(proc=root2, token="x" * 64)
+        failing_pids[0] = {os.getpid()}
+        assert sup._kill_child(child, wait_s=5.0) is True
+        failing_pids[0] = set()
+        assert wait_until(lambda: pid_dead(setsid2_pid),
+                          timeout_s=5.0)
+    finally:
+        failing_pids[0] = set()
+        monkeypatch.undo()
+        for pid in stray_pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            sup._child = None
+            sup._survivors.clear()
+            sup.stop()

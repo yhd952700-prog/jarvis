@@ -28,7 +28,8 @@ os.environ["AUDIT_DB_PATH"] = os.path.join(ROOT, "audit.db")
 os.environ["JARVIS_MEMORY_DB_PATH"] = os.path.join(ROOT, "memory.db")
 
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402
-from src.ai.lcore import LCore  # noqa: E402
+from src.ai.tool_registry import ToolRouter  # noqa: E402
+from src.ai.tools_local import build_local_tool_registry  # noqa: E402
 from src.kernels.memory import MemoryKernel  # noqa: E402
 
 # Each entry: (label, goal text, capability we EXPECT to be exercised)
@@ -67,8 +68,8 @@ def _run(shape, arm, mem):
     ws = os.path.join(ROOT, f"{shape}__{arm}")
     os.makedirs(ws, exist_ok=True)
     os.environ["JARVIS_WORKSPACE_ROOT"] = ws
-    lcore = LCore(scope="L1", register_local_tools=True)
-    rt = AgentRuntime(scope="L1", capability_executor=lcore.capability_executor(),
+    executor = ToolRouter(build_local_tool_registry()).as_capability_executor()
+    rt = AgentRuntime(scope="L1", capability_executor=executor,
                       memory=mem)
     ids = ARMS[arm]
     if ids is not None:

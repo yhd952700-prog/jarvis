@@ -53,13 +53,14 @@ def with_capture(fn):
 GOAL = 'create a file named report.txt containing "Hello World from JARVIS real execution"'
 
 # ===== 1 + 2: real execution vs fail-closed =====
-from src.ai.lcore import LCore  # noqa: E402
+from src.ai.tool_registry import ToolRouter  # noqa: E402
+from src.ai.tools_local import build_local_tool_registry  # noqa: E402
 from src.ai.agent_runtime import AgentRuntime  # noqa: E402
 
 # Run 1: real executor
 os.environ["JARVIS_WORKSPACE_ROOT"] = WS1
-lcore = LCore(scope="L1", register_local_tools=True)
-rt = AgentRuntime(scope="L1", capability_executor=lcore.capability_executor())
+executor = ToolRouter(build_local_tool_registry()).as_capability_executor()
+rt = AgentRuntime(scope="L1", capability_executor=executor)
 r1 = rt.run_goal(goal_text=GOAL, goal_id="real1", scope="L1", persist=False)
 c1 = r1.context
 real_file = os.path.join(WS1, "report.txt")

@@ -22,7 +22,9 @@ import sys
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from src.ai.lcore import LCore  # noqa: E402
+from src.ai.runtime_scope import bind_space_scope  # noqa: E402
+from src.ai.tool_registry import ToolRegistry, ToolRouter  # noqa: E402
+from src.ai.tools_local import build_local_tool_registry  # noqa: E402
 from src.kernels.execution import Action, ActionExecutor, ExecutionEngine, Goal  # noqa: E402
 
 RESULTS = []
@@ -47,10 +49,10 @@ def _action(code: str) -> Action:
     )
 
 
-def main() -> int:
+def _main_bound() -> int:
     # (1) Real execution, end-to-end through the goal pipeline.
-    lcore = LCore(register_local_tools=True)
-    engine = ExecutionEngine(capability_executor=lcore.capability_executor())
+    executor = ToolRouter(build_local_tool_registry()).as_capability_executor()
+    engine = ExecutionEngine(capability_executor=executor)
     ctx = engine.execute_goal(
         Goal(
             id="g-real",
@@ -63,7 +65,7 @@ def main() -> int:
     check("real compute executes end-to-end (result=385, status=executed)", real, str(outputs)[:120])
 
     # (2) Dangerous code is rejected at the sandbox, and the rejection is honest.
-    rejected = ActionExecutor(capability_executor=lcore.capability_executor()).execute(
+    rejected = ActionExecutor(capability_executor=executor).execute(
         _action("import os")
     )
     check(
@@ -73,7 +75,8 @@ def main() -> int:
     )
 
     # (3) No tool wired -> loud failure, never a simulated success.
-    notool = ActionExecutor(capability_executor=LCore().capability_executor()).execute(
+    empty_executor = ToolRouter(ToolRegistry()).as_capability_executor()
+    notool = ActionExecutor(capability_executor=empty_executor).execute(
         _action("result = 1 + 1")
     )
     check(
@@ -102,6 +105,16 @@ def main() -> int:
         return 1
     print(f"RESULT: ALL GREEN ({len(RESULTS)} checks)")
     return 0
+
+
+def main() -> int:
+    # Production runs bind a runtime Space scope at the activity entry
+    # point (AgentRuntime.run_goal); python_compute's sandbox gate
+    # fail-closes without that attribution (missing_space_id). This
+    # script drives the kernel directly, so it binds the same
+    # global_legacy scope explicitly instead of fabricating a Space.
+    with bind_space_scope("", system_reason="verify_real_execution gate"):
+        return _main_bound()
 
 
 if __name__ == "__main__":
