@@ -733,6 +733,10 @@ tests = [
 dev = [
     "bandit==1.9.4",
     "pip-audit==2.10.1",
+    # NVIDIA garak（Apache-2.0）：开发期 LLM 红队扫描，只在隔离开发环境
+    # 对自有/授权目标跑；不进运行期、不随包、不默认联网。钉版防探针集漂移，
+    # 升级须重跑基线并更新 oss-registry.yaml。
+    "garak==0.18.0",
 ]
 # 第三个协调后端（etcd）：**不需要额外的 pip 包**。实现走 etcd v3 的 HTTP/JSON
 # gateway（src/distribution/coordination.py 的 _EtcdHttpAdapter，复用运行期已声明的

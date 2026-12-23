@@ -3662,3 +3662,10 @@ non_python_components:
     used: "no"
     risk: low
     action: "headroom 最小依赖之一（>=0.15.2,<1.0，实装 0.15.3）；src 无直接 import，随 context-compression extra/最小清单声明。"
+  - name: garak
+    version: 0.18.0
+    license: Apache-2.0
+    category: security
+    shipped: false
+    source: https://github.com/NVIDIA/garak
+    evidence: "开发期 LLM 漏洞/红队扫描（Hughes 2026-12-23 批准现在给）；pyproject dev extra 钉版 garak==0.18.0，只在隔离开发环境对自有或明确授权目标运行，不进运行期 dependencies、不随包分发、不默认联网、不持有生产 Key。探针集随版本变化，升级须重跑基线。未在本机安装运行，未验 Windows 真机。"

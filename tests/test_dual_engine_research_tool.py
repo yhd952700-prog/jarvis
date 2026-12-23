@@ -108,6 +108,18 @@ def fakes(monkeypatch):
         monkeypatch.setitem(sys.modules, "src.knowledge", pkg)
     monkeypatch.setitem(sys.modules, "src.ai.web_research", web)
     monkeypatch.setitem(sys.modules, "src.knowledge.tool", knowledge)
+    # ``from src.ai import web_research`` in builtin.py resolves the
+    # parent package attribute before sys.modules, so when an earlier
+    # test already imported the real module the fake above is bypassed
+    # and the real enabled() probe leaks in (conftest pins
+    # JARVIS_WEB_RESEARCH=0, so the gate reads disabled). Patch the
+    # parent attributes too so the fake controls both lookup paths;
+    # monkeypatch restores them on teardown.
+    ai_pkg = sys.modules.get("src.ai")
+    if ai_pkg is not None:
+        monkeypatch.setattr(ai_pkg, "web_research", web, raising=False)
+    monkeypatch.setattr(
+        sys.modules["src.knowledge"], "tool", knowledge, raising=False)
     return state
 
 

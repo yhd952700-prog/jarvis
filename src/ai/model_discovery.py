@@ -45,6 +45,7 @@ logger = logging.getLogger("jarvis.ai.model_discovery")
 DEFAULT_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
     "deepseek": "https://api.deepseek.com/v1",
+    "nvidia": "https://integrate.api.nvidia.com/v1",
     "moonshot": "https://api.moonshot.cn/v1",
     "anthropic": "https://api.anthropic.com",
     "google": "https://generativelanguage.googleapis.com",

@@ -36,7 +36,7 @@ from .store import ModelHubStore, utc_now_iso
 
 # 已知 adapter 类型（可扩展：新增供应商注册新类型即可，校验不写死清单）
 KNOWN_ADAPTER_TYPES = (
-    "openai", "anthropic", "google_gemini", "openrouter", "deepseek", "ollama",
+    "openai", "anthropic", "google_gemini", "openrouter", "deepseek", "nvidia", "ollama",
     "lm_studio", "vllm", "openai_compatible", "custom_endpoint",
     "local_weights",
 )
@@ -75,6 +75,8 @@ ADAPTER_DEFAULTS = {
     "openrouter": ("openai_chat", "https://openrouter.ai/api/v1"),
     # DeepSeek 官方 API 为 OpenAI 兼容（Hughes 批准进常用列表；无官方订阅授权，只走 API Key）
     "deepseek": ("openai_chat", "https://api.deepseek.com"),
+    # NVIDIA Nemotron 官方 OpenAI 兼容端点（Hughes 批准登记模型选项；只登记未连接，Key 由 Hughes 自填）
+    "nvidia": ("openai_chat", "https://integrate.api.nvidia.com/v1"),
     "ollama": ("ollama", "http://127.0.0.1:11434"),
     "lm_studio": ("openai_chat", "http://127.0.0.1:1234/v1"),
     "vllm": ("openai_chat", "http://127.0.0.1:8000/v1"),

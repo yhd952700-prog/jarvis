@@ -136,6 +136,7 @@ _VENDOR_BY_PROVIDER = {
 #: 就会变红）；本映射只让“用户已手填该厂商端点时”日志/界面不显示裸主机名。
 _VENDOR_BY_HOST = {
     "api.deepseek.com": "deepseek",
+    "integrate.api.nvidia.com": "nvidia",
     "deepseek.com": "deepseek",
     "api.openai.com": "openai",
     "openai.com": "openai",

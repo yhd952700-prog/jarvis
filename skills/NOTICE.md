@@ -33,7 +33,55 @@
 | receiving-code-review | obra/superpowers | 522986dabe61efd8bee711a6ffe30df679cf6195 | skills/receiving-code-review/SKILL.md | MIT © Jesse Vincent | human partner 改 the user；GitHub 线程回复改通用 forge/Jarvis 审查面；加与 code-review/verification-loop 分工 |
 | finishing-a-development-branch | obra/superpowers | 522986dabe61efd8bee711a6ffe30df679cf6195 | skills/finishing-a-development-branch/SKILL.md | MIT © Jesse Vincent | Common Rationalizations 与 discard/清理细节移 references/cleanup-and-rationalizations.md 守 8000 预算；剔上游 scratch 目录检查与宿主 workspace-exit 工具；加合并纪律优先边界 |
 
+| eval-harness | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/eval-harness/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| agent-introspection-debugging | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/agent-introspection-debugging/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| agent-architecture-audit | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/agent-architecture-audit/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| ai-regression-testing | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/ai-regression-testing/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| e2e-testing | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/e2e-testing/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| browser-qa | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/browser-qa/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| click-path-audit | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/click-path-audit/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| windows-desktop-e2e | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/windows-desktop-e2e/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| workspace-surface-audit | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/workspace-surface-audit/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| delivery-gate | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/delivery-gate/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| production-audit | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/production-audit/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| repo-scan | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/repo-scan/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| module-governance | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/module-governance/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| api-design | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/api-design/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| security-review | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/security-review/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| error-handling | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/error-handling/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| codebase-onboarding | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/codebase-onboarding/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| config-health | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/config-health/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| loop-design-check | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/loop-design-check/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| mcp-dependency-review | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/mcp-dependency-review/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| skill-scout | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/skill-scout/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| team-agent-orchestration | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/team-agent-orchestration/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| parallel-execution-optimizer | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/parallel-execution-optimizer/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| operator-approval-loop | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/operator-approval-loop/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| safety-guard | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/safety-guard/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| strategic-compact | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/strategic-compact/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| context-budget | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/context-budget/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| context-and-decisions | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/context-and-decisions/SKILL.md (+references/*.md) | MIT © Matt Pocock | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| cost-aware-llm-pipeline | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/cost-aware-llm-pipeline/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| prompt-optimizer | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/prompt-optimizer/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| documentation-lookup | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/documentation-lookup/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| iterative-retrieval | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/iterative-retrieval/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| search-first | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/search-first/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| knowledge-ops | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/knowledge-ops/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| customs-trade-compliance | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/customs-trade-compliance/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| inventory-demand-planning | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/inventory-demand-planning/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| logistics-exception-management | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/logistics-exception-management/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| carrier-relationship-management | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/carrier-relationship-management/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| returns-reverse-logistics | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/returns-reverse-logistics/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| quality-nonconformance | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/quality-nonconformance/SKILL.md (+references/*.md) | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| email-ops | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/email-ops/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| market-research | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/market-research/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| seo | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/seo/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| article-writing | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/article-writing/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| content-engine | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/content-engine/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+
 ## 去重与分工（唯一权威）
+
+- ECC 下一批 45 件（2026-12-23，Hughes 批准大胆干）：按 JOURNAL-ecc-all-skills-20261223 逐件裁定抽取，只文档剥脚本，执行权不转移——operator-approval-loop/safety-guard 只取清单，审批仍 Jarvis 唯一权威；seo/content-engine 发布仍审批门；documentation-lookup 改指 Jarvis 检索面。
 
 - TDD 只取 mattpocock `tdd`（ECC tdd-workflow / AAS test-driven-development 不取）；
   与自有 `systematic-code-development` 分工：后者管阶段流程，本件管 red-green 循环本身。
@@ -80,3 +128,6 @@ SOFTWARE.
 
 该件 frontmatter 声明 CC0-1.0；CC0 为公有领域贡献，无署名义务，此处保留来源
 登记以备追溯。
+| nemotron-customize | NVIDIA/skills | 6082b69f5fc93f713e7a5a59f6a54708e34bb82d | skills/nemotron-customize/SKILL.md | Apache-2.0 © NVIDIA | 2026-12-23 Hughes 批准英伟达三类；Jarvis 自有表述适配，只文档剥脚本/hook/assets，加 Space 隔离与证据门 |
+| nemotron-retrieval-recipes | NVIDIA/skills | 6082b69f5fc93f713e7a5a59f6a54708e34bb82d | skills/nemotron-retrieval-recipes/SKILL.md | Apache-2.0 © NVIDIA | 2026-12-23 Hughes 批准英伟达三类；Jarvis 自有表述适配，只文档剥脚本/hook/assets，加 Space 隔离与引用门 |
+| nemotron-policy-generator | NVIDIA/skills | 6082b69f5fc93f713e7a5a59f6a54708e34bb82d | skills/nemotron-policy-generator/SKILL.md | Apache-2.0 © NVIDIA | 2026-12-23 Hughes 批准英伟达三类；Jarvis 自有表述适配，只文档剥脚本/hook/assets，审批门不转移 |

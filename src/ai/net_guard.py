@@ -75,6 +75,7 @@ class RuntimeTargetRejected(RuntimeError):
 TRUSTED_VENDOR_HOSTS = frozenset(
     {
         "api.deepseek.com",  # DeepSeek
+        "integrate.api.nvidia.com",  # NVIDIA Nemotron
         "api.openai.com",  # OpenAI
         "api.anthropic.com",  # Anthropic
         "generativelanguage.googleapis.com",  # Google Gemini

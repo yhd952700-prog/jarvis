@@ -143,6 +143,14 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
         default_state="未配置即关闭",
         disclosed_in=_MODEL_DISCLOSURE,
     ),
+    "integrate.api.nvidia.com": EgressEntry(
+        feature="云端模型（NVIDIA Nemotron）",
+        trigger="用户配置 NVIDIA Nemotron 模型并发消息",
+        fields="系统提示、最近对话、当前问题、知识片段；Authorization: Bearer",
+        personal_data="是",
+        default_state="未配置即关闭",
+        disclosed_in=_MODEL_DISCLOSURE,
+    ),
     "api.moonshot.cn": EgressEntry(
         feature="云端模型（月之暗面 Kimi）",
         trigger="用户配置 Kimi 模型并发消息",
@@ -640,6 +648,7 @@ EGRESS_GROUPS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
             "openrouter.ai",
             "generativelanguage.googleapis.com",
             "api.deepseek.com",
+            "integrate.api.nvidia.com",
             "api.moonshot.cn",
             "api.moonshot.ai",
             "api.minimax.io",

@@ -146,6 +146,17 @@ _OPENAI_COMPATIBLE_PRESETS: List[Dict[str, Optional[str]]] = [
         ),
     },
     {
+        "id": "nvidia_nemotron",
+        "label": "NVIDIA Nemotron（未验证）",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "model": "nvidia/nemotron-3-super-120b-a12b",
+        "hint": (
+            "NVIDIA 官方 OpenAI 兼容端点；Key 去 build.nvidia.com 申请，自己填进来。"
+            "只登记模型选项、未拿真 Key 实测，保存后仍是未验证；"
+            "试用额度与生产使用条件以 NVIDIA 当期条款为准。"
+        ),
+    },
+    {
         "id": "xai_grok",
         "label": "Grok（xAI）",
         "base_url": "https://api.x.ai/v1",

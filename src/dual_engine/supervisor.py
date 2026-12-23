@@ -4429,12 +4429,23 @@ class SidecarSupervisor:
         read it alive, withhold the unverified signal,
         or keep the entry captured until a healed
         cadence re-measures. BaseException propagates.
+
+        Gone has two spellings, not one: a process that
+        exits and is reaped between the open and the
+        read makes the read itself fail ESRCH
+        (ProcessLookupError) instead of the open failing
+        ENOENT -- the same proof of absence, one syscall
+        later. Treating only ENOENT as gone leaked that
+        ESRCH raw into unguarded readers and read a
+        provably dead descendant as doubt on the guarded
+        faces. ESRCH is absence, never doubt; every
+        other OSError stays doubt and raises.
         """
         try:
             with open(f"/proc/{pid}/stat",
                       encoding="utf-8", errors="replace") as fh:
                 stat = fh.read()
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             return None
         # comm may contain spaces/parens: fields after the last
         # ')' are state, ppid, pgrp, ..., starttime (field 22).

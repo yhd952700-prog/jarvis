@@ -20894,6 +20894,60 @@ def test_proc_stat_transient_failure_is_doubt_not_gone(
                 proc.wait(timeout=5)
 
 
+def test_proc_stat_esrch_on_read_is_gone_not_doubt(
+        monkeypatch):
+    # Gone has two spellings: a process reaped between
+    # the open and the read of /proc/<pid>/stat fails
+    # the read ESRCH (ProcessLookupError) instead of
+    # the open ENOENT. _proc_stat treated only ENOENT
+    # as gone, so that ESRCH leaked raw into readers
+    # (CI shard6: pid_dead over a just-killed captured
+    # grandchild) and read a provably dead descendant
+    # as doubt on the guarded faces. ESRCH at either
+    # syscall is absence and returns None; every other
+    # read failure stays 194B doubt and raises.
+    import builtins
+    import errno
+    import io
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc identity reads only")
+    real_open = builtins.open
+    mode = ["esrch-read"]
+
+    class _FailingRead(io.StringIO):
+        def read(self, *args, **kwargs):
+            if mode[0] == "emfile-read":
+                raise OSError(
+                    errno.EMFILE,
+                    "injected transient stat failure")
+            raise ProcessLookupError(
+                errno.ESRCH, "No such process")
+
+    def flaky_open(file, *args, **kwargs):
+        if isinstance(file, str) \
+                and file.startswith("/proc/") \
+                and file.endswith("/stat"):
+            if mode[0] == "esrch-open":
+                raise ProcessLookupError(
+                    errno.ESRCH, "No such process")
+            return _FailingRead()
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", flaky_open)
+    # Died between open and read: gone, not doubt.
+    assert SidecarSupervisor._proc_stat(424242) is None
+    # ESRCH at the open itself: gone on the same terms.
+    mode[0] = "esrch-open"
+    assert SidecarSupervisor._proc_stat(424242) is None
+    # Any other read failure is still doubt (194B):
+    # it raises into the guarded faces, never None.
+    mode[0] = "emfile-read"
+    with pytest.raises(
+            OSError, match="injected transient stat"):
+        SidecarSupervisor._proc_stat(424242)
+
+
 def test_capture_scan_relevant_doubt_not_success(
         monkeypatch, tmp_path):
     # 195B: 189B/192B guarded the capture scan's
