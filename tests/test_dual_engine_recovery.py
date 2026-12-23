@@ -28202,3 +28202,538 @@ def test_monitor_blocked_resume_landing_confirms_registry(
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+
+def test_monitor_failed_cleanup_landing_confirm_window_registry(
+        monkeypatch):
+    # 227B: 225B confirmed the monitor FAILED cleanup
+    # landing clean candidate with a second registry
+    # read, and 226B made the blocked-recovery resume
+    # landing lock refuse to clear over a survivor
+    # registered during that confirm verdict itself,
+    # but the cleanup landing lock still checked only
+    # the generation before clearing the registry
+    # (_child None, _survivors=[]) and returning. A
+    # live orphan registering concurrently after the
+    # confirm read -- here during the confirm pump
+    # verdict -- had its registry entry wiped by the
+    # landing and stood alive with no reap owner
+    # under the landed STOPPED / preserved FAILED
+    # truth. The landing lock now re-checks the
+    # generation / cleanup / FAILED fence and refuses
+    # to clear over any survivor or child outside the
+    # held-plus-confirm known set, returning to the
+    # loop top to keep reaping it on the same terms:
+    # proven live is reaped instead of landed over, a
+    # dead late candidate doubts nothing once judged,
+    # a failed confirm verdict is doubt reading
+    # standing on the 176B terms, and a moved fence
+    # is the superseding actor's ownership, never a
+    # reason to reap beside it. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_pumps = SidecarSupervisor.__dict__[
+        "_pump_threads_alive"].__func__
+    verdict_failures: dict[int, list] = {}
+
+    def flaky_alive(cls, proc):
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining is None:
+                raise exc
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    procs: list = []
+    sups: list = []
+    pump_script: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    dead_root = spawn()
+    dead_root.kill()
+    assert dead_root.wait(timeout=5) == -signal.SIGKILL
+
+    def make_sup():
+        sup = SidecarSupervisor(SidecarConfig(
+            health_probe_interval_s=0.05))
+        sups.append(sup)
+        with sup._lock:
+            sup._state = SupervisorState.FAILED
+            sup._child = _Child(proc=dead_root, token="")
+            sup._spawning_child = None
+            sup._survivors = []
+            sup._monitor = None
+            sup._cleanup_survivor_only = True
+            sup._cleanup_preserve_failed = False
+            sup._recovery_blocked_by_survivor = False
+            sup._emergency_stopped = False
+        sup._capture_supervised_trees = lambda: None
+
+        def pumps(children):
+            if pump_script:
+                step = pump_script.pop(0)
+                if callable(step):
+                    step()
+            return real_pumps(children)
+
+        sup._pump_threads_alive = pumps
+        return sup
+
+    def run_loop(sup, script):
+        pump_script.clear()
+        pump_script.extend(script)
+        try:
+            sup._monitor_loop(sup._generation)
+        finally:
+            pump_script.clear()
+
+    def lander(sup, child):
+        def land():
+            with sup._lock:
+                if child not in sup._survivors:
+                    sup._survivors.append(child)
+        return land
+
+    try:
+        # Registration during the confirm verdict.
+        sup = make_sup()
+        late = spawn()
+        late_child = _Child(proc=late, token="")
+        dead_again = _Child(proc=dead_root, token="")
+        run_loop(sup, [lander(sup, dead_again),
+                       lander(sup, late_child)])
+        assert late.poll() is not None, (
+            "monitor FAILED cleanup landing cleared "
+            "the registry over a live orphan "
+            "registered during its confirm verdict")
+        assert not sup._cleanup_survivor_only
+        assert sup._state is SupervisorState.STOPPED
+        # Healed clean face.
+        sup = make_sup()
+        run_loop(sup, [])
+        assert not sup._cleanup_survivor_only, (
+            "monitor FAILED cleanup landing wedged "
+            "on a clean tree")
+        assert sup._state is SupervisorState.STOPPED
+        # Dead late candidate face.
+        sup = make_sup()
+        dead_one = _Child(proc=dead_root, token="")
+        dead_two = _Child(proc=dead_root, token="")
+        run_loop(sup, [lander(sup, dead_one),
+                       lander(sup, dead_two)])
+        assert not sup._cleanup_survivor_only, (
+            "monitor FAILED cleanup landing wedged "
+            "over a dead candidate registered during "
+            "its confirm verdict")
+        assert sup._state is SupervisorState.STOPPED
+        # Confirm-failure face.
+        sup = make_sup()
+        other = spawn()
+        other_child = _Child(proc=other, token="")
+        verdict_failures[other.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 5]
+        run_loop(sup, [lander(sup, other_child)])
+        verdict_failures.clear()
+        assert other.poll() is not None, (
+            "monitor FAILED cleanup landing landed "
+            "over a failed confirm-only verdict")
+        # Fence face: generation moves during the
+        # confirm verdict itself.
+        sup = make_sup()
+        generation = sup._generation
+        third = spawn()
+        third_child = _Child(proc=third, token="")
+        dead_third = _Child(proc=dead_root, token="")
+
+        def land_third_fenced():
+            with sup._lock:
+                if third_child not in sup._survivors:
+                    sup._survivors.append(third_child)
+                sup._generation = generation + 1
+
+        run_loop(sup, [lander(sup, dead_third),
+                       land_third_fenced])
+        assert third.poll() is None, (
+            "monitor FAILED cleanup landing reaped "
+            "the superseding actor's orphan")
+        with sup._lock:
+            sup._generation = generation
+        run_loop(sup, [])
+        assert third.poll() is not None, (
+            "monitor FAILED cleanup landing read "
+            "clean over the live candidate once "
+            "the fence restored")
+        # Interruption face.
+        sup = make_sup()
+        fourth = spawn()
+        fourth_child = _Child(proc=fourth, token="")
+        verdict_failures[fourth.pid] = [
+            KeyboardInterrupt(
+                "injected confirm interruption"), None]
+        with pytest.raises(KeyboardInterrupt):
+            run_loop(sup, [lander(sup, fourth_child)])
+        verdict_failures.clear()
+        assert fourth.poll() is None, (
+            "monitor FAILED cleanup landing reaped "
+            "over a confirm interruption")
+    finally:
+        pump_script.clear()
+        verdict_failures.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
+
+
+def test_orphan_handoff_aux_retire_confirms_registry(
+        monkeypatch):
+    # 228B: 221B confirmed the orphan handoff's
+    # synchronous retire gate with a second registry
+    # read, but the handoff aux's own retire gate --
+    # the loop-top orphan_stands() verdict, shared
+    # with the aux-start still-owed retry gate --
+    # still took one registry snapshot as the whole
+    # candidate set. Registration runs concurrently
+    # (containment survivor appends), so a live
+    # orphan could register after that snapshot and
+    # before the clean answer landed; the aux then
+    # retired with no orphan reaper standing over
+    # it, beside the serving child the orphan face
+    # exists to spare. A clean candidate confirms
+    # with a second registry read and judges only
+    # the candidates that read alone shows, on the
+    # same terms as the first: a proven live new
+    # candidate keeps the aux standing until the
+    # reaper stands, a failed confirm verdict is
+    # doubt and reads standing on the 164B terms,
+    # and a dead new candidate doubts nothing, so
+    # the aux still retires once the tree is truly
+    # dead. The confirm read re-checks the orphan
+    # fence: a fence that moved meanwhile is the
+    # superseding actor's ownership, never a reason
+    # to stand this handoff beside it. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_maybe = SidecarSupervisor.__dict__[
+        "_maybe_start_orphan_reaper"]
+    real_start_aux = SidecarSupervisor.__dict__[
+        "_start_aux_thread"]
+    land_script: list[object] = []
+    maybe_script: list[object] = []
+    start_aux_script: list[object] = []
+    verdict_failures: dict[int, list] = {}
+
+    def flaky_alive(cls, proc):
+        if land_script:
+            step = land_script.pop(0)
+            if callable(step):
+                step()
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining is None:
+                raise exc
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        return real_alive(cls, proc)
+
+    def scripted_maybe(self, generation):
+        if maybe_script:
+            step = maybe_script.pop(0)
+            if step is not None:
+                return step
+        return real_maybe(self, generation)
+
+    def scripted_start_aux(self, name, target):
+        if start_aux_script:
+            step = start_aux_script.pop(0)
+            if isinstance(step, BaseException):
+                raise step
+        return real_start_aux(self, name, target)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_maybe_start_orphan_reaper",
+        scripted_maybe)
+    monkeypatch.setattr(
+        SidecarSupervisor, "_start_aux_thread",
+        scripted_start_aux)
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    dead_root = spawn()
+    dead_root.kill()
+    assert dead_root.wait(timeout=5) == -signal.SIGKILL
+    serving = spawn()
+
+    def make_sup(orphan_child):
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        with sup._lock:
+            sup._state = SupervisorState.FAILED
+            sup._child = _Child(proc=serving, token="")
+            sup._spawning_child = None
+            sup._survivors = [orphan_child]
+            sup._monitor = None
+        sup._capture_supervised_trees = lambda: None
+        return sup
+
+    def handoff(sup, maybe, script):
+        maybe_script.clear()
+        maybe_script.extend(maybe)
+        land_script.clear()
+        land_script.extend(script)
+        # The aux consumes the scripts asynchronously
+        # after this returns; they are cleared at the
+        # next handoff, never here.
+        sup._stand_orphan_reaper_or_handoff(
+            sup._generation)
+
+    def killer(proc, extra=None):
+        def kill():
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            if extra is not None:
+                extra()
+        return kill
+
+    def lander(sup, child):
+        def land():
+            with sup._lock:
+                if child not in sup._survivors:
+                    sup._survivors.append(child)
+        return land
+
+    try:
+        # Concurrent-registration face: the aux
+        # stands over a live orphan whose reaper
+        # start fails transiently; on the next loop
+        # the held orphan dies during the retire
+        # verdict while a second live orphan
+        # registers concurrently. The aux must not
+        # retire over it: the confirm read judges
+        # the new candidate, keeps the aux standing
+        # and the reaper then reaps it. The serving
+        # child stays untouched.
+        orphan1 = spawn()
+        sup = make_sup(_Child(proc=orphan1, token=""))
+        orphan2 = spawn()
+        orphan2_child = _Child(proc=orphan2, token="")
+        handoff(sup, [False, False],
+                [None, None,
+                 killer(orphan1, lander(sup, orphan2_child)),
+                 None])
+        assert wait_until(
+            lambda: orphan2.poll() is not None,
+            timeout_s=10.0), (
+            "orphan handoff aux retired over a live "
+            "orphan registered after its registry "
+            "snapshot")
+        assert serving.poll() is None, (
+            "orphan handoff killed the serving child")
+        assert wait_until(
+            lambda: sup._monitor is None
+            or not sup._monitor.is_alive(),
+            timeout_s=10.0), (
+            "orphan reaper monitor did not settle")
+        # Healed clean face: the held orphan dies
+        # during the retire verdict and nothing
+        # registers; the aux retires with no monitor
+        # instead of wedging on the extra read.
+        orphan1 = spawn()
+        sup = make_sup(_Child(proc=orphan1, token=""))
+        handoff(sup, [False, False],
+                [None, None, killer(orphan1)])
+        assert wait_until(
+            lambda: not sup._aux_threads,
+            timeout_s=10.0), (
+            "orphan handoff aux wedged over a truly "
+            "dead tree")
+        assert sup._monitor is None, (
+            "orphan handoff stood a monitor over a "
+            "truly dead tree")
+        # Dead-new-candidate face: a concurrent
+        # registration of only an already-dead
+        # survivor doubts nothing.
+        orphan1 = spawn()
+        sup = make_sup(_Child(proc=orphan1, token=""))
+        dead_child = _Child(proc=dead_root, token="")
+        handoff(sup, [False, False],
+                [None, None,
+                 killer(orphan1, lander(sup, dead_child)),
+                 None])
+        assert wait_until(
+            lambda: not sup._aux_threads,
+            timeout_s=10.0), (
+            "orphan handoff aux wedged over a dead "
+            "confirm-only candidate")
+        assert sup._monitor is None, (
+            "orphan handoff stood a monitor over a "
+            "dead confirm-only candidate")
+        # Confirm-failure face: a confirm-only live
+        # candidate whose verdict fails is doubt on
+        # the 164B terms, never a retire; once the
+        # verdict heals the standing aux hands it to
+        # the reaper.
+        orphan1 = spawn()
+        sup = make_sup(_Child(proc=orphan1, token=""))
+        other = spawn()
+        other_child = _Child(proc=other, token="")
+        verdict_failures[other.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        handoff(sup, [False, False],
+                [None, None,
+                 killer(orphan1, lander(sup, other_child)),
+                 None, None, None])
+        verdict_failures.clear()
+        assert wait_until(
+            lambda: other.poll() is not None,
+            timeout_s=15.0), (
+            "orphan handoff aux retired over a "
+            "failed confirm-only verdict")
+        assert serving.poll() is None, (
+            "orphan handoff killed the serving child")
+        assert wait_until(
+            lambda: sup._monitor is None
+            or not sup._monitor.is_alive(),
+            timeout_s=10.0), (
+            "orphan reaper monitor did not settle")
+        # Fence face: a live candidate registering
+        # while the generation fence moves is the
+        # superseding actor's ownership; the confirm
+        # must not keep this handoff standing beside
+        # it. Restoring the fence stands the reaper
+        # over the same candidate, so the face is
+        # the fence, not a dead candidate.
+        orphan1 = spawn()
+        sup = make_sup(_Child(proc=orphan1, token=""))
+        generation = sup._generation
+        third = spawn()
+        third_child = _Child(proc=third, token="")
+
+        def land_third_fenced():
+            with sup._lock:
+                if third_child not in sup._survivors:
+                    sup._survivors.append(third_child)
+                sup._generation = generation + 1
+
+        handoff(sup, [False, False],
+                [None, None,
+                 killer(orphan1, land_third_fenced)])
+        assert wait_until(
+            lambda: not sup._aux_threads,
+            timeout_s=10.0), (
+            "orphan handoff aux kept standing beside "
+            "the superseding actor")
+        assert third.poll() is None, (
+            "orphan handoff reaped the superseding "
+            "actor's orphan")
+        assert sup._monitor is None, (
+            "orphan handoff stood a reaper beside "
+            "the superseding actor")
+        with sup._lock:
+            sup._generation = generation
+        handoff(sup, [], [])
+        assert wait_until(
+            lambda: third.poll() is not None,
+            timeout_s=10.0), (
+            "orphan handoff read clean over the "
+            "live candidate once the fence restored")
+        assert serving.poll() is None, (
+            "orphan handoff killed the serving child")
+        assert wait_until(
+            lambda: sup._monitor is None
+            or not sup._monitor.is_alive(),
+            timeout_s=10.0), (
+            "orphan reaper monitor did not settle")
+        # Interruption face: the still-owed retry
+        # gate shares the retire verdict; a
+        # BaseException confirm failure there is not
+        # doubt to swallow.
+        orphan1 = spawn()
+        sup = make_sup(_Child(proc=orphan1, token=""))
+        fourth = spawn()
+        fourth_child = _Child(proc=fourth, token="")
+        verdict_failures[fourth.pid] = [
+            KeyboardInterrupt(
+                "injected confirm interruption"), None]
+        start_aux_script.clear()
+        start_aux_script.append(RuntimeError(
+            "injected aux start failure"))
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                handoff(sup, [False],
+                        [None,
+                         killer(
+                             orphan1,
+                             lander(sup, fourth_child)),
+                         None])
+        finally:
+            start_aux_script.clear()
+            verdict_failures.clear()
+        assert fourth.poll() is None, (
+            "orphan handoff reaped over a confirm "
+            "interruption")
+    finally:
+        land_script.clear()
+        maybe_script.clear()
+        start_aux_script.clear()
+        verdict_failures.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

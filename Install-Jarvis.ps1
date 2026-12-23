@@ -1348,6 +1348,35 @@ function Assert-SafeInstallDir([string]$Path) {
   # 相等即拒；专用子目录（Subtitle Edit\
   # JarvisData、Buzz\JarvisData）与普通同名目录
   # 照常放行。
+  # 音乐库管理与标签工具数据根精确同拒（第二百二十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 226C 拒字幕编辑与转写工具数据根，但音乐库管理与
+  # 标签工具数据根 %APPDATA%\MusicBee
+  # （MusicBee 设置、库偏好与插件）、%APPDATA%\Mp3tag
+  # （Mp3tag 标准安装配置文件夹）、
+  # %APPDATA%\MusicBrainz（Picard.ini 设置）与
+  # %LOCALAPPDATA%\Strawberry（Strawberry 收藏
+  # 封面与库数据）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删音乐库
+  # 管理与标签工具设置、库数据、插件与封面，再无
+  # 恢复。精确相等即拒；专用子目录（MusicBee\
+  # JarvisData、Strawberry\JarvisData）与普通同名
+  # 目录照常放行。
+  # RSS订阅阅读器数据根精确同拒（第二百二十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 227C 拒音乐库管理与标签工具数据根，但 RSS 订阅
+  # 阅读器数据根 %APPDATA%\Fluent Reader
+  # （Fluent Reader 订阅与阅读状态）、
+  # %LOCALAPPDATA%\RSS Guard 5（RSS Guard 用户
+  # 数据、配置与数据库）、%LOCALAPPDATA%\QuiteRss
+  # （QuiteRSS feeds.db 订阅数据库）与
+  # %LOCALAPPDATA%\FeedDemon（FeedDemon 订阅与
+  # Watches 数据）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删 RSS
+  # 订阅阅读器订阅、阅读状态、配置与数据库，再无
+  # 恢复。精确相等即拒；专用子目录（Fluent Reader\
+  # JarvisData、RSS Guard 5\JarvisData）与普通同名
+  # 目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1708,7 +1737,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Subtitle Edit" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aegisub" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Gaupol" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Buzz" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Buzz" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MusicBee" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Mp3tag" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MusicBrainz" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Strawberry" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Fluent Reader" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RSS Guard 5" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "QuiteRss" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FeedDemon" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3104,6 +3141,35 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 相等即拒；专用子目录（Subtitle Edit\
   # JarvisData、Buzz\JarvisData）与普通同名目录
   # 照常放行。
+  # 音乐库管理与标签工具数据根精确同拒（第二百二十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 226C 拒字幕编辑与转写工具数据根，但音乐库管理与
+  # 标签工具数据根 %APPDATA%\MusicBee
+  # （MusicBee 设置、库偏好与插件）、%APPDATA%\Mp3tag
+  # （Mp3tag 标准安装配置文件夹）、
+  # %APPDATA%\MusicBrainz（Picard.ini 设置）与
+  # %LOCALAPPDATA%\Strawberry（Strawberry 收藏
+  # 封面与库数据）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删音乐库
+  # 管理与标签工具设置、库数据、插件与封面，再无
+  # 恢复。精确相等即拒；专用子目录（MusicBee\
+  # JarvisData、Strawberry\JarvisData）与普通同名
+  # 目录照常放行。
+  # RSS订阅阅读器数据根精确同拒（第二百二十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 227C 拒音乐库管理与标签工具数据根，但 RSS 订阅
+  # 阅读器数据根 %APPDATA%\Fluent Reader
+  # （Fluent Reader 订阅与阅读状态）、
+  # %LOCALAPPDATA%\RSS Guard 5（RSS Guard 用户
+  # 数据、配置与数据库）、%LOCALAPPDATA%\QuiteRss
+  # （QuiteRSS feeds.db 订阅数据库）与
+  # %LOCALAPPDATA%\FeedDemon（FeedDemon 订阅与
+  # Watches 数据）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删 RSS
+  # 订阅阅读器订阅、阅读状态、配置与数据库，再无
+  # 恢复。精确相等即拒；专用子目录（Fluent Reader\
+  # JarvisData、RSS Guard 5\JarvisData）与普通同名
+  # 目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -3464,7 +3530,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Subtitle Edit" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aegisub" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Gaupol" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Buzz" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Buzz" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MusicBee" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Mp3tag" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MusicBrainz" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Strawberry" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Fluent Reader" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RSS Guard 5" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "QuiteRss" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FeedDemon" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

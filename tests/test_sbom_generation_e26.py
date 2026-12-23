@@ -131,7 +131,7 @@ def test_verify_fails_when_notice_file_property_stripped(tmp_path):
         kept = [p for p in props if p["name"] != "liuhao:notice-file"]
         stripped += len(props) - len(kept)
         component["properties"] = kept
-    assert stripped == 16  # rakazo 9 + openmausbot 7 模块
+    assert stripped == 18  # rakazo 10 + openmausbot 8 模块 (ci-as 2026-12-23)
     tampered = tmp_path / "sbom.json"
     tampered.write_text(json.dumps(data), encoding="utf-8")
     assert gen.verify(tampered) == 1

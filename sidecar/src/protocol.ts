@@ -415,6 +415,8 @@ export const METHOD_SCHEMAS: Record<
   "connections.status": opMethod(1),
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
+  "data.market_intel": opMethod(1),
+  "intel.graph_summary": opMethod(1),
   "activity.rows": opMethod(1),
   "team.reconcile": opMethod(1),
   "voice.vad": opMethod(1),

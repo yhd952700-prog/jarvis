@@ -3590,6 +3590,36 @@
     "sbom_component_name": "paperclip/dual-engine-skill-library-judgement",
     "type": "upstream_core_port",
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/data_ops/market_intel.py Python judgement deleted (market intel digest verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, entry titles/urls/sources/summaries/topic names/keywords/Space text never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-market-intel-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS market-intel judgement preserved (space/entries/topics/limit gates, foreign-Space drop, blank-title skip, normalized-title dedupe, topic matching, summary truncation, limit slice, digest markdown line plan).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/market-intel-judgement.ts (IPC data.market_intel; Python adapter src/dual_engine/market_intel_judgement.py + src/data_ops/market_intel.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-market-intel-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/intelligence/graph_summary_memory.py Python judgement deleted (graph/summary/memory verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, subjects/predicates/objects/sentence text/source refs/entry ids and text/Space text never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-graph-summary-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS graph-summary judgement preserved (space gates, cross-Space drop, triple field and validity-window classification, sentence scoring and cap slice, duplicate grouping and expiry listing).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/graph-summary-judgement.ts (IPC intel.graph_summary; Python adapter src/dual_engine/graph_summary_judgement.py + src/intelligence/graph_summary_memory.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-graph-summary-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 }
   ],
   "date": "2026-12-19",

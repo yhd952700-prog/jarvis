@@ -3109,3 +3109,25 @@ SOFTWARE.
   refused); JARVIS skill-library-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/market-intel-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC data.market_intel
+  under the caller true Space envelope, blank claim global_legacy
+  (payload space_id/market_intel_space_id cross-space claim
+  refused); JARVIS market-intel-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/graph-summary-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC intel.graph_summary
+  under the caller true Space envelope, invalid claim global_legacy
+  (payload space_id/graph_summary_space_id cross-space claim
+  refused); JARVIS graph-summary-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).

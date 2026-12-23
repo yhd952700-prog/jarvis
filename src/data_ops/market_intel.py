@@ -7,6 +7,18 @@ opinion_monitor 为 A 保留权威。真缺口是跨源汇编：本
 关键词标记与摘要汇编，来源归属逐条保留（证据链口径），
 不抓取、不扩源、不接付费/登录渠道（H）。混入他 Space
 条目丢弃计数 fail-closed。
+
+判定唯一权威是 TS 核心 ``data.market_intel``
+（sidecar/src/market-intel-judgement.ts，双引擎 227 批 A）：
+space/entries/topics/limit 门、他 Space 丢弃、空标题跳过、
+规范化标题去重、主题标记、摘要截断、limit 切片与摘要
+markdown 行计划全归 TS；本模块只按旧序探针并提取 typed
+facts（真值/等值/子串布尔、计数、limit 十进制文本、规范化
+标题不透明身份索引），条目标题/url/来源/摘要、主题名、
+关键词与 Space 原文不进 IPC、本地回填。标题规范化（regex）
+与关键词子串探针留 Python。信封为调用方真 Space；空 Space
+主张走 global_legacy 信封由 TS 裁定旧拒绝。核心不可用抛错
+fail-closed，绝不编造摘要判定。冷路径（gateway/data_api）。
 """
 from __future__ import annotations
 
@@ -22,11 +34,10 @@ class IntelError(ValueError):
     """市场情报非法请求（fail-closed）。"""
 
 
-def _require_space(space_id: Any) -> str:
-    space = str(space_id or "").strip()
-    if not space:
-        raise IntelError("必须带 space_id（Space 隔离，fail-closed）")
-    return space
+def _judge(envelope: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.market_intel_judgement import judge
+
+    return judge("market_intel", envelope, params)
 
 
 def _norm_title(title: str) -> str:
@@ -38,55 +49,137 @@ def build_digest(*, space_id: str,
                  topics: dict[str, list[str]] | None = None,
                  limit: int = 50) -> dict[str, Any]:
     """汇编情报摘要：去重（规范化标题）+ 主题标记 + 来源保留。"""
-    space = _require_space(space_id)
-    if not isinstance(entries, list) or len(entries) > MAX_ENTRIES:
+    from src.dual_engine.market_intel_judgement import GLOBAL_SPACE
+
+    space = str(space_id or "").strip()
+    envelope = space if space else GLOBAL_SPACE
+    verdict = _judge(envelope, {
+        "phase": "space", "space_blank": not space})
+    if verdict.get("action") == "refuse_space":
+        raise IntelError("必须带 space_id（Space 隔离，fail-closed）")
+    entries_is_list = isinstance(entries, list)
+    verdict = _judge(envelope, {
+        "phase": "entries_gate",
+        "entries_is_list": entries_is_list,
+        "entries_len": len(entries) if entries_is_list else 0,
+    })
+    if verdict.get("action") == "refuse_entries":
         raise IntelError("entries 须为列表且不超过上限")
     topic_map = topics or {}
-    if not isinstance(topic_map, dict) or len(topic_map) > MAX_TOPICS:
+    topics_is_dict = isinstance(topic_map, dict)
+    verdict = _judge(envelope, {
+        "phase": "topics_gate",
+        "topics_is_dict": topics_is_dict,
+        "topics_len": len(topic_map) if topics_is_dict else 0,
+    })
+    if verdict.get("action") == "refuse_topics":
         raise IntelError("topics 须为 dict 且不超过上限")
-    if not isinstance(limit, int) or limit < 1:
+    limit_is_int = isinstance(limit, int)
+    verdict = _judge(envelope, {
+        "phase": "limit_gate",
+        "limit_is_int": limit_is_int,
+        "limit_below_one": bool(limit < 1) if limit_is_int else None,
+    })
+    if verdict.get("action") == "refuse_limit":
         raise IntelError("limit 须为正整数")
-    seen: set[str] = set()
-    items: list[dict[str, Any]] = []
-    duplicates = foreign = 0
-    for entry in entries:
+
+    rows: list[dict[str, Any]] = []
+    refills: list[dict[str, Any]] = []
+    identity: dict[str, int] = {}
+    seen_staging: set[int] = set()
+    for entry_index, entry in enumerate(entries):
         if not isinstance(entry, dict):
-            raise IntelError("entries 每条须为 dict")
+            rows.append({"is_dict": False})
+            break
         owner = str(entry.get("space_id") or "").strip()
-        if owner and owner != space:
-            foreign += 1
+        foreign_staging = bool(owner != space) if owner else False
+        row: dict[str, Any] = {
+            "is_dict": True,
+            "entry_index": entry_index,
+            "owner_nonempty": bool(owner),
+            "owner_eq_space": (
+                not foreign_staging if owner else None),
+            "title_nonempty": False,
+            "title_id": -1,
+            "topic_matches": [],
+            "source_nonempty": False,
+            "summary_nonempty": False,
+        }
+        rows.append(row)
+        if owner and foreign_staging:
             continue
         title = str(entry.get("title") or "").strip()
         if not title:
             continue
+        row["title_nonempty"] = True
         key = _norm_title(title)
-        if key in seen:
-            duplicates += 1
+        if key not in identity:
+            identity[key] = len(identity)
+        row["title_id"] = identity[key]
+        if row["title_id"] in seen_staging:
             continue
-        seen.add(key)
+        seen_staging.add(row["title_id"])
         summary = str(entry.get("summary") or "").strip()
         haystack = f"{title} {summary}".lower()
-        matched = [name for name, keywords in topic_map.items()
-                   if any(str(kw).lower() in haystack
-                          for kw in (keywords or []) if str(kw).strip())]
-        items.append({
+        names: list[Any] = []
+        matches: list[bool] = []
+        for name, keywords in topic_map.items():
+            names.append(name)
+            matches.append(any(
+                str(kw).lower() in haystack
+                for kw in (keywords or []) if str(kw).strip()))
+        row["topic_matches"] = matches
+        url = str(entry.get("url") or "").strip()
+        source = str(entry.get("source") or "").strip()
+        row["source_nonempty"] = bool(source)
+        row["summary_nonempty"] = bool(summary)
+        refills.append({
+            "entry_index": entry_index,
             "title": title,
-            "url": str(entry.get("url") or "").strip(),
-            "source": str(entry.get("source") or "").strip(),
-            "summary": summary[:500],
-            "topics": matched,
+            "url": url,
+            "source": source,
+            "summary": summary,
+            "names": names,
         })
-    kept = items[:limit]
+    by_index = {item["entry_index"]: item for item in refills}
+    verdict = _judge(envelope, {
+        "phase": "digest",
+        "rows": rows,
+    })
+    if verdict.get("action") == "refuse_entry":
+        raise IntelError("entries 每条须为 dict")
+    slice_verdict = _judge(envelope, {
+        "phase": "slice",
+        "limit_text": str(int.__int__(limit)),
+        "item_count": len(verdict["items"]),
+    })
+    kept_plans = verdict["items"][:slice_verdict["kept"]]
+    summary_limit = verdict["summary_limit"]
+    items: list[dict[str, Any]] = []
+    for plan in kept_plans:
+        refill = by_index[plan["entry_index"]]
+        items.append({
+            "title": refill["title"],
+            "url": refill["url"],
+            "source": refill["source"],
+            "summary": refill["summary"][:summary_limit],
+            "topics": [refill["names"][index]
+                       for index in plan["topics"]],
+        })
     lines = [f"# 市场情报摘要（{space}）", ""]
-    for item in kept:
-        tag = f" [{'、'.join(item['topics'])}]" if item["topics"] else ""
-        src = f"（来源：{item['source']}）" if item["source"] else ""
+    for item, plan in zip(items, kept_plans, strict=True):
+        tag = f" [{'、'.join(item['topics'])}]" if plan["has_tag"] else ""
+        src = f"（来源：{item['source']}）" if plan["has_source"] else ""
         lines.append(f"- {item['title']}{tag}{src}")
-        if item["summary"]:
+        if plan["has_summary"]:
             lines.append(f"  {item['summary']}")
+    finish = _judge(envelope, {
+        "phase": "finish", "total_in": len(entries)})
     return {
-        "space_id": space, "total_in": len(entries),
-        "kept": len(kept), "duplicates_dropped": duplicates,
-        "foreign_dropped": foreign, "items": kept,
+        "space_id": space, "total_in": finish["total_in"],
+        "kept": slice_verdict["kept"],
+        "duplicates_dropped": verdict["duplicates_dropped"],
+        "foreign_dropped": verdict["foreign_dropped"],
+        "items": items,
         "digest_markdown": "\n".join(lines) + "\n",
     }

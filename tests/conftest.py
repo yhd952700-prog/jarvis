@@ -5211,3 +5211,45 @@ def _skill_library_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _market_intel_ts_core(monkeypatch):
+    """Market intel judgement sole authority
+    is the TS core (dual227 A): inject the explicit
+    resident test transport so market intel
+    tests judge through
+    sidecar/src/market-intel-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.market_intel_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _graph_summary_ts_core(monkeypatch):
+    """Graph summary judgement sole authority
+    is the TS core (dual228 A): inject the explicit
+    resident test transport so graph summary
+    tests judge through
+    sidecar/src/graph-summary-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.graph_summary_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

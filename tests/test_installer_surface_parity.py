@@ -15613,3 +15613,209 @@ def test_subtitle_editing_transcription_tool_data_roots_rejected_all_faces() -> 
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，字幕编辑与转写工具"
         "数据根数据目录被绕过")
+
+
+
+
+def test_music_library_tagging_tool_data_roots_rejected_all_faces() -> None:
+    """227C: music library/tagging roots, all faces.
+
+    %APPDATA%\\MusicBee (MusicBee settings, library
+    preferences and plugins), %APPDATA%\\Mp3tag
+    (Mp3tag standard-install configuration folder),
+    %APPDATA%\\MusicBrainz (Picard.ini settings) and
+    %LOCALAPPDATA%\\Strawberry (Strawberry collection
+    covers and library data) are in no exact set on
+    any face. Chosen as program, data or backup dir,
+    recursive deletion removes music library and
+    tagging tool settings, library data, plugins and
+    covers, with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百二十七批 C" in text, (
+            f"{face} 音乐库管理与标签工具数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\musicbee",
+        "c:\\users\\u\\appdata\\roaming\\mp3tag",
+        "c:\\users\\u\\appdata\\roaming\\musicbrainz",
+        "c:\\users\\u\\appdata\\local\\strawberry",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\MusicBee")
+    assert is_root(roaming + "\\Mp3tag\\")
+    assert is_root(roaming + "\\MusicBrainz")
+    assert is_root(local + "\\Strawberry")
+    assert not is_root(roaming + "\\MusicBee\\JarvisData")
+    assert not is_root(local + "\\Strawberry\\JarvisData")
+    assert not is_root("D:\\Mp3tag")
+    assert not is_root("D:\\MusicBrainz")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "MusicBee"),
+        ("{userappdata}", "Mp3tag"),
+        ("{userappdata}", "MusicBrainz"),
+        ("{localappdata}", "Strawberry"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺音乐库管理与标签工具"
+                f"数据根 {const} {leaf}")
+        assert "音乐库管理与标签工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "MusicBee"),
+        ("APPDATA", "Mp3tag"),
+        ("APPDATA", "MusicBrainz"),
+        ("LOCALAPPDATA", "Strawberry"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺音乐库管理与标签工具"
+                f"数据根 {env} {leaf}")
+        assert "音乐库管理与标签工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百二十七批 C" in macro
+    for var, leaf in (
+            ("$R3", "MusicBee"),
+            ("$R3", "Mp3tag"),
+            ("$R3", "MusicBrainz"),
+            ("$R4", "Strawberry")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 音乐库管理与标签工具数据根宏缺 {var} {leaf}")
+    assert "音乐库管理与标签工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，音乐库管理与标签工具"
+        "数据根数据目录被绕过")
+
+
+def test_rss_feed_reader_data_roots_rejected_all_faces() -> None:
+    """228C: RSS feed reader data roots, all faces.
+
+    %APPDATA%\\Fluent Reader (Fluent Reader
+    subscriptions and reading state),
+    %LOCALAPPDATA%\\RSS Guard 5 (RSS Guard user
+    data, config and database),
+    %LOCALAPPDATA%\\QuiteRss (QuiteRSS feeds.db
+    subscription database) and
+    %LOCALAPPDATA%\\FeedDemon (FeedDemon
+    subscriptions and watches data) are in no exact
+    set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes RSS feed
+    reader subscriptions, reading state, config and
+    databases, with no recovery. Reject exactly on
+    all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百二十八批 C" in text, (
+            f"{face} RSS订阅阅读器数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\fluent reader",
+        "c:\\users\\u\\appdata\\local\\rss guard 5",
+        "c:\\users\\u\\appdata\\local\\quiterss",
+        "c:\\users\\u\\appdata\\local\\feeddemon",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\Fluent Reader")
+    assert is_root(local + "\\RSS Guard 5\\")
+    assert is_root(local + "\\QuiteRss")
+    assert is_root(local + "\\FeedDemon")
+    assert not is_root(roaming + "\\Fluent Reader\\JarvisData")
+    assert not is_root(local + "\\RSS Guard 5\\JarvisData")
+    assert not is_root("D:\\QuiteRss")
+    assert not is_root("D:\\FeedDemon")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Fluent Reader"),
+        ("{localappdata}", "RSS Guard 5"),
+        ("{localappdata}", "QuiteRss"),
+        ("{localappdata}", "FeedDemon"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺RSS订阅阅读器"
+                f"数据根 {const} {leaf}")
+        assert "RSS订阅阅读器数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Fluent Reader"),
+        ("LOCALAPPDATA", "RSS Guard 5"),
+        ("LOCALAPPDATA", "QuiteRss"),
+        ("LOCALAPPDATA", "FeedDemon"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺RSS订阅阅读器"
+                f"数据根 {env} {leaf}")
+        assert "RSS订阅阅读器数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百二十八批 C" in macro
+    for var, leaf in (
+            ("$R3", "Fluent Reader"),
+            ("$R4", "RSS Guard 5"),
+            ("$R4", "QuiteRss"),
+            ("$R4", "FeedDemon")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI RSS订阅阅读器数据根宏缺 {var} {leaf}")
+    assert "RSS订阅阅读器数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，RSS订阅阅读器"
+        "数据根数据目录被绕过")

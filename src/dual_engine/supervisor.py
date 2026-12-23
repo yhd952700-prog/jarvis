@@ -8917,8 +8917,7 @@ class SidecarSupervisor:
                     or (self._monitor is not None
                         and self._monitor.is_alive()))
 
-        def orphan_snapshot(
-                ) -> tuple[bool | None, list[_Child]]:
+        def orphan_snapshot() -> tuple[bool | None, list[_Child]]:
             """(stands, judged candidates).
 
             True: retry; False: settled; None: fenced.
@@ -8950,7 +8949,60 @@ class SidecarSupervisor:
                 return True, survivors
 
         def orphan_stands() -> bool | None:
-            return orphan_snapshot()[0]
+            stands, held_candidates = orphan_snapshot()
+            if stands is not False:
+                return stands
+            # Clean-candidate confirm (228B): 221B
+            # confirmed this handoff's synchronous
+            # retire gate below with a second registry
+            # read, but the aux's own retire gate --
+            # this verdict at the handoff loop top,
+            # shared with the aux-start still-owed
+            # retry gate -- still took one registry
+            # snapshot as the whole candidate set.
+            # Registration runs concurrently
+            # (containment survivor appends), so a
+            # live orphan could register after the
+            # snapshot above and before the clean
+            # answer landed; the aux then retired (or
+            # the start retry stood down) with no
+            # orphan reaper standing over it, beside
+            # the serving child this face exists to
+            # spare. A clean candidate confirms with
+            # a second registry read and judges only
+            # the candidates that read alone shows, on
+            # the same terms as the first: a proven
+            # live new candidate keeps the handoff
+            # standing, a failed confirm verdict is
+            # doubt and reads standing on the 164B
+            # terms above, and a dead new candidate
+            # doubts nothing, so the aux still retires
+            # once the tree is truly dead. The confirm
+            # read re-checks the orphan fence: a fence
+            # that moved meanwhile is the superseding
+            # actor's ownership, never a reason to
+            # keep this handoff standing beside it.
+            # Held candidates cannot revive between
+            # the reads: a dead candidate's tree
+            # cannot spawn, and its pump handles were
+            # fixed before it could stand in the
+            # registry. BaseException propagates.
+            with self._lock:
+                if orphan_fenced_locked():
+                    return None
+                confirm = list(self._survivors)
+            held = {id(c) for c in held_candidates}
+            try:
+                return any(
+                    self._survivor_alive(candidate)
+                    for candidate in confirm
+                    if id(candidate) not in held)
+            except Exception:
+                logger.exception(
+                    "dual-engine orphan survivor "
+                    "aux confirm verdict failed; "
+                    "retrying")
+                return True
 
         stands, held_candidates = orphan_snapshot()
         if stands is None:
@@ -10131,18 +10183,68 @@ class SidecarSupervisor:
                                     confirm_only)):
                             self._stop_event.wait(0.05)
                             continue
+                        # Landing-lock re-check (227B):
+                        # 226B made the resume landing
+                        # lock refuse to clear over a
+                        # survivor registered during
+                        # its confirm verdict itself,
+                        # but this cleanup landing lock
+                        # still checked only the
+                        # generation, so a live orphan
+                        # registering after the confirm
+                        # read above -- during the
+                        # standing / pump verdict --
+                        # had its registry entry wiped
+                        # by the clear below and stood
+                        # ownerless under the landed
+                        # truth. The landing lock
+                        # re-checks the cleanup / FAILED
+                        # fence and refuses to clear
+                        # over any survivor or child
+                        # outside the held-plus-confirm
+                        # known set; a fenced landing
+                        # re-reads at the loop top under
+                        # its own semantics and keeps
+                        # reaping the late candidate
+                        # instead of landing over it,
+                        # and a dead late candidate is
+                        # judged there and doubts
+                        # nothing, so the landing still
+                        # lands once the tree is truly
+                        # dead.
+                        known = held | {
+                            id(c) for c in confirm
+                            if c is not None}
                         with self._lock:
                             if generation != self._generation:
                                 return
-                            preserve = (
-                                self._cleanup_preserve_failed)
-                            self._cleanup_survivor_only = False
-                            self._recovery_blocked_by_survivor = False
-                            self._child = None
-                            self._survivors = []
-                            self._monitor = None
-                            if not preserve:
-                                self._last_error = None
+                            fenced = (
+                                not self
+                                ._cleanup_survivor_only
+                                or self._state
+                                is not SupervisorState
+                                .FAILED
+                                or (self._child is not None
+                                    and id(self._child)
+                                    not in known)
+                                or any(
+                                    id(c) not in known
+                                    for c in self._survivors))
+                            if not fenced:
+                                preserve = (
+                                    self
+                                    ._cleanup_preserve_failed)
+                                self._cleanup_survivor_only = (
+                                    False)
+                                self._recovery_blocked_by_survivor = False
+                                self._child = None
+                                self._survivors = []
+                                self._monitor = None
+                                if not preserve:
+                                    self._last_error = None
+                        if fenced:
+                            self._stop_event.wait(0.05)
+                            continue
                         # Stop intent stands: honest STOPPED, no
                         # respawn. A preserved failed start goes
                         # back to FAILED (manual restart truth)

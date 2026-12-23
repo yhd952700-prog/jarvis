@@ -3531,6 +3531,46 @@ begin
       '\Gaupol') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Buzz') or
+    { 音乐库管理与标签工具数据根精确同拒（第二百二十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\MusicBee（MusicBee 设置、库偏好
+      与插件）、%APPDATA%\Mp3tag（Mp3tag 标准
+      安装配置文件夹）、%APPDATA%\MusicBrainz
+      （Picard.ini 设置）与
+      %LOCALAPPDATA%\Strawberry（Strawberry
+      收藏封面与库数据）本身三面零覆盖——卸载递归
+      删连带删音乐库管理与标签工具设置、库数据、
+      插件与封面，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MusicBee') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Mp3tag') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MusicBrainz') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Strawberry') or
+    { RSS订阅阅读器数据根精确同拒（第二百二十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Fluent Reader（Fluent Reader
+      订阅与阅读状态）、%LOCALAPPDATA%\RSS Guard 5
+      （RSS Guard 用户数据、配置与数据库）、
+      %LOCALAPPDATA%\QuiteRss（QuiteRSS feeds.db
+      订阅数据库）与 %LOCALAPPDATA%\FeedDemon
+      （FeedDemon 订阅与 Watches 数据）本身三面
+      零覆盖——卸载递归删连带删 RSS 订阅阅读器
+      订阅、阅读状态、配置与数据库，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Fluent Reader') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\RSS Guard 5') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\QuiteRss') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\FeedDemon') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5262,6 +5302,46 @@ begin
       '\Gaupol') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Buzz') or
+    { 音乐库管理与标签工具数据根精确同拒（第二百二十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\MusicBee（MusicBee 设置、库偏好
+      与插件）、%APPDATA%\Mp3tag（Mp3tag 标准
+      安装配置文件夹）、%APPDATA%\MusicBrainz
+      （Picard.ini 设置）与
+      %LOCALAPPDATA%\Strawberry（Strawberry
+      收藏封面与库数据）本身三面零覆盖——卸载递归
+      删连带删音乐库管理与标签工具设置、库数据、
+      插件与封面，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MusicBee') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Mp3tag') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MusicBrainz') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Strawberry') or
+    { RSS订阅阅读器数据根精确同拒（第二百二十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Fluent Reader（Fluent Reader
+      订阅与阅读状态）、%LOCALAPPDATA%\RSS Guard 5
+      （RSS Guard 用户数据、配置与数据库）、
+      %LOCALAPPDATA%\QuiteRss（QuiteRSS feeds.db
+      订阅数据库）与 %LOCALAPPDATA%\FeedDemon
+      （FeedDemon 订阅与 Watches 数据）本身三面
+      零覆盖——卸载递归删连带删 RSS 订阅阅读器
+      订阅、阅读状态、配置与数据库，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Fluent Reader') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\RSS Guard 5') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\QuiteRss') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\FeedDemon') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

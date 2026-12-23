@@ -1025,6 +1025,8 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-connections-status-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-connections-status-judgement'),
     ('rakazo-computer-status-judgement', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-computer-status-judgement'),
     ('paperclip-skill-library-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-skill-library-judgement'),
+    ('paperclip-graph-summary-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-graph-summary-judgement'),
+    ('paperclip-market-intel-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-market-intel-judgement'),
     ('openmausbot-activity-rows-judgement', 'a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11', 'Apache-2.0', 'upstream_core_port', 'append', 'openmausbot/dual-engine-activity-rows-judgement'),
     ('paperclip-team-reconcile-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-team-reconcile-judgement'),
     ('paperclip-causal-world-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-causal-world-judgement'),

@@ -1713,6 +1713,39 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\Buzz"
     StrCpy $R0 1
   ${EndIf}
+  ; 音乐库管理与标签工具数据根精确同拒（第二百二十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\MusicBee（MusicBee 设置、库偏好与插件）、
+  ; $R3\Mp3tag（Mp3tag 标准安装配置文件夹）、
+  ; $R3\MusicBrainz（Picard.ini 设置）与
+  ; $R4\Strawberry（Strawberry 收藏封面与库
+  ; 数据）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 音乐库管理与标签工具设置、库数据、插件与
+  ; 封面，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\MusicBee"
+  ${OrIf} ${DIR} == "$R3\Mp3tag"
+  ${OrIf} ${DIR} == "$R3\MusicBrainz"
+  ${OrIf} ${DIR} == "$R4\Strawberry"
+    StrCpy $R0 1
+  ${EndIf}
+  ; RSS订阅阅读器数据根精确同拒（第二百二十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Fluent Reader（Fluent Reader 订阅与阅读
+  ; 状态）、$R4\RSS Guard 5（RSS Guard 用户数据、
+  ; 配置与数据库）、$R4\QuiteRss（QuiteRSS
+  ; feeds.db 订阅数据库）与 $R4\FeedDemon
+  ; （FeedDemon 订阅与 Watches 数据）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删 RSS 订阅阅读器
+  ; 订阅、阅读状态、配置与数据库，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。环境根空串
+  ; 不误拒。
+  ${If} ${DIR} == "$R3\Fluent Reader"
+  ${OrIf} ${DIR} == "$R4\RSS Guard 5"
+  ${OrIf} ${DIR} == "$R4\QuiteRss"
+  ${OrIf} ${DIR} == "$R4\FeedDemon"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

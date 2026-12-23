@@ -34,8 +34,9 @@ def backend_truth():
     oauth_complete = {k for k, v in PROVIDERS.items()
                       if v.get("auth_method") == "oauth_authorization_code"
                       and v.get("authorize_url") and v.get("client_id_env")}
-    legacy_src = (ROOT / "src/integrations/connections.py").read_text(encoding="utf-8")
-    legacy = set(re.findall(r'"platform":\s*"([\w-]+)"', legacy_src))
+    # dual223 起状态条目为 _ENTRY_CONSTANTS 元组（数据），直接读真值
+    from src.integrations.connections import _ENTRY_CONSTANTS
+    legacy = {entry[0] for entry in _ENTRY_CONSTANTS}
     return PROVIDERS, set(ADAPTER_CLASS_NAMES), token_connect, oauth_complete, legacy
 
 # 前端 id -> 后端 id 别名（目录 id 历史名，后端 service_id 为准）

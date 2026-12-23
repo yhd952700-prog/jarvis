@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d4bdaebfa4c7be485ceadb218bb9cdca`, 167453 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `5d769ce713ce5a5fae06e8027b78e589`, 168670 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4980,9 +4980,31 @@ SOFTWARE.
   refused); JARVIS skill-library-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/market-intel-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC data.market_intel
+  under the caller true Space envelope, blank claim global_legacy
+  (payload space_id/market_intel_space_id cross-space claim
+  refused); JARVIS market-intel-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/graph-summary-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC intel.graph_summary
+  under the caller true Space envelope, invalid claim global_legacy
+  (payload space_id/graph_summary_space_id cross-space claim
+  refused); JARVIS graph-summary-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `6e79745c8dc4be2d9e64a9defb708837`, 401709 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `de69ab267327b7b97c61aa4ce888b4b8`, 405121 bytes, verbatim)
 
 ````json
 {
@@ -9869,6 +9891,52 @@ SOFTWARE.
             "src/gateway/skill_library.py"
       ],
       "wiring_status": "wired default on: skill library judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated market intel verdict)",
+      "jarvis_path": "src/dual_engine/market_intel_judgement.py",
+      "jarvis_paths": [
+            "src/dual_engine/market_intel_judgement.py",
+            "sidecar/src/market-intel-judgement.ts",
+            "src/data_ops/market_intel.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 227th batch A (2026-12-23): market intel digest verdicts moved to TS sole authority sidecar/src/market-intel-judgement.ts (IPC data.market_intel, true Space envelope, blank claim global_legacy); Python judgement in src/data_ops/market_intel.py deleted, adapter probes in old order and extracts typed facts only, entry titles/urls/sources/summaries/topic names/keywords/Space text never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/market-intel-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+            "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+            "src/data_ops/market_intel.py"
+      ],
+      "wiring_status": "wired default on: market intel judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated graph summary verdict)",
+          "jarvis_path": "src/dual_engine/graph_summary_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/graph_summary_judgement.py",
+                "sidecar/src/graph-summary-judgement.ts",
+                "src/intelligence/graph_summary_memory.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 228th batch A (2026-12-23): graph/summary/memory verdicts moved to TS sole authority sidecar/src/graph-summary-judgement.ts (IPC intel.graph_summary, true Space envelope, invalid claim global_legacy); Python judgement in src/intelligence/graph_summary_memory.py deleted, adapter probes in old order and extracts typed facts only, subjects/predicates/objects/sentence text/source refs/entry ids and text/Space text never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/graph-summary-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/intelligence/graph_summary_memory.py"
+          ],
+          "wiring_status": "wired default on: graph summary judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

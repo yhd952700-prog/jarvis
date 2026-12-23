@@ -97,7 +97,7 @@ def _classes(text: str) -> list[int]:
 
 
 def _refill_humanize(text: str, verdict: dict[str, Any],
-                    raw: Any) -> str:
+                     raw: Any) -> str:
     if verdict["empty"]:
         return str(raw or "")
     spaced = "".join(

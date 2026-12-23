@@ -458,6 +458,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "connections.status": _op_method(1),
     "computer.status": _op_method(1),
     "skill.library": _op_method(1),
+    "data.market_intel": _op_method(1),
+    "intel.graph_summary": _op_method(1),
     "activity.rows": _op_method(1),
     "team.reconcile": _op_method(1),
     "voice.vad": _op_method(1),

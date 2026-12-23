@@ -263,6 +263,8 @@ import { dispatchAdapterCatalog } from "./adapter-catalog-judgement.ts";
 import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
+import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchGraphSummary } from "./graph-summary-judgement.ts";
 import { dispatchActivityRows } from "./activity-rows-judgement.ts";
 import { dispatchTeamReconcile } from "./team-reconcile-judgement.ts";
 import { dispatchVad } from "./vad-judgement.ts";
@@ -765,6 +767,8 @@ async function dispatch(
     case "connections.status":
     case "computer.status":
     case "skill.library":
+    case "data.market_intel":
+    case "intel.graph_summary":
     case "activity.rows":
     case "team.reconcile":
     case "voice.vad":
@@ -2065,6 +2069,18 @@ async function dispatch(
                                               })
                                           : method === "skill.library"
                                             ? dispatchSkillLibrary({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "data.market_intel"
+                                            ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "intel.graph_summary"
+                                            ? dispatchGraphSummary({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

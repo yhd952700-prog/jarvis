@@ -194,6 +194,7 @@ def filter_records(
         if include
     ]
 
+
 def list_categories(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """分类面：每个分类下有多少技能（按展示分类聚合）。"""
     texts: List[str] = []
@@ -295,6 +296,7 @@ def compare_versions(installed: str, available: str) -> Optional[int]:
         "right": right,
     })
     return verdict["cmp"]
+
 
 def catalog_with_install_state(
     records: Optional[List[Dict[str, Any]]] = None,
