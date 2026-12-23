@@ -3394,7 +3394,203 @@
       "sbom_component_name": "paperclip/dual-engine-office-meeting-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-    }
+    },
+    {
+      "delete_old": "src/office/doc_comments.py Python judgement deleted (doc-comment input verdicts moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, space/doc/author/body/quote text never cross IPC, SQLite execution stays in Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-office-doc-comments-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS office-doc-comments judgement preserved (legacy probe order and short-circuits, strip before empty/length gates, bool page/offset refused, both offsets fetched before validation, order gate before quote fetch, falsy parent_id skips parent check).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/office-doc-comments-judgement.ts (IPC office.doc_comments; Python adapter src/dual_engine/office_doc_comments_judgement.py + src/office/doc_comments.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-office-doc-comments-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/life/study.py Python judgement deleted (study-card verdicts moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, space/deck/front/back text never cross IPC, JSON store execution stays in Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-life-study-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS life-study judgement preserved (legacy probe order and short-circuits, strip before empty gate with silent truncation, ten-character date slice with compact/ISO-week forms, bool quality passes, lapse never reads stored reps/interval, Python half-even round and NaN floor max).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/life-study-judgement.ts (IPC life.study; Python adapter src/dual_engine/life_study_judgement.py + src/life/study.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-life-study-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+    "delete_old": "src/data_ops/anomaly_rules.py Python judgement deleted (anomaly-rule verdicts moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, space/metric text never cross IPC, JSON cooldown ledger execution stays in Python, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-data-anomaly-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS data-anomaly judgement preserved (legacy probe order and short-circuits, NaN cooldown passes and never suppresses, non-finite points dropped before latest finite decides, z-score three-point and zero-std gates with overflow NaN never firing, bool points refused).",
+    "paths": [
+      "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/data-anomaly-judgement.ts (IPC data.anomaly; Python adapter src/dual_engine/data_anomaly_judgement.py + src/data_ops/anomaly_rules.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-data-anomaly-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+{
+    "delete_old": "src/data_ops/report_render.py Python judgement deleted (report verdicts moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, space/title/column/row text never cross IPC, Markdown/CSV/HTML rendering stays in Python, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-data-report-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS data-report judgement preserved (legacy probe order and short-circuits, columns/rows caps, unknown columns only when rows exist, blank-title fallback, all-numeric summary selection with Python float aggregate semantics, CSV formula-injection escape decision).",
+    "paths": [
+      "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/data-report-judgement.ts (IPC data.report; Python adapter src/dual_engine/data_report_judgement.py + src/data_ops/report_render.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-data-report-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+{
+    "delete_old": "src/common/topo_sort.py Python judgement deleted (topo verdicts moved to TS sole authority; adapter probes in old order staged per phase and extracts typed facts only, node names never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-topo-sort-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS topo-sort judgement preserved (legacy probe order and short-circuits, node shape and duplicate-conflict gates, external-predecessor filtering with dedupe, graphlib static_order batching and cycle report, best-effort blocked-tail order).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/topo-sort-judgement.ts (IPC topo.sort; Python adapter src/dual_engine/topo_sort_judgement.py + src/common/topo_sort.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-topo-sort-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/common/edge_readiness.py Python judgement deleted (edge readiness verdicts moved to TS sole authority; adapter probes in old order staged per phase and extracts typed facts only, licence name never crosses IPC (sha256), core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-edge-readiness-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS edge-readiness judgement preserved (legacy probe order and short-circuits, target gate with cloud approval, licence allowlist, numeric validity, disk/RAM headroom with CPython float semantics).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/edge-readiness-judgement.ts (IPC edge.readiness; Python adapter src/dual_engine/edge_readiness_judgement.py + src/common/edge_readiness.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-edge-readiness-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/common/collab_edit.py Python judgement deleted (collab edit verdicts moved to TS sole authority; adapter probes in old order staged per phase and extracts typed facts only, actor/Space names never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-collab-edit-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS collab-edit judgement preserved (legacy probe order and short-circuits, version-vector gates and causality relation, presence Space selection and TTL expiry with CPython arithmetic).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/collab-edit-judgement.ts (IPC collab.edit; Python adapter src/dual_engine/collab_edit_judgement.py + src/common/collab_edit.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-collab-edit-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/integrations/adapter_contract.py Python judgement deleted (adapter catalog verdicts moved to TS sole authority; adapter probes in old order staged per phase and extracts typed facts only, display/class/auth/scope/report values never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-adapter-catalog-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS adapter-catalog judgement preserved (legacy probe order and short-circuits, service union dedupe sort, display fallback title, auth precedence, connect-path multifield/oauth/api-key precedence).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/adapter-catalog-judgement.ts (IPC adapter.catalog; Python adapter src/dual_engine/adapter_catalog_judgement.py + src/integrations/adapter_contract.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-adapter-catalog-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/ai/team_reconcile.py Python judgement deleted (team reconcile verdicts moved to TS sole authority; adapter probes in old order staged per phase and extracts typed facts only, task id/title/status/assignee/space/artifact values never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-team-reconcile-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS team-reconcile judgement preserved (legacy probe order staged per phase, classification and diff field order, orphans, counts, zero_diff, sample caps, apply target order and failure capping).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/team-reconcile-judgement.ts (IPC team.reconcile; Python adapter src/dual_engine/team_reconcile_judgement.py + src/ai/team_reconcile.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-team-reconcile-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/integrations/connections.py Python judgement deleted (connection-route status verdicts moved to TS sole authority; adapter probes in old order staged per phase and extracts typed facts only, status values/key names/platform text never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-connections-status-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS connections-status judgement preserved (seven platform order and source mapping, spread override order, meet derivation with three configured probes, jiefuai preset shape, lookup first match).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/connections-status-judgement.ts (IPC connections.status; Python adapter src/dual_engine/connections_status_judgement.py + src/integrations/connections.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-connections-status-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/integrations/rakazo/computer_status.py Python judgement deleted (computer status verdicts moved to TS sole authority; adapter probes in old order staged per phase and extracts typed facts only, ids/names/payload values never cross IPC, core unavailable fails closed)",
+    "license": "Apache-2.0",
+    "license_file": "src/integrations/rakazo/LICENSE.txt",
+    "name": "rakazo-computer-status-judgement",
+    "notice_note": "Apache-2.0 with upstream NOTICE retained verbatim (src/integrations/rakazo/NOTICE.txt); no enterprise/ee paths. Judgement returns to its upstream language; JARVIS computer-status judgement preserved (state normalisation, mode, takeover visibility, screen availability, slot order, disk-full warning).",
+    "paths": [
+        "apps/api/src/computers/computer-status.ts"
+    ],
+    "ported_into": "sidecar/src/computer-status-judgement.ts (IPC computer.status; Python adapter src/dual_engine/computer_status_judgement.py + src/integrations/rakazo/computer_status.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "rakazo/dual-engine-computer-status-judgement",
+    "type": "upstream_core_port",
+    "version": "1cf4ae3349e602973d8212eb30edb941a26698b3"
+},
+{
+    "delete_old": "src/integrations/openmausbot/activity.py Python judgement deleted (activity rows verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, ids/timestamps/labels/summaries never cross IPC, core unavailable fails closed)",
+    "license": "Apache-2.0",
+    "license_file": "src/integrations/openmausbot/LICENSE.txt",
+    "name": "openmausbot-activity-rows-judgement",
+    "notice_note": "Apache-2.0 with upstream NOTICE retained verbatim (src/integrations/openmausbot/NOTICE.txt); no enterprise/ee paths. Judgement returns to its upstream language; JARVIS activity rows judgement preserved (tool label derivation, toolkit names, outcome validation, offline state, task outcome mapping, seq clamp).",
+    "paths": [
+        "packages/phone-protocol/src/activity.ts",
+        "server/activity.ts"
+    ],
+    "ported_into": "sidecar/src/activity-rows-judgement.ts (IPC activity.rows; Python adapter src/dual_engine/activity_rows_judgement.py + src/integrations/openmausbot/activity.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "openmausbot/dual-engine-activity-rows-judgement",
+    "type": "upstream_core_port",
+    "version": "a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11"
+},
+{
+    "delete_old": "src/gateway/skill_library.py Python judgement deleted (skill library verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, skill names/descriptions/authors/categories/capabilities/paths/ids never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-skill-library-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS skill-library judgement preserved (display category slot, filter tier/category/keyword short-circuit, category double-probe aggregation sorted output, version segment comparison zero-padding, catalog casefold last-wins merge update status).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/skill-library-judgement.ts (IPC skill.library; Python adapter src/dual_engine/skill_library_judgement.py + src/gateway/skill_library.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-skill-library-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+}
   ],
   "date": "2026-12-19",
   "formal_package_built": false,

@@ -30,13 +30,14 @@ LEGACY_UNDEFINED_VARS = {"--accent", "--bg", "--border", "--card",
 # literals below are frozen legacy ceilings measured on the定版
 # file (ui2-workbench/index.html). Counts may only shrink; any
 # growth fails. Tokenizing the定版 CSS itself is UI-owner work.
-LEGACY_LITERAL_COLORS_MAX = 23
+LEGACY_LITERAL_COLORS_MAX = 0  # ci-ar 2026-12-23: 25->0 全量令牌化
 LEGACY_LITERAL_RGBA_MAX = 7
 # ci-ap 2026-12-23: margin/gap 字面 px 全量令牌化（同 px 同形，14/11 -> 0），天花板随真减下调至 0，防回潮。
-LEGACY_LITERAL_SPACING_MAX = {"padding": 19, "margin": 0, "gap": 0,
-                              "border-radius": 13, "font-size": 24,
+# ci-ar 2026-12-23: padding 24/margin 3/gap 2/radius 16/font 26 全量令牌化 -> 0。
+LEGACY_LITERAL_SPACING_MAX = {"padding": 0, "margin": 0, "gap": 0,
+                              "border-radius": 0, "font-size": 0,
                               "line-height": 0}
-LEGACY_FALLBACK_HEX_MAX = 13
+LEGACY_FALLBACK_HEX_MAX = 0  # ci-ar 2026-12-23: 14->0
 LEGACY_FRONTEND_LITERAL_MAX = {
     "frontend/src/lazy/monaco-editor.ts": 12,
     "frontend/src/workbench/avatar-editor.tsx": 1,

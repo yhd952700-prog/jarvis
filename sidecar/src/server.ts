@@ -252,6 +252,19 @@ import { dispatchDrReadiness } from "./dr-readiness-judgement.ts";
 import { dispatchCausalWorld } from "./causal-world-judgement.ts";
 import { dispatchOfficeScheduling } from "./office-scheduling-judgement.ts";
 import { dispatchOfficeMeeting } from "./office-meeting-judgement.ts";
+import { dispatchOfficeDocComments } from "./office-doc-comments-judgement.ts";
+import { dispatchLifeStudy } from "./life-study-judgement.ts";
+import { dispatchDataAnomaly } from "./data-anomaly-judgement.ts";
+import { dispatchDataReport } from "./data-report-judgement.ts";
+import { dispatchTopoSort } from "./topo-sort-judgement.ts";
+import { dispatchEdgeReadiness } from "./edge-readiness-judgement.ts";
+import { dispatchCollabEdit } from "./collab-edit-judgement.ts";
+import { dispatchAdapterCatalog } from "./adapter-catalog-judgement.ts";
+import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
+import { dispatchComputerStatus } from "./computer-status-judgement.ts";
+import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
+import { dispatchActivityRows } from "./activity-rows-judgement.ts";
+import { dispatchTeamReconcile } from "./team-reconcile-judgement.ts";
 import { dispatchVad } from "./vad-judgement.ts";
 import { dispatchStt } from "./stt-judgement.ts";
 import { dispatchTaskPriority } from "./task-priority-judgement.ts";
@@ -741,6 +754,19 @@ async function dispatch(
     case "causal.world":
     case "office.scheduling":
     case "office.meeting":
+    case "office.doc_comments":
+    case "life.study":
+    case "data.anomaly":
+    case "data.report":
+    case "topo.sort":
+    case "edge.readiness":
+    case "collab.edit":
+    case "adapter.catalog":
+    case "connections.status":
+    case "computer.status":
+    case "skill.library":
+    case "activity.rows":
+    case "team.reconcile":
     case "voice.vad":
     case "voice.stt":
     case "task.priority":
@@ -1973,6 +1999,84 @@ async function dispatch(
                                               })
                                           : method === "office.meeting"
                                             ? dispatchOfficeMeeting({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "office.doc_comments"
+                                            ? dispatchOfficeDocComments({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "life.study"
+                                            ? dispatchLifeStudy({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "data.anomaly"
+                                            ? dispatchDataAnomaly({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "data.report"
+                                            ? dispatchDataReport({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "topo.sort"
+                                            ? dispatchTopoSort({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "edge.readiness"
+                                            ? dispatchEdgeReadiness({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "collab.edit"
+                                            ? dispatchCollabEdit({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "adapter.catalog"
+                                            ? dispatchAdapterCatalog({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "connections.status"
+                                            ? dispatchConnectionsStatus({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "computer.status"
+                                            ? dispatchComputerStatus({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "skill.library"
+                                            ? dispatchSkillLibrary({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "activity.rows"
+                                            ? dispatchActivityRows({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "team.reconcile"
+                                            ? dispatchTeamReconcile({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

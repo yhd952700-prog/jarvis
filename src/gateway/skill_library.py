@@ -16,6 +16,15 @@
    运行次数、成功/失败、最近运行与待审批数。不另建计数器，审计缺失
    就返回空聚合，不编造数字。
 
+判定唯一权威是 TS 核心 ``skill.library``
+（sidecar/src/skill-library-judgement.ts，双引擎 226 批 A）：
+展示分类槽位、筛选纳入、分类聚合、版本段比较与目录安装状态
+合并全归 TS；本模块只按旧序探针并提取 typed facts（真值/等值
+布尔、不透明身份索引与排序 rank、版本段十进制文本），技能名/
+说明/作者/分类/能力/路径/id 原文不进 IPC、本地回填。核心不可用
+抛错 fail-closed，绝不编造目录判定。resolved_tier（技能沙箱同用）
+与严格版本解析（packaging.Version 权威）留 Python 探针。
+
 一键安装不在这里另起通道：目录面安装直接调
 ``skill_packages.install_from_path``，语义与聊天/HTTP 安装完全一致
 （装后未启用、首跑仍走审批）。
@@ -48,14 +57,73 @@ def resolved_tier(record: Dict[str, Any]) -> str:
     )
 
 
-def display_category(record: Dict[str, Any]) -> str:
-    """展示分类：记录分类优先，其次第一个能力名，最后 general。"""
-    category = str(record.get("category") or "").strip()
-    if category:
-        return category
+def _judge(params: Dict[str, Any]) -> Dict[str, Any]:
+    from src.dual_engine.skill_library_judgement import (
+        GLOBAL_SPACE,
+        judge,
+    )
+
+    return judge("skill_library", GLOBAL_SPACE, params)
+
+
+def _display_probe(record: Dict[str, Any]) -> Dict[str, Any]:
+    """旧序探针：分类文本，非空即停；否则能力表与首能力。"""
+    category_text = str(record.get("category") or "").strip()
+    if category_text:
+        return {
+            "category_text": category_text,
+            "category_nonempty": True,
+            "caps_present": None,
+            "cap_text": None,
+        }
     caps = record.get("capabilities") or []
     if caps:
-        return str(caps[0])
+        return {
+            "category_text": category_text,
+            "category_nonempty": False,
+            "caps_present": True,
+            "cap_text": str(caps[0]),
+        }
+    return {
+        "category_text": category_text,
+        "category_nonempty": False,
+        "caps_present": False,
+        "cap_text": None,
+    }
+
+
+def _display_text(probe: Dict[str, Any]) -> str:
+    """探针槽位文本本地回填（判定在 TS，此处只供等值/干草堆探针）。"""
+    if probe["category_nonempty"]:
+        return probe["category_text"]
+    if probe["caps_present"]:
+        return probe["cap_text"]
+    return "general"
+
+
+def _segment_facts(installed: Any, available: Any):
+    """严格版本解析探针（packaging 权威）-> 段十进制文本事实。"""
+    left = parse_strict_version(installed or "")
+    right = parse_strict_version(available or "")
+    return (
+        [str(part) for part in left.release] if left is not None else None,
+        [str(part) for part in right.release] if right is not None else None,
+    )
+
+
+def display_category(record: Dict[str, Any]) -> str:
+    """展示分类：记录分类优先，其次第一个能力名，最后 general。"""
+    probe = _display_probe(record)
+    verdict = _judge({
+        "phase": "display_category",
+        "category_nonempty": probe["category_nonempty"],
+        "caps_present": probe["caps_present"],
+    })
+    slot = verdict["slot"]
+    if slot == "category":
+        return probe["category_text"]
+    if slot == "capability":
+        return probe["cap_text"]
     return "general"
 
 
@@ -70,35 +138,104 @@ def filter_records(
     needle = (q or "").strip().casefold()
     want_cat = (category or "").strip().casefold()
     want_tier = (source_tier or "").strip().lower()
-    out: List[Dict[str, Any]] = []
+    kept_records: List[Dict[str, Any]] = []
+    rows: List[Dict[str, Any]] = []
     for record in records:
-        if want_tier and resolved_tier(record) != want_tier:
-            continue
-        if want_cat and display_category(record).casefold() != want_cat:
-            continue
-        if needle:
+        row: Dict[str, Any] = {
+            "tier_match": None,
+            "category_nonempty": None,
+            "caps_present": None,
+            "category_eq": None,
+            "cap_eq": None,
+            "general_eq": None,
+            "needle_match": None,
+        }
+        keep = True
+        if want_tier:
+            row["tier_match"] = resolved_tier(record) == want_tier
+            keep = row["tier_match"]
+        if keep and want_cat:
+            probe = _display_probe(record)
+            row["category_nonempty"] = probe["category_nonempty"]
+            row["caps_present"] = probe["caps_present"]
+            if probe["category_nonempty"]:
+                row["category_eq"] = (
+                    probe["category_text"].casefold() == want_cat)
+                keep = row["category_eq"]
+            elif probe["caps_present"]:
+                row["cap_eq"] = probe["cap_text"].casefold() == want_cat
+                keep = row["cap_eq"]
+            else:
+                row["general_eq"] = "general".casefold() == want_cat
+                keep = row["general_eq"]
+        if keep and needle:
             haystack = " ".join(
                 [
                     str(record.get("name") or ""),
                     str(record.get("description") or ""),
                     str(record.get("author") or ""),
-                    display_category(record),
+                    _display_text(_display_probe(record)),
                     " ".join(str(c) for c in (record.get("capabilities") or [])),
                 ]
             ).casefold()
-            if needle not in haystack:
-                continue
-        out.append(record)
-    return out
-
+            row["needle_match"] = needle in haystack
+        kept_records.append(record)
+        rows.append(row)
+    verdict = _judge({
+        "phase": "filter",
+        "want_tier": bool(want_tier),
+        "want_cat": bool(want_cat),
+        "needle": bool(needle),
+        "rows": rows,
+    })
+    return [
+        record
+        for record, include in zip(kept_records, verdict["include"], strict=True)
+        if include
+    ]
 
 def list_categories(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """分类面：每个分类下有多少技能（按展示分类聚合）。"""
-    counts: Dict[str, int] = {}
+    texts: List[str] = []
+    identity: Dict[str, int] = {}
+
+    def ident(text: str) -> int:
+        if text not in identity:
+            identity[text] = len(texts)
+            texts.append(text)
+        return identity[text]
+
+    general_id = ident("general")
+    rows: List[Dict[str, Any]] = []
     for record in records:
-        counts[display_category(record)] = counts.get(display_category(record), 0) + 1
+        # 旧序：counts.get 的展示探针先行，赋值键探针随后。
+        first = _display_probe(record)
+        second = _display_probe(record)
+        facts = []
+        for probe in (first, second):
+            facts.append({
+                "category_nonempty": probe["category_nonempty"],
+                "caps_present": probe["caps_present"],
+                "category_id": ident(probe["category_text"]),
+                "cap_id": (
+                    ident(probe["cap_text"])
+                    if probe["cap_text"] is not None else -1
+                ),
+                "general_id": general_id,
+            })
+        rows.append({"first": facts[0], "second": facts[1]})
+    ranks = [0] * len(texts)
+    for rank, index in enumerate(
+            sorted(range(len(texts)), key=texts.__getitem__)):
+        ranks[index] = rank
+    verdict = _judge({
+        "phase": "categories",
+        "rows": rows,
+        "ranks": ranks,
+    })
     return [
-        {"category": name, "count": counts[name]} for name in sorted(counts)
+        {"category": texts[item["id"]], "count": item["count"]}
+        for item in verdict["categories"]
     ]
 
 
@@ -151,12 +288,13 @@ def scan_catalog() -> List[Dict[str, Any]]:
 
 def compare_versions(installed: str, available: str) -> Optional[int]:
     """-1/0/1 比较；任一版本缺失或不可解析返回 None（不猜）。"""
-    left = parse_strict_version(installed or "")
-    right = parse_strict_version(available or "")
-    if left is None or right is None:
-        return None
-    return (left > right) - (left < right)
-
+    left, right = _segment_facts(installed, available)
+    verdict = _judge({
+        "phase": "compare_versions",
+        "left": left,
+        "right": right,
+    })
+    return verdict["cmp"]
 
 def catalog_with_install_state(
     records: Optional[List[Dict[str, Any]]] = None,
@@ -169,28 +307,61 @@ def catalog_with_install_state(
     """
     if records is None:
         records = SkillStore().list_records()
-    by_name = {
-        str(r.get("name") or "").casefold(): r for r in records
-    }
-    out: List[Dict[str, Any]] = []
+    identity: Dict[str, int] = {}
+
+    def ident(text: str) -> int:
+        if text not in identity:
+            identity[text] = len(identity)
+        return identity[text]
+
+    record_rows: List[Dict[str, Any]] = []
+    record_name_ids: List[int] = []
+    by_name: Dict[str, Dict[str, Any]] = {}
+    for record in records:
+        name_key = str(record.get("name") or "").casefold()
+        record_name_ids.append(ident(name_key))
+        by_name[name_key] = record
+        record_rows.append(record)
+    rows: List[Dict[str, Any]] = []
+    copies: List[Dict[str, Any]] = []
+    refills: List[Dict[str, Any]] = []
     for entry in scan_catalog():
         row = dict(entry)
-        installed = by_name.get(str(entry.get("name") or "").casefold())
-        if installed is None:
+        name_key = str(entry.get("name") or "").casefold()
+        installed = by_name.get(name_key)
+        refill: Dict[str, Any] = {}
+        left = right = None
+        if installed is not None:
+            refill["skill_id"] = installed.get("id")
+            refill["installed_version"] = str(
+                installed.get("version") or "")
+            left, right = _segment_facts(
+                refill["installed_version"],
+                entry.get("version") or "",
+            )
+        copies.append(row)
+        refills.append(refill)
+        rows.append({
+            "name_id": ident(name_key),
+            "left": left,
+            "right": right,
+        })
+    verdict = _judge({
+        "phase": "catalog",
+        "record_name_ids": record_name_ids,
+        "rows": rows,
+    })
+    out: List[Dict[str, Any]] = []
+    for row, refill, plan in zip(copies, refills, verdict["rows"], strict=True):
+        if plan["record_index"] < 0:
             row["installed"] = False
             row["installed_version"] = ""
-            row["update_status"] = "not_installed"
+            row["update_status"] = plan["update_status"]
         else:
             row["installed"] = True
-            row["skill_id"] = installed.get("id")
-            row["installed_version"] = str(installed.get("version") or "")
-            cmp = compare_versions(row["installed_version"], entry.get("version") or "")
-            if cmp is None:
-                row["update_status"] = "unknown"
-            elif cmp < 0:
-                row["update_status"] = "update_available"
-            else:
-                row["update_status"] = "current"
+            row["skill_id"] = refill["skill_id"]
+            row["installed_version"] = refill["installed_version"]
+            row["update_status"] = plan["update_status"]
         out.append(row)
     return out
 

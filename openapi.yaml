@@ -18122,7 +18122,7 @@ paths:
 
         非根调用者只能读自己：``principal`` 显式指定别人一律 404（与不存在不可区分）；
 
-        根账号未指定时读整棵子树，并在 ``read_scope`` 与每条事件的 ``is_self`` 上
+        根账号未指定时读整棵子树 + 非账号系统主体，并在 ``read_scope`` 与每条事件的 ``is_self`` 上
 
         明确标记"这是跨账号读取"。'
       operationId: list_events_v1_audit_events_get
@@ -18409,7 +18409,7 @@ paths:
 
         非根调用者只看自己主体的事件计数，避免通过聚合数字横向推断他人活动；
 
-        根账号看整棵子树，并在 ``principal_scope`` 上标明 ``subtree``。'
+        根账号看整棵子树 + 非账号系统主体，并在 ``principal_scope`` 上标明 ``subtree``。'
       operationId: summary_v1_audit_summary_get
       parameters:
       - in: header

@@ -1165,6 +1165,189 @@ function Assert-SafeInstallDir([string]$Path) {
   # （.VirtualBox\JarvisData、VMware\JarvisData）与
   # 普通同名目录照常放行。
   # 与普通同名目录照常放行。
+  # 截图工具数据根精确同拒（第二百一十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 213C 拒虚拟化与模拟器数据根，但截图工具数据根
+  # %USERPROFILE%\Documents\ShareX
+  # （ApplicationConfig/HotkeysConfig 设置与截图
+  # 历史）、%APPDATA%\flameshot（flameshot.ini
+  # 配置）、%LOCALAPPDATA%\TechSmith（Snagit
+  # 用户设置与 DataStore 自动保存捕获）与
+  # %APPDATA%\PicPick（picpick.ini 设置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删截图设置、历史与自动
+  # 保存捕获，再无恢复。精确相等即拒；专用子目录
+  # （ShareX\JarvisData、flameshot\JarvisData）与
+  # 普通同名目录照常放行。
+  # PDF 阅读与编辑工具数据根精确同拒（第二百一十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 214C 拒截图工具数据根，但 PDF 阅读与编辑工具
+  # 数据根 %APPDATA%\Foxit Software（Foxit PDF
+  # Reader/Editor 预定义文本与设置）、
+  # %APPDATA%\PDF-XChange（用户数据、印章与
+  # 脚本）、%APPDATA%\Nitro（Nitro PDF Creator
+  # 数据）与 %LOCALAPPDATA%\PDF24（Toolbox
+  # WebView2 用户数据与崩溃转储）本身三面零覆盖
+  # ——选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删 PDF 工具设置、印章、脚本与
+  # Toolbox 数据，再无恢复。精确相等即拒；专用
+  # 子目录（Foxit Software\JarvisData、
+  # PDF-XChange\JarvisData）与普通同名目录照常
+  # 放行。
+  # 游戏启动器数据根精确同拒（第二百一十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 215C 拒 PDF 工具数据根，但游戏启动器数据根
+  # %LOCALAPPDATA%\EpicGamesLauncher（Epic Games
+  # Launcher 的 Saved 配置、日志与 webcache）、
+  # %LOCALAPPDATA%\Battle.net（Battle.net 应用
+  # 本地数据与缓存）、%LOCALAPPDATA%\Ubisoft Game
+  # Launcher（Ubisoft Connect 缓存、设置与日志）
+  # 与 %LOCALAPPDATA%\GOG.com（GOG Galaxy 的
+  # storage、设置、数据库与 webcache）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删启动器设置、库状态与本地数据，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （EpicGamesLauncher\JarvisData、Ubisoft Game
+  # Launcher\JarvisData）与普通同名目录照常放行。
+  # 科教创作工具数据根精确同拒（第二百一十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 216C 拒游戏启动器数据根，但科教创作工具数据根
+  # %LOCALAPPDATA%\OpenSCAD（用户配置与模板、
+  # 配色）、%LOCALAPPDATA%\MuseScore（MuseScore4
+  # 工作区、扩展与本地乐谱副本）、
+  # %APPDATA%\Stellarium（config.ini 与用户数据、
+  # 脚本）与 %APPDATA%\GeoGebra（Classic 6 设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删工具设置、工作区与
+  # 用户数据，再无恢复。精确相等即拒；专用子目录
+  # （OpenSCAD\JarvisData、Stellarium\JarvisData）
+  # 与普通同名目录照常放行。
+  # 视频剪辑工具数据根精确同拒（第二百一十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 217C 拒科教创作工具数据根，但视频剪辑工具数据根
+  # %LOCALAPPDATA%\kdenlive（素材库与特效模板）、
+  # %APPDATA%\LosslessCut（设置、快捷键、日志与
+  # 缓存）、%LOCALAPPDATA%\CapCut（User Data 草稿
+  # 项目与缓存）与 %LOCALAPPDATA%\Meltytech
+  # （Shotcut 日志、缓存与预设）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归
+  # 删连带删编辑器设置、素材库、预设与草稿项目，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （kdenlive\JarvisData、LosslessCut\JarvisData）
+  # 与普通同名目录照常放行。
+  # RAW 照片编辑工具数据根精确同拒（第二百一十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 218C 拒视频剪辑工具数据根，但 RAW 照片编辑工具
+  # 数据根 %LOCALAPPDATA%\darktable（配置与图库
+  # 数据库）、%LOCALAPPDATA%\RawTherapee（设置与
+  # 自定义处理配置文件）、%LOCALAPPDATA%\CaptureOne
+  # （预设、工作区与目录备份）与
+  # %LOCALAPPDATA%\DxO（PhotoLab 预设、光学模块与
+  # 用户配置）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删编辑器配置、
+  # 图库数据库、预设与备份，再无恢复。精确相等即拒；
+  # 专用子目录（darktable\JarvisData、
+  # RawTherapee\JarvisData）与普通同名目录照常放行。
+  # 思维导图与图表工具数据根精确同拒（第二百二十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 219C 拒 RAW 照片编辑工具数据根，但思维导图与图表
+  # 工具数据根 %APPDATA%\draw.io（桌面版用户数据：
+  # config.json、编辑器配置与设置、Local Storage、插件
+  # 与备份）、%APPDATA%\Freeplane（按版本用户目录：
+  # auto.properties 设置与快捷键、脚本与日志）、
+  # %APPDATA%\yWorks\yEd（settings.xml、realizers.xml
+  # 与用户调色板）与 %LOCALAPPDATA%\TheBrain
+  # （MetaDB 元数据库、偏好与日志）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删图表与思维导图工具设置、脚本、调色板与元
+  # 数据库，再无恢复。精确相等即拒；专用子目录
+  # （draw.io\JarvisData、yWorks\yEd\JarvisData）与
+  # 普通同名目录照常放行。
+  # 翻译工具数据根精确同拒（第二百二十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 220C 拒思维导图与图表工具数据根，但翻译工具
+  # 数据根 %APPDATA%\OmegaT（配置目录：omegat.prefs
+  # 偏好、filters.xml、脚本与插件）、%APPDATA%\MemoQ
+  # （偏好、停靠布局、忽略列表与 Log 日志）、
+  # %APPDATA%\Trados（Trados Studio 用户设置、用户
+  # 配置文件与插件）与 %APPDATA%\Virtaal（设置、
+  # tm.db 翻译记忆库与未保存恢复副本）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删翻译工具设置、翻译记忆、配置
+  # 文件与插件，再无恢复。精确相等即拒；专用子目录
+  # （OmegaT\JarvisData、Trados\JarvisData）与
+  # 普通同名目录照常放行。
+  # 家谱工具数据根精确同拒（第二百二十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 221C 拒翻译工具数据根，但家谱工具数据根
+  # %APPDATA%\RootsMagic（RootsMagicUser.xml 程序
+  # 设置、文件夹设置与最近列表）、%APPDATA%\Calico Pie
+  # （Family Historian 设置）、%APPDATA%\Incline
+  # Software（Ancestral Quest ancquest.ini 设置）与
+  # %LOCALAPPDATA%\gramps（Gramps 用户目录：
+  # gramps.ini 偏好、grampsdb 家谱数据库与插件）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删家谱工具设置、数据库与
+  # 插件，再无恢复。精确相等即拒；专用子目录
+  # （RootsMagic\JarvisData、gramps\JarvisData）与
+  # 普通同名目录照常放行。
+  # 文献管理工具数据根精确同拒（第二百二十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 222C 拒家谱工具数据根，但文献管理工具数据根
+  # %APPDATA%\EndNote（EndNote 偏好、Searches 保存
+  # 检索与 Logs）、%APPDATA%\Swiss Academic Software
+  # （Citavi StartupSettings 用户数据目录指针）、
+  # %LOCALAPPDATA%\Mendeley Ltd（Mendeley Desktop
+  # 文库数据库与 Downloaded PDF）与
+  # %LOCALAPPDATA%\org.jabref（JabRef 备份、Lucene
+  # 全文索引与 ssl 存储）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 文献管理工具设置、文库与备份，再无恢复。精确
+  # 相等即拒；专用子目录（EndNote\JarvisData、
+  # org.jabref\JarvisData）与普通同名目录照常放行。
+  # 任务项目管理工具数据根精确同拒（第二百二十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 223C 拒文献管理工具数据根，但任务项目管理工具
+  # 数据根 %APPDATA%\Todoist（Todoist 桌面应用数据
+  # 与离线缓存）、%APPDATA%\Asana（Asana 桌面
+  # 配置文件与缓存）、%APPDATA%\ClickUp（ClickUp
+  # 桌面 Preferences、剪贴板历史与缓存）与
+  # %APPDATA%\Linear（Linear 桌面 Cache、Code
+  # Cache 与 GPUCache）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 任务项目管理工具设置、离线数据与缓存，再无
+  # 恢复。精确相等即拒；专用子目录（Todoist\
+  # JarvisData、Linear\JarvisData）与普通同名
+  # 目录照常放行。
+  # 音乐流媒体客户端数据根精确同拒（第二百二十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 224C 拒任务项目管理工具数据根，但音乐流媒体
+  # 客户端数据根 %APPDATA%\TIDAL（TIDAL 桌面设置
+  # 与 Cache）、%APPDATA%\deezer-desktop（Deezer
+  # 桌面离线下载 Cache）、%LOCALAPPDATA%\Qobuz
+  # （Qobuz 桌面程序与数据）与
+  # %LOCALAPPDATA%\Amazon Music（Amazon Music
+  # 本地 Data 缓存）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 音乐流媒体客户端设置、离线数据与缓存，再无
+  # 恢复。精确相等即拒；专用子目录（TIDAL\
+  # JarvisData、Amazon Music\JarvisData）与普通
+  # 同名目录照常放行。
+  # 字幕编辑与转写工具数据根精确同拒（第二百二十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 225C 拒音乐流媒体客户端数据根，但字幕编辑与
+  # 转写工具数据根 %APPDATA%\Subtitle Edit
+  # （Subtitle Edit 安装版数据文件夹、设置与下载
+  # 组件）、%APPDATA%\Aegisub（Aegisub 用户配置、
+  # 自动备份与 automation 脚本）、%APPDATA%\Gaupol
+  # （Gaupol Windows 配置档目录）与
+  # %LOCALAPPDATA%\Buzz（Buzz 转写模型缓存）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删字幕编辑与转写工具
+  # 设置、备份、脚本与模型缓存，再无恢复。精确
+  # 相等即拒；专用子目录（Subtitle Edit\
+  # JarvisData、Buzz\JarvisData）与普通同名目录
+  # 照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1473,7 +1656,59 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".VirtualBox" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "VMware" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "BlueStacks_nxt" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Genymobile" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Genymobile" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "ShareX" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "flameshot" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "TechSmith" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PicPick" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Foxit Software" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PDF-XChange" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Nitro" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "PDF24" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "EpicGamesLauncher" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Battle.net" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Ubisoft Game Launcher" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "GOG.com" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OpenSCAD" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MuseScore" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Stellarium" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GeoGebra" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "kdenlive" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LosslessCut" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CapCut" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Meltytech" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "darktable" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RawTherapee" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CaptureOne" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DxO" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "draw.io" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Freeplane" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "yWorks\yEd" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "TheBrain" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OmegaT" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MemoQ" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Trados" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Virtaal" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RootsMagic" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Calico Pie" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Incline Software" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "gramps" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EndNote" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Swiss Academic Software" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mendeley Ltd" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "org.jabref" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Todoist" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Asana" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ClickUp" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Linear" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "TIDAL" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "deezer-desktop" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Qobuz" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Amazon Music" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Subtitle Edit" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aegisub" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Gaupol" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Buzz" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -2686,6 +2921,189 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # （.VirtualBox\JarvisData、VMware\JarvisData）与
   # 普通同名目录照常放行。
   # 与普通同名目录照常放行。
+  # 截图工具数据根精确同拒（第二百一十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 213C 拒虚拟化与模拟器数据根，但截图工具数据根
+  # %USERPROFILE%\Documents\ShareX
+  # （ApplicationConfig/HotkeysConfig 设置与截图
+  # 历史）、%APPDATA%\flameshot（flameshot.ini
+  # 配置）、%LOCALAPPDATA%\TechSmith（Snagit
+  # 用户设置与 DataStore 自动保存捕获）与
+  # %APPDATA%\PicPick（picpick.ini 设置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删截图设置、历史与自动
+  # 保存捕获，再无恢复。精确相等即拒；专用子目录
+  # （ShareX\JarvisData、flameshot\JarvisData）与
+  # 普通同名目录照常放行。
+  # PDF 阅读与编辑工具数据根精确同拒（第二百一十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 214C 拒截图工具数据根，但 PDF 阅读与编辑工具
+  # 数据根 %APPDATA%\Foxit Software（Foxit PDF
+  # Reader/Editor 预定义文本与设置）、
+  # %APPDATA%\PDF-XChange（用户数据、印章与
+  # 脚本）、%APPDATA%\Nitro（Nitro PDF Creator
+  # 数据）与 %LOCALAPPDATA%\PDF24（Toolbox
+  # WebView2 用户数据与崩溃转储）本身三面零覆盖
+  # ——选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删 PDF 工具设置、印章、脚本与
+  # Toolbox 数据，再无恢复。精确相等即拒；专用
+  # 子目录（Foxit Software\JarvisData、
+  # PDF-XChange\JarvisData）与普通同名目录照常
+  # 放行。
+  # 游戏启动器数据根精确同拒（第二百一十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 215C 拒 PDF 工具数据根，但游戏启动器数据根
+  # %LOCALAPPDATA%\EpicGamesLauncher（Epic Games
+  # Launcher 的 Saved 配置、日志与 webcache）、
+  # %LOCALAPPDATA%\Battle.net（Battle.net 应用
+  # 本地数据与缓存）、%LOCALAPPDATA%\Ubisoft Game
+  # Launcher（Ubisoft Connect 缓存、设置与日志）
+  # 与 %LOCALAPPDATA%\GOG.com（GOG Galaxy 的
+  # storage、设置、数据库与 webcache）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删启动器设置、库状态与本地数据，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （EpicGamesLauncher\JarvisData、Ubisoft Game
+  # Launcher\JarvisData）与普通同名目录照常放行。
+  # 科教创作工具数据根精确同拒（第二百一十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 216C 拒游戏启动器数据根，但科教创作工具数据根
+  # %LOCALAPPDATA%\OpenSCAD（用户配置与模板、
+  # 配色）、%LOCALAPPDATA%\MuseScore（MuseScore4
+  # 工作区、扩展与本地乐谱副本）、
+  # %APPDATA%\Stellarium（config.ini 与用户数据、
+  # 脚本）与 %APPDATA%\GeoGebra（Classic 6 设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删工具设置、工作区与
+  # 用户数据，再无恢复。精确相等即拒；专用子目录
+  # （OpenSCAD\JarvisData、Stellarium\JarvisData）
+  # 与普通同名目录照常放行。
+  # 视频剪辑工具数据根精确同拒（第二百一十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 217C 拒科教创作工具数据根，但视频剪辑工具数据根
+  # %LOCALAPPDATA%\kdenlive（素材库与特效模板）、
+  # %APPDATA%\LosslessCut（设置、快捷键、日志与
+  # 缓存）、%LOCALAPPDATA%\CapCut（User Data 草稿
+  # 项目与缓存）与 %LOCALAPPDATA%\Meltytech
+  # （Shotcut 日志、缓存与预设）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归
+  # 删连带删编辑器设置、素材库、预设与草稿项目，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （kdenlive\JarvisData、LosslessCut\JarvisData）
+  # 与普通同名目录照常放行。
+  # RAW 照片编辑工具数据根精确同拒（第二百一十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 218C 拒视频剪辑工具数据根，但 RAW 照片编辑工具
+  # 数据根 %LOCALAPPDATA%\darktable（配置与图库
+  # 数据库）、%LOCALAPPDATA%\RawTherapee（设置与
+  # 自定义处理配置文件）、%LOCALAPPDATA%\CaptureOne
+  # （预设、工作区与目录备份）与
+  # %LOCALAPPDATA%\DxO（PhotoLab 预设、光学模块与
+  # 用户配置）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删编辑器配置、
+  # 图库数据库、预设与备份，再无恢复。精确相等即拒；
+  # 专用子目录（darktable\JarvisData、
+  # RawTherapee\JarvisData）与普通同名目录照常放行。
+  # 思维导图与图表工具数据根精确同拒（第二百二十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 219C 拒 RAW 照片编辑工具数据根，但思维导图与图表
+  # 工具数据根 %APPDATA%\draw.io（桌面版用户数据：
+  # config.json、编辑器配置与设置、Local Storage、插件
+  # 与备份）、%APPDATA%\Freeplane（按版本用户目录：
+  # auto.properties 设置与快捷键、脚本与日志）、
+  # %APPDATA%\yWorks\yEd（settings.xml、realizers.xml
+  # 与用户调色板）与 %LOCALAPPDATA%\TheBrain
+  # （MetaDB 元数据库、偏好与日志）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删图表与思维导图工具设置、脚本、调色板与元
+  # 数据库，再无恢复。精确相等即拒；专用子目录
+  # （draw.io\JarvisData、yWorks\yEd\JarvisData）与
+  # 普通同名目录照常放行。
+  # 翻译工具数据根精确同拒（第二百二十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 220C 拒思维导图与图表工具数据根，但翻译工具
+  # 数据根 %APPDATA%\OmegaT（配置目录：omegat.prefs
+  # 偏好、filters.xml、脚本与插件）、%APPDATA%\MemoQ
+  # （偏好、停靠布局、忽略列表与 Log 日志）、
+  # %APPDATA%\Trados（Trados Studio 用户设置、用户
+  # 配置文件与插件）与 %APPDATA%\Virtaal（设置、
+  # tm.db 翻译记忆库与未保存恢复副本）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删翻译工具设置、翻译记忆、配置
+  # 文件与插件，再无恢复。精确相等即拒；专用子目录
+  # （OmegaT\JarvisData、Trados\JarvisData）与
+  # 普通同名目录照常放行。
+  # 家谱工具数据根精确同拒（第二百二十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 221C 拒翻译工具数据根，但家谱工具数据根
+  # %APPDATA%\RootsMagic（RootsMagicUser.xml 程序
+  # 设置、文件夹设置与最近列表）、%APPDATA%\Calico Pie
+  # （Family Historian 设置）、%APPDATA%\Incline
+  # Software（Ancestral Quest ancquest.ini 设置）与
+  # %LOCALAPPDATA%\gramps（Gramps 用户目录：
+  # gramps.ini 偏好、grampsdb 家谱数据库与插件）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删家谱工具设置、数据库与
+  # 插件，再无恢复。精确相等即拒；专用子目录
+  # （RootsMagic\JarvisData、gramps\JarvisData）与
+  # 普通同名目录照常放行。
+  # 文献管理工具数据根精确同拒（第二百二十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 222C 拒家谱工具数据根，但文献管理工具数据根
+  # %APPDATA%\EndNote（EndNote 偏好、Searches 保存
+  # 检索与 Logs）、%APPDATA%\Swiss Academic Software
+  # （Citavi StartupSettings 用户数据目录指针）、
+  # %LOCALAPPDATA%\Mendeley Ltd（Mendeley Desktop
+  # 文库数据库与 Downloaded PDF）与
+  # %LOCALAPPDATA%\org.jabref（JabRef 备份、Lucene
+  # 全文索引与 ssl 存储）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 文献管理工具设置、文库与备份，再无恢复。精确
+  # 相等即拒；专用子目录（EndNote\JarvisData、
+  # org.jabref\JarvisData）与普通同名目录照常放行。
+  # 任务项目管理工具数据根精确同拒（第二百二十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 223C 拒文献管理工具数据根，但任务项目管理工具
+  # 数据根 %APPDATA%\Todoist（Todoist 桌面应用数据
+  # 与离线缓存）、%APPDATA%\Asana（Asana 桌面
+  # 配置文件与缓存）、%APPDATA%\ClickUp（ClickUp
+  # 桌面 Preferences、剪贴板历史与缓存）与
+  # %APPDATA%\Linear（Linear 桌面 Cache、Code
+  # Cache 与 GPUCache）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 任务项目管理工具设置、离线数据与缓存，再无
+  # 恢复。精确相等即拒；专用子目录（Todoist\
+  # JarvisData、Linear\JarvisData）与普通同名
+  # 目录照常放行。
+  # 音乐流媒体客户端数据根精确同拒（第二百二十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 224C 拒任务项目管理工具数据根，但音乐流媒体
+  # 客户端数据根 %APPDATA%\TIDAL（TIDAL 桌面设置
+  # 与 Cache）、%APPDATA%\deezer-desktop（Deezer
+  # 桌面离线下载 Cache）、%LOCALAPPDATA%\Qobuz
+  # （Qobuz 桌面程序与数据）与
+  # %LOCALAPPDATA%\Amazon Music（Amazon Music
+  # 本地 Data 缓存）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 音乐流媒体客户端设置、离线数据与缓存，再无
+  # 恢复。精确相等即拒；专用子目录（TIDAL\
+  # JarvisData、Amazon Music\JarvisData）与普通
+  # 同名目录照常放行。
+  # 字幕编辑与转写工具数据根精确同拒（第二百二十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 225C 拒音乐流媒体客户端数据根，但字幕编辑与
+  # 转写工具数据根 %APPDATA%\Subtitle Edit
+  # （Subtitle Edit 安装版数据文件夹、设置与下载
+  # 组件）、%APPDATA%\Aegisub（Aegisub 用户配置、
+  # 自动备份与 automation 脚本）、%APPDATA%\Gaupol
+  # （Gaupol Windows 配置档目录）与
+  # %LOCALAPPDATA%\Buzz（Buzz 转写模型缓存）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删字幕编辑与转写工具
+  # 设置、备份、脚本与模型缓存，再无恢复。精确
+  # 相等即拒；专用子目录（Subtitle Edit\
+  # JarvisData、Buzz\JarvisData）与普通同名目录
+  # 照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -2994,7 +3412,59 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".VirtualBox" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "VMware" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "BlueStacks_nxt" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Genymobile" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Genymobile" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "ShareX" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "flameshot" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "TechSmith" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PicPick" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Foxit Software" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PDF-XChange" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Nitro" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "PDF24" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "EpicGamesLauncher" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Battle.net" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Ubisoft Game Launcher" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "GOG.com" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OpenSCAD" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MuseScore" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Stellarium" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GeoGebra" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "kdenlive" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LosslessCut" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CapCut" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Meltytech" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "darktable" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RawTherapee" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CaptureOne" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DxO" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "draw.io" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Freeplane" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "yWorks\yEd" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "TheBrain" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OmegaT" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MemoQ" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Trados" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Virtaal" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RootsMagic" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Calico Pie" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Incline Software" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "gramps" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EndNote" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Swiss Academic Software" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Mendeley Ltd" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "org.jabref" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Todoist" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Asana" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ClickUp" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Linear" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "TIDAL" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "deezer-desktop" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Qobuz" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Amazon Music" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Subtitle Edit" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aegisub" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Gaupol" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Buzz" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -1,31 +1,35 @@
-"""拓扑排序/环判定唯一权威单出口（委托标准库 graphlib）。
+"""拓扑排序/环判定唯一权威单出口（TS 核心判定）。
 
-自研面清查分片 A（2026-12-19，Hughes 令不要自研先）真替换三套
-手写实现：``ai/goal_task_graph`` 的 Kahn 排序 + 递归 DFS 环判定、
-``pipelines/base`` 的 Kahn 环校验 + Kahn 排序。探针实测旧缺陷：
-3000 节点深链 ``has_cycle`` 递归 ``RecursionError``；环时
-goal 面 remaining 为 ``set`` 迭代序、非确定；pipelines
-``topological_order`` 环时静默返回部分序（调用方无从知晓）。
+判定唯一权威是 TS 核心
+``sidecar/src/topo-sort-judgement.ts``
+（双引擎 218A 真移植，判定形态 Paperclip MIT
+validators，IPC ``topo.sort``）：节点形状门
+（非空 str）、重复节点依赖冲突门、外部前置
+忽略与去重、拓扑序、环判定与环报告、
+best-effort 序（无环前缀在前，环及传递依赖
+者按输入序殿后）。此前 Python 判定
+（graphlib 委托 + 形状外壳）已删，本模块只做
+分阶段探针适配保旧序短路：nodes、逐次出现
+的 deps、order。typed facts 进 IPC（探针结果、
+节点索引），节点名（任务/管线 id）原文不进
+IPC，错误文案本地回填。公开 API 无 Space，
+信封走 global_legacy。核心不可用上抛
+fail-closed，绝不本地编造判定。冷路径
+（goal 任务图规划、管线构建）。
 
-排序与环判定全归 ``graphlib.TopologicalSorter``（PSF 标准库，
-无新依赖）；本模块只做产品契约外壳，不再手写 Kahn/DFS：
-
-- 节点须为非空 ``str``；同节点重复出现且前置依赖一致时按
-  同一节点收敛（goal 面 tasks_a+tasks_b 旧契约），重复且
-  依赖冲突/非 str 一律 :class:`TopoShapeError` fail-closed。
-- 前置依赖指向节点集外者忽略（goal 面旧契约：外部依赖不参与
-  本图排序）；pipelines 面前置恒在集内，不受影响。
-- :func:`topological_order` 环时抛 :class:`TopoCycleError`
-  （带环节点），绝不返回部分序冒充全序。
-- :func:`topological_order_best_effort` 保 goal 面旧契约形状：
-  无环部分先行（真拓扑序），环节点及其传递依赖者随后按输入
-  序确定排列（旧面为 set 非确定序，此处收紧为确定序）。
+怪癖保：排序与环报告逐字保 CPython graphlib
+``TopologicalSorter.static_order`` 语义（add
+插入序、ready 批次序、后继释放序；环报告
+DFS 序且首节点在尾重复）；重复节点依赖一致
+时收敛、冲突拒绝；前置指向节点集外者忽略；
+自环算环；best-effort 逐轮封锁报告环及传递
+依赖者；探针错误只在旧判定抛出处按旧序抛。
 """
 
 from __future__ import annotations
 
-from graphlib import CycleError, TopologicalSorter
-from typing import Iterable, Mapping
+from graphlib import CycleError
+from typing import Any, Iterable, Mapping
 
 __all__ = [
     "TopoCycleError",
@@ -41,83 +45,168 @@ class TopoShapeError(ValueError):
 
 
 class TopoCycleError(ValueError):
-    """依赖成环；``cycle`` 为环上节点（graphlib 报告序）。"""
+    """依赖成环；``cycle`` 为环上节点（TS 核心报告序）。"""
 
     def __init__(self, cycle: Iterable[str]) -> None:
         self.cycle = tuple(cycle)
         super().__init__(f"nodes are in a cycle: {list(self.cycle)}")
 
 
-def _graph(
-    nodes: Iterable[str], predecessors: Mapping[str, Iterable[str]]
-) -> dict[str, list[str]]:
-    node_list = list(nodes)
-    for node in node_list:
-        if not isinstance(node, str) or not node:
-            raise TopoShapeError(f"拓扑节点须为非空 str：{node!r}")
-    node_set = set(node_list)
-    graph: dict[str, list[str]] = {}
-    for node in node_list:
-        deps: list[str] = []
-        for dep in predecessors.get(node, ()):
-            if dep in node_set and dep not in deps:
-                deps.append(dep)
-        if node in graph and graph[node] != deps:
-            raise TopoShapeError(f"拓扑节点重复且依赖冲突：{node!r}")
-        graph.setdefault(node, deps)
-    return graph
+def _judge(method: str, params: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.topo_sort_judgement import GLOBAL_SPACE, judge
+
+    verdict = judge(method, GLOBAL_SPACE, params)
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"topo sort probe {source} failed "
+            "without a captured error")
+    return verdict
+
+
+def _graph_facts(
+    method: str,
+    nodes: Iterable[str],
+    predecessors: Mapping[str, Iterable[str]],
+) -> tuple[list[Any], list[int], list[list[Any]]]:
+    """Probe in legacy order staged per phase; the
+    TS core owns every verdict. Returns canonical
+    node objects by index, occurrence indices, and
+    graph facts [[index, [dep index...]], ...]."""
+    errors: dict[str, BaseException] = {}
+    node_list: list[Any] = []
+    facts: list[dict[str, Any]] = []
+    try:
+        node_list = list(nodes)
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["nodes_probe"] = exc
+    if not errors:
+        for position, node in enumerate(node_list):
+            is_str = isinstance(node, str)
+            nonempty: bool | None = None
+            error = False
+            if is_str:
+                try:
+                    nonempty = bool(node)
+                except BaseException as exc:  # noqa: BLE001
+                    errors[f"node_probe:{position}"] = exc
+                    error = True
+            facts.append({
+                "is_str": is_str,
+                "nonempty": nonempty,
+                "error": error,
+            })
+            # Legacy raises at the first terminal node
+            # fact; later nodes are never probed.
+            if error or not is_str or not nonempty:
+                break
+    verdict = _judge(
+        method,
+        {"phase": "nodes", "nodes": facts,
+         "error_source": "nodes_probe" if "nodes_probe" in errors
+         else None},
+        errors)
+    if verdict.get("action") == "shape_error":
+        bad = node_list[int(verdict["index"])]
+        raise TopoShapeError(f"拓扑节点须为非空 str：{bad!r}")
+
+    # Index assignment mirrors the legacy set(node_list)
+    # position: after shape validation, before any
+    # predecessors probing. Canonical object per index
+    # is the first occurrence (legacy graph key).
+    canonical: list[Any] = []
+    index_by_node: dict[Any, int] = {}
+    occurrence_indices: list[int] = []
+    try:
+        for node in node_list:
+            if node not in index_by_node:
+                index_by_node[node] = len(canonical)
+                canonical.append(node)
+            occurrence_indices.append(index_by_node[node])
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["index_probe"] = exc
+    _judge(
+        method,
+        {"phase": "index",
+         "error_source": "index_probe" if "index_probe" in errors
+         else None},
+        errors)
+
+    graph: list[list[Any]] = []
+    seen_in_graph: set[int] = set()
+    for position, node in enumerate(node_list):
+        occurrence = occurrence_indices[position]
+        dep_indices: list[int] = []
+        dep_error = False
+        try:
+            deps_iterable = predecessors.get(node, ())
+            for dep in deps_iterable:
+                dep_indices.append(index_by_node.get(dep, -1))
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["deps_probe"] = exc
+            dep_error = True
+        verdict = _judge(
+            method,
+            {"phase": "deps",
+             "occurrence": occurrence,
+             "dep_indices": dep_indices,
+             "prior_graph": graph,
+             "error_source": "deps_probe" if dep_error else None},
+            errors)
+        if verdict.get("action") == "conflict":
+            raise TopoShapeError(
+                f"拓扑节点重复且依赖冲突：{node!r}")
+        if occurrence not in seen_in_graph:
+            seen_in_graph.add(occurrence)
+            graph.append([occurrence, list(verdict["deps"])])
+    return canonical, occurrence_indices, graph
+
+
+def _run(
+    method: str,
+    mode: str,
+    nodes: Iterable[str],
+    predecessors: Mapping[str, Iterable[str]],
+) -> Any:
+    canonical, occurrence_indices, graph = _graph_facts(
+        method, nodes, predecessors)
+    verdict = _judge(
+        method,
+        {"phase": "order", "mode": mode, "graph": graph,
+         "input_indices": occurrence_indices},
+        {})
+    action = verdict.get("action")
+    if action == "has_cycle":
+        return bool(verdict["value"])
+    if action == "cycle":
+        cycle = [canonical[int(i)] for i in verdict["cycle"]]
+        raise TopoCycleError(cycle) from CycleError(
+            "nodes are in a cycle", cycle)
+    return [canonical[int(i)] for i in verdict["order"]]
 
 
 def topological_order(
     nodes: Iterable[str], predecessors: Mapping[str, Iterable[str]]
 ) -> list[str]:
     """依赖在前的全序；成环抛 :class:`TopoCycleError`。"""
-    graph = _graph(nodes, predecessors)
-    try:
-        return list(TopologicalSorter(graph).static_order())
-    except CycleError as exc:
-        raise TopoCycleError(exc.args[1] if len(exc.args) > 1 else ()) from exc
+    return _run(
+        "topological_order", "order", nodes, predecessors)
 
 
 def has_cycle(
     nodes: Iterable[str], predecessors: Mapping[str, Iterable[str]]
 ) -> bool:
     """是否存在依赖环（自环算环）；深链不递归、不爆栈。"""
-    cycle = False
-    try:
-        topological_order(nodes, predecessors)
-    except TopoCycleError:
-        cycle = True
-    return cycle
+    return _run("has_cycle", "has_cycle", nodes, predecessors)
 
 
 def topological_order_best_effort(
     nodes: Iterable[str], predecessors: Mapping[str, Iterable[str]]
 ) -> list[str]:
     """无环部分真拓扑序在前，环及依赖环者按输入序随后。"""
-    node_list = list(nodes)
-    graph = _graph(node_list, predecessors)
-    blocked: set[str] = set()
-    while True:
-        subset = {
-            node: [dep for dep in deps if dep not in blocked]
-            for node, deps in graph.items()
-            if node not in blocked
-        }
-        try:
-            order = list(TopologicalSorter(subset).static_order())
-            break
-        except CycleError as exc:
-            cycle = set(exc.args[1]) if len(exc.args) > 1 else set()
-            if not cycle - blocked:
-                raise TopoCycleError(cycle) from exc
-            blocked |= cycle
-            # 传递依赖环者一并殿后：其依赖未满足，不得排进无环前缀。
-            changed = True
-            while changed:
-                changed = False
-                for node, deps in graph.items():
-                    if node not in blocked and any(d in blocked for d in deps):
-                        blocked.add(node)
-                        changed = True
-    return order + [node for node in dict.fromkeys(node_list) if node in blocked]
+    return _run(
+        "topological_order_best_effort", "best_effort",
+        nodes, predecessors)

@@ -4932,3 +4932,282 @@ def _office_meeting_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _office_doc_comments_ts_core(monkeypatch):
+    """Office doc-comments judgement sole authority
+    is the TS core (dual214 A): inject the explicit
+    resident test transport so office doc-comments
+    tests judge through
+    sidecar/src/office-doc-comments-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.office_doc_comments_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _life_study_ts_core(monkeypatch):
+    """Life study judgement sole authority
+    is the TS core (dual215 A): inject the explicit
+    resident test transport so life study
+    tests judge through
+    sidecar/src/life-study-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.life_study_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+
+@pytest.fixture(autouse=True)
+def _data_anomaly_ts_core(monkeypatch):
+    """Data anomaly judgement sole authority
+    is the TS core (dual216 A): inject the explicit
+    resident test transport so data anomaly
+    tests judge through
+    sidecar/src/data-anomaly-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.data_anomaly_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+
+@pytest.fixture(autouse=True)
+def _data_report_ts_core(monkeypatch):
+    """Data report judgement sole authority
+    is the TS core (dual217 A): inject the explicit
+    resident test transport so data report
+    tests judge through
+    sidecar/src/data-report-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.data_report_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+
+@pytest.fixture(autouse=True)
+def _topo_sort_ts_core(monkeypatch):
+    """Topo sort judgement sole authority
+    is the TS core (dual218 A): inject the explicit
+    resident test transport so topo sort
+    tests judge through
+    sidecar/src/topo-sort-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.topo_sort_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _edge_readiness_ts_core(monkeypatch):
+    """Edge readiness judgement sole authority
+    is the TS core (dual219 A): inject the explicit
+    resident test transport so edge readiness
+    tests judge through
+    sidecar/src/edge-readiness-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.edge_readiness_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _collab_edit_ts_core(monkeypatch):
+    """Collab edit judgement sole authority
+    is the TS core (dual220 A): inject the explicit
+    resident test transport so collab edit
+    tests judge through
+    sidecar/src/collab-edit-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.collab_edit_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+
+@pytest.fixture(autouse=True)
+def _adapter_catalog_ts_core(monkeypatch):
+    """Adapter catalog judgement sole authority
+    is the TS core (dual221 A): inject the explicit
+    resident test transport so adapter catalog
+    tests judge through
+    sidecar/src/adapter-catalog-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.adapter_catalog_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+
+@pytest.fixture(autouse=True)
+def _team_reconcile_ts_core(monkeypatch):
+    """Team reconcile judgement sole authority
+    is the TS core (dual222 A): inject the explicit
+    resident test transport so team reconcile
+    tests judge through
+    sidecar/src/team-reconcile-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.team_reconcile_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+
+@pytest.fixture(autouse=True)
+def _connections_status_ts_core(monkeypatch):
+    """Connections status judgement sole authority
+    is the TS core (dual223 A): inject the explicit
+    resident test transport so connections status
+    tests judge through
+    sidecar/src/connections-status-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.connections_status_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _computer_status_ts_core(monkeypatch):
+    """Computer status judgement sole authority
+    is the TS core (dual224 A): inject the explicit
+    resident test transport so computer status
+    tests judge through
+    sidecar/src/computer-status-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.computer_status_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _activity_rows_ts_core(monkeypatch):
+    """Activity rows judgement sole authority
+    is the TS core (dual225 A): inject the explicit
+    resident test transport so activity rows
+    tests judge through
+    sidecar/src/activity-rows-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.activity_rows_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _skill_library_ts_core(monkeypatch):
+    """Skill library judgement sole authority
+    is the TS core (dual226 A): inject the explicit
+    resident test transport so skill library
+    tests judge through
+    sidecar/src/skill-library-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.skill_library_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

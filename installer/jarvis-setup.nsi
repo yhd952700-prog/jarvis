@@ -1501,6 +1501,218 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\Genymobile"
     StrCpy $R0 1
   ${EndIf}
+  ; 截图工具数据根精确同拒（第二百一十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $DOCUMENTS\ShareX（ApplicationConfig 与
+  ; HotkeysConfig 设置与截图历史）、$R3\flameshot
+  ; （flameshot.ini 配置）、$R4\TechSmith
+  ; （Snagit 用户设置与 DataStore 自动保存捕获）与
+  ; $R3\PicPick（picpick.ini 设置）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删截图设置、历史与
+  ; 自动保存捕获，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$DOCUMENTS\ShareX"
+  ${OrIf} ${DIR} == "$R3\flameshot"
+  ${OrIf} ${DIR} == "$R4\TechSmith"
+  ${OrIf} ${DIR} == "$R3\PicPick"
+    StrCpy $R0 1
+  ${EndIf}
+  ; PDF 阅读与编辑工具数据根精确同拒（第二百一十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Foxit Software（Foxit PDF Reader/Editor
+  ; 预定义文本与设置）、$R3\PDF-XChange（用户
+  ; 数据、印章与脚本）、$R3\Nitro（Nitro PDF
+  ; Creator 数据）与 $R4\PDF24（Toolbox
+  ; WebView2 用户数据与崩溃转储）本身三面零覆盖
+  ; ——卸载 RMDir /r 连带删 PDF 工具设置、印章、
+  ; 脚本与 Toolbox 数据，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Foxit Software"
+  ${OrIf} ${DIR} == "$R3\PDF-XChange"
+  ${OrIf} ${DIR} == "$R3\Nitro"
+  ${OrIf} ${DIR} == "$R4\PDF24"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 游戏启动器数据根精确同拒（第二百一十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\EpicGamesLauncher（Epic Games Launcher 的
+  ; Saved 配置、日志与 webcache）、$R4\Battle.net
+  ; （Battle.net 应用本地数据与缓存）、
+  ; $R4\Ubisoft Game Launcher（Ubisoft Connect
+  ; 缓存、设置与日志）与 $R4\GOG.com（GOG Galaxy
+  ; 的 storage、设置、数据库与 webcache）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删启动器设置、
+  ; 库状态与本地数据，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\EpicGamesLauncher"
+  ${OrIf} ${DIR} == "$R4\Battle.net"
+  ${OrIf} ${DIR} == "$R4\Ubisoft Game Launcher"
+  ${OrIf} ${DIR} == "$R4\GOG.com"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 科教创作工具数据根精确同拒（第二百一十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\OpenSCAD（用户配置与模板、配色）、
+  ; $R4\MuseScore（MuseScore4 工作区、扩展与
+  ; 本地乐谱副本）、$R3\Stellarium（config.ini
+  ; 与用户数据、脚本）与 $R3\GeoGebra（Classic 6
+  ; 设置）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 工具设置、工作区与用户数据，再无恢复。精确
+  ; 相等即拒；专用子目录照常放行。环境根空串
+  ; 不误拒。
+  ${If} ${DIR} == "$R4\OpenSCAD"
+  ${OrIf} ${DIR} == "$R4\MuseScore"
+  ${OrIf} ${DIR} == "$R3\Stellarium"
+  ${OrIf} ${DIR} == "$R3\GeoGebra"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 视频剪辑工具数据根精确同拒（第二百一十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\kdenlive（素材库与特效模板）、
+  ; $R3\LosslessCut（设置、快捷键、日志与缓存）、
+  ; $R4\CapCut（User Data 草稿项目与缓存）与
+  ; $R4\Meltytech（Shotcut 日志、缓存与预设）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删编辑器设置、
+  ; 素材库、预设与草稿项目，再无恢复。精确相等即
+  ; 拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\kdenlive"
+  ${OrIf} ${DIR} == "$R3\LosslessCut"
+  ${OrIf} ${DIR} == "$R4\CapCut"
+  ${OrIf} ${DIR} == "$R4\Meltytech"
+    StrCpy $R0 1
+  ${EndIf}
+  ; RAW 照片编辑工具数据根精确同拒（第二百一十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\darktable（配置与图库数据库）、
+  ; $R4\RawTherapee（设置与自定义处理配置文件）、
+  ; $R4\CaptureOne（预设、工作区与目录备份）与
+  ; $R4\DxO（PhotoLab 预设、光学模块与用户配置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删编辑器配置、
+  ; 图库数据库、预设与备份，再无恢复。精确相等即
+  ; 拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\darktable"
+  ${OrIf} ${DIR} == "$R4\RawTherapee"
+  ${OrIf} ${DIR} == "$R4\CaptureOne"
+  ${OrIf} ${DIR} == "$R4\DxO"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 思维导图与图表工具数据根精确同拒（第二百二十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\draw.io（桌面版用户数据：config.json、编辑器
+  ; 配置与设置、Local Storage、插件与备份）、
+  ; $R3\Freeplane（按版本用户目录：auto.properties
+  ; 设置与快捷键、脚本与日志）、$R3\yWorks\yEd
+  ; （settings.xml、realizers.xml 与用户调色板）与
+  ; $R4\TheBrain（MetaDB 元数据库、偏好与日志）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删图表与思维导图
+  ; 工具设置、脚本、调色板与元数据库，再无恢复。精确
+  ; 相等即拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\draw.io"
+  ${OrIf} ${DIR} == "$R3\Freeplane"
+  ${OrIf} ${DIR} == "$R3\yWorks\yEd"
+  ${OrIf} ${DIR} == "$R4\TheBrain"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 翻译工具数据根精确同拒（第二百二十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\OmegaT（配置目录：omegat.prefs 偏好、
+  ; filters.xml、脚本与插件）、$R3\MemoQ（偏好、
+  ; 停靠布局、忽略列表与 Log 日志）、$R3\Trados
+  ; （Trados Studio 用户设置、用户配置文件与插件）
+  ; 与 $R3\Virtaal（设置、tm.db 翻译记忆库与未保存
+  ; 恢复副本）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 翻译工具设置、翻译记忆、配置文件与插件，再无
+  ; 恢复。精确相等即拒；专用子目录照常放行。环境根
+  ; 空串不误拒。
+  ${If} ${DIR} == "$R3\OmegaT"
+  ${OrIf} ${DIR} == "$R3\MemoQ"
+  ${OrIf} ${DIR} == "$R3\Trados"
+  ${OrIf} ${DIR} == "$R3\Virtaal"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 家谱工具数据根精确同拒（第二百二十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\RootsMagic（RootsMagicUser.xml 程序设置、
+  ; 文件夹设置与最近列表）、$R3\Calico Pie（Family
+  ; Historian 设置）、$R3\Incline Software（Ancestral
+  ; Quest ancquest.ini 设置）与 $R4\gramps（Gramps
+  ; 用户目录：gramps.ini 偏好、grampsdb 家谱数据库与
+  ; 插件）本身三面零覆盖——卸载 RMDir /r 连带删家谱
+  ; 工具设置、数据库与插件，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\RootsMagic"
+  ${OrIf} ${DIR} == "$R3\Calico Pie"
+  ${OrIf} ${DIR} == "$R3\Incline Software"
+  ${OrIf} ${DIR} == "$R4\gramps"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 文献管理工具数据根精确同拒（第二百二十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\EndNote（EndNote 偏好、Searches 保存检索与
+  ; Logs）、$R3\Swiss Academic Software（Citavi
+  ; StartupSettings 用户数据目录指针）、$R4\Mendeley
+  ; Ltd（Mendeley Desktop 文库数据库与 Downloaded
+  ; PDF）与 $R4\org.jabref（JabRef 备份、Lucene
+  ; 全文索引与 ssl 存储）本身三面零覆盖——卸载
+  ; RMDir /r 连带删文献管理工具设置、文库与备份，
+  ; 再无恢复。精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\EndNote"
+  ${OrIf} ${DIR} == "$R3\Swiss Academic Software"
+  ${OrIf} ${DIR} == "$R4\Mendeley Ltd"
+  ${OrIf} ${DIR} == "$R4\org.jabref"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 任务项目管理工具数据根精确同拒（第二百二十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Todoist（Todoist 桌面应用数据与离线
+  ; 缓存）、$R3\Asana（Asana 桌面配置文件与
+  ; 缓存）、$R3\ClickUp（ClickUp 桌面
+  ; Preferences、剪贴板历史与缓存）与
+  ; $R3\Linear（Linear 桌面 Cache、Code Cache
+  ; 与 GPUCache）本身三面零覆盖——卸载
+  ; RMDir /r 连带删任务项目管理工具设置、离线
+  ; 数据与缓存，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Todoist"
+  ${OrIf} ${DIR} == "$R3\Asana"
+  ${OrIf} ${DIR} == "$R3\ClickUp"
+  ${OrIf} ${DIR} == "$R3\Linear"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 音乐流媒体客户端数据根精确同拒（第二百二十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\TIDAL（TIDAL 桌面设置与 Cache）、
+  ; $R3\deezer-desktop（Deezer 桌面离线下载
+  ; Cache）、$R4\Qobuz（Qobuz 桌面程序与数据）
+  ; 与 $R4\Amazon Music（Amazon Music 本地 Data
+  ; 缓存）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 音乐流媒体客户端设置、离线数据与缓存，再无
+  ; 恢复。精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\TIDAL"
+  ${OrIf} ${DIR} == "$R3\deezer-desktop"
+  ${OrIf} ${DIR} == "$R4\Qobuz"
+  ${OrIf} ${DIR} == "$R4\Amazon Music"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 字幕编辑与转写工具数据根精确同拒（第二百二十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Subtitle Edit（Subtitle Edit 安装版数据
+  ; 文件夹、设置与下载组件）、$R3\Aegisub
+  ; （Aegisub 用户配置、自动备份与 automation
+  ; 脚本）、$R3\Gaupol（Gaupol Windows 配置档
+  ; 目录）与 $R4\Buzz（Buzz 转写模型缓存）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删字幕编辑与
+  ; 转写工具设置、备份、脚本与模型缓存，再无
+  ; 恢复。精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Subtitle Edit"
+  ${OrIf} ${DIR} == "$R3\Aegisub"
+  ${OrIf} ${DIR} == "$R3\Gaupol"
+  ${OrIf} ${DIR} == "$R4\Buzz"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

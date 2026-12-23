@@ -165,3 +165,24 @@ the enterprise/ carve-out above likewise stays excluded.
   streaming counters enforce the TS plan limits; core unavailable
   fails closed 503, never a fabricated plan.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine 225th batch A: activity rows core (2026-12-23)
+- sidecar/src/activity-rows-judgement.ts: activity rows
+  judgement after packages/phone-protocol/src/activity.ts and
+  server/activity.ts
+  @ a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11 (Apache-2.0; root
+  LICENSE/NOTICE retained verbatim; no enterprise/ee paths).
+  IPC activity.rows under the global_legacy envelope (payload
+  space_id/activity_rows_space_id cross-space claim refused);
+  tool label derivation, toolkit names, outcome validation,
+  offline state, task outcome mapping and seq clamp judged in
+  the core (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- src/integrations/openmausbot/activity.py: Python judgement
+  deleted, now adapter over
+  src/dual_engine/activity_rows_judgement.py (probes in old
+  order; only truthiness/membership booleans, per-character
+  classes, matched enum text and seq decimal text cross IPC;
+  ids/timestamps/labels/summaries refilled locally by slot);
+  core unavailable fails closed, never a fabricated activity.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.

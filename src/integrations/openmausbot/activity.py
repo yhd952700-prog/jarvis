@@ -3,7 +3,7 @@
 Provenance
 ----------
 Upstream project : OpenMausBot
-Upstream commit  : a6a2b8b
+Upstream commit  : a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11
 Upstream paths   : packages/phone-protocol/src/activity.ts
                    (ActivityRow / ActivityOutcome, re-exported by
                    shared/activity.ts), server/activity.ts
@@ -18,6 +18,22 @@ Transplanted format (upstream keys verbatim): one activity-log line
 appKey?, summary?, outcome}`` with outcome in
 ran/failed/running/allowed/denied/waiting. Tool labels derive the
 upstream way: builtin table first, humanised fallback.
+
+The judgement (builtin label table, humanise spacing, toolkit
+display names, outcome validation and conditional slot order,
+offline state, task status -> outcome mapping, collaboration row,
+seq clamp) is the ONE authority of the TypeScript core
+``sidecar/src/activity-rows-judgement.ts`` (dual-engine 225A, IPC
+``activity.rows``, global_legacy envelope); the former Python
+judgement was deleted. This module is only an adapter: it probes
+in the old order (snapshot attributes, task dict extraction,
+status membership, request/summary extraction, then label/seq/
+last-event probes), extracts typed facts only (truthiness/
+membership booleans, per-character classes, matched enum text,
+seq decimal text) and refills ids/timestamps/labels/summaries
+locally by slot. Ids, summaries and exception text never cross
+IPC. Core unavailable fails closed: no activity verdict is
+fabricated.
 
 Jarvis adaptation: rows are built only from real avatar-engine
 events (task states, waiting/blocked tasks, collaboration activity)
@@ -34,53 +50,99 @@ from typing import Any, Optional
 
 OUTCOMES = ("ran", "failed", "running", "allowed", "denied", "waiting")
 
-BUILTIN_LABELS = {
-    "Bash": ("activity.tool.ranCommand", "Ran a command"),
-    "Read": ("activity.tool.readFile", "Read a file"),
-    "Edit": ("activity.tool.editedFile", "Edited a file"),
-    "MultiEdit": ("activity.tool.editedFiles", "Edited files"),
-    "Write": ("activity.tool.wroteFile", "Wrote a file"),
-    "Glob": ("activity.tool.searchedFiles", "Searched files"),
-    "Grep": ("activity.tool.searchedFiles", "Searched files"),
-    "LS": ("activity.tool.listedFolder", "Listed a folder"),
-    "WebSearch": ("activity.tool.searchedWeb", "Searched the web"),
-    "WebFetch": ("activity.tool.fetchedPage", "Fetched a page"),
-    "Skill": ("activity.tool.usedSkill", "Used a skill"),
-    "Task": ("activity.tool.ranSubagent", "Ran a subagent"),
-    "Agent": ("activity.tool.ranSubagent", "Ran a subagent"),
-    "AskUserQuestion": ("activity.tool.askedQuestion",
-                        "Asked you a question"),
-    "TodoWrite": ("activity.tool.updatedTasks", "Updated its task list"),
-    "update_plan": ("activity.tool.updatedTasks", "Updated its task list"),
-}
+# Membership-probe vocabularies only: the adapter probes these
+# sets exactly where legacy probed its tables (hash/eq order),
+# and the label/name/outcome mapping itself lives in the TS core.
+_BUILTIN_KEYS = frozenset({
+    "Bash", "Read", "Edit", "MultiEdit", "Write", "Glob", "Grep",
+    "LS", "WebSearch", "WebFetch", "Skill", "Task", "Agent",
+    "AskUserQuestion", "TodoWrite", "update_plan",
+})
+_TOOLKIT_KEYS = frozenset({
+    "GMAIL", "GITHUB", "GOOGLESHEETS", "GOOGLECALENDAR",
+    "GOOGLEDRIVE", "GOOGLEDOCS", "HUBSPOT", "LINKEDIN", "YOUTUBE",
+    "TWITTER", "WHATSAPP", "ONEDRIVE",
+})
+_TASK_STATUS_KEYS = frozenset({
+    "running", "queued", "blocked", "completed", "failed",
+    "cancelled",
+})
 
-TOOLKIT_NAMES = {
-    "GMAIL": "Gmail", "GITHUB": "GitHub", "GOOGLESHEETS": "Google Sheets",
-    "GOOGLECALENDAR": "Google Calendar", "GOOGLEDRIVE": "Google Drive",
-    "GOOGLEDOCS": "Google Docs", "HUBSPOT": "HubSpot",
-    "LINKEDIN": "LinkedIn", "YOUTUBE": "YouTube", "TWITTER": "X",
-    "WHATSAPP": "WhatsApp", "ONEDRIVE": "OneDrive",
-}
+_WHITESPACE = re.compile(r"\s")
+
+
+def _judge(params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.activity_rows_judgement import (
+        GLOBAL_SPACE,
+        judge,
+    )
+
+    return judge("activity_rows", GLOBAL_SPACE, params)
+
+
+def _classes(text: str) -> list[int]:
+    classes = []
+    for ch in text:
+        if ch == "_":
+            classes.append(1)
+        elif "a" <= ch <= "z" or "0" <= ch <= "9":
+            classes.append(2)
+        elif "A" <= ch <= "Z":
+            classes.append(3)
+        elif _WHITESPACE.match(ch):
+            classes.append(4)
+        else:
+            classes.append(0)
+    return classes
+
+
+def _refill_humanize(text: str, verdict: dict[str, Any],
+                    raw: Any) -> str:
+    if verdict["empty"]:
+        return str(raw or "")
+    spaced = "".join(
+        " " if unit == -1 else text[unit]
+        for unit in verdict["units"])
+    lowered = spaced.lower()
+    return lowered[0].upper() + lowered[1:]
 
 
 def humanize(raw: str) -> str:
-    spaced = re.sub(r"_+", " ", str(raw or ""))
-    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", spaced)
-    spaced = re.sub(r"\s+", " ", spaced).strip().lower()
-    return spaced[0].upper() + spaced[1:] if spaced else str(raw or "")
+    text = str(raw or "")
+    verdict = _judge({"phase": "humanize", "classes": _classes(text)})
+    return _refill_humanize(text, verdict, raw)
 
 
 def toolkit_name(slug: str) -> str:
-    return TOOLKIT_NAMES.get(slug, slug[:1] + slug[1:].lower())
+    fallback = slug[:1] + slug[1:].lower()
+    hit = slug in _TOOLKIT_KEYS
+    verdict = _judge({
+        "phase": "toolkit",
+        "hit": hit,
+        "slug": slug if hit else None,
+    })
+    return verdict["name"] if verdict["kind"] == "mapped" else fallback
 
 
 def describe_tool(tool: str) -> dict:
     """Upstream label derivation for one tool name."""
     name = str(tool or "")
-    if name in BUILTIN_LABELS:
-        key, label = BUILTIN_LABELS[name]
-        return {"app": None, "label": label, "labelKey": key}
-    return {"app": None, "label": humanize(name)}
+    hit = name in _BUILTIN_KEYS
+    if hit:
+        verdict = _judge({
+            "phase": "describe", "hit": True, "name": name,
+            "classes": None,
+        })
+        return {"app": None, "label": verdict["label"],
+                "labelKey": verdict["label_key"]}
+    # Legacy humanize(name) re-probes str(name or "").
+    text = str(name or "")
+    verdict = _judge({
+        "phase": "describe", "hit": False, "name": None,
+        "classes": _classes(text),
+    })
+    return {"app": None,
+            "label": _refill_humanize(text, verdict, name)}
 
 
 @dataclass(frozen=True)
@@ -98,32 +160,37 @@ class ActivityRow:
     summary: Optional[str] = None
 
     def __post_init__(self):
-        if self.outcome not in OUTCOMES:
-            raise ValueError(f"unknown activity outcome: {self.outcome}")
+        matches = []
+        for label in OUTCOMES:
+            matched = bool(self.outcome == label)
+            matches.append(matched)
+            if matched:
+                break
+        verdict = _judge({
+            "phase": "row_validate",
+            "outcome_matches": matches,
+        })
+        if not verdict["valid"]:
+            raise ValueError(
+                f"unknown activity outcome: {self.outcome}")
 
     def to_dict(self) -> dict:
-        row: dict[str, Any] = {
+        verdict = _judge({
+            "phase": "row",
+            "label_key_truthy": bool(self.label_key),
+            "app_key_truthy": bool(self.app_key),
+            "turn_id_truthy": bool(self.turn_id),
+            "request_id_truthy": bool(self.request_id),
+            "summary_truthy": bool(self.summary),
+        })
+        refill = {
             "at": self.at, "threadId": self.thread_id,
             "tool": self.tool, "app": self.app, "label": self.label,
-            "outcome": self.outcome,
+            "outcome": self.outcome, "labelKey": self.label_key,
+            "appKey": self.app_key, "turnId": self.turn_id,
+            "requestId": self.request_id, "summary": self.summary,
         }
-        if self.label_key:
-            row["labelKey"] = self.label_key
-        if self.app_key:
-            row["appKey"] = self.app_key
-        if self.turn_id:
-            row["turnId"] = self.turn_id
-        if self.request_id:
-            row["requestId"] = self.request_id
-        if self.summary:
-            row["summary"] = self.summary
-        return row
-
-
-_TASK_OUTCOME = {
-    "running": "running", "queued": "waiting", "blocked": "waiting",
-    "completed": "ran", "failed": "failed", "cancelled": "denied",
-}
+        return {slot: refill[slot] for slot in verdict["slots"]}
 
 
 def employee_activity(bot_id: str, snapshot: Any) -> dict:
@@ -133,35 +200,80 @@ def employee_activity(bot_id: str, snapshot: Any) -> dict:
     task states / waiting / blocked / collaboration only.
     """
     no_event = not getattr(snapshot, "last_event_id", None)
-    state = "offline" if no_event else snapshot.state.value
-    rows: list[dict] = []
+    state_value = None
+    at = ""
+    thread_id = ""
+    task_facts: list[dict[str, Any]] = []
+    request_ids: list[Any] = []
+    activity_truthy: bool | None = None
+    summary: Any = None
+    summary_truthy: bool | None = None
     if not no_event:
+        state_value = snapshot.state.value
         at = snapshot.updated_at_iso or ""
         thread_id = f"workbench-{bot_id}"
         for task in (getattr(snapshot, "task_states", {}) or {}).values():
             d = task.to_dict() if hasattr(task, "to_dict") else dict(task)
-            outcome = _TASK_OUTCOME.get(str(d.get("status") or ""), "running")
-            rows.append(ActivityRow(
-                at=at, thread_id=thread_id, tool="Task", app="Team",
-                label=describe_tool("Task")["label"],
-                label_key=describe_tool("Task")["labelKey"],
-                outcome=outcome,
-                request_id=str(d.get("task_id") or "") or None,
-            ).to_dict())
+            status = str(d.get("status") or "")
+            hit = status in _TASK_STATUS_KEYS
+            request_id = str(d.get("task_id") or "") or None
+            request_ids.append(request_id)
+            task_facts.append({
+                "status_hit": hit,
+                "status": status if hit else None,
+                "request_id_truthy": bool(request_id),
+            })
         activity = getattr(snapshot, "activity", None)
-        if activity:
-            rows.append(ActivityRow(
-                at=at, thread_id=thread_id, tool="coordinate_bots",
-                app="Team", label=humanize("coordinate_bots"),
-                outcome="running",
-                summary=str(activity.get("step") or "") or None,
-            ).to_dict())
+        activity_truthy = bool(activity)
+        if activity_truthy:
+            summary = str(activity.get("step") or "") or None
+            summary_truthy = bool(summary)
+    label_zh = getattr(snapshot, "label_zh", "") if not no_event else None
+    seq_int = int(getattr(snapshot, "last_seq", 0) or 0)
+    last_event_id = getattr(snapshot, "last_event_id", None)
+    updated_at = getattr(snapshot, "updated_at_iso", None)
+
+    verdict = _judge({
+        "phase": "employee",
+        "no_event": no_event,
+        "tasks": task_facts,
+        "activity_truthy": activity_truthy,
+        "summary_truthy": summary_truthy,
+        "seq_text": str(seq_int),
+    })
+    rows: list[dict] = []
+    task_index = 0
+    for plan in verdict["rows"]:
+        if plan["kind"] == "task":
+            refill = {
+                "at": at, "threadId": thread_id, "tool": "Task",
+                "app": "Team", "label": plan["label"],
+                "outcome": plan["outcome"],
+                "labelKey": plan["label_key"],
+                "requestId": request_ids[task_index],
+            }
+            task_index += 1
+        else:
+            refill = {
+                "at": at, "threadId": thread_id,
+                "tool": "coordinate_bots", "app": "Team",
+                "label": _refill_humanize(
+                    "coordinate_bots",
+                    {"empty": plan["label_empty"],
+                     "units": plan["label_units"]},
+                    "coordinate_bots"),
+                "outcome": plan["outcome"],
+                "summary": summary,
+            }
+        rows.append({slot: refill[slot] for slot in plan["slots"]})
     return {
         "botId": bot_id,
-        "state": state,
-        "label": getattr(snapshot, "label_zh", "") if not no_event else "离线",
-        "seq": max(int(getattr(snapshot, "last_seq", 0) or 0), 0),
-        "lastEventId": getattr(snapshot, "last_event_id", None),
-        "updatedAt": getattr(snapshot, "updated_at_iso", None),
+        "state": "offline" if verdict["state_kind"] == "offline"
+        else state_value,
+        "label": label_zh if verdict["label_kind"] == "snapshot"
+        else "离线",
+        "seq": int(verdict["seq"]),
+        "lastEventId": last_event_id,
+        "updatedAt": updated_at,
         "rows": rows,
     }

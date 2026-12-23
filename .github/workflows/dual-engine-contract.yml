@@ -46,6 +46,18 @@ on:
       - "src/intelligence/causal_world.py"
       - "src/office/scheduling.py"
       - "src/office/meeting_minutes.py"
+      - "src/office/doc_comments.py"
+      - "src/life/study.py"
+      - "src/data_ops/anomaly_rules.py"
+      - "src/data_ops/report_render.py"
+      - "src/common/topo_sort.py"
+      - "src/common/edge_readiness.py"
+      - "src/common/collab_edit.py"
+      - "src/integrations/adapter_contract.py"
+      - "src/integrations/connections.py"
+      - "src/integrations/rakazo/computer_status.py"
+      - "src/integrations/openmausbot/activity.py"
+      - "src/ai/team_reconcile.py"
       - "src/gateway/main.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
@@ -334,6 +346,18 @@ on:
       - "src/intelligence/causal_world.py"
       - "src/office/scheduling.py"
       - "src/office/meeting_minutes.py"
+      - "src/office/doc_comments.py"
+      - "src/life/study.py"
+      - "src/data_ops/anomaly_rules.py"
+      - "src/data_ops/report_render.py"
+      - "src/common/topo_sort.py"
+      - "src/common/edge_readiness.py"
+      - "src/common/collab_edit.py"
+      - "src/integrations/adapter_contract.py"
+      - "src/integrations/connections.py"
+      - "src/integrations/rakazo/computer_status.py"
+      - "src/integrations/openmausbot/activity.py"
+      - "src/ai/team_reconcile.py"
       - "src/gateway/main.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
@@ -859,6 +883,19 @@ jobs:
             tests/test_dual_engine_causal_world.py \
             tests/test_dual_engine_office_scheduling.py \
             tests/test_dual_engine_office_meeting.py \
+            tests/test_dual_engine_office_doc_comments.py \
+            tests/test_dual_engine_life_study.py \
+            tests/test_dual_engine_data_anomaly.py \
+            tests/test_dual_engine_data_report.py \
+            tests/test_dual_engine_topo_sort.py \
+            tests/test_dual_engine_edge_readiness.py \
+            tests/test_dual_engine_collab_edit.py \
+            tests/test_dual_engine_adapter_catalog.py \
+            tests/test_dual_engine_connections_status.py \
+            tests/test_dual_engine_computer_status.py \
+            tests/test_dual_engine_skill_library.py \
+            tests/test_dual_engine_activity_rows.py \
+            tests/test_dual_engine_team_reconcile.py \
             tests/test_dual_engine_vad.py \
             tests/test_dual_engine_stt.py \
             tests/test_dual_engine_task_priority.py \

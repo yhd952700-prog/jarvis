@@ -3273,6 +3273,264 @@ begin
       '\BlueStacks_nxt') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Genymobile') or
+    { 截图工具数据根精确同拒（第二百一十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\ShareX（ApplicationConfig 与
+      HotkeysConfig 设置与截图历史）、
+      %APPDATA%\flameshot（flameshot.ini 配置）、
+      %LOCALAPPDATA%\TechSmith（Snagit 用户设置
+      与 DataStore 自动保存捕获）与
+      %APPDATA%\PicPick（picpick.ini 设置）本身
+      三面零覆盖——卸载递归删连带删截图设置、历史
+      与自动保存捕获，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\ShareX') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\flameshot') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\TechSmith') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PicPick') or
+    { PDF 阅读与编辑工具数据根精确同拒（第二百一十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Foxit Software（Foxit PDF
+      Reader/Editor 预定义文本与设置）、
+      %APPDATA%\PDF-XChange（用户数据、印章与
+      脚本）、%APPDATA%\Nitro（Nitro PDF
+      Creator 数据）与 %LOCALAPPDATA%\PDF24
+      （Toolbox WebView2 用户数据与崩溃转储）本身
+      三面零覆盖——卸载递归删连带删 PDF 工具设置、
+      印章、脚本与 Toolbox 数据，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Foxit Software') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PDF-XChange') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Nitro') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\PDF24') or
+    { 游戏启动器数据根精确同拒（第二百一十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\EpicGamesLauncher（Epic Games
+      Launcher 的 Saved 配置、日志与 webcache）、
+      %LOCALAPPDATA%\Battle.net（Battle.net 应用
+      本地数据与缓存）、%LOCALAPPDATA%\Ubisoft
+      Game Launcher（Ubisoft Connect 缓存、设置与
+      日志）与 %LOCALAPPDATA%\GOG.com（GOG Galaxy
+      的 storage、设置、数据库与 webcache）本身
+      三面零覆盖——卸载递归删连带删启动器设置、库
+      状态与本地数据，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\EpicGamesLauncher') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Battle.net') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Ubisoft Game Launcher') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\GOG.com') or
+    { 科教创作工具数据根精确同拒（第二百一十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\OpenSCAD（用户配置与模板、
+      配色）、%LOCALAPPDATA%\MuseScore（MuseScore4
+      工作区、扩展与本地乐谱副本）、
+      %APPDATA%\Stellarium（config.ini 与用户数据、
+      脚本）与 %APPDATA%\GeoGebra（Classic 6
+      设置）本身三面零覆盖——卸载递归删连带删工具
+      设置、工作区与用户数据，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\OpenSCAD') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\MuseScore') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Stellarium') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GeoGebra') or
+    { 视频剪辑工具数据根精确同拒（第二百一十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\kdenlive（素材库与特效模板）、
+      %APPDATA%\LosslessCut（设置、快捷键、日志与
+      缓存）、%LOCALAPPDATA%\CapCut（User Data 草稿
+      项目与缓存）与 %LOCALAPPDATA%\Meltytech
+      （Shotcut 日志、缓存与预设）本身三面零覆盖——
+      卸载递归删连带删编辑器设置、素材库、预设与
+      草稿项目，再无恢复。精确相等即危险；专用子
+      目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\kdenlive') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LosslessCut') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\CapCut') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Meltytech') or
+    { RAW 照片编辑工具数据根精确同拒（第二百一十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\darktable（配置与图库数据库）、
+      %LOCALAPPDATA%\RawTherapee（设置与自定义处理
+      配置文件）、%LOCALAPPDATA%\CaptureOne（预设、
+      工作区与目录备份）与 %LOCALAPPDATA%\DxO
+      （PhotoLab 预设、光学模块与用户配置）本身三面
+      零覆盖——卸载递归删连带删编辑器配置、图库
+      数据库、预设与备份，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\darktable') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\RawTherapee') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\CaptureOne') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\DxO') or
+    { 思维导图与图表工具数据根精确同拒（第二百二十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\draw.io（桌面版用户数据：config.json、
+      编辑器配置与设置、Local Storage、插件与备份）、
+      %APPDATA%\Freeplane（按版本用户目录：
+      auto.properties 设置与快捷键、脚本与日志）、
+      %APPDATA%\yWorks\yEd（settings.xml、
+      realizers.xml 与用户调色板）与
+      %LOCALAPPDATA%\TheBrain（MetaDB 元数据库、偏好
+      与日志）本身三面零覆盖——卸载递归删连带删图表与
+      思维导图工具设置、脚本、调色板与元数据库，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\draw.io') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Freeplane') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\yWorks\yEd') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\TheBrain') or
+    { 翻译工具数据根精确同拒（第二百二十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\OmegaT（配置目录：omegat.prefs 偏好、
+      filters.xml、脚本与插件）、%APPDATA%\MemoQ
+      （偏好、停靠布局、忽略列表与 Log 日志）、
+      %APPDATA%\Trados（Trados Studio 用户设置、用户
+      配置文件与插件）与 %APPDATA%\Virtaal（设置、
+      tm.db 翻译记忆库与未保存恢复副本）本身三面零
+      覆盖——卸载递归删连带删翻译工具设置、翻译记忆、
+      配置文件与插件，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\OmegaT') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MemoQ') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Trados') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Virtaal') or
+    { 家谱工具数据根精确同拒（第二百二十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\RootsMagic（RootsMagicUser.xml 程序
+      设置、文件夹设置与最近列表）、%APPDATA%\Calico Pie
+      （Family Historian 设置）、%APPDATA%\Incline
+      Software（Ancestral Quest ancquest.ini 设置）与
+      %LOCALAPPDATA%\gramps（Gramps 用户目录：
+      gramps.ini 偏好、grampsdb 家谱数据库与插件）本身
+      三面零覆盖——卸载递归删连带删家谱工具设置、数据
+      库与插件，再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\RootsMagic') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Calico Pie') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Incline Software') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\gramps') or
+    { 文献管理工具数据根精确同拒（第二百二十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\EndNote（EndNote 偏好、Searches 保存
+      检索与 Logs）、%APPDATA%\Swiss Academic
+      Software（Citavi StartupSettings 用户数据目录
+      指针）、%LOCALAPPDATA%\Mendeley Ltd（Mendeley
+      Desktop 文库数据库与 Downloaded PDF）与
+      %LOCALAPPDATA%\org.jabref（JabRef 备份、Lucene
+      全文索引与 ssl 存储）本身三面零覆盖——卸载递归
+      删连带删文献管理工具设置、文库与备份，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EndNote') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Swiss Academic Software') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Mendeley Ltd') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\org.jabref') or
+    { 任务项目管理工具数据根精确同拒（第二百二十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Todoist（Todoist 桌面应用数据与
+      离线缓存）、%APPDATA%\Asana（Asana 桌面
+      配置文件与缓存）、%APPDATA%\ClickUp（ClickUp
+      桌面 Preferences、剪贴板历史与缓存）与
+      %APPDATA%\Linear（Linear 桌面 Cache、Code
+      Cache 与 GPUCache）本身三面零覆盖——卸载递归
+      删连带删任务项目管理工具设置、离线数据与
+      缓存，再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Todoist') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Asana') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ClickUp') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Linear') or
+    { 音乐流媒体客户端数据根精确同拒（第二百二十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\TIDAL（TIDAL 桌面设置与 Cache）、
+      %APPDATA%\deezer-desktop（Deezer 桌面离线
+      下载 Cache）、%LOCALAPPDATA%\Qobuz（Qobuz
+      桌面程序与数据）与 %LOCALAPPDATA%\Amazon
+      Music（Amazon Music 本地 Data 缓存）本身三面
+      零覆盖——卸载递归删连带删音乐流媒体客户端
+      设置、离线数据与缓存，再无恢复。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\TIDAL') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\deezer-desktop') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Qobuz') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Amazon Music') or
+    { 字幕编辑与转写工具数据根精确同拒（第二百二十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Subtitle Edit（Subtitle Edit
+      安装版数据文件夹、设置与下载组件）、
+      %APPDATA%\Aegisub（Aegisub 用户配置、自动
+      备份与 automation 脚本）、%APPDATA%\Gaupol
+      （Gaupol Windows 配置档目录）与
+      %LOCALAPPDATA%\Buzz（Buzz 转写模型缓存）
+      本身三面零覆盖——卸载递归删连带删字幕编辑
+      与转写工具设置、备份、脚本与模型缓存，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Subtitle Edit') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Aegisub') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Gaupol') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Buzz') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -4746,6 +5004,264 @@ begin
       '\BlueStacks_nxt') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Genymobile') or
+    { 截图工具数据根精确同拒（第二百一十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\ShareX（ApplicationConfig 与
+      HotkeysConfig 设置与截图历史）、
+      %APPDATA%\flameshot（flameshot.ini 配置）、
+      %LOCALAPPDATA%\TechSmith（Snagit 用户设置
+      与 DataStore 自动保存捕获）与
+      %APPDATA%\PicPick（picpick.ini 设置）本身
+      三面零覆盖——卸载递归删连带删截图设置、历史
+      与自动保存捕获，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\ShareX') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\flameshot') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\TechSmith') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PicPick') or
+    { PDF 阅读与编辑工具数据根精确同拒（第二百一十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Foxit Software（Foxit PDF
+      Reader/Editor 预定义文本与设置）、
+      %APPDATA%\PDF-XChange（用户数据、印章与
+      脚本）、%APPDATA%\Nitro（Nitro PDF
+      Creator 数据）与 %LOCALAPPDATA%\PDF24
+      （Toolbox WebView2 用户数据与崩溃转储）本身
+      三面零覆盖——卸载递归删连带删 PDF 工具设置、
+      印章、脚本与 Toolbox 数据，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Foxit Software') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PDF-XChange') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Nitro') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\PDF24') or
+    { 游戏启动器数据根精确同拒（第二百一十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\EpicGamesLauncher（Epic Games
+      Launcher 的 Saved 配置、日志与 webcache）、
+      %LOCALAPPDATA%\Battle.net（Battle.net 应用
+      本地数据与缓存）、%LOCALAPPDATA%\Ubisoft
+      Game Launcher（Ubisoft Connect 缓存、设置与
+      日志）与 %LOCALAPPDATA%\GOG.com（GOG Galaxy
+      的 storage、设置、数据库与 webcache）本身
+      三面零覆盖——卸载递归删连带删启动器设置、库
+      状态与本地数据，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\EpicGamesLauncher') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Battle.net') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Ubisoft Game Launcher') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\GOG.com') or
+    { 科教创作工具数据根精确同拒（第二百一十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\OpenSCAD（用户配置与模板、
+      配色）、%LOCALAPPDATA%\MuseScore（MuseScore4
+      工作区、扩展与本地乐谱副本）、
+      %APPDATA%\Stellarium（config.ini 与用户数据、
+      脚本）与 %APPDATA%\GeoGebra（Classic 6
+      设置）本身三面零覆盖——卸载递归删连带删工具
+      设置、工作区与用户数据，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\OpenSCAD') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\MuseScore') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Stellarium') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GeoGebra') or
+    { 视频剪辑工具数据根精确同拒（第二百一十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\kdenlive（素材库与特效模板）、
+      %APPDATA%\LosslessCut（设置、快捷键、日志与
+      缓存）、%LOCALAPPDATA%\CapCut（User Data 草稿
+      项目与缓存）与 %LOCALAPPDATA%\Meltytech
+      （Shotcut 日志、缓存与预设）本身三面零覆盖——
+      卸载递归删连带删编辑器设置、素材库、预设与
+      草稿项目，再无恢复。精确相等即危险；专用子
+      目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\kdenlive') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LosslessCut') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\CapCut') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Meltytech') or
+    { RAW 照片编辑工具数据根精确同拒（第二百一十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\darktable（配置与图库数据库）、
+      %LOCALAPPDATA%\RawTherapee（设置与自定义处理
+      配置文件）、%LOCALAPPDATA%\CaptureOne（预设、
+      工作区与目录备份）与 %LOCALAPPDATA%\DxO
+      （PhotoLab 预设、光学模块与用户配置）本身三面
+      零覆盖——卸载递归删连带删编辑器配置、图库
+      数据库、预设与备份，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\darktable') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\RawTherapee') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\CaptureOne') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\DxO') or
+    { 思维导图与图表工具数据根精确同拒（第二百二十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\draw.io（桌面版用户数据：config.json、
+      编辑器配置与设置、Local Storage、插件与备份）、
+      %APPDATA%\Freeplane（按版本用户目录：
+      auto.properties 设置与快捷键、脚本与日志）、
+      %APPDATA%\yWorks\yEd（settings.xml、
+      realizers.xml 与用户调色板）与
+      %LOCALAPPDATA%\TheBrain（MetaDB 元数据库、偏好
+      与日志）本身三面零覆盖——卸载递归删连带删图表与
+      思维导图工具设置、脚本、调色板与元数据库，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\draw.io') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Freeplane') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\yWorks\yEd') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\TheBrain') or
+    { 翻译工具数据根精确同拒（第二百二十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\OmegaT（配置目录：omegat.prefs 偏好、
+      filters.xml、脚本与插件）、%APPDATA%\MemoQ
+      （偏好、停靠布局、忽略列表与 Log 日志）、
+      %APPDATA%\Trados（Trados Studio 用户设置、用户
+      配置文件与插件）与 %APPDATA%\Virtaal（设置、
+      tm.db 翻译记忆库与未保存恢复副本）本身三面零
+      覆盖——卸载递归删连带删翻译工具设置、翻译记忆、
+      配置文件与插件，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\OmegaT') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MemoQ') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Trados') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Virtaal') or
+    { 家谱工具数据根精确同拒（第二百二十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\RootsMagic（RootsMagicUser.xml 程序
+      设置、文件夹设置与最近列表）、%APPDATA%\Calico Pie
+      （Family Historian 设置）、%APPDATA%\Incline
+      Software（Ancestral Quest ancquest.ini 设置）与
+      %LOCALAPPDATA%\gramps（Gramps 用户目录：
+      gramps.ini 偏好、grampsdb 家谱数据库与插件）本身
+      三面零覆盖——卸载递归删连带删家谱工具设置、数据
+      库与插件，再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\RootsMagic') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Calico Pie') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Incline Software') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\gramps') or
+    { 文献管理工具数据根精确同拒（第二百二十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\EndNote（EndNote 偏好、Searches 保存
+      检索与 Logs）、%APPDATA%\Swiss Academic
+      Software（Citavi StartupSettings 用户数据目录
+      指针）、%LOCALAPPDATA%\Mendeley Ltd（Mendeley
+      Desktop 文库数据库与 Downloaded PDF）与
+      %LOCALAPPDATA%\org.jabref（JabRef 备份、Lucene
+      全文索引与 ssl 存储）本身三面零覆盖——卸载递归
+      删连带删文献管理工具设置、文库与备份，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EndNote') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Swiss Academic Software') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Mendeley Ltd') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\org.jabref') or
+    { 任务项目管理工具数据根精确同拒（第二百二十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Todoist（Todoist 桌面应用数据与
+      离线缓存）、%APPDATA%\Asana（Asana 桌面
+      配置文件与缓存）、%APPDATA%\ClickUp（ClickUp
+      桌面 Preferences、剪贴板历史与缓存）与
+      %APPDATA%\Linear（Linear 桌面 Cache、Code
+      Cache 与 GPUCache）本身三面零覆盖——卸载递归
+      删连带删任务项目管理工具设置、离线数据与
+      缓存，再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Todoist') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Asana') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ClickUp') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Linear') or
+    { 音乐流媒体客户端数据根精确同拒（第二百二十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\TIDAL（TIDAL 桌面设置与 Cache）、
+      %APPDATA%\deezer-desktop（Deezer 桌面离线
+      下载 Cache）、%LOCALAPPDATA%\Qobuz（Qobuz
+      桌面程序与数据）与 %LOCALAPPDATA%\Amazon
+      Music（Amazon Music 本地 Data 缓存）本身三面
+      零覆盖——卸载递归删连带删音乐流媒体客户端
+      设置、离线数据与缓存，再无恢复。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\TIDAL') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\deezer-desktop') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Qobuz') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Amazon Music') or
+    { 字幕编辑与转写工具数据根精确同拒（第二百二十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Subtitle Edit（Subtitle Edit
+      安装版数据文件夹、设置与下载组件）、
+      %APPDATA%\Aegisub（Aegisub 用户配置、自动
+      备份与 automation 脚本）、%APPDATA%\Gaupol
+      （Gaupol Windows 配置档目录）与
+      %LOCALAPPDATA%\Buzz（Buzz 转写模型缓存）
+      本身三面零覆盖——卸载递归删连带删字幕编辑
+      与转写工具设置、备份、脚本与模型缓存，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Subtitle Edit') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Aegisub') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Gaupol') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Buzz') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

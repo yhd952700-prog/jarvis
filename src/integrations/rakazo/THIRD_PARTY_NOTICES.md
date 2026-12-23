@@ -266,3 +266,23 @@ section 4(d) so it travels with any future redistribution.
   contracts preserved, core unavailable fails closed, never a
   fabricated layout.
 - LICENSE.txt / NOTICE.txt unchanged verbatim copies.
+
+## Dual-engine 224th batch A: computer status core (2026-12-23)
+- sidecar/src/computer-status-judgement.ts: computer status
+  judgement after apps/api/src/computers/computer-status.ts
+  @ 1cf4ae3349e602973d8212eb30edb941a26698b3 (Apache-2.0; root
+  LICENSE/NOTICE retained verbatim; no enterprise/ee paths).
+  IPC computer.status under the global_legacy envelope (payload
+  space_id/computer_status_space_id cross-space claim refused);
+  state normalisation, mode, takeover visibility, screen
+  availability, slot order and disk-full warning judged in the
+  core (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- src/integrations/rakazo/computer_status.py: Python judgement
+  deleted, now adapter over
+  src/dual_engine/computer_status_judgement.py (probes in old
+  order staged per phase; only truthiness/equality booleans,
+  dimension decimal text and float bit patterns cross IPC;
+  ids/names/payload values refilled locally by slot); core
+  unavailable fails closed, never a fabricated computer status.
+- LICENSE.txt / NOTICE.txt unchanged verbatim copies.
