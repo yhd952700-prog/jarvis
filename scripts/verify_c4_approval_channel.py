@@ -519,9 +519,16 @@ def main() -> int:
     check("enforced_actions() empty by default", enf.enforced_actions() == frozenset())
 
     check("parse_spec('CRITICAL') -> 2 actions", len(enf.parse_spec("CRITICAL")) == 2)
+    # Re-confirmed 2026-12-23 (AQ): HIGH 17 -> 19 in the D8 registry
+    # (memory.sleep_consolidate + memory.claim_global_legacy, both decorated
+    # @kernel_action, HIGH with rationale, not pre-approved; see
+    # verify_d8_risk_classification.py EXPECTED_TIER_DISTRIBUTION). The one
+    # audited exemption (capability.register) is unchanged, so the armed
+    # HIGH surface is 19 - 1 = 18. This pin is deliberate friction: update
+    # it only after re-confirming each new HIGH action, never derive it.
     check(
-        "parse_spec('HIGH') -> 16 actions (17 minus the audited exemption)",
-        len(enf.parse_spec("HIGH")) == 16,
+        "parse_spec('HIGH') -> 18 actions (19 minus the audited exemption)",
+        len(enf.parse_spec("HIGH")) == 18,
         f"got {len(enf.parse_spec('HIGH'))}",
     )
     check(

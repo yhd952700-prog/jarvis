@@ -5781,35 +5781,53 @@ class SidecarSupervisor:
         terms and signals the group anyway rather
         than degrading every sweep on a busy host.
         No pin keeps the 88B terms. BaseException
-        propagates."""
+        propagates.
+
+        No-pre-pin candidate confirm (213B): 211B
+        withheld on a proven member and 212B
+        confirmed the verdict's clean candidate with
+        a second enumeration, but this face still
+        took one enumeration's absence of a pre-pin
+        member as the killpg allowance -- a
+        transiently partial enumeration omitting the
+        leftover, or its entry / the enumeration
+        transiently failing on that one scan,
+        killpg'd the group and signalled the
+        leftover with our tree. The candidate
+        confirms with a second enumeration on the
+        same terms: a proven member on either scan
+        withholds, and persistent doubt still
+        signals on the 161B terms above, so no
+        sweep wedges or degrades on a busy host."""
         pin = getattr(proc, "_root_starttime", None)
         if pin is None or os.name != "posix":
             return False
-        try:
-            entries = os.listdir("/proc")
-        except OSError:
-            logger.exception(
-                "dual-engine group scan failed; "
-                "signalling group on 161B terms")
-            return False
-        for entry in entries:
-            if not entry.isdigit():
-                continue
-            pid = int(entry)
-            if pid == proc.pid:
-                continue
+        for _attempt in range(2):
             try:
-                parsed = cls._proc_stat(pid)
-            except Exception:
+                entries = os.listdir("/proc")
+            except OSError:
                 logger.exception(
-                    "dual-engine group scan entry read "
-                    "failed; continuing scan")
+                    "dual-engine group scan failed; "
+                    "confirming before 161B terms")
                 continue
-            if parsed is None or parsed[2] != proc.pid:
-                continue
-            if parsed[0] not in ("Z", "X", "x") \
-                    and parsed[3] < pin:
-                return True
+            for entry in entries:
+                if not entry.isdigit():
+                    continue
+                pid = int(entry)
+                if pid == proc.pid:
+                    continue
+                try:
+                    parsed = cls._proc_stat(pid)
+                except Exception:
+                    logger.exception(
+                        "dual-engine group scan entry "
+                        "read failed; continuing scan")
+                    continue
+                if parsed is None or parsed[2] != proc.pid:
+                    continue
+                if parsed[0] not in ("Z", "X", "x") \
+                        and parsed[3] < pin:
+                    return True
         return False
 
     @classmethod
@@ -6053,64 +6071,87 @@ class SidecarSupervisor:
         # members are all zombies (Z/X) is dead; any doubt (no
         # /proc, no member found, unparsable) stays alive —
         # fail-closed, the wait loop re-checks.
-        entries: list[str] | None
-        try:
-            entries = os.listdir("/proc")
-        except OSError:
-            entries = None
-        if entries is None:
-            # No /proc to prove zombie-only: fail-closed alive.
-            return True
-        found_member = False
-        doubt = False
-        for entry in entries:
-            if not entry.isdigit():
-                continue
-            # Per-entry guard (190B, the 189B capture
-            # scan's verdict twin): one transient read
-            # failure on an unrelated /proc entry raised
-            # the whole zombie scan, and through the
-            # refresh gate above it kept the capture
-            # refresh from running while an in-group
-            # grandchild could spawn a setsid descendant
-            # and exit -- the healed verdict then read
-            # clean beside the orphan. A failed entry is
-            # doubt for that entry only: the scan
-            # continues, a proven live member still
-            # answers at once, and zombie-only is proven
-            # only with no doubt standing, since the
-            # failed entry may itself be the live member.
-            # BaseException propagates.
+        # Clean-candidate confirm (212B): 199B/201B/
+        # 202B made enumeration absence direct-read
+        # proof on the capture faces, and 21B/211B
+        # let a zombie-only or pre-pin-only group
+        # read clean, but this verdict still took
+        # one enumeration's absence of a live member
+        # as that clean proof -- a transiently
+        # partial enumeration omitting the live
+        # in-group grandchild while including a
+        # zombie or pre-pin member read clean, and
+        # the kill wait exited beside the live
+        # grandchild owned by nobody. A clean
+        # candidate confirms with a second
+        # enumeration on the same terms: a live
+        # member, a failed entry, a failed
+        # enumeration or no member found on either
+        # scan reads standing, and only two
+        # zombie/pre-pin-only scans read clean, so
+        # the 21B/211B no-wedge terms stand.
+        # BaseException propagates.
+        for _attempt in range(2):
+            entries: list[str] | None
             try:
-                parsed = SidecarSupervisor._proc_stat(
-                    int(entry))
-            except Exception:
-                logger.exception(
-                    "dual-engine group verdict entry "
-                    "read failed; continuing scan")
-                doubt = True
-                continue
-            if parsed is None or parsed[2] != proc.pid:
-                continue
-            # Pre-pin member (211B): a member started
-            # before the pinned root cannot be our
-            # descendant (210B), so it neither stands
-            # the verdict nor proves the group ours;
-            # counting it wedged the verdict forever
-            # after our tree died beside the leftover.
-            # A same-tick member still counts (208B),
-            # a failed entry above still doubts, and
-            # no pin keeps the 88B terms.
-            pin = getattr(proc, "_root_starttime", None)
-            if pin is not None and parsed[3] < pin:
-                # It explains the killpg(0) success
-                # without standing the verdict.
-                found_member = True
-                continue
-            found_member = True
-            if parsed[0] not in ("Z", "X", "x"):
+                entries = os.listdir("/proc")
+            except OSError:
+                entries = None
+            if entries is None:
+                # No /proc to prove zombie-only: fail-closed alive.
                 return True
-        return doubt or not found_member
+            found_member = False
+            doubt = False
+            for entry in entries:
+                if not entry.isdigit():
+                    continue
+                # Per-entry guard (190B, the 189B capture
+                # scan's verdict twin): one transient read
+                # failure on an unrelated /proc entry raised
+                # the whole zombie scan, and through the
+                # refresh gate above it kept the capture
+                # refresh from running while an in-group
+                # grandchild could spawn a setsid descendant
+                # and exit -- the healed verdict then read
+                # clean beside the orphan. A failed entry is
+                # doubt for that entry only: the scan
+                # continues, a proven live member still
+                # answers at once, and zombie-only is proven
+                # only with no doubt standing, since the
+                # failed entry may itself be the live member.
+                # BaseException propagates.
+                try:
+                    parsed = SidecarSupervisor._proc_stat(
+                        int(entry))
+                except Exception:
+                    logger.exception(
+                        "dual-engine group verdict entry "
+                        "read failed; continuing scan")
+                    doubt = True
+                    continue
+                if parsed is None or parsed[2] != proc.pid:
+                    continue
+                # Pre-pin member (211B): a member started
+                # before the pinned root cannot be our
+                # descendant (210B), so it neither stands
+                # the verdict nor proves the group ours;
+                # counting it wedged the verdict forever
+                # after our tree died beside the leftover.
+                # A same-tick member still counts (208B),
+                # a failed entry above still doubts, and
+                # no pin keeps the 88B terms.
+                pin = getattr(proc, "_root_starttime", None)
+                if pin is not None and parsed[3] < pin:
+                    # It explains the killpg(0) success
+                    # without standing the verdict.
+                    found_member = True
+                    continue
+                found_member = True
+                if parsed[0] not in ("Z", "X", "x"):
+                    return True
+            if doubt or not found_member:
+                return True
+        return False
 
     @classmethod
     def _process_group_standing(

@@ -4583,6 +4583,52 @@
         "src/intelligence/causal_world.py"
       ],
       "wiring_status": "wired default on: causal world judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated conflict/free-slot verdict)",
+      "jarvis_path": "src/dual_engine/office_scheduling_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/office_scheduling_judgement.py",
+        "sidecar/src/office-scheduling-judgement.ts",
+        "src/office/scheduling.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 212th batch A (2026-12-23): office scheduling conflict/free-slot verdicts moved to TS sole authority sidecar/src/office-scheduling-judgement.ts (IPC office.scheduling, real Space envelope, global_legacy only for an invalid Space claim the core refuses); Python judgement in src/office/scheduling.py deleted, adapter probes in old order staged and extracts typed facts only, event ids/titles/owner strings never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/office-scheduling-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/office/scheduling.py"
+      ],
+      "wiring_status": "wired default on: office scheduling judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated alignment verdict)",
+      "jarvis_path": "src/dual_engine/office_meeting_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/office_meeting_judgement.py",
+        "sidecar/src/office-meeting-judgement.ts",
+        "src/office/meeting_minutes.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 213th batch A (2026-12-23): office meeting alignment verdicts moved to TS sole authority sidecar/src/office-meeting-judgement.ts (IPC office.meeting, real Space envelope, global_legacy only for an invalid Space claim the core refuses); Python judgement in src/office/meeting_minutes.py deleted, adapter probes in old order staged and extracts typed facts only, transcript text/speaker names/titles never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/office-meeting-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/office/meeting_minutes.py"
+      ],
+      "wiring_status": "wired default on: office meeting judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

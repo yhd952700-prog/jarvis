@@ -1469,6 +1469,38 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R7\Sage"
     StrCpy $R0 1
   ${EndIf}
+  ; 图片查看与管理工具数据根精确同拒（第二百一十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\IrfanView（i_view32.ini 设置与最近文件）、
+  ; $R3\XnViewMP（xnview.ini 设置、快捷键与目录
+  ; 数据库）、$R3\FastStone（FSIV 设置与历史
+  ; 数据库）与 $R3\digikam（内部配置与下载模型）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删查看器
+  ; 设置、目录与历史数据库，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\IrfanView"
+  ${OrIf} ${DIR} == "$R3\XnViewMP"
+  ${OrIf} ${DIR} == "$R3\FastStone"
+  ${OrIf} ${DIR} == "$R3\digikam"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 虚拟化与模拟器数据根精确同拒（第二百一十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.VirtualBox（VirtualBox.xml 全局设置
+  ; 与已注册虚拟机清单）、$R3\VMware
+  ; （preferences.ini 偏好与清单）、
+  ; $R7\BlueStacks_nxt（Engine 实例 Data.vhdx 与
+  ; bluestacks.conf）与 $R4\Genymobile
+  ; （Genymotion 用户目录虚拟设备与日志）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删虚拟机与模拟器
+  ; 注册、偏好与实例磁盘，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$PROFILE\.VirtualBox"
+  ${OrIf} ${DIR} == "$R3\VMware"
+  ${OrIf} ${DIR} == "$R7\BlueStacks_nxt"
+  ${OrIf} ${DIR} == "$R4\Genymobile"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

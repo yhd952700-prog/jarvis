@@ -125,3 +125,14 @@ def test_settings_secondary_dedupe_chips_and_palette_missing():
                   '["用量下钻","单次调用用量"',
                   '["连接健康全检","逐个检查已连接应用"'):
         assert entry in PALETTE, entry
+
+
+def test_ceo_unique_and_org_form_landing():
+    root = pathlib.Path(__file__).resolve().parents[1]
+    create = (root / "frontend/src/workbench/create-island.tsx").read_text(encoding="utf-8")
+    assert 'first ? "贾维斯"' in create and "CEO 已有" in create
+    assert 'adv.identity === "member" &&' in create  # dept only for members
+    iface = (root / "frontend/src/workbench/iface-i-actions.tsx").read_text(encoding="utf-8")
+    assert "公司 ID" not in iface and '"label": "选择空间", "type": "space"' in iface
+    index = (root / "ui2-clean/index.html").read_text(encoding="utf-8", errors="ignore")
+    assert "details.jc-adv label{display:grid" in index

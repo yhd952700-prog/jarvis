@@ -3364,6 +3364,36 @@
       "sbom_component_name": "paperclip/dual-engine-causal-world-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/office/scheduling.py Python judgement deleted (scheduling conflict/free-slot verdicts moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, event ids/titles/owner strings never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-office-scheduling-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS office-scheduling judgement preserved (legacy probe order and short-circuits, cross-Space invisibility, zero-length event, buffered strict overlap, buffer validated only when a conflict pass runs, probe errors raise only where legacy raised them; narrowing: utcoffset probed once per comparison phase and reduced to exact instant microseconds, datetime subclass field/arithmetic overrides not reproduced).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/office-scheduling-judgement.ts (IPC office.scheduling; Python adapter src/dual_engine/office_scheduling_judgement.py + src/office/scheduling.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-office-scheduling-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/office/meeting_minutes.py Python judgement deleted (meeting alignment verdicts moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, transcript text/speaker names/titles never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-office-meeting-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS office-meeting judgement preserved (legacy probe order and short-circuits, turns parsed before segments, empty-text skip without speaker probe, tuple sort, strictly positive maximum overlap with first-wins ties, unknown counting, attendee dedupe, title/date probed after alignment; narrowing: speaker ordering inside exact ties probed pairwise eq-then-lt, non-transitive evil __lt__ on uncompared pairs not reproduced).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/office-meeting-judgement.ts (IPC office.meeting; Python adapter src/dual_engine/office_meeting_judgement.py + src/office/meeting_minutes.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-office-meeting-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

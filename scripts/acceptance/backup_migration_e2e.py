@@ -90,7 +90,7 @@ def data_path_env(data_dir: Path) -> Dict[str, str]:
         "JARVIS_WORKSPACE_ROOT": str(data_dir / "workspace"),
         "JARVIS_HUMAN_IDENTITIES_FILE": str(data_dir / "config" / "human_identities.json"),
         "JARVIS_AUTH_SECRETS_FILE": str(data_dir / "config" / "auth_secrets.json"),
-        "JARVIS_MODEL_CONFIG_DB": str(data_dir / "data" / "model_registry.sqlite3"),
+        "JARVIS_MODEL_CONFIG_LEGACY_DB": str(data_dir / "data" / "model_registry.sqlite3"),
         "JARVIS_MODEL_CONFIG_KEY_FILE": str(data_dir / "data" / "model_config.key"),
         "CONVERSATION_DB_PATH": str(data_dir / "conversation_store.db"),
         "AUDIT_DB_PATH": str(data_dir / "audit_store.db"),

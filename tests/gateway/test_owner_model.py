@@ -297,6 +297,57 @@ def test_owner_audit_lists_owner_writes(client, pair):
         assert "password" not in str(event.get("details", {}))
 
 
+def test_owner_audit_includes_system_execution_events(client, pair):
+    """根可读非账号系统主体事件（execution.execute 等），成员仍只读自己。
+
+    内核动作审计主体是内部服务而非账号；根范围若只含子树，Owner 在
+    审计面看不到任何执行记录（AQ 片 Guardrails Extended 真红根因）。
+    """
+    from src.kernels.audit import AuditEventType, AuditScope, log_event
+
+    log_event(
+        AuditEventType.STATE_CHANGE,
+        principal_id="jarvis-internal-service",
+        scope=AuditScope.L0,
+        outcome="success",
+        details={"action": "execution.execute"},
+        correlation_id="GOAL-AQ-TEST",
+    )
+    owner, member = pair["owner"], pair["member"]
+
+    response = client.get(
+        "/v1/audit/events", headers=owner,
+        params={"correlation_id": "GOAL-AQ-TEST", "limit": 10},
+    )
+    assert response.status_code == 200, response.text
+    events = response.json()["events"]
+    assert len(events) == 1
+    seq = events[0]["seq"]
+    assert events[0]["principal_id"] == "jarvis-internal-service"
+
+    by_action = client.get(
+        "/v1/audit/events", headers=owner,
+        params={"action": "execution.execute", "limit": 10},
+    )
+    assert by_action.status_code == 200, by_action.text
+    assert seq in {e["seq"] for e in by_action.json()["events"]}
+
+    single = client.get(f"/v1/audit/events/{seq}", headers=owner)
+    assert single.status_code == 200, single.text
+    assert single.json()["event"]["seq"] == seq
+
+    # 成员隔离不变：系统事件与单条读取对成员仍不可见。
+    member_list = client.get(
+        "/v1/audit/events", headers=member,
+        params={"correlation_id": "GOAL-AQ-TEST", "limit": 10},
+    )
+    assert member_list.status_code == 200, member_list.text
+    assert member_list.json()["events"] == []
+    member_single = client.get(
+        f"/v1/audit/events/{seq}", headers=member)
+    assert member_single.status_code == 404
+
+
 def test_owner_denial_is_audited(client, pair):
     owner, member = pair["owner"], pair["member"]
     denied = client.get("/v1/owner/overview", headers=member)

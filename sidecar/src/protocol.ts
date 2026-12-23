@@ -402,6 +402,8 @@ export const METHOD_SCHEMAS: Record<
   "semver.judgement": opMethod(1),
   "dr.readiness": opMethod(1),
   "causal.world": opMethod(1),
+  "office.scheduling": opMethod(1),
+  "office.meeting": opMethod(1),
   "voice.vad": opMethod(1),
   "voice.stt": opMethod(1),
   "task.priority": opMethod(1),

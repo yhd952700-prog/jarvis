@@ -14067,3 +14067,205 @@ def test_finance_accounting_client_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，财务记账客户端数据根"
         "数据目录被绕过")
+
+
+def test_image_viewer_manager_data_roots_rejected_all_faces() -> None:
+    """212C: image viewer and manager data roots, all faces.
+
+    %APPDATA%\\IrfanView (i_view32.ini settings and
+    recent files), %APPDATA%\\XnViewMP (xnview.ini
+    settings, shortcuts and catalog database),
+    %APPDATA%\\FastStone (FSIV settings and history
+    databases) and %APPDATA%\\digikam (internal config
+    files and downloaded models) are in no exact set
+    on any face. Chosen as program, data or backup
+    dir, recursive deletion removes viewer settings,
+    catalogs and history databases, with no recovery.
+    Reject exactly on all faces; dedicated subdirs
+    and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百一十二批 C" in text, (
+            f"{face} 图片查看与管理工具数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\irfanview",
+        "c:\\users\\u\\appdata\\roaming\\xnviewmp",
+        "c:\\users\\u\\appdata\\roaming\\faststone",
+        "c:\\users\\u\\appdata\\roaming\\digikam",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\IrfanView")
+    assert is_root(roaming + "\\XnViewMP\\")
+    assert is_root(roaming + "\\FastStone")
+    assert is_root(roaming + "\\digikam")
+    assert not is_root(roaming + "\\IrfanView\\JarvisData")
+    assert not is_root(roaming + "\\XnViewMP\\JarvisData")
+    assert not is_root("D:\\FastStone")
+    assert not is_root("D:\\digikam")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "IrfanView"),
+        ("{userappdata}", "XnViewMP"),
+        ("{userappdata}", "FastStone"),
+        ("{userappdata}", "digikam"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺图片查看与管理工具数据根 "
+                f"{const} {leaf}")
+        assert "图片查看与管理工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "IrfanView"),
+        ("APPDATA", "XnViewMP"),
+        ("APPDATA", "FastStone"),
+        ("APPDATA", "digikam"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺图片查看与管理工具数据根 "
+                f"{env} {leaf}")
+        assert "图片查看与管理工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百一十二批 C" in macro
+    for var, leaf in (
+            ("$R3", "IrfanView"),
+            ("$R3", "XnViewMP"),
+            ("$R3", "FastStone"),
+            ("$R3", "digikam")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 图片查看与管理工具数据根宏缺 {var} {leaf}")
+    assert "图片查看与管理工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，图片查看与管理工具数据根"
+        "数据目录被绕过")
+
+
+
+def test_virtualization_emulator_data_roots_rejected_all_faces() -> None:
+    """213C: virtualization and emulator data roots, all faces.
+
+    %USERPROFILE%\\.VirtualBox (VirtualBox.xml global
+    settings and registered VM list), %APPDATA%\\VMware
+    (preferences.ini and inventory), %ProgramData%\\
+    BlueStacks_nxt (Engine instance Data.vhdx files and
+    bluestacks.conf) and %LOCALAPPDATA%\\Genymobile
+    (Genymotion user dir, virtual devices and logs) are
+    in no exact set on any face. Chosen as program, data
+    or backup dir, recursive deletion removes VM and
+    emulator registrations, preferences and instance
+    disks, with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百一十三批 C" in text, (
+            f"{face} 虚拟化与模拟器数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.virtualbox",
+        "c:\\users\\u\\appdata\\roaming\\vmware",
+        "c:\\programdata\\bluestacks_nxt",
+        "c:\\users\\u\\appdata\\local\\genymobile",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    roaming = profile + "\\AppData\\Roaming"
+    local = profile + "\\AppData\\Local"
+    assert is_root(profile + "\\.VirtualBox")
+    assert is_root(roaming + "\\VMware\\")
+    assert is_root("C:\\ProgramData\\BlueStacks_nxt")
+    assert is_root(local + "\\Genymobile")
+    assert not is_root(profile + "\\.VirtualBox\\JarvisData")
+    assert not is_root(roaming + "\\VMware\\JarvisData")
+    assert not is_root("D:\\BlueStacks_nxt")
+    assert not is_root("D:\\Genymobile")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", ".VirtualBox"),
+        ("{userappdata}", "VMware"),
+        ("{commonappdata}", "BlueStacks_nxt"),
+        ("{localappdata}", "Genymobile"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺虚拟化与模拟器数据根 "
+                f"{const} {leaf}")
+        assert "虚拟化与模拟器数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("USERPROFILE", ".VirtualBox"),
+        ("APPDATA", "VMware"),
+        ("ProgramData", "BlueStacks_nxt"),
+        ("LOCALAPPDATA", "Genymobile"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺虚拟化与模拟器数据根 "
+                f"{env} {leaf}")
+        assert "虚拟化与模拟器数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百一十三批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", ".VirtualBox"),
+            ("$R3", "VMware"),
+            ("$R7", "BlueStacks_nxt"),
+            ("$R4", "Genymobile")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 虚拟化与模拟器数据根宏缺 {var} {leaf}")
+    assert "虚拟化与模拟器数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，虚拟化与模拟器数据根"
+        "数据目录被绕过")

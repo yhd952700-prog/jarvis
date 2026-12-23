@@ -4890,3 +4890,45 @@ def _causal_world_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _office_scheduling_ts_core(monkeypatch):
+    """Office-scheduling judgement sole authority is
+    the TS core (dual212 A): inject the explicit
+    resident test transport so office-scheduling
+    tests judge through
+    sidecar/src/office-scheduling-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.office_scheduling_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _office_meeting_ts_core(monkeypatch):
+    """Office-meeting judgement sole authority is
+    the TS core (dual213 A): inject the explicit
+    resident test transport so office-meeting
+    tests judge through
+    sidecar/src/office-meeting-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.office_meeting_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

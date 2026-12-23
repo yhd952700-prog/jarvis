@@ -27,21 +27,21 @@ export interface CreateBridge {
   onClose(): void;
 }
 
-const GROUPS = ["身份组织", "模型与记忆", "技能与应用",
+const GROUPS = ["职位与空间", "模型与记忆", "技能与应用",
   "安全与审批", "协作与通知", "预算与限制"];
 
 const IDENTITY_LABEL: Record<string, string> = {
   chief: "CEO", lead: "空间负责人", member: "成员",
 };
 const IDENTITY_HINT: Record<string, string> = {
-  chief: "CEO 管理所有空间负责人，向 Hughes 汇报，归属全部空间。",
-  lead: "空间负责人管理本空间成员，向 CEO 汇报。",
-  member: "成员向本空间负责人汇报；本空间暂无负责人时向 CEO 汇报。",
+  chief: "管全部空间，向你汇报。",
+  lead: "管本空间，向 CEO 汇报。",
+  member: "向空间负责人汇报。",
 };
 
 function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean }) {
-  const [name, setName] = useState("");
-  const [desc, setDesc] = useState("");
+  const [name, setName] = useState(first ? "贾维斯" : "");
+  const [desc, setDesc] = useState(first ? "管全部空间，向你汇报" : "");
   const [avatarId, setAvatarId] = useState(bridge.avatars[0]?.id ?? "");
   const [adv, setAdv] = useState<CreateAdvanced>({
     identity: first ? "chief" : "member",
@@ -60,6 +60,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
     role: Object.values(IDENTITY_LABEL).includes(adv.role.trim())
       ? IDENTITY_LABEL[v] : adv.role,
     companyId: v === "chief" ? "" : adv.companyId,
+    dept: v === "member" ? adv.dept : "",
   });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -87,9 +88,10 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
   const identitySeg = (
     <>
       <p className="field-hint">
-        身份（三选一{first ? "，第一位默认 CEO" : ""}）</p>
+        {first ? "第一位是 CEO" : "CEO 已有，选空间负责人或成员"}</p>
       <div className="jc-identity-seg" role="radiogroup" aria-label="身份">
-        {([["chief", "CEO"], ["lead", "空间负责人"], ["member", "成员"]] as const).map(
+        {(first ? [["chief", "CEO"]] as const
+          : [["lead", "空间负责人"], ["member", "成员"]] as const).map(
           ([v, label]) => (
             <button key={v} type="button" role="radio"
               aria-checked={adv.identity === v}
@@ -106,14 +108,13 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       <button type="button" className="modal-close" aria-label="关闭"
         onClick={() => bridge.onClose()}>×</button>
       <h3>{first ? "创建第一位 Bot" : "创建一位 AI 员工"}</h3>
-      <p className="sub">名字、一句话职责、吉祥物都由你定。</p>
       {identitySeg}
       <p className="field-hint" role="status">{IDENTITY_HINT[adv.identity]}</p>
       <FormField label="名字" htmlFor="fName">
         <input id="fName" value={name} placeholder="例如：小秘"
           onChange={(e) => setName(e.target.value)} />
       </FormField>
-      <button type="button" className="chip" onClick={() => setName(bridge.suggestName())}>随机名字</button>
+      <button type="button" className="chip chip-right" onClick={() => setName(bridge.suggestName())}>随机名字</button>
       <FormField label="一句话职责" htmlFor="fDesc" error={err || undefined}>
         <input id="fDesc" value={desc} placeholder="例如：帮我处理客户询盘和报价"
           aria-invalid={err ? true : undefined}
@@ -159,9 +160,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
             }}>
             <summary>{g}</summary>
             {i === 0 && (<>
-              {identitySeg}
               <p className="field-hint" role="status">
-                {IDENTITY_HINT[adv.identity]}
                 汇报链：成员 → 空间负责人 → CEO → Hughes。
               </p>
               {adv.identity === "chief" ? (
@@ -184,7 +183,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                 <input id="fRole" value={adv.role}
                   onChange={(e) => set({ role: e.target.value })} />
               </FormField>
-              {adv.identity !== "chief" && (
+              {adv.identity === "member" && (
               <FormField label="部门（可选）" htmlFor="fDept">
                 <input id="fDept" value={adv.dept} placeholder="可选部门，例如：销售部"
                   onChange={(e) => set({ dept: e.target.value })} />

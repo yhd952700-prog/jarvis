@@ -445,6 +445,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "semver.judgement": _op_method(1),
     "dr.readiness": _op_method(1),
     "causal.world": _op_method(1),
+    "office.scheduling": _op_method(1),
+    "office.meeting": _op_method(1),
     "voice.vad": _op_method(1),
     "voice.stt": _op_method(1),
     "task.priority": _op_method(1),

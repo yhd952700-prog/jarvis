@@ -3231,6 +3231,48 @@ begin
       '\Intuit') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\Sage') or
+    { 图片查看与管理工具数据根精确同拒（第二百一十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\IrfanView（i_view32.ini 设置与
+      最近文件）、%APPDATA%\XnViewMP（xnview.ini
+      设置、快捷键与目录数据库）、
+      %APPDATA%\FastStone（FSIV 设置与历史
+      数据库）与 %APPDATA%\digikam（内部配置
+      与下载模型）本身三面零覆盖——卸载递归删
+      连带删查看器设置、目录与历史数据库，
+      再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IrfanView') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\XnViewMP') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FastStone') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\digikam') or
+    { 虚拟化与模拟器数据根精确同拒（第二百一十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %USERPROFILE%\.VirtualBox（VirtualBox.xml
+      全局设置与已注册虚拟机清单）、
+      %APPDATA%\VMware（preferences.ini 偏好与
+      清单）、%ProgramData%\BlueStacks_nxt
+      （Engine 实例 Data.vhdx 与
+      bluestacks.conf）与
+      %LOCALAPPDATA%\Genymobile（Genymotion
+      用户目录虚拟设备与日志）本身三面零覆盖——
+      卸载递归删连带删虚拟机与模拟器注册、偏好
+      与实例磁盘，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.VirtualBox') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\VMware') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\BlueStacks_nxt') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Genymobile') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -4662,6 +4704,48 @@ begin
       '\Intuit') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\Sage') or
+    { 图片查看与管理工具数据根精确同拒（第二百一十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\IrfanView（i_view32.ini 设置与
+      最近文件）、%APPDATA%\XnViewMP（xnview.ini
+      设置、快捷键与目录数据库）、
+      %APPDATA%\FastStone（FSIV 设置与历史
+      数据库）与 %APPDATA%\digikam（内部配置
+      与下载模型）本身三面零覆盖——卸载递归删
+      连带删查看器设置、目录与历史数据库，
+      再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IrfanView') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\XnViewMP') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FastStone') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\digikam') or
+    { 虚拟化与模拟器数据根精确同拒（第二百一十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %USERPROFILE%\.VirtualBox（VirtualBox.xml
+      全局设置与已注册虚拟机清单）、
+      %APPDATA%\VMware（preferences.ini 偏好与
+      清单）、%ProgramData%\BlueStacks_nxt
+      （Engine 实例 Data.vhdx 与
+      bluestacks.conf）与
+      %LOCALAPPDATA%\Genymobile（Genymotion
+      用户目录虚拟设备与日志）本身三面零覆盖——
+      卸载递归删连带删虚拟机与模拟器注册、偏好
+      与实例磁盘，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.VirtualBox') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\VMware') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\BlueStacks_nxt') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Genymobile') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

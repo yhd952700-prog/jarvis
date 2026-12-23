@@ -559,8 +559,11 @@ def data_path_env(data_dir: Path) -> dict[str, Path]:
         # 人类身份登记表 + 登录凭据
         "JARVIS_HUMAN_IDENTITIES_FILE": data_dir / "config" / "human_identities.json",
         "JARVIS_AUTH_SECRETS_FILE": data_dir / "config" / "auth_secrets.json",
-        # 模型配置（API Key 以 AES-256-GCM 加密落盘）
-        "JARVIS_MODEL_CONFIG_DB": data_dir / "data" / "model_registry.sqlite3",
+        # 模型配置主表在 Model Hub DB（随 JARVIS_DATA_DIR 解析为
+        # <data>/model_hub.db，B23 主表合并）；旧独立注册表只钉为
+        # 一次性迁移源，不再钉 JARVIS_MODEL_CONFIG_DB 覆盖落点——
+        # 覆盖会绕过 Hub 默认且跳过旧库迁移（B5 继续清零）。
+        "JARVIS_MODEL_CONFIG_LEGACY_DB": data_dir / "data" / "model_registry.sqlite3",
         "JARVIS_MODEL_CONFIG_KEY_FILE": data_dir / "data" / "model_config.key",
         # 对话历史 / 审计证据 / JWT 吊销
         "CONVERSATION_DB_PATH": data_dir / "conversation_store.db",
@@ -589,6 +592,9 @@ def _configure_paths(data_dir: Path) -> None:
     # 网关默认解析（<程序根>/console），残留旧包 env 直接清掉，
     # 不再显式指旧包（显式 opt-in 覆盖口径同 _pin_path）。
     _drop_path_env("JARVIS_CONSOLE_DIST")
+    # 模型配置落点已收敛 Hub DB（B23）：残留外部覆盖会把主表指回
+    # 旧独立文件并跳过迁移，安装版清掉（显式 opt-in 口径同上）。
+    _drop_path_env("JARVIS_MODEL_CONFIG_DB")
     if UI2_DIR.is_dir():
         _pin_path("JARVIS_UI2_DIR", UI2_DIR)
 

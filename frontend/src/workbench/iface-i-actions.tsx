@@ -47,9 +47,9 @@ export const I_TASK_ACTIONS: OrgAction[] = [
 ];
 
 export const I_ORG_ACTIONS: OrgAction[] = [
-{"id": "getCompanyOfficeI", "label": "公司办公室", "group": "公司办公室", "fields": [{"k": "companyId", "label": "公司 ID", "req": true}]},
-{"id": "copyOfficeTemplateI", "label": "复制办公室模板", "group": "公司办公室", "fields": [{"k": "companyId", "label": "目标公司 ID", "req": true}, {"k": "body.source_company_id", "label": "来源公司 ID", "req": true}], "confirm": "确认把来源公司的办公室模板复制到目标公司？"},
-{"id": "ensureCompanyOfficeI", "label": "确保办公室已建", "group": "公司办公室", "fields": [{"k": "companyId", "label": "公司 ID", "req": true}]},
-{"id": "updateOfficeLayoutI", "label": "更新办公室布局", "group": "公司办公室", "fields": [{"k": "companyId", "label": "公司 ID", "req": true}, {"k": "body.expected_version", "label": "期望版本号", "type": "number", "req": true}, {"k": "body.layout", "label": "布局 JSON", "type": "json"}, {"k": "body.template", "label": "模板名（可选）"}], "confirm": "确认更新该公司办公室布局？版本不符后端会拒绝。"},
-{"id": "listOfficeTemplatesI", "label": "办公室模板列表", "group": "公司办公室"}
+{"id": "getCompanyOfficeI", "label": "空间办公室", "group": "空间办公室", "fields": [{"k": "companyId", "label": "选择空间", "type": "space", "req": true}]},
+{"id": "copyOfficeTemplateI", "label": "复制办公室模板", "group": "空间办公室", "fields": [{"k": "companyId", "label": "选择空间", "type": "space", "req": true}, {"k": "body.source_company_id", "label": "选择空间", "type": "space", "req": true}], "confirm": "确认把来源空间的办公室模板复制到目标空间？"},
+{"id": "ensureCompanyOfficeI", "label": "确保办公室已建", "group": "空间办公室", "fields": [{"k": "companyId", "label": "选择空间", "type": "space", "req": true}]},
+{"id": "updateOfficeLayoutI", "label": "更新办公室布局", "group": "空间办公室", "fields": [{"k": "companyId", "label": "选择空间", "type": "space", "req": true}, {"k": "body.expected_version", "label": "期望版本号", "type": "number", "req": true}, {"k": "body.layout", "label": "布局 JSON", "type": "json"}, {"k": "body.template", "label": "模板名（可选）"}], "confirm": "确认更新该空间办公室布局？版本不符后端会拒绝。"},
+{"id": "listOfficeTemplatesI", "label": "办公室模板列表", "group": "空间办公室"}
 ];

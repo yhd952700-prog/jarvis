@@ -16852,11 +16852,11 @@ const Pg = {
   { id: "followupExternalRequestI", label: "安排对外跟进", group: "对外请求", fields: [{ k: "requestId", label: "请求 ID", req: !0 }, { k: "body.space_id", label: "空间 ID", req: !0 }, { k: "body.due_in_days", label: "几天后跟进", type: "number", def: "3" }] },
   { id: "priceExternalRequestI", label: "给对外请求定价", group: "对外请求", fields: [{ k: "requestId", label: "请求 ID", req: !0 }, { k: "body.space_id", label: "空间 ID", req: !0 }, { k: "body.sku", label: "SKU", req: !0 }, { k: "body.unit_price", label: "单价", req: !0 }] }
 ], O_ = [
-  { id: "getCompanyOfficeI", label: "公司办公室", group: "公司办公室", fields: [{ k: "companyId", label: "公司 ID", req: !0 }] },
-  { id: "copyOfficeTemplateI", label: "复制办公室模板", group: "公司办公室", fields: [{ k: "companyId", label: "目标公司 ID", req: !0 }, { k: "body.source_company_id", label: "来源公司 ID", req: !0 }], confirm: "确认把来源公司的办公室模板复制到目标公司？" },
-  { id: "ensureCompanyOfficeI", label: "确保办公室已建", group: "公司办公室", fields: [{ k: "companyId", label: "公司 ID", req: !0 }] },
-  { id: "updateOfficeLayoutI", label: "更新办公室布局", group: "公司办公室", fields: [{ k: "companyId", label: "公司 ID", req: !0 }, { k: "body.expected_version", label: "期望版本号", type: "number", req: !0 }, { k: "body.layout", label: "布局 JSON", type: "json" }, { k: "body.template", label: "模板名（可选）" }], confirm: "确认更新该公司办公室布局？版本不符后端会拒绝。" },
-  { id: "listOfficeTemplatesI", label: "办公室模板列表", group: "公司办公室" }
+  { id: "getCompanyOfficeI", label: "空间办公室", group: "空间办公室", fields: [{ k: "companyId", label: "选择空间", type: "space", req: !0 }] },
+  { id: "copyOfficeTemplateI", label: "复制办公室模板", group: "空间办公室", fields: [{ k: "companyId", label: "选择空间", type: "space", req: !0 }, { k: "body.source_company_id", label: "选择空间", type: "space", req: !0 }], confirm: "确认把来源空间的办公室模板复制到目标空间？" },
+  { id: "ensureCompanyOfficeI", label: "确保办公室已建", group: "空间办公室", fields: [{ k: "companyId", label: "选择空间", type: "space", req: !0 }] },
+  { id: "updateOfficeLayoutI", label: "更新办公室布局", group: "空间办公室", fields: [{ k: "companyId", label: "选择空间", type: "space", req: !0 }, { k: "body.expected_version", label: "期望版本号", type: "number", req: !0 }, { k: "body.layout", label: "布局 JSON", type: "json" }, { k: "body.template", label: "模板名（可选）" }], confirm: "确认更新该空间办公室布局？版本不符后端会拒绝。" },
+  { id: "listOfficeTemplatesI", label: "办公室模板列表", group: "空间办公室" }
 ], M_ = [
   { view: "work", label: "工作" },
   { view: "org", label: "组织架构" },
@@ -17092,7 +17092,7 @@ function $_({ snap: e, bridge: t }) {
     t.onOrgAction ? /* @__PURE__ */ o.jsx(
       Fe,
       {
-        title: "组织管理（公司 / 空间 / 节点 / 模板 / 群聊）",
+        title: "组织管理（空间 / 节点 / 模板 / 群聊）",
         actions: G_,
         spaces: e.spaces,
         onAction: t.onOrgAction
@@ -17101,7 +17101,7 @@ function $_({ snap: e, bridge: t }) {
     t.onIAction ? /* @__PURE__ */ o.jsx(
       Fe,
       {
-        title: "公司办公室管理",
+        title: "空间办公室管理",
         actions: O_,
         spaces: e.spaces,
         onAction: t.onIAction
@@ -17822,26 +17822,26 @@ function Fe({ title: e, actions: t, defaults: n, spaces: r, onAction: l }) {
   ] }) : null;
 }
 const G_ = [
-  { id: "validateAllowedDomains", label: "校验允许域名", group: "公司与空间", fields: [{ k: "companyId", label: "空间", type: "space", req: !0 }, { k: "body.domains", label: "域名（逗号分隔）", type: "list", req: !0 }] },
-  { id: "getCompanySpace", label: "查看公司空间", group: "公司与空间", fields: [{ k: "companyId", label: "空间", type: "space", req: !0 }] },
-  { id: "listCompanySpaces", label: "列出公司空间", group: "公司与空间" },
-  { id: "getCompanySpaceDetail", label: "空间详情", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }] },
-  { id: "listCompanySpaceBots", label: "空间员工", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }] },
-  { id: "listCompanySpaceMembers", label: "空间成员", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }] },
-  { id: "addCompanySpaceMember", label: "添加空间成员", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "body.principal_id", label: "成员账号", req: !0 }, { k: "body.role", label: "角色", def: "member" }] },
-  { id: "patchCompanySpaceMember", label: "改成员角色", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "principalId", label: "成员账号", req: !0 }, { k: "body.role", label: "新角色", req: !0 }] },
-  { id: "removeCompanySpaceMember", label: "移除空间成员", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "principalId", label: "成员账号", req: !0 }], confirm: "确认移除该空间成员？" },
-  { id: "listCompanySpaceRecords", label: "空间记录", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "kind", label: "记录类型" }] },
-  { id: "createCompanySpaceRecord", label: "新增空间记录", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "body.kind", label: "记录类型", req: !0 }, { k: "body.payload", label: "内容", type: "textarea" }, { k: "body.bot_id", label: "关联员工 ID" }] },
-  { id: "listSpacesV1", label: "列出空间（V1）", group: "公司与空间" },
-  { id: "createSpaceV1", label: "新建空间（V1）", group: "公司与空间", fields: [{ k: "body.name", label: "空间名", req: !0 }, { k: "body.intro", label: "一句话介绍" }] },
-  { id: "getSpaceV1", label: "空间详情（V1）", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }] },
-  { id: "deleteSpaceV1", label: "删除空间（V1）", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }], confirm: "确认删除该空间？此操作不可撤销。" },
-  { id: "addSpaceMemberV1", label: "添加成员（V1）", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "body.principal", label: "成员账号", req: !0 }, { k: "body.role", label: "角色", type: "select", def: "member", options: ["member", "admin"] }] },
-  { id: "removeSpaceMemberV1", label: "移除成员（V1）", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "principal", label: "成员账号", req: !0 }], confirm: "确认移除该成员？" },
-  { id: "addSpaceTask", label: "空间任务墙加任务", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "body.title", label: "任务标题", req: !0 }, { k: "body.assignee", label: "负责人账号" }] },
-  { id: "patchSpaceTask", label: "改空间任务", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "itemId", label: "任务 ID", req: !0 }, { k: "body.title", label: "新标题" }, { k: "body.status", label: "状态", type: "select", options: ["todo", "doing", "done"] }, { k: "body.assignee", label: "负责人账号" }] },
-  { id: "deleteSpaceTask", label: "删空间任务", group: "公司与空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "itemId", label: "任务 ID", req: !0 }], confirm: "确认删除该空间任务？" },
+  { id: "validateAllowedDomains", label: "校验允许域名", group: "空间", fields: [{ k: "companyId", label: "空间", type: "space", req: !0 }, { k: "body.domains", label: "域名（逗号分隔）", type: "list", req: !0 }] },
+  { id: "getCompanySpace", label: "查看空间", group: "空间", fields: [{ k: "companyId", label: "空间", type: "space", req: !0 }] },
+  { id: "listCompanySpaces", label: "列出空间", group: "空间" },
+  { id: "getCompanySpaceDetail", label: "空间详情", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }] },
+  { id: "listCompanySpaceBots", label: "空间员工", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }] },
+  { id: "listCompanySpaceMembers", label: "空间成员", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }] },
+  { id: "addCompanySpaceMember", label: "添加空间成员", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "body.principal_id", label: "成员账号", req: !0 }, { k: "body.role", label: "角色", def: "member" }] },
+  { id: "patchCompanySpaceMember", label: "改成员角色", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "principalId", label: "成员账号", req: !0 }, { k: "body.role", label: "新角色", req: !0 }] },
+  { id: "removeCompanySpaceMember", label: "移除空间成员", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "principalId", label: "成员账号", req: !0 }], confirm: "确认移除该空间成员？" },
+  { id: "listCompanySpaceRecords", label: "空间记录", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "kind", label: "记录类型" }] },
+  { id: "createCompanySpaceRecord", label: "新增空间记录", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "body.kind", label: "记录类型", req: !0 }, { k: "body.payload", label: "内容", type: "textarea" }, { k: "body.bot_id", label: "关联员工 ID" }] },
+  { id: "listSpacesV1", label: "列出空间（V1）", group: "空间" },
+  { id: "createSpaceV1", label: "新建空间（V1）", group: "空间", fields: [{ k: "body.name", label: "空间名", req: !0 }, { k: "body.intro", label: "一句话介绍" }] },
+  { id: "getSpaceV1", label: "空间详情（V1）", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }] },
+  { id: "deleteSpaceV1", label: "删除空间（V1）", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }], confirm: "确认删除该空间？此操作不可撤销。" },
+  { id: "addSpaceMemberV1", label: "添加成员（V1）", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "body.principal", label: "成员账号", req: !0 }, { k: "body.role", label: "角色", type: "select", def: "member", options: ["member", "admin"] }] },
+  { id: "removeSpaceMemberV1", label: "移除成员（V1）", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "principal", label: "成员账号", req: !0 }], confirm: "确认移除该成员？" },
+  { id: "addSpaceTask", label: "空间任务墙加任务", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "body.title", label: "任务标题", req: !0 }, { k: "body.assignee", label: "负责人账号" }] },
+  { id: "patchSpaceTask", label: "改空间任务", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "itemId", label: "任务 ID", req: !0 }, { k: "body.title", label: "新标题" }, { k: "body.status", label: "状态", type: "select", options: ["todo", "doing", "done"] }, { k: "body.assignee", label: "负责人账号" }] },
+  { id: "deleteSpaceTask", label: "删空间任务", group: "空间", fields: [{ k: "spaceId", label: "空间", type: "space", req: !0 }, { k: "itemId", label: "任务 ID", req: !0 }], confirm: "确认删除该空间任务？" },
   { id: "adoptEmployee", label: "取用员工副本", group: "员工管理", fields: [{ k: "body.name", label: "员工名", req: !0 }, { k: "body.owner", label: "来源账号" }, { k: "body.as_name", label: "复制后的名字" }] },
   { id: "batchHireEmployees", label: "批量创建员工", group: "员工管理", fields: [{ k: "body.employees", label: "员工条目 JSON 数组", type: "json", req: !0 }], confirm: "确认批量创建这些员工？" },
   { id: "listEmployeeCapabilities", label: "可选默认能力清单", group: "员工管理" },

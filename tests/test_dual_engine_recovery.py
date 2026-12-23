@@ -24986,3 +24986,461 @@ def test_capture_pre_pin_group_member_not_signalled_or_standing(
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=5)
+
+
+def test_group_verdict_clean_candidate_confirms_enumeration(
+        monkeypatch, tmp_path):
+    # 212B: 199B/201B/202B made enumeration absence
+    # direct-read proof on the capture faces, and
+    # 21B/211B let a zombie-only or pre-pin-only
+    # group read clean, but _group_alive still took
+    # one enumeration's absence of a live member as
+    # that clean proof. A transiently partial
+    # enumeration omitting the live in-group
+    # grandchild while including a zombie (or
+    # pre-pin) member read clean, and the kill wait
+    # exited beside the live grandchild owned by
+    # nobody. A clean candidate confirms with a
+    # second enumeration: a live member, a failed
+    # entry or a failed enumeration on the confirm
+    # scan reads standing, a zombie/pre-pin-only
+    # confirm still reads clean (no wedge), and a
+    # BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_killpg = os.killpg
+    real_listdir = os.listdir
+    overrides: dict[int, object] = {}
+    fake_alive_groups: set[int] = set()
+    scan_allowlist: list[set[int] | None] = [None]
+    scan_calls = [0]
+    scan_failure: list[object] = [None]
+
+    def flaky_listdir(path="."):
+        entries = real_listdir(path)
+        if path != "/proc" \
+                or scan_allowlist[0] is None:
+            return entries
+        scan_calls[0] += 1
+        if scan_calls[0] > 1 \
+                and scan_failure[0] is not None:
+            raise scan_failure[0]
+        allow = scan_allowlist[0]
+        if isinstance(allow, list):
+            allow = allow[min(
+                scan_calls[0] - 1, len(allow) - 1)]
+        return [
+            entry for entry in entries
+            if entry.isdigit()
+            and int(entry) in allow]
+
+    def flaky_stat(pid):
+        parsed = real_stat(pid)
+        override = overrides.get(pid)
+        if override is None:
+            return parsed
+        if callable(override):
+            return override(parsed)
+        return override
+
+    def recording_killpg(pid, sig):
+        if sig == 0 and pid in fake_alive_groups:
+            return None
+        return real_killpg(pid, sig)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    monkeypatch.setattr(os, "killpg", recording_killpg)
+    monkeypatch.setattr(os, "listdir", flaky_listdir)
+    procs: list = []
+    pids: list[int] = []
+
+    def spawn(code):
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def spawn_tree():
+        root = spawn(
+            "import subprocess, sys, time;"
+            "a = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(60)']);"
+            "print(a.pid, flush=True); time.sleep(60)")
+        a_pid = int(root.stdout.readline().split()[0])
+        pids.append(a_pid)
+        SidecarSupervisor._pin_root_identity(root)
+        pin = root._root_starttime
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        fake_alive_groups.add(root.pid)
+        return root, a_pid, pin
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def verdict(root, allowlists, failure=None):
+        scan_allowlist[0] = allowlists
+        scan_calls[0] = 0
+        scan_failure[0] = failure
+        try:
+            return SidecarSupervisor._group_alive(root)
+        finally:
+            scan_allowlist[0] = None
+            scan_failure[0] = None
+
+    sleeper = "import time; time.sleep(60)"
+    try:
+        # Zombie face: the first enumeration omits
+        # the live in-group grandchild and includes
+        # only a zombie member; the confirm
+        # enumeration finds the grandchild standing.
+        root, a_pid, pin = spawn_tree()
+        zombie = spawn(sleeper)
+        overrides[zombie.pid] = lambda parsed: (
+            "Z", 1, root.pid, pin)
+        assert verdict(
+            root, [{zombie.pid}, {zombie.pid, a_pid}]), (
+            "group verdict read clean over a live "
+            "member omitted from one enumeration")
+        # Confirm-doubt faces: a failed entry or a
+        # failed enumeration on the confirm scan
+        # reads standing, never clean.
+        unrelated = spawn(sleeper)
+
+        def failing_entry(parsed):
+            raise OSError("injected confirm scan failure")
+
+        overrides[unrelated.pid] = failing_entry
+        assert verdict(
+            root,
+            [{zombie.pid}, {zombie.pid, unrelated.pid}]), (
+            "group verdict read a confirm-scan entry "
+            "failure clean")
+        overrides.pop(unrelated.pid)
+        assert verdict(
+            root, [{zombie.pid}, {zombie.pid}],
+            failure=OSError(
+                "injected confirm enumeration failure")), (
+            "group verdict read a confirm enumeration "
+            "failure clean")
+        with pytest.raises(KeyboardInterrupt):
+            verdict(
+                root, [{zombie.pid}, {zombie.pid}],
+                failure=KeyboardInterrupt(
+                    "injected confirm interruption"))
+        # Zombie-only confirm face: once the live
+        # grandchild is dead, two zombie-only
+        # enumerations still read clean (21B, no
+        # wedge).
+        os.kill(a_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(a_pid), timeout_s=15.0)
+        assert not verdict(
+            root, [{zombie.pid}, {zombie.pid}]), (
+            "zombie-only group wedged the verdict")
+        overrides.clear()
+        fake_alive_groups.discard(root.pid)
+
+        # Pre-pin face (211B twin): the first
+        # enumeration omits the live grandchild and
+        # includes only the pre-pin leftover; the
+        # confirm enumeration finds the grandchild.
+        root2, a2_pid, pin2 = spawn_tree()
+        leftover = spawn(sleeper)
+        overrides[leftover.pid] = lambda parsed: (
+            parsed[0], 1, root2.pid, pin2 - 1)
+        assert verdict(
+            root2,
+            [{leftover.pid}, {leftover.pid, a2_pid}]), (
+            "group verdict read clean over a live "
+            "member omitted beside a pre-pin leftover")
+        # Pre-pin-only confirm face: the leftover
+        # alone still reads clean (211B, no wedge).
+        os.kill(a2_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(a2_pid), timeout_s=15.0)
+        assert not verdict(
+            root2, [{leftover.pid}, {leftover.pid}]), (
+            "pre-pin-only group wedged the verdict")
+        overrides.clear()
+        fake_alive_groups.discard(root2.pid)
+    finally:
+        overrides.clear()
+        scan_allowlist[0] = None
+        monkeypatch.undo()
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def test_signal_pre_pin_candidate_confirms_enumeration(
+        monkeypatch, tmp_path):
+    # 213B: 211B withheld the killpg on a proven
+    # live pre-pin member and 212B confirmed the
+    # group verdict's clean candidate with a second
+    # enumeration, but the signal face still took
+    # one enumeration's absence of a pre-pin member
+    # as the killpg allowance -- a transiently
+    # partial enumeration omitting the leftover, or
+    # its entry / the enumeration transiently
+    # failing on that one scan, killpg'd the group
+    # and signalled the leftover with our tree. A
+    # no-pre-pin candidate confirms with a second
+    # enumeration: a proven member on either scan
+    # withholds, persistent doubt keeps the 161B
+    # terms and still signals (no wedge), and a
+    # BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_killpg = os.killpg
+    real_listdir = os.listdir
+    overrides: dict[int, object] = {}
+    killpg_calls: list[int] = []
+    # Armed /proc enumeration script for one signal:
+    # call 1 is the pre-signal capture, calls 2-3
+    # are the pre-pin scans. Each entry is None
+    # (full enumeration), a set of pids to omit, or
+    # an exception to raise.
+    enum_script: list[object] = []
+    enum_calls = [0]
+
+    def flaky_listdir(path="."):
+        if path != "/proc" or not enum_script:
+            return real_listdir(path)
+        enum_calls[0] += 1
+        step = enum_script[min(
+            enum_calls[0] - 1, len(enum_script) - 1)]
+        if isinstance(step, BaseException):
+            raise step
+        entries = real_listdir(path)
+        if step is None:
+            return entries
+        return [
+            entry for entry in entries
+            if not (entry.isdigit()
+                    and int(entry) in step)]
+
+    def flaky_stat(pid):
+        parsed = real_stat(pid)
+        override = overrides.get(pid)
+        if override is None:
+            return parsed
+        if callable(override):
+            return override(parsed)
+        return override
+
+    def recording_killpg(pid, sig):
+        killpg_calls.append(pid)
+        return real_killpg(pid, sig)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    monkeypatch.setattr(os, "killpg", recording_killpg)
+    monkeypatch.setattr(os, "listdir", flaky_listdir)
+    procs: list = []
+    pids: list[int] = []
+
+    def spawn(code, *args):
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code, *args],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def spawn_tree():
+        root = spawn(
+            "import subprocess, sys, time;"
+            "a = subprocess.Popen([sys.executable, '-c',"
+            " 'import time; time.sleep(60)']);"
+            "print(a.pid, flush=True); time.sleep(60)")
+        a_pid = int(root.stdout.readline().split()[0])
+        pids.append(a_pid)
+        SidecarSupervisor._pin_root_identity(root)
+        return root, a_pid, root._root_starttime
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def signal_with_script(root, script):
+        enum_script.clear()
+        enum_script.extend(script)
+        enum_calls[0] = 0
+        killpg_calls.clear()
+        try:
+            SidecarSupervisor._signal_process_group(
+                root, signal.SIGKILL)
+        finally:
+            enum_script.clear()
+
+    sleeper = "import time; time.sleep(60)"
+    try:
+        # Partial-enumeration face: the first pre-pin
+        # scan omits the leftover, the confirm scan
+        # finds it proven and withholds the killpg;
+        # root and captured child die individually.
+        root, a_pid, pin = spawn_tree()
+        leftover = spawn(sleeper)
+        overrides[leftover.pid] = lambda parsed: (
+            parsed[0], 1, root.pid, pin - 1)
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        signal_with_script(
+            root, [None, {leftover.pid}, None])
+        assert root.pid not in killpg_calls, (
+            "signal killpg'd over a pre-pin member "
+            "omitted from one enumeration")
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(a_pid), timeout_s=15.0)
+        assert not pid_dead(leftover.pid)
+        overrides.clear()
+
+        # Transient entry-failure face: the
+        # leftover's entry fails on the first pre-pin
+        # scan and heals on the confirm scan.
+        root2, a2_pid, pin2 = spawn_tree()
+        leftover2 = spawn(sleeper)
+        stat_calls = [0]
+
+        def flaky_leftover(parsed):
+            stat_calls[0] += 1
+            if stat_calls[0] == 2:
+                raise OSError(
+                    "injected pre-pin entry failure")
+            return (parsed[0], 1, root2.pid, pin2 - 1)
+
+        overrides[leftover2.pid] = flaky_leftover
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root2)
+        stat_calls[0] = 0
+        signal_with_script(root2, [None, None, None])
+        assert root2.pid not in killpg_calls, (
+            "signal killpg'd over a pre-pin member "
+            "whose entry failed on one scan")
+        assert root2.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(a2_pid), timeout_s=15.0)
+        assert not pid_dead(leftover2.pid)
+        overrides.clear()
+
+        # Transient enumeration-failure face: the
+        # first pre-pin enumeration fails, the
+        # confirm enumeration finds the leftover.
+        root3, a3_pid, pin3 = spawn_tree()
+        leftover3 = spawn(sleeper)
+        overrides[leftover3.pid] = lambda parsed: (
+            parsed[0], 1, root3.pid, pin3 - 1)
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        signal_with_script(root3, [
+            None,
+            OSError("injected pre-pin enumeration "
+                    "failure"),
+            None])
+        assert root3.pid not in killpg_calls, (
+            "signal killpg'd over a pre-pin member "
+            "after one enumeration failure")
+        assert root3.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(a3_pid), timeout_s=15.0)
+        assert not pid_dead(leftover3.pid)
+        overrides.clear()
+
+        # Persistent-doubt face (161B, no wedge):
+        # the leftover's entry fails on both scans,
+        # so the group signal still goes out and
+        # the tree dies.
+        root4, a4_pid, pin4 = spawn_tree()
+        leftover4 = spawn(sleeper)
+        stat_calls4 = [0]
+
+        def failing_leftover(parsed):
+            stat_calls4[0] += 1
+            if stat_calls4[0] >= 2:
+                raise OSError(
+                    "injected persistent entry failure")
+            return (parsed[0], 1, root4.pid, pin4 - 1)
+
+        overrides[leftover4.pid] = failing_leftover
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root4)
+        stat_calls4[0] = 0
+        signal_with_script(root4, [None, None, None])
+        assert root4.pid in killpg_calls, (
+            "signal withheld the group on persistent "
+            "scan doubt")
+        assert root4.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(a4_pid), timeout_s=15.0)
+        overrides.clear()
+
+        # No-pre-pin face: two scans finding no
+        # leftover still killpg the group.
+        root5, a5_pid, _pin5 = spawn_tree()
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root5)
+        signal_with_script(root5, [None, None, None])
+        assert root5.pid in killpg_calls, (
+            "signal withheld the group with no "
+            "pre-pin member on either scan")
+        assert root5.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(a5_pid), timeout_s=15.0)
+
+        # Interruption face: a BaseException on the
+        # confirm enumeration propagates untouched.
+        root6, _a6_pid, pin6 = spawn_tree()
+        leftover6 = spawn(sleeper)
+        overrides[leftover6.pid] = lambda parsed: (
+            parsed[0], 1, root6.pid, pin6 - 1)
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root6)
+        with pytest.raises(KeyboardInterrupt):
+            signal_with_script(root6, [
+                None, {leftover6.pid},
+                KeyboardInterrupt(
+                    "injected confirm interruption")])
+        overrides.clear()
+    finally:
+        overrides.clear()
+        enum_script.clear()
+        monkeypatch.undo()
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)

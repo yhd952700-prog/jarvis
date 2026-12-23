@@ -25,7 +25,7 @@ AUTHORITY_REGISTRY = {
             "write": "账号域 catalog 写面已迁 Model Hub /api/v2/model-hub/catalog*（B23 续清 2026-12-21，旧 /v1/models* 路由真删、调用方全迁）；存储仍 ai_model_config",
             "read": "非工作台 legacy 聊天/路由/备份仍读",
             "retain_reason": "console /v1/models 调用方已迁 Hub；presets/auto-pick/custom-preset 与 catalog CRUD/test/discover/onboard/limits/revoke/key-status/local/providers Hub 等价面已建、旧 /v1/models* 路由全删（B13 分片2+B23 续清 2026-12-21，账号域可见性/key_limits 语义保留）；凭证材料唯一存 vault、表内只留 credential_ref（B23 补丁清零分片2）",
-            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；旧路由已删；env 兜底已删（只作一次性迁移源）；旧凭证列删除门已落地：api_key_enc 逐行解密->vault->读回校验->全迁完 DROP COLUMN，解不开的行阻断删列且密文保留 needs_reentry（护凭证不删数据）；剩余=ai_model_config 主表（owner_principal/key 语义）与 Hub catalog 合并、旧 console dist（B19 树）；非凭证旁存储已合并：custom vendor presets（JSON overlay→Hub DB custom_vendor_presets 表）与 key_limits（独立 sqlite→Hub DB key_limits 表），旧文件只作一次性迁移源（B5 分片A 2026-12-23）",
+            "clear_plan": "196 逐条登记已完（API196-REGISTRY）；旧路由已删；env 兜底已删（只作一次性迁移源）；旧凭证列删除门已落地：api_key_enc 逐行解密->vault->读回校验->全迁完 DROP COLUMN，解不开的行阻断删列且密文保留 needs_reentry（护凭证不删数据）；ai_model_config 主表+meta 与 custom presets/key_limits 已全并入 Hub DB 同库（2026-12-23）；安装启动器不再钉旧文件覆盖、旧 model_registry.sqlite3 只作一次性迁移源（B5 继续清零）；剩余=旧 console dist（B19 树）与旧部署清零后删迁移通道",
         },
         "env_model": {
             "role": "legacy_readonly",

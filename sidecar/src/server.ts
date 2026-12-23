@@ -250,6 +250,8 @@ import { dispatchDiskFull } from "./disk-full-judgement.ts";
 import { dispatchSemver } from "./semver-judgement.ts";
 import { dispatchDrReadiness } from "./dr-readiness-judgement.ts";
 import { dispatchCausalWorld } from "./causal-world-judgement.ts";
+import { dispatchOfficeScheduling } from "./office-scheduling-judgement.ts";
+import { dispatchOfficeMeeting } from "./office-meeting-judgement.ts";
 import { dispatchVad } from "./vad-judgement.ts";
 import { dispatchStt } from "./stt-judgement.ts";
 import { dispatchTaskPriority } from "./task-priority-judgement.ts";
@@ -737,6 +739,8 @@ async function dispatch(
     case "semver.judgement":
     case "dr.readiness":
     case "causal.world":
+    case "office.scheduling":
+    case "office.meeting":
     case "voice.vad":
     case "voice.stt":
     case "task.priority":
@@ -1957,6 +1961,18 @@ async function dispatch(
                                               })
                                           : method === "causal.world"
                                             ? dispatchCausalWorld({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "office.scheduling"
+                                            ? dispatchOfficeScheduling({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "office.meeting"
+                                            ? dispatchOfficeMeeting({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

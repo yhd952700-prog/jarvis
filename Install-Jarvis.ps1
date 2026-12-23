@@ -1137,6 +1137,33 @@ function Assert-SafeInstallDir([string]$Path) {
   # 记账状态，再无恢复。精确相等即拒；专用子目录
   # （GnuCash\JarvisData、Intuit\JarvisData）与普通
   # 同名目录照常放行。
+  # 图片查看与管理工具数据根精确同拒（第二百一十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 211C 拒财务记账客户端数据根，但图片查看与管理
+  # 工具数据根 %APPDATA%\IrfanView（i_view32.ini
+  # 设置与最近文件）、%APPDATA%\XnViewMP（xnview.ini
+  # 设置、快捷键与目录数据库）、%APPDATA%\FastStone
+  # （FSIV 设置与历史数据库）与 %APPDATA%\digikam
+  # （内部配置与下载模型）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删查看器设置、目录与历史数据库，再无恢复。
+  # 精确相等即拒；专用子目录（IrfanView\JarvisData、
+  # XnViewMP\JarvisData）与普通同名目录照常放行。
+  # 虚拟化与模拟器数据根精确同拒（第二百一十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 212C 拒图片查看与管理工具数据根，但虚拟化与
+  # 模拟器数据根 %USERPROFILE%\.VirtualBox
+  # （VirtualBox.xml 全局设置与已注册虚拟机清单）、
+  # %APPDATA%\VMware（preferences.ini 偏好与清单）、
+  # %ProgramData%\BlueStacks_nxt（Engine 实例
+  # Data.vhdx 与 bluestacks.conf）与
+  # %LOCALAPPDATA%\Genymobile（Genymotion 用户
+  # 目录虚拟设备与日志）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删虚拟机与模拟器注册、偏好与实例磁盘，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （.VirtualBox\JarvisData、VMware\JarvisData）与
+  # 普通同名目录照常放行。
   # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
@@ -1438,7 +1465,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "GnuCash" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Quicken" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Intuit" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Sage" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Sage" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IrfanView" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "XnViewMP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FastStone" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "digikam" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".VirtualBox" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "VMware" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "BlueStacks_nxt" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Genymobile" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -2623,6 +2658,33 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 记账状态，再无恢复。精确相等即拒；专用子目录
   # （GnuCash\JarvisData、Intuit\JarvisData）与普通
   # 同名目录照常放行。
+  # 图片查看与管理工具数据根精确同拒（第二百一十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 211C 拒财务记账客户端数据根，但图片查看与管理
+  # 工具数据根 %APPDATA%\IrfanView（i_view32.ini
+  # 设置与最近文件）、%APPDATA%\XnViewMP（xnview.ini
+  # 设置、快捷键与目录数据库）、%APPDATA%\FastStone
+  # （FSIV 设置与历史数据库）与 %APPDATA%\digikam
+  # （内部配置与下载模型）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删查看器设置、目录与历史数据库，再无恢复。
+  # 精确相等即拒；专用子目录（IrfanView\JarvisData、
+  # XnViewMP\JarvisData）与普通同名目录照常放行。
+  # 虚拟化与模拟器数据根精确同拒（第二百一十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 212C 拒图片查看与管理工具数据根，但虚拟化与
+  # 模拟器数据根 %USERPROFILE%\.VirtualBox
+  # （VirtualBox.xml 全局设置与已注册虚拟机清单）、
+  # %APPDATA%\VMware（preferences.ini 偏好与清单）、
+  # %ProgramData%\BlueStacks_nxt（Engine 实例
+  # Data.vhdx 与 bluestacks.conf）与
+  # %LOCALAPPDATA%\Genymobile（Genymotion 用户
+  # 目录虚拟设备与日志）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删虚拟机与模拟器注册、偏好与实例磁盘，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （.VirtualBox\JarvisData、VMware\JarvisData）与
+  # 普通同名目录照常放行。
   # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
@@ -2924,7 +2986,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "GnuCash" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Quicken" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Intuit" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Sage" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Sage" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IrfanView" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "XnViewMP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FastStone" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "digikam" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".VirtualBox" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "VMware" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "BlueStacks_nxt" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Genymobile" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

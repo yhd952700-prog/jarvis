@@ -143,13 +143,50 @@ def _neutral_not_found() -> HTTPException:
     )
 
 
+def _non_account_principals() -> List[str]:
+    """审计链里出现过、但不是账号节点的主体（系统/服务/策略引擎等）。
+
+    内核动作的审计主体默认是内部服务（``jarvis-internal-service``），
+    策略规则登记是 ``policy:engine``，后台作业是 ``system``——它们都不是
+    账号、不在任何人的子树里。若根的可读范围只含子树，Owner 在审计面
+    永远看不到自己 Jarvis 的执行记录（execution.execute 等），审计 UX
+    只剩登录事件。账号树只有一个根（第二个根注册 409），这些非账号
+    主体是这台 Jarvis 自己的系统面，归根可读；成员仍只读自己，成员
+    事件（账号节点）绝不因此外泄。账号表读不到时 fail-closed 返回空，
+    只保留子树范围。
+    """
+    try:
+        from ..kernels.identity import get_identity_manager
+
+        account_names = set(get_identity_manager().account_nodes())
+    except Exception:  # noqa: BLE001 - 读不到账号表时不放宽
+        logger.warning(
+            "could not load account nodes for audit scope", exc_info=True)
+        return []
+    try:
+        rows = _store()._read_only(
+            lambda conn: conn.execute(
+                "SELECT DISTINCT principal_id FROM audit_events"
+            ).fetchall()
+        )
+    except Exception as exc:  # noqa: BLE001 - 读失败如实 503，不静默收窄
+        raise HTTPException(
+            status_code=503, detail=_unreadable_detail(exc)) from exc
+    return sorted(
+        str(row[0]) for row in rows
+        if row[0] and str(row[0]) not in account_names
+    )
+
+
 def _scope_filter(
     context: AccountContext, sovereign: bool, requested: Optional[str]
 ) -> tuple[Optional[List[str]], str]:
     """把请求的 ``principal`` 收敛成允许读取的主体集合。
 
     * 成员：集合恒为 ``(自己,)``；显式请求别人 → 404（防枚举）；
-    * 根：未指定 = 整棵子树；指定子树内某一成员 = 该成员；子树外 → 404；
+    * 根：未指定 = 整棵子树 + 非账号系统主体（见
+      :func:`_non_account_principals`）；指定其中某一主体 = 该主体；
+      范围外（不存在的账号名等）→ 404；
     * L0 独立主权令牌（无账号节点）：未指定 = 不设限（``None``），这是既有
       单机行为，不涉及任何树内账号。
     """
@@ -161,11 +198,15 @@ def _scope_filter(
             raise deny(403, _accounts.CODE_SUBTREE_DENIED, NEUTRAL_DENIED)
         return [context.principal], "self"
     if context.is_root:
+        readable = list(context.subtree) + [
+            p for p in _non_account_principals()
+            if p not in context.subtree
+        ]
         if requested:
-            if requested not in context.subtree:
+            if requested not in readable:
                 raise _neutral_not_found()
             return [requested], "subtree"
-        return list(context.subtree), "subtree"
+        return readable, "subtree"
     if sovereign:
         # 没有账号节点的 L0 单机令牌：保留既有"不设限"语义。
         return ([requested], "all") if requested else (None, "all")
@@ -396,7 +437,7 @@ def list_events(
     本身就是要展示给人的信息 —— 空结果到底是没有事件还是筛错了，必须可分。
 
     非根调用者只能读自己：``principal`` 显式指定别人一律 404（与不存在不可区分）；
-    根账号未指定时读整棵子树，并在 ``read_scope`` 与每条事件的 ``is_self`` 上
+    根账号未指定时读整棵子树 + 非账号系统主体，并在 ``read_scope`` 与每条事件的 ``is_self`` 上
     明确标记"这是跨账号读取"。
     """
     context, sovereign = _account_scope(payload)
@@ -484,8 +525,11 @@ def get_event(
         # 这个 seq 到底有没有事件。
         raise _neutral_not_found()
     fake = str(event.get("principal_id") or "")
+    # 根除子树外还可读非账号系统主体（与列表 _scope_filter 同口径）；
+    # 成员读系统/他人事件仍 404。
     visible = (
         (context.is_root and fake in context.subtree)
+        or (context.is_root and fake in _non_account_principals())
         or sovereign
         or fake == context.principal
     )
@@ -892,7 +936,7 @@ def summary(
     30 万行量级）。要结论就显式打 ``/v1/audit/verify``。
 
     非根调用者只看自己主体的事件计数，避免通过聚合数字横向推断他人活动；
-    根账号看整棵子树，并在 ``principal_scope`` 上标明 ``subtree``。
+    根账号看整棵子树 + 非账号系统主体，并在 ``principal_scope`` 上标明 ``subtree``。
     """
     context, sovereign = _account_scope(payload)
     principals, mode = _scope_filter(context, sovereign, None)
@@ -944,14 +988,14 @@ def summary(
                 "principals": principals if principals is not None else "all",
                 "root_view": context.is_root and mode == "subtree",
                 # 同一时刻三处读数（全库 / 本页可读 / 业务事件）口径显式化：
-                #   total_events = 当前账号子树可读；store_total_events = 全库；
+                #   total_events = 当前账号可读范围（根含系统主体）；store_total_events = 全库；
                 #   business_events = 全库 - state_change 噪声。
                 "visible_events": int(total),
                 "store_total_events": int(store_total),
                 "noise_events": int(noise),
                 "business_events": int(store_total) - int(noise),
                 "definition": {
-                    "total_events": "当前账号子树可读的审计事件（本页列表上限内展示）",
+                    "total_events": "当前账号可读范围内的审计事件（根含系统/服务主体，本页列表上限内展示）",
                     "store_total_events": "全库存储的审计事件（与 /v1/ready 同源）",
                     "business_events": "store_total_events - state_change 噪声（事件页可读的业务事件）",
                 },

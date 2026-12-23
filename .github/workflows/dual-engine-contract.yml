@@ -44,6 +44,8 @@ on:
       - "src/common/semver.py"
       - "src/backup/dr_readiness.py"
       - "src/intelligence/causal_world.py"
+      - "src/office/scheduling.py"
+      - "src/office/meeting_minutes.py"
       - "src/gateway/main.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
@@ -330,6 +332,8 @@ on:
       - "src/common/semver.py"
       - "src/backup/dr_readiness.py"
       - "src/intelligence/causal_world.py"
+      - "src/office/scheduling.py"
+      - "src/office/meeting_minutes.py"
       - "src/gateway/main.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
@@ -853,6 +857,8 @@ jobs:
             tests/test_dual_engine_semver.py \
             tests/test_dual_engine_dr_readiness.py \
             tests/test_dual_engine_causal_world.py \
+            tests/test_dual_engine_office_scheduling.py \
+            tests/test_dual_engine_office_meeting.py \
             tests/test_dual_engine_vad.py \
             tests/test_dual_engine_stt.py \
             tests/test_dual_engine_task_priority.py \
