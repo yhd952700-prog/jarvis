@@ -895,6 +895,118 @@ function Assert-SafeInstallDir([string]$Path) {
   # 媒体库数据与续播状态，再无恢复。精确相等即拒；
   # 专用子目录（foobar2000\JarvisData、Kodi\JarvisData）
   # 与普通同名目录照常放行。
+  # 文件管理器数据根精确同拒（第一百九十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 192C 拒媒体播放器数据根，但文件管理器数据根
+  # %APPDATA%\GHISLER（Total Commander 配置与插件设置）、
+  # %APPDATA%\XYplorer（配置、目录与会话状态）、
+  # %APPDATA%\doublecmd（Double Commander 配置与历史）与
+  # %APPDATA%\GPSoftware（Directory Opus 配置树）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删文件管理器设置、目录、历史与
+  # 会话状态，再无恢复。精确相等即拒；
+  # 专用子目录（GHISLER\JarvisData、XYplorer\JarvisData）
+  # 与普通同名目录照常放行。
+  # 压缩工具数据根精确同拒（第一百九十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 193C 拒文件管理器数据根，但压缩工具数据根
+  # %APPDATA%\WinRAR（配置、主题与注册密钥）、
+  # %APPDATA%\PeaZip（配置与书签）、
+  # %APPDATA%\Bandizip（配置与历史）与
+  # %APPDATA%\IZArc（配置与收藏）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删压缩工具设置、书签、历史与
+  # 注册数据，再无恢复。精确相等即拒；
+  # 专用子目录（WinRAR\JarvisData、PeaZip\JarvisData）
+  # 与普通同名目录照常放行。
+  # 桌面效率工具数据根精确同拒（第一百九十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 194C 拒压缩工具数据根，但桌面效率工具数据根
+  # %APPDATA%\Everything（搜索索引与配置）、
+  # %APPDATA%\Listary（启动器配置与历史）、
+  # %APPDATA%\Ditto（剪贴板历史数据库）与
+  # %APPDATA%\Greenshot（截图配置与历史）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删搜索索引、启动器与截图历史及
+  # 剪贴板历史数据库，再无恢复。精确相等即拒；
+  # 专用子目录（Everything\JarvisData、Listary\JarvisData）
+  # 与普通同名目录照常放行。
+  # 远程连接工具数据根精确同拒（第一百九十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 195C 拒桌面效率工具数据根，但远程连接工具数据根
+  # %APPDATA%\FileZilla（站点管理器条目、最近服务器
+  # 与设置）、%APPDATA%\Cyberduck（书签、历史与连接
+  # 配置）、%APPDATA%\mRemoteNG（连接树 confCons.xml
+  # 与已存凭据）与 %APPDATA%\Termius（主机、密钥、
+  # 身份与片段库）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删已存
+  # 站点、书签、连接树与主机密钥库，再无恢复。
+  # 精确相等即拒；专用子目录（FileZilla\JarvisData、
+  # Cyberduck\JarvisData）与普通同名目录照常放行。
+  # 切片工具数据根精确同拒（第一百九十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 196C 拒远程连接工具数据根，但切片工具数据根
+  # %APPDATA%\PrusaSlicer（打印机、耗材与打印预设
+  # 及快照）、%APPDATA%\BambuStudio（用户预设与
+  # BambuStudio.conf）、%APPDATA%\OrcaSlicer（用户
+  # 预设与 OrcaSlicer.conf）与 %APPDATA%\cura
+  # （UltiMaker Cura 按版本配置、材料与质量预设）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删调校好的打印机、耗材
+  # 与工艺预设，再无恢复。精确相等即拒；专用子目录
+  # （PrusaSlicer\JarvisData、BambuStudio\JarvisData）
+  # 与普通同名目录照常放行。
+  # 音频制作工具数据根精确同拒（第一百九十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 197C 拒切片工具数据根，但音频制作工具数据根
+  # %APPDATA%\REAPER（配置、FX 链、键位与模板）、
+  # %APPDATA%\Ableton（Live 各版本偏好、模板与撤销
+  # 历史）、%APPDATA%\Steinberg（Cubase 等程序设置
+  # 与预设）与 %APPDATA%\PreSonus（Studio One 各版本
+  # 设置与许可）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删调校好的
+  # 音频/MIDI 设置、预设与模板，再无恢复。精确相等
+  # 即拒；专用子目录（REAPER\JarvisData、
+  # Ableton\JarvisData）与普通同名目录照常放行。
+  # 工程设计工具数据根精确同拒（第一百九十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 198C 拒音频制作工具数据根，但工程设计工具数据根
+  # %APPDATA%\FreeCAD（user.cfg/system.cfg、宏与
+  # 工作台）、%APPDATA%\QGIS（QGIS3 用户配置档、
+  # 插件、模板与处理模型）、%APPDATA%\SketchUp
+  # （各版本模板、材质、样式、组件与插件）与
+  # %APPDATA%\kicad（各版本设置与全局符号/封装
+  # 库表）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删调校好的
+  # 设计设置、配置档、模板与库表，再无恢复。精确
+  # 相等即拒；专用子目录（FreeCAD\JarvisData、
+  # QGIS\JarvisData）与普通同名目录照常放行。
+  # 数据库工具数据根精确同拒（第二百批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 199C 拒工程设计工具数据根，但数据库工具数据根
+  # %APPDATA%\DBeaverData（DBeaver 工作区：项目连接
+  # 配置、脚本、图与驱动）、%APPDATA%\pgAdmin
+  # （pgadmin4.db 服务器登记/设置与日志）、
+  # %APPDATA%\MongoDB Compass（收藏连接、查询历史
+  # 与保存聚合）与 %APPDATA%\HeidiSQL（tabs.ini
+  # 标签恢复、Backups 与 Sessionlogs）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删数据库连接配置、脚本与查询
+  # 历史，再无恢复。精确相等即拒；专用子目录
+  # （DBeaverData\JarvisData、pgAdmin\JarvisData）
+  # 与普通同名目录照常放行。
+  # API 测试工具数据根精确同拒（第二百零一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 200C 拒数据库工具数据根，但 API 测试工具数据根
+  # %APPDATA%\Postman（集合、工作区与请求历史）、
+  # %APPDATA%\Insomnia（工作区、请求集合与环境配置）、
+  # %APPDATA%\Apifox（项目、接口集合与环境配置）与
+  # %APPDATA%\Bruno（集合偏好、请求历史与环境配置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删接口集合、环境配置与
+  # 请求历史，再无恢复。精确相等即拒；专用子目录
+  # （Postman\JarvisData、Insomnia\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1119,7 +1231,43 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "foobar2000" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kodi" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "mpv" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AIMP" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AIMP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GHISLER" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "XYplorer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "doublecmd" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GPSoftware" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "WinRAR" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PeaZip" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bandizip" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IZArc" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Everything" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Listary" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ditto" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Greenshot" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FileZilla" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cyberduck" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "mRemoteNG" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Termius" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PrusaSlicer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BambuStudio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OrcaSlicer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "cura" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "REAPER" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ableton" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Steinberg" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PreSonus" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FreeCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "QGIS" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SketchUp" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "kicad" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DBeaverData" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "pgAdmin" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MongoDB Compass" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "HeidiSQL" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Postman" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Insomnia" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Apifox" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bruno" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -2062,6 +2210,118 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 媒体库数据与续播状态，再无恢复。精确相等即拒；
   # 专用子目录（foobar2000\JarvisData、Kodi\JarvisData）
   # 与普通同名目录照常放行。
+  # 文件管理器数据根精确同拒（第一百九十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 192C 拒媒体播放器数据根，但文件管理器数据根
+  # %APPDATA%\GHISLER（Total Commander 配置与插件设置）、
+  # %APPDATA%\XYplorer（配置、目录与会话状态）、
+  # %APPDATA%\doublecmd（Double Commander 配置与历史）与
+  # %APPDATA%\GPSoftware（Directory Opus 配置树）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删文件管理器设置、目录、历史与
+  # 会话状态，再无恢复。精确相等即拒；
+  # 专用子目录（GHISLER\JarvisData、XYplorer\JarvisData）
+  # 与普通同名目录照常放行。
+  # 压缩工具数据根精确同拒（第一百九十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 193C 拒文件管理器数据根，但压缩工具数据根
+  # %APPDATA%\WinRAR（配置、主题与注册密钥）、
+  # %APPDATA%\PeaZip（配置与书签）、
+  # %APPDATA%\Bandizip（配置与历史）与
+  # %APPDATA%\IZArc（配置与收藏）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删压缩工具设置、书签、历史与
+  # 注册数据，再无恢复。精确相等即拒；
+  # 专用子目录（WinRAR\JarvisData、PeaZip\JarvisData）
+  # 与普通同名目录照常放行。
+  # 桌面效率工具数据根精确同拒（第一百九十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 194C 拒压缩工具数据根，但桌面效率工具数据根
+  # %APPDATA%\Everything（搜索索引与配置）、
+  # %APPDATA%\Listary（启动器配置与历史）、
+  # %APPDATA%\Ditto（剪贴板历史数据库）与
+  # %APPDATA%\Greenshot（截图配置与历史）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删搜索索引、启动器与截图历史及
+  # 剪贴板历史数据库，再无恢复。精确相等即拒；
+  # 专用子目录（Everything\JarvisData、Listary\JarvisData）
+  # 与普通同名目录照常放行。
+  # 远程连接工具数据根精确同拒（第一百九十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 195C 拒桌面效率工具数据根，但远程连接工具数据根
+  # %APPDATA%\FileZilla（站点管理器条目、最近服务器
+  # 与设置）、%APPDATA%\Cyberduck（书签、历史与连接
+  # 配置）、%APPDATA%\mRemoteNG（连接树 confCons.xml
+  # 与已存凭据）与 %APPDATA%\Termius（主机、密钥、
+  # 身份与片段库）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删已存
+  # 站点、书签、连接树与主机密钥库，再无恢复。
+  # 精确相等即拒；专用子目录（FileZilla\JarvisData、
+  # Cyberduck\JarvisData）与普通同名目录照常放行。
+  # 切片工具数据根精确同拒（第一百九十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 196C 拒远程连接工具数据根，但切片工具数据根
+  # %APPDATA%\PrusaSlicer（打印机、耗材与打印预设
+  # 及快照）、%APPDATA%\BambuStudio（用户预设与
+  # BambuStudio.conf）、%APPDATA%\OrcaSlicer（用户
+  # 预设与 OrcaSlicer.conf）与 %APPDATA%\cura
+  # （UltiMaker Cura 按版本配置、材料与质量预设）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删调校好的打印机、耗材
+  # 与工艺预设，再无恢复。精确相等即拒；专用子目录
+  # （PrusaSlicer\JarvisData、BambuStudio\JarvisData）
+  # 与普通同名目录照常放行。
+  # 音频制作工具数据根精确同拒（第一百九十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 197C 拒切片工具数据根，但音频制作工具数据根
+  # %APPDATA%\REAPER（配置、FX 链、键位与模板）、
+  # %APPDATA%\Ableton（Live 各版本偏好、模板与撤销
+  # 历史）、%APPDATA%\Steinberg（Cubase 等程序设置
+  # 与预设）与 %APPDATA%\PreSonus（Studio One 各版本
+  # 设置与许可）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删调校好的
+  # 音频/MIDI 设置、预设与模板，再无恢复。精确相等
+  # 即拒；专用子目录（REAPER\JarvisData、
+  # Ableton\JarvisData）与普通同名目录照常放行。
+  # 工程设计工具数据根精确同拒（第一百九十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 198C 拒音频制作工具数据根，但工程设计工具数据根
+  # %APPDATA%\FreeCAD（user.cfg/system.cfg、宏与
+  # 工作台）、%APPDATA%\QGIS（QGIS3 用户配置档、
+  # 插件、模板与处理模型）、%APPDATA%\SketchUp
+  # （各版本模板、材质、样式、组件与插件）与
+  # %APPDATA%\kicad（各版本设置与全局符号/封装
+  # 库表）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删调校好的
+  # 设计设置、配置档、模板与库表，再无恢复。精确
+  # 相等即拒；专用子目录（FreeCAD\JarvisData、
+  # QGIS\JarvisData）与普通同名目录照常放行。
+  # 数据库工具数据根精确同拒（第二百批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 199C 拒工程设计工具数据根，但数据库工具数据根
+  # %APPDATA%\DBeaverData（DBeaver 工作区：项目连接
+  # 配置、脚本、图与驱动）、%APPDATA%\pgAdmin
+  # （pgadmin4.db 服务器登记/设置与日志）、
+  # %APPDATA%\MongoDB Compass（收藏连接、查询历史
+  # 与保存聚合）与 %APPDATA%\HeidiSQL（tabs.ini
+  # 标签恢复、Backups 与 Sessionlogs）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删数据库连接配置、脚本与查询
+  # 历史，再无恢复。精确相等即拒；专用子目录
+  # （DBeaverData\JarvisData、pgAdmin\JarvisData）
+  # 与普通同名目录照常放行。
+  # API 测试工具数据根精确同拒（第二百零一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 200C 拒数据库工具数据根，但 API 测试工具数据根
+  # %APPDATA%\Postman（集合、工作区与请求历史）、
+  # %APPDATA%\Insomnia（工作区、请求集合与环境配置）、
+  # %APPDATA%\Apifox（项目、接口集合与环境配置）与
+  # %APPDATA%\Bruno（集合偏好、请求历史与环境配置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删接口集合、环境配置与
+  # 请求历史，再无恢复。精确相等即拒；专用子目录
+  # （Postman\JarvisData、Insomnia\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -2286,7 +2546,43 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "foobar2000" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kodi" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "mpv" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AIMP" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AIMP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GHISLER" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "XYplorer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "doublecmd" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GPSoftware" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "WinRAR" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PeaZip" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bandizip" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IZArc" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Everything" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Listary" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ditto" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Greenshot" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FileZilla" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cyberduck" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "mRemoteNG" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Termius" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PrusaSlicer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BambuStudio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OrcaSlicer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "cura" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "REAPER" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ableton" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Steinberg" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PreSonus" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FreeCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "QGIS" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SketchUp" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "kicad" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DBeaverData" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "pgAdmin" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MongoDB Compass" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "HeidiSQL" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Postman" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Insomnia" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Apifox" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bruno" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

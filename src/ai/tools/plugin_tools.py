@@ -440,27 +440,199 @@ def _dump(value: Any) -> str:
     return json.dumps(_jsonable(value), ensure_ascii=False, default=str)
 
 
+# --- dual200 A: builtin-wrapper judgement sole authority is
+# the TS core sidecar/src/builtin-wrapper-judgement.ts (IPC
+# builtin.wrapper, global_legacy envelope). The four wrappers
+# below (calculate / knowledge_search / knowledge_ingest /
+# web_search) are thin adapters: builtin import first (old
+# order), then staged probes in the old order (a failing gate
+# never probes later operands) extracting typed facts only
+# (probe booleans, numeric decimal strings, probe error
+# source); expression/query/text/title strings never cross
+# IPC and message text is refilled locally from the verdict.
+# Builtin execution and _dump stay Python data plane. Core
+# unavailable raises (fail-closed); no verdict is fabricated
+# locally.
+_BW_MESSAGES = {
+    "empty_expression": "请提供 expression 参数（数学表达式，如 '2 + 3 * 4'）。",
+    "empty_query": "请提供 query 参数（要搜的问题）。",
+    "empty_web_query": "请提供 query 参数（要查的问题）。",
+    "empty_text": "请提供 text 参数（要存进知识库的文字）。",
+    "calculate_failed": "计算失败：",
+    "knowledge_search_failed": "知识库检索不可用：",
+    "knowledge_ingest_failed": "知识库存入不可用：",
+    "web_search_failed": "联网检索不可用：",
+}
+
+
+def _bw_judge(phase: str, facts: dict[str, Any],
+              errors: dict[str, BaseException]) -> dict[str, Any]:
+    """One staged judgement call; a probe exception the
+    core selects is re-raised locally in the old order."""
+    from src.dual_engine.builtin_wrapper_judgement import judge
+
+    verdict = judge(
+        "builtin_wrapper_judgement", {"phase": phase, **facts})
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    return verdict
+
+
+def _bw_select(tool: str, primary: Any, kwargs: dict[str, Any],
+               kw_key: str) -> tuple[Any, str | None]:
+    """Probe ``primary or kwargs.get(kw_key) or ""`` then the
+    ``str(selected).strip()`` empty gate, in the old order."""
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {"tool": tool}
+    selected: Any = ""
+    try:
+        facts["primary_truthy"] = bool(primary)
+        if facts["primary_truthy"]:
+            selected = primary
+        else:
+            kw_value = kwargs.get(kw_key)
+            facts["kw_truthy"] = bool(kw_value)
+            selected = kw_value if facts["kw_truthy"] else ""
+        facts["stripped_nonempty"] = bool(str(selected).strip())
+    except Exception as exc:  # probe failure: core selects re-raise
+        errors["probe"] = exc
+        facts["error_source"] = "probe"
+    verdict = _bw_judge("select_gate", facts, errors)
+    if verdict["action"] == "fail_empty":
+        return None, _BW_MESSAGES[verdict["message_key"]]
+    return selected, None
+
+
+def _bw_outcome(tool: str, result: Any) -> str:
+    """Probe ``result.ok`` once; the core selects the _dump
+    success form or the per-tool failure prefix."""
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {"tool": tool}
+    try:
+        facts["ok_truthy"] = bool(result.ok)
+    except Exception as exc:  # probe failure: core selects re-raise
+        errors["ok_probe"] = exc
+        facts["error_source"] = "ok_probe"
+    verdict = _bw_judge("outcome_gate", facts, errors)
+    if verdict["action"] == "dump":
+        return _dump(result.output)
+    return f"{_BW_MESSAGES[verdict['message_key']]}{result.error}"
+
+
 def calculate(expression: str = "", **kwargs: Any) -> str:
     """安全求值数学表达式。"""
     from .builtin import CalculatorTool
 
-    expr = expression or kwargs.get("expr") or ""
-    if not str(expr).strip():
-        return "请提供 expression 参数（数学表达式，如 '2 + 3 * 4'）。"
-    result = CalculatorTool().execute(expression=str(expr))
-    if not result.ok:
-        return f"计算失败：{result.error}"
-    return _dump(result.output)
+    expr, fail_msg = _bw_select("calculate", expression, kwargs, "expr")
+    if fail_msg is not None:
+        return fail_msg
+    tool = CalculatorTool()
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    body = ""
+    try:
+        body = str(expr)
+    except Exception as exc:  # probe failure: core selects re-raise
+        errors["probe"] = exc
+        facts["error_source"] = "probe"
+    _bw_judge("call_gate", facts, errors)
+    result = tool.execute(expression=body)
+    return _bw_outcome("calculate", result)
+
+
+# --- dual198 A: plugin-tool judgement sole authority is the TS core
+# sidecar/src/plugin-tool-judgement.ts (IPC plugin.tool, global_legacy
+# envelope). The seven wrappers below are thin adapters: plugin load
+# first (old order), then staged probes in the old order (a failing
+# gate never probes later operands) extracting typed facts only
+# (probe booleans, equality-probe outcomes, numeric decimal strings,
+# probe error kind/source); text/title/unit/timezone strings never
+# cross IPC and error text is refilled locally from the verdict.
+# Plugin execution and _dump stay Python data plane. Core unavailable
+# raises (fail-closed); no verdict is fabricated locally.
+
+
+def _judge(phase: str, facts: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    """One staged judgement call; a probe exception the
+    core selects is re-raised locally in the old order."""
+    from src.dual_engine.plugin_tool_judgement import judge
+
+    verdict = judge("plugin_tool_judgement", {"phase": phase, **facts})
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    return verdict
+
+
+def _select(primary: Any, kwargs: dict[str, Any], key: str,
+            empty: Any, facts: dict[str, Any],
+            errors: dict[str, BaseException],
+            primary_fact: str, kw_fact: str) -> dict[str, Any]:
+    """Probe ``primary or kwargs.get(key) or empty`` in the
+    old order, recording truthiness facts; returns the
+    candidate objects by form for local refill."""
+    candidates: dict[str, Any] = {"empty": empty}
+    try:
+        facts[primary_fact] = bool(primary)
+        candidates["primary"] = primary
+        if not facts[primary_fact]:
+            kw_value = kwargs.get(key)
+            candidates["kw"] = kw_value
+            facts[kw_fact] = bool(kw_value)
+    except Exception as exc:  # probe failure: core selects re-raise
+        errors["probe"] = exc
+        facts["error_source"] = "probe"
+    return candidates
+
+
+def _picked(candidates: dict[str, Any], form: str,
+            primary_form: str) -> Any:
+    if form == primary_form:
+        return candidates["primary"]
+    if form == "kw":
+        return candidates["kw"]
+    return candidates["empty"]
+
+
+def _normalize(value: Any, default: str, facts: dict[str, Any],
+               errors: dict[str, BaseException]) -> Any:
+    """Probe ``(value or default).strip().lower()``."""
+    try:
+        return (value or default).strip().lower()
+    except Exception as exc:  # probe failure: core selects re-raise
+        errors["probe"] = exc
+        facts["error_source"] = "probe"
+        return None
 
 
 def base64_text(text: str = "", operation: str = "encode", variant: str = "standard", **kwargs: Any) -> str:
     """Base64 / Base64URL 编解码文本（只处理文本，不碰文件）。"""
     plugin = _plugin("base64", "base64.base64_plugin.Base64Plugin")
-    body = text or kwargs.get("data") or ""
-    op = (operation or "encode").strip().lower()
-    if op == "encode":
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    candidates = _select(text, kwargs, "data", "", facts, errors,
+                         "text_truthy", "kw_truthy")
+    op = None
+    if "error_source" not in facts:
+        op = _normalize(operation, "encode", facts, errors)
+    if "error_source" not in facts:
+        try:
+            facts["encode_eq"] = bool(op == "encode")
+        except Exception as exc:
+            errors["probe"] = exc
+            facts["error_source"] = "probe"
+    verdict = _judge("base64_op", facts, errors)
+    body = _picked(candidates, verdict["body_form"], "text")
+    if verdict["action"] == "encode":
         return _dump(plugin.encode(body, variant=variant))
-    if op == "decode":
+    errors, facts = {}, {}
+    try:
+        facts["decode_eq"] = bool(op == "decode")
+    except Exception as exc:
+        errors["probe"] = exc
+        facts["error_source"] = "probe"
+    verdict = _judge("base64_decode", facts, errors)
+    if verdict["action"] == "decode":
         return _dump(plugin.decode(body, variant=variant))
     return "operation 只能是 encode 或 decode。"
 
@@ -468,24 +640,79 @@ def base64_text(text: str = "", operation: str = "encode", variant: str = "stand
 def hash_text(text: str = "", algorithm: str = "sha256", **kwargs: Any) -> str:
     """算一段文本的哈希摘要（不读文件）。"""
     plugin = _plugin("hash", "hash.hash_plugin.HashPlugin")
-    body = text or kwargs.get("data") or ""
-    algo = (algorithm or "sha256").strip().lower()
-    if algo not in ("md5", "sha1", "sha256", "sha512"):
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    candidates = _select(text, kwargs, "data", "", facts, errors,
+                         "text_truthy", "kw_truthy")
+    algo = None
+    if "error_source" not in facts:
+        algo = _normalize(algorithm, "sha256", facts, errors)
+    if "error_source" not in facts:
+        try:
+            eq_facts = []
+            for name in ("md5", "sha1", "sha256", "sha512"):
+                matched = bool(algo == name)
+                eq_facts.append(matched)
+                if matched:
+                    break
+            facts["algo_eq"] = eq_facts
+        except Exception as exc:
+            errors["probe"] = exc
+            facts["error_source"] = "probe"
+    verdict = _judge("hash_gate", facts, errors)
+    if verdict["action"] == "fail_algo":
         return "algorithm 只能是 md5 / sha1 / sha256 / sha512。"
+    body = _picked(candidates, verdict["body_form"], "text")
     return _dump(plugin.hash(body, algorithm=algo))
 
 
 def convert_units(value: float = 0, from_unit: str = "", to_unit: str = "", **kwargs: Any) -> str:
     """单位换算（查表，无网络）。"""
     plugin = _plugin("units", "units.units_plugin.UnitsPlugin")
-    src = from_unit or kwargs.get("from") or ""
-    dst = to_unit or kwargs.get("to") or ""
-    if not src or not dst:
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    src_candidates = _select(from_unit, kwargs, "from", "", facts,
+                             errors, "src_truthy", "kw_src_truthy")
+    dst_candidates: dict[str, Any] = {"empty": ""}
+    if "error_source" not in facts:
+        dst_candidates = _select(to_unit, kwargs, "to", "", facts,
+                                 errors, "dst_truthy", "kw_dst_truthy")
+    if "error_source" not in facts:
+        try:
+            src_obj = _picked(
+                src_candidates,
+                "given" if facts["src_truthy"] else
+                "kw" if facts.get("kw_src_truthy") else "empty",
+                "given")
+            facts["src_missing"] = not src_obj
+            if not facts["src_missing"]:
+                dst_obj = _picked(
+                    dst_candidates,
+                    "given" if facts["dst_truthy"] else
+                    "kw" if facts.get("kw_dst_truthy") else "empty",
+                    "given")
+                facts["dst_missing"] = not dst_obj
+        except Exception as exc:
+            errors["probe"] = exc
+            facts["error_source"] = "probe"
+    verdict = _judge("convert_gate", facts, errors)
+    if verdict["action"] == "fail_units":
         return "请提供 from_unit 与 to_unit 参数（如 km → mi）。"
+    src = _picked(src_candidates, verdict["src_form"], "given")
+    dst = _picked(dst_candidates, verdict["dst_form"], "given")
+    errors, facts = {}, {}
     try:
         number = float(value)
+        facts = {"value_text": repr(number)}
     except (TypeError, ValueError):
+        facts = {"error_kind": "fail"}
+    except Exception as exc:
+        errors["probe"] = exc
+        facts = {"error_kind": "raise", "error_probe": "probe"}
+    verdict = _judge("convert_value", facts, errors)
+    if verdict["action"] == "fail_value":
         return "value 必须是数字。"
+    number = float(verdict["value"])
     return _dump(plugin.convert(number, src, dst))
 
 
@@ -498,29 +725,82 @@ def timezone_time(
 ) -> str:
     """时区换算（convert）或报时（now）。"""
     plugin = _plugin("timezone", "timezone.timezone_plugin.TimezonePlugin")
-    op = (operation or "convert").strip().lower()
-    if op == "now":
-        tz = to_tz or kwargs.get("timezone") or "Asia/Shanghai"
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    op = _normalize(operation, "convert", facts, errors)
+    if "error_source" not in facts:
+        try:
+            facts["now_eq"] = bool(op == "now")
+        except Exception as exc:
+            errors["probe"] = exc
+            facts["error_source"] = "probe"
+    verdict = _judge("timezone_op", facts, errors)
+    if verdict["action"] == "now":
+        errors, facts = {}, {}
+        candidates = _select(to_tz, kwargs, "timezone",
+                             "Asia/Shanghai", facts, errors,
+                             "to_truthy", "kw_truthy")
+        verdict = _judge("timezone_now", facts, errors)
+        tz = _picked(candidates, verdict["tz_form"], "given")
         return _dump(plugin.get_current_time(tz))
-    body = time_str or kwargs.get("time") or ""
-    if not body:
+    errors, facts = {}, {}
+    candidates = _select(time_str, kwargs, "time", "", facts, errors,
+                         "time_truthy", "kw_truthy")
+    if "error_source" not in facts:
+        try:
+            body_obj = _picked(
+                candidates,
+                "given" if facts["time_truthy"] else
+                "kw" if facts.get("kw_truthy") else "empty",
+                "given")
+            facts["body_missing"] = not body_obj
+        except Exception as exc:
+            errors["probe"] = exc
+            facts["error_source"] = "probe"
+    verdict = _judge("timezone_body", facts, errors)
+    if verdict["action"] == "fail_time":
         return "请提供 time_str 参数（如 '2026-11-12 12:00:00'）。"
-    return _dump(plugin.convert(body, from_tz or "UTC", to_tz or "Asia/Shanghai"))
+    body = _picked(candidates, verdict["body_form"], "given")
+    convert_fn = plugin.convert
+    errors, facts = {}, {}
+    try:
+        facts["from_truthy"] = bool(from_tz)
+        if "error_source" not in facts:
+            facts["to_truthy"] = bool(to_tz)
+    except Exception as exc:
+        errors["probe"] = exc
+        facts["error_source"] = "probe"
+    verdict = _judge("timezone_args", facts, errors)
+    from_value = from_tz if verdict["from_form"] == "given" else "UTC"
+    to_value = to_tz if verdict["to_form"] == "given" \
+        else "Asia/Shanghai"
+    return _dump(convert_fn(body, from_value, to_value))
 
 
 def generate_uuid(version: int = 4, **kwargs: Any) -> str:
     """生成一个 UUID（默认 v4 随机；只算不记，不碰网络/文件）。"""
     plugin = _plugin("uuid", "uuid.uuid_plugin.UuidPlugin")
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
     try:
         number = int(version)
+        facts = {"version_text": str(number)}
     except (TypeError, ValueError):
+        facts = {"error_kind": "fail"}
+    except Exception as exc:
+        errors["probe"] = exc
+        facts = {"error_kind": "raise", "error_probe": "probe"}
+    verdict = _judge("uuid_gate", facts, errors)
+    if verdict["action"] == "fail_version":
         return "version 只能是 1 / 3 / 4 / 5 / 7。"
-    if number not in (1, 3, 4, 5, 7):
-        return "version 只能是 1 / 3 / 4 / 5 / 7。"
+    number = int(verdict["version"])
     try:
-        return str(plugin.generate(version=number))
+        result = str(plugin.generate(version=number))
     except Exception as exc:  # noqa: BLE001 - 插件异常转人话，不抛裸错
+        _judge("uuid_result", {"failed": True}, {})
         return f"生成 UUID 失败：{exc}"
+    _judge("uuid_result", {"failed": False}, {})
+    return result
 
 
 def roman_numeral(
@@ -530,33 +810,95 @@ def roman_numeral(
     plugin = _plugin(
         "roman_numeral", "roman_numeral.roman_numeral_plugin.RomanNumeralPlugin"
     )
-    op = (operation or "to_roman").strip().lower()
-    if op == "from_roman":
-        body = str(value or kwargs.get("roman") or "").strip()
-        if not body:
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    op = _normalize(operation, "to_roman", facts, errors)
+    if "error_source" not in facts:
+        try:
+            facts["from_eq"] = bool(op == "from_roman")
+        except Exception as exc:
+            errors["probe"] = exc
+            facts["error_source"] = "probe"
+    verdict = _judge("roman_op", facts, errors)
+    if verdict["action"] == "from_roman":
+        errors, facts = {}, {}
+        candidates = _select(value, kwargs, "roman", "", facts,
+                             errors, "value_truthy", "kw_truthy")
+        body = ""
+        if "error_source" not in facts:
+            try:
+                selected = _picked(
+                    candidates,
+                    "value" if facts["value_truthy"] else
+                    "kw" if facts.get("kw_truthy") else "empty",
+                    "value")
+                body = str(selected).strip()
+                facts["body_nonempty"] = bool(body)
+            except Exception as exc:
+                errors["probe"] = exc
+                facts["error_source"] = "probe"
+        verdict = _judge("roman_body", facts, errors)
+        if verdict["action"] == "fail_value":
             return "请提供 value 参数（罗马数字，如 'MMXXIV'）。"
         return _dump(plugin.from_roman(body))
     raw = value if value is not None else kwargs.get("number")
+    errors, facts = {}, {}
     try:
         number = int(raw)  # type: ignore[arg-type]
+        facts = {"value_text": str(number)}
     except (TypeError, ValueError):
+        facts = {"error_kind": "fail"}
+    except Exception as exc:
+        errors["probe"] = exc
+        facts = {"error_kind": "raise", "error_probe": "probe"}
+    verdict = _judge("roman_value", facts, errors)
+    if verdict["action"] == "fail_value":
         return "value 必须是 1–3999 的整数。"
+    number = int(verdict["value"])
     return _dump(plugin.to_roman(number))
 
 
 def make_slug(text: str = "", **kwargs: Any) -> str:
     """标题转 URL slug（纯文本处理，不碰文件）。"""
     plugin = _plugin("slug", "slug.slug_plugin.SlugPlugin")
-    body = str(text or kwargs.get("title") or "").strip()
-    if not body:
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    candidates = _select(text, kwargs, "title", "", facts, errors,
+                         "text_truthy", "kw_truthy")
+    body = ""
+    if "error_source" not in facts:
+        try:
+            selected = _picked(
+                candidates,
+                "text" if facts["text_truthy"] else
+                "kw" if facts.get("kw_truthy") else "empty",
+                "text")
+            body = str(selected).strip()
+            facts["body_nonempty"] = bool(body)
+        except Exception as exc:
+            errors["probe"] = exc
+            facts["error_source"] = "probe"
+    verdict = _judge("slug_body", facts, errors)
+    if verdict["action"] == "fail_text":
         return "请提供 text 参数（要转 slug 的标题）。"
     max_length = kwargs.get("max_length")
-    try:
-        limit = int(max_length) if max_length is not None else None
-    except (TypeError, ValueError):
+    errors, facts = {}, {"limit_present": max_length is not None}
+    if max_length is not None:
+        try:
+            limit = int(max_length)
+            facts["limit_text"] = str(limit)
+        except (TypeError, ValueError):
+            facts = {"error_kind": "fail"}
+        except Exception as exc:
+            errors["probe"] = exc
+            facts = {"error_kind": "raise", "error_probe": "probe"}
+    verdict = _judge("slug_limit", facts, errors)
+    if verdict["action"] == "fail_limit":
         return "max_length 必须是整数。"
+    limit = None if verdict["limit"] is None else int(verdict["limit"])
+    generate_fn = plugin.generate
     return _dump(
-        plugin.generate(
+        generate_fn(
             body,
             separator=kwargs.get("separator"),
             case=kwargs.get("case"),
@@ -569,41 +911,71 @@ def knowledge_search(query: str = "", top_k: int = 4, **kwargs: Any) -> str:
     """搜本地知识库；没配 embedding 时诚实报错，不编结果。"""
     from .builtin import KnowledgeSearchTool
 
-    q = query or kwargs.get("q") or ""
-    if not str(q).strip():
-        return "请提供 query 参数（要搜的问题）。"
-    result = KnowledgeSearchTool().execute(query=str(q), top_k=int(top_k))
-    if not result.ok:
-        return f"知识库检索不可用：{result.error}"
-    return _dump(result.output)
+    q, fail_msg = _bw_select("knowledge_search", query, kwargs, "q")
+    if fail_msg is not None:
+        return fail_msg
+    tool = KnowledgeSearchTool()
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    body = ""
+    try:
+        body = str(q)
+        facts["value_text"] = str(int(top_k))
+    except Exception as exc:  # probe failure: core selects re-raise
+        errors["probe"] = exc
+        facts["error_source"] = "probe"
+    verdict = _bw_judge("call_gate", facts, errors)
+    result = tool.execute(query=body, top_k=int(verdict["value"]))
+    return _bw_outcome("knowledge_search", result)
 
 
 def knowledge_ingest(text: str = "", title: str = "", **kwargs: Any) -> str:
     """把文字存进本地知识库；没配 embedding 时诚实报错，不假装存好。"""
     from .builtin import KnowledgeIngestTool
 
-    body = text or kwargs.get("content") or ""
-    if not str(body).strip():
-        return "请提供 text 参数（要存进知识库的文字）。"
-    result = KnowledgeIngestTool().execute(
-        text=str(body), title=(str(title).strip() or None)
+    body, fail_msg = _bw_select("knowledge_ingest", text, kwargs, "content")
+    if fail_msg is not None:
+        return fail_msg
+    tool = KnowledgeIngestTool()
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    body_text = ""
+    title_text = ""
+    try:
+        body_text = str(body)
+        title_text = str(title).strip()
+        facts["title_nonempty"] = bool(title_text)
+    except Exception as exc:  # probe failure: core selects re-raise
+        errors["probe"] = exc
+        facts["error_source"] = "probe"
+    verdict = _bw_judge("call_gate", facts, errors)
+    result = tool.execute(
+        text=body_text,
+        title=title_text if verdict["title_form"] == "title" else None,
     )
-    if not result.ok:
-        return f"知识库存入不可用：{result.error}"
-    return _dump(result.output)
+    return _bw_outcome("knowledge_ingest", result)
 
 
 def web_search(query: str = "", max_results: int = 6, **kwargs: Any) -> str:
     """联网查东西；未开启或检索失败时诚实说明，不编来源。"""
     from .builtin import WebResearchTool
 
-    q = query or kwargs.get("q") or ""
-    if not str(q).strip():
-        return "请提供 query 参数（要查的问题）。"
-    result = WebResearchTool().execute(query=str(q), max_results=int(max_results))
-    if not result.ok:
-        return f"联网检索不可用：{result.error}"
-    return _dump(result.output)
+    q, fail_msg = _bw_select("web_search", query, kwargs, "q")
+    if fail_msg is not None:
+        return fail_msg
+    tool = WebResearchTool()
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    body = ""
+    try:
+        body = str(q)
+        facts["value_text"] = str(int(max_results))
+    except Exception as exc:  # probe failure: core selects re-raise
+        errors["probe"] = exc
+        facts["error_source"] = "probe"
+    verdict = _bw_judge("call_gate", facts, errors)
+    result = tool.execute(query=body, max_results=int(verdict["value"]))
+    return _bw_outcome("web_search", result)
 
 
 def build_plugin_tools() -> List[Tool]:

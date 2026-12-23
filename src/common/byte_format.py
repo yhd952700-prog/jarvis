@@ -1,45 +1,39 @@
-"""字节大小格式化唯一权威单出口（委托 rich 单位选取）。
+"""字节大小格式化唯一权威在 TS 核心（双引擎 201A）。
 
-全球扩展第二十五批分片 B 真替换：此前五处手写 1024 单位循环同一
-职责——``src.artifacts.cli._fmt_bytes``、
-``src.backup.backup_manager`` 的 ``size_human``/``total_size_human``、
-``src.cli.status_commands._fmt_bytes``、
-``src.desktop.diagnostics.format_bytes``。探针实测旧缺陷：NaN/inf
-五面照单全收印 ``nan GB``/``inf TB``；负数四面四样（诊断钳 0、
-其余印负大小）；bool 当 1 B；超大值封顶不一致（诊断封 GB 印
-``1048576.0 GB``、artifacts/status 封 TB、backup 封 PB）；诊断面
-字符串输入直接 ``TypeError`` 崩溃。
-
-现单位选取委托 rich（MIT，锁 15.0.0，已直接声明、used:yes；
-第二十二批 B 文本表格面之后 filesize 面扩面）的
-``rich.filesize.pick_unit_and_suffix``（base=1024）为唯一权威，
-本模块只做产品契约外壳，不再手写单位循环：
-
-- 版式保既有三套契约：``integer_bytes`` B 整数 + 其余小数
-  （artifacts/diagnostics）；``decimals=2``（backup）；
-  ``binary_units`` KiB/MiB 拼写（status）。单位统一进位至 EB/EiB，
-  不再各面封顶。
-- fail-closed：bool/非数值/NaN/inf/负数/非法小数位一律
-  :class:`ByteFormatError`，绝不印 ``nan``/负大小或猜测；调用面
-  各自回既有兜底文案（``-``/``未知``/``0 B``）。
-- rich 延迟导入保冷启动；缺失直接 ``ImportError``，绝不回落手写
-  单位循环（回落即第二权威）。
+此前五处手写 1024 单位循环收敛为本模块 Python 判定（rich
+``pick_unit_and_suffix`` 单位选取 + 产品契约外壳：decimals 门、
+有限非负数值门、既有小数位/单位拼写版式、坏输入
+fail-closed）；现判定已真移植到
+``sidecar/src/byte-format-judgement.ts``（IPC ``byte.format``），
+本模块只按旧序分阶段提取 typed facts（isinstance 种类、
+float() 探针结果的精确十进制串、binary/integer 真值探针；
+失败门绝不探后续操作数）并按回码本地回填错误文案。核心
+不可用抛错 fail-closed，绝不本地编造大小文案，rich 不再
+在此路径导入。调用面各自回既有兜底文案
+（``-``/``未知``/``0 B``）的契约不变。
 """
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 __all__ = ["ByteFormatError", "format_byte_size"]
 
-_DECIMAL_UNITS = ["B", "KB", "MB", "GB", "TB", "PB", "EB"]
-_BINARY_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]
-_BASE = 1024
-
 
 class ByteFormatError(ValueError):
     """字节大小契约非法（fail-closed）。"""
+
+
+def _judge(phase: str, facts: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    """One staged judgement call; a probe exception the
+    core selects is re-raised locally in the old order."""
+    from src.dual_engine.byte_format_judgement import judge
+
+    verdict = judge("byte_format_judgement", {"phase": phase, **facts})
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    return verdict
 
 
 def format_byte_size(
@@ -52,23 +46,82 @@ def format_byte_size(
     """把有限非负字节数格式化为人类可读大小（1024 进位）。
 
     ``decimals`` 为非 B 单位（及非 ``integer_bytes`` 时的 B）的
-    小数位；坏输入抛 :class:`ByteFormatError`。
+    小数位；坏输入抛 :class:`ByteFormatError`。判定在 TS 核心
+    （dual201 A），本函数只提取探针事实。
     """
-    if (
-        isinstance(decimals, bool)
-        or not isinstance(decimals, int)
-        or not 0 <= decimals <= 6
-    ):
+    # decimals gate first (old order): kind + exact int
+    # text only; int.__repr__ bypasses subclass probes
+    # the old comparison never ran.
+    if isinstance(decimals, bool):
+        decimals_facts: dict[str, Any] = {"decimals_kind": "bool"}
+    elif isinstance(decimals, int):
+        decimals_facts = {
+            "decimals_kind": "int",
+            "decimals_text": int.__repr__(decimals),
+        }
+    else:
+        decimals_facts = {"decimals_kind": "other"}
+    verdict = _judge("decimals_gate", decimals_facts, {})
+    if verdict.get("action") == "error":
         raise ByteFormatError(f"decimals 非法：{decimals!r}")
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ByteFormatError(f"字节数须为数值：{value!r}")
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
+    places = verdict["decimals"]
+
+    # value gate: isinstance kind, then the float()
+    # probe (evil __float__/huge-int OverflowError
+    # re-raised verbatim via the core's selection).
+    errors: dict[str, BaseException] = {}
+    if isinstance(value, bool):
+        value_facts: dict[str, Any] = {"value_kind": "bool"}
+    elif isinstance(value, (int, float)):
+        value_facts = {"value_kind": "number"}
+        try:
+            number = float(value)
+        except Exception as exc:  # probe failure: core selects
+            errors["float_probe"] = exc
+            value_facts["error_source"] = "float_probe"
+        else:
+            value_facts["number_text"] = repr(number)
+    else:
+        value_facts = {"value_kind": "other"}
+    verdict = _judge("value_gate", value_facts, errors)
+    if verdict.get("action") == "error":
+        if verdict.get("error_key") == "value_type":
+            raise ByteFormatError(f"字节数须为数值：{value!r}")
         raise ByteFormatError(f"字节数须为有限非负数：{value!r}")
 
-    from rich.filesize import pick_unit_and_suffix
+    # unit gate: binary truthiness probed before the
+    # unit pick (old order); the integer truthiness
+    # probe runs only after the pick succeeds.
+    errors = {}
+    unit_facts: dict[str, Any] = {
+        "number_text": value_facts["number_text"],
+    }
+    try:
+        unit_facts["binary_truthy"] = bool(binary_units)
+    except Exception as exc:  # probe failure: core selects
+        errors["binary_probe"] = exc
+        unit_facts["error_source"] = "binary_probe"
+    verdict = _judge("unit_gate", unit_facts, errors)
+    if verdict.get("action") == "error":
+        raise IndexError("list index out of range")
 
-    units = _BINARY_UNITS if binary_units else _DECIMAL_UNITS
-    divisor, unit = pick_unit_and_suffix(int(number), units, _BASE)
-    places = 0 if (integer_bytes and unit == "B") else decimals
-    return f"{number / divisor:.{places}f} {unit}"
+    errors = {}
+    render_facts: dict[str, Any] = {
+        "number_text": value_facts["number_text"],
+        "decimals": places,
+        "binary_truthy": unit_facts["binary_truthy"],
+    }
+    try:
+        render_facts["integer_truthy"] = bool(integer_bytes)
+    except Exception as exc:  # probe failure: core selects
+        errors["integer_probe"] = exc
+        render_facts["error_source"] = "integer_probe"
+    verdict = _judge("render_gate", render_facts, errors)
+    if verdict.get("action") == "error":
+        raise IndexError("list index out of range")
+    if verdict.get("places_form") == "decimals":
+        # Old f-string format-spec probe of the decimals
+        # operand, in its old position after rendering
+        # selection; the verdict text is already fixed.
+        format(decimals, "")
+    return verdict["text"]

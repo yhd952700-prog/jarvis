@@ -2872,6 +2872,172 @@ begin
       '\mpv') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\AIMP') or
+    { 文件管理器数据根精确同拒（第一百九十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\GHISLER
+      （Total Commander 配置与插件设置）、%APPDATA%\XYplorer
+      （配置、目录与会话状态）、
+      %APPDATA%\doublecmd（Double Commander 配置与历史）与
+      %APPDATA%\GPSoftware（Directory Opus 配置树）本身三面零
+      覆盖——卸载递归删连带删文件管理器设置、目录、
+      历史与会话状态，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GHISLER') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\XYplorer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\doublecmd') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GPSoftware') or
+    { 压缩工具数据根精确同拒（第一百九十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\WinRAR
+      （配置、主题与注册密钥）、%APPDATA%\PeaZip
+      （配置与书签）、
+      %APPDATA%\Bandizip（配置与历史）与
+      %APPDATA%\IZArc（配置与收藏）本身三面零
+      覆盖——卸载递归删连带删压缩工具设置、书签、
+      历史与注册数据，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\WinRAR') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PeaZip') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bandizip') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IZArc') or
+    { 桌面效率工具数据根精确同拒（第一百九十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Everything
+      （搜索索引与配置）、%APPDATA%\Listary
+      （启动器配置与历史）、
+      %APPDATA%\Ditto（剪贴板历史数据库）与
+      %APPDATA%\Greenshot（截图配置与历史）本身三面零
+      覆盖——卸载递归删连带删搜索索引、启动器与截图
+      历史及剪贴板历史数据库，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Everything') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Listary') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ditto') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Greenshot') or
+    { 远程连接工具数据根精确同拒（第一百九十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\FileZilla
+      （站点管理器条目、最近服务器与设置）、
+      %APPDATA%\Cyberduck（书签、历史与连接配置）、
+      %APPDATA%\mRemoteNG（连接树 confCons.xml 与已存
+      凭据）与 %APPDATA%\Termius（主机、密钥、身份与
+      片段库）本身三面零覆盖——卸载递归删连带删已存
+      站点、书签、连接树与主机密钥库，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FileZilla') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cyberduck') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\mRemoteNG') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Termius') or
+    { 切片工具数据根精确同拒（第一百九十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\PrusaSlicer
+      （打印机、耗材与打印预设及快照）、
+      %APPDATA%\BambuStudio（用户预设与
+      BambuStudio.conf）、%APPDATA%\OrcaSlicer（用户
+      预设与 OrcaSlicer.conf）与 %APPDATA%\cura
+      （UltiMaker Cura 按版本配置、材料与质量预设）
+      本身三面零覆盖——卸载递归删连带删调校好的
+      打印机、耗材与工艺预设，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PrusaSlicer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\BambuStudio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\OrcaSlicer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\cura') or
+    { 音频制作工具数据根精确同拒（第一百九十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\REAPER
+      （配置、FX 链、键位与模板）、
+      %APPDATA%\Ableton（Live 各版本偏好、模板与
+      撤销历史）、%APPDATA%\Steinberg（Cubase 等
+      程序设置与预设）与 %APPDATA%\PreSonus
+      （Studio One 各版本设置与许可）本身三面
+      零覆盖——卸载递归删连带删调校好的音频/MIDI
+      设置、预设与模板，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\REAPER') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ableton') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Steinberg') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PreSonus') or
+    { 工程设计工具数据根精确同拒（第一百九十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\FreeCAD
+      （user.cfg/system.cfg、宏与工作台）、
+      %APPDATA%\QGIS（QGIS3 用户配置档、插件、模板
+      与处理模型）、%APPDATA%\SketchUp（各版本模板、
+      材质、样式、组件与插件）与 %APPDATA%\kicad
+      （各版本设置与全局符号/封装库表）本身三面
+      零覆盖——卸载递归删连带删调校好的设计设置、
+      配置档、模板与库表，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FreeCAD') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\QGIS') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SketchUp') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\kicad') or
+    { 数据库工具数据根精确同拒（第二百批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\DBeaverData
+      （DBeaver 工作区：项目连接配置、脚本、图与
+      驱动）、%APPDATA%\pgAdmin（pgadmin4.db 服务器
+      登记/设置与日志）、%APPDATA%\MongoDB Compass
+      （收藏连接、查询历史与保存聚合）与
+      %APPDATA%\HeidiSQL（tabs.ini 标签恢复、Backups
+      与 Sessionlogs）本身三面零覆盖——卸载递归删
+      连带删数据库连接配置、脚本与查询历史，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DBeaverData') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\pgAdmin') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MongoDB Compass') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\HeidiSQL') or
+    { API 测试工具数据根精确同拒（第二百零一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Postman
+      （集合、工作区与请求历史）、%APPDATA%\Insomnia
+      （工作区、请求集合与环境配置）、
+      %APPDATA%\Apifox（项目、接口集合与环境配置）与
+      %APPDATA%\Bruno（集合偏好、请求历史与环境配置）
+      本身三面零覆盖——卸载递归删连带删接口集合、
+      环境配置与请求历史，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Postman') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Insomnia') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Apifox') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bruno') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3944,6 +4110,172 @@ begin
       '\mpv') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\AIMP') or
+    { 文件管理器数据根精确同拒（第一百九十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\GHISLER
+      （Total Commander 配置与插件设置）、%APPDATA%\XYplorer
+      （配置、目录与会话状态）、
+      %APPDATA%\doublecmd（Double Commander 配置与历史）与
+      %APPDATA%\GPSoftware（Directory Opus 配置树）本身三面零
+      覆盖——卸载递归删连带删文件管理器设置、目录、
+      历史与会话状态，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GHISLER') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\XYplorer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\doublecmd') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GPSoftware') or
+    { 压缩工具数据根精确同拒（第一百九十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\WinRAR
+      （配置、主题与注册密钥）、%APPDATA%\PeaZip
+      （配置与书签）、
+      %APPDATA%\Bandizip（配置与历史）与
+      %APPDATA%\IZArc（配置与收藏）本身三面零
+      覆盖——卸载递归删连带删压缩工具设置、书签、
+      历史与注册数据，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\WinRAR') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PeaZip') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bandizip') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IZArc') or
+    { 桌面效率工具数据根精确同拒（第一百九十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Everything
+      （搜索索引与配置）、%APPDATA%\Listary
+      （启动器配置与历史）、
+      %APPDATA%\Ditto（剪贴板历史数据库）与
+      %APPDATA%\Greenshot（截图配置与历史）本身三面零
+      覆盖——卸载递归删连带删搜索索引、启动器与截图
+      历史及剪贴板历史数据库，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Everything') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Listary') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ditto') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Greenshot') or
+    { 远程连接工具数据根精确同拒（第一百九十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\FileZilla
+      （站点管理器条目、最近服务器与设置）、
+      %APPDATA%\Cyberduck（书签、历史与连接配置）、
+      %APPDATA%\mRemoteNG（连接树 confCons.xml 与已存
+      凭据）与 %APPDATA%\Termius（主机、密钥、身份与
+      片段库）本身三面零覆盖——卸载递归删连带删已存
+      站点、书签、连接树与主机密钥库，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FileZilla') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cyberduck') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\mRemoteNG') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Termius') or
+    { 切片工具数据根精确同拒（第一百九十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\PrusaSlicer
+      （打印机、耗材与打印预设及快照）、
+      %APPDATA%\BambuStudio（用户预设与
+      BambuStudio.conf）、%APPDATA%\OrcaSlicer（用户
+      预设与 OrcaSlicer.conf）与 %APPDATA%\cura
+      （UltiMaker Cura 按版本配置、材料与质量预设）
+      本身三面零覆盖——卸载递归删连带删调校好的
+      打印机、耗材与工艺预设，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PrusaSlicer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\BambuStudio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\OrcaSlicer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\cura') or
+    { 音频制作工具数据根精确同拒（第一百九十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\REAPER
+      （配置、FX 链、键位与模板）、
+      %APPDATA%\Ableton（Live 各版本偏好、模板与
+      撤销历史）、%APPDATA%\Steinberg（Cubase 等
+      程序设置与预设）与 %APPDATA%\PreSonus
+      （Studio One 各版本设置与许可）本身三面
+      零覆盖——卸载递归删连带删调校好的音频/MIDI
+      设置、预设与模板，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\REAPER') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ableton') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Steinberg') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PreSonus') or
+    { 工程设计工具数据根精确同拒（第一百九十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\FreeCAD
+      （user.cfg/system.cfg、宏与工作台）、
+      %APPDATA%\QGIS（QGIS3 用户配置档、插件、模板
+      与处理模型）、%APPDATA%\SketchUp（各版本模板、
+      材质、样式、组件与插件）与 %APPDATA%\kicad
+      （各版本设置与全局符号/封装库表）本身三面
+      零覆盖——卸载递归删连带删调校好的设计设置、
+      配置档、模板与库表，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FreeCAD') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\QGIS') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SketchUp') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\kicad') or
+    { 数据库工具数据根精确同拒（第二百批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\DBeaverData
+      （DBeaver 工作区：项目连接配置、脚本、图与
+      驱动）、%APPDATA%\pgAdmin（pgadmin4.db 服务器
+      登记/设置与日志）、%APPDATA%\MongoDB Compass
+      （收藏连接、查询历史与保存聚合）与
+      %APPDATA%\HeidiSQL（tabs.ini 标签恢复、Backups
+      与 Sessionlogs）本身三面零覆盖——卸载递归删
+      连带删数据库连接配置、脚本与查询历史，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DBeaverData') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\pgAdmin') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MongoDB Compass') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\HeidiSQL') or
+    { API 测试工具数据根精确同拒（第二百零一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Postman
+      （集合、工作区与请求历史）、%APPDATA%\Insomnia
+      （工作区、请求集合与环境配置）、
+      %APPDATA%\Apifox（项目、接口集合与环境配置）与
+      %APPDATA%\Bruno（集合偏好、请求历史与环境配置）
+      本身三面零覆盖——卸载递归删连带删接口集合、
+      环境配置与请求历史，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Postman') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Insomnia') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Apifox') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bruno') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

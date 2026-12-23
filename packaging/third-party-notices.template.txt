@@ -224,7 +224,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 219 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 228 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -3594,6 +3594,149 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （Python 适配 src/dual_engine/knowledge_filetype_judgement.py，
   仅后缀进 IPC，文件名原文不进，
   提取/图片尺寸/分词执行留Python数据面，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine memory tool judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/memory-tool-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  记忆工具判定（operation分发序、各operation必填门与
+  error文案选取、get found判定、priority value/str形态）
+  自 Python ai/tools/builtin.py MemoryTool 移入本核
+  （Python 适配 src/dual_engine/memory_tool_judgement.py，
+  仅 typed facts 进 IPC，
+  工作记忆执行留Python数据面，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine file tool judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/file-tool-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  文件工具判定（path逃逸门选取、operation分发序、
+  各operation门与error文案选取、exists三探针形态、
+  list条目type/size形态、size/max_size精确比较）
+  自 Python ai/tools/builtin.py FileTool 移入本核
+  （Python 适配 src/dual_engine/file_tool_judgement.py，
+  仅 typed facts 进 IPC，路径与文件内容不进，
+  文件系统执行留Python数据面，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine code runner judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/code-runner-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  代码运行器判定（timeout钳制选取双次求值、
+  backend可用性门与reason回退形态、
+  执行结果分派与message回退形态、result形态选取）
+  自 Python ai/tools/builtin.py CodeRunnerTool 移入本核
+  （Python 适配 src/dual_engine/code_runner_judgement.py，
+  仅 typed facts 进 IPC，code/Space id/output不进，
+  沙箱执行留Python数据面，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine research tool judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/research-tool-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  研究工具判定（web enabled门、report ok门与error回退形态、
+  knowledge available门与reason回退形态（search/ingest两面））
+  自 Python ai/tools/builtin.py
+  WebResearchTool/KnowledgeSearchTool/KnowledgeIngestTool 移入本核
+  （Python 适配 src/dual_engine/research_tool_judgement.py，
+  仅 typed facts 进 IPC，query/text/title/结果内容不进，
+  web/knowledge检索留Python数据面，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine builtin wrapper judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/builtin-wrapper-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  内置工具包装判定（calculate/knowledge_search/knowledge_ingest/
+  web_search四件包装fallback选取形、strip空门与逐工具提示、
+  int(top_k/max_results)转换门、title strip-or-None形、
+  result.ok结局门与逐工具失败前缀）
+  自 Python ai/tools/plugin_tools.py 移入本核
+  （Python 适配 src/dual_engine/builtin_wrapper_judgement.py，
+  仅 typed facts 进 IPC，表达式/查询/正文/标题原文不进，
+  内置工具执行与_dump留Python数据面，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine byte format judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/byte-format-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  字节大小判定（decimals门、有限非负数值门、1024进位单位选取
+  rich log量级形、places选取、half-even定点渲染）
+  自 Python common/byte_format.py 移入本核
+  （Python 适配 src/dual_engine/byte_format_judgement.py，
+  仅 typed facts 进 IPC，错误文案本地回填，rich不再此路径导入，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine deep research tool judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/deep-research-tool-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  深度研究工具判定（question/q fallback选取形、strip空门、
+  max_rounds/max_results int转换失败默认2/6、
+  report.ok状态与error入包门）
+  自 Python ai/tools/deep_research_tools.py 移入本核
+  （Python 适配 src/dual_engine/deep_research_tool_judgement.py，
+  仅 typed facts 进 IPC，问题原文不进，
+  编排器run与报告格式化留Python数据面，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine plugin tool judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/plugin-tool-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  插件工具判定（七件包装fallback选取形、op/algo分发与白名单门、
+  空门、float/int转换门、UUID版本白名单与生成失败形、
+  slug max_length门）
+  自 Python ai/tools/plugin_tools.py 移入本核
+  （Python 适配 src/dual_engine/plugin_tool_judgement.py，
+  仅 typed facts 进 IPC，文本/标题/单位/时区原文不进，
+  插件执行与JSON转储留Python数据面，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine media tool judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/media-tool-judgement.ts（上游
+  packages/shared/src/validators/*，
+  上游源码未检出未复制，packages/shared package.json
+  license=MIT，根 LICENSE MIT，无 enterprise/ee 路径）；
+  媒体工具判定（image提示词空门、尺寸int门、explicit_out门、
+  seed门、engine auto回落形、fallback包含门、video时长/范围门、
+  image>prompt>空源选取形）
+  自 Python ai/tools/media_tools.py
+  image_generate/video_generate 移入本核
+  （Python 适配 src/dual_engine/media_tool_judgement.py，
+  仅 typed facts 进 IPC，提示词/路径/引擎名不进，
+  路径包含与生成执行留Python数据面，
   核心不可用 fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

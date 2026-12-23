@@ -20216,9 +20216,16 @@ def test_group_verdict_survives_transient_entry_failure(
         assert root.wait(timeout=5) == -signal.SIGKILL
         assert not pid_dead(grandchild_pid)
         # Root-reuse face: the dead root's own entry
-        # fails; doubt reads alive and the refresh
-        # still captures the in-group grandchild.
+        # fails; doubt reads alive and, on the
+        # 196B/201B terms, adoption is withheld while
+        # root ownership is unproven -- the healed
+        # refresh then captures the in-group
+        # grandchild once the root is proven gone.
         failing_pids[0] = {root.pid}
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        assert grandchild_pid not in captured_pids()
+        failing_pids[0] = set()
         assert SidecarSupervisor._process_group_alive(
             root) is True
         assert grandchild_pid in captured_pids()
@@ -20548,6 +20555,1906 @@ def test_capture_survives_transient_snapshot_failure(
         monkeypatch.undo()
         with contextlib.suppress(ProcessLookupError):
             os.kill(grandchild_pid, signal.SIGKILL)
+        if root.poll() is None:
+            root.kill()
+            root.wait(timeout=5)
+
+
+def test_capture_scan_enumeration_failure_not_success(
+        monkeypatch):
+    # 193B: 189B-192B guarded the capture scan's entry,
+    # snapshot and verdict reads, but its /proc
+    # enumeration still swallowed every OSError as a
+    # silent success. A transient enumeration failure
+    # (fd exhaustion and kin) scanned nothing, yet
+    # _capture_descendants_best_effort reported True,
+    # so the verdict refresh gate in
+    # _process_group_alive proceeded to a clean final
+    # verdict over a tree nobody had measured -- a
+    # setsid descendant spawned in the window lived
+    # on beside the clean verdict, owned by nobody.
+    # Enumeration doubt is a scan failure: best-effort
+    # reports False, the verdict fails closed, the
+    # held captured set is not wiped, and the
+    # pre-signal face still sends its signal on the
+    # held snapshot (161B terms). A missing /proc is
+    # the no-/proc platform face (group sweep is the
+    # whole sweep) and stays a silent success.
+    # BaseException propagates.
+    import contextlib
+    import errno
+    import subprocess
+    import sys
+
+    real_listdir = os.listdir
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    enumeration_mode = [None]
+
+    def flaky_listdir(path="."):
+        if path == "/proc" and enumeration_mode[0]:
+            if enumeration_mode[0] == "interrupt":
+                raise KeyboardInterrupt(
+                    "injected enumeration interruption")
+            if enumeration_mode[0] == "missing":
+                raise FileNotFoundError(
+                    errno.ENOENT, "injected missing /proc")
+            raise OSError(
+                errno.EMFILE,
+                "injected transient enumeration failure")
+        return real_listdir(path)
+
+    monkeypatch.setattr(os, "listdir", flaky_listdir)
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time;"
+         "s = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)'],"
+         " start_new_session=True);"
+         "print(s.pid, flush=True);"
+         "time.sleep(60)"],
+        stdout=subprocess.PIPE, text=True,
+        start_new_session=True)
+    grandchild_pid = int(root.stdout.readline().split()[0])
+    root2 = None
+    grandchild2_pid = None
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in SidecarSupervisor._descendant_snapshot(proc)}
+
+    try:
+        SidecarSupervisor._pin_root_identity(root)
+        SidecarSupervisor._capture_descendants(root)
+        assert grandchild_pid in captured_pids(root)
+        # Kill both without another capture: the held
+        # snapshot still stands over the dead tree, so
+        # the verdict gate refreshes before any clean.
+        os.kill(grandchild_pid, signal.SIGKILL)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(grandchild_pid), timeout_s=5.0)
+        assert grandchild_pid in captured_pids(root)
+        # Enumeration face: a transient failure is a
+        # scan failure, not a success, and the held
+        # captured set survives it unwiped.
+        enumeration_mode[0] = "emfile"
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert grandchild_pid in captured_pids(root)
+        # Verdict face: the refresh gate fails closed
+        # instead of reading clean over the unscanned
+        # tree.
+        assert SidecarSupervisor._process_group_alive(root)
+        # No-/proc face: a missing /proc keeps the
+        # silent-success platform terms.
+        enumeration_mode[0] = "missing"
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert grandchild_pid in captured_pids(root)
+        # Interruption face: a BaseException
+        # enumeration failure is not doubt to swallow.
+        enumeration_mode[0] = "interrupt"
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor \
+                ._capture_descendants_best_effort(root)
+        # Healed face: enumeration back, the refresh
+        # prunes the dead captured entry and the true
+        # clean verdict lands -- doubt never wedges.
+        enumeration_mode[0] = None
+        assert not SidecarSupervisor._process_group_alive(root)
+        # Pre-signal face: enumeration failing through
+        # the signal still sends it on the held
+        # snapshot; the in-group grandchild dies with
+        # the group instead of the kill raising.
+        root2 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)']);"
+             "print(s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        grandchild2_pid = int(
+            root2.stdout.readline().split()[0])
+        SidecarSupervisor._pin_root_identity(root2)
+        enumeration_mode[0] = "emfile"
+        SidecarSupervisor._signal_process_group(
+            root2, signal.SIGKILL)
+        assert root2.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(grandchild2_pid), timeout_s=5.0)
+    finally:
+        enumeration_mode[0] = None
+        monkeypatch.undo()
+        for pid in (grandchild_pid, grandchild2_pid):
+            if pid is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        for proc in (root, root2):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def test_proc_stat_transient_failure_is_doubt_not_gone(
+        monkeypatch):
+    # 194B: 187B-193B guarded every identity read
+    # against a transient failure raising into the
+    # verdict / signal / capture faces, but the read
+    # itself, _proc_stat, swallowed every OSError as
+    # None -- the same answer as a process that is
+    # gone. A real transient failure (fd exhaustion
+    # and kin, the 193B enumeration terms) therefore
+    # never reached those guards: a captured
+    # descendant whose stat read failed read as dead
+    # and the descendant verdict reported a false
+    # clean, and a dead root whose stat read failed
+    # read as not-reused, so the signal face killpg'd
+    # a group that may belong to an innocent pid-reuse
+    # leader instead of withholding on doubt (187B).
+    # Only a missing entry is gone; every other read
+    # failure, and a present-but-unparsable entry, is
+    # doubt and raises into the guarded faces.
+    # BaseException propagates.
+    import builtins
+    import contextlib
+    import errno
+    import io
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc identity reads only")
+    real_open = builtins.open
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_killpg = os.killpg
+    fail_pids: set[int] = set()
+    garbage_pids: set[int] = set()
+    interrupt = [False]
+    killpg_calls: list[int] = []
+
+    def flaky_open(file, *args, **kwargs):
+        if isinstance(file, str) \
+                and file.startswith("/proc/") \
+                and file.endswith("/stat"):
+            pid = int(file.split("/")[2])
+            if pid in garbage_pids:
+                return io.StringIO("garbage")
+            if pid in fail_pids:
+                if interrupt[0]:
+                    raise KeyboardInterrupt(
+                        "injected stat interruption")
+                raise OSError(
+                    errno.EMFILE,
+                    "injected transient stat failure")
+        return real_open(file, *args, **kwargs)
+
+    def recording_killpg(pid, sig):
+        killpg_calls.append(pid)
+        return real_killpg(pid, sig)
+
+    monkeypatch.setattr(builtins, "open", flaky_open)
+    monkeypatch.setattr(os, "killpg", recording_killpg)
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time;"
+         "s = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)'],"
+         " start_new_session=True);"
+         "print(s.pid, flush=True);"
+         "time.sleep(60)"],
+        stdout=subprocess.PIPE, text=True,
+        start_new_session=True)
+    grandchild_pid = int(root.stdout.readline().split()[0])
+    root2 = None
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in SidecarSupervisor._descendant_snapshot(proc)}
+
+    try:
+        SidecarSupervisor._pin_root_identity(root)
+        SidecarSupervisor._capture_descendants(root)
+        assert grandchild_pid in captured_pids(root)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        # Live descendant, healed read: alive.
+        assert SidecarSupervisor._descendants_alive(root)
+        # Capture face: the failed entry is doubt for
+        # that entry only (189B) and the held captured
+        # set is not wiped; since the entry is a
+        # captured descendant the scan reports its
+        # relevant doubt instead of success (195B).
+        fail_pids.add(grandchild_pid)
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert grandchild_pid in captured_pids(root)
+        fail_pids.discard(grandchild_pid)
+        os.kill(grandchild_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(grandchild_pid), timeout_s=5.0)
+        # Held snapshot still names the dead descendant;
+        # no capture has pruned it.
+        assert grandchild_pid in captured_pids(root)
+        # Descendant verdict face: a transient stat
+        # failure is doubt and reads alive, never the
+        # false clean a gone process earns.
+        fail_pids.add(grandchild_pid)
+        assert SidecarSupervisor._descendants_alive(root)
+        # Present-but-unparsable is doubt on the same
+        # terms, not gone.
+        fail_pids.discard(grandchild_pid)
+        garbage_pids.add(grandchild_pid)
+        assert SidecarSupervisor._descendants_alive(root)
+        garbage_pids.discard(grandchild_pid)
+        # Healed face: the true clean verdict lands --
+        # doubt never wedges.
+        assert not SidecarSupervisor._descendants_alive(root)
+        # Root identity face: a transient stat failure
+        # on the dead root is doubt, not proof the pid
+        # is unreused.
+        fail_pids.add(root.pid)
+        with pytest.raises(
+                OSError, match="injected transient stat"):
+            SidecarSupervisor._root_pid_reused(root)
+        # The group verdict reads the doubt alive
+        # (190B) instead of adopting the group.
+        assert SidecarSupervisor._group_alive(root)
+        # The signal face withholds the group signal
+        # on doubt (187B) instead of killpg'ing a
+        # possibly innocent reused group.
+        killpg_calls.clear()
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert root.pid not in killpg_calls
+        fail_pids.discard(root.pid)
+        # Gone face: a missing entry is still gone --
+        # not reused, group clean, signal attempted.
+        assert not SidecarSupervisor._root_pid_reused(root)
+        assert not SidecarSupervisor._group_alive(root)
+        killpg_calls.clear()
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert root.pid in killpg_calls
+        # Pin face: a transient stat failure leaves a
+        # just-spawned root unpinned (188B), never
+        # raises into the spawn; the healed pin lands.
+        root2 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        fail_pids.add(root2.pid)
+        SidecarSupervisor._pin_root_identity(root2)
+        assert getattr(root2, "_root_starttime", None) is None
+        fail_pids.discard(root2.pid)
+        SidecarSupervisor._pin_root_identity(root2)
+        assert getattr(root2, "_root_starttime", None) \
+            is not None
+        # Interruption face: a BaseException stat
+        # failure is not doubt to swallow. The healed
+        # signal face above pruned the held snapshot,
+        # so re-stand the entry it must read.
+        root._descendants = {(grandchild_pid, 1)}
+        fail_pids.add(grandchild_pid)
+        interrupt[0] = True
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor._descendants_alive(root)
+    finally:
+        fail_pids.clear()
+        garbage_pids.clear()
+        interrupt[0] = False
+        monkeypatch.undo()
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(grandchild_pid, signal.SIGKILL)
+        for proc in (root, root2):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def test_capture_scan_relevant_doubt_not_success(
+        monkeypatch, tmp_path):
+    # 195B: 189B/192B guarded the capture scan's
+    # per-entry and snapshot reads so one transient
+    # failure no longer aborted the scan, and 193B
+    # made its enumeration failure a scan failure --
+    # but the scan's internal relevant doubt still
+    # reported success. When the failed entry is the
+    # root or a captured descendant, that root is not
+    # walked this pass, and when the snapshot read
+    # fails no captured root is walked at all, so a
+    # setsid descendant spawned under a captured
+    # grandchild after the last capture stays
+    # undiscovered; if the failure then heals before
+    # the verdict's own reads and the grandchild is
+    # gone, _process_group_alive proceeded from the
+    # "successful" refresh to a false clean beside
+    # the live great-grandchild, owned by nobody.
+    # Relevant doubt is a scan failure on the 193B
+    # terms: best-effort reports False, the verdict
+    # refresh gate fails closed, what the scan did
+    # measure is still recorded, the held set is not
+    # wiped, and the pre-signal face still signals.
+    # An unrelated entry's failure stays 189B doubt
+    # for that entry only and never wedges the kill
+    # verdict. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    fail_counts: dict[int, int] = {}
+    interrupt_pids: set[int] = set()
+    snapshot_failures = [0]
+    watched = [None]
+
+    def flaky_stat(pid):
+        if pid in interrupt_pids:
+            raise KeyboardInterrupt(
+                "injected capture entry interruption")
+        if fail_counts.get(pid, 0) > 0:
+            fail_counts[pid] -= 1
+            raise RuntimeError(
+                "injected transient capture entry failure")
+        return real_stat(pid)
+
+    def flaky_snapshot(cls, proc):
+        if proc is watched[0] \
+                and snapshot_failures[0] > 0:
+            snapshot_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient snapshot failure")
+        return real_snapshot(cls, proc)
+
+    real_listdir = os.listdir
+
+    def flaky_listdir(path="."):
+        entries = real_listdir(path)
+        if path == "/proc":
+            # 198B: the dead grandchild's zombie entry
+            # is reaped by init within a fraction of a
+            # second, so under load it vanished before
+            # the verdict scan enumerated and the
+            # injected entry failure never reached the
+            # scan (baseline red the same way). Keep a
+            # pending-failure pid enumerated so the
+            # failure lands in the scan it models.
+            for pid, count in fail_counts.items():
+                if count > 0 and str(pid) not in entries:
+                    entries.append(str(pid))
+        return entries
+
+    monkeypatch.setattr(os, "listdir", flaky_listdir)
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_descendant_snapshot",
+        classmethod(flaky_snapshot))
+    grandchild_code = (
+        "import os, subprocess, sys, time;"
+        "h = subprocess.Popen([sys.executable, '-c',"
+        " 'import time; time.sleep(60)'],"
+        " start_new_session=True);"
+        "open(os.path.join(sys.argv[1], 'h.pid'), 'w')"
+        ".write(str(h.pid));"
+        "time.sleep(60)")
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import os, subprocess, sys, time;"
+         "g = subprocess.Popen([sys.executable, '-c',"
+         " sys.argv[2], sys.argv[1]],"
+         " start_new_session=True);"
+         "open(os.path.join(sys.argv[1], 'g.pid'), 'w')"
+         ".write(str(g.pid));"
+         "time.sleep(60)",
+         str(tmp_path), grandchild_code],
+        start_new_session=True)
+    root2 = None
+    root3 = None
+    root4 = None
+    grandchild2_pid = None
+    grandchild4_pid = None
+    grandchild_pid = None
+    great_pid = None
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in real_snapshot(SidecarSupervisor, proc)}
+
+    try:
+        assert wait_until(
+            lambda: (tmp_path / "g.pid").exists()
+            and (tmp_path / "h.pid").exists(),
+            timeout_s=5.0)
+        grandchild_pid = int(
+            (tmp_path / "g.pid").read_text(
+                encoding="utf-8"))
+        great_pid = int(
+            (tmp_path / "h.pid").read_text(
+                encoding="utf-8"))
+        watched[0] = root
+        SidecarSupervisor._pin_root_identity(root)
+        SidecarSupervisor._capture_descendants(root)
+        assert grandchild_pid in captured_pids(root)
+        assert great_pid in captured_pids(root)
+        # Model the great-grandchild spawned after the
+        # last capture: only the grandchild stands in
+        # the held set, so only walking it (or failing
+        # closed on doubt) keeps the verdict honest.
+        root._descendants = {
+            entry for entry
+            in real_snapshot(SidecarSupervisor, root)
+            if entry[0] == grandchild_pid}
+        os.kill(grandchild_pid, signal.SIGKILL)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(grandchild_pid),
+            timeout_s=5.0)
+        assert not pid_dead(great_pid)
+        assert grandchild_pid in captured_pids(root)
+        # Verdict face: the captured grandchild's entry
+        # fails once inside the refresh scan and heals
+        # before the verdict's own reads; the gate
+        # must fail closed instead of reading clean
+        # beside the live great-grandchild.
+        fail_counts[grandchild_pid] = 1
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        assert not pid_dead(great_pid)
+        assert grandchild_pid in captured_pids(root)
+        # Entry / snapshot / unrelated faces run on a
+        # second live tree, whose captured grandchild
+        # entry is present for every scan.
+        root4 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        grandchild4_pid = int(
+            root4.stdout.readline().split()[0])
+        watched[0] = root4
+        SidecarSupervisor._pin_root_identity(root4)
+        SidecarSupervisor._capture_descendants(root4)
+        assert grandchild4_pid in captured_pids(root4)
+        # Best-effort entry face: relevant doubt is a
+        # scan failure, and the held set survives it.
+        fail_counts[grandchild4_pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root4)
+        assert grandchild4_pid in captured_pids(root4)
+        # Snapshot face: a failed snapshot read walks
+        # no captured root, so it is relevant doubt on
+        # the same terms, held set unwiped.
+        snapshot_failures[0] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root4)
+        assert grandchild4_pid in captured_pids(root4)
+        # Unrelated face: an entry nobody supervises
+        # failing stays 189B doubt for that entry only;
+        # the scan still succeeds.
+        fail_counts[os.getpid()] = 1
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root4)
+        # Healed face: great-grandchild dead, the true
+        # clean verdict lands -- doubt never wedges.
+        os.kill(great_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(great_pid), timeout_s=5.0)
+        assert not SidecarSupervisor._process_group_alive(
+            root)
+        # Pre-signal face: the root's own entry fails
+        # once inside the pre-signal capture; the
+        # group signal still goes out and the in-group
+        # grandchild dies with it.
+        root2 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)']);"
+             "print(s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        grandchild2_pid = int(
+            root2.stdout.readline().split()[0])
+        SidecarSupervisor._pin_root_identity(root2)
+        fail_counts[root2.pid] = 1
+        SidecarSupervisor._signal_process_group(
+            root2, signal.SIGKILL)
+        assert root2.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(grandchild2_pid),
+            timeout_s=5.0)
+        # Interruption face: a BaseException entry
+        # failure is not doubt to swallow.
+        root3 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        interrupt_pids.add(root3.pid)
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor \
+                ._capture_descendants_best_effort(root3)
+    finally:
+        fail_counts.clear()
+        interrupt_pids.clear()
+        snapshot_failures[0] = 0
+        monkeypatch.undo()
+        for pid in (grandchild_pid, great_pid,
+                    grandchild2_pid, grandchild4_pid):
+            if pid is not None:
+                with contextlib.suppress(
+                        ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        for proc in (root, root2, root3, root4):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def test_capture_root_doubt_never_adopts_reused_group(
+        monkeypatch, tmp_path):
+    # 196B: 87B guarded group-member capture roots
+    # (88B) with the pinned root identity, 194B made a
+    # transient root stat failure doubt instead of
+    # gone, and 195B made that doubt a scan failure --
+    # but the scan still recorded what it measured,
+    # and its reused-root check read the failed root
+    # entry (parsed None, the same value as gone) as
+    # not reused. A dead root whose pid an innocent
+    # session leader had reused therefore adopted the
+    # innocent leader's in-group child into the
+    # captured set on the doubt pass; when the read
+    # healed before the signal face, 187B withheld
+    # the group signal yet the adopted innocent child
+    # was signalled individually as a captured
+    # descendant. Root identity doubt on a dead root
+    # withholds group adoption exactly as proven
+    # reuse does; the verdict already fails closed on
+    # the 195B doubt and a healed cadence scan adopts
+    # the group only once it is proven ours. A live
+    # root holds its pid, so its group is ours by
+    # construction and still captures on the doubt
+    # pass. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    fail_pids: set[int] = set()
+    interrupt_pids: set[int] = set()
+
+    def flaky_stat(pid):
+        if pid in interrupt_pids:
+            raise KeyboardInterrupt(
+                "injected capture root interruption")
+        if pid in fail_pids:
+            raise RuntimeError(
+                "injected transient capture root failure")
+        return real_stat(pid)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import os, subprocess, sys, time;"
+         "g = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)'],"
+         " start_new_session=True);"
+         "open(os.path.join(sys.argv[1], 'g.pid'), 'w')"
+         ".write(str(g.pid));"
+         "time.sleep(60)", str(tmp_path)],
+        start_new_session=True)
+    innocent = None
+    root2 = None
+    grandchild_pid = None
+    innocent_child_pid = None
+    grandchild2_pid = None
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in SidecarSupervisor._descendant_snapshot(proc)}
+
+    try:
+        assert wait_until(
+            lambda: (tmp_path / "g.pid").exists()
+            and (tmp_path / "g.pid").stat().st_size > 0,
+            timeout_s=5.0)
+        grandchild_pid = int(
+            (tmp_path / "g.pid").read_text(encoding="utf-8"))
+        SidecarSupervisor._pin_root_identity(root)
+        SidecarSupervisor._capture_descendants(root)
+        assert grandchild_pid in captured_pids(root)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        # Model the dead root pid reused by an innocent
+        # session leader (87B terms), its in-group child
+        # standing in the group the scan would adopt.
+        time.sleep(0.1)
+        innocent = subprocess.Popen(
+            [sys.executable, "-c",
+             "import os, subprocess, sys, time;"
+             "k = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)']);"
+             "open(os.path.join(sys.argv[1], 'k.pid'), 'w')"
+             ".write(str(k.pid));"
+             "time.sleep(60)", str(tmp_path)],
+            start_new_session=True)
+        assert wait_until(
+            lambda: (tmp_path / "k.pid").exists()
+            and (tmp_path / "k.pid").stat().st_size > 0,
+            timeout_s=5.0)
+        innocent_child_pid = int(
+            (tmp_path / "k.pid").read_text(encoding="utf-8"))
+        root.pid = innocent.pid
+        # Doubt pass: the dead root entry fails, so the
+        # scan reports relevant doubt (195B) and must
+        # not adopt the possibly innocent group, while
+        # our held grandchild stays captured.
+        fail_pids.add(root.pid)
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert innocent_child_pid not in captured_pids(root), (
+            "capture adopted a possibly innocent reused "
+            f"group on root doubt: {captured_pids(root)}")
+        assert grandchild_pid in captured_pids(root)
+        fail_pids.discard(root.pid)
+        # Interruption face: a BaseException root entry
+        # failure is not doubt to swallow, and adopts
+        # nothing on its way out.
+        interrupt_pids.add(root.pid)
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor \
+                ._capture_descendants_best_effort(root)
+        assert innocent_child_pid not in captured_pids(root)
+        interrupt_pids.discard(root.pid)
+        # Healed signal face: our grandchild is swept,
+        # the innocent leader and child stay alive --
+        # no adopted entry is signalled individually.
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(grandchild_pid), timeout_s=5.0)
+        assert not pid_dead(innocent.pid)
+        assert not pid_dead(innocent_child_pid), (
+            "signal killed the innocent reused-group child")
+        # Live-root face: the root holds its pid, so
+        # its group is ours and the in-group grandchild
+        # still captures on the root-doubt pass; the
+        # pre-signal face then sweeps both.
+        root2 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "g = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)']);"
+             "print(g.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        grandchild2_pid = int(
+            root2.stdout.readline().split()[0])
+        SidecarSupervisor._pin_root_identity(root2)
+        fail_pids.add(root2.pid)
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root2)
+        assert grandchild2_pid in captured_pids(root2)
+        fail_pids.discard(root2.pid)
+        SidecarSupervisor._signal_process_group(
+            root2, signal.SIGKILL)
+        assert root2.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(grandchild2_pid), timeout_s=5.0)
+    finally:
+        fail_pids.clear()
+        interrupt_pids.clear()
+        monkeypatch.undo()
+        for pid in (grandchild_pid, innocent_child_pid,
+                    grandchild2_pid):
+            if pid is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        for proc in (root2, innocent):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        if root.poll() is None:
+            root.kill()
+            root.wait(timeout=5)
+
+
+def test_capture_prune_never_drops_concurrently_captured(
+        monkeypatch, tmp_path):
+    # 197B: 192B/195B guarded the capture scan's
+    # snapshot read and made its relevant doubt a
+    # scan failure, and 196B withheld group adoption
+    # on root doubt -- but the scan still read its
+    # snapshot after enumerating /proc and pruned
+    # the held set against that enumeration. Capture
+    # runs concurrently (cadence loop, verdict
+    # refresh, pre-signal face), so a setsid
+    # descendant spawned after this scan enumerated
+    # and captured by a concurrent scan was absent
+    # from this scan's entries and pruned as proven
+    # dead; the verdict then read clean beside the
+    # live descendant, owned by nobody. Absence (or
+    # an identity mismatch read before the spawn)
+    # proves death only for entries held before the
+    # enumeration: one snapshot, read first, is the
+    # single authority for the captured-root walk,
+    # the relevant-doubt judgement and prune
+    # eligibility, entries captured after it are
+    # never pruned by this pass, and a failed
+    # snapshot read prunes nothing and reports the
+    # 195B doubt. Entries held before the scan that
+    # it proves dead still prune. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_listdir = os.listdir
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    armed = [False]
+    watched = [None]
+    snapshot_failures = [0]
+    snapshot_interrupt = [False]
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import os, subprocess, sys, time;"
+         "g = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)'],"
+         " start_new_session=True);"
+         "open(os.path.join(sys.argv[1], 'g.pid'), 'w')"
+         ".write(str(g.pid));"
+         "exec(\"while not os.path.exists(os.path.join("
+         "sys.argv[1], 'spawn')):\\n time.sleep(0.01)\");"
+         "h = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)'],"
+         " start_new_session=True);"
+         "open(os.path.join(sys.argv[1], 'h.pid'), 'w')"
+         ".write(str(h.pid));"
+         "time.sleep(60)", str(tmp_path)],
+        start_new_session=True)
+    root2 = None
+    root3 = None
+    innocent = None
+    grandchild_pid = None
+    late_pid = None
+    grandchild2_pid = None
+    grandchild3_pid = None
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in real_snapshot(SidecarSupervisor, proc)}
+
+    def flaky_listdir(path="."):
+        if path == "/proc" and armed[0]:
+            armed[0] = False
+            entries = real_listdir(path)
+            # This scan has enumerated; only now does
+            # the root spawn its second setsid
+            # descendant, and a concurrent capture
+            # scan records it while this scan still
+            # holds its stale enumeration.
+            (tmp_path / "spawn").touch()
+            assert wait_until(
+                lambda: (tmp_path / "h.pid").exists()
+                and (tmp_path / "h.pid").stat().st_size > 0,
+                timeout_s=5.0)
+            SidecarSupervisor._capture_descendants(root)
+            assert int((tmp_path / "h.pid").read_text(
+                encoding="utf-8")) in captured_pids(root)
+            return entries
+        return real_listdir(path)
+
+    def flaky_snapshot(cls, proc):
+        if proc is watched[0] and snapshot_interrupt[0]:
+            snapshot_interrupt[0] = False
+            raise KeyboardInterrupt(
+                "injected snapshot interruption")
+        if proc is watched[0] \
+                and snapshot_failures[0] > 0:
+            snapshot_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient snapshot failure")
+        return real_snapshot(cls, proc)
+
+    monkeypatch.setattr(os, "listdir", flaky_listdir)
+    monkeypatch.setattr(
+        SidecarSupervisor, "_descendant_snapshot",
+        classmethod(flaky_snapshot))
+    try:
+        assert wait_until(
+            lambda: (tmp_path / "g.pid").exists()
+            and (tmp_path / "g.pid").stat().st_size > 0,
+            timeout_s=5.0)
+        grandchild_pid = int(
+            (tmp_path / "g.pid").read_text(
+                encoding="utf-8"))
+        SidecarSupervisor._pin_root_identity(root)
+        SidecarSupervisor._capture_descendants(root)
+        assert grandchild_pid in captured_pids(root)
+        # Concurrent-capture face: the late descendant
+        # is captured after this scan enumerated, so
+        # this scan's stale entries prove nothing
+        # about it and must not prune it.
+        armed[0] = True
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        late_pid = int(
+            (tmp_path / "h.pid").read_text(
+                encoding="utf-8"))
+        assert late_pid in captured_pids(root), (
+            "capture pruned a concurrently captured "
+            f"descendant: {captured_pids(root)}")
+        assert grandchild_pid in captured_pids(root)
+        # Verdict / signal face: root and first
+        # grandchild die, the late descendant keeps
+        # the verdict standing and the signal sweep
+        # reaches it individually; an innocent
+        # bystander is never touched.
+        innocent = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        os.kill(grandchild_pid, signal.SIGKILL)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(grandchild_pid),
+            timeout_s=5.0)
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(late_pid), timeout_s=5.0)
+        assert not pid_dead(innocent.pid)
+        # Prune face: an entry held before the scan
+        # that the scan proves dead still prunes, and
+        # the true clean verdict lands.
+        root2 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        grandchild2_pid = int(
+            root2.stdout.readline().split()[0])
+        SidecarSupervisor._pin_root_identity(root2)
+        SidecarSupervisor._capture_descendants(root2)
+        assert grandchild2_pid in captured_pids(root2)
+        os.kill(grandchild2_pid, signal.SIGKILL)
+        root2.kill()
+        assert root2.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(grandchild2_pid),
+            timeout_s=5.0)
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root2)
+        assert grandchild2_pid not in captured_pids(root2)
+        assert not SidecarSupervisor._process_group_alive(
+            root2)
+        # Snapshot-doubt face: a failed snapshot read
+        # prunes nothing -- the dead held entry stays
+        # until a healed scan proves it -- and the
+        # scan reports the doubt instead of success.
+        root3 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        grandchild3_pid = int(
+            root3.stdout.readline().split()[0])
+        watched[0] = root3
+        SidecarSupervisor._pin_root_identity(root3)
+        SidecarSupervisor._capture_descendants(root3)
+        assert grandchild3_pid in captured_pids(root3)
+        os.kill(grandchild3_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(grandchild3_pid),
+            timeout_s=5.0)
+        snapshot_failures[0] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert grandchild3_pid in captured_pids(root3), (
+            "snapshot doubt pruned the held set it "
+            "could not enumerate")
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert grandchild3_pid not in captured_pids(root3)
+        # Interruption face: a BaseException snapshot
+        # failure is not doubt to swallow.
+        snapshot_interrupt[0] = True
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor \
+                ._capture_descendants_best_effort(root3)
+    finally:
+        armed[0] = False
+        snapshot_failures[0] = 0
+        snapshot_interrupt[0] = False
+        monkeypatch.undo()
+        for pid in (grandchild_pid, late_pid,
+                    grandchild2_pid, grandchild3_pid):
+            if pid is not None:
+                with contextlib.suppress(
+                        ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        for proc in (root, root2, root3, innocent):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+
+def test_capture_uncaptured_entry_doubt_not_success(
+        monkeypatch, tmp_path):
+    # 198B: 195B made the capture scan's relevant
+    # doubt a scan failure, but only for the root, a
+    # captured entry, or the snapshot read. An
+    # uncaptured intermediate descendant whose entry
+    # transiently failed was neither walked nor
+    # recorded -- its setsid child, scanned with a
+    # ppid pointing at the failed entry, was never
+    # reached -- yet the scan reported success, so
+    # the verdict refresh gate proceeded and the
+    # pre-signal sweep signalled past the subtree;
+    # once the intermediate died and the child
+    # reparented, no scan could find it and the
+    # verdict read clean beside the live descendant,
+    # owned by nobody. A failed entry is relevant
+    # doubt unless the scan proves it outside the
+    # tree: this process itself and the ancestors of
+    # the root / captured entries cannot be our
+    # descendants, and their failure stays 189B
+    # doubt for that entry only. Everything else
+    # fails closed on the 195B terms -- best-effort
+    # reports False, what was measured is recorded,
+    # the held set is not wiped, a healed cadence
+    # scan captures the subtree, and the pre-signal
+    # face still signals. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    fail_counts: dict[int, int] = {}
+    interrupt_pids: set[int] = set()
+
+    def flaky_stat(pid):
+        if pid in interrupt_pids:
+            raise KeyboardInterrupt(
+                "injected capture entry interruption")
+        if fail_counts.get(pid, 0) > 0:
+            fail_counts[pid] -= 1
+            raise RuntimeError(
+                "injected transient capture entry failure")
+        return real_stat(pid)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    leaf_code = "import time; time.sleep(60)"
+    a_code = (
+        "import os, subprocess, sys, time;"
+        "b = subprocess.Popen([sys.executable, '-c',"
+        " 'import time; time.sleep(60)'],"
+        " start_new_session=True);"
+        "open(os.path.join(sys.argv[1], 'b.pid'), 'w')"
+        ".write(str(b.pid));"
+        "time.sleep(60)")
+    g_code = (
+        "import os, subprocess, sys, time;"
+        "a = subprocess.Popen([sys.executable, '-c',"
+        " sys.argv[2], sys.argv[1]],"
+        " start_new_session=True);"
+        "open(os.path.join(sys.argv[1], 'a.pid'), 'w')"
+        ".write(str(a.pid));"
+        "time.sleep(60)")
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import os, subprocess, sys, time;"
+         "g = subprocess.Popen([sys.executable, '-c',"
+         " sys.argv[2], sys.argv[1], sys.argv[3]],"
+         " start_new_session=True);"
+         "open(os.path.join(sys.argv[1], 'g.pid'), 'w')"
+         ".write(str(g.pid));"
+         "time.sleep(60)",
+         str(tmp_path), g_code, a_code],
+        start_new_session=True)
+    root2 = None
+    root3 = None
+    root4 = None
+    g_pid = a_pid = b_pid = None
+    leaf_pid = member_pid = None
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in real_snapshot(SidecarSupervisor, proc)}
+
+    def spawn_leaf_root():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        return proc, int(proc.stdout.readline().split()[0])
+
+    try:
+        assert wait_until(
+            lambda: all(
+                (tmp_path / name).exists()
+                and (tmp_path / name).stat().st_size > 0
+                for name in ("g.pid", "a.pid", "b.pid")),
+            timeout_s=5.0)
+        g_pid = int((tmp_path / "g.pid").read_text(
+            encoding="utf-8"))
+        a_pid = int((tmp_path / "a.pid").read_text(
+            encoding="utf-8"))
+        b_pid = int((tmp_path / "b.pid").read_text(
+            encoding="utf-8"))
+        SidecarSupervisor._pin_root_identity(root)
+        SidecarSupervisor._capture_descendants(root)
+        assert {g_pid, a_pid, b_pid} <= captured_pids(root)
+        # Model the intermediate and its child spawned
+        # after the last capture: only the grandchild
+        # stands in the held set.
+        root._descendants = {
+            entry
+            for entry in real_snapshot(
+                SidecarSupervisor, root)
+            if entry[0] == g_pid}
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        # Intermediate face: the uncaptured
+        # intermediate's entry fails once; its subtree
+        # is unmeasured, so the scan must report
+        # relevant doubt instead of success, keep the
+        # held grandchild, and capture nothing of the
+        # subtree it could not walk.
+        fail_counts[a_pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root), (
+                "capture reported success over an "
+                "unmeasured uncaptured subtree")
+        assert g_pid in captured_pids(root)
+        assert b_pid not in captured_pids(root)
+        # Healed face: the cadence rescan captures the
+        # whole subtree, the verdict stands, and the
+        # signal sweep reaches every descendant.
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert {g_pid, a_pid, b_pid} <= captured_pids(root)
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert wait_until(
+            lambda: all(
+                pid_dead(pid)
+                for pid in (g_pid, a_pid, b_pid)),
+            timeout_s=5.0)
+        assert not SidecarSupervisor._process_group_alive(
+            root)
+        # Leaf face: an uncaptured setsid leaf whose
+        # entry fails is the same doubt -- it is not
+        # recorded and the group sweep cannot see it.
+        root2, leaf_pid = spawn_leaf_root()
+        SidecarSupervisor._pin_root_identity(root2)
+        fail_counts[leaf_pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root2), (
+                "capture reported success over an "
+                "unrecorded setsid leaf")
+        assert leaf_pid not in captured_pids(root2)
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root2)
+        assert leaf_pid in captured_pids(root2)
+        SidecarSupervisor._signal_process_group(
+            root2, signal.SIGKILL)
+        assert root2.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(leaf_pid), timeout_s=5.0)
+        # Proven-outside face: this process and its
+        # parent are ancestors of the root, never our
+        # descendants; their entry failure stays 189B
+        # doubt for that entry only and the scan still
+        # succeeds with the tree captured.
+        root3, member_pid = spawn_leaf_root()
+        SidecarSupervisor._pin_root_identity(root3)
+        fail_counts[os.getpid()] = 1
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert member_pid in captured_pids(root3)
+        parent_pid = real_stat(os.getpid())[1]
+        if parent_pid > 0:
+            fail_counts[parent_pid] = 1
+            assert SidecarSupervisor \
+                ._capture_descendants_best_effort(root3)
+            assert member_pid in captured_pids(root3)
+        SidecarSupervisor._signal_process_group(
+            root3, signal.SIGKILL)
+        assert root3.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(member_pid), timeout_s=5.0)
+        # Interruption face: a BaseException entry
+        # failure is not doubt to swallow.
+        root4 = subprocess.Popen(
+            [sys.executable, "-c", leaf_code],
+            start_new_session=True)
+        interrupt_pids.add(root4.pid)
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor \
+                ._capture_descendants_best_effort(root4)
+    finally:
+        fail_counts.clear()
+        interrupt_pids.clear()
+        monkeypatch.undo()
+        for pid in (g_pid, a_pid, b_pid,
+                    leaf_pid, member_pid):
+            if pid is not None:
+                with contextlib.suppress(
+                        ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        for proc in (root, root2, root3, root4):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def test_capture_enumeration_absence_not_prune_proof(
+        monkeypatch, tmp_path):
+    # 199B: 193B made a failed /proc enumeration a
+    # scan failure and 197B/198B guarded prune
+    # eligibility and entry doubt, but a held captured
+    # entry merely absent from one enumeration was
+    # still pruned as proven dead and the scan
+    # reported success. Absence from a transiently
+    # partial enumeration is not death: the captured
+    # setsid grandchild was dropped from the held
+    # set, its subtree went unmeasured that pass, and
+    # once the rest of the tree died the verdict read
+    # clean beside the live grandchild, owned by
+    # nobody. A direct identity read is the death
+    # proof: gone, zombie or starttime mismatch
+    # still prunes, a live same-identity entry is
+    # retained and the pass reports relevant doubt
+    # (195B terms), and a failed direct read retains
+    # on the same doubt. An unrelated entry's absence
+    # stays no doubt at all. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    real_listdir = os.listdir
+    omit_counts: dict[int, int] = {}
+    interrupt_omit: set[int] = set()
+
+    def flaky_listdir(path="."):
+        entries = real_listdir(path)
+        if path != "/proc":
+            return entries
+        kept = []
+        for entry in entries:
+            if entry.isdigit():
+                pid = int(entry)
+                if pid in interrupt_omit:
+                    raise KeyboardInterrupt(
+                        "injected enumeration interruption")
+                if omit_counts.get(pid, 0) > 0:
+                    omit_counts[pid] -= 1
+                    continue
+            kept.append(entry)
+        return kept
+
+    monkeypatch.setattr(os, "listdir", flaky_listdir)
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import os, subprocess, sys, time;"
+         "g = subprocess.Popen([sys.executable, '-c',"
+         " sys.argv[2], sys.argv[1]],"
+         " start_new_session=True);"
+         "open(os.path.join(sys.argv[1], 'g.pid'), 'w')"
+         ".write(str(g.pid));"
+         "time.sleep(60)",
+         str(tmp_path),
+         "import os, subprocess, sys, time;"
+         "a = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)'],"
+         " start_new_session=True);"
+         "open(os.path.join(sys.argv[1], 'a.pid'), 'w')"
+         ".write(str(a.pid));"
+         "time.sleep(60)"],
+        start_new_session=True)
+    root2 = None
+    g_pid = a_pid = member_pid = None
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in real_snapshot(SidecarSupervisor, proc)}
+
+    try:
+        assert wait_until(
+            lambda: all(
+                (tmp_path / name).exists()
+                and (tmp_path / name).stat().st_size > 0
+                for name in ("g.pid", "a.pid")),
+            timeout_s=15.0)
+        g_pid = int((tmp_path / "g.pid").read_text(
+            encoding="utf-8"))
+        a_pid = int((tmp_path / "a.pid").read_text(
+            encoding="utf-8"))
+        SidecarSupervisor._pin_root_identity(root)
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert {g_pid, a_pid} <= captured_pids(root)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        # Absence face: one enumeration omits the live
+        # captured grandchild; it must be retained on
+        # direct identity proof and the pass must
+        # report doubt, never prune-and-succeed.
+        omit_counts[g_pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root), (
+                "capture pruned a live captured "
+                "descendant on enumeration absence "
+                "and reported success")
+        assert {g_pid, a_pid} <= captured_pids(root)
+        # Healed face: the cadence rescan measures the
+        # whole tree, the verdict stands, and the
+        # signal sweep reaches every descendant.
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert {g_pid, a_pid} <= captured_pids(root)
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert wait_until(
+            lambda: all(
+                pid_dead(pid) for pid in (g_pid, a_pid)),
+            timeout_s=15.0)
+        # Proven-dead face: once both are dead, a scan
+        # still prunes them and the verdict reads the
+        # true clean -- retention is doubt-only, never
+        # a wedge.
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert not ({g_pid, a_pid} & captured_pids(root))
+        assert not SidecarSupervisor._process_group_alive(
+            root)
+        # Unrelated-absence face: omitting this process
+        # itself from one enumeration is no doubt; the
+        # tree still captures and the scan succeeds.
+        root2 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        member_pid = int(
+            root2.stdout.readline().split()[0])
+        SidecarSupervisor._pin_root_identity(root2)
+        omit_counts[os.getpid()] = 1
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root2)
+        assert member_pid in captured_pids(root2)
+        SidecarSupervisor._signal_process_group(
+            root2, signal.SIGKILL)
+        assert root2.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(member_pid), timeout_s=15.0)
+        # Interruption face: a BaseException during
+        # enumeration is not doubt to swallow.
+        interrupt_omit.add(os.getpid())
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor \
+                ._capture_descendants_best_effort(root2)
+    finally:
+        omit_counts.clear()
+        interrupt_omit.clear()
+        monkeypatch.undo()
+        for pid in (g_pid, a_pid, member_pid):
+            if pid is not None:
+                with contextlib.suppress(
+                        ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        for proc in (root, root2):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def test_capture_captured_ancestor_doubt_not_success(
+        monkeypatch, tmp_path):
+    # 200B: 198B exempted every ancestor of a
+    # captured entry as proven outside the tree, but
+    # an ancestor can be an uncaptured intermediate
+    # descendant below the root. When the
+    # intermediate's entry transiently failed, group
+    # adoption (88B) still captured its in-group
+    # child while its setsid child's subtree went
+    # unmeasured; the first scan correctly reported
+    # doubt, but on the next scan the still-failing
+    # intermediate was exempt as the captured child's
+    # ancestor and the scan reported success, so the
+    # verdict refresh gate proceeded and the
+    # pre-signal sweep signalled past the setsid
+    # subtree; once the intermediate died and the
+    # setsid child reparented, no scan could find it
+    # and the verdict read clean beside the live
+    # descendant, owned by nobody. Only this process,
+    # pid 1 and the root's strict ancestors (including
+    # ancestors above the root reached through a
+    # captured chain) are proven outside; an ancestor
+    # at or below the root is relevant doubt on the
+    # 195B/198B terms -- best-effort reports False,
+    # what was measured is recorded, the held set is
+    # not wiped, a healed cadence scan captures the
+    # whole subtree, and the pre-signal face still
+    # signals. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    fail_counts: dict[int, int] = {}
+    interrupt_pids: set[int] = set()
+
+    def flaky_stat(pid):
+        if pid in interrupt_pids:
+            raise KeyboardInterrupt(
+                "injected capture entry interruption")
+        if fail_counts.get(pid, 0) > 0:
+            fail_counts[pid] -= 1
+            raise RuntimeError(
+                "injected transient capture entry failure")
+        return real_stat(pid)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    a_code = (
+        "import os, subprocess, sys, time;"
+        "b = subprocess.Popen([sys.executable, '-c',"
+        " 'import time; time.sleep(60)']);"
+        "c = subprocess.Popen([sys.executable, '-c',"
+        " 'import time; time.sleep(60)'],"
+        " start_new_session=True);"
+        "open(os.path.join(sys.argv[1], 'b.pid'), 'w')"
+        ".write(str(b.pid));"
+        "open(os.path.join(sys.argv[1], 'c.pid'), 'w')"
+        ".write(str(c.pid));"
+        "time.sleep(60)")
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import os, subprocess, sys, time;"
+         "a = subprocess.Popen([sys.executable, '-c',"
+         " sys.argv[2], sys.argv[1]]);"
+         "open(os.path.join(sys.argv[1], 'a.pid'), 'w')"
+         ".write(str(a.pid));"
+         "time.sleep(60)",
+         str(tmp_path), a_code],
+        start_new_session=True)
+    root2 = None
+    root3 = None
+    a_pid = b_pid = c_pid = member_pid = None
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in real_snapshot(SidecarSupervisor, proc)}
+
+    try:
+        assert wait_until(
+            lambda: all(
+                (tmp_path / name).exists()
+                and (tmp_path / name).stat().st_size > 0
+                for name in ("a.pid", "b.pid", "c.pid")),
+            timeout_s=15.0)
+        a_pid = int((tmp_path / "a.pid").read_text(
+            encoding="utf-8"))
+        b_pid = int((tmp_path / "b.pid").read_text(
+            encoding="utf-8"))
+        c_pid = int((tmp_path / "c.pid").read_text(
+            encoding="utf-8"))
+        SidecarSupervisor._pin_root_identity(root)
+        # First failing scan: the intermediate is
+        # relevant doubt (198B), group adoption still
+        # captures its in-group child, and the setsid
+        # child stays unmeasured.
+        fail_counts[a_pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert b_pid in captured_pids(root)
+        assert a_pid not in captured_pids(root)
+        assert c_pid not in captured_pids(root)
+        # Second failing scan: the intermediate is now
+        # an ancestor of a captured entry, but it sits
+        # below the root and its setsid subtree is
+        # still unmeasured, so the scan must keep
+        # reporting doubt instead of healing into
+        # success on the exemption.
+        fail_counts[a_pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root), (
+                "capture reported success over an "
+                "unmeasured subtree below a captured "
+                "entry's uncaptured ancestor")
+        assert b_pid in captured_pids(root)
+        assert c_pid not in captured_pids(root)
+        # Healed face: the cadence rescan captures the
+        # whole subtree, the verdict stands, and the
+        # signal sweep reaches every descendant.
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert {a_pid, b_pid, c_pid} <= captured_pids(root)
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: all(
+                pid_dead(pid)
+                for pid in (a_pid, b_pid, c_pid)),
+            timeout_s=15.0)
+        assert not SidecarSupervisor._process_group_alive(
+            root)
+        # Proven-outside face: this process and its
+        # parent are strict ancestors of the root (and
+        # ancestors above the root of the captured
+        # leaf), never our descendants; their entry
+        # failure stays 189B doubt for that entry only
+        # and the scan still succeeds.
+        root2 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "s = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(s.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        member_pid = int(
+            root2.stdout.readline().split()[0])
+        SidecarSupervisor._pin_root_identity(root2)
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root2)
+        assert member_pid in captured_pids(root2)
+        fail_counts[os.getpid()] = 1
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root2)
+        assert member_pid in captured_pids(root2)
+        parent_pid = real_stat(os.getpid())[1]
+        if parent_pid > 0:
+            fail_counts[parent_pid] = 1
+            assert SidecarSupervisor \
+                ._capture_descendants_best_effort(root2)
+            assert member_pid in captured_pids(root2)
+        SidecarSupervisor._signal_process_group(
+            root2, signal.SIGKILL)
+        assert root2.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(member_pid), timeout_s=15.0)
+        # Interruption face: a BaseException entry
+        # failure is not doubt to swallow.
+        root3 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        interrupt_pids.add(root3.pid)
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor \
+                ._capture_descendants_best_effort(root3)
+    finally:
+        fail_counts.clear()
+        interrupt_pids.clear()
+        monkeypatch.undo()
+        for pid in (a_pid, b_pid, c_pid, member_pid):
+            if pid is not None:
+                with contextlib.suppress(
+                        ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        for proc in (root, root2, root3):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def test_capture_root_enumeration_absence_not_adoption_proof(
+        monkeypatch, tmp_path):
+    # 201B: 196B withheld group adoption on a failed
+    # dead-root entry and 199B made a captured entry's
+    # enumeration absence direct-read proof, but the
+    # root's own enumeration absence still read as
+    # gone: root_parsed None is the same value as an
+    # unclaimed number, so a transiently partial
+    # enumeration that omitted an innocent leader who
+    # had reused the dead root's pid adopted the
+    # leader's in-group child and reported success --
+    # the 196B mis-kill through absence instead of
+    # entry failure, since the healed signal face
+    # withholds the group signal yet signals the
+    # adopted child individually. Root absence is
+    # direct-read proof on the 199B terms: a present
+    # entry proves the enumeration partial (relevant
+    # doubt, 195B terms) and judges reuse by the
+    # pinned identity, a failed direct read withholds
+    # adoption on the 196B terms, and only a proven
+    # gone root keeps the 87B/88B orphan-group
+    # adoption with no doubt. A live root omitted by
+    # the partial enumeration still captures its
+    # measured tree on the doubt pass. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_listdir = os.listdir
+    omit_counts: dict[int, int] = {}
+    fail_pids: set[int] = set()
+    interrupt_pids: set[int] = set()
+
+    def flaky_listdir(path="."):
+        entries = real_listdir(path)
+        if path != "/proc":
+            return entries
+        kept = []
+        for entry in entries:
+            if entry.isdigit() \
+                    and omit_counts.get(int(entry), 0) > 0:
+                omit_counts[int(entry)] -= 1
+                continue
+            kept.append(entry)
+        return kept
+
+    def flaky_stat(pid):
+        if pid in interrupt_pids:
+            raise KeyboardInterrupt(
+                "injected capture root absence interruption")
+        if pid in fail_pids:
+            raise RuntimeError(
+                "injected transient capture root absence "
+                "failure")
+        return real_stat(pid)
+
+    monkeypatch.setattr(os, "listdir", flaky_listdir)
+    monkeypatch.setattr(
+        SidecarSupervisor, "_proc_stat",
+        staticmethod(flaky_stat))
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import os, subprocess, sys, time;"
+         "g = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)'],"
+         " start_new_session=True);"
+         "open(os.path.join(sys.argv[1], 'g.pid'), 'w')"
+         ".write(str(g.pid));"
+         "time.sleep(60)", str(tmp_path)],
+        start_new_session=True)
+    innocent = None
+    root2 = None
+    root3 = None
+    grandchild_pid = None
+    innocent_child_pid = None
+    grandchild2_pid = None
+    grandchild3_pid = None
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids(proc):
+        return {
+            pid for pid, _start
+            in SidecarSupervisor._descendant_snapshot(proc)}
+
+    try:
+        assert wait_until(
+            lambda: (tmp_path / "g.pid").exists()
+            and (tmp_path / "g.pid").stat().st_size > 0,
+            timeout_s=15.0)
+        grandchild_pid = int(
+            (tmp_path / "g.pid").read_text(encoding="utf-8"))
+        SidecarSupervisor._pin_root_identity(root)
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert grandchild_pid in captured_pids(root)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        # Model the dead root pid reused by an innocent
+        # session leader (87B terms), its in-group child
+        # standing in the group the scan would adopt.
+        innocent = subprocess.Popen(
+            [sys.executable, "-c",
+             "import os, subprocess, sys, time;"
+             "k = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)']);"
+             "open(os.path.join(sys.argv[1], 'k.pid'), 'w')"
+             ".write(str(k.pid));"
+             "time.sleep(60)", str(tmp_path)],
+            start_new_session=True)
+        assert wait_until(
+            lambda: (tmp_path / "k.pid").exists()
+            and (tmp_path / "k.pid").stat().st_size > 0,
+            timeout_s=15.0)
+        innocent_child_pid = int(
+            (tmp_path / "k.pid").read_text(encoding="utf-8"))
+        root.pid = innocent.pid
+        # Absence face: one enumeration omits the reused
+        # root entry; the direct read proves the leader
+        # present and reused, so the pass reports doubt
+        # and adopts nothing of the innocent group,
+        # while our held grandchild stays captured.
+        omit_counts[root.pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root), (
+                "capture reported success over a partial "
+                "enumeration omitting the reused root")
+        assert innocent_child_pid not in captured_pids(root), (
+            "capture adopted the innocent reused group on "
+            f"root enumeration absence: {captured_pids(root)}")
+        assert grandchild_pid in captured_pids(root)
+        # Failed-direct-read face: the root is omitted
+        # and its direct identity read fails, so
+        # adoption stays withheld on the 196B terms.
+        omit_counts[root.pid] = 1
+        fail_pids.add(root.pid)
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert innocent_child_pid not in captured_pids(root)
+        assert grandchild_pid in captured_pids(root)
+        fail_pids.discard(root.pid)
+        # Interruption face: a BaseException direct read
+        # is not doubt to swallow, and adopts nothing.
+        omit_counts[root.pid] = 1
+        interrupt_pids.add(root.pid)
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor \
+                ._capture_descendants_best_effort(root)
+        assert innocent_child_pid not in captured_pids(root)
+        interrupt_pids.discard(root.pid)
+        # Healed face: the reused root is measured, the
+        # scan succeeds without adopting the innocent
+        # group, and the signal sweep reaches only our
+        # grandchild.
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root)
+        assert innocent_child_pid not in captured_pids(root)
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(grandchild_pid), timeout_s=15.0)
+        assert not pid_dead(innocent.pid)
+        assert not pid_dead(innocent_child_pid), (
+            "signal killed the innocent reused-group child")
+        # Live-root face: the root holds its pid, so an
+        # enumeration omitting it is partial-enumeration
+        # doubt, but its measured in-group grandchild
+        # still captures on the doubt pass and the
+        # healed scan succeeds.
+        root2 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "g = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)']);"
+             "print(g.pid, flush=True);"
+             "time.sleep(60)"],
+            stdout=subprocess.PIPE, text=True,
+            start_new_session=True)
+        grandchild2_pid = int(
+            root2.stdout.readline().split()[0])
+        SidecarSupervisor._pin_root_identity(root2)
+        omit_counts[root2.pid] = 1
+        assert not SidecarSupervisor \
+            ._capture_descendants_best_effort(root2), (
+                "capture reported success over a partial "
+                "enumeration omitting the live root")
+        assert grandchild2_pid in captured_pids(root2)
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root2)
+        SidecarSupervisor._signal_process_group(
+            root2, signal.SIGKILL)
+        assert root2.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(grandchild2_pid), timeout_s=15.0)
+        # Proven-gone face: a dead root whose number is
+        # unclaimed keeps the 88B orphan-group adoption
+        # with no doubt -- absence explained by death
+        # never wedges the verdict.
+        root3 = subprocess.Popen(
+            [sys.executable, "-c",
+             "import os, subprocess, sys, time;"
+             "g = subprocess.Popen([sys.executable, '-c',"
+             " 'import time; time.sleep(60)']);"
+             "open(os.path.join(sys.argv[1], 'g3.pid'), 'w')"
+             ".write(str(g.pid))", str(tmp_path)],
+            start_new_session=True)
+        assert root3.wait(timeout=15) == 0
+        grandchild3_pid = int(
+            (tmp_path / "g3.pid").read_text(encoding="utf-8"))
+        assert SidecarSupervisor \
+            ._capture_descendants_best_effort(root3)
+        assert grandchild3_pid in captured_pids(root3)
+        SidecarSupervisor._signal_process_group(
+            root3, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(grandchild3_pid), timeout_s=15.0)
+    finally:
+        omit_counts.clear()
+        fail_pids.clear()
+        interrupt_pids.clear()
+        monkeypatch.undo()
+        for pid in (grandchild_pid, innocent_child_pid,
+                    grandchild2_pid, grandchild3_pid):
+            if pid is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        for proc in (root2, root3, innocent):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
         if root.poll() is None:
             root.kill()
             root.wait(timeout=5)

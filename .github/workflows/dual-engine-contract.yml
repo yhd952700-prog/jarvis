@@ -30,6 +30,10 @@ on:
       - "src/common/skill_frontmatter.py"
       - "src/common/name_clean.py"
       - "src/ai/tools/builtin.py"
+      - "src/ai/tools/media_tools.py"
+      - "src/ai/tools/plugin_tools.py"
+      - "src/ai/tools/deep_research_tools.py"
+      - "src/common/byte_format.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
       - "src/voice/vad.py"
@@ -301,6 +305,10 @@ on:
       - "src/common/skill_frontmatter.py"
       - "src/common/name_clean.py"
       - "src/ai/tools/builtin.py"
+      - "src/ai/tools/media_tools.py"
+      - "src/ai/tools/plugin_tools.py"
+      - "src/ai/tools/deep_research_tools.py"
+      - "src/common/byte_format.py"
       - "src/ai/knowledge/text.py"
       - "src/ai/knowledge/service.py"
       - "src/voice/vad.py"
@@ -804,6 +812,15 @@ jobs:
             tests/test_dual_engine_name_clean.py \
             tests/test_dual_engine_datetime_tool.py \
             tests/test_dual_engine_knowledge_filetype.py \
+            tests/test_dual_engine_memory_tool.py \
+            tests/test_dual_engine_file_tool.py \
+            tests/test_dual_engine_code_runner.py \
+            tests/test_dual_engine_research_tool.py \
+            tests/test_dual_engine_media_tool.py \
+            tests/test_dual_engine_plugin_tool.py \
+            tests/test_dual_engine_deep_research_tool.py \
+            tests/test_dual_engine_builtin_wrapper.py \
+            tests/test_dual_engine_byte_format.py \
             tests/test_dual_engine_vad.py \
             tests/test_dual_engine_stt.py \
             tests/test_dual_engine_task_priority.py \

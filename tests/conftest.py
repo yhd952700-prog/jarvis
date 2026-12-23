@@ -4502,3 +4502,191 @@ def _knowledge_filetype_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _memory_tool_ts_core(monkeypatch):
+    """Memory-tool judgement sole authority is
+    the TS core (dual193 A): inject the explicit
+    resident test transport so memory-tool tests
+    judge through
+    sidecar/src/memory-tool-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.memory_tool_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _file_tool_ts_core(monkeypatch):
+    """File-tool judgement sole authority is
+    the TS core (dual194 A): inject the explicit
+    resident test transport so file-tool tests
+    judge through
+    sidecar/src/file-tool-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.file_tool_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _code_runner_ts_core(monkeypatch):
+    """Code-runner judgement sole authority is
+    the TS core (dual195 A): inject the explicit
+    resident test transport so code-runner tests
+    judge through
+    sidecar/src/code-runner-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.code_runner_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _research_tool_ts_core(monkeypatch):
+    """Research-tool judgement sole authority is
+    the TS core (dual196 A): inject the explicit
+    resident test transport so research-tool tests
+    judge through
+    sidecar/src/research-tool-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.research_tool_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _media_tool_ts_core(monkeypatch):
+    """Media-tool judgement sole authority is
+    the TS core (dual197 A): inject the explicit
+    resident test transport so media-tool tests
+    judge through
+    sidecar/src/media-tool-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.media_tool_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _plugin_tool_ts_core(monkeypatch):
+    """Plugin-tool judgement sole authority is
+    the TS core (dual198 A): inject the explicit
+    resident test transport so plugin-tool tests
+    judge through
+    sidecar/src/plugin-tool-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.plugin_tool_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _deep_research_tool_ts_core(monkeypatch):
+    """Deep-research-tool judgement sole authority is
+    the TS core (dual199 A): inject the explicit
+    resident test transport so deep-research-tool
+    tests judge through
+    sidecar/src/deep-research-tool-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.deep_research_tool_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _builtin_wrapper_ts_core(monkeypatch):
+    """Builtin-wrapper judgement sole authority is
+    the TS core (dual200 A): inject the explicit
+    resident test transport so builtin-wrapper
+    tests judge through
+    sidecar/src/builtin-wrapper-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.builtin_wrapper_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _byte_format_ts_core(monkeypatch):
+    """Byte-format judgement sole authority is the TS
+    core (dual201 A): inject the explicit resident
+    test transport so byte-format tests judge through
+    sidecar/src/byte-format-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.byte_format_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

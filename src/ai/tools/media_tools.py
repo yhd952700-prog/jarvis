@@ -5,11 +5,11 @@
 ``src/gateway/chat_tool_settings.py`` 的 ``CHAT_TOOL_GRADES``。
 
 两件工具（capability ``media.*``）：
-================  =================================  ======================
+================  ==============================================
 ``image_generate`` 提示词 -> 一张图（Pollinations 免费免 Key；离线 fallback
                   为 PIL 程序化渲染，元数据诚实标注 engine）
 ``video_generate`` 提示词/图片 -> 一段推镜视频（本机 ffmpeg Ken Burns）
-================  =================================  ======================
+================  ==============================================
 
 诚实边界（不假装）：
 - 出图默认 auto：先 Pollinations，失败则 fallback 到 procedural，结果里
@@ -20,6 +20,15 @@
   要真文生视频等主线另行立项接通）。
 - 出图/出视频只写数据目录 ``media/images/``、``media/videos/``；显式
   out_path 须在数据目录内，写到别处一律拒绝。
+
+判定唯一权威在 TS 核心 ``sidecar/src/media-tool-judgement.ts``
+（双引擎 197A，IPC ``media.tool``，global_legacy 信封）：提示词空门、
+尺寸/seed/duration 强制转换门与错误形、explicit_out 门、engine auto
+回落形、fallback 包含门、时长 1–30 范围门、image>prompt>空源选取
+形。Python 旧判定已删，本模块只按旧序分阶段探针（失败门不探后项）
+提取 typed facts（布尔/数值十进制串/探针错误源）并按回码本地回填；
+提示词/路径/引擎名原文不进 IPC。路径包含与生成执行留 Python 数据
+面。核心不可用抛错 fail-closed，绝不本地编造判定。
 """
 
 from __future__ import annotations
@@ -33,6 +42,19 @@ from src.media.providers import generate_image as _gen_image
 from src.media.providers import media_out_dir
 from src.media.video import image_to_video as _image_to_video
 from src.ai.tools.base import tool_fail as _fail, tool_ok as _ok
+
+
+def _judge(phase: str, facts: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    """One staged judgement call; a probe exception the
+    core selects is re-raised locally in the old order.
+    Core unavailable raises (fail-closed)."""
+    from src.dual_engine.media_tool_judgement import judge
+
+    verdict = judge("media_tool_judgement", {"phase": phase, **facts})
+    if verdict.get("action") == "raise":
+        raise errors[verdict["source"]]
+    return verdict
 
 
 def _resolve_out_path(out_path: str, kind: str, suffix: str) -> Path:
@@ -61,26 +83,80 @@ def image_generate(
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """提示词 -> 一张图（默认 auto：Pollinations，失败 fallback 到 procedural）。"""
-    prompt = (prompt or "").strip()
-    if not prompt:
-        return _fail("failed", "提示词为空，出不了图。")
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    stripped = ""
     try:
-        width_i, height_i = int(width), int(height)
+        stripped = (prompt or "").strip()
+        facts["prompt_nonempty"] = bool(stripped)
+    except Exception as exc:  # probe failure: core selects re-raise
+        errors["prompt_probe"] = exc
+        facts["error_source"] = "prompt_probe"
+    verdict = _judge("image_prompt", facts, errors)
+    if verdict["action"] == "fail_prompt":
+        return _fail("failed", "提示词为空，出不了图。")
+    prompt = stripped
+
+    errors, facts = {}, {}
+    try:
+        width_i = int(width)
+        height_i = int(height)
+        facts = {"width_text": str(width_i), "height_text": str(height_i)}
     except (TypeError, ValueError):
-        return _fail("failed", f"尺寸须是数字：width={width!r} height={height!r}。")
-    explicit_out = bool((out_path or "").strip())
+        facts = {"error_kind": "fail"}
+    except Exception as exc:
+        errors["size_probe"] = exc
+        facts = {"error_kind": "raise", "error_probe": "size_probe"}
+    verdict = _judge("image_size", facts, errors)
+    if verdict["action"] == "fail_size":
+        return _fail(
+            "failed", f"尺寸须是数字：width={width!r} height={height!r}。")
+    width_i = int(verdict["width"])
+    height_i = int(verdict["height"])
+
+    errors, facts = {}, {}
+    try:
+        facts["explicit_out"] = bool((out_path or "").strip())
+    except Exception as exc:
+        errors["out_probe"] = exc
+        facts["error_source"] = "out_probe"
+    verdict = _judge("image_out", facts, errors)
+    explicit_out = verdict["explicit_out"]
     try:
         target = _resolve_out_path(out_path, "images", "jpg") if explicit_out else None
     except ValueError as exc:
         return _fail("failed", str(exc))
-    try:
-        seed_i = None if seed is None else int(seed)
-    except (TypeError, ValueError):
+
+    errors, facts = {}, {"seed_is_none": seed is None}
+    if seed is not None:
+        try:
+            facts["seed_text"] = str(int(seed))
+        except (TypeError, ValueError):
+            facts = {"error_kind": "fail"}
+        except Exception as exc:
+            errors["seed_probe"] = exc
+            facts = {"error_kind": "raise", "error_probe": "seed_probe"}
+    verdict = _judge("image_seed", facts, errors)
+    if verdict["action"] == "fail_seed":
         return _fail("failed", f"seed 须是整数：{seed!r}。")
+    seed_i = None if verdict["seed"] is None else int(verdict["seed"])
+
+    errors, facts = {}, {}
+    try:
+        facts["engine_truthy"] = bool(engine)
+    except Exception as exc:
+        # Old probe sat inside the generation try:
+        # failure is the tool-fail form.
+        errors["engine_probe"] = exc
+        facts = {"error_kind": "fail"}
+    verdict = _judge("image_engine", facts, errors)
+    if verdict["action"] == "fail_engine":
+        return _fail("failed", str(errors["engine_probe"])[:300])
+    engine_value = engine if verdict["engine_form"] == "given" else "auto"
     try:
         result = _gen_image(
             prompt,
-            engine=engine or "auto",
+            engine=engine_value,
             width=width_i,
             height=height_i,
             seed=seed_i,
@@ -106,8 +182,17 @@ def image_generate(
         "format": result.format,
         "prompt": result.prompt,
     }
-    if result.fallback_from:
-        payload["fallback_from"] = result.fallback_from
+    errors, facts = {}, {}
+    fallback_from = None
+    try:
+        fallback_from = result.fallback_from
+        facts["fallback_truthy"] = bool(fallback_from)
+    except Exception as exc:
+        errors["fallback_probe"] = exc
+        facts["error_source"] = "fallback_probe"
+    verdict = _judge("image_result", facts, errors)
+    if verdict["include_fallback"]:
+        payload["fallback_from"] = fallback_from
         payload["note"] = result.note
     return _ok(payload)
 
@@ -124,31 +209,57 @@ def video_generate(
     给 image_path 用那张图；只给 prompt 先出图（auto 引擎）再推镜；
     两者都空则报错。
     """
+    errors: dict[str, BaseException] = {}
+    facts: dict[str, Any] = {}
+    duration_f = 0.0
     try:
         duration_f = float(duration)
+        facts["duration_text"] = repr(duration_f)
     except (TypeError, ValueError):
+        facts = {"error_kind": "fail"}
+    except Exception as exc:
+        errors["duration_probe"] = exc
+        facts = {"error_kind": "raise", "error_probe": "duration_probe"}
+    verdict = _judge("video_duration", facts, errors)
+    if verdict["action"] == "fail_duration":
         return _fail("failed", f"时长须是数字：{duration!r}。")
-    if not 1.0 <= duration_f <= 30.0:
+    if verdict["action"] == "fail_range":
         return _fail("failed", f"时长须在 1–30 秒内：{duration_f}。")
+    duration_f = float(verdict["duration"])
     try:
         target = _resolve_out_path(out_path, "videos", "mp4")
     except ValueError as exc:
         return _fail("failed", str(exc))
     src: Path | None = None
     made_image = False
-    if (image_path or "").strip():
+    errors, facts = {}, {}
+    try:
+        facts["image_nonempty"] = bool((image_path or "").strip())
+    except Exception as exc:
+        errors["image_probe"] = exc
+        facts["error_source"] = "image_probe"
+    verdict = _judge("video_image", facts, errors)
+    if verdict["action"] == "source_image":
         src = Path(image_path)
         if not src.is_file():
             return _fail("failed", f"找不到源图片：{image_path}")
-    elif (prompt or "").strip():
-        try:
-            made = _gen_image((prompt or "").strip(), engine="auto", out_dir=media_out_dir("images"))
-        except Exception as exc:  # noqa: BLE001 - 先出图失败如实报
-            return _fail("failed", str(exc)[:300])
-        src = made.path
-        made_image = True
     else:
-        return _fail("failed", "prompt 与 image_path 都空了：给提示词或一张图才能做视频。")
+        errors, facts = {}, {}
+        try:
+            facts["prompt_nonempty"] = bool((prompt or "").strip())
+        except Exception as exc:
+            errors["prompt_probe"] = exc
+            facts["error_source"] = "prompt_probe"
+        verdict = _judge("video_prompt", facts, errors)
+        if verdict["action"] == "source_prompt":
+            try:
+                made = _gen_image((prompt or "").strip(), engine="auto", out_dir=media_out_dir("images"))
+            except Exception as exc:  # noqa: BLE001 - 先出图失败如实报
+                return _fail("failed", str(exc)[:300])
+            src = made.path
+            made_image = True
+        else:
+            return _fail("failed", "prompt 与 image_path 都空了：给提示词或一张图才能做视频。")
     try:
         video = _image_to_video(src, target, duration=duration_f)
     except Exception as exc:  # noqa: BLE001 - ffmpeg/ffprobe 失败如实报

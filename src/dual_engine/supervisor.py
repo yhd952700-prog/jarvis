@@ -4407,23 +4407,43 @@ class SidecarSupervisor:
 
     @staticmethod
     def _proc_stat(pid: int) -> tuple[str, int, int, int] | None:
-        """(state, ppid, pgrp, starttime) from /proc, or None."""
+        """(state, ppid, pgrp, starttime) from /proc, or None.
+
+        None means gone, and only gone (194B): 187B-193B
+        guarded every identity read against a transient
+        failure raising into the verdict, signal and
+        capture faces, but this read swallowed every
+        OSError as None -- the same answer as a process
+        that is gone -- so a real transient failure (fd
+        exhaustion and kin, the 193B enumeration terms)
+        never reached those guards. A captured descendant
+        whose stat read failed read as dead and the
+        descendant verdict reported a false clean over
+        it, and a dead root whose stat read failed read
+        as not-reused, so the signal face killpg'd a
+        group that may belong to an innocent pid-reuse
+        leader instead of withholding on doubt (187B).
+        Only a missing entry is gone; every other read
+        failure, and a present-but-unparsable entry, is
+        doubt and raises into the guarded faces, which
+        read it alive, withhold the unverified signal,
+        or keep the entry captured until a healed
+        cadence re-measures. BaseException propagates.
+        """
         try:
             with open(f"/proc/{pid}/stat",
                       encoding="utf-8", errors="replace") as fh:
                 stat = fh.read()
-        except OSError:
+        except FileNotFoundError:
             return None
         # comm may contain spaces/parens: fields after the last
         # ')' are state, ppid, pgrp, ..., starttime (field 22).
         fields = stat.rsplit(")", 1)[-1].split()
         if len(fields) < 20:
-            return None
-        try:
-            return (fields[0], int(fields[1]), int(fields[2]),
-                    int(fields[19]))
-        except ValueError:
-            return None
+            raise ValueError(
+                f"unparsable /proc/{pid}/stat entry")
+        return (fields[0], int(fields[1]), int(fields[2]),
+                int(fields[19]))
 
     @classmethod
     def _pin_root_identity(cls, proc: subprocess.Popen) -> None:
@@ -4483,7 +4503,7 @@ class SidecarSupervisor:
         return pin is None or parsed[3] != pin
 
     @classmethod
-    def _capture_descendants(cls, proc: subprocess.Popen) -> None:
+    def _capture_descendants(cls, proc: subprocess.Popen) -> bool:
         """Record the child's descendant tree (pid + starttime).
 
         A grandchild that called setsid escapes the child's
@@ -4508,15 +4528,75 @@ class SidecarSupervisor:
         scan also prunes captured entries it proves dead, so
         short-lived descendants do not accumulate forever.
         POSIX /proc only; elsewhere the group sweep is the
-        whole sweep."""
+        whole sweep. False when the scan carries relevant
+        doubt (195B, below): what it measured is still
+        recorded, but no caller may read the pass as a
+        fully measured tree."""
         if os.name != "posix":
-            return
+            return True
+        # Snapshot authority (197B): 192B guarded this
+        # scan's snapshot read and 195B made its
+        # failure relevant doubt, but the snapshot was
+        # still read after the enumeration below and
+        # the prune judged the whole held set against
+        # that enumeration. Capture runs concurrently
+        # (cadence loop, verdict refresh, pre-signal
+        # face), so a setsid descendant spawned after
+        # this scan enumerated and captured by a
+        # concurrent scan was absent from this scan's
+        # entries -- or its pid still named another
+        # process when read -- and was pruned as
+        # proven dead; the verdict then read clean
+        # beside the live descendant, owned by nobody.
+        # One snapshot, read before enumerating, is
+        # the single authority for the captured-root
+        # walk, the relevant-doubt judgement and prune
+        # eligibility: absence or an identity mismatch
+        # proves death only for entries held before
+        # the enumeration, entries captured after it
+        # are never pruned by this pass, and a failed
+        # snapshot read walks no captured root (192B),
+        # prunes nothing, and reports the doubt
+        # (195B) while the root/group scan still
+        # records. BaseException propagates.
+        snapshot_failed = False
+        try:
+            snapshot = cls._descendant_snapshot(proc)
+        except Exception:
+            logger.exception(
+                "dual-engine descendant capture snapshot "
+                "failed; continuing scan")
+            snapshot = ()
+            snapshot_failed = True
+        held_before = set(snapshot)
+        # Enumeration guard (193B): 189B-192B guarded
+        # this scan's entry, snapshot and verdict
+        # reads, but its /proc enumeration swallowed
+        # every OSError as a silent success. A
+        # transient enumeration failure (fd
+        # exhaustion and kin) scanned nothing, yet the
+        # best-effort wrapper reported True, so the
+        # verdict refresh gate proceeded to a clean
+        # final verdict over a tree nobody had
+        # measured and a setsid descendant spawned in
+        # the window lived on beside it, owned by
+        # nobody. Enumeration doubt is a scan failure
+        # and raises into the guarded faces: the
+        # verdict fails closed, the held captured set
+        # is not wiped, the pre-signal face still
+        # signals on the held snapshot (161B), and the
+        # cadence scans retry once it heals. A missing
+        # /proc is the no-/proc platform face, where
+        # the group sweep is the whole sweep, and
+        # stays a silent success. BaseException
+        # propagates.
         try:
             entries = os.listdir("/proc")
-        except OSError:
-            return
+        except FileNotFoundError:
+            return not snapshot_failed
         children: dict[int, list[tuple[int, int, str]]] = {}
         scanned: dict[int, tuple[str, int, int, int] | None] = {}
+        failed_pids: set[int] = set()
         for entry in entries:
             if not entry.isdigit():
                 continue
@@ -4538,6 +4618,8 @@ class SidecarSupervisor:
             # next scan (188B), and a captured root is
             # not walked this pass; every other entry
             # still scans. BaseException propagates.
+            # Relevant-doubt terms (195B) are judged
+            # once the snapshot is read, below.
             try:
                 parsed = cls._proc_stat(int(entry))
             except Exception:
@@ -4545,6 +4627,7 @@ class SidecarSupervisor:
                     "dual-engine descendant capture entry "
                     "read failed; continuing scan")
                 parsed = None
+                failed_pids.add(int(entry))
             scanned[int(entry)] = parsed
             if parsed is None:
                 continue
@@ -4556,6 +4639,48 @@ class SidecarSupervisor:
         # (87B): an unreaped root holds its pid, so this scan's
         # entry at that pid is ours to pin.
         root_parsed = scanned.get(proc.pid)
+        # Root enumeration absence is not adoption
+        # proof (201B): 196B withheld group adoption on
+        # a failed dead-root entry and 199B made a
+        # captured entry's enumeration absence
+        # direct-read proof, but the root's own absence
+        # still read as gone -- root_parsed None is the
+        # same value as an unclaimed number, so a
+        # transiently partial enumeration that omitted
+        # an innocent leader who had reused the dead
+        # root's pid adopted the leader's in-group
+        # child below and reported success, and the
+        # healed signal face signalled the adopted
+        # child individually (the 196B mis-kill through
+        # absence instead of entry failure). A direct
+        # identity read judges the absence: a present
+        # entry proves the enumeration partial, so the
+        # pass reports relevant doubt (195B terms) and
+        # reuse is judged by the pinned identity on
+        # the 87B/196B terms below; a failed direct
+        # read is root identity doubt and withholds
+        # adoption on the same terms; only a proven
+        # gone root keeps the 88B orphan-group adoption
+        # with no doubt, since death explains the
+        # absence. What this pass measured is still
+        # recorded either way. BaseException
+        # propagates.
+        root_absent_doubt = False
+        root_direct_failed = False
+        if proc.pid not in scanned:
+            try:
+                direct = cls._proc_stat(proc.pid)
+            except Exception:
+                logger.exception(
+                    "dual-engine descendant capture "
+                    "absent-root read failed; "
+                    "withholding adoption")
+                direct = None
+                root_direct_failed = True
+                root_absent_doubt = True
+            if direct is not None:
+                root_absent_doubt = True
+                root_parsed = direct
         pin = getattr(proc, "_root_starttime", None)
         if pin is None and root_parsed is not None \
                 and proc.poll() is None:
@@ -4581,32 +4706,6 @@ class SidecarSupervisor:
             and root_parsed[0] not in ("Z", "X", "x"))
         frontier = [proc.pid] if walk_root else []
         seen = {proc.pid}
-        # Snapshot guard (192B): 187B guarded the
-        # signal's snapshot read and 191B the verdict
-        # core's two, but this scan's own stayed bare,
-        # so a transient failure aborted the whole
-        # scan before anything it had already measured
-        # was recorded. On the pre-signal face the
-        # best-effort wrapper swallowed it, the group
-        # signal still went out, the root died, the
-        # ppid chain broke, and a setsid descendant
-        # this scan would have recorded from the live
-        # root lived on beside the clean kill, owned
-        # by nobody. Snapshot doubt skips only this
-        # pass's captured-root walk: the root walk and
-        # group members below still record, the held
-        # captured set is neither wiped nor pruned on
-        # doubt (the prune below still proves death
-        # from this scan), and the next cadence scan
-        # walks the captured roots once the read
-        # heals. BaseException propagates.
-        try:
-            snapshot = cls._descendant_snapshot(proc)
-        except Exception:
-            logger.exception(
-                "dual-engine descendant capture snapshot "
-                "failed; continuing scan")
-            snapshot = ()
         for pid, starttime in snapshot:
             if pid in seen:
                 continue
@@ -4629,9 +4728,29 @@ class SidecarSupervisor:
         # must never be adopted. Recording the members also
         # identity-pins them, so one that later setsids away
         # stays a captured root for its own tree.
-        root_reused = proc.poll() is not None \
-            and root_parsed is not None \
-            and (pin is None or root_parsed[3] != pin)
+        # Root identity doubt withholds adoption too
+        # (196B): 194B made a transient root stat failure
+        # doubt instead of gone and 195B made it a scan
+        # failure, but this check still read the failed
+        # entry (parsed None, the same value as gone) as
+        # not reused, so a dead root whose pid an innocent
+        # leader had reused adopted that leader's in-group
+        # child on the doubt pass -- and once the read
+        # healed, the signal face withheld the group
+        # signal (187B) yet signalled the adopted innocent
+        # child individually as a captured descendant.
+        # A failed dead-root entry is unproven ownership,
+        # on the proven-reuse terms: skip this pass's
+        # group adoption, the verdict already fails closed
+        # on the 195B doubt, and a healed cadence scan
+        # adopts the group only once it is proven ours.
+        # A live root holds its pid, so its group is ours
+        # by construction and still captures on doubt.
+        root_reused = proc.poll() is not None and (
+            proc.pid in failed_pids
+            or root_direct_failed
+            or (root_parsed is not None
+                and (pin is None or root_parsed[3] != pin)))
         if not root_reused:
             for pid, parsed in scanned.items():
                 if pid in seen or parsed is None:
@@ -4651,6 +4770,47 @@ class SidecarSupervisor:
                 if state not in ("Z", "X", "x"):
                     found.add((pid, starttime))
                 frontier.append(pid)
+        # Enumeration absence is not prune proof
+        # (199B): 193B made a failed enumeration a
+        # scan failure and 197B/198B guarded prune
+        # eligibility and entry doubt, but a held
+        # captured entry merely absent from one
+        # enumeration was still pruned as proven dead
+        # and the scan reported success -- absence
+        # from a transiently partial enumeration is
+        # not death, so the captured setsid grandchild
+        # was dropped, its subtree went unmeasured
+        # that pass, and once the rest of the tree
+        # died the verdict read clean beside the live
+        # grandchild, owned by nobody. A direct
+        # identity read is the death proof: gone,
+        # zombie or starttime mismatch still prunes
+        # below, a live same-identity entry is
+        # retained and the pass reports relevant doubt
+        # on the 195B terms, and a failed direct read
+        # retains on the same doubt. BaseException
+        # propagates.
+        absent_doubt = False
+        absent_proven_dead: set[tuple[int, int]] = set()
+        if not snapshot_failed:
+            for pid, starttime in held_before:
+                if pid in scanned:
+                    continue
+                try:
+                    parsed = cls._proc_stat(pid)
+                except Exception:
+                    logger.exception(
+                        "dual-engine descendant capture "
+                        "absent-entry read failed; "
+                        "retaining")
+                    absent_doubt = True
+                    continue
+                if parsed is None \
+                        or parsed[3] != starttime \
+                        or parsed[0] in ("Z", "X", "x"):
+                    absent_proven_dead.add((pid, starttime))
+                else:
+                    absent_doubt = True
         with cls._descendant_lock:
             captured = getattr(proc, "_descendants", None)
             if captured is None:
@@ -4666,9 +4826,20 @@ class SidecarSupervisor:
             # proven dead; a present-but-unparsable entry is
             # doubt and stays captured (fail-closed, the
             # sweep's own identity check still guards it).
+            # Only entries held before the enumeration are
+            # eligible (197B, snapshot authority above):
+            # an entry a concurrent scan captured after it
+            # is not proven dead by this scan's stale
+            # entries, and a failed snapshot read prunes
+            # nothing at all.
             for pid, starttime in list(captured):
+                if snapshot_failed or (pid, starttime) \
+                        not in held_before:
+                    continue
                 if pid not in scanned:
-                    captured.discard((pid, starttime))
+                    if (pid, starttime) \
+                            in absent_proven_dead:
+                        captured.discard((pid, starttime))
                     continue
                 parsed = scanned[pid]
                 if parsed is not None and (
@@ -4676,6 +4847,89 @@ class SidecarSupervisor:
                         or parsed[0] in ("Z", "X", "x")):
                     captured.discard((pid, starttime))
             captured.update(found)
+        # Relevant doubt is not success (195B): 189B/
+        # 192B guarded this scan's entry and snapshot
+        # reads and 193B made its enumeration failure
+        # a scan failure, but internal relevant doubt
+        # still reported success -- a failed root or
+        # captured entry is not walked this pass and
+        # a failed snapshot walks no captured root, so
+        # a setsid descendant spawned under a captured
+        # grandchild after the last capture stayed
+        # undiscovered, and when the failure healed
+        # before the verdict's own reads the refresh
+        # gate proceeded to a false clean beside the
+        # live great-grandchild. Report the doubt so
+        # verdict callers fail closed and the cadence
+        # rescans while the captured root may still
+        # be walked; what this pass measured above is
+        # recorded either way, and the pre-signal face
+        # ignores the answer and still signals. An
+        # unrelated entry's failure stays 189B doubt
+        # for that entry only -- it never wedges the
+        # kill verdict over a tree otherwise measured.
+        # Uncaptured-entry doubt (198B): 195B counted
+        # only the root, a captured entry and the
+        # snapshot as relevant, but an uncaptured
+        # intermediate descendant whose entry failed
+        # was neither walked nor recorded -- its
+        # setsid child scanned with a ppid pointing at
+        # the failed entry and was never reached, and
+        # an uncaptured setsid leaf was simply never
+        # recorded -- yet the scan reported success,
+        # the refresh gate proceeded, and once the
+        # intermediate died and the child reparented
+        # no scan could find it beside the false
+        # clean. A failed entry is relevant unless
+        # this scan proves it outside the tree: this
+        # process and the root's strict ancestors
+        # (followed through the scanned ppid links)
+        # cannot be our descendants, so their failure
+        # stays 189B doubt for that entry only; the
+        # root and the captured entries themselves are
+        # never exempt. A chain broken by a failed
+        # ancestor proves nothing above the break and
+        # fails closed on the same terms.
+        # Captured-ancestor doubt (200B): 198B also
+        # exempted every ancestor of a captured entry,
+        # but an ancestor can be an uncaptured
+        # intermediate descendant below the root --
+        # when its entry transiently failed, group
+        # adoption (88B) still captured its in-group
+        # child while its setsid child's subtree went
+        # unmeasured, and on the next scan the
+        # still-failing intermediate was exempt as the
+        # captured child's ancestor, so the scan
+        # healed into success over the unmeasured
+        # subtree and the verdict read clean beside
+        # the live setsid descendant once the
+        # intermediate died and it reparented. Only
+        # this process, pid 1 and the root's strict
+        # ancestors are proven outside; an ancestor
+        # at or below the root, and a reparenting
+        # host this scan cannot prove outside, stay
+        # relevant doubt until a healed cadence scan
+        # measures the subtree.
+        outside = {os.getpid(), 1}
+        current = proc.pid
+        chain = {current}
+        while True:
+            parsed = scanned.get(current)
+            if parsed is None or parsed[1] <= 0 \
+                    or parsed[1] in chain:
+                break
+            outside.add(parsed[1])
+            chain.add(parsed[1])
+            current = parsed[1]
+        outside.discard(proc.pid)
+        outside.difference_update(
+            pid for pid, _start in snapshot)
+        return not (
+            snapshot_failed
+            or absent_doubt
+            or root_absent_doubt
+            or any(pid not in outside
+                   for pid in failed_pids))
 
     @classmethod
     def _capture_descendants_best_effort(
@@ -4696,16 +4950,17 @@ class SidecarSupervisor:
         capture tick); log it and let the caller proceed
         on the snapshot already held. False on failure so
         verdict callers can fail closed instead of
-        reading clean over an unscanned tree.
-        BaseException is not swallowed."""
+        reading clean over an unscanned tree -- including
+        the scan's own relevant doubt (195B), which it
+        reports as False after recording what it did
+        measure. BaseException is not swallowed."""
         try:
-            cls._capture_descendants(proc)
+            return cls._capture_descendants(proc) is not False
         except Exception:
             logger.exception(
                 "dual-engine descendant capture scan "
                 "failed; continuing on held snapshot")
             return False
-        return True
 
     @classmethod
     def _descendant_snapshot(

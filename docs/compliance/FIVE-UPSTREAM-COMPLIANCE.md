@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d6bc01aa5c7952db1bae4fcc786e2f77`, 149140 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `129cddf411ec3bd2964439d01c7b5313`, 154265 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4517,6 +4517,105 @@ SOFTWARE.
   refused); JARVIS knowledge-filetype-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/memory-tool-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC memory.tool
+  under the global_legacy envelope (payload
+  space_id/memory_tool_space_id cross-space claim
+  refused); JARVIS memory-tool-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/file-tool-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC file.tool
+  under the global_legacy envelope (payload
+  space_id/file_tool_space_id cross-space claim
+  refused); JARVIS file-tool-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/code-runner-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC code.runner
+  under the global_legacy envelope (payload
+  space_id/code_runner_space_id cross-space claim
+  refused); JARVIS code-runner-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/research-tool-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC research.tool
+  under the global_legacy envelope (payload
+  space_id/research_tool_space_id cross-space claim
+  refused); JARVIS research-tool-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/builtin-wrapper-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC builtin.wrapper
+  under the global_legacy envelope (payload
+  space_id/builtin_wrapper_space_id cross-space claim
+  refused); JARVIS builtin-wrapper-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/byte-format-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC byte.format
+  under the global_legacy envelope (payload
+  space_id/byte_format_space_id cross-space claim
+  refused); JARVIS byte-format-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/deep-research-tool-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC deep_research.tool
+  under the global_legacy envelope (payload
+  space_id/deep_research_tool_space_id cross-space claim
+  refused); JARVIS deep-research-tool-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/plugin-tool-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC plugin.tool
+  under the global_legacy envelope (payload
+  space_id/plugin_tool_space_id cross-space claim
+  refused); JARVIS plugin-tool-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/media-tool-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC media.tool
+  under the global_legacy envelope (payload
+  space_id/media_tool_space_id cross-space claim
+  refused); JARVIS media-tool-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/vad-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -4585,7 +4684,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e603d1ce6b8045ac4de1d1bcbc986c14`, 347617 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `422ac38b23dffe5ebbccd9b832ac3560`, 363499 bytes, verbatim)
 
 ````json
 {
@@ -8736,6 +8835,213 @@ SOFTWARE.
         "src/ai/knowledge/text.py"
       ],
       "wiring_status": "wired default on: knowledge-filetype judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated memory verdict)",
+      "jarvis_path": "src/dual_engine/memory_tool_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/memory_tool_judgement.py",
+        "sidecar/src/memory-tool-judgement.ts",
+        "src/ai/tools/builtin.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 193rd batch A (2026-12-22): memory-tool judgement (operation dispatch order, per-operation required-field gates and error selection, get found verdict, priority value/str form) moved to TS sole authority sidecar/src/memory-tool-judgement.ts (IPC memory.tool, global_legacy envelope); Python judgement in src/ai/tools/builtin.py MemoryTool deleted, adapter probes in old order and extracts typed facts only, operation and content/item/query text never cross IPC, working-memory execution stays Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/memory-tool-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/tools/builtin.py"
+      ],
+      "wiring_status": "wired default on: memory-tool judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated file verdict)",
+      "jarvis_path": "src/dual_engine/file_tool_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/file_tool_judgement.py",
+        "sidecar/src/file-tool-judgement.ts",
+        "src/ai/tools/builtin.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 194th batch A (2026-12-22): file-tool judgement (path-escape gate selection, operation dispatch order, per-operation gates and error selection, exists triple-probe form, list entry type/size form, exact size/max_size comparison) moved to TS sole authority sidecar/src/file-tool-judgement.ts (IPC file.tool, global_legacy envelope); Python judgement in src/ai/tools/builtin.py FileTool deleted, adapter probes in old order and extracts typed facts only, path and file content never cross IPC, filesystem execution stays Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/file-tool-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/tools/builtin.py"
+      ],
+      "wiring_status": "wired default on: file-tool judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated code-runner verdict)",
+      "jarvis_path": "src/dual_engine/code_runner_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/code_runner_judgement.py",
+        "sidecar/src/code-runner-judgement.ts",
+        "src/ai/tools/builtin.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 195th batch A (2026-12-22): code-runner judgement (timeout clamp selection evaluated twice, backend availability gate and reason fallback form, execution outcome dispatch with message fallback form, result form selection) moved to TS sole authority sidecar/src/code-runner-judgement.ts (IPC code.runner, global_legacy envelope); Python judgement in src/ai/tools/builtin.py CodeRunnerTool deleted, adapter probes in old order and extracts typed facts only, code/Space id/output never cross IPC, sandbox execution stays Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/code-runner-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/tools/builtin.py"
+      ],
+      "wiring_status": "wired default on: code-runner judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated research-tool verdict)",
+      "jarvis_path": "src/dual_engine/research_tool_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/research_tool_judgement.py",
+        "sidecar/src/research-tool-judgement.ts",
+        "src/ai/tools/builtin.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 196th batch A (2026-12-22): research-tool judgement (web enabled gate, report ok gate with error fallback form, knowledge available gate with reason fallback form for both knowledge tools) moved to TS sole authority sidecar/src/research-tool-judgement.ts (IPC research.tool, global_legacy envelope); Python judgement in src/ai/tools/builtin.py WebResearchTool/KnowledgeSearchTool/KnowledgeIngestTool deleted, adapters probe in old order and extract typed facts only, query/text/title/result content never cross IPC, web/knowledge retrieval stays Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/research-tool-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/tools/builtin.py"
+      ],
+      "wiring_status": "wired default on: research-tool judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated media-tool verdict)",
+      "jarvis_path": "src/dual_engine/media_tool_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/media_tool_judgement.py",
+        "sidecar/src/media-tool-judgement.ts",
+        "src/ai/tools/media_tools.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 197th batch A (2026-12-22): media-tool judgement (image prompt/size/explicit-out/seed/engine/fallback gates, video duration/range/source gates) moved to TS sole authority sidecar/src/media-tool-judgement.ts (IPC media.tool, global_legacy envelope); Python judgement in src/ai/tools/media_tools.py image_generate/video_generate deleted, adapter probes in old order staged and extracts typed facts only, prompt/path/engine text never cross IPC, path containment and generation stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/media-tool-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/tools/media_tools.py"
+      ],
+      "wiring_status": "wired default on: media-tool judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated plugin-tool verdict)",
+      "jarvis_path": "src/dual_engine/plugin_tool_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/plugin_tool_judgement.py",
+        "sidecar/src/plugin-tool-judgement.ts",
+        "src/ai/tools/plugin_tools.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 198th batch A (2026-12-22): plugin-tool judgement (seven plugin utility wrappers: fallback selection forms, operation/algorithm dispatch and allowlist gates, empty gates, float/int conversion gates, UUID version allowlist and generate failure form, slug max_length gate) moved to TS sole authority sidecar/src/plugin-tool-judgement.ts (IPC plugin.tool, global_legacy envelope); Python judgement in src/ai/tools/plugin_tools.py deleted, adapter probes in old order staged and extracts typed facts only, text/title/unit/timezone strings never cross IPC, plugin execution and JSON dumping stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/plugin-tool-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/tools/plugin_tools.py"
+      ],
+      "wiring_status": "wired default on: plugin-tool judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated builtin-wrapper verdict)",
+      "jarvis_path": "src/dual_engine/builtin_wrapper_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/builtin_wrapper_judgement.py",
+        "sidecar/src/builtin-wrapper-judgement.ts",
+        "src/ai/tools/plugin_tools.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 200th batch A (2026-12-22): builtin-wrapper judgement (calculate/knowledge_search/knowledge_ingest/web_search wrapper fallback selection forms, stripped empty gates with per-tool prompts, int(top_k/max_results) conversion gates, title strip-or-None form, result.ok outcome gate with per-tool failure prefixes) moved to TS sole authority sidecar/src/builtin-wrapper-judgement.ts (IPC builtin.wrapper, global_legacy envelope); Python judgement in src/ai/tools/plugin_tools.py deleted, adapter probes in old order staged and extracts typed facts only, expression/query/text/title strings never cross IPC, builtin execution and _dump stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/builtin-wrapper-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/tools/plugin_tools.py"
+      ],
+      "wiring_status": "wired default on: builtin-wrapper judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated byte-format verdict)",
+      "jarvis_path": "src/dual_engine/byte_format_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/byte_format_judgement.py",
+        "sidecar/src/byte-format-judgement.ts",
+        "src/common/byte_format.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 201st batch A (2026-12-22): byte-format judgement (decimals gate, finite non-negative value gate, 1024-base unit selection in the rich log-magnitude form, places selection, half-even fixed-point rendering) moved to TS sole authority sidecar/src/byte-format-judgement.ts (IPC byte.format, global_legacy envelope); Python judgement in src/common/byte_format.py deleted, adapter probes in old order staged and extracts typed facts only, error text refilled locally, rich no longer imported on this path, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/byte-format-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/byte_format.py"
+      ],
+      "wiring_status": "wired default on: byte-format judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated deep-research-tool verdict)",
+      "jarvis_path": "src/dual_engine/deep_research_tool_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/deep_research_tool_judgement.py",
+        "sidecar/src/deep-research-tool-judgement.ts",
+        "src/ai/tools/deep_research_tools.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 199th batch A (2026-12-22): deep-research-tool judgement (question/q fallback selection form, stripped empty gate, max_rounds/max_results int gates with failure defaults, report outcome status and error inclusion gate) moved to TS sole authority sidecar/src/deep-research-tool-judgement.ts (IPC deep_research.tool, global_legacy envelope); Python judgement in src/ai/tools/deep_research_tools.py deleted, adapter probes in old order staged and extracts typed facts only, question string never crosses IPC, orchestrator run and report formatting stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/deep-research-tool-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/tools/deep_research_tools.py"
+      ],
+      "wiring_status": "wired default on: deep-research-tool judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

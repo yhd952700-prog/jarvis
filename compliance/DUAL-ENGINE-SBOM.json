@@ -3049,6 +3049,141 @@
       "sbom_component_name": "paperclip/dual-engine-knowledge-filetype-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/tools/builtin.py MemoryTool Python judgement deleted (memory-tool judgement (operation dispatch order, per-operation required-field gates and error selection, get found verdict, priority value/str form) moved to TS sole authority; adapter probes in old order and extracts typed facts only, operation and content/item/query text never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-memory-tool-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS memory-tool judgement preserved (exact case-sensitive operation dispatch, add/get/search/remove required-field gates with list/clear ungated, get missing item reports found false, priority .value form when present else str form).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/memory-tool-judgement.ts (IPC memory.tool; Python adapter src/dual_engine/memory_tool_judgement.py + src/ai/tools/builtin.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-memory-tool-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/tools/builtin.py FileTool Python judgement deleted (file-tool judgement (path-escape gate selection, operation dispatch order, per-operation gates and error selection, exists triple-probe form, list entry type/size form, exact size/max_size comparison) moved to TS sole authority; adapter probes in old order and extracts typed facts only, path and file content never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-file-tool-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS file-tool judgement preserved (escape gate before dispatch, exact case-sensitive operation dispatch, read is-file before strict size gate, exists triple probe, delete neither-file-nor-dir reports deleted true).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/file-tool-judgement.ts (IPC file.tool; Python adapter src/dual_engine/file_tool_judgement.py + src/ai/tools/builtin.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-file-tool-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/tools/builtin.py CodeRunnerTool Python judgement deleted (code-runner judgement (timeout clamp selection evaluated twice, backend availability gate and reason fallback form, execution outcome dispatch with message fallback form, result form selection) moved to TS sole authority; adapter probes in old order and extracts typed facts only, code/Space id/output never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-code-runner-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS code-runner judgement preserved (timeout clamp max(1,int(timeout)) evaluated twice, unavailable reason falsy fallback, REJECTED-only disallowed prefix, error-or-status-value message fallback, falsy raw output unparsed and literal parse failure raw fallback).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/code-runner-judgement.ts (IPC code.runner; Python adapter src/dual_engine/code_runner_judgement.py + src/ai/tools/builtin.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-code-runner-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/tools/builtin.py WebResearchTool/KnowledgeSearchTool/KnowledgeIngestTool Python judgement deleted (research-tool judgement (web enabled gate, report ok gate with error fallback form, knowledge available gate with reason fallback form for both knowledge tools) moved to TS sole authority; adapters probe in old order and extract typed facts only, query/text/title/result content never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-research-tool-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS research-tool judgement preserved (disabled web search raises before any provider, failed report error iff truthy else literal no-source text, unavailable knowledge reason iff truthy else literal unavailable text for search and ingest alike, error/reason probe only on the failing branch).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/research-tool-judgement.ts (IPC research.tool; Python adapter src/dual_engine/research_tool_judgement.py + src/ai/tools/builtin.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-research-tool-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/tools/media_tools.py image_generate/video_generate Python judgement deleted (media-tool judgement (image prompt/size/explicit-out/seed/engine/fallback gates, video duration/range/source gates) moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, prompt/path/engine text never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-media-tool-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS media-tool judgement preserved (empty prompt fails before size probe, width before height, explicit-out before seed with resolution between, seed None stays None, falsy engine auto, truthy fallback_from included, NaN/inf/out-of-range duration fails range, image over prompt over empty source).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/media-tool-judgement.ts (IPC media.tool; Python adapter src/dual_engine/media_tool_judgement.py + src/ai/tools/media_tools.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-media-tool-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/tools/plugin_tools.py seven plugin utility wrappers Python judgement deleted (plugin-tool judgement (fallback selection forms, operation/algorithm dispatch and allowlist gates, empty gates, float/int conversion gates, UUID version allowlist and generate failure form, slug max_length gate) moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, text/title/unit/timezone strings never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-plugin-tool-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS plugin-tool judgement preserved (plugin loads before any argument probe, fallback probes primary before keyword, falsy operation/algorithm literal defaults then strip/lower, encode equality before decode, hash allowlist probes stop at first match, convert unit selections before missing gate, timezone now never probes time body, UUID coercion and allowlist share one error form and generate failure is the failure form, slug separator/case probed only after max_length passes).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/plugin-tool-judgement.ts (IPC plugin.tool; Python adapter src/dual_engine/plugin_tool_judgement.py + src/ai/tools/plugin_tools.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-plugin-tool-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/tools/plugin_tools.py four builtin wrappers Python judgement deleted (builtin-wrapper judgement (calculate/knowledge_search/knowledge_ingest/web_search wrapper fallback selection forms, stripped empty gates with per-tool prompts, int(top_k/max_results) conversion gates, title strip-or-None form, result.ok outcome gate with per-tool failure prefixes) moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, expression/query/text/title strings never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-builtin-wrapper-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS builtin-wrapper judgement preserved (fallback probes primary before keyword then str/strips selected body, stripped-empty returns per-tool prompt before int/title probes, tool instantiated before operand probes, int failure re-raised verbatim, stripped-empty title becomes None, result.ok accessed once selecting failure prefix or dump form).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/builtin-wrapper-judgement.ts (IPC builtin.wrapper; Python adapter src/dual_engine/builtin_wrapper_judgement.py + src/ai/tools/plugin_tools.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-builtin-wrapper-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/byte_format.py Python judgement deleted (byte-format judgement (decimals gate, finite non-negative value gate, 1024-base unit selection in the rich log-magnitude form, places selection, half-even fixed-point rendering) moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, error text refilled locally, core unavailable fails closed, rich no longer imported on this path)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-byte-format-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS byte-format judgement preserved (decimals gated before value probe, bool decimals/value rejected, huge int float() OverflowError verbatim, rich log magnitude so 2**50-1 picks PB and past EB/EiB raises IndexError form, integer_bytes zeroes B places only, half-even rendering on exact binary quotient).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/byte-format-judgement.ts (IPC byte.format; Python adapter src/dual_engine/byte_format_judgement.py + src/common/byte_format.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-byte-format-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/tools/deep_research_tools.py deep_research wrapper Python judgement deleted (deep-research-tool judgement (question/q fallback selection form, stripped empty gate, max_rounds/max_results int gates with failure defaults, report outcome status and error inclusion gate) moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, question string never crosses IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-deep-research-tool-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS deep-research-tool judgement preserved (question fallback probes primary before q keyword then strips selected body, stripped-empty fails before int gates, rounds probed before limit, int failure defaults 2/6, report.ok accessed three times in old order splitting status from error inclusion).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/deep-research-tool-judgement.ts (IPC deep_research.tool; Python adapter src/dual_engine/deep_research_tool_judgement.py + src/ai/tools/deep_research_tools.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-deep-research-tool-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

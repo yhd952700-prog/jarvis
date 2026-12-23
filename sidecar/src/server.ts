@@ -231,6 +231,15 @@ import { dispatchSkillFrontmatter } from "./skill-frontmatter-judgement.ts";
 import { dispatchNameClean } from "./name-clean-judgement.ts";
 import { dispatchDatetimeTool } from "./datetime-tool-judgement.ts";
 import { dispatchKnowledgeFiletype } from "./knowledge-filetype-judgement.ts";
+import { dispatchMemoryTool } from "./memory-tool-judgement.ts";
+import { dispatchFileTool } from "./file-tool-judgement.ts";
+import { dispatchCodeRunner } from "./code-runner-judgement.ts";
+import { dispatchResearchTool } from "./research-tool-judgement.ts";
+import { dispatchMediaTool } from "./media-tool-judgement.ts";
+import { dispatchPluginTool } from "./plugin-tool-judgement.ts";
+import { dispatchDeepResearchTool } from "./deep-research-tool-judgement.ts";
+import { dispatchBuiltinWrapper } from "./builtin-wrapper-judgement.ts";
+import { dispatchByteFormat } from "./byte-format-judgement.ts";
 import { dispatchVad } from "./vad-judgement.ts";
 import { dispatchStt } from "./stt-judgement.ts";
 import { dispatchTaskPriority } from "./task-priority-judgement.ts";
@@ -699,6 +708,15 @@ async function dispatch(
     case "name.clean":
     case "datetime.tool":
     case "knowledge.filetype":
+    case "memory.tool":
+    case "file.tool":
+    case "code.runner":
+    case "research.tool":
+    case "media.tool":
+    case "plugin.tool":
+    case "deep_research.tool":
+    case "builtin.wrapper":
+    case "byte.format":
     case "voice.vad":
     case "voice.stt":
     case "task.priority":
@@ -1805,6 +1823,60 @@ async function dispatch(
                                               })
                                           : method === "knowledge.filetype"
                                             ? dispatchKnowledgeFiletype({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "memory.tool"
+                                            ? dispatchMemoryTool({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "file.tool"
+                                            ? dispatchFileTool({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "code.runner"
+                                            ? dispatchCodeRunner({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "research.tool"
+                                            ? dispatchResearchTool({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "media.tool"
+                                            ? dispatchMediaTool({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "plugin.tool"
+                                            ? dispatchPluginTool({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "deep_research.tool"
+                                            ? dispatchDeepResearchTool({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "builtin.wrapper"
+                                            ? dispatchBuiltinWrapper({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "byte.format"
+                                            ? dispatchByteFormat({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -360,11 +360,14 @@ def test_msg_non_ole_fails_closed():
 
 
 def test_enterprise_kb_delegates_new_formats(tmp_path):
-    from src.ai.knowledge.text import SUPPORTED_SUFFIXES, extract_content
+    from src.ai.knowledge.text import extract_content, supported_types
 
+    # 支持集判定唯一权威是 TS 核心（dual 192A 删 Python
+    # SUPPORTED_SUFFIXES）；supported_types() 回无点后缀名。
+    supported = supported_types()
     for suffix in (".xlsx", ".pptx", ".odt", ".ods", ".odp", ".csv",
                    ".eml", ".msg"):
-        assert suffix in SUPPORTED_SUFFIXES
+        assert suffix.lstrip(".") in supported
     deck = tmp_path / "deck.pptx"
     deck.write_bytes(pptx_bytes())
     content = extract_content(deck, "deck.pptx")

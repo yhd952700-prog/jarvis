@@ -1173,6 +1173,144 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\AIMP"
     StrCpy $R0 1
   ${EndIf}
+  ; 文件管理器数据根精确同拒（第一百九十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\GHISLER（Total Commander 配置与插件设置）、
+  ; $R3\XYplorer（配置、目录与会话状态）、
+  ; $R3\doublecmd（Double Commander 配置与历史）与
+  ; $R3\GPSoftware（Directory Opus 配置树）本身三面零
+  ; 覆盖——卸载 RMDir /r 连带删文件管理器设置、
+  ; 目录、历史与会话状态，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\GHISLER"
+  ${OrIf} ${DIR} == "$R3\XYplorer"
+  ${OrIf} ${DIR} == "$R3\doublecmd"
+  ${OrIf} ${DIR} == "$R3\GPSoftware"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 压缩工具数据根精确同拒（第一百九十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\WinRAR（配置、主题与注册密钥）、
+  ; $R3\PeaZip（配置与书签）、
+  ; $R3\Bandizip（配置与历史）与
+  ; $R3\IZArc（配置与收藏）本身三面零
+  ; 覆盖——卸载 RMDir /r 连带删压缩工具设置、
+  ; 书签、历史与注册数据，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\WinRAR"
+  ${OrIf} ${DIR} == "$R3\PeaZip"
+  ${OrIf} ${DIR} == "$R3\Bandizip"
+  ${OrIf} ${DIR} == "$R3\IZArc"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 桌面效率工具数据根精确同拒（第一百九十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Everything（搜索索引与配置）、
+  ; $R3\Listary（启动器配置与历史）、
+  ; $R3\Ditto（剪贴板历史数据库）与
+  ; $R3\Greenshot（截图配置与历史）本身三面零
+  ; 覆盖——卸载 RMDir /r 连带删搜索索引、启动器与
+  ; 截图历史及剪贴板历史数据库，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\Everything"
+  ${OrIf} ${DIR} == "$R3\Listary"
+  ${OrIf} ${DIR} == "$R3\Ditto"
+  ${OrIf} ${DIR} == "$R3\Greenshot"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 远程连接工具数据根精确同拒（第一百九十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\FileZilla（站点管理器条目、最近服务器与设置）、
+  ; $R3\Cyberduck（书签、历史与连接配置）、
+  ; $R3\mRemoteNG（连接树 confCons.xml 与已存凭据）与
+  ; $R3\Termius（主机、密钥、身份与片段库）本身三面零
+  ; 覆盖——卸载 RMDir /r 连带删已存站点、书签、连接树
+  ; 与主机密钥库，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\FileZilla"
+  ${OrIf} ${DIR} == "$R3\Cyberduck"
+  ${OrIf} ${DIR} == "$R3\mRemoteNG"
+  ${OrIf} ${DIR} == "$R3\Termius"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 切片工具数据根精确同拒（第一百九十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\PrusaSlicer（打印机、耗材与打印预设及快照）、
+  ; $R3\BambuStudio（用户预设与 BambuStudio.conf）、
+  ; $R3\OrcaSlicer（用户预设与 OrcaSlicer.conf）与
+  ; $R3\cura（UltiMaker Cura 按版本配置、材料与质量
+  ; 预设）本身三面零覆盖——卸载 RMDir /r 连带删调校
+  ; 好的打印机、耗材与工艺预设，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\PrusaSlicer"
+  ${OrIf} ${DIR} == "$R3\BambuStudio"
+  ${OrIf} ${DIR} == "$R3\OrcaSlicer"
+  ${OrIf} ${DIR} == "$R3\cura"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 音频制作工具数据根精确同拒（第一百九十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\REAPER（配置、FX 链、键位与模板）、
+  ; $R3\Ableton（Live 各版本偏好、模板与撤销历史）、
+  ; $R3\Steinberg（Cubase 等程序设置与预设）与
+  ; $R3\PreSonus（Studio One 各版本设置与许可）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删调校好的
+  ; 音频/MIDI 设置、预设与模板，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\REAPER"
+  ${OrIf} ${DIR} == "$R3\Ableton"
+  ${OrIf} ${DIR} == "$R3\Steinberg"
+  ${OrIf} ${DIR} == "$R3\PreSonus"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 工程设计工具数据根精确同拒（第一百九十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\FreeCAD（user.cfg/system.cfg、宏与工作台）、
+  ; $R3\QGIS（QGIS3 用户配置档、插件、模板与处理
+  ; 模型）、$R3\SketchUp（各版本模板、材质、样式、
+  ; 组件与插件）与 $R3\kicad（各版本设置与全局
+  ; 符号/封装库表）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删调校好的设计设置、配置档、模板与库表，
+  ; 再无恢复。精确相等即拒；专用子目录照常放行。
+  ; $R3 空串不误拒。
+  ${If} ${DIR} == "$R3\FreeCAD"
+  ${OrIf} ${DIR} == "$R3\QGIS"
+  ${OrIf} ${DIR} == "$R3\SketchUp"
+  ${OrIf} ${DIR} == "$R3\kicad"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 数据库工具数据根精确同拒（第二百批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\DBeaverData（DBeaver 工作区：项目连接配置、
+  ; 脚本、图与驱动）、$R3\pgAdmin（pgadmin4.db
+  ; 服务器登记/设置与日志）、$R3\MongoDB Compass
+  ; （收藏连接、查询历史与保存聚合）与
+  ; $R3\HeidiSQL（tabs.ini 标签恢复、Backups 与
+  ; Sessionlogs）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删数据库连接配置、脚本与查询历史，再无
+  ; 恢复。精确相等即拒；专用子目录照常放行。
+  ; $R3 空串不误拒。
+  ${If} ${DIR} == "$R3\DBeaverData"
+  ${OrIf} ${DIR} == "$R3\pgAdmin"
+  ${OrIf} ${DIR} == "$R3\MongoDB Compass"
+  ${OrIf} ${DIR} == "$R3\HeidiSQL"
+    StrCpy $R0 1
+  ${EndIf}
+  ; API 测试工具数据根精确同拒（第二百零一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Postman（集合、工作区与请求历史）、
+  ; $R3\Insomnia（工作区、请求集合与环境配置）、
+  ; $R3\Apifox（项目、接口集合与环境配置）与
+  ; $R3\Bruno（集合偏好、请求历史与环境配置）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删接口集合、
+  ; 环境配置与请求历史，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\Postman"
+  ${OrIf} ${DIR} == "$R3\Insomnia"
+  ${OrIf} ${DIR} == "$R3\Apifox"
+  ${OrIf} ${DIR} == "$R3\Bruno"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"
