@@ -80,6 +80,7 @@ def test_file_card_legacy_fallback_and_honest_errors():
     assert 'st.scope.area==="shared"&&st.scope.space_role==="viewer"' in INDEX
     # 404 中文如实提示（非成员与不存在同形，不泄漏），原型不造假
     assert "你不是这个空间的成员" in INDEX
-    assert "原型模式未连接后端，文件区未读取，不显示假数据" in INDEX
+    # ci-ap 2026-12-23: 文案演进（770b31027 Hughes 批准「原型模式未连接后端」→「还没连接后端」），诚实语义不变：未连后端明示、文件区未读取、不显示假数据。
+    assert "还没连接后端，文件区未读取，不显示假数据。" in INDEX
     # p35e 文件搜索带当前 Space 提示
     assert "A.searchFiles(q,10,curSpaceId())" in INDEX

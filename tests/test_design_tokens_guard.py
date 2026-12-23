@@ -32,7 +32,8 @@ LEGACY_UNDEFINED_VARS = {"--accent", "--bg", "--border", "--card",
 # growth fails. Tokenizing the定版 CSS itself is UI-owner work.
 LEGACY_LITERAL_COLORS_MAX = 23
 LEGACY_LITERAL_RGBA_MAX = 7
-LEGACY_LITERAL_SPACING_MAX = {"padding": 19, "margin": 13, "gap": 8,
+# ci-ap 2026-12-23: margin/gap 字面 px 全量令牌化（同 px 同形，14/11 -> 0），天花板随真减下调至 0，防回潮。
+LEGACY_LITERAL_SPACING_MAX = {"padding": 19, "margin": 0, "gap": 0,
                               "border-radius": 13, "font-size": 24,
                               "line-height": 0}
 LEGACY_FALLBACK_HEX_MAX = 13
@@ -52,7 +53,8 @@ LEGACY_FRONTEND_LITERAL_MAX = {
 # Inline <svg> outside icons.tsx: command-palette search glyph only.
 LEGACY_INLINE_SVG_FILES = {"command-palette-island.tsx"}
 # Host-page inline <svg> in static HTML (menu buttons etc.), frozen count.
-LEGACY_HOST_SVG_MAX = 14
+# ci-ap 2026-12-23: 8 处相同汉堡图标收单源 DOM 注入，宿主内联 svg 16 -> 8，天花板随真减下调。
+LEGACY_HOST_SVG_MAX = 8
 # Third-party brand colors in APPS data table are data, not design tokens.
 BRAND_DATA_MARKERS = ("const APPS=", "const APP_ICONS=")
 
