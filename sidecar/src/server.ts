@@ -229,6 +229,8 @@ import { dispatchSessionLifecycle } from "./session-lifecycle-judgement.ts";
 import { dispatchBrand } from "./brand-judgement.ts";
 import { dispatchSkillFrontmatter } from "./skill-frontmatter-judgement.ts";
 import { dispatchNameClean } from "./name-clean-judgement.ts";
+import { dispatchDatetimeTool } from "./datetime-tool-judgement.ts";
+import { dispatchKnowledgeFiletype } from "./knowledge-filetype-judgement.ts";
 import { dispatchVad } from "./vad-judgement.ts";
 import { dispatchStt } from "./stt-judgement.ts";
 import { dispatchTaskPriority } from "./task-priority-judgement.ts";
@@ -695,6 +697,8 @@ async function dispatch(
     case "brand.judgement":
     case "skill.frontmatter":
     case "name.clean":
+    case "datetime.tool":
+    case "knowledge.filetype":
     case "voice.vad":
     case "voice.stt":
     case "task.priority":
@@ -1789,6 +1793,18 @@ async function dispatch(
                                               })
                                           : method === "name.clean"
                                             ? dispatchNameClean({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "datetime.tool"
+                                            ? dispatchDatetimeTool({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "knowledge.filetype"
+                                            ? dispatchKnowledgeFiletype({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

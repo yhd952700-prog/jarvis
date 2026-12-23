@@ -24,9 +24,6 @@ from src.common.search_tokens import query_terms as _common_query_terms
 from src.common.search_tokens import segment_text as _common_segment_text
 from src.common.search_tokens import token_runs as _token_runs
 from src.knowledge.chunker import chunk_document_structured
-from src.knowledge.extractors import (
-    SUPPORTED_SUFFIXES as _EXTRACTOR_SUFFIXES,
-)
 from src.knowledge.extractors import ExtractionError, extract_document
 
 #: 文档提取单一出口：src/knowledge/extractors.extract_document
@@ -34,33 +31,14 @@ from src.knowledge.extractors import ExtractionError, extract_document
 #: 本模块此前手写的 zip/XML XLSX 解析与 CSV 读取已删，不留第二解析器）。
 #: 图片是唯一本地分支：企业库只索引文件名/尺寸/人工说明，不做 OCR
 #: （与通用知识库的图片 OCR 入库是两种产品口径，元数据 ocr=False 明示）。
-IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
-DELEGATED_SUFFIXES = frozenset(_EXTRACTOR_SUFFIXES) - IMAGE_SUFFIXES
-
-SUPPORTED_SUFFIXES = DELEGATED_SUFFIXES | IMAGE_SUFFIXES
-
-_MIME_BY_SUFFIX = {
-    ".pdf": "application/pdf",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ".odt": "application/vnd.oasis.opendocument.text",
-    ".ods": "application/vnd.oasis.opendocument.spreadsheet",
-    ".odp": "application/vnd.oasis.opendocument.presentation",
-    ".eml": "message/rfc822",
-    ".msg": "application/vnd.ms-outlook",
-    ".txt": "text/plain",
-    ".md": "text/markdown",
-    ".csv": "text/csv",
-    ".html": "text/html",
-    ".htm": "text/html",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-    ".bmp": "image/bmp",
-}
+# 文件类型判定唯一权威：TS 核心
+# sidecar/src/knowledge-filetype-judgement.ts（双引擎
+# 192A，IPC knowledge.filetype，global_legacy 信封）。
+# 后缀到 MIME 映射、支持集门与错误选取、delegated/
+# image/防御分支选取、支持类型列表全在 TS；本模块只
+# 做后缀探针（Path(filename).suffix.lower()）与提取
+# 执行，文件名原文不进 IPC，只传后缀。核心不可用
+# fail-closed，绝不编造文件类型判定。
 
 # 分词唯一权威：src/common/search_tokens.py（regex Unicode 脚本判定，
 # 全球扩展第二十三批分片 A 删手写 _CJK_RE/_WORD_RE/_TOKEN_RE）。
@@ -92,23 +70,50 @@ class ExtractedContent:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
 
+def _filetype_verdict(suffix: str) -> dict[str, Any]:
+    from src.dual_engine.knowledge_filetype_judgement import judge
+
+    return judge(
+        "knowledge_filetype_judgement",
+        {"phase": "classify", "suffix": suffix if isinstance(suffix, str) else ""},
+    )
+
+
+def filetype_action(filename: str) -> str:
+    """TS 判定动作：delegated / image / unsupported。"""
+    return str(_filetype_verdict(suffix_of(filename))["action"])
+
+
+def supported_types() -> list[str]:
+    from src.dual_engine.knowledge_filetype_judgement import judge
+
+    verdict = judge(
+        "knowledge_filetype_judgement", {"phase": "supported"})
+    return list(verdict["supported_types"])
+
+
 def mime_for(filename: str) -> str:
-    return _MIME_BY_SUFFIX.get(Path(filename).suffix.lower(), "application/octet-stream")
+    return str(_filetype_verdict(suffix_of(filename))["mime"])
 
 
 def suffix_of(filename: str) -> str:
     return Path(filename).suffix.lower()
 
 
+def _raise_unsupported(suffix: str, verdict: dict[str, Any]) -> None:
+    supported = " / ".join(verdict["supported"])
+    raise TextExtractionError(
+        f"不支持的文件类型：{suffix or '未知后缀'}；支持 {supported}",
+        code="unsupported_file_type",
+        status=415,
+    )
+
+
 def validate_suffix(filename: str) -> None:
     suffix = suffix_of(filename)
-    if suffix not in SUPPORTED_SUFFIXES:
-        supported = " / ".join(sorted(SUPPORTED_SUFFIXES))
-        raise TextExtractionError(
-            f"不支持的文件类型：{suffix or '未知后缀'}；支持 {supported}",
-            code="unsupported_file_type",
-            status=415,
-        )
+    verdict = _filetype_verdict(suffix)
+    if verdict["action"] == "unsupported":
+        _raise_unsupported(suffix, verdict)
 
 
 def extract_content(
@@ -120,8 +125,10 @@ def extract_content(
 ) -> ExtractedContent:
     """按后缀提取可检索文本。图片没有 OCR，只索引文件名/尺寸/人工说明。"""
     suffix = suffix_of(filename)
-    validate_suffix(filename)
-    if suffix in DELEGATED_SUFFIXES:
+    verdict = _filetype_verdict(suffix)
+    if verdict["action"] == "unsupported":
+        _raise_unsupported(suffix, verdict)
+    if verdict["action"] == "delegated":
         try:
             extracted = extract_document(
                 path, filename, allow_low_quality=allow_low_quality
@@ -138,7 +145,7 @@ def extract_content(
             page_count=extracted.page_count,
             metadata=dict(extracted.metadata or {}),
         )
-    if suffix in IMAGE_SUFFIXES:
+    if verdict["action"] == "image":
         data = path.read_bytes()
         width, height = _image_size(data)
         lines = [f"图片文件：{filename}"]
@@ -154,7 +161,7 @@ def extract_content(
             text_source="image_metadata",
             metadata={"width": width, "height": height, "ocr": False},
         )
-    # validate_suffix 已覆盖全部后缀，这里只是防御性兜底。
+    # TS 判定已覆盖全部后缀，这里只是防御性兜底。
     raise TextExtractionError("不支持的文件类型", code="unsupported_file_type", status=415)
 
 

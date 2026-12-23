@@ -29,6 +29,9 @@ on:
       - "src/brand.py"
       - "src/common/skill_frontmatter.py"
       - "src/common/name_clean.py"
+      - "src/ai/tools/builtin.py"
+      - "src/ai/knowledge/text.py"
+      - "src/ai/knowledge/service.py"
       - "src/voice/vad.py"
       - "src/voice/stt.py"
       - "src/common/task_priority.py"
@@ -297,6 +300,9 @@ on:
       - "src/brand.py"
       - "src/common/skill_frontmatter.py"
       - "src/common/name_clean.py"
+      - "src/ai/tools/builtin.py"
+      - "src/ai/knowledge/text.py"
+      - "src/ai/knowledge/service.py"
       - "src/voice/vad.py"
       - "src/voice/stt.py"
       - "src/common/task_priority.py"
@@ -796,6 +802,8 @@ jobs:
             tests/test_dual_engine_brand.py \
             tests/test_dual_engine_skill_frontmatter.py \
             tests/test_dual_engine_name_clean.py \
+            tests/test_dual_engine_datetime_tool.py \
+            tests/test_dual_engine_knowledge_filetype.py \
             tests/test_dual_engine_vad.py \
             tests/test_dual_engine_stt.py \
             tests/test_dual_engine_task_priority.py \

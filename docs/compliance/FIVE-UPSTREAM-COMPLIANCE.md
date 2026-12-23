@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `cb902328b8f2798ef1301b544662a147`, 147974 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d6bc01aa5c7952db1bae4fcc786e2f77`, 149140 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4495,6 +4495,28 @@ SOFTWARE.
   refused); JARVIS name-clean-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/datetime-tool-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC datetime.tool
+  under the global_legacy envelope (payload
+  space_id/datetime_tool_space_id cross-space claim
+  refused); JARVIS datetime-tool-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/knowledge-filetype-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC knowledge.filetype
+  under the global_legacy envelope (payload
+  space_id/knowledge_filetype_space_id cross-space claim
+  refused); JARVIS knowledge-filetype-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/vad-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -4563,7 +4585,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3fa2e0a2154cef28639cc2fbebca104e`, 344146 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e603d1ce6b8045ac4de1d1bcbc986c14`, 347617 bytes, verbatim)
 
 ````json
 {
@@ -8667,6 +8689,53 @@ SOFTWARE.
         "src/common/name_clean.py"
       ],
       "wiring_status": "wired default on: required-name clean judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated datetime verdict)",
+      "jarvis_path": "src/dual_engine/datetime_tool_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/datetime_tool_judgement.py",
+        "sidecar/src/datetime-tool-judgement.ts",
+        "src/ai/tools/builtin.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 191st batch A (2026-12-22): datetime-tool judgement (operation dispatch order, missing-date use-now decision, diff/parse required gates and error selection, diff direction) moved to TS sole authority sidecar/src/datetime-tool-judgement.ts (IPC datetime.tool, global_legacy envelope); Python judgement in src/ai/tools/builtin.py DateTimeTool deleted, adapter probes in old order and extracts typed facts only, operation and date text never cross IPC, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/datetime-tool-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/tools/builtin.py"
+      ],
+      "wiring_status": "wired default on: datetime-tool judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated file-type verdict)",
+      "jarvis_path": "src/dual_engine/knowledge_filetype_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/knowledge_filetype_judgement.py",
+        "sidecar/src/knowledge-filetype-judgement.ts",
+        "src/ai/knowledge/text.py",
+        "src/ai/knowledge/service.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 192nd batch A (2026-12-22): knowledge file-type judgement (suffix to MIME mapping and unknown fallback, supported-suffix gate and error selection, delegated/image/defensive extraction branch, supported type list) moved to TS sole authority sidecar/src/knowledge-filetype-judgement.ts (IPC knowledge.filetype, global_legacy envelope); Python judgement in src/ai/knowledge/text.py and service.py deleted, adapter probes suffix locally and passes suffix only, filename never crosses IPC, extraction/image-size/tokenising stay Python data plane, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/knowledge-filetype-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/knowledge/text.py"
+      ],
+      "wiring_status": "wired default on: knowledge-filetype judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

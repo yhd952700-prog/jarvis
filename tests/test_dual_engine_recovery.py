@@ -20309,3 +20309,245 @@ def test_group_verdict_survives_transient_entry_failure(
         if root.poll() is None:
             root.kill()
             root.wait(timeout=5)
+
+
+def test_group_verdict_survives_transient_snapshot_failure(
+        monkeypatch):
+    # 191B: 187B guarded the signal's descendant
+    # snapshot and 190B the verdict scans' per-entry
+    # reads, but the verdict core's own snapshot reads
+    # stayed bare: _process_group_alive's refresh gate
+    # and _descendants_alive's entry. A transient
+    # snapshot failure at the gate raised the whole
+    # verdict and kept the 85B/88B capture refresh
+    # from running at all -- an in-group grandchild
+    # could spawn a setsid descendant and exit inside
+    # the failure window, after which the healed
+    # verdict read clean beside the orphan (the 190B
+    # root-reuse gate's twin). Doubt reads alive, the
+    # refresh still runs, and a healed verdict still
+    # reads the true clean. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    watched = [None]
+    snapshot_failures = [0]
+    snapshot_interrupt = [False]
+
+    def flaky_snapshot(cls, proc):
+        if proc is watched[0] and snapshot_interrupt[0]:
+            snapshot_interrupt[0] = False
+            raise KeyboardInterrupt(
+                "injected snapshot interruption")
+        if proc is watched[0] and snapshot_failures[0] > 0:
+            snapshot_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient snapshot failure")
+        return real_snapshot(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_descendant_snapshot",
+        classmethod(flaky_snapshot))
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time;"
+         "s = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)']);"
+         "print(s.pid, flush=True);"
+         "time.sleep(60)"],
+        stdout=subprocess.PIPE, text=True,
+        start_new_session=True)
+    grandchild_pid = int(root.stdout.readline().split()[0])
+    watched[0] = root
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids():
+        return {
+            pid for pid, _start
+            in real_snapshot(SidecarSupervisor, root)}
+
+    try:
+        SidecarSupervisor._pin_root_identity(root)
+        os.kill(root.pid, signal.SIGKILL)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert not pid_dead(grandchild_pid)
+        # Refresh-gate face: the gate's snapshot read
+        # fails once over an empty snapshot; doubt
+        # still runs the capture refresh, which
+        # records the in-group grandchild, and the
+        # verdict reads alive instead of raising
+        # before the refresh.
+        root._descendants = set()
+        snapshot_failures[0] = 1
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        assert grandchild_pid in captured_pids()
+        # Descendant face: the snapshot read fails
+        # persistently; the descendant verdict reads
+        # doubt as alive, never clean, and the group
+        # verdict stands the same way.
+        snapshot_failures[0] = 1000
+        assert SidecarSupervisor._descendants_alive(
+            root) is True
+        assert SidecarSupervisor._process_group_alive(
+            root) is True
+        snapshot_failures[0] = 0
+        assert grandchild_pid in captured_pids()
+        # Interruption face: a BaseException snapshot
+        # failure is not doubt to swallow.
+        snapshot_interrupt[0] = True
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor._descendants_alive(root)
+        # Clean face: grandchild dead and the group
+        # empty, one last transient gate failure still
+        # refreshes and the healed verdict reads the
+        # true clean instead of wedging on doubt.
+        os.kill(grandchild_pid, signal.SIGKILL)
+        assert wait_until(
+            lambda: pid_dead(grandchild_pid), timeout_s=5.0)
+        snapshot_failures[0] = 1
+        assert SidecarSupervisor._process_group_alive(
+            root) is False
+        assert grandchild_pid not in captured_pids()
+    finally:
+        snapshot_failures[0] = 0
+        snapshot_interrupt[0] = False
+        monkeypatch.undo()
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(grandchild_pid, signal.SIGKILL)
+        if root.poll() is None:
+            root.kill()
+            root.wait(timeout=5)
+
+
+def test_capture_survives_transient_snapshot_failure(
+        monkeypatch):
+    # 192B: 187B guarded the signal's descendant
+    # snapshot and 191B the verdict core's two, but
+    # the capture scan's own snapshot read stayed
+    # bare. A transient failure there aborted the
+    # whole scan before anything it had already
+    # measured was recorded: on the pre-signal face
+    # the best-effort wrapper swallowed it, the
+    # group signal still went out, the root died,
+    # the ppid chain broke, and a setsid descendant
+    # the scan would have recorded from the live
+    # root lived on beside the clean kill, owned by
+    # nobody. Snapshot doubt skips only this pass's
+    # captured-root walk; the root/group scan still
+    # records, the held captured set is not wiped,
+    # and a healed scan walks the captured roots
+    # again. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    watched = [None]
+    snapshot_failures = [0]
+    snapshot_interrupt = [False]
+
+    def flaky_snapshot(cls, proc):
+        if proc is watched[0] and snapshot_interrupt[0]:
+            snapshot_interrupt[0] = False
+            raise KeyboardInterrupt(
+                "injected snapshot interruption")
+        if proc is watched[0] and snapshot_failures[0] > 0:
+            snapshot_failures[0] -= 1
+            raise RuntimeError(
+                "injected transient snapshot failure")
+        return real_snapshot(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_descendant_snapshot",
+        classmethod(flaky_snapshot))
+    root = subprocess.Popen(
+        [sys.executable, "-c",
+         "import subprocess, sys, time;"
+         "s = subprocess.Popen([sys.executable, '-c',"
+         " 'import time; time.sleep(60)'],"
+         " start_new_session=True);"
+         "print(s.pid, flush=True);"
+         "time.sleep(60)"],
+        stdout=subprocess.PIPE, text=True,
+        start_new_session=True)
+    grandchild_pid = int(root.stdout.readline().split()[0])
+    watched[0] = root
+
+    def pid_dead(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        parsed = real_stat(pid)
+        return parsed is None or parsed[0] in ("Z", "X", "x")
+
+    def captured_pids():
+        return {
+            pid for pid, _start
+            in real_snapshot(SidecarSupervisor, root)}
+
+    try:
+        SidecarSupervisor._pin_root_identity(root)
+        assert not pid_dead(grandchild_pid)
+        # Capture face: the scan's snapshot read fails
+        # once over an empty held set; the scan still
+        # records the setsid grandchild from the live
+        # root instead of raising and recording
+        # nothing.
+        root._descendants = set()
+        snapshot_failures[0] = 1
+        SidecarSupervisor._capture_descendants(root)
+        assert grandchild_pid in captured_pids()
+        # Held-set face: a failing snapshot read does
+        # not wipe the captured set it could not
+        # enumerate; the live grandchild stays
+        # captured for the sweep.
+        snapshot_failures[0] = 1
+        SidecarSupervisor._capture_descendants(root)
+        assert grandchild_pid in captured_pids()
+        # Interruption face: a BaseException snapshot
+        # failure is not doubt to swallow.
+        snapshot_interrupt[0] = True
+        with pytest.raises(KeyboardInterrupt):
+            SidecarSupervisor._capture_descendants(root)
+        # Pre-signal face: reset the held set, fail
+        # the pre-signal capture's snapshot read once,
+        # and signal the group. The capture still
+        # records the setsid grandchild, so the
+        # signal's own snapshot read reaches it
+        # individually; without the guard the capture
+        # aborted, the group signal killed only the
+        # root, and the grandchild survived the kill
+        # as an unowned orphan.
+        root._descendants = set()
+        snapshot_failures[0] = 1
+        SidecarSupervisor._signal_process_group(
+            root, signal.SIGKILL)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert wait_until(
+            lambda: pid_dead(grandchild_pid), timeout_s=5.0)
+    finally:
+        snapshot_failures[0] = 0
+        snapshot_interrupt[0] = False
+        monkeypatch.undo()
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(grandchild_pid, signal.SIGKILL)
+        if root.poll() is None:
+            root.kill()
+            root.wait(timeout=5)

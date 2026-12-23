@@ -4460,3 +4460,45 @@ def _name_clean_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _datetime_tool_ts_core(monkeypatch):
+    """Datetime-tool judgement sole authority is
+    the TS core (dual191 A): inject the explicit
+    resident test transport so datetime-tool tests
+    judge through
+    sidecar/src/datetime-tool-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.datetime_tool_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _knowledge_filetype_ts_core(monkeypatch):
+    """Knowledge-filetype judgement sole authority is
+    the TS core (dual192 A): inject the explicit
+    resident test transport so knowledge filetype tests
+    judge through
+    sidecar/src/knowledge-filetype-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.knowledge_filetype_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

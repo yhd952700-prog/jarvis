@@ -3019,6 +3019,36 @@
       "sbom_component_name": "paperclip/dual-engine-name-clean-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/tools/builtin.py DateTimeTool Python judgement deleted (datetime-tool judgement (operation dispatch order, missing-date use-now decision, diff/parse required gates and error selection, diff direction) moved to TS sole authority; adapter probes in old order and extracts typed facts only, operation and date text never cross IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-datetime-tool-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS datetime-tool judgement preserved (exact case-sensitive operation dispatch in old elif order, format/add_days missing date uses now, diff/parse required gates with own error texts, diff direction reads diff.days only so same-day time diff is same).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/datetime-tool-judgement.ts (IPC datetime.tool; Python adapter src/dual_engine/datetime_tool_judgement.py + src/ai/tools/builtin.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-datetime-tool-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/knowledge/text.py + service.py Python judgement deleted (knowledge file-type judgement (suffix to MIME mapping and unknown fallback, supported-suffix gate and error selection, delegated/image/defensive extraction branch, supported type list) moved to TS sole authority; adapter probes suffix locally and passes suffix only, filename never crosses IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-knowledge-filetype-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS knowledge file-type judgement preserved (.gif image branch without OCR, .htm/.html both delegate text/html, unknown/empty suffix unsupported with octet-stream MIME fallback).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/knowledge-filetype-judgement.ts (IPC knowledge.filetype; Python adapter src/dual_engine/knowledge_filetype_judgement.py + src/ai/knowledge/text.py + src/ai/knowledge/service.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-knowledge-filetype-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     }
   ],
   "date": "2026-12-19",

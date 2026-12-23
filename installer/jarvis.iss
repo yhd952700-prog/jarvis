@@ -2834,6 +2834,44 @@ begin
       '\Element') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Spotify') or
+    { 下载客户端数据根精确同拒（第一百九十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\qBittorrent
+      （qBittorrent.ini 设置与 RSS）、
+      %APPDATA%\uTorrent（settings.dat、resume.dat、
+      dht.dat、rss.dat 与已载 .torrent 文件）、
+      %APPDATA%\BitTorrent（settings.dat、resume.dat、
+      dht.dat 与 rss.dat）与 %APPDATA%\deluge
+      （core.conf、auth、state 内 .torrent 文件与
+      plugins）本身三面零覆盖——卸载递归删连带删下载
+      客户端设置、续传状态、种子元数据与插件，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\qBittorrent') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\uTorrent') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\BitTorrent') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\deluge') or
+    { 媒体播放器数据根精确同拒（第一百九十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\foobar2000
+      （配置、播放列表与媒体库）、%APPDATA%\Kodi
+      （userdata 设置、插件与数据库）、
+      %APPDATA%\mpv（mpv.conf 与续播记录）与
+      %APPDATA%\AIMP（设置与播放列表）本身三面零
+      覆盖——卸载递归删连带删媒体播放器设置、播放
+      列表、媒体库数据与续播状态，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\foobar2000') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Kodi') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\mpv') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\AIMP') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -3868,6 +3906,44 @@ begin
       '\Element') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Spotify') or
+    { 下载客户端数据根精确同拒（第一百九十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\qBittorrent
+      （qBittorrent.ini 设置与 RSS）、
+      %APPDATA%\uTorrent（settings.dat、resume.dat、
+      dht.dat、rss.dat 与已载 .torrent 文件）、
+      %APPDATA%\BitTorrent（settings.dat、resume.dat、
+      dht.dat 与 rss.dat）与 %APPDATA%\deluge
+      （core.conf、auth、state 内 .torrent 文件与
+      plugins）本身三面零覆盖——卸载递归删连带删下载
+      客户端设置、续传状态、种子元数据与插件，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\qBittorrent') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\uTorrent') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\BitTorrent') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\deluge') or
+    { 媒体播放器数据根精确同拒（第一百九十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\foobar2000
+      （配置、播放列表与媒体库）、%APPDATA%\Kodi
+      （userdata 设置、插件与数据库）、
+      %APPDATA%\mpv（mpv.conf 与续播记录）与
+      %APPDATA%\AIMP（设置与播放列表）本身三面零
+      覆盖——卸载递归删连带删媒体播放器设置、播放
+      列表、媒体库数据与续播状态，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\foobar2000') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Kodi') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\mpv') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\AIMP') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

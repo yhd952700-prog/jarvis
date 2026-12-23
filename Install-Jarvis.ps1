@@ -868,6 +868,33 @@ function Assert-SafeInstallDir([string]$Path) {
   # 会话、本地数据库、附件、设置与缓存，再无恢复。精确
   # 相等即拒；专用子目录（Telegram Desktop\JarvisData、
   # Spotify\JarvisData）与普通同名目录照常放行。
+  # 下载客户端数据根精确同拒（第一百九十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 190C 拒通讯与媒体工具数据根，但下载客户端数据根
+  # %APPDATA%\qBittorrent（qBittorrent.ini 设置与
+  # RSS）、%APPDATA%\uTorrent（settings.dat、
+  # resume.dat、dht.dat、rss.dat 与已载 .torrent
+  # 文件）、%APPDATA%\BitTorrent（settings.dat、
+  # resume.dat、dht.dat 与 rss.dat）与
+  # %APPDATA%\deluge（core.conf、auth、state 内
+  # .torrent 文件与 plugins）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删连带
+  # 删下载客户端设置、续传状态、种子元数据与插件，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （qBittorrent\JarvisData、deluge\JarvisData）与
+  # 普通同名目录照常放行。
+  # 媒体播放器数据根精确同拒（第一百九十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 191C 拒下载客户端数据根，但媒体播放器数据根
+  # %APPDATA%\foobar2000（配置、播放列表与媒体库）、
+  # %APPDATA%\Kodi（userdata 设置、插件与数据库）、
+  # %APPDATA%\mpv（mpv.conf 与续播记录）与
+  # %APPDATA%\AIMP（设置与播放列表）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删媒体播放器设置、播放列表、
+  # 媒体库数据与续播状态，再无恢复。精确相等即拒；
+  # 专用子目录（foobar2000\JarvisData、Kodi\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1084,7 +1111,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Telegram Desktop" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Signal" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Element" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Spotify" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Spotify" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "qBittorrent" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "uTorrent" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BitTorrent" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "deluge" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "foobar2000" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kodi" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "mpv" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AIMP" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -2000,6 +2035,33 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 会话、本地数据库、附件、设置与缓存，再无恢复。精确
   # 相等即拒；专用子目录（Telegram Desktop\JarvisData、
   # Spotify\JarvisData）与普通同名目录照常放行。
+  # 下载客户端数据根精确同拒（第一百九十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 190C 拒通讯与媒体工具数据根，但下载客户端数据根
+  # %APPDATA%\qBittorrent（qBittorrent.ini 设置与
+  # RSS）、%APPDATA%\uTorrent（settings.dat、
+  # resume.dat、dht.dat、rss.dat 与已载 .torrent
+  # 文件）、%APPDATA%\BitTorrent（settings.dat、
+  # resume.dat、dht.dat 与 rss.dat）与
+  # %APPDATA%\deluge（core.conf、auth、state 内
+  # .torrent 文件与 plugins）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删连带
+  # 删下载客户端设置、续传状态、种子元数据与插件，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （qBittorrent\JarvisData、deluge\JarvisData）与
+  # 普通同名目录照常放行。
+  # 媒体播放器数据根精确同拒（第一百九十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 191C 拒下载客户端数据根，但媒体播放器数据根
+  # %APPDATA%\foobar2000（配置、播放列表与媒体库）、
+  # %APPDATA%\Kodi（userdata 设置、插件与数据库）、
+  # %APPDATA%\mpv（mpv.conf 与续播记录）与
+  # %APPDATA%\AIMP（设置与播放列表）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删媒体播放器设置、播放列表、
+  # 媒体库数据与续播状态，再无恢复。精确相等即拒；
+  # 专用子目录（foobar2000\JarvisData、Kodi\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -2216,7 +2278,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Telegram Desktop" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Signal" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Element" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Spotify" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Spotify" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "qBittorrent" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "uTorrent" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BitTorrent" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "deluge" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "foobar2000" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kodi" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "mpv" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AIMP" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

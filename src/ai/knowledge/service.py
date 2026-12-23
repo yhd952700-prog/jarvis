@@ -45,16 +45,17 @@ from .store import (
     open_knowledge,
 )
 from .text import (
-    SUPPORTED_SUFFIXES,
     TextExtractionError,
     excerpt,
     extract_content,
+    filetype_action,
     fts_query,
     mime_for,
     query_terms,
     segment_text,
     split_chunks,
     suffix_of,
+    supported_types,
 )
 
 logger = logging.getLogger(__name__)
@@ -977,7 +978,7 @@ def ingest_file(
     if len(safe_name) > 200:
         raise invalid("文件名过长（上限 200 字符）")
     suffix = suffix_of(safe_name)
-    if suffix not in SUPPORTED_SUFFIXES:
+    if filetype_action(safe_name) == "unsupported":
         raise TextExtractionError(
             f"不支持的文件类型：{suffix or '未知后缀'}", code="unsupported_file_type", status=415
         )
@@ -2045,7 +2046,7 @@ def status_counts(viewer: Viewer) -> Dict[str, Any]:
             "expiring": expiring["counts"]["expiring"],
             "store": knowledge_db_path(),
             "retrieval": tantivy_status(),
-            "supported_types": sorted(item.lstrip(".") for item in SUPPORTED_SUFFIXES),
+            "supported_types": supported_types(),
         }
 
 

@@ -614,6 +614,29 @@ class DateTimeTool(BaseTool):
         ),
     ]
 
+    @staticmethod
+    def _judge(phase, params, errors):
+        """Datetime-tool judgement sole authority is the
+        TS core sidecar/src/datetime-tool-judgement.ts
+        (dual-engine 191A, IPC datetime.tool,
+        global_legacy envelope); this adapter only
+        probes in the old order and extracts typed
+        facts. Operation/date text never cross IPC;
+        error/direction text is refilled locally.
+        Core unavailable fails closed."""
+        from src.dual_engine.datetime_tool_judgement import judge
+
+        verdict = judge(
+            "datetime_tool_judgement", {"phase": phase, **params})
+        if verdict.get("action") == "raise":
+            source = str(verdict.get("source"))
+            if source in errors:
+                raise errors[source]
+            raise TypeError(
+                f"datetime tool probe {source} failed "
+                "without a captured error")
+        return verdict
+
     def _execute(
         self,
         operation: str,
@@ -624,8 +647,26 @@ class DateTimeTool(BaseTool):
     ) -> Any:
         """Execute datetime operation."""
         now = datetime.now()
+        errors: dict = {}
+        eq: list = []
+        params: dict = {"eq": eq}
+        for index, candidate in enumerate(
+                ("now", "format", "add_days", "diff", "parse")):
+            try:
+                matched = bool(operation == candidate)
+            except BaseException as exc:  # noqa: BLE001
+                errors[f"eq_{index}"] = exc
+                params["error_source"] = f"eq_{index}"
+                break
+            eq.append(matched)
+            if matched:
+                break
+        action = self._judge("dispatch", params, errors)["action"]
 
-        if operation == "now":
+        if action == "unknown":
+            raise ValueError(f"Unknown operation: {operation}")
+
+        if action == "now":
             return {
                 "operation": "now",
                 "datetime": now.strftime(format_str),
@@ -636,22 +677,41 @@ class DateTimeTool(BaseTool):
                 "timezone": time.tzname[0],
             }
 
-        elif operation == "format":
-            if not date_str:
-                dt = now
-            else:
-                dt = self._parse_date(date_str)
+        gate: dict = {"operation": action}
+        try:
+            date_present = bool(date_str)
+        except BaseException as exc:  # noqa: BLE001
+            errors["date_probe"] = exc
+            gate["error_source"] = "date_probe"
+        else:
+            gate["date_present"] = date_present
+            if action == "diff" and date_present:
+                try:
+                    gate["date2_present"] = bool(date_str2)
+                except BaseException as exc:  # noqa: BLE001
+                    errors["date2_probe"] = exc
+                    gate["error_source"] = "date2_probe"
+        gate_action = self._judge("gate", gate, errors)["action"]
+
+        if gate_action == "diff_required":
+            raise ValueError(
+                "Both 'date_str' and 'date_str2' are "
+                "required for 'diff'")
+        if gate_action == "parse_required":
+            raise ValueError("'date_str' is required for 'parse'")
+
+        if action == "format":
+            dt = now if gate_action == "use_now" else \
+                self._parse_date(date_str)
             return {
                 "operation": "format",
                 "input": date_str or "now",
                 "formatted": dt.strftime(format_str),
             }
 
-        elif operation == "add_days":
-            if not date_str:
-                dt = now
-            else:
-                dt = self._parse_date(date_str)
+        if action == "add_days":
+            dt = now if gate_action == "use_now" else \
+                self._parse_date(date_str)
             result = dt + timedelta(days=days)
             return {
                 "operation": "add_days",
@@ -660,40 +720,36 @@ class DateTimeTool(BaseTool):
                 "result": result.strftime("%Y-%m-%d"),
             }
 
-        elif operation == "diff":
-            if not date_str or not date_str2:
-                raise ValueError("Both 'date_str' and 'date_str2' are required for 'diff'")
+        if action == "diff":
             d1 = self._parse_date(date_str)
             d2 = self._parse_date(date_str2)
             diff = d2 - d1
+            direction = self._judge(
+                "direction", {"diff_days": diff.days}, errors)["action"]
             return {
                 "operation": "diff",
                 "date1": d1.strftime("%Y-%m-%d"),
                 "date2": d2.strftime("%Y-%m-%d"),
                 "days_diff": diff.days,
                 "seconds_diff": diff.total_seconds(),
-                "direction": "date2 is after date1" if diff.days > 0
-                             else "date2 is before date1" if diff.days < 0
-                             else "dates are the same",
+                "direction": {
+                    "after": "date2 is after date1",
+                    "before": "date2 is before date1",
+                    "same": "dates are the same",
+                }[direction],
             }
 
-        elif operation == "parse":
-            if not date_str:
-                raise ValueError("'date_str' is required for 'parse'")
-            dt = self._parse_date(date_str)
-            return {
-                "operation": "parse",
-                "input": date_str,
-                "parsed": dt.isoformat(),
-                "year": dt.year,
-                "month": dt.month,
-                "day": dt.day,
-                "weekday": dt.strftime("%A"),
-                "day_of_year": dt.timetuple().tm_yday,
-            }
-
-        else:
-            raise ValueError(f"Unknown operation: {operation}")
+        dt = self._parse_date(date_str)
+        return {
+            "operation": "parse",
+            "input": date_str,
+            "parsed": dt.isoformat(),
+            "year": dt.year,
+            "month": dt.month,
+            "day": dt.day,
+            "weekday": dt.strftime("%A"),
+            "day_of_year": dt.timetuple().tm_yday,
+        }
 
     @staticmethod
     def _parse_date(date_str: str) -> datetime:

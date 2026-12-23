@@ -418,6 +418,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "brand.judgement": _op_method(1),
     "skill.frontmatter": _op_method(1),
     "name.clean": _op_method(1),
+    "datetime.tool": _op_method(1),
+    "knowledge.filetype": _op_method(1),
     "voice.vad": _op_method(1),
     "voice.stt": _op_method(1),
     "task.priority": _op_method(1),

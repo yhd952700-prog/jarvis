@@ -4581,7 +4581,33 @@ class SidecarSupervisor:
             and root_parsed[0] not in ("Z", "X", "x"))
         frontier = [proc.pid] if walk_root else []
         seen = {proc.pid}
-        for pid, starttime in cls._descendant_snapshot(proc):
+        # Snapshot guard (192B): 187B guarded the
+        # signal's snapshot read and 191B the verdict
+        # core's two, but this scan's own stayed bare,
+        # so a transient failure aborted the whole
+        # scan before anything it had already measured
+        # was recorded. On the pre-signal face the
+        # best-effort wrapper swallowed it, the group
+        # signal still went out, the root died, the
+        # ppid chain broke, and a setsid descendant
+        # this scan would have recorded from the live
+        # root lived on beside the clean kill, owned
+        # by nobody. Snapshot doubt skips only this
+        # pass's captured-root walk: the root walk and
+        # group members below still record, the held
+        # captured set is neither wiped nor pruned on
+        # doubt (the prune below still proves death
+        # from this scan), and the next cadence scan
+        # walks the captured roots once the read
+        # heals. BaseException propagates.
+        try:
+            snapshot = cls._descendant_snapshot(proc)
+        except Exception:
+            logger.exception(
+                "dual-engine descendant capture snapshot "
+                "failed; continuing scan")
+            snapshot = ()
+        for pid, starttime in snapshot:
             if pid in seen:
                 continue
             parsed = scanned.get(pid)
@@ -4915,8 +4941,34 @@ class SidecarSupervisor:
         # remaining descendants still scan, and a proven
         # live one answers at once. BaseException
         # propagates.
+        # Snapshot guard (191B): 187B guarded the
+        # signal's snapshot read, but this verdict's
+        # stayed bare, so a transient snapshot failure
+        # raised the whole descendant verdict instead
+        # of reading doubt. An unmeasured captured set
+        # is doubt and doubt reads alive -- never a
+        # false clean over descendants nobody could
+        # enumerate; the next cadence re-measures once
+        # the read heals. BaseException propagates.
+        # 结辩（jarvis-swallow-exception-return-success）：下方
+        # except 的 return True 不是谎报成功——_descendants_alive
+        # 的 True 语义是「捕获后代仍在 / 存疑按活」（见上
+        # "doubt reads alive"），不是「事情做成了」。快照读取
+        # 抛错时后代集合无人能枚举、无法证明已死，按仍在处理
+        # 是 fail-closed 保守默认（_process_group_standing /
+        # _survivor_standing / pid_probe 同口径）；此时
+        # return False 会谎报后代已清净，让可能活着的捕获
+        # 后代无人拥有。异常记日志不静默吞，下一 cadence
+        # 重新测量。
+        try:  # nosemgrep: jarvis-swallow-exception-return-success
+            snapshot = cls._descendant_snapshot(proc)
+        except Exception:
+            logger.exception(
+                "dual-engine descendant verdict snapshot "
+                "failed; reading alive")
+            return True
         doubt = False
-        for pid, starttime in cls._descendant_snapshot(proc):
+        for pid, starttime in snapshot:
             try:
                 parsed = cls._proc_stat(pid)
             except Exception:
@@ -5035,8 +5087,34 @@ class SidecarSupervisor:
 
     @classmethod
     def _process_group_alive(cls, proc: subprocess.Popen) -> bool:
+        # Refresh-gate snapshot guard (191B): 190B
+        # guarded the verdict scans' per-entry reads,
+        # but the gate's own snapshot read stayed bare
+        # after 187B guarded the signal's -- a
+        # transient failure here raised the whole
+        # verdict and kept the 85B/88B capture refresh
+        # below from running at all, so an in-group
+        # grandchild could spawn a setsid descendant
+        # and exit inside the failure window and the
+        # healed verdict then read clean beside the
+        # orphan. Snapshot doubt runs the refresh
+        # exactly as a standing snapshot does; the
+        # refresh's own failure still fails closed
+        # below, and a healed refresh plus healed
+        # final verdict reads the true clean.
+        # BaseException propagates.
+        snapshot_doubt = False
+        snapshot: tuple[tuple[int, int], ...] = ()
+        if proc.poll() is not None:
+            try:
+                snapshot = cls._descendant_snapshot(proc)
+            except Exception:
+                logger.exception(
+                    "dual-engine group verdict snapshot "
+                    "failed; refreshing capture")
+                snapshot_doubt = True
         if proc.poll() is not None \
-                and (cls._descendant_snapshot(proc)
+                and (snapshot_doubt or snapshot
                      or cls._group_alive(proc)):
             # Refresh the tree from the captured roots before
             # any clean verdict on a dead child (85B): a
@@ -5068,7 +5146,17 @@ class SidecarSupervisor:
             return True
         if os.name != "posix":
             return False
-        try:
+        # 结辩（jarvis-swallow-exception-return-success）：下方
+        # except 的 return True 不是谎报成功——_group_alive 的
+        # True 语义是「进程组仍在 / 存疑按活」（见 except 内
+        # "Doubt reads alive"），不是「事情做成了」。根身份
+        # 判定抛错时无法证明组已死或已被无辜者复用，按仍在
+        # 处理是 fail-closed 保守默认（_process_group_standing /
+        # _survivor_standing / pid_probe 同口径）；此时
+        # return False 会谎报组已清净，让组内可能活着的
+        # 孙进程无人拥有、捕获刷新也不再运行。异常记日志
+        # 不静默吞，读愈后重新测量。
+        try:  # nosemgrep: jarvis-swallow-exception-return-success
             root_reused = SidecarSupervisor._root_pid_reused(
                 proc)
         except Exception:

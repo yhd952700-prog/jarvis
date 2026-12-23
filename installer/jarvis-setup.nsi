@@ -1141,6 +1141,38 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Spotify"
     StrCpy $R0 1
   ${EndIf}
+  ; 下载客户端数据根精确同拒（第一百九十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\qBittorrent（qBittorrent.ini 设置与 RSS）、
+  ; $R3\uTorrent（settings.dat、resume.dat、dht.dat、
+  ; rss.dat 与已载 .torrent 文件）、$R3\BitTorrent
+  ; （settings.dat、resume.dat、dht.dat 与 rss.dat）
+  ; 与 $R3\deluge（core.conf、auth、state 内
+  ; .torrent 文件与 plugins）本身三面零覆盖——卸载
+  ; RMDir /r 连带删下载客户端设置、续传状态、种子
+  ; 元数据与插件，再无恢复。精确相等即拒；专用子
+  ; 目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\qBittorrent"
+  ${OrIf} ${DIR} == "$R3\uTorrent"
+  ${OrIf} ${DIR} == "$R3\BitTorrent"
+  ${OrIf} ${DIR} == "$R3\deluge"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 媒体播放器数据根精确同拒（第一百九十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\foobar2000（配置、播放列表与媒体库）、
+  ; $R3\Kodi（userdata 设置、插件与数据库）、
+  ; $R3\mpv（mpv.conf 与续播记录）与 $R3\AIMP
+  ; （设置与播放列表）本身三面零覆盖——卸载
+  ; RMDir /r 连带删媒体播放器设置、播放列表、媒体
+  ; 库数据与续播状态，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\foobar2000"
+  ${OrIf} ${DIR} == "$R3\Kodi"
+  ${OrIf} ${DIR} == "$R3\mpv"
+  ${OrIf} ${DIR} == "$R3\AIMP"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"
