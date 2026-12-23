@@ -4698,31 +4698,48 @@ class SidecarSupervisor:
             pin = root_parsed[3]
             proc._root_starttime = pin  # type: ignore[attr-defined]
         # Roots: the child plus every captured descendant this
-        # same scan proves is still the same live process
-        # (85B). A captured grandchild's own descendants stay
+        # same scan proves is still the same process (85B).
+        # A captured grandchild's own descendants stay
         # discoverable through it after the child dies and
-        # reparents it; a gone/zombie/reused captured pid is
-        # never walked (its tree is not ours to sweep). The
-        # root itself is walked only while it polls alive
-        # (pid held, snapshot children are ours) or this scan
-        # still shows the pinned root alive (it died during
-        # the scan; the snapshot children are still ours) --
-        # a dead root's number may have been reused by an
+        # reparents it; a gone/reused captured pid is never
+        # walked (its tree is not ours to sweep). The root
+        # itself is walked only while it polls alive (pid
+        # held, snapshot children are ours) or this scan
+        # still shows the pinned root (it died during the
+        # scan; the snapshot children are still ours) -- a
+        # dead root's number may have been reused by an
         # unrelated leader whose tree must never be adopted
-        # (87B), and a truly dead root's ppid chain is gone
-        # anyway, so nothing of ours is lost by not walking it.
+        # (87B).
+        # Zombie ancestors still root the walk (203B):
+        # 202B judged a live entry whose ppid was absent
+        # from the enumeration, but a live setsid descendant
+        # whose ppid pointed at a zombie ancestor in the
+        # same scan was reached by nobody and left no doubt
+        # at all -- the pinned root, a captured grandchild
+        # and an in-group member (below) all read zombie
+        # when they died during the scan after their setsid
+        # child was read before reparenting, and each was
+        # excluded from rooting the walk although the walk
+        # itself already walks through zombie children, so
+        # the scan reported success and once the child
+        # reparented no scan could find it beside the false
+        # clean. A zombie ancestor proven ours still roots
+        # the walk without being recorded itself: its
+        # scanned ppid children are ours by the chain the
+        # walk already trusts, and in a consistent scan a
+        # zombie has no ppid children, so nothing extra is
+        # adopted; the prune below still drops the zombie
+        # captured entry itself.
         walk_root = proc.poll() is None or (
             pin is not None and root_parsed is not None
-            and root_parsed[3] == pin
-            and root_parsed[0] not in ("Z", "X", "x"))
+            and root_parsed[3] == pin)
         frontier = [proc.pid] if walk_root else []
         seen = {proc.pid}
         for pid, starttime in snapshot:
             if pid in seen:
                 continue
             parsed = scanned.get(pid)
-            if parsed is not None and parsed[3] == starttime \
-                    and parsed[0] not in ("Z", "X", "x"):
+            if parsed is not None and parsed[3] == starttime:
                 frontier.append(pid)
                 seen.add(pid)
         # Live members of the child's own process group root
@@ -4767,10 +4784,13 @@ class SidecarSupervisor:
                 if pid in seen or parsed is None:
                     continue
                 state, _ppid, pgrp, starttime = parsed
-                if pgrp == proc.pid \
-                        and state not in ("Z", "X", "x"):
+                if pgrp == proc.pid:
+                    # A zombie member roots the walk on
+                    # the 203B terms above without being
+                    # recorded itself.
                     seen.add(pid)
-                    found.add((pid, starttime))
+                    if state not in ("Z", "X", "x"):
+                        found.add((pid, starttime))
                     frontier.append(pid)
         while frontier:
             parent = frontier.pop()
@@ -4935,10 +4955,123 @@ class SidecarSupervisor:
         outside.discard(proc.pid)
         outside.difference_update(
             pid for pid, _start in snapshot)
+        # Absent-intermediate doubt (202B): 200B made
+        # a failed uncaptured intermediate relevant
+        # doubt and 199B/201B made a captured entry's
+        # and the root's enumeration absence
+        # direct-read proof, but an uncaptured
+        # intermediate merely absent from one
+        # enumeration left no failed entry at all --
+        # group adoption still captured its in-group
+        # child while its setsid child scanned with a
+        # ppid pointing at the absent intermediate,
+        # was never reached, and the scan reported
+        # success, so once the intermediate died and
+        # the setsid child reparented no scan could
+        # find it beside the false clean. A live
+        # scanned entry nobody reached whose ppid is
+        # absent from the enumeration is
+        # partial-enumeration evidence judged by
+        # direct reads up the ppid chain: reaching
+        # the root, an identity-matched captured
+        # entry or a proven-ours group member is
+        # relevant doubt on the 195B terms, a failed
+        # or gone ancestor read is unproven and fails
+        # closed on the 198B broken-chain terms, and
+        # a chain proven outside (this process, pid
+        # 1, the root's strict ancestors, a
+        # proven-reused root) stays no doubt at all,
+        # so an unrelated omission never wedges the
+        # verdict. Nothing is adopted on the doubt
+        # pass; a healed cadence scan measures the
+        # subtree. BaseException propagates.
+        # Gone/zombie-intermediate doubt (204B): 202B
+        # judged a ppid absent from the enumeration
+        # and 203B rooted the walk at a zombie
+        # ancestor proven ours, but a live setsid
+        # descendant whose ppid pointed at an
+        # intermediate enumerated in the same scan yet
+        # gone at its stat read (scanned None, no
+        # failed entry) or zombie without being the
+        # root, a captured entry or a group member
+        # was reached by nobody and left no doubt --
+        # the judgement above skipped every ppid
+        # merely present in the scanned map, so the
+        # scan reported success and once the
+        # descendant reparented no scan could find it
+        # beside the false clean. A scanned parent
+        # proves the walk reached the child only
+        # while it is live; a gone or zombie parent
+        # is judged up the ppid chain on the 202B
+        # terms, and nothing is adopted on the doubt
+        # pass, so an unrelated parent dying mid-scan
+        # doubts one pass without being signalled and
+        # the healed cadence scan measures the tree
+        # again.
+        absent_parent_doubt = False
+        root_proven_reused = proc.poll() is not None \
+            and root_parsed is not None \
+            and (pin is None or root_parsed[3] != pin)
+        for pid, parsed in scanned.items():
+            if absent_parent_doubt:
+                break
+            if parsed is None or pid in seen:
+                continue
+            state, ppid, _pgrp, _starttime = parsed
+            parent = scanned.get(ppid)
+            if state in ("Z", "X", "x") or ppid <= 1 \
+                    or ppid == os.getpid() \
+                    or ppid in outside \
+                    or (parent is not None
+                        and parent[0] not in ("Z", "X", "x")):
+                continue
+            current = ppid
+            chain_seen: set[int] = set()
+            while True:
+                if current <= 1 \
+                        or current == os.getpid() \
+                        or current in outside:
+                    break
+                if current in chain_seen \
+                        or len(chain_seen) >= 128:
+                    absent_parent_doubt = True
+                    break
+                chain_seen.add(current)
+                if current in scanned:
+                    ancestor = scanned[current]
+                    if ancestor is None:
+                        absent_parent_doubt = True
+                        break
+                else:
+                    try:
+                        ancestor = cls._proc_stat(current)
+                    except Exception:
+                        logger.exception(
+                            "dual-engine descendant "
+                            "capture absent-parent read "
+                            "failed; reporting doubt")
+                        absent_parent_doubt = True
+                        break
+                    if ancestor is None:
+                        absent_parent_doubt = True
+                        break
+                if current == proc.pid:
+                    if not root_proven_reused:
+                        absent_parent_doubt = True
+                    break
+                if (current, ancestor[3]) in held_before:
+                    absent_parent_doubt = True
+                    break
+                if ancestor[2] == proc.pid \
+                        and not root_proven_reused:
+                    absent_parent_doubt = True
+                    break
+                current = ancestor[1]
         return not (
             snapshot_failed
             or absent_doubt
             or root_absent_doubt
+            or absent_parent_doubt
             or any(pid not in outside
                    for pid in failed_pids))
 

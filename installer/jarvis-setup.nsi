@@ -1311,6 +1311,51 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Bruno"
     StrCpy $R0 1
   ${EndIf}
+  ; 文本编辑器工具数据根精确同拒（第二百零二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Notepad++（配置、插件与未保存会话备份）、
+  ; $R3\Sublime Text（设置、包与会话状态）、
+  ; $R3\Atom（配置、包与项目状态）与
+  ; $R3\Brackets（扩展、偏好与项目状态）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删编辑器配置、
+  ; 插件扩展与未保存会话备份，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\Notepad++"
+  ${OrIf} ${DIR} == "$R3\Sublime Text"
+  ${OrIf} ${DIR} == "$R3\Atom"
+  ${OrIf} ${DIR} == "$R3\Brackets"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 远程桌面工具数据根精确同拒（第二百零三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\AnyDesk（身份、地址簿与会话设置）、
+  ; $R3\TeamViewer（伙伴列表、连接日志与设置）、
+  ; $R3\RustDesk（配置、地址簿与会话状态）与
+  ; $R3\Splashtop（账号/设备与连接设置）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删远程身份、
+  ; 地址簿与会话设置，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\AnyDesk"
+  ${OrIf} ${DIR} == "$R3\TeamViewer"
+  ${OrIf} ${DIR} == "$R3\RustDesk"
+  ${OrIf} ${DIR} == "$R3\Splashtop"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 密码保险库数据根精确同拒（第二百零四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\LastPass（保险库缓存、账号与会话状态）、
+  ; $R3\Dashlane（保险库数据、设备注册与设置）、
+  ; $R3\NordPass（保险库数据与账号设置）与
+  ; $R3\RoboForm（密码卡、身份与设置）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删保险库缓存、
+  ; 账号状态与设置，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。$R3 空串不误拒。
+  ${If} ${DIR} == "$R3\LastPass"
+  ${OrIf} ${DIR} == "$R3\Dashlane"
+  ${OrIf} ${DIR} == "$R3\NordPass"
+  ${OrIf} ${DIR} == "$R3\RoboForm"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -420,7 +420,11 @@ __all__ = [
     "contains_secret",
     "leak_violations",
     "mask_user_path",
+    "pii_violations",
     "redact_log_text",
+    "redact_pii_obj",
+    "redact_pii_text",
+    "redact_pii_with_report",
     "redact_secrets",
     "redact_text",
     "sanitize_text",
@@ -448,3 +452,118 @@ def redact_secrets(details: Dict[str, Any]) -> Dict[str, Any]:
             else:
                 safe_details[k] = v
     return safe_details
+
+
+
+# --------------------------------------------------------------------------- #
+# 6) PII 补面（安全组候选 2026-12-23；140cov B38/S6）
+# --------------------------------------------------------------------------- #
+# 既有 redact_text 管密钥/邮箱/路径；这里补确定性 PII：大陆手机号、
+# 身份证（校验位验证后才掩码）、银行卡（Luhn 验证后才掩码）。
+# 校验不过的数字串不冒充证件脱敏，避免误伤订单号。
+# Presidio（MIT）NLP 识别作 E 触发增强（模型/权重许可逐件核后 POC），
+# ARX（Apache-2.0）表格匿名化 F 参考；云 DLP 数据出境 H 不接。
+# 原文不出 Space：本层纯本地正则+校验位，零网络零新依赖。
+
+PHONE_PLACEHOLDER = "<电话>"
+ID_CARD_PLACEHOLDER = "<身份证>"
+BANK_CARD_PLACEHOLDER = "<银行卡>"
+
+_PHONE_RE = re.compile(r"(?<![0-9])(?:\+?86[-\s]?)?1[3-9]\d{9}(?![0-9])")
+_ID_CARD_RE = re.compile(r"(?<![0-9A-Za-z])\d{17}[\dXx](?![0-9A-Za-z])")
+_BANK_CARD_RE = re.compile(
+    r"(?<![0-9])(?:\d[ -]?){12,18}\d(?![0-9])")
+
+_ID_WEIGHTS = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
+_ID_CHECK = "10X98765432"
+
+
+def _valid_id_card(value: str) -> bool:
+    if len(value) != 18 or not value[:17].isdigit():
+        return False
+    total = sum(int(d) * w for d, w in zip(value[:17], _ID_WEIGHTS))
+    return _ID_CHECK[total % 11] == value[17].upper()
+
+
+def _luhn_ok(digits: str) -> bool:
+    if not 13 <= len(digits) <= 19 or not digits.isdigit():
+        return False
+    total = 0
+    for i, ch in enumerate(reversed(digits)):
+        d = int(ch)
+        if i % 2 == 1:
+            d = d * 2 - 9 if d * 2 > 9 else d * 2
+        total += d
+    return total % 10 == 0
+
+
+def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
+    """PII 脱敏 + 计数报告（可审计：只记类别计数，不记原文）。"""
+    counts = {"phone": 0, "id_card": 0, "bank_card": 0}
+    if not text:
+        return "", counts
+    out = str(text)
+
+    def _id_sub(m: "re.Match[str]") -> str:
+        if _valid_id_card(m.group(0)):
+            counts["id_card"] += 1
+            return ID_CARD_PLACEHOLDER
+        return m.group(0)
+
+    def _bank_sub(m: "re.Match[str]") -> str:
+        digits = re.sub(r"[ -]", "", m.group(0))
+        if _luhn_ok(digits):
+            counts["bank_card"] += 1
+            return BANK_CARD_PLACEHOLDER
+        return m.group(0)
+
+    # 顺序：身份证（18 位）先于银行卡（13-19 位）与手机号，
+    # 避免长串被短规则先吃掉一部分。
+    out = _ID_CARD_RE.sub(_id_sub, out)
+    out = _BANK_CARD_RE.sub(_bank_sub, out)
+    out, n = _PHONE_RE.subn(PHONE_PLACEHOLDER, out)
+    counts["phone"] = n
+    return redact_text(out), counts
+
+
+def redact_pii_text(text: str) -> str:
+    """密钥脱敏 + PII 脱敏的出口合流（日志/报表/导出共用）。"""
+    return redact_pii_with_report(text)[0]
+
+
+def pii_violations(text: str) -> List[str]:
+    """独立自检：文本里是否仍有可识别 PII（类别标签，去重）。"""
+    if not text:
+        return []
+    found: List[str] = []
+    if any(_valid_id_card(m.group(0)) for m in _ID_CARD_RE.finditer(text)):
+        found.append("身份证")
+    if any(_luhn_ok(re.sub(r"[ -]", "", m.group(0)))
+           for m in _BANK_CARD_RE.finditer(text)):
+        found.append("银行卡")
+    if _PHONE_RE.search(text):
+        found.append("电话")
+    return found
+
+
+_PII_KEY_HINTS = ("phone", "mobile", "id_card", "idcard", "bank_card",
+                  "bankcard", "card_no", "身份证", "银行卡", "电话", "手机")
+
+
+def redact_pii_obj(obj: Any) -> Any:
+    """结构化脱敏：递归 dict/list；PII 字段名整值掩码，字符串走文本层。
+
+    不改原对象（返回新结构）。"""
+    if isinstance(obj, dict):
+        out: Dict[Any, Any] = {}
+        for key, value in obj.items():
+            if any(h in str(key).lower() for h in _PII_KEY_HINTS):
+                out[key] = REDACTED
+            else:
+                out[key] = redact_pii_obj(value)
+        return out
+    if isinstance(obj, (list, tuple)):
+        return [redact_pii_obj(v) for v in obj]
+    if isinstance(obj, str):
+        return redact_pii_text(obj)
+    return obj

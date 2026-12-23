@@ -123,3 +123,16 @@ Until then `agent.step` stays 503 `runtime_not_wired`,
 (`src/ai/agent_runtime.py`) is not deleted. Install note: nested
 `vendor/openclaw/*/node_modules` must be removed after workspace
 install -- Node refuses type stripping under node_modules paths.
+
+## Host reverse-callback IPC (2026-12-23, ruling option (a))
+
+Implemented: `sidecar/src/runtime/host-callback.ts` (sidecar proxy:
+streamSimple/tool/approval/budget via host.request frames, pre-send
+credential/bypass/cross-Space scan) + `src/dual_engine/host_callback.py`
+(Python host dispatcher: kind/space/employee binding, sensitive-tool
+approval gate, audit sink, sanitised handler errors, missing handler
+fail-closed). Negative tests both sides green (node 13 incl. contract
+suite; python 5 direct-loaded, pytest sparse tree unavailable).
+`agent.step` remains 503 `runtime_not_wired` and the Python loop is
+not deleted until ruling acceptance: vendor dep sources in bundle,
+8 upstream suites green, true provider stream, Windows, pinned Node.

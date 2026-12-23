@@ -6,8 +6,14 @@ hashlib.sha256 + base64.urlsafe_b64encode().rstrip("=")，且对
 Authlib（BSD-3-Clause，随包锁 authlib==1.9.5，此前仅 fastmcp-slim
 传递依赖、src 零 import）的 authlib.oauth2.rfc7636
 create_s256_code_challenge 为唯一 S256 计算权威，本模块只做
-RFC 7636 verifier 形状门（43-128 字符 unreserved 集）fail-closed
-校验与 verifier 生成，不再手写哈希/编码。
+verifier 生成；RFC 7636 verifier 形状门（43-128 字符
+unreserved 集）判定已真移植到 TS 核心
+``sidecar/src/pkce-verifier-judgement.ts``（IPC
+``pkce.verifier``，双引擎 203A），本模块只按旧序提取 typed
+facts（isinstance 种类、长度、字符类计数、尾换行旗）并按回码
+放行/拒绝。verifier 原文绝不进 IPC。核心不可用抛错
+fail-closed，绝不本地编造判定、绝不以编造的 accept 产出
+challenge。
 
 契约：
 - 合法 verifier 的 challenge 与旧手写公式逐字等价（含 RFC 7636
@@ -18,16 +24,12 @@ RFC 7636 verifier 形状门（43-128 字符 unreserved 集）fail-closed
 
 from __future__ import annotations
 
-import re
 import secrets
+from typing import Any
 
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
 
 __all__ = ["generate_code_verifier", "code_challenge_s256"]
-
-# RFC 7636 §4.1：code_verifier = 43*128unreserved，
-# unreserved = ALPHA / DIGIT / "-" / "." / "_" / "~"
-_VERIFIER_RE = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
 
 
 def generate_code_verifier() -> str:
@@ -36,8 +38,48 @@ def generate_code_verifier() -> str:
 
 
 def code_challenge_s256(code_verifier: str) -> str:
-    """S256 code_challenge；非法 verifier fail-closed 抛 ValueError。"""
-    if not isinstance(code_verifier, str) or not _VERIFIER_RE.match(code_verifier):
+    """S256 code_challenge；非法 verifier fail-closed 抛 ValueError。
+
+    形状判定在 TS 核心（dual203 A），本函数只提取探针事实：
+    isinstance 种类在先，字符串才数底层存储的字符类计数
+    （与旧正则读取的同一缓冲，子类 __len__/__iter__ 谎报不
+    生效）；verifier 原文不进 IPC，Authlib 计算留在本地。
+    """
+    from src.dual_engine.pkce_verifier_judgement import judge
+
+    if isinstance(code_verifier, str):
+        plain = str.__getitem__(code_verifier, slice(None))
+        facts: dict[str, Any] = {
+            "value_kind": "str",
+            "length": len(plain),
+            "alpha": 0,
+            "digit": 0,
+            "dash": 0,
+            "dot": 0,
+            "underscore": 0,
+            "tilde": 0,
+            "other": 0,
+            "trailing_newline": plain.endswith("\n"),
+        }
+        for char in plain:
+            if "A" <= char <= "Z" or "a" <= char <= "z":
+                facts["alpha"] += 1
+            elif "0" <= char <= "9":
+                facts["digit"] += 1
+            elif char == "-":
+                facts["dash"] += 1
+            elif char == ".":
+                facts["dot"] += 1
+            elif char == "_":
+                facts["underscore"] += 1
+            elif char == "~":
+                facts["tilde"] += 1
+            else:
+                facts["other"] += 1
+    else:
+        facts = {"value_kind": "other"}
+    verdict = judge("pkce_verifier_judgement", facts)
+    if verdict.get("action") != "accept":
         raise ValueError(
             "code_verifier 不符合 RFC 7636（43-128 字符 unreserved 集），"
             "拒绝生成 code_challenge。"

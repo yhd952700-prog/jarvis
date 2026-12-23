@@ -147,6 +147,8 @@ INSTALL_ROOTS = (
     # 增量去重引擎随包根（B09）：升级包整根携带钉版 restic，
     # 否则升级后增量备份静默不启用或被白名单整包拒绝。
     "runtime-restic",
+    # 电脑控制引擎随包根：升级包整根携带钉版 agent-desktop。
+    "runtime-agent-desktop",
     "packaging",
     "compliance",
     "assets",
@@ -198,6 +200,7 @@ _STRICT_PRUNE_ROOTS = (
     "go-engine",
     "runtime-node",
     "runtime-restic",
+    "runtime-agent-desktop",
 )
 
 #: 上一版安装清单：apply 成功后落 ``<data>/upgrade-state``，下一次升级以它为

@@ -1007,6 +1007,42 @@ function Assert-SafeInstallDir([string]$Path) {
   # 请求历史，再无恢复。精确相等即拒；专用子目录
   # （Postman\JarvisData、Insomnia\JarvisData）
   # 与普通同名目录照常放行。
+  # 文本编辑器工具数据根精确同拒（第二百零二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 201C 拒 API 测试工具数据根，但文本编辑器工具数据根
+  # %APPDATA%\Notepad++（配置、插件与未保存会话备份）、
+  # %APPDATA%\Sublime Text（设置、包与会话状态）、
+  # %APPDATA%\Atom（配置、包与项目状态）与
+  # %APPDATA%\Brackets（扩展、偏好与项目状态）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删编辑器配置、插件扩展
+  # 与未保存会话备份，再无恢复。精确相等即拒；专用
+  # 子目录（Notepad++\JarvisData、Atom\JarvisData）
+  # 与普通同名目录照常放行。
+  # 远程桌面工具数据根精确同拒（第二百零三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 202C 拒文本编辑器工具数据根，但远程桌面工具数据根
+  # %APPDATA%\AnyDesk（身份、地址簿与会话设置）、
+  # %APPDATA%\TeamViewer（伙伴列表、连接日志与设置）、
+  # %APPDATA%\RustDesk（配置、地址簿与会话状态）与
+  # %APPDATA%\Splashtop（账号/设备与连接设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删远程身份、地址簿
+  # 与会话设置，再无恢复。精确相等即拒；专用
+  # 子目录（AnyDesk\JarvisData、RustDesk\JarvisData）
+  # 与普通同名目录照常放行。
+  # 密码保险库数据根精确同拒（第二百零四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 203C 拒远程桌面工具数据根，但密码保险库数据根
+  # %APPDATA%\LastPass（保险库缓存、账号与会话状态）、
+  # %APPDATA%\Dashlane（保险库数据、设备注册与设置）、
+  # %APPDATA%\NordPass（保险库数据与账号设置）与
+  # %APPDATA%\RoboForm（密码卡、身份与设置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删保险库缓存、账号
+  # 状态与设置，再无恢复。精确相等即拒；专用
+  # 子目录（LastPass\JarvisData、NordPass\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1267,7 +1303,19 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Postman" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Insomnia" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Apifox" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bruno" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bruno" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Notepad++" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sublime Text" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Atom" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Brackets" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AnyDesk" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "TeamViewer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RustDesk" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Splashtop" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LastPass" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Dashlane" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NordPass" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RoboForm" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -2322,6 +2370,42 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 请求历史，再无恢复。精确相等即拒；专用子目录
   # （Postman\JarvisData、Insomnia\JarvisData）
   # 与普通同名目录照常放行。
+  # 文本编辑器工具数据根精确同拒（第二百零二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 201C 拒 API 测试工具数据根，但文本编辑器工具数据根
+  # %APPDATA%\Notepad++（配置、插件与未保存会话备份）、
+  # %APPDATA%\Sublime Text（设置、包与会话状态）、
+  # %APPDATA%\Atom（配置、包与项目状态）与
+  # %APPDATA%\Brackets（扩展、偏好与项目状态）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删编辑器配置、插件扩展
+  # 与未保存会话备份，再无恢复。精确相等即拒；专用
+  # 子目录（Notepad++\JarvisData、Atom\JarvisData）
+  # 与普通同名目录照常放行。
+  # 远程桌面工具数据根精确同拒（第二百零三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 202C 拒文本编辑器工具数据根，但远程桌面工具数据根
+  # %APPDATA%\AnyDesk（身份、地址簿与会话设置）、
+  # %APPDATA%\TeamViewer（伙伴列表、连接日志与设置）、
+  # %APPDATA%\RustDesk（配置、地址簿与会话状态）与
+  # %APPDATA%\Splashtop（账号/设备与连接设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删远程身份、地址簿
+  # 与会话设置，再无恢复。精确相等即拒；专用
+  # 子目录（AnyDesk\JarvisData、RustDesk\JarvisData）
+  # 与普通同名目录照常放行。
+  # 密码保险库数据根精确同拒（第二百零四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 203C 拒远程桌面工具数据根，但密码保险库数据根
+  # %APPDATA%\LastPass（保险库缓存、账号与会话状态）、
+  # %APPDATA%\Dashlane（保险库数据、设备注册与设置）、
+  # %APPDATA%\NordPass（保险库数据与账号设置）与
+  # %APPDATA%\RoboForm（密码卡、身份与设置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删保险库缓存、账号
+  # 状态与设置，再无恢复。精确相等即拒；专用
+  # 子目录（LastPass\JarvisData、NordPass\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -2582,7 +2666,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Postman" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Insomnia" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Apifox" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bruno" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bruno" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Notepad++" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sublime Text" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Atom" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Brackets" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AnyDesk" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "TeamViewer" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RustDesk" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Splashtop" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LastPass" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Dashlane" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NordPass" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RoboForm" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

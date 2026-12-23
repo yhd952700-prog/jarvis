@@ -38,6 +38,10 @@ export interface ConnectSnapshot {
   providerTypes: [string, string][];
   spaces: { spaceId: string; name: string; current: boolean }[];
   defaultSpaceId: string;
+  // Model catalog/binding advanced card (iface586 B): employees and
+  // persisted model options for binding selects; empty when unknown.
+  employees?: { id: string; name: string }[];
+  modelOptions?: { pk: string; label: string }[];
 }
 export interface KeyForm {
   type: string; name: string; baseUrl: string; protocol: string;
@@ -67,6 +71,10 @@ export interface ConnectBridge {
   onToggle(id: string): void;
   onRemove(id: string): void;
   onSaveOwnership(id: string, spaceId: string): void;
+  // Advanced model catalog/binding actions. Returns honest result text
+  // (backend state verbatim, secrets redacted by host); keys in the form
+  // are memory-only and cleared by the island after each action.
+  onModelExtra?(action: string, form: Record<string, string>): Promise<string>;
 }
 
 // Wizard state machine (Paperclip ConnectionSetupFlow shape): choose a path,
@@ -195,6 +203,144 @@ function ProviderCard({ p, snap, bridge }: {
         </button>
         <button className="chip" onClick={() => bridge.onRemove(p.id)}>删除</button>
       </div>
+    </div>
+  );
+}
+
+
+function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: ConnectBridge }) {
+  const [f, setF] = useState<Record<string, string>>({
+    agentId: snap.employees?.[0]?.id ?? "", modelPk: "", fallbackPk: "",
+    taskType: "", autoTask: "", autoEnabled: "true",
+    presetId: "", presetLabel: "", presetBaseUrl: "", presetModel: "",
+    providerId: snap.providers[0]?.id ?? "", accountLabel: "", accountKey: "",
+    catName: "", catProvider: "openai", catModel: "", catBaseUrl: "",
+    catKey: "", catPresetId: "", catalogId: "", catEnabled: "true",
+    spendCap: "", periodDays: "", allowedModels: "",
+  });
+  const [out, setOut] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setF((s) => ({ ...s, [k]: e.target.value }));
+  async function run(action: string) {
+    if (busy) return;
+    if (!snap.live || !bridge.onModelExtra) {
+      setOut("未连接后端：目录/绑定操作连接后可用，未显示任何假结果。");
+      return;
+    }
+    setBusy(true);
+    const form = { ...f };
+    // Keys are single-use in this card: clear before awaiting the bridge.
+    setF((s) => ({ ...s, catKey: "", accountKey: "" }));
+    try {
+      setOut(await bridge.onModelExtra(action, form));
+    } catch (e: any) {
+      setOut("操作失败：" + String(e?.message ?? e));
+    } finally { setBusy(false); }
+  }
+  const btn = (action: string, label: string) => (
+    <button className="chip" disabled={busy} onClick={() => void run(action)}>{label}</button>
+  );
+  const field = (label: string, k: string, ph = "", type = "text") => (
+    <div><label>{label}</label>
+      <input aria-label={label} type={type} autoComplete="off" placeholder={ph}
+        value={f[k]} onChange={set(k)} /></div>
+  );
+  return (
+    <div className="card">
+      <b style={{ fontSize: "var(--fs-17)" }}>模型目录与绑定（高级）</b>
+      <p className="sub" style={{ margin: "var(--spx-10) 0 0" }}>
+        {snap.live
+          ? "目录、预设、员工绑定与自动选模型都直连后端；未连接/未验证如实显示，Key 只随本次请求发后端加密存储或瞬态探活，不进前端存储、不回显。"
+          : "未连接后端：本区只作入口说明，连接后才能读取目录与绑定，不显示假数据。"}
+      </p>
+      <details className="adv-group">
+        <summary>员工模型绑定与自动选模型</summary>
+        <div className="grid2">
+          <div><label>员工</label>
+            <FormSelect value={f.agentId} onValueChange={(v) => setF((s) => ({ ...s, agentId: v }))}
+              aria-label="员工" searchable>
+              <option value="">选择员工</option>
+              {(snap.employees ?? []).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+            </FormSelect></div>
+          <div><label>绑定模型（空=继承全局）</label>
+            <FormSelect value={f.modelPk} onValueChange={(v) => setF((s) => ({ ...s, modelPk: v }))}
+              aria-label="绑定模型" searchable>
+              <option value="">继承全局默认</option>
+              {(snap.modelOptions ?? []).map((m) => <option key={m.pk} value={m.pk}>{m.label}</option>)}
+            </FormSelect></div>
+          <div><label>备用模型（可选）</label>
+            <FormSelect value={f.fallbackPk} onValueChange={(v) => setF((s) => ({ ...s, fallbackPk: v }))}
+              aria-label="备用模型" searchable>
+              <option value="">不设备用</option>
+              {(snap.modelOptions ?? []).map((m) => <option key={m.pk} value={m.pk}>{m.label}</option>)}
+            </FormSelect></div>
+          {field("任务类型（解析用，可选）", "taskType", "例如：chat / coding")}
+          {field("自动选模型试算：任务描述", "autoTask", "描述要做的任务，只试算不调用模型")}
+          <div><label>自动选模型开关</label>
+            <FormSelect value={f.autoEnabled} onValueChange={(v) => setF((s) => ({ ...s, autoEnabled: v }))}
+              aria-label="自动选模型开关">
+              <option value="true">开启</option><option value="false">关闭</option>
+            </FormSelect></div>
+        </div>
+        <div className="mh-actions">
+          {btn("bindings", "绑定列表")}{btn("bindingGet", "读取绑定")}
+          {btn("bindingSave", "保存绑定")}{btn("bindingResolve", "解析实际模型")}
+          {btn("autoSettings", "自动选设置")}{btn("autoToggle", "保存自动选开关")}
+          {btn("autoPick", "自动选试算")}
+        </div>
+      </details>
+      <details className="adv-group">
+        <summary>厂商预设与供应商账号</summary>
+        <div className="grid2">
+          {field("预设 ID（新厂商）", "presetId", "例如：my-vendor")}
+          {field("预设名称", "presetLabel", "显示名称")}
+          {field("预设接口地址", "presetBaseUrl", "https://api.example.com/v1")}
+          {field("预设默认模型", "presetModel", "模型编号")}
+          <div><label>供应商（加账号/看模型）</label>
+            <FormSelect value={f.providerId} onValueChange={(v) => setF((s) => ({ ...s, providerId: v }))}
+              aria-label="供应商" searchable>
+              <option value="">选择供应商</option>
+              {snap.providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </FormSelect></div>
+          {field("账号标签", "accountLabel", "例如：主账号")}
+          {field("账号 API Key（可选）", "accountKey", "保存后不回显", "password")}
+        </div>
+        <div className="mh-actions">
+          {btn("presets", "厂商预设列表")}{btn("presetCustom", "注册新厂商预设")}
+          {btn("providerAccount", "添加供应商账号")}{btn("providerModels", "供应商模型列表")}
+        </div>
+      </details>
+      <details className="adv-group">
+        <summary>模型目录（旧目录面）</summary>
+        <div className="grid2">
+          {field("目录显示名称", "catName", "唯一名称")}
+          {field("目录供应商类型", "catProvider", "例如：openai / ollama")}
+          {field("目录模型编号", "catModel", "例如：gpt-…")}
+          {field("目录接口地址（可选）", "catBaseUrl", "https://api.example.com/v1")}
+          {field("目录 API Key（可选）", "catKey", "只随本次请求，不回显", "password")}
+          {field("接入预设 ID（一键接入可选）", "catPresetId", "厂商预设 ID")}
+          {field("已存目录模型 ID", "catalogId", "详情/默认/测试/删除/吊销/限额用")}
+          <div><label>更新时启用状态</label>
+            <FormSelect value={f.catEnabled} onValueChange={(v) => setF((s) => ({ ...s, catEnabled: v }))}
+              aria-label="目录模型启用状态">
+              <option value="true">启用</option><option value="false">停用</option>
+            </FormSelect></div>
+          {field("花费上限（限额，可选）", "spendCap", "周期上限金额")}
+          {field("限额周期天数（可选）", "periodDays", "1–366")}
+          {field("允许模型（逗号分隔，可选）", "allowedModels", "留空=不改此项")}
+        </div>
+        <div className="mh-actions">
+          {btn("catalogList", "目录列表")}{btn("catalogProviders", "目录供应商类型")}
+          {btn("catalogLocal", "本地模型状态")}{btn("catalogCreate", "新增目录模型")}
+          {btn("catalogDiscover", "发现目录模型")}{btn("catalogOnboard", "一键接入（验活后落盘）")}
+          {btn("catalogTest", "测试目录连接")}{btn("catalogDetail", "目录详情")}
+          {btn("catalogUpdate", "更新目录模型")}{btn("catalogDefault", "设为目录默认")}
+          {btn("catalogTestSaved", "测试已存模型")}{btn("catalogLimits", "保存 Key 限额")}
+          {btn("catalogRevoke", "吊销目录 Key")}{btn("catalogDelete", "删除目录模型")}
+        </div>
+      </details>
+      {out && <div className="mh-note" role="status" style={{ whiteSpace: "pre-wrap" }}>{out}</div>}
     </div>
   );
 }
@@ -450,6 +596,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
       {snap.providers.map((p) => (
         <ProviderCard key={p.id} p={p} snap={snap} bridge={bridge} />
       ))}
+      <ModelExtraCard snap={snap} bridge={bridge} />
     </>
   );
 }

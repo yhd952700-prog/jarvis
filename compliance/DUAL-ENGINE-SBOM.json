@@ -3171,6 +3171,51 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/csv_guard.py Python judgement deleted (csv-guard judgement (leading = + - @ tab CR text neutralised with a single-quote prefix on export, safe text and non-text values pass through unchanged) moved to TS sole authority; adapter probes in old order and extracts typed facts only, cell text never crosses IPC, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-csv-guard-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS csv-guard judgement preserved (only the first character decides, a leading space is safe and not trimmed, tab/CR prefixes are dangerous although whitespace, non-text values pass through by identity, empty text passes through).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/csv-guard-judgement.ts (IPC csv.guard; Python adapter src/dual_engine/csv_guard_judgement.py + src/common/csv_guard.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-csv-guard-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/pkce.py Python judgement deleted (pkce-verifier judgement (RFC 7636 code_verifier is a string of 43-128 unreserved characters, anything else refused before any S256 challenge is produced) moved to TS sole authority; adapter probes in old order and extracts typed facts only, verifier itself never crosses IPC, Authlib S256 computation and secrets generation stay local, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-pkce-verifier-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS pkce-verifier judgement preserved (43-128 unreserved characters, legacy trailing-newline quirk accepted, non-string values refused never coerced).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/pkce-verifier-judgement.ts (IPC pkce.verifier; Python adapter src/dual_engine/pkce_verifier_judgement.py + src/common/pkce.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-pkce-verifier-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/common/date_parse.py Python judgement deleted (date-shape judgement (only complete year-month-day strings pass, routed dayfirst for the legacy slash d/m/Y shape and yearfirst for ISO / Y/M/D / compact YYYYMMDD / month-name shapes, everything else refused before dateutil ever sees it) moved to TS sole authority; adapter probes in old order and extracts typed facts only, date text itself never crosses IPC, dateutil parsing and aware-to-UTC conversion stay local, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-date-shape-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS date-shape judgement preserved (complete-date gate, dayfirst before yearfirst, legacy trailing-newline quirk, non-string values refused never coerced).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/date-shape-judgement.ts (IPC date.shape; Python adapter src/dual_engine/date_shape_judgement.py + src/common/date_parse.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-date-shape-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/tools/deep_research_tools.py deep_research wrapper Python judgement deleted (deep-research-tool judgement (question/q fallback selection form, stripped empty gate, max_rounds/max_results int gates with failure defaults, report outcome status and error inclusion gate) moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, question string never crosses IPC, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

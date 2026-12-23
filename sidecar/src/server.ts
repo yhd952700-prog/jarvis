@@ -240,6 +240,9 @@ import { dispatchPluginTool } from "./plugin-tool-judgement.ts";
 import { dispatchDeepResearchTool } from "./deep-research-tool-judgement.ts";
 import { dispatchBuiltinWrapper } from "./builtin-wrapper-judgement.ts";
 import { dispatchByteFormat } from "./byte-format-judgement.ts";
+import { dispatchCsvGuard } from "./csv-guard-judgement.ts";
+import { dispatchPkceVerifier } from "./pkce-verifier-judgement.ts";
+import { dispatchDateShape } from "./date-shape-judgement.ts";
 import { dispatchVad } from "./vad-judgement.ts";
 import { dispatchStt } from "./stt-judgement.ts";
 import { dispatchTaskPriority } from "./task-priority-judgement.ts";
@@ -717,6 +720,9 @@ async function dispatch(
     case "deep_research.tool":
     case "builtin.wrapper":
     case "byte.format":
+    case "csv.guard":
+    case "pkce.verifier":
+    case "date.shape":
     case "voice.vad":
     case "voice.stt":
     case "task.priority":
@@ -1877,6 +1883,24 @@ async function dispatch(
                                               })
                                           : method === "byte.format"
                                             ? dispatchByteFormat({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "csv.guard"
+                                            ? dispatchCsvGuard({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "pkce.verifier"
+                                            ? dispatchPkceVerifier({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "date.shape"
+                                            ? dispatchDateShape({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

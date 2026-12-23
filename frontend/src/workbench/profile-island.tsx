@@ -17,6 +17,8 @@ import { createRoot } from "react-dom/client";
 import { AvatarEditor, AVATAR_SOURCE_MAX_BYTES, AVATAR_SOURCE_TYPES }
   from "./avatar-editor";
 import { EmptyState, LoadingSkeleton } from "./state-island";
+import { ActionPanel, type OrgAction, type OrgActionFn }
+  from "./org-stage-island";
 
 export interface ProfileData {
   id: string; name: string; desc: string; role: string; dept: string;
@@ -71,7 +73,39 @@ export interface ProfileBridge {
   onArchive(): void;
   onDelete(): void;
   onShowModels(): void;
+  onEmployeeAction?: OrgActionFn;
 }
+
+/* 接口586 A组织簇：员工档案/权限档案管理动作目录（真接 Adapter）。 */
+const EMPLOYEE_ACTIONS: OrgAction[] = [
+ {"id": "pauseEmployeeV1", "label": "暂停员工（档案面）", "group": "生命周期", "fields": [{"k": "agentId", "label": "员工", "req": true, "def": "@name"}]},
+ {"id": "resumeEmployeeV1", "label": "恢复员工（档案面）", "group": "生命周期", "fields": [{"k": "agentId", "label": "员工", "req": true, "def": "@name"}]},
+ {"id": "restoreEmployee", "label": "恢复已归档员工", "group": "生命周期", "fields": [{"k": "id", "label": "员工 ID", "req": true, "def": "@id"}]},
+ {"id": "copyEmployee", "label": "复制员工", "group": "生命周期", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}, {"k": "body.name", "label": "副本名"}, {"k": "body.copy_skills", "label": "复制技能", "type": "checkbox", "def": "true"}, {"k": "body.copy_capabilities", "label": "复制能力", "type": "checkbox", "def": "true"}, {"k": "body.copy_prompts", "label": "复制提示词", "type": "checkbox", "def": "true"}]},
+ {"id": "exportEmployee", "label": "导出员工配置", "group": "生命周期", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}]},
+ {"id": "getProbation", "label": "试用期状态", "group": "生命周期", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}]},
+ {"id": "promoteProbation", "label": "试用期转正", "group": "生命周期", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}, {"k": "body.reason", "label": "原因"}]},
+ {"id": "demoteProbation", "label": "打回试用期", "group": "生命周期", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}, {"k": "body.reason", "label": "原因"}], "confirm": "确认把该员工打回试用期？"},
+ {"id": "getEmployeeQuality", "label": "员工质量", "group": "生命周期", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}]},
+ {"id": "releaseEmployeeBudget", "label": "预算放行（临时额度）", "group": "预算与模型", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}, {"k": "body.extra_cost", "label": "追加费用", "type": "number"}, {"k": "body.extra_calls", "label": "追加调用数", "type": "number"}, {"k": "body.extra_tokens", "label": "追加 Token", "type": "number"}, {"k": "body.hours", "label": "有效小时", "type": "number", "def": "24"}, {"k": "body.reason", "label": "原因"}]},
+ {"id": "getEmployeeModel", "label": "专用模型", "group": "预算与模型", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}]},
+ {"id": "setEmployeeModel", "label": "设置专用模型（空=清除）", "group": "预算与模型", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}, {"k": "body.model_id", "label": "模型配置 ID（空=改回全局默认）", "type": "nulltext"}]},
+ {"id": "listCorrectionRules", "label": "纠正规矩", "group": "纠错与记忆", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}, {"k": "includeRevoked", "label": "含已撤销", "type": "checkbox"}]},
+ {"id": "addCorrectionRule", "label": "新增纠正规矩", "group": "纠错与记忆", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}, {"k": "body.content", "label": "规矩内容", "type": "textarea", "req": true}, {"k": "body.source", "label": "来源"}]},
+ {"id": "revokeCorrectionRule", "label": "撤销纠正规矩", "group": "纠错与记忆", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}, {"k": "ruleId", "label": "规矩 ID", "req": true}, {"k": "body.reason", "label": "撤销原因"}], "confirm": "确认撤销这条纠正规矩？"},
+ {"id": "listEmployeeMemories", "label": "员工产生的记忆", "group": "纠错与记忆", "fields": [{"k": "name", "label": "员工名", "req": true, "def": "@name"}]},
+ {"id": "listBotMemory", "label": "员工记忆条目", "group": "纠错与记忆", "fields": [{"k": "botId", "label": "员工 ID", "req": true, "def": "@id"}]},
+ {"id": "writeBotMemory", "label": "写入员工记忆", "group": "纠错与记忆", "fields": [{"k": "botId", "label": "员工 ID", "req": true, "def": "@id"}, {"k": "body.text", "label": "记忆内容", "type": "textarea", "req": true}]},
+ {"id": "listSharedBotMemory", "label": "共享记忆检索", "group": "纠错与记忆", "fields": [{"k": "botId", "label": "员工 ID", "req": true, "def": "@id"}, {"k": "q", "label": "检索词"}, {"k": "limit", "label": "条数", "type": "number", "def": "20"}]},
+ {"id": "deleteBotMemory", "label": "删除记忆条目", "group": "纠错与记忆", "fields": [{"k": "botId", "label": "员工 ID", "req": true, "def": "@id"}, {"k": "entryId", "label": "记忆条目 ID", "req": true}], "confirm": "确认删除该记忆条目？"},
+ {"id": "patchCuratedMemory", "label": "改精选记忆", "group": "纠错与记忆", "fields": [{"k": "botId", "label": "员工 ID", "req": true, "def": "@id"}, {"k": "body.old_text", "label": "原文", "type": "textarea", "req": true}, {"k": "body.content", "label": "新文", "type": "textarea", "req": true}]},
+ {"id": "listAgentPermissions", "label": "已配置员工权限", "group": "权限档案", "fields": [{"k": "spaceId", "label": "空间 ID（可选）"}]},
+ {"id": "listPermissionAudit", "label": "权限审计", "group": "权限档案", "fields": [{"k": "agentId", "label": "员工 ID", "def": "@id"}, {"k": "limit", "label": "条数", "type": "number", "def": "50"}]},
+ {"id": "listPermissionPolicies", "label": "审批策略列表", "group": "权限档案"},
+ {"id": "createPermissionPolicy", "label": "新建审批策略", "group": "权限档案", "fields": [{"k": "body.name", "label": "策略名", "req": true}, {"k": "body.description", "label": "说明"}, {"k": "body.mode", "label": "模式", "def": "ask_risky"}, {"k": "body.rules", "label": "规则 JSON", "type": "json"}]},
+ {"id": "patchPermissionPolicy", "label": "改审批策略", "group": "权限档案", "fields": [{"k": "policyId", "label": "策略 ID", "req": true}, {"k": "body.name", "label": "新名"}, {"k": "body.description", "label": "新说明"}, {"k": "body.mode", "label": "模式", "type": "text"}, {"k": "body.rules", "label": "规则 JSON", "type": "json"}]},
+ {"id": "deletePermissionPolicy", "label": "删除审批策略", "group": "权限档案", "fields": [{"k": "policyId", "label": "策略 ID", "req": true}], "confirm": "确认删除该审批策略？"},
+];
 
 const APPROVAL_BOUNDARY =
   "付款 / 购买 / 合同 / 支出 / API Key 是保留边界，始终需 Hughes 确认，不在「全部开放」范围内，不得擅自放宽";
@@ -342,6 +376,14 @@ function ProfileView({ bridge, data, onEdit }: {
               </>
             )}
       </Group>
+      {bridge.live && bridge.onEmployeeAction ? (
+        <ActionPanel title="员工管理（生命周期 / 预算模型 / 纠错记忆 / 权限档案）"
+          actions={EMPLOYEE_ACTIONS}
+          defaults={{ name: data.name, id: data.id }}
+          onAction={bridge.onEmployeeAction} />
+      ) : (
+        <p className="sub">员工管理需连接后端后使用，演示模式不显示假入口。</p>
+      )}
       <details className="jc-adv"><summary>危险操作</summary>
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <button type="button" className="chip" onClick={() => bridge.onArchive()}>归档</button>

@@ -3653,7 +3653,7 @@ non_python_components:
     category: computer-control
     used: "guarded"
     risk: review
-    acknowledged: "vercel-labs/agent-desktop 1.4.1 HEAD 433a9ca3；无模型无 Agent 循环，只作观察+动作引擎 CLI 子进程（src/computer/backends/agent_desktop.py），guard/lease/Space/审批留 Jarvis 唯一权威；--headed/MCP 直露/clipboard/sandbox 默认禁，session 按 Space+员工哈希隔离，文本走 stdin 不进 argv。二进制不在位诚实不可用不降级 fake，不随包分发（用户自装或打包位另审签名）。core 测试 2419 过（2 败定性负载抖动+root 绕权限，非 root 复测过），传递依赖 177 包全宽松无 AGPL/SSPL/NC。旧 windows.py 坐标面真机等价验证后删旧。"
+    acknowledged: "vercel-labs/agent-desktop 1.4.1 HEAD 433a9ca3；无模型无 Agent 循环，只作观察+动作引擎 CLI 子进程（src/computer/backends/agent_desktop.py），guard/lease/Space/审批留 Jarvis 唯一权威；--headed/MCP 直露/clipboard/sandbox 默认禁，session 按 Space+员工哈希隔离，文本走 stdin 不进 argv。二进制不在位诚实不可用不降级 fake。2026-12-23 随包签名审查：官方 v1.4.1 Windows x64 归档 sha256 与 checksums/API digest 三方一致、gh attestation verify 通过，exe 未做 Authenticode 签名（PE 证书表为空，Smart App Control 可能拦截）如实登记 signed=false；照 restic 先例钉版清单+fetch+stage 双哈希 fail-closed 随包 runtime-agent-desktop/，正式包签名待 Hughes 证书决策。core 测试 2419 过（2 败定性负载抖动+root 绕权限，非 root 复测过），传递依赖 177 包全宽松无 AGPL/SSPL/NC。旧 windows.py 坐标面真机等价验证后删旧。"
     action: "语义桌面观察/动作唯一引擎候选（2026-12-21 C 轻量适配集成；工厂 native 在位优先、不在位回退 windows）。Windows 真机清单未验（UIA ref/UAC/混合 DPI/中文输入），不冒充真机通过。"
   - name: tomlkit
     import_name: tomlkit
@@ -3669,3 +3669,10 @@ non_python_components:
     shipped: false
     source: https://github.com/NVIDIA/garak
     evidence: "开发期 LLM 漏洞/红队扫描（Hughes 2026-12-23 批准现在给）；pyproject dev extra 钉版 garak==0.18.0，只在隔离开发环境对自有或明确授权目标运行，不进运行期 dependencies、不随包分发、不默认联网、不持有生产 Key。探针集随版本变化，升级须重跑基线。未在本机安装运行，未验 Windows 真机。"
+  - name: jcode
+    version: 1.11.7
+    license: MIT
+    category: coding-tool
+    shipped: false
+    source: https://github.com/1jehuang/jcode
+    evidence: "员工编码工具位外部子进程（Hughes 2026-12-22 批真 Key 实测过、2026-12-23 派正式集成）；1jehuang/jcode v1.11.7 632b29e MIT © Jeremy Huang，vendor ratatui-jcode MIT，telemetry-worker 不部署。适配器 src/ai/tools/jcode_tool.py 写死：每 Space 独立 HOME/XDG/TMPDIR、JCODE_NO_TELEMETRY=1、--no-update、JCODE_CODEMODE=0、工具名单 bash/read/write/apply_patch 禁 gmail/browser/swarm、Key 只经 env 不落盘、proxy/SSL 透传、超时强杀清残留、按需下载核 sha256 b8188deb… 不捆绑、不在位诚实不可用。serve/ambient/cloud/mobile/account 永不启用，不作核心 Runtime。Windows 真机/长任务/多轮未验。"

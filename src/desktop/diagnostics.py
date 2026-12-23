@@ -213,6 +213,11 @@ _INSTALL_REQUIRED_ENTRIES = (
     ("runtime-restic/restic.exe", "file"),
     ("runtime-restic/LICENSE", "file"),
     ("packaging/restic-manifest.json", "file"),
+    # 电脑控制引擎随包三件：钉版 agent-desktop exe + Apache-2.0 全文
+    # + 钉版清单，缺一语义桌面控制静默不启用，装后自检必须拦住。
+    ("runtime-agent-desktop/agent-desktop.exe", "file"),
+    ("runtime-agent-desktop/LICENSE", "file"),
+    ("packaging/agent-desktop-manifest.json", "file"),
 )
 
 #: index.html 里指向本地的脚本 / 样式 / 图标引用。

@@ -4333,6 +4333,75 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated csv-guard verdict)",
+      "jarvis_path": "src/dual_engine/csv_guard_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/csv_guard_judgement.py",
+        "sidecar/src/csv-guard-judgement.ts",
+        "src/common/csv_guard.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 202nd batch A (2026-12-23): csv-guard judgement (leading = + - @ tab CR text neutralised with a single-quote prefix on export, safe text and non-text values pass through unchanged) moved to TS sole authority sidecar/src/csv-guard-judgement.ts (IPC csv.guard, global_legacy envelope); Python judgement in src/common/csv_guard.py deleted, adapter probes in old order and extracts typed facts only, cell text never crosses IPC, quote concatenation stays local, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/csv-guard-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/csv_guard.py"
+      ],
+      "wiring_status": "wired default on: csv-guard judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated pkce-verifier verdict)",
+      "jarvis_path": "src/dual_engine/pkce_verifier_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/pkce_verifier_judgement.py",
+        "sidecar/src/pkce-verifier-judgement.ts",
+        "src/common/pkce.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 203rd batch A (2026-12-23): pkce-verifier judgement (RFC 7636 code_verifier is a string of 43-128 unreserved characters, anything else refused before any S256 challenge is produced) moved to TS sole authority sidecar/src/pkce-verifier-judgement.ts (IPC pkce.verifier, global_legacy envelope); Python judgement in src/common/pkce.py deleted, adapter probes in old order and extracts typed facts only, verifier itself never crosses IPC, Authlib S256 computation and secrets generation stay local, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/pkce-verifier-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/pkce.py"
+      ],
+      "wiring_status": "wired default on: pkce-verifier judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated date-shape verdict)",
+      "jarvis_path": "src/dual_engine/date_shape_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/date_shape_judgement.py",
+        "sidecar/src/date-shape-judgement.ts",
+        "src/common/date_parse.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 204th batch A (2026-12-23): date-shape judgement (only complete year-month-day strings pass, routed dayfirst for the legacy slash d/m/Y shape and yearfirst for ISO / Y/M/D / compact YYYYMMDD / month-name shapes, everything else refused before dateutil ever sees it) moved to TS sole authority sidecar/src/date-shape-judgement.ts (IPC date.shape, global_legacy envelope); Python judgement in src/common/date_parse.py deleted, adapter probes in old order and extracts typed facts only, date text itself never crosses IPC, dateutil parsing and aware-to-UTC conversion stay local, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/date-shape-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/date_parse.py"
+      ],
+      "wiring_status": "wired default on: date-shape judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated deep-research-tool verdict)",
       "jarvis_path": "src/dual_engine/deep_research_tool_judgement.py",
       "jarvis_paths": [

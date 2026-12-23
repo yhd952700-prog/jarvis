@@ -3038,6 +3038,60 @@ begin
       '\Apifox') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Bruno') or
+    { 文本编辑器工具数据根精确同拒（第二百零二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Notepad++
+      （配置、插件与未保存会话备份）、
+      %APPDATA%\Sublime Text（设置、包与会话状态）、
+      %APPDATA%\Atom（配置、包与项目状态）与
+      %APPDATA%\Brackets（扩展、偏好与项目状态）
+      本身三面零覆盖——卸载递归删连带删编辑器配置、
+      插件扩展与未保存会话备份，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Notepad++') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sublime Text') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Atom') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Brackets') or
+    { 远程桌面工具数据根精确同拒（第二百零三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\AnyDesk
+      （身份、地址簿与会话设置）、
+      %APPDATA%\TeamViewer（伙伴列表、连接日志与设置）、
+      %APPDATA%\RustDesk（配置、地址簿与会话状态）与
+      %APPDATA%\Splashtop（账号/设备与连接设置）
+      本身三面零覆盖——卸载递归删连带删远程身份、
+      地址簿与会话设置，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\AnyDesk') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\TeamViewer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\RustDesk') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Splashtop') or
+    { 密码保险库数据根精确同拒（第二百零四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\LastPass
+      （保险库缓存、账号与会话状态）、
+      %APPDATA%\Dashlane（保险库数据、设备注册与设置）、
+      %APPDATA%\NordPass（保险库数据与账号设置）与
+      %APPDATA%\RoboForm（密码卡、身份与设置）
+      本身三面零覆盖——卸载递归删连带删保险库缓存、
+      账号状态与设置，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LastPass') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Dashlane') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NordPass') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\RoboForm') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -4276,6 +4330,60 @@ begin
       '\Apifox') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Bruno') or
+    { 文本编辑器工具数据根精确同拒（第二百零二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\Notepad++
+      （配置、插件与未保存会话备份）、
+      %APPDATA%\Sublime Text（设置、包与会话状态）、
+      %APPDATA%\Atom（配置、包与项目状态）与
+      %APPDATA%\Brackets（扩展、偏好与项目状态）
+      本身三面零覆盖——卸载递归删连带删编辑器配置、
+      插件扩展与未保存会话备份，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Notepad++') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sublime Text') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Atom') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Brackets') or
+    { 远程桌面工具数据根精确同拒（第二百零三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\AnyDesk
+      （身份、地址簿与会话设置）、
+      %APPDATA%\TeamViewer（伙伴列表、连接日志与设置）、
+      %APPDATA%\RustDesk（配置、地址簿与会话状态）与
+      %APPDATA%\Splashtop（账号/设备与连接设置）
+      本身三面零覆盖——卸载递归删连带删远程身份、
+      地址簿与会话设置，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\AnyDesk') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\TeamViewer') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\RustDesk') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Splashtop') or
+    { 密码保险库数据根精确同拒（第二百零四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：%APPDATA%\LastPass
+      （保险库缓存、账号与会话状态）、
+      %APPDATA%\Dashlane（保险库数据、设备注册与设置）、
+      %APPDATA%\NordPass（保险库数据与账号设置）与
+      %APPDATA%\RoboForm（密码卡、身份与设置）
+      本身三面零覆盖——卸载递归删连带删保险库缓存、
+      账号状态与设置，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LastPass') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Dashlane') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NordPass') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\RoboForm') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

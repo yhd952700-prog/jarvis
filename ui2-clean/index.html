@@ -1218,7 +1218,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   <main class="view" id="view-org" tabindex="-1" aria-label="组织架构"><div class="page"><h2>组织架构</h2><div id="orgWrap"></div></div></main>
   <main class="view" id="view-settings" tabindex="-1" aria-label="设置"><div class="page"><h2>设置</h2><div id="settingsWrap"></div></div></main>
   <main class="view" id="view-vault" tabindex="-1" aria-label="保险库"><div class="page"><h2>保险库</h2><p class="sub">登录信息、支付、联系信息与环境密钥。明文只在你显式查看时短暂显示，员工使用须经你批准。</p><div id="vaultWrap"></div></div></main>
-  <main class="view" id="view-apps" tabindex="-1" aria-label="连接应用"><div class="page"><h2>连接应用</h2><div id="appsWrap"></div></div></main>
+  <main class="view" id="view-apps" tabindex="-1" aria-label="连接应用"><div class="page"><h2>连接应用</h2><div id="appsWrap"></div><div id="appsExtra"></div></div></main>
   <main class="view" id="view-skills" tabindex="-1" aria-label="技能"><div class="page"><h2>技能</h2><div id="skillsWrap"></div></div></main>
   <main class="view" id="view-tools" tabindex="-1" aria-label="工具"><div class="page"><h2>工具</h2><div id="toolsWrap"></div></div></main>
   <main class="view" id="view-models" tabindex="-1" aria-label="连接模型"><div class="page"><h2>连接模型</h2>
@@ -1250,7 +1250,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   <section class="ph-view" id="ph-org"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>组织架构</h2></div><div class="ph-page"><div id="phOrgWrap"></div></div></section>
   <section class="ph-view" id="ph-settings"><div class="ph-h"><button class="iconbtn" id="phSettingsBackBtn" aria-label="返回">‹</button><div><h1>设置</h1></div></div><div class="ph-page" id="phSettingsWrap"></div></section>
   <section class="ph-view" id="ph-vault"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>保险库</h2></div><div class="ph-page"><p class="sub">明文只在显式查看时短暂显示，员工使用须经批准。</p><div id="phVaultWrap"></div></div></section>
-  <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接应用</h2></div><div class="ph-page"><div id="phAppsWrap"></div></div></section>
+  <section class="ph-view" id="ph-apps"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接应用</h2></div><div class="ph-page"><div id="phAppsWrap"></div><div id="phAppsExtra"></div></div></section>
   <section class="ph-view" id="ph-skills"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>技能</h2></div><div class="ph-page"><div id="phSkillsWrap"></div></div></section>
   <section class="ph-view" id="ph-tools"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>工具</h2></div><div class="ph-page"><div id="phToolsWrap"></div></div></section>
   <section class="ph-view" id="ph-models"><div class="ph-page-h"><button class="iconbtn jc-ph-menu-btn" aria-label="打开菜单"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2>连接模型</h2></div><div class="ph-page"><div class="mh" id="phModels"></div></div></section>
@@ -3431,6 +3431,106 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
 
 
+
+  /* ⑧b 模型绑定/目录/预设（接口586 B簇）：与供应商面同属连接模型页。
+     Key 只随本次请求体发后端加密存储/瞬态探活，前端不落存储、不回显；
+     未连接/未验证状态由后端响应如实呈现，本层不自创成功。 */
+  function listModelBindings(spaceId) {
+    return request("/api/v2/model-bindings" + spaceQs(spaceId));
+  }
+  function getAgentModelBinding(agentId, spaceId) {
+    return request("/api/v2/agents/" + encodeURIComponent(needId(agentId, "员工 ID")) +
+      "/model-binding" + spaceQs(spaceId));
+  }
+  function putAgentModelBinding(agentId, body, spaceId) {
+    return request("/api/v2/agents/" + encodeURIComponent(needId(agentId, "员工 ID")) +
+      "/model-binding" + spaceQs(spaceId), { method: "PUT", body: body || {} });
+  }
+  function resolveAgentModel(agentId, taskType, spaceId) {
+    var q = [];
+    if (taskType) q.push("task_type=" + encodeURIComponent(taskType));
+    if (spaceId) q.push("space_id=" + encodeURIComponent(spaceId));
+    return request("/api/v2/agents/" + encodeURIComponent(needId(agentId, "员工 ID")) +
+      "/model-resolve" + (q.length ? "?" + q.join("&") : ""));
+  }
+  function autoPickModel(taskText, context) {
+    return request("/api/v2/model-hub/auto-pick", { method: "POST",
+      body: { task_text: needId(taskText, "任务描述"), context: context || "" } });
+  }
+  function getAutoPickSettings() {
+    return request("/api/v2/model-hub/auto-pick/settings");
+  }
+  function putAutoPickSettings(enabled) {
+    return request("/api/v2/model-hub/auto-pick/settings",
+      { method: "PUT", body: { enabled: !!enabled } });
+  }
+  function listModelPresets() { return request("/api/v2/model-hub/presets"); }
+  function createCustomPreset(body) {
+    return request("/api/v2/model-hub/presets/custom",
+      { method: "POST", body: body || {} });
+  }
+  function createProviderAccount(providerId, body, idemKey) {
+    return request("/api/v2/model-hub/providers/" +
+      encodeURIComponent(needId(providerId, "供应商 ID")) + "/accounts",
+      { method: "POST", body: body || {},
+        headers: idemKey ? { "Idempotency-Key": idemKey } : undefined });
+  }
+  function listProviderModels(providerId, spaceId) {
+    return request("/api/v2/model-hub/providers/" +
+      encodeURIComponent(needId(providerId, "供应商 ID")) + "/models" + spaceQs(spaceId));
+  }
+  function listCatalogModels() { return request("/api/v2/model-hub/catalog"); }
+  function createCatalogModel(body) {
+    return request("/api/v2/model-hub/catalog", { method: "POST", body: body || {} });
+  }
+  function discoverCatalogModels(body) {
+    return request("/api/v2/model-hub/catalog/discover",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function catalogLocalStatus() { return request("/api/v2/model-hub/catalog/local"); }
+  function onboardCatalogModel(body) {
+    return request("/api/v2/model-hub/catalog/onboard",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function catalogProviders() { return request("/api/v2/model-hub/catalog/providers"); }
+  function testCatalogModel(body) {
+    return request("/api/v2/model-hub/catalog/test",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function getCatalogModel(modelId) {
+    return request("/api/v2/model-hub/catalog/" +
+      encodeURIComponent(needId(modelId, "目录模型 ID")));
+  }
+  function updateCatalogModel(modelId, body) {
+    return request("/api/v2/model-hub/catalog/" +
+      encodeURIComponent(needId(modelId, "目录模型 ID")),
+      { method: "PUT", body: body || {} });
+  }
+  function deleteCatalogModel(modelId) {
+    return request("/api/v2/model-hub/catalog/" +
+      encodeURIComponent(needId(modelId, "目录模型 ID")), { method: "DELETE" });
+  }
+  function setCatalogDefault(modelId) {
+    return request("/api/v2/model-hub/catalog/" +
+      encodeURIComponent(needId(modelId, "目录模型 ID")) + "/default",
+      { method: "POST", body: {} });
+  }
+  function setCatalogLimits(modelId, body) {
+    return request("/api/v2/model-hub/catalog/" +
+      encodeURIComponent(needId(modelId, "目录模型 ID")) + "/limits",
+      { method: "PUT", body: body || {} });
+  }
+  function revokeCatalogModel(modelId) {
+    return request("/api/v2/model-hub/catalog/" +
+      encodeURIComponent(needId(modelId, "目录模型 ID")) + "/revoke",
+      { method: "POST", body: {} });
+  }
+  function testSavedCatalogModel(modelId) {
+    return request("/api/v2/model-hub/catalog/" +
+      encodeURIComponent(needId(modelId, "目录模型 ID")) + "/test",
+      { method: "POST", body: {}, timeoutMs: 60000 });
+  }
+
   /* ⑨ 权限审批:/api/v2 权限中心。保留边界(付款/购买/合同/支出/
      凭证)后端恒 Hughes,grant-all/auto_all 不取消;敏感第六类
      对外发送/发布后端无统一开关,前端规则恒 ask 并明示。 */
@@ -3896,6 +3996,107 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   }
 
 
+
+  /* ⑬b 渠道/平台连接/企业应用（接口586 B簇）：状态只认后端真值，
+     未配置/未连接由后端 409/状态字段如实上抛；企业令牌/邮箱密码只随
+     本次请求发后端使用，不存储、不回显；对外发送/创建带审批单号，
+     无审批后端 fail-closed，本层不假装成功。 */
+  function listChannels() { return request("/v1/channels"); }
+  function enableChannel(name) {
+    return request("/v1/channels/" + encodeURIComponent(needId(name, "渠道名")) +
+      "/enable", { method: "POST", body: {} });
+  }
+  function disableChannel(name) {
+    return request("/v1/channels/" + encodeURIComponent(needId(name, "渠道名")) +
+      "/disable", { method: "POST", body: {} });
+  }
+  function getChannelWhitelist(name) {
+    return request("/v1/channels/" + encodeURIComponent(needId(name, "渠道名")) +
+      "/whitelist");
+  }
+  function addChannelWhitelist(name, senderId) {
+    return request("/v1/channels/" + encodeURIComponent(needId(name, "渠道名")) +
+      "/whitelist", { method: "POST",
+        body: { sender_id: needId(senderId, "白名单账号") } });
+  }
+  function removeChannelWhitelist(name, senderId) {
+    return request("/v1/channels/" + encodeURIComponent(needId(name, "渠道名")) +
+      "/whitelist/remove", { method: "POST",
+        body: { sender_id: needId(senderId, "白名单账号") } });
+  }
+  function executeActivepieces(body) {
+    return request("/v1/connect-apps/activepieces/execute",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function healthCheckAllApps(spaceId) {
+    return request("/v1/connect-apps/health-check-all" + spaceQs(spaceId),
+      { method: "POST", body: {}, timeoutMs: 60000 });
+  }
+  function migrateLegacyApps() {
+    return request("/v1/connect-apps/migrate-legacy",
+      { method: "POST", body: {} });
+  }
+  function listTestFieldRuns(limit) {
+    return request("/v1/connection-center/test-field/runs?limit=" +
+      encodeURIComponent(String(limit || 20)));
+  }
+  function revokeConnectionWithProvider(serviceId) {
+    return request("/v1/connection-center/" +
+      encodeURIComponent(needId(serviceId, "服务 ID")) + "/revoke-with-provider",
+      { method: "POST", body: {} });
+  }
+  function listPlatformConnections() { return request("/v1/connections"); }
+  function getPlatformConnection(platform) {
+    return request("/v1/connections/" +
+      encodeURIComponent(needId(platform, "平台名")));
+  }
+  function listGmailDrafts(status) {
+    return request("/v1/connections/gmail/drafts?status=" +
+      encodeURIComponent(status || "draft"));
+  }
+  function confirmGmailDraft(draftId) {
+    return request("/v1/connections/gmail/drafts/" +
+      encodeURIComponent(needId(draftId, "草稿 ID")) + "/confirm",
+      { method: "POST", body: {} });
+  }
+  function dismissGmailDraft(draftId) {
+    return request("/v1/connections/gmail/drafts/" +
+      encodeURIComponent(needId(draftId, "草稿 ID")) + "/dismiss",
+      { method: "POST", body: {} });
+  }
+  function listWhatsappDrafts(status) {
+    return request("/v1/connections/whatsapp/drafts?status=" +
+      encodeURIComponent(status || "draft"));
+  }
+  function enterpriseAppsTest(body) {
+    return request("/v1/enterprise/apps/test",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function enterpriseAppsList(body) {
+    return request("/v1/enterprise/apps/list",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function enterpriseAppsCreate(body) {
+    return request("/v1/enterprise/apps/create",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function enterpriseMailTest(body) {
+    return request("/v1/enterprise/mail/test",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function enterpriseMailList(body) {
+    return request("/v1/enterprise/mail/list",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function enterpriseMailFetch(body) {
+    return request("/v1/enterprise/mail/fetch",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  function enterpriseMailSend(body) {
+    return request("/v1/enterprise/mail/send",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+
   /* ⑭ Skills/工具:技能包 + 聊天工具开关 + MCP 服务。高危启用确认由
      页面复述风险档位;本层不批量全开、不直接运行脚本/调用外部工具。 */
   function listSkills(opts) {
@@ -4350,7 +4551,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function requestBlob(path, opts) {
     opts = opts || {};
     function once() {
-      return rawFetch(path, { method: opts.method, body: opts.body, timeoutMs: 60000 }, 60000).then(function (resp) {
+      return rawFetch(path, { method: opts.method, body: opts.body, formData: !!opts.formData, timeoutMs: 60000 }, 60000).then(function (resp) {
         if (!resp.ok) {
           return readText(resp).then(function (text) {
             throw parseError(resp.status, text); });
@@ -4782,8 +4983,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       + qsOf([["space_id", spaceId]]), { method: "DELETE" });
   }
   function knowledgeStatus() { return request("/v1/knowledge/status"); }
-  function listKnowledgeDocuments(limit, offset) {
-    return request("/v1/knowledge/documents?limit=" + (Number(limit) || 50) + "&offset=" + (Number(offset) || 0));
+  function listKnowledgeDocuments(limit, offset, spaceId) {
+    return request("/v1/knowledge/documents?limit=" + (Number(limit) || 50) + "&offset=" + (Number(offset) || 0) + (spaceId ? "&space_id=" + enc(spaceId) : ""));
   }
   function searchKnowledge(query, topK) {
     return request("/v1/knowledge/search",
@@ -5468,6 +5669,259 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       });
   }
 
+
+  /* ifaceC 知识/文件/日历簇（2026-12-23）：CSV 586 未完成 59 条中
+     本簇 58 条补接（755 ack 既有）。页面只调下列方法，零后端路径；
+     Space 口径：知识 scope 与 barcode/pdf/google 会议带当前
+     space_id 由服务端验成员，企业/文档创建类 body 带 space_id，
+     日历/会议为账号域服务端裁定，OCR 后端无 space 参数如实直调。
+     失败一律抛诚实错误，不编造成功。 */
+  function fdOf(file, fields) {
+    var fd = new FormData();
+    fd.append("file", file);
+    Object.keys(fields || {}).forEach(function (k) {
+      if (fields[k] !== undefined && fields[k] !== null && fields[k] !== "")
+        fd.append(k, String(fields[k]));
+    });
+    return fd;
+  }
+  function needFile(file, label) {
+    if (!file) throw err("validation_error", "先选择" + (label || "文件"));
+    return file;
+  }
+  /* 日历（账号域，服务端 _visible_accounts 裁定） */
+  function listCalendarEvents() { return request("/v1/calendar/events"); }
+  function createCalendarEvent(body) {
+    return request("/v1/calendar/events", { method: "POST", body: body || {} });
+  }
+  function deleteCalendarEvent(eventId) {
+    return request("/v1/calendar/events/" + enc(needId(eventId, "日程 ID")),
+      { method: "DELETE" });
+  }
+  function dueCalendarEvents(withinMinutes) {
+    return request("/v1/calendar/due?within_minutes=" +
+      (Number(withinMinutes) || 60));
+  }
+  function exportCalendarIcs() { return requestBlob("/v1/calendar/export.ics"); }
+  function importCalendarIcs(file) {
+    return request("/v1/calendar/import.ics", { method: "POST",
+      body: fdOf(needFile(file, ".ics 文件")), formData: true, timeoutMs: 60000 });
+  }
+  function syncCaldav(body) {
+    /* 密码只随本次请求发后端连接 CalDAV，不存储、不回显。 */
+    return request("/v1/calendar/caldav/sync",
+      { method: "POST", body: body || {}, timeoutMs: 60000 });
+  }
+  /* 会议（本机日历派生 + Google 只读；Bot 不进会，后端明示） */
+  function listMeetings() { return request("/v1/meetings"); }
+  function upcomingMeetings(withinMinutes) {
+    return request("/v1/meetings/upcoming?within_minutes=" +
+      (Number(withinMinutes) || 60));
+  }
+  function googleMeetings(spaceId) {
+    return request("/v1/meetings/google" + qsOf([["space_id", spaceId]]));
+  }
+  function meetingPlatforms() { return request("/v1/meetings/platforms"); }
+  function getMeeting(eventId) {
+    return request("/v1/meetings/" + enc(needId(eventId, "会议 ID")));
+  }
+  function getMeetingWrapUp(eventId) {
+    return request("/v1/meetings/" + enc(needId(eventId, "会议 ID")) + "/wrap-up");
+  }
+  function saveMeetingWrapUp(eventId, body) {
+    return request("/v1/meetings/" + enc(needId(eventId, "会议 ID")) + "/wrap-up",
+      { method: "POST", body: body || {} });
+  }
+  function closeReminderDelivery(deliveryId, action, minutes) {
+    var body = { action: needId(action, "闭环动作") };
+    if (minutes != null) body.minutes = Number(minutes);
+    return request("/v1/reminders/deliveries/" +
+      enc(needId(deliveryId, "提醒投递 ID")) + "/close",
+      { method: "POST", body: body });
+  }
+  /* 文件区写动作（路径编码 Space，服务端路由裁定 viewer 只读） */
+  function mkdirFile(path) {
+    return request("/v1/files/mkdir",
+      { method: "POST", body: { path: needId(path, "文件夹路径") } });
+  }
+  function renameFile(path, newName) {
+    return request("/v1/files/rename", { method: "PATCH",
+      body: { path: needId(path, "文件路径"),
+              new_name: needId(newName, "新名字") } });
+  }
+  function executeFileDeletion(approvalId) {
+    return request("/v1/files/deletions/" +
+      enc(needId(approvalId, "删除审批 ID")) + "/execute",
+      { method: "POST", body: {} });
+  }
+  /* 文件识别工具（barcode/pdf 带当前 space_id 服务端验成员） */
+  function decodeBarcode(file, spaceId) {
+    return request("/v1/barcode/decode" + qsOf([["space_id", spaceId]]),
+      { method: "POST", body: fdOf(needFile(file, "图片")),
+        formData: true, timeoutMs: 60000 });
+  }
+  function ocrRecognize(file) {
+    return request("/v1/ocr/recognize",
+      { method: "POST", body: fdOf(needFile(file, "图片")),
+        formData: true, timeoutMs: 60000 });
+  }
+  function pdfInfo(file, spaceId) {
+    return request("/v1/pdf/info" + qsOf([["space_id", spaceId]]),
+      { method: "POST", body: fdOf(needFile(file, "PDF 文件")),
+        formData: true, timeoutMs: 60000 });
+  }
+  function pdfRender(file, page, spaceId) {
+    return requestBlob("/v1/pdf/render" +
+      qsOf([["page", Number(page) || 0], ["space_id", spaceId]]),
+      { method: "POST", body: fdOf(needFile(file, "PDF 文件")),
+        formData: true });
+  }
+  function generateDocument(kind, body) {
+    var paths = { pdf: "/v1/documents/pdf", xlsx: "/v1/documents/xlsx",
+      pptx: "/v1/documents/pptx" };
+    var path = paths[String(kind || "")];
+    if (!path)
+      return Promise.reject(err("validation_error", "未知文档格式：" + kind));
+    return requestBlob(path, { method: "POST", body: body || {} });
+  }
+  /* 个人知识库（scope ?space_id= 当前空间，服务端验成员） */
+  function knQs(spaceId) { return qsOf([["space_id", spaceId]]); }
+  function uploadKnowledgeDocument(file, spaceId) {
+    return request("/v1/knowledge/documents/upload" + knQs(spaceId),
+      { method: "POST", body: fdOf(needFile(file, "知识文档")),
+        formData: true, timeoutMs: 120000 });
+  }
+  function submitKnowledgeUploadJob(file, spaceId) {
+    return request("/v1/knowledge/documents/upload/jobs" + knQs(spaceId),
+      { method: "POST", body: fdOf(needFile(file, "知识文档")),
+        formData: true, timeoutMs: 120000 });
+  }
+  function knowledgeDocumentChunks(documentId, spaceId) {
+    return request("/v1/knowledge/documents/" +
+      enc(needId(documentId, "文档 ID")) + "/chunks" + knQs(spaceId));
+  }
+  function submitKnowledgeIngestJob(text, spaceId) {
+    return request("/v1/knowledge/ingest/jobs" + knQs(spaceId),
+      { method: "POST", body: { text: needId(text, "入库文本") } });
+  }
+  function getKnowledgeIngestJob(jobId, spaceId) {
+    return request("/v1/knowledge/ingest/jobs/" +
+      enc(needId(jobId, "入库任务 ID")) + knQs(spaceId));
+  }
+  function cancelKnowledgeIngestJob(jobId, spaceId) {
+    return request("/v1/knowledge/ingest/jobs/" +
+      enc(needId(jobId, "入库任务 ID")) + "/cancel" + knQs(spaceId),
+      { method: "POST", body: {} });
+  }
+  function knowledgeQuery(query, topK, spaceId) {
+    return request("/v1/knowledge/query" + knQs(spaceId),
+      { method: "POST",
+        body: { query: needId(query, "检索问题"), top_k: Number(topK) || 4 } });
+  }
+  function knowledgeUnassigned(spaceId) {
+    return request("/v1/knowledge/maintenance/unassigned" + knQs(spaceId));
+  }
+  function knowledgeReindex(spaceId) {
+    return request("/v1/knowledge/maintenance/reindex" + knQs(spaceId),
+      { method: "POST", body: {}, timeoutMs: 120000 });
+  }
+  function knowledgeMigrateIds(dryRun, spaceId) {
+    return request("/v1/knowledge/maintenance/migrate-document-ids" +
+      qsOf([["dry_run", dryRun ? "true" : "false"], ["space_id", spaceId]]),
+      { method: "POST", body: {}, timeoutMs: 120000 });
+  }
+  function exportKnowledge() {
+    return request("/v1/knowledge/export", { method: "POST", body: {} });
+  }
+  function importKnowledge(documents) {
+    if (!Array.isArray(documents))
+      return Promise.reject(err("validation_error",
+        "导入文件不是知识库导出格式（缺 documents 数组）"));
+    return request("/v1/knowledge/import",
+      { method: "POST", body: { documents: documents }, timeoutMs: 120000 });
+  }
+  function listKnowledgeExportGrants() {
+    return request("/v1/knowledge/export-grants");
+  }
+  function createKnowledgeExportGrant(body) {
+    return request("/v1/knowledge/export-grants",
+      { method: "POST", body: body || {} });
+  }
+  function revokeKnowledgeExportGrant(grantId) {
+    return request("/v1/knowledge/export-grants/" +
+      enc(needId(grantId, "授权 ID")), { method: "DELETE" });
+  }
+  /* 企业知识库（viewer 域服务端裁定；创建类 body 带当前 space_id） */
+  function listEnterpriseCategories() {
+    return request("/v1/knowledge/enterprise/categories");
+  }
+  function createEnterpriseCategory(body) {
+    return request("/v1/knowledge/enterprise/categories",
+      { method: "POST", body: body || {} });
+  }
+  function updateEnterpriseCategory(categoryId, body) {
+    return request("/v1/knowledge/enterprise/categories/" +
+      enc(needId(categoryId, "分类 ID")),
+      { method: "PATCH", body: body || {} });
+  }
+  function deleteEnterpriseCategory(categoryId) {
+    return request("/v1/knowledge/enterprise/categories/" +
+      enc(needId(categoryId, "分类 ID")), { method: "DELETE" });
+  }
+  function uploadEnterpriseDocument(file, fields) {
+    return request("/v1/knowledge/enterprise/documents/upload",
+      { method: "POST", body: fdOf(needFile(file, "企业文档"), fields),
+        formData: true, timeoutMs: 120000 });
+  }
+  function ingestEnterpriseText(body) {
+    return request("/v1/knowledge/enterprise/documents/text",
+      { method: "POST", body: body || {} });
+  }
+  function enterpriseDocumentVersion(documentId, version) {
+    return request("/v1/knowledge/enterprise/documents/" +
+      enc(needId(documentId, "文档 ID")) + "/versions/" +
+      (Number(version) || 1));
+  }
+  function enterpriseDocumentDiff(documentId, fromVersion, toVersion) {
+    return request("/v1/knowledge/enterprise/documents/" +
+      enc(needId(documentId, "文档 ID")) + "/diff" +
+      qsOf([["from_version", Number(fromVersion) || 1],
+            ["to_version", Number(toVersion) || 2]]));
+  }
+  function downloadEnterpriseDocument(documentId) {
+    return requestBlob("/v1/knowledge/enterprise/documents/" +
+      enc(needId(documentId, "文档 ID")) + "/file");
+  }
+  function searchEnterpriseKnowledge(query, topK) {
+    return request("/v1/knowledge/enterprise/search",
+      { method: "POST",
+        body: { query: needId(query, "检索问题"), top_k: Number(topK) || 8 } });
+  }
+  /* 企业记忆（创建 body 带当前 space_id） */
+  function listEnterpriseMemory() {
+    return request("/v1/knowledge/enterprise/memory?limit=50");
+  }
+  function createEnterpriseMemory(body) {
+    return request("/v1/knowledge/enterprise/memory",
+      { method: "POST", body: body || {} });
+  }
+  function enterpriseMemoryViews() {
+    return request("/v1/knowledge/enterprise/memory/views");
+  }
+  function getEnterpriseMemory(memoryId) {
+    return request("/v1/knowledge/enterprise/memory/" +
+      enc(needId(memoryId, "记忆 ID")));
+  }
+  function updateEnterpriseMemory(memoryId, body) {
+    return request("/v1/knowledge/enterprise/memory/" +
+      enc(needId(memoryId, "记忆 ID")),
+      { method: "PATCH", body: body || {} });
+  }
+  function deleteEnterpriseMemory(memoryId) {
+    return request("/v1/knowledge/enterprise/memory/" +
+      enc(needId(memoryId, "记忆 ID")), { method: "DELETE" });
+  }
+
   window.JarvisAdapter = {
     live: live,
     createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, routinesSummary: routinesSummary, teamFormation: teamFormation, proactiveGoalWatch: proactiveGoalWatch, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, listExportClaimItems: listExportClaimItems, claimExportUnassigned: claimExportUnassigned, 
@@ -5497,6 +5951,31 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     discoverPreview: discoverPreview,
     createModel: createModel,
     setGlobalDefault: setGlobalDefault,
+    listModelBindings: listModelBindings,
+    getAgentModelBinding: getAgentModelBinding,
+    putAgentModelBinding: putAgentModelBinding,
+    resolveAgentModel: resolveAgentModel,
+    autoPickModel: autoPickModel,
+    getAutoPickSettings: getAutoPickSettings,
+    putAutoPickSettings: putAutoPickSettings,
+    listModelPresets: listModelPresets,
+    createCustomPreset: createCustomPreset,
+    createProviderAccount: createProviderAccount,
+    listProviderModels: listProviderModels,
+    listCatalogModels: listCatalogModels,
+    createCatalogModel: createCatalogModel,
+    discoverCatalogModels: discoverCatalogModels,
+    catalogLocalStatus: catalogLocalStatus,
+    onboardCatalogModel: onboardCatalogModel,
+    catalogProviders: catalogProviders,
+    testCatalogModel: testCatalogModel,
+    getCatalogModel: getCatalogModel,
+    updateCatalogModel: updateCatalogModel,
+    deleteCatalogModel: deleteCatalogModel,
+    setCatalogDefault: setCatalogDefault,
+    setCatalogLimits: setCatalogLimits,
+    revokeCatalogModel: revokeCatalogModel,
+    testSavedCatalogModel: testSavedCatalogModel,
     getPermissionProfile: getPermissionProfile,
     putPermissionProfile: putPermissionProfile,
     grantAllPermissions: grantAllPermissions,
@@ -5543,6 +6022,29 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     resolveAppException: resolveAppException,
     activepiecesStatus: activepiecesStatus,
     connectActivepieces: connectActivepieces,
+    listChannels: listChannels, enableChannel: enableChannel,
+    disableChannel: disableChannel,
+    getChannelWhitelist: getChannelWhitelist,
+    addChannelWhitelist: addChannelWhitelist,
+    removeChannelWhitelist: removeChannelWhitelist,
+    executeActivepieces: executeActivepieces,
+    healthCheckAllApps: healthCheckAllApps,
+    migrateLegacyApps: migrateLegacyApps,
+    listTestFieldRuns: listTestFieldRuns,
+    revokeConnectionWithProvider: revokeConnectionWithProvider,
+    listPlatformConnections: listPlatformConnections,
+    getPlatformConnection: getPlatformConnection,
+    listGmailDrafts: listGmailDrafts,
+    confirmGmailDraft: confirmGmailDraft,
+    dismissGmailDraft: dismissGmailDraft,
+    listWhatsappDrafts: listWhatsappDrafts,
+    enterpriseAppsTest: enterpriseAppsTest,
+    enterpriseAppsList: enterpriseAppsList,
+    enterpriseAppsCreate: enterpriseAppsCreate,
+    enterpriseMailTest: enterpriseMailTest,
+    enterpriseMailList: enterpriseMailList,
+    enterpriseMailFetch: enterpriseMailFetch,
+    enterpriseMailSend: enterpriseMailSend,
     listSkills: listSkills, createSkill: createSkill,
     testSkill: testSkill,
     bindSkill: bindSkill, unbindSkill: unbindSkill,
@@ -5625,7 +6127,152 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     unbindDeviceEmployee: unbindDeviceEmployee,
     supplyMaterial: supplyMaterial,
     searchAllFiles: searchAllFiles,
-    spaceSharedPath: spaceSharedPath
+    /* 接口586 A组织簇真接（2026-12-23）：公司/Space、组织节点/模板/版本、
+       员工档案/权限档案未接面。方法只做路径拼接与诚实上抛；Space 可见性
+       由后端裁定，前端不做过滤。UI 入口：组织架构页管理面板（org island）
+       与员工资料管理组（profile island），经宿主 bridge 显式分发到此处。 */
+    listAgentPermissions: function (p) { p = p || {}; return request("/api/v2/permissions/agent-permissions" + qsOf([["space_id",p.spaceId]])); },
+    listPermissionAudit: function (p) { p = p || {}; return request("/api/v2/permissions/audit" + qsOf([["agent_id",p.agentId],["limit",p.limit]])); },
+    listPermissionPolicies: function (p) { p = p || {}; return request("/api/v2/permissions/policies"); },
+    createPermissionPolicy: function (p) { p = p || {}; return request("/api/v2/permissions/policies", { method: "POST", body: p.body || {} }); },
+    patchPermissionPolicy: function (p) { p = p || {}; return request("/api/v2/permissions/policies/" + enc(needId(p.policyId, "策略 ID")), { method: "PATCH", body: p.body || {} }); },
+    deletePermissionPolicy: function (p) { p = p || {}; return request("/api/v2/permissions/policies/" + enc(needId(p.policyId, "策略 ID")), { method: "DELETE" }); },
+    pauseEmployeeV1: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.agentId, "员工")) + "/pause", { method: "POST", body: p.body || {} }); },
+    resumeEmployeeV1: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.agentId, "员工")) + "/resume", { method: "POST", body: p.body || {} }); },
+    releaseEmployeeBudget: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/budget/release", { method: "POST", body: p.body || {} }); },
+    copyEmployee: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/copy", { method: "POST", body: p.body || {} }); },
+    listCorrectionRules: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/correction-rules" + qsOf([["include_revoked",p.includeRevoked]])); },
+    addCorrectionRule: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/correction-rules", { method: "POST", body: p.body || {} }); },
+    revokeCorrectionRule: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/correction-rules/" + enc(needId(p.ruleId, "规矩 ID")) + "/revoke", { method: "POST", body: p.body || {} }); },
+    exportEmployee: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/export"); },
+    listEmployeeMemories: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/memories"); },
+    getEmployeeModel: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/model"); },
+    setEmployeeModel: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/model", { method: "PUT", body: p.body || {} }); },
+    getProbation: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/probation"); },
+    promoteProbation: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/probation/promote", { method: "POST", body: p.body || {} }); },
+    demoteProbation: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/probation/demote", { method: "POST", body: p.body || {} }); },
+    getEmployeeQuality: function (p) { p = p || {}; return request("/v1/employees/" + enc(needId(p.name, "员工名")) + "/quality"); },
+    patchCuratedMemory: function (p) { p = p || {}; return request("/v1/workbench/bots/" + enc(needId(p.botId, "员工 ID")) + "/curated-memory" + qsOf([["space_id",p.spaceId]]), { method: "PATCH", body: p.body || {} }); },
+    listBotMemory: function (p) { p = p || {}; return request("/v1/workbench/bots/" + enc(needId(p.botId, "员工 ID")) + "/memory" + qsOf([["space_id",p.spaceId]])); },
+    writeBotMemory: function (p) { p = p || {}; return request("/v1/workbench/bots/" + enc(needId(p.botId, "员工 ID")) + "/memory" + qsOf([["space_id",p.spaceId]]), { method: "POST", body: p.body || {} }); },
+    listSharedBotMemory: function (p) { p = p || {}; return request("/v1/workbench/bots/" + enc(needId(p.botId, "员工 ID")) + "/memory/shared" + qsOf([["q",p.q],["limit",p.limit],["space_id",p.spaceId]])); },
+    deleteBotMemory: function (p) { p = p || {}; return request("/v1/workbench/bots/" + enc(needId(p.botId, "员工 ID")) + "/memory/" + enc(needId(p.entryId, "记忆条目 ID")) + qsOf([["space_id",p.spaceId]]), { method: "DELETE" }); },
+    validateAllowedDomains: function (p) { p = p || {}; return request("/v1/companies/" + enc(needId(p.companyId, "空间 ID")) + "/allowed-domains/validate", { method: "POST", body: p.body || {} }); },
+    getCompanySpace: function (p) { p = p || {}; return request("/v1/companies/" + enc(needId(p.companyId, "空间 ID")) + "/space"); },
+    listCompanySpaces: function (p) { p = p || {}; return request("/v1/company-spaces"); },
+    getCompanySpaceDetail: function (p) { p = p || {}; return request("/v1/company-spaces/" + enc(needId(p.spaceId, "空间 ID"))); },
+    listCompanySpaceBots: function (p) { p = p || {}; return request("/v1/company-spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/bots"); },
+    listCompanySpaceMembers: function (p) { p = p || {}; return request("/v1/company-spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/members"); },
+    addCompanySpaceMember: function (p) { p = p || {}; return request("/v1/company-spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/members", { method: "POST", body: p.body || {} }); },
+    patchCompanySpaceMember: function (p) { p = p || {}; return request("/v1/company-spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/members/" + enc(needId(p.principalId, "成员账号")), { method: "PATCH", body: p.body || {} }); },
+    removeCompanySpaceMember: function (p) { p = p || {}; return request("/v1/company-spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/members/" + enc(needId(p.principalId, "成员账号")), { method: "DELETE" }); },
+    listCompanySpaceRecords: function (p) { p = p || {}; return request("/v1/company-spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/records" + qsOf([["kind",p.kind]])); },
+    createCompanySpaceRecord: function (p) { p = p || {}; return request("/v1/company-spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/records", { method: "POST", body: p.body || {} }); },
+    adoptEmployee: function (p) { p = p || {}; return request("/v1/employees/adopt", { method: "POST", body: p.body || {} }); },
+    batchHireEmployees: function (p) { p = p || {}; return request("/v1/employees/batch", { method: "POST", body: p.body || {} }); },
+    listEmployeeCapabilities: function (p) { p = p || {}; return request("/v1/employees/capabilities"); },
+    listGlobalCorrectionRules: function (p) { p = p || {}; return request("/v1/employees/correction-rules/global" + qsOf([["include_revoked",p.includeRevoked]])); },
+    addGlobalCorrectionRule: function (p) { p = p || {}; return request("/v1/employees/correction-rules/global", { method: "POST", body: p.body || {} }); },
+    revokeGlobalCorrectionRule: function (p) { p = p || {}; return request("/v1/employees/correction-rules/" + enc(needId(p.ruleId, "规矩 ID")) + "/revoke", { method: "POST", body: p.body || {} }); },
+    importEmployeePreview: function (p) { p = p || {}; return request("/v1/employees/import/preview", { method: "POST", body: p.body || {} }); },
+    importEmployee: function (p) { p = p || {}; return request("/v1/employees/import", { method: "POST", body: p.body || {} }); },
+    deleteOrgAssignment: function (p) { p = p || {}; return request("/v1/org/assignments/" + enc(needId(p.assignmentId, "任职 ID")) + qsOf([["clear_reports",p.clearReports]]), { method: "DELETE" }); },
+    patchOrgAssignment: function (p) { p = p || {}; return request("/v1/org/assignments/" + enc(needId(p.assignmentId, "任职 ID")), { method: "PATCH", body: p.body || {} }); },
+    orgImpact: function (p) { p = p || {}; return request("/v1/org/impact", { method: "POST", body: p.body || {} }); },
+    createOrgNode: function (p) { p = p || {}; return request("/v1/org/nodes", { method: "POST", body: p.body || {} }); },
+    deleteOrgNode: function (p) { p = p || {}; return request("/v1/org/nodes/" + enc(needId(p.nodeId, "节点 ID")) + qsOf([["cascade",p.cascade]]), { method: "DELETE" }); },
+    getOrgNode: function (p) { p = p || {}; return request("/v1/org/nodes/" + enc(needId(p.nodeId, "节点 ID"))); },
+    patchOrgNode: function (p) { p = p || {}; return request("/v1/org/nodes/" + enc(needId(p.nodeId, "节点 ID")), { method: "PATCH", body: p.body || {} }); },
+    clearOrgLead: function (p) { p = p || {}; return request("/v1/org/nodes/" + enc(needId(p.nodeId, "节点 ID")) + "/lead" + qsOf([["clear_reports",p.clearReports]]), { method: "DELETE" }); },
+    setOrgLead: function (p) { p = p || {}; return request("/v1/org/nodes/" + enc(needId(p.nodeId, "节点 ID")) + "/lead", { method: "PUT", body: p.body || {} }); },
+    addOrgMember: function (p) { p = p || {}; return request("/v1/org/nodes/" + enc(needId(p.nodeId, "节点 ID")) + "/members", { method: "POST", body: p.body || {} }); },
+    moveOrgNode: function (p) { p = p || {}; return request("/v1/org/nodes/" + enc(needId(p.nodeId, "节点 ID")) + "/move", { method: "POST", body: p.body || {} }); },
+    getOrgTree: function (p) { p = p || {}; return request("/v1/org/tree" + qsOf([["view_account",p.viewAccount]])); },
+    listOrgVersions: function (p) { p = p || {}; return request("/v1/org/versions" + qsOf([["limit",p.limit],["view_account",p.viewAccount]])); },
+    getOrgVersion: function (p) { p = p || {}; return request("/v1/org/versions/" + enc(needId(p.versionId, "版本 ID"))); },
+    rollbackOrgVersion: function (p) { p = p || {}; return request("/v1/org/versions/" + enc(needId(p.versionId, "版本 ID")) + "/rollback", { method: "POST", body: p.body || {} }); },
+    listOrgTemplates: function (p) { p = p || {}; return request("/v1/org/templates" + qsOf([["include_hidden",p.includeHidden]])); },
+    createOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates", { method: "POST", body: p.body || {} }); },
+    importOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/import" + qsOf([["name",p.name]]), { method: "POST", body: p.body || {} }); },
+    deleteOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/" + enc(needId(p.templateId, "模板 ID")), { method: "DELETE" }); },
+    getOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/" + enc(needId(p.templateId, "模板 ID"))); },
+    patchOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/" + enc(needId(p.templateId, "模板 ID")), { method: "PATCH", body: p.body || {} }); },
+    applyOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/" + enc(needId(p.templateId, "模板 ID")) + "/apply", { method: "POST", body: p.body || {} }); },
+    copyOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/" + enc(needId(p.templateId, "模板 ID")) + "/copy", { method: "POST", body: p.body || {} }); },
+    exportOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/" + enc(needId(p.templateId, "模板 ID")) + "/export"); },
+    hideOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/" + enc(needId(p.templateId, "模板 ID")) + "/hide", { method: "POST", body: p.body || {} }); },
+    previewOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/" + enc(needId(p.templateId, "模板 ID")) + "/preview", { method: "POST", body: p.body || {} }); },
+    unhideOrgTemplate: function (p) { p = p || {}; return request("/v1/org/templates/" + enc(needId(p.templateId, "模板 ID")) + "/unhide", { method: "POST", body: p.body || {} }); },
+    listSpacesV1: function (p) { p = p || {}; return request("/v1/spaces"); },
+    createSpaceV1: function (p) { p = p || {}; return request("/v1/spaces", { method: "POST", body: p.body || {} }); },
+    deleteSpaceV1: function (p) { p = p || {}; return request("/v1/spaces/" + enc(needId(p.spaceId, "空间 ID")), { method: "DELETE" }); },
+    getSpaceV1: function (p) { p = p || {}; return request("/v1/spaces/" + enc(needId(p.spaceId, "空间 ID"))); },
+    addSpaceMemberV1: function (p) { p = p || {}; return request("/v1/spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/members", { method: "POST", body: p.body || {} }); },
+    removeSpaceMemberV1: function (p) { p = p || {}; return request("/v1/spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/members/" + enc(needId(p.principal, "成员账号")), { method: "DELETE" }); },
+    addSpaceTask: function (p) { p = p || {}; return request("/v1/spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/tasks", { method: "POST", body: p.body || {} }); },
+    deleteSpaceTask: function (p) { p = p || {}; return request("/v1/spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/tasks/" + enc(needId(p.itemId, "任务 ID")), { method: "DELETE" }); },
+    patchSpaceTask: function (p) { p = p || {}; return request("/v1/spaces/" + enc(needId(p.spaceId, "空间 ID")) + "/tasks/" + enc(needId(p.itemId, "任务 ID")), { method: "PATCH", body: p.body || {} }); },
+    reorderBots: function (p) { p = p || {}; return request("/v1/workbench/bots/reorder", { method: "POST", body: p.body || {} }); },
+    listGroupChats: function (p) { p = p || {}; return request("/v1/workbench/group-chats"); },
+    createGroupChat: function (p) { p = p || {}; return request("/v1/workbench/group-chats", { method: "POST", body: p.body || {} }); },
+    deleteGroupChat: function (p) { p = p || {}; return request("/v1/workbench/group-chats/" + enc(needId(p.chatId, "群聊 ID")), { method: "DELETE" }); },
+    getGroupChat: function (p) { p = p || {}; return request("/v1/workbench/group-chats/" + enc(needId(p.chatId, "群聊 ID"))); },
+    patchGroupChat: function (p) { p = p || {}; return request("/v1/workbench/group-chats/" + enc(needId(p.chatId, "群聊 ID")), { method: "PATCH", body: p.body || {} }); },
+    archiveGroupChat: function (p) { p = p || {}; return request("/v1/workbench/group-chats/" + enc(needId(p.chatId, "群聊 ID")) + "/archive", { method: "POST", body: p.body || {} }); },
+    leaveGroupChat: function (p) { p = p || {}; return request("/v1/workbench/group-chats/" + enc(needId(p.chatId, "群聊 ID")) + "/leave", { method: "POST", body: p.body || {} }); },
+    addGroupChatMember: function (p) { p = p || {}; return request("/v1/workbench/group-chats/" + enc(needId(p.chatId, "群聊 ID")) + "/members", { method: "POST", body: p.body || {} }); },
+    removeGroupChatMember: function (p) { p = p || {}; return request("/v1/workbench/group-chats/" + enc(needId(p.chatId, "群聊 ID")) + "/members/" + enc(needId(p.botId, "员工 ID")), { method: "DELETE" }); },
+    rejoinGroupChat: function (p) { p = p || {}; return request("/v1/workbench/group-chats/" + enc(needId(p.chatId, "群聊 ID")) + "/rejoin", { method: "POST", body: p.body || {} }); },
+    restoreGroupChat: function (p) { p = p || {}; return request("/v1/workbench/group-chats/" + enc(needId(p.chatId, "群聊 ID")) + "/restore", { method: "POST", body: p.body || {} }); },
+    listWorkbenchGroups: function (p) { p = p || {}; return request("/v1/workbench/groups"); },
+    createWorkbenchGroup: function (p) { p = p || {}; return request("/v1/workbench/groups", { method: "POST", body: p.body || {} }); },
+    reorderWorkbenchGroups: function (p) { p = p || {}; return request("/v1/workbench/groups/reorder", { method: "POST", body: p.body || {} }); },
+    deleteWorkbenchGroup: function (p) { p = p || {}; return request("/v1/workbench/groups/" + enc(needId(p.groupId, "分组 ID")), { method: "DELETE" }); },
+    patchWorkbenchGroup: function (p) { p = p || {}; return request("/v1/workbench/groups/" + enc(needId(p.groupId, "分组 ID")), { method: "PATCH", body: p.body || {} }); },
+    getJarvisRoutines: function (p) { p = p || {}; return request("/v1/workbench/jarvis-routines"); },
+    saveJarvisRoutines: function (p) { p = p || {}; return request("/v1/workbench/jarvis-routines", { method: "PUT", body: p.body || {} }); },
+    migrateWorkbenchSnapshot: function (p) { p = p || {}; return request("/v1/workbench/migrate", { method: "POST", body: p.body || {} }); },
+    spaceSharedPath: spaceSharedPath,
+    listCalendarEvents: listCalendarEvents, createCalendarEvent: createCalendarEvent,
+    deleteCalendarEvent: deleteCalendarEvent, dueCalendarEvents: dueCalendarEvents,
+    exportCalendarIcs: exportCalendarIcs, importCalendarIcs: importCalendarIcs,
+    syncCaldav: syncCaldav, listMeetings: listMeetings,
+    upcomingMeetings: upcomingMeetings, googleMeetings: googleMeetings,
+    meetingPlatforms: meetingPlatforms, getMeeting: getMeeting,
+    getMeetingWrapUp: getMeetingWrapUp, saveMeetingWrapUp: saveMeetingWrapUp,
+    closeReminderDelivery: closeReminderDelivery,
+    mkdirFile: mkdirFile, renameFile: renameFile,
+    executeFileDeletion: executeFileDeletion, decodeBarcode: decodeBarcode,
+    ocrRecognize: ocrRecognize, pdfInfo: pdfInfo, pdfRender: pdfRender,
+    generateDocument: generateDocument,
+    uploadKnowledgeDocument: uploadKnowledgeDocument,
+    submitKnowledgeUploadJob: submitKnowledgeUploadJob,
+    knowledgeDocumentChunks: knowledgeDocumentChunks,
+    submitKnowledgeIngestJob: submitKnowledgeIngestJob,
+    getKnowledgeIngestJob: getKnowledgeIngestJob,
+    cancelKnowledgeIngestJob: cancelKnowledgeIngestJob,
+    knowledgeQuery: knowledgeQuery, knowledgeUnassigned: knowledgeUnassigned,
+    knowledgeReindex: knowledgeReindex, knowledgeMigrateIds: knowledgeMigrateIds,
+    exportKnowledge: exportKnowledge, importKnowledge: importKnowledge,
+    listKnowledgeExportGrants: listKnowledgeExportGrants,
+    createKnowledgeExportGrant: createKnowledgeExportGrant,
+    revokeKnowledgeExportGrant: revokeKnowledgeExportGrant,
+    listEnterpriseCategories: listEnterpriseCategories,
+    createEnterpriseCategory: createEnterpriseCategory,
+    updateEnterpriseCategory: updateEnterpriseCategory,
+    deleteEnterpriseCategory: deleteEnterpriseCategory,
+    uploadEnterpriseDocument: uploadEnterpriseDocument,
+    ingestEnterpriseText: ingestEnterpriseText,
+    enterpriseDocumentVersion: enterpriseDocumentVersion,
+    enterpriseDocumentDiff: enterpriseDocumentDiff,
+    downloadEnterpriseDocument: downloadEnterpriseDocument,
+    searchEnterpriseKnowledge: searchEnterpriseKnowledge,
+    listEnterpriseMemory: listEnterpriseMemory,
+    createEnterpriseMemory: createEnterpriseMemory,
+    enterpriseMemoryViews: enterpriseMemoryViews,
+    getEnterpriseMemory: getEnterpriseMemory,
+    updateEnterpriseMemory: updateEnterpriseMemory,
+    deleteEnterpriseMemory: deleteEnterpriseMemory
   };
 })();
 </script>
@@ -5815,13 +6462,53 @@ window.jcLiveUpdates=function(){
    宿主只传员工快照；OpenMausBot room 形态 Apache-2.0）。状态权威仍 adapter/store，
    island 只渲染结构化快照发意图；事件仍 live-updates 单层，
    sidecar 契约点 = 既有 adapter 通道，不新增前端通道。 */
+/* 接口586 A组织簇宿主分发：org/profile island 管理面板动作经此
+   显式分发到 JarvisAdapter 真方法；未连接后端诚实报错，不假成功。
+   员工资料动作自动带该员工 Space（后端可见门裁定，前端不筛选）。 */
+const JC_ORG_ACTIONS={
+ validateAllowedDomains:p=>JarvisAdapter.validateAllowedDomains(p),getCompanySpace:p=>JarvisAdapter.getCompanySpace(p),listCompanySpaces:p=>JarvisAdapter.listCompanySpaces(p),getCompanySpaceDetail:p=>JarvisAdapter.getCompanySpaceDetail(p),
+ listCompanySpaceBots:p=>JarvisAdapter.listCompanySpaceBots(p),listCompanySpaceMembers:p=>JarvisAdapter.listCompanySpaceMembers(p),addCompanySpaceMember:p=>JarvisAdapter.addCompanySpaceMember(p),patchCompanySpaceMember:p=>JarvisAdapter.patchCompanySpaceMember(p),
+ removeCompanySpaceMember:p=>JarvisAdapter.removeCompanySpaceMember(p),listCompanySpaceRecords:p=>JarvisAdapter.listCompanySpaceRecords(p),createCompanySpaceRecord:p=>JarvisAdapter.createCompanySpaceRecord(p),listSpacesV1:p=>JarvisAdapter.listSpacesV1(p),
+ createSpaceV1:p=>JarvisAdapter.createSpaceV1(p),getSpaceV1:p=>JarvisAdapter.getSpaceV1(p),deleteSpaceV1:p=>JarvisAdapter.deleteSpaceV1(p),addSpaceMemberV1:p=>JarvisAdapter.addSpaceMemberV1(p),
+ removeSpaceMemberV1:p=>JarvisAdapter.removeSpaceMemberV1(p),addSpaceTask:p=>JarvisAdapter.addSpaceTask(p),patchSpaceTask:p=>JarvisAdapter.patchSpaceTask(p),deleteSpaceTask:p=>JarvisAdapter.deleteSpaceTask(p),
+ adoptEmployee:p=>JarvisAdapter.adoptEmployee(p),batchHireEmployees:p=>JarvisAdapter.batchHireEmployees(p),listEmployeeCapabilities:p=>JarvisAdapter.listEmployeeCapabilities(p),listGlobalCorrectionRules:p=>JarvisAdapter.listGlobalCorrectionRules(p),
+ addGlobalCorrectionRule:p=>JarvisAdapter.addGlobalCorrectionRule(p),revokeGlobalCorrectionRule:p=>JarvisAdapter.revokeGlobalCorrectionRule(p),importEmployeePreview:p=>JarvisAdapter.importEmployeePreview(p),importEmployee:p=>JarvisAdapter.importEmployee(p),
+ reorderBots:p=>JarvisAdapter.reorderBots(p),getOrgTree:p=>JarvisAdapter.getOrgTree(p),createOrgNode:p=>JarvisAdapter.createOrgNode(p),getOrgNode:p=>JarvisAdapter.getOrgNode(p),
+ patchOrgNode:p=>JarvisAdapter.patchOrgNode(p),moveOrgNode:p=>JarvisAdapter.moveOrgNode(p),deleteOrgNode:p=>JarvisAdapter.deleteOrgNode(p),setOrgLead:p=>JarvisAdapter.setOrgLead(p),
+ clearOrgLead:p=>JarvisAdapter.clearOrgLead(p),addOrgMember:p=>JarvisAdapter.addOrgMember(p),patchOrgAssignment:p=>JarvisAdapter.patchOrgAssignment(p),deleteOrgAssignment:p=>JarvisAdapter.deleteOrgAssignment(p),
+ orgImpact:p=>JarvisAdapter.orgImpact(p),listOrgVersions:p=>JarvisAdapter.listOrgVersions(p),getOrgVersion:p=>JarvisAdapter.getOrgVersion(p),rollbackOrgVersion:p=>JarvisAdapter.rollbackOrgVersion(p),
+ listOrgTemplates:p=>JarvisAdapter.listOrgTemplates(p),createOrgTemplate:p=>JarvisAdapter.createOrgTemplate(p),getOrgTemplate:p=>JarvisAdapter.getOrgTemplate(p),patchOrgTemplate:p=>JarvisAdapter.patchOrgTemplate(p),
+ copyOrgTemplate:p=>JarvisAdapter.copyOrgTemplate(p),exportOrgTemplate:p=>JarvisAdapter.exportOrgTemplate(p),importOrgTemplate:p=>JarvisAdapter.importOrgTemplate(p),hideOrgTemplate:p=>JarvisAdapter.hideOrgTemplate(p),
+ unhideOrgTemplate:p=>JarvisAdapter.unhideOrgTemplate(p),deleteOrgTemplate:p=>JarvisAdapter.deleteOrgTemplate(p),previewOrgTemplate:p=>JarvisAdapter.previewOrgTemplate(p),applyOrgTemplate:p=>JarvisAdapter.applyOrgTemplate(p),
+ listGroupChats:p=>JarvisAdapter.listGroupChats(p),createGroupChat:p=>JarvisAdapter.createGroupChat(p),getGroupChat:p=>JarvisAdapter.getGroupChat(p),patchGroupChat:p=>JarvisAdapter.patchGroupChat(p),
+ archiveGroupChat:p=>JarvisAdapter.archiveGroupChat(p),restoreGroupChat:p=>JarvisAdapter.restoreGroupChat(p),leaveGroupChat:p=>JarvisAdapter.leaveGroupChat(p),rejoinGroupChat:p=>JarvisAdapter.rejoinGroupChat(p),
+ addGroupChatMember:p=>JarvisAdapter.addGroupChatMember(p),removeGroupChatMember:p=>JarvisAdapter.removeGroupChatMember(p),deleteGroupChat:p=>JarvisAdapter.deleteGroupChat(p),listWorkbenchGroups:p=>JarvisAdapter.listWorkbenchGroups(p),
+ createWorkbenchGroup:p=>JarvisAdapter.createWorkbenchGroup(p),patchWorkbenchGroup:p=>JarvisAdapter.patchWorkbenchGroup(p),reorderWorkbenchGroups:p=>JarvisAdapter.reorderWorkbenchGroups(p),deleteWorkbenchGroup:p=>JarvisAdapter.deleteWorkbenchGroup(p),
+ getJarvisRoutines:p=>JarvisAdapter.getJarvisRoutines(p),saveJarvisRoutines:p=>JarvisAdapter.saveJarvisRoutines(p),migrateWorkbenchSnapshot:p=>JarvisAdapter.migrateWorkbenchSnapshot(p),pauseEmployeeV1:p=>JarvisAdapter.pauseEmployeeV1(p),
+ resumeEmployeeV1:p=>JarvisAdapter.resumeEmployeeV1(p),restoreEmployee:p=>JarvisAdapter.restoreEmployee(p.id),copyEmployee:p=>JarvisAdapter.copyEmployee(p),exportEmployee:p=>JarvisAdapter.exportEmployee(p),
+ getProbation:p=>JarvisAdapter.getProbation(p),promoteProbation:p=>JarvisAdapter.promoteProbation(p),demoteProbation:p=>JarvisAdapter.demoteProbation(p),getEmployeeQuality:p=>JarvisAdapter.getEmployeeQuality(p),
+ releaseEmployeeBudget:p=>JarvisAdapter.releaseEmployeeBudget(p),getEmployeeModel:p=>JarvisAdapter.getEmployeeModel(p),setEmployeeModel:p=>JarvisAdapter.setEmployeeModel(p),listCorrectionRules:p=>JarvisAdapter.listCorrectionRules(p),
+ addCorrectionRule:p=>JarvisAdapter.addCorrectionRule(p),revokeCorrectionRule:p=>JarvisAdapter.revokeCorrectionRule(p),listEmployeeMemories:p=>JarvisAdapter.listEmployeeMemories(p),listBotMemory:p=>JarvisAdapter.listBotMemory(p),
+ writeBotMemory:p=>JarvisAdapter.writeBotMemory(p),listSharedBotMemory:p=>JarvisAdapter.listSharedBotMemory(p),deleteBotMemory:p=>JarvisAdapter.deleteBotMemory(p),patchCuratedMemory:p=>JarvisAdapter.patchCuratedMemory(p),
+ listAgentPermissions:p=>JarvisAdapter.listAgentPermissions(p),listPermissionAudit:p=>JarvisAdapter.listPermissionAudit(p),listPermissionPolicies:p=>JarvisAdapter.listPermissionPolicies(p),createPermissionPolicy:p=>JarvisAdapter.createPermissionPolicy(p),
+ patchPermissionPolicy:p=>JarvisAdapter.patchPermissionPolicy(p),deletePermissionPolicy:p=>JarvisAdapter.deletePermissionPolicy(p),
+};
+async function jcOrgActionDispatch(action,payload,empRec){
+ if(!LIVE)throw new Error("未连接后端，组织管理不可用（演示模式不执行）");
+ const fn=JC_ORG_ACTIONS[action];
+ if(!fn)throw new Error("未知管理动作："+action);
+ const p=Object.assign({},payload||{});
+ if(empRec&&empRec.spaceId&&!p.spaceId)p.spaceId=empRec.spaceId;
+ try{return await fn(p)}
+ catch(e){throw new Error(JarvisAdapter.errorText(e))}}
 let __orgStage=null;
 function orgStageBoot(){if(__orgStage)return __orgStage;
  if(!window.JarvisIslandsBoot||!JarvisIslandsBoot.mountOrgStageIsland)return null;
  __orgStage=JarvisIslandsBoot.mountOrgStageIsland({
   nav:{onShow:v=>show(v)},
   org:{onPick:id=>pick(id),onCreate:()=>openCreate(),
-    onMoveEmployee:(id,companyId)=>window.jcMoveEmployeeTo&&jcMoveEmployeeTo(id,companyId)},
+    onMoveEmployee:(id,companyId)=>window.jcMoveEmployeeTo&&jcMoveEmployeeTo(id,companyId),
+    onOrgAction:(a,p)=>jcOrgActionDispatch(a,p,null)},
   spaces:{onOpen:id=>openCompany(id)},
   company:{onPick:id=>pick(id),onBack:()=>backFromSpace(),
    onAddTask:t=>addCoTask(t),onToggleTask:i=>toggleCoTask(i),
@@ -6308,6 +6995,11 @@ function mhSnapshot(){
  const live=(typeof LIVE!=="undefined"&&LIVE);
  const sp=mhSpaces();
  return {live:!!live,
+   employees:((typeof state!=="undefined"&&state.employees)||[])
+    .filter(e=>e&&e.id&&e.id!=="jarvis").map(e=>({id:e.id,name:e.name||e.id})),
+   modelOptions:providers.flatMap(p=>(p.models||[])
+    .filter(m=>m&&typeof m==="object"&&m.model_pk)
+    .map(m=>({pk:m.model_pk,label:(p.display_name||p.provider_type)+" · "+(m.upstream_model_id||m.model_pk)}))),
   subs:["ChatGPT","Claude","Gemini"].map(name=>{const hit=live?mhPresetFor(name):null;
    return {name:name,supported:hit===null?null:!!hit}}),
   notice:(typeof liveOAuthNotice!=="undefined"&&liveOAuthNotice)?{kind:liveOAuthNotice.kind,text:liveOAuthNotice.text}:null,
@@ -6399,7 +7091,102 @@ function mhBridge(){
   onToggle(id){toggleProvider(id)},
   onRemove(id){removeProvider(id)},
   onSaveOwnership(id,spaceId){
-   if(typeof liveSetProviderOwnership==="function")liveSetProviderOwnership(id,spaceId)}
+   if(typeof liveSetProviderOwnership==="function")liveSetProviderOwnership(id,spaceId)},
+   async onModelExtra(action,form){
+    if(!(typeof LIVE!=="undefined"&&LIVE))
+     return "未连接后端：目录/绑定操作连接后可用，未显示任何假结果。";
+    const A=JarvisAdapter, sp=typeof curSpaceId==="function"?curSpaceId():undefined;
+    const clean=(v)=>{
+     if(Array.isArray(v))return v.map(clean);
+     if(v&&typeof v==="object"){const o={};
+      Object.keys(v).forEach(k=>{
+       if(/(api_?key|token|secret|password)/i.test(k)&&!/present|status|masked/i.test(k))o[k]="[已隐藏]";
+       else o[k]=clean(v[k])});
+      return o}
+     return v};
+    const show=(label,d)=>label+"："+JSON.stringify(clean(d),null,1).slice(0,4000);
+    const catBody=()=>{const b={name:(form.catName||"").trim(),
+      provider:(form.catProvider||"").trim(),model:(form.catModel||"").trim()};
+     if(form.catBaseUrl.trim())b.base_url=form.catBaseUrl.trim();
+     if(form.catKey)b.api_key=form.catKey;return b};
+    try{
+     switch(action){
+      case "bindings":return show("员工绑定",await A.listModelBindings(sp));
+      case "bindingGet":return show("员工绑定",await A.getAgentModelBinding(form.agentId,sp));
+      case "bindingSave":return show("绑定已保存（后端记录）",
+       await A.putAgentModelBinding(form.agentId,{
+        mode:form.modelPk?"independent":"inherit_global",
+        default_model_pk:form.modelPk||null,
+        fallback_model_pk:form.fallbackPk||null},sp));
+      case "bindingResolve":{const d=await A.resolveAgentModel(form.agentId,form.taskType.trim(),sp);
+       return d&&d.resolved===false
+        ?"未解析到模型："+(d.message||"尚未连接/绑定模型（未连接态）")
+        :show("实际解析模型",d)}
+      case "autoSettings":return show("自动选模型设置",await A.getAutoPickSettings());
+      case "autoToggle":return show("自动选开关已保存（后端记录）",
+       await A.putAutoPickSettings(form.autoEnabled==="true"));
+      case "autoPick":return show("自动选试算（未调用模型）",
+       await A.autoPickModel(form.autoTask.trim(),""));
+      case "presets":return show("厂商预设",await A.listModelPresets());
+      case "presetCustom":return show("预设已注册（后端记录）",
+       await A.createCustomPreset({id:form.presetId.trim(),label:form.presetLabel.trim(),
+        base_url:form.presetBaseUrl.trim(),model:form.presetModel.trim()}));
+      case "providerAccount":{const b={label:form.accountLabel.trim()||"账号"};
+       if(form.accountKey)b.api_key=form.accountKey;
+       if(sp)b.space_id=sp;
+       return show("供应商账号已添加（未验证，点测试连接验证）",
+        await A.createProviderAccount(form.providerId,b,
+         "mh-acct-"+Date.now()+"-"+Math.random().toString(36).slice(2,10)))}
+      case "providerModels":return show("供应商模型",
+       await A.listProviderModels(form.providerId,sp));
+      case "catalogList":return show("模型目录",await A.listCatalogModels());
+      case "catalogProviders":return show("目录供应商类型",await A.catalogProviders());
+      case "catalogLocal":{const d=await A.catalogLocalStatus();
+       return (d&&(d.degraded||d.reason==="local_model_missing")
+        ?"本地模型未就绪（未连接态）：":"本地模型状态：")+JSON.stringify(clean(d),null,1).slice(0,2000)}
+      case "catalogCreate":return show("目录模型已新增（未验证）",
+       await A.createCatalogModel(catBody()));
+      case "catalogDiscover":{const b={provider:form.catProvider.trim()};
+       if(form.catBaseUrl.trim())b.base_url=form.catBaseUrl.trim();
+       if(form.catKey)b.api_key=form.catKey;
+       if(form.catalogId.trim())b.model_id=form.catalogId.trim();
+       return show("发现结果",await A.discoverCatalogModels(b))}
+      case "catalogOnboard":{const b=catBody();
+       if(form.catPresetId.trim())b.preset_id=form.catPresetId.trim();
+       if(!b.provider)delete b.provider; if(!b.model)delete b.model;
+       return show("一键接入结果（验活通过才落盘）",await A.onboardCatalogModel(b))}
+      case "catalogTest":{const b={provider:form.catProvider.trim(),model:form.catModel.trim()};
+       if(form.catBaseUrl.trim())b.base_url=form.catBaseUrl.trim();
+       if(form.catKey)b.api_key=form.catKey;
+       if(form.catalogId.trim())b.model_id=form.catalogId.trim();
+       return show("目录连接测试",await A.testCatalogModel(b))}
+      case "catalogDetail":return show("目录详情",await A.getCatalogModel(form.catalogId.trim()));
+      case "catalogUpdate":{const b={enabled:form.catEnabled==="true"};
+       if(form.catName.trim())b.name=form.catName.trim();
+       if(form.catModel.trim())b.model=form.catModel.trim();
+       if(form.catBaseUrl.trim())b.base_url=form.catBaseUrl.trim();
+       if(form.catKey)b.api_key=form.catKey;
+       return show("目录模型已更新（后端记录）",
+        await A.updateCatalogModel(form.catalogId.trim(),b))}
+      case "catalogDelete":return show("目录模型已删除（后端记录）",
+       await A.deleteCatalogModel(form.catalogId.trim()));
+      case "catalogDefault":return show("已设为目录默认（后端记录）",
+       await A.setCatalogDefault(form.catalogId.trim()));
+      case "catalogLimits":{const b={};
+       if(form.spendCap.trim())b.spend_cap=Number(form.spendCap);
+       if(form.periodDays.trim())b.period_days=Number(form.periodDays);
+       if(form.allowedModels.trim())b.allowed_models=
+        form.allowedModels.split(",").map(s=>s.trim()).filter(Boolean);
+       return show("Key 限额已保存（后端记录）",
+        await A.setCatalogLimits(form.catalogId.trim(),b))}
+      case "catalogRevoke":return show("目录 Key 已吊销（后端记录，配置保留审计）",
+       await A.revokeCatalogModel(form.catalogId.trim()));
+      case "catalogTestSaved":return show("已存模型测试",
+       await A.testSavedCatalogModel(form.catalogId.trim()));
+      default:return "未知操作，未执行。";
+     }
+    }catch(e){return "操作失败（未假装成功）："+A.errorText(e)}
+   }
  };
 }
 function renderModels(){const mobile=document.body.classList.contains("mobile");
@@ -6748,6 +7535,7 @@ function openProfile(id,mode){
   onArchive:()=>{unmountProfile();archiveEmp(e.id)},
   onDelete:()=>{unmountProfile();deleteEmp(e.id)},
   onShowModels:()=>{unmountProfile();jcCloseShowModels()},
+  onEmployeeAction:(a,p)=>jcOrgActionDispatch(a,p,emp(id)||e),
  },mode);
  JarvisClean.runEnhancers()}
 function openEditForm(id){openProfile(id,"edit")}
@@ -8981,7 +9769,7 @@ function render(){var _m=document.body.classList.contains("mobile");var _o=docum
  var boot=window.JarvisIslandsBoot;
  if(!boot||!boot.mountAppsIsland)return;
  try{boot.mountAppsIsland(_t,snapshot(),bridge)}
- catch(e){boot.mountAppsError(_t,bridge)}}
+ catch(e){boot.mountAppsError(_t,bridge)} renderExtra()}
 function load(){
  if(!live()){render();return}
  Promise.all([JarvisAdapter.listAppAccounts(),JarvisAdapter.appsSummary(),JarvisAdapter.listAppExceptions(),JarvisAdapter.listCompanies().catch(function(){return[]}),
@@ -9097,6 +9885,198 @@ window.openAppDetail=function(serviceId){
   "状态："+(c[2]==="drive"?"先不连（接通前置：OAuth 应用编号与密钥 与测试账号授权）":"未连接")+"。连接方式："+kind+"。",
   "连接后真验通过才显示已连接；三级权限默认拒绝，员工看不到 Token。"]});
 };
+
+/* 接口586 B簇：渠道/平台连接/企业应用高级区。直连 Adapter 真接口，
+   未配置/未连接由后端状态与错误如实呈现；企业令牌/邮箱密码只随本次
+   请求发后端使用、输入即清，不进前端存储；对外发送/创建须审批单号，
+   无审批后端 fail-closed，不假装成功。 */
+var extraOut="";
+function renderExtra(){
+ var mob=document.body.classList.contains("mobile");
+ var host=document.getElementById(mob?"phAppsExtra":"appsExtra");
+ var other=document.getElementById(mob?"appsExtra":"phAppsExtra");
+ if(other)other.replaceChildren();
+ if(!host)return;
+ host.replaceChildren();
+ var card=document.createElement("div");card.className="card";
+ var h=document.createElement("b");h.style.fontSize="var(--fs-17)";
+ h.textContent="渠道、平台连接与企业应用（高级）";card.appendChild(h);
+ var note=document.createElement("p");note.className="sub";
+ note.textContent=live()
+  ?"渠道开关、白名单、平台状态、待办草稿与企业应用/邮箱都直连后端；未配置或未连接会如实报错，不显示假已连接。令牌与邮箱密码只随本次请求使用、不存储。"
+  :"未连接后端：本区只作入口说明，连接后才能操作，不显示假数据。";
+ card.appendChild(note);
+ var F={};
+ function field(label,key,ph,type){
+  var wrap=document.createElement("div");
+  var lab=document.createElement("label");lab.textContent=label;wrap.appendChild(lab);
+  var inp=document.createElement("input");
+  inp.setAttribute("aria-label",label);inp.placeholder=ph||"";
+  inp.type=type||"text";inp.autocomplete="off";wrap.appendChild(inp);
+  F[key]=inp;return wrap;
+ }
+ function select(label,key,opts){
+  var wrap=document.createElement("div");
+  var lab=document.createElement("label");lab.textContent=label;wrap.appendChild(lab);
+  var sel=document.createElement("select");sel.setAttribute("aria-label",label);
+  opts.forEach(function(o){var op=document.createElement("option");
+   op.value=o[0];op.textContent=o[1];sel.appendChild(op)});
+  wrap.appendChild(sel);F[key]=sel;return wrap;
+ }
+ function section(title,fields,buttons){
+  var d=document.createElement("details");d.className="adv-group";
+  var s=document.createElement("summary");s.textContent=title;d.appendChild(s);
+  var g=document.createElement("div");g.className="grid2";
+  fields.forEach(function(f){g.appendChild(f)});d.appendChild(g);
+  var acts=document.createElement("div");acts.className="mh-actions";
+  buttons.forEach(function(b){
+   var btn=document.createElement("button");btn.className="chip";
+   btn.textContent=b[1];
+   btn.onclick=function(){runExtra(b[0])};
+   acts.appendChild(btn)});
+  d.appendChild(acts);card.appendChild(d);
+ }
+ var out=document.createElement("div");out.className="mh-note";
+ out.setAttribute("role","status");out.style.whiteSpace="pre-wrap";
+ out.textContent=extraOut;
+ function clean(v){
+  if(Array.isArray(v))return v.map(clean);
+  if(v&&typeof v==="object"){var o={};
+   Object.keys(v).forEach(function(k){
+    o[k]=/(api_?key|token|secret|password)/i.test(k)&&!/present|status|masked/i.test(k)
+     ?"[已隐藏]":clean(v[k])});
+   return o}
+  return v;
+ }
+ function show(label,d){
+  extraOut=label+"："+JSON.stringify(clean(d),null,1).slice(0,4000);
+  out.textContent=extraOut;
+ }
+ function val(k){return (F[k]&&F[k].value||"").trim()}
+ function spaceId(){return typeof curSpaceId==="function"?curSpaceId():""}
+ function runExtra(action){
+  if(!live()){
+   extraOut="未连接后端：操作连接后可用，未显示任何假结果。";
+   out.textContent=extraOut;return;
+  }
+  var A=JarvisAdapter,sp=spaceId();
+  var entBody=function(){return{space_id:sp,service:val("entService"),
+   base_url:val("entBase"),username:val("entUser"),token:F.entToken.value}};
+  var mailBody=function(){return{space_id:sp,host:val("mailHost"),
+   username:val("mailUser"),password:F.mailPass.value}};
+  var p;
+  try{
+   switch(action){
+    case "channels":p=A.listChannels().then(function(d){show("渠道状态",d)});break;
+    case "chanEnable":p=A.enableChannel(val("chanName")).then(function(d){show("渠道已启用（后端记录）",d)});break;
+    case "chanDisable":p=A.disableChannel(val("chanName")).then(function(d){show("渠道已停用（后端记录）",d)});break;
+    case "wlGet":p=A.getChannelWhitelist(val("chanName")).then(function(d){show("渠道白名单",d)});break;
+    case "wlAdd":p=A.addChannelWhitelist(val("chanName"),val("wlMember")).then(function(d){show("白名单已添加（后端记录）",d)});break;
+    case "wlRemove":p=A.removeChannelWhitelist(val("chanName"),val("wlMember")).then(function(d){show("白名单已移除（后端记录）",d)});break;
+    case "platforms":p=A.listPlatformConnections().then(function(d){show("平台连接状态",d)});break;
+    case "platform":p=A.getPlatformConnection(val("platform")).then(function(d){show("平台连接详情",d)});break;
+    case "healthAll":p=A.healthCheckAllApps(sp||undefined).then(function(d){show("全部账号健康检查",d)});break;
+    case "migrate":p=A.migrateLegacyApps().then(function(d){show("旧条目迁移结果",d)});break;
+    case "testRuns":p=A.listTestFieldRuns(20).then(function(d){show("连接测试场记录",d)});break;
+    case "revokeProvider":p=A.revokeConnectionWithProvider(val("svcId")).then(function(d){show("服务商侧+本地撤销结果",d)});break;
+    case "gmailDrafts":p=A.listGmailDrafts("draft").then(function(d){show("Gmail 待办草稿",d)});break;
+    case "gmailConfirm":p=A.confirmGmailDraft(val("draftId")).then(function(d){show("草稿已确认建任务（后端记录）",d)});break;
+    case "gmailDismiss":p=A.dismissGmailDraft(val("draftId")).then(function(d){show("草稿已驳回（后端记录）",d)});break;
+    case "waDrafts":p=A.listWhatsappDrafts("draft").then(function(d){show("WhatsApp 待办草稿",d)});break;
+    case "apExecute":
+     if(!sp)throw new Error("先选择当前空间再执行");
+     p=A.executeActivepieces({account_id:val("apAccount"),agent_id:val("apAgent"),
+      space_id:sp,method:val("apMethod")||"GET",url:val("apUrl")})
+      .then(function(d){show("Activepieces 执行结果",d)});break;
+    case "entTest":
+     if(!sp)throw new Error("先选择当前空间再测试企业应用");
+     p=A.enterpriseAppsTest(entBody()).then(function(d){show("企业应用连接测试",d)});break;
+    case "entList":
+     if(!sp)throw new Error("先选择当前空间再读取企业应用");
+     p=A.enterpriseAppsList(Object.assign(entBody(),{limit:20,query:val("entQuery")}))
+      .then(function(d){show("企业应用列表",d)});break;
+    case "entCreate":
+     if(!sp)throw new Error("先选择当前空间再创建");
+     p=A.enterpriseAppsCreate(Object.assign(entBody(),{title:val("entTitle"),
+      body:F.entBody.value,project_key:val("entProject"),email:val("entEmail"),
+      approval_id:val("entApproval")||null}))
+      .then(function(d){show("企业应用已创建（后端记录）",d)});break;
+    case "mailTest":
+     if(!sp)throw new Error("先选择当前空间再测试邮箱");
+     p=A.enterpriseMailTest(mailBody()).then(function(d){show("企业邮箱连接测试",d)});break;
+    case "mailList":
+     if(!sp)throw new Error("先选择当前空间再读取邮箱");
+     p=A.enterpriseMailList(Object.assign(mailBody(),{limit:20}))
+      .then(function(d){show("企业邮箱最近邮件",d)});break;
+    case "mailFetch":
+     if(!sp)throw new Error("先选择当前空间再读邮件");
+     p=A.enterpriseMailFetch(Object.assign(mailBody(),{message_id:val("mailMsgId")}))
+      .then(function(d){show("邮件正文",d)});break;
+    case "mailSend":
+     if(!sp)throw new Error("先选择当前空间再发信");
+     p=A.enterpriseMailSend(Object.assign(mailBody(),{to:val("mailTo"),
+      subject:val("mailSubject"),body:F.mailBody.value,
+      approval_id:val("mailApproval")||null}))
+      .then(function(d){show("邮件已发送（后端记录）",d)});break;
+    default:extraOut="未知操作，未执行。";out.textContent=extraOut;return;
+   }
+  }catch(e){
+   extraOut="操作失败（未假装成功）："+(e&&e.message||e);
+   out.textContent=extraOut;
+  }finally{
+   if(F.entToken)F.entToken.value="";
+   if(F.mailPass)F.mailPass.value="";
+  }
+  if(p&&p.catch)p.catch(function(e){
+   extraOut="操作失败（未假装成功）："+JarvisAdapter.errorText(e);
+   out.textContent=extraOut;
+  });
+ }
+ section("消息渠道与白名单",
+  [field("渠道名","chanName","例如：telegram / whatsapp"),
+   field("白名单账号","wlMember","发送者账号 ID")],
+  [["channels","渠道状态"],["chanEnable","启用渠道"],["chanDisable","停用渠道"],
+   ["wlGet","查看白名单"],["wlAdd","加入白名单"],["wlRemove","移出白名单"]]);
+ section("平台连接与待办草稿",
+  [field("平台名","platform","例如：gmail / whatsapp / slack"),
+   field("服务 ID（服务商侧撤销）","svcId","连接中心服务 ID"),
+   field("Gmail 草稿 ID","draftId","确认/驳回用")],
+  [["platforms","平台状态列表"],["platform","平台详情"],
+   ["gmailDrafts","Gmail 草稿"],["gmailConfirm","确认草稿建任务"],
+   ["gmailDismiss","驳回草稿"],["waDrafts","WhatsApp 草稿"]]);
+ section("连接维护与 Activepieces 执行",
+  [field("Activepieces 账号 ID","apAccount","连接应用账号 ID"),
+   field("执行员工 ID","apAgent","员工 ID"),
+   field("请求方法","apMethod","GET（写操作须先批准）"),
+   field("请求地址","apUrl","https://…")],
+  [["healthAll","全部账号健康检查"],["migrate","迁移旧条目（根账号）"],
+   ["testRuns","测试场记录"],["apExecute","执行 Activepieces 请求"]]);
+ section("企业应用（Jira / HubSpot / Zendesk）",
+  [select("企业服务","entService",[["jira","Jira"],["hubspot","HubSpot"],["zendesk","Zendesk"]]),
+   field("服务地址","entBase","https://…"),
+   field("用户名/邮箱","entUser","登录名"),
+   field("令牌","entToken","只随本次请求，不存储","password"),
+   field("列表查询（可选）","entQuery","搜索词"),
+   field("创建标题","entTitle","工单/联系人标题"),
+   field("创建内容","entBody","描述"),
+   field("项目键（Jira，可选）","entProject","例如：OPS"),
+   field("联系人邮箱（HubSpot，可选）","entEmail","name@example.com"),
+   field("审批单号（创建必填）","entApproval","无审批后端拒绝执行")],
+  [["entTest","测试连接"],["entList","读取列表"],["entCreate","创建（须审批）"]]);
+ section("企业邮箱",
+  [field("邮箱服务器","mailHost","imap.example.com"),
+   field("邮箱账号","mailUser","name@example.com"),
+   field("邮箱密码","mailPass","只随本次请求，不存储","password"),
+   field("邮件 ID（读正文）","mailMsgId","列表中的邮件 ID"),
+   field("收件人","mailTo","name@example.com"),
+   field("主题","mailSubject","邮件主题"),
+   field("正文","mailBody","邮件正文"),
+   field("审批单号（发信必填）","mailApproval","无审批后端拒绝发送")],
+  [["mailTest","测试连接"],["mailList","最近邮件"],
+   ["mailFetch","读邮件正文"],["mailSend","发送（须审批）"]]);
+ card.appendChild(out);
+ host.appendChild(card);
+}
 var api={open:function(){render();load()},render:render};
 window.JarvisApps=api;
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("apps",api);
@@ -9661,7 +10641,11 @@ var st={tab:"tasks",err:"",loading:false,tasks:[],taskStatus:"",taskSort:"newest
  curEmp:"",curEntries:[],curErr:"",
  demoTasks:[],demoMem:[],demoFiles:[],detail:null,confirm:"",q:"",
  recoveryRuns:[],recoveryErr:"",market:null,marketErr:"",inquiry:null,inquiryErr:"",
- routines:[],demoRoutines:[],pausedAll:false,rtEdit:"",rtRuns:null,rtRunsFor:""};
+ routines:[],demoRoutines:[],pausedAll:false,rtEdit:"",rtRuns:null,rtRunsFor:"",
+ calEvents:[],calDue:[],calMsg:"",meetings:[],meetUpcoming:[],meetGoogle:[],
+ meetGoogleNote:"",meetPlatforms:"",calDetail:"",
+ kn:{busy:"",msg:"",detail:"",jobId:"",docs:[],categories:[],entDocs:[],
+  memories:[],grants:[]}};
 var TST={pending_assignment:"待指派",pending:"待执行",running:"执行中",
  reviewing:"复核中",completed:"已完成",failed:"失败",cancelled:"已取消",
  waiting_approval:"等待审批"};
@@ -9715,7 +10699,7 @@ function wkCard(rows,style){var c=wkEl("div","card");
  if(style)c.setAttribute("style",style);
  rows.forEach(function(x){c.appendChild(x)});return c}
 function tabs(){
- var t=[["tasks","任务"],["calendar","日历"],["routines","定时任务"],["memory","记忆"],["files","文件与成果"]];
+ var t=[["tasks","任务"],["calendar","日历"],["routines","定时任务"],["memory","记忆"],["knowledge","知识"],["files","文件与成果"]];
  var box=wkEl("div","work-tabs");
  t.forEach(function(x){var b=wkBtn("tab",x[1],x[0]);
   b.setAttribute("aria-pressed",String(st.tab===x[0]));box.appendChild(b)});
@@ -9917,7 +10901,332 @@ function calendarSnapshot(){
   var card=r.card||{};
   ev.push({id:"approval:"+(r.request_id||r.id||at),kind:"approval",
    title:card.title||r.title||"审批请求",start:at})});
- return {live:live(),err:st.err||"",events:ev}}
+ /* ifaceC: 本机日程/会议进同一时间线，行列表供删除/详情/整理 */
+ if(live())(st.calEvents||[]).forEach(function(r){
+   var at=iso(r.start);if(!at)return;
+   ev.push({id:"event:"+(r.id||at),kind:"event",
+    title:r.title||"日程",start:at})});
+ if(live())(st.meetings||[]).forEach(function(r){
+   var at=iso(r.start);if(!at)return;
+   ev.push({id:"meeting:"+(r.id||at),kind:"meeting",
+    title:r.title||"会议",start:at})});
+ function calRow(r){
+   return{id:String(r.id||""),label:String(r.title||"未命名"),
+    sub:[String(r.start||"").replace("T"," ").slice(0,16),
+     r.location||"",r.platform||r.source||"",
+     r.join_url||r.meet_url||r.url||""].filter(Boolean).join(" · ")}}
+ return {live:live(),err:st.err||"",events:ev,msg:st.calMsg||"",
+  calEvents:(st.calEvents||[]).map(calRow),
+  due:(st.calDue||[]).map(calRow),
+  meetings:(st.meetings||[]).map(calRow),
+  upcoming:(st.meetUpcoming||[]).map(calRow),
+  google:(st.meetGoogle||[]).map(calRow),
+  googleNote:st.meetGoogleNote||"",platforms:st.meetPlatforms||"",
+  detail:st.calDetail||""}}
+/* ifaceC 日历/会议/知识宿主：island 只发意图，这里经 JarvisAdapter
+   单通道真调后端；当前 Space 带 space_id 由服务端验成员，日历/会议
+   账号域服务端裁定。失败诚实回 msg/detail，不假成功。 */
+function wkSaveBlob(blob,name){
+ var a=document.createElement("a");a.href=URL.createObjectURL(blob);
+ a.download=(blob&&blob.__filename)||name||"jarvis-download";
+ document.body.appendChild(a);a.click();
+ setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500)}
+function calFail(label,e){
+ st.calMsg=label+"失败："+JarvisAdapter.errorText(e);render()}
+var calendarBridge={
+ onImportIcs:function(file){
+  if(!file)return;
+  if(!live()){st.calMsg="原型模式未连接后端，导入未执行。";render();return}
+  JarvisAdapter.importCalendarIcs(file).then(function(d){
+   st.calMsg="已导入 "+((d&&d.imported)||0)+" 条日程（后端已确认）。";
+   load()}).catch(function(e){calFail("导入 .ics",e)})},
+ onAct:function(act,a,b,c,d){
+  var A=JarvisAdapter;
+  if(!live()){st.calMsg="原型模式未连接后端，操作未执行，不显示假成功。";render();return}
+  if(act==="calCreate"){
+   var body={title:String(a||"").trim(),start:b,location:String(d||"")};
+   if(c)body.end=c;
+   A.createCalendarEvent(body).then(function(r){
+    var conf=(r&&r.conflicts)||[];
+    st.calMsg="日程已创建（后端已确认）"+(conf.length?
+     "；注意与 "+conf.length+" 条已有日程时间冲突。":"。");
+    load()}).catch(function(e){calFail("新建日程",e)})}
+  else if(act==="calDelete"){
+   A.deleteCalendarEvent(a).then(function(){
+    st.calMsg="日程已删除（后端已确认）。";load()})
+    .catch(function(e){calFail("删除日程",e)})}
+  else if(act==="calDue"){
+   A.dueCalendarEvents(1440).then(function(r){
+    st.calDue=(r&&r.events)||[];
+    st.calMsg="未来 24 小时到期 "+st.calDue.length+" 条（后端真值）。";render()})
+    .catch(function(e){calFail("查到期日程",e)})}
+  else if(act==="calExport"){
+   A.exportCalendarIcs().then(function(blob){
+    wkSaveBlob(blob,"jarvis-calendar.ics");
+    st.calMsg="日历 .ics 已导出下载（后端真文件）。";render()})
+    .catch(function(e){calFail("导出 .ics",e)})}
+  else if(act==="caldavSync"){
+   A.syncCaldav({url:String(a||"").trim(),username:String(b||"").trim(),
+    password:String(c||"")}).then(function(r){
+    st.calMsg="CalDAV 同步完成，导入 "+((r&&r.imported)||0)+
+     " 条（后端已确认，密码未存储）。";load()})
+    .catch(function(e){calFail("CalDAV 同步",e)})}
+  else if(act==="meetUpcoming"){
+   A.upcomingMeetings(1440).then(function(r){
+    st.meetUpcoming=(r&&r.meetings)||[];
+    st.calMsg="即将开始的会议 "+st.meetUpcoming.length+" 场（后端真值）。";render()})
+    .catch(function(e){calFail("查即将开始的会议",e)})}
+  else if(act==="meetGoogle"){
+   A.googleMeetings(spaceId()||undefined).then(function(r){
+    st.meetGoogle=(r&&r.meetings)||[];
+    st.meetGoogleNote="Google 日历会议 "+st.meetGoogle.length+
+     " 场（只读，Bot 不进会）。";render()})
+    .catch(function(e){
+     st.meetGoogle=[];
+     st.meetGoogleNote="Google 日历会议读不到："+A.errorText(e)+
+      "（未配置时不编会议）";render()})}
+  else if(act==="meetPlatforms"){
+   A.meetingPlatforms().then(function(r){
+    st.meetPlatforms=JSON.stringify((r&&r.platforms)||r||{}).slice(0,600);
+    render()}).catch(function(e){calFail("看平台限制",e)})}
+  else if(act==="meetDetail"){
+   A.getMeeting(a).then(function(r){
+    st.calDetail=JSON.stringify(r,null,2).slice(0,4000);render()})
+    .catch(function(e){calFail("看会议详情",e)})}
+  else if(act==="meetWrapGet"){
+   A.getMeetingWrapUp(a).then(function(r){
+    st.calDetail=JSON.stringify(r,null,2).slice(0,4000);render()})
+    .catch(function(e){calFail("看会后整理",e)})}
+  else if(act==="meetWrapSave"){
+   var decisions=String(b||"").split("\n").map(function(x){return x.trim()})
+    .filter(Boolean);
+   var followUps=String(c||"").split("\n").map(function(x){return x.trim()})
+    .filter(Boolean).map(function(x){
+     var parts=x.split("|");
+     return{title:parts[0].trim(),assignee:(parts[1]||"").trim()}});
+   A.saveMeetingWrapUp(a,{decisions:decisions,follow_ups:followUps,
+    notes:String(d||"")}).then(function(r){
+    st.calMsg="会后整理已保存（后端已确认，跟进任务 "+
+     (((r&&r.task_ids)||[]).length)+" 个已建成小队任务；Bot 未进会）。";
+    st.calDetail=JSON.stringify(r,null,2).slice(0,4000);render()})
+    .catch(function(e){calFail("保存会后整理",e)})}
+ }};
+function knRow(id,label,sub){return{id:String(id||""),label:String(label||"未命名"),
+ sub:String(sub||"")}}
+function flattenCategories(tree,depth,out){
+ (tree||[]).forEach(function(c){
+  if(!c||typeof c!=="object")return;
+  out.push(knRow(c.id||c.category_id,
+   (depth?"　".repeat(depth):"")+(c.name||"未命名分类"),
+   [c.visibility||"",c.document_count!=null?c.document_count+" 篇":"",
+    c.description||""].filter(Boolean).join(" · ")));
+  flattenCategories(c.children||c.subcategories||[],depth+1,out)});
+ return out}
+function loadKnowledge(){
+ var A=JarvisAdapter,sp=spaceId()||undefined,errs=[];
+ function keep(promise,fn,label){
+  return promise.then(fn).catch(function(e){
+   errs.push(label+"："+A.errorText(e))})}
+ return Promise.all([
+  keep(A.listKnowledgeDocuments(50,0,sp),function(d){
+   st.kn.docs=((d&&d.documents)||[]).map(function(r){
+    return knRow(r.document_id||r.doc_id||r.id,
+     r.title||r.source||r.document_id||r.doc_id,
+     [r.chunk_count!=null?r.chunk_count+" 块":"",
+      r.ingested_at||r.created_at||""].filter(Boolean).join(" · "))})},
+   "个人文档"),
+  keep(A.listEnterpriseCategories(),function(d){
+   st.kn.categories=flattenCategories((d&&d.categories)||[],0,[])},
+   "企业分类"),
+  keep(A.listEnterpriseDocuments({limit:50,spaceId:sp}),function(d){
+   st.kn.entDocs=((d&&d.documents)||d&&d.items||[]).map(function(r){
+    return knRow(r.id||r.document_id,r.title||r.name||r.id,
+     [r.category_name||r.category_id||"",
+      r.version!=null?"v"+r.version:"",
+      r.updated_at||r.created_at||""].filter(Boolean).join(" · "))})},
+   "企业文档"),
+  keep(A.listEnterpriseMemory(),function(d){
+   st.kn.memories=((d&&d.memories)||d&&d.items||[]).map(function(r){
+    return knRow(r.id||r.memory_id,r.title||String(r.content||"").slice(0,40),
+     [r.scope||"",r.updated_at||r.created_at||""].filter(Boolean).join(" · "))})},
+   "企业记忆"),
+  keep(A.listKnowledgeExportGrants(),function(d){
+   var rows=((d&&d.granted)||[]).concat((d&&d.received)||[]);
+   st.kn.grants=rows.map(function(r){
+    return knRow(r.id||r.grant_id,
+     (r.owner||"")+" → "+(r.grantee||""),
+     [r.scope_type||"",r.active?"有效":"已撤销/过期",
+      r.expires_at||""].filter(Boolean).join(" · "))})},
+   "导出授权")
+ ]).then(function(){
+  if(errs.length)st.kn.msg="部分读取失败（其余为后端真值）："+errs.join("；")})}
+function knowledgeSnapshot(){
+ return{live:live(),busy:st.kn.busy||"",msg:st.kn.msg||"",
+  detail:st.kn.detail||"",jobId:st.kn.jobId||"",docs:st.kn.docs,
+  categories:st.kn.categories,entDocs:st.kn.entDocs,
+  memories:st.kn.memories,grants:st.kn.grants}}
+function knRun(label,fn,ok){
+ if(!live()){st.kn.msg="原型模式未连接后端，「"+label+"」未执行。";render();return}
+ st.kn.busy=label;st.kn.msg="";render();
+ fn(JarvisAdapter).then(function(d){
+  st.kn.busy="";
+  st.kn.msg=typeof ok==="function"?ok(d):(ok||label+"完成（后端已确认）。");
+  render();
+  if(st.tab==="knowledge")loadKnowledge().then(render);
+ }).catch(function(e){
+  st.kn.busy="";
+  st.kn.msg=label+"失败："+JarvisAdapter.errorText(e)+"（未假装成功）";
+  render()})}
+var knowledgeBridge={
+ onAct:function(act,a,b,c){
+  var sp=spaceId()||undefined;
+  if(act==="knIngestJob")knRun("排队文本入库",
+   function(A){return A.submitKnowledgeIngestJob(a,sp)},
+   function(d){st.kn.jobId=String((d&&(d.job_id||d.id))||"");
+    return "文本入库任务已排队（后端已确认），任务编号 "+st.kn.jobId});
+  else if(act==="knJobStatus")knRun("查入库进度",
+   function(A){return A.getKnowledgeIngestJob(a,sp)},
+   function(d){st.kn.detail=JSON.stringify(d,null,2).slice(0,4000);
+    return "入库进度已读取（后端真值，见下方详情）。"});
+  else if(act==="knJobCancel")knRun("取消入库任务",
+   function(A){return A.cancelKnowledgeIngestJob(a,sp)},
+   "入库任务已请求取消（后端已确认，取消在分块边界生效，未写入部分全回滚）。");
+  else if(act==="knQuery")knRun("知识检索",
+   function(A){return A.knowledgeQuery(a,8,sp)},
+   function(d){var src=(d&&d.sources)||[];
+    st.kn.detail=src.map(function(x,i){
+     return (i+1)+". "+String(x.content||"").slice(0,300)}).join("\n\n")||
+     "没有检索到相关内容（后端真检索为空）。";
+    return "检索完成（仅检索不生成回答），命中 "+src.length+" 条，见下方。";});
+  else if(act==="knChunks")knRun("看文档分块",
+   function(A){return A.knowledgeDocumentChunks(a,sp)},
+   function(d){var chunks=(d&&d.chunks)||[];
+    st.kn.detail=chunks.map(function(x,i){
+     return "【块 "+(i+1)+"】"+String(x.text||x.content||"")}).join("\n\n")
+     .slice(0,6000);
+    return "文档共 "+((d&&d.count)||chunks.length)+" 块（后端真值），见下方。";});
+  else if(act==="knUnassigned")knRun("看无归属文档",
+   function(A){return A.knowledgeUnassigned(sp)},
+   function(d){var rows=(d&&d.documents)||[];
+    st.kn.detail=rows.map(function(r){
+     return String(r.document_id||r.doc_id||r.id||"")}).join("\n")||
+     "无归属历史文档为空（后端真值）。";
+    return "无归属历史文档 "+rows.length+" 篇（只读视图），见下方。";});
+  else if(act==="knReindex")knRun("重建知识索引",
+   function(A){return A.knowledgeReindex(sp)},
+   function(d){return "索引已重建（后端已确认）："+JSON.stringify(d).slice(0,200)});
+  else if(act==="knMigrateDry")knRun("预览编号迁移",
+   function(A){return A.knowledgeMigrateIds(true,sp)},
+   function(d){st.kn.detail=JSON.stringify(d,null,2).slice(0,4000);
+    return "迁移预览完成（未改任何数据），计划见下方。";});
+  else if(act==="knMigrate")knRun("执行编号迁移",
+   function(A){return A.knowledgeMigrateIds(false,sp)},
+   function(d){st.kn.detail=JSON.stringify(d,null,2).slice(0,4000);
+    return "编号迁移已执行（后端已确认），报告见下方。";});
+  else if(act==="knExport")knRun("导出知识库",
+   function(A){return A.exportKnowledge()},
+   function(d){
+    wkSaveBlob(new Blob([JSON.stringify(d,null,2)],
+     {type:"application/json"}),(d&&d.filename)||"knowledge.json");
+    return "知识库已导出 "+((d&&d.count)||0)+" 篇为 JSON 并下载（后端真数据）。";});
+  else if(act==="knGrantList")knRun("刷新导出授权",
+   function(A){return A.listKnowledgeExportGrants()},
+   "导出授权列表已刷新（后端真值）。");
+  else if(act==="knGrantCreate")knRun("授予导出权",
+   function(A){return A.createKnowledgeExportGrant(
+    {grantee:String(a||"").trim(),scope_type:"knowledge_all"})},
+   "导出授权已授予（后端已确认），可随时撤销。");
+  else if(act==="knGrantRevoke")knRun("撤销导出授权",
+   function(A){return A.revokeKnowledgeExportGrant(a)},
+   "导出授权已撤销（后端已确认）。");
+  else if(act==="entCatCreate")knRun("新建企业分类",
+   function(A){var body={name:String(a||"").trim()};
+    if(sp)body.space_id=sp;return A.createEnterpriseCategory(body)},
+   "企业分类已新建（后端已确认）。");
+  else if(act==="entCatRename"){
+   if(!String(b||"").trim()){
+    st.kn.msg="改名失败：先在「新分类名字」里填新名字。";render();return}
+   knRun("企业分类改名",
+    function(A){return A.updateEnterpriseCategory(a,{name:String(b).trim()})},
+    "企业分类已改名（后端已确认）。")}
+  else if(act==="entCatDelete")knRun("删除企业分类",
+   function(A){return A.deleteEnterpriseCategory(a)},
+   "企业分类已删除（后端已确认）。");
+  else if(act==="entTextIngest")knRun("企业文档文本入库",
+   function(A){var body={text:String(b||""),title:String(a||"")};
+    if(sp)body.space_id=sp;return A.ingestEnterpriseText(body)},
+   "企业文档已入库（后端已确认，归当前空间）。");
+  else if(act==="entSearch")knRun("企业知识检索",
+   function(A){return A.searchEnterpriseKnowledge(a,8)},
+   function(d){var rows=(d&&d.results)||(d&&d.hits)||[];
+    st.kn.detail=rows.map(function(x,i){
+     return (i+1)+". "+String(x.title||x.document_title||"")+" "+
+      String(x.snippet||x.text||x.content||"").slice(0,300)}).join("\n\n")||
+     "没有检索到相关内容（后端真检索为空）。";
+    return "企业检索完成，命中 "+rows.length+" 条，见下方。";});
+  else if(act==="entVersion")knRun("看文档版本",
+   function(A){return A.enterpriseDocumentVersion(a,b)},
+   function(d){st.kn.detail=JSON.stringify(d,null,2).slice(0,5000);
+    return "文档版本已读取（后端真值），见下方。";});
+  else if(act==="entDiff")knRun("文档版本对比",
+   function(A){return A.enterpriseDocumentDiff(a,b,c)},
+   function(d){st.kn.detail=JSON.stringify(d,null,2).slice(0,5000);
+    return "版本对比已读取（后端真值），见下方。";});
+  else if(act==="entDownload")knRun("下载企业文档原文件",
+   function(A){return A.downloadEnterpriseDocument(a)},
+   function(blob){wkSaveBlob(blob,"enterprise-document");
+    return "企业文档原文件已下载（后端真文件）。";});
+  else if(act==="entMemViews")knRun("看企业记忆视图",
+   function(A){return A.enterpriseMemoryViews()},
+   function(d){st.kn.detail=JSON.stringify(d,null,2).slice(0,4000);
+    return "企业记忆视图已读取（后端真值），见下方。";});
+  else if(act==="entMemCreate")knRun("新增企业记忆",
+   function(A){var body={content:String(b||""),title:String(a||"")};
+    if(sp)body.space_id=sp;return A.createEnterpriseMemory(body)},
+   "企业记忆已新增（后端已确认，归当前空间）。");
+  else if(act==="entMemGet")knRun("看企业记忆详情",
+   function(A){return A.getEnterpriseMemory(a)},
+   function(d){st.kn.detail=JSON.stringify(d,null,2).slice(0,4000);
+    return "企业记忆详情已读取（后端真值），见下方。";});
+  else if(act==="entMemUpdate"){
+   if(!String(b||"").trim()){
+    st.kn.msg="修改失败：先在「要记住的内容」里填新内容。";render();return}
+   knRun("修改企业记忆",
+    function(A){return A.updateEnterpriseMemory(a,{content:String(b)})},
+    "企业记忆已修改（后端已确认）。")}
+  else if(act==="entMemDelete")knRun("删除企业记忆",
+   function(A){return A.deleteEnterpriseMemory(a)},
+   "企业记忆已删除（后端已确认）。");
+ },
+ onPluginToggle:function(){},onFileUpload:function(){},
+ onFileSearchInput:function(){},onFileSearch:function(){},
+ onFileSearchAll:function(){},
+ onKnowledgeFile:function(file,mode){
+  if(!file)return;
+  var sp=spaceId()||undefined;
+  if(mode==="upload")knRun("上传文件入库",
+   function(A){return A.uploadKnowledgeDocument(file,sp)},
+   "文件已入库（后端已确认，归当前空间）。");
+  else if(mode==="uploadJob")knRun("排队上传入库",
+   function(A){return A.submitKnowledgeUploadJob(file,sp)},
+   function(d){st.kn.jobId=String((d&&(d.job_id||d.id))||"");
+    return "上传入库任务已排队（后端已确认），任务编号 "+st.kn.jobId});
+  else if(mode==="entUpload")knRun("上传企业文档",
+   function(A){var fields={};if(sp)fields.space_id=sp;
+    return A.uploadEnterpriseDocument(file,fields)},
+   "企业文档已上传入库（后端已确认，归当前空间）。");
+  else if(mode==="import"){
+   file.text().then(function(text){
+    var parsed;
+    try{parsed=JSON.parse(text)}catch(e){
+     st.kn.msg="导入失败：文件不是有效 JSON，未导入。";render();return}
+    knRun("导入知识库",
+     function(A){return A.importKnowledge(parsed.documents)},
+     function(d){return "知识库导入完成（后端已确认）："+
+      JSON.stringify(d).slice(0,200)})})
+   .catch(function(e){
+    st.kn.msg="导入失败：读不到文件内容（"+e.message+"）。";render()})}
+ }};
 function curatedBody(){
  var card=wkCard([wkEl("div","k","精选记忆（Hermes 有界层）")],
   "margin-bottom:12px");
@@ -10086,7 +11395,7 @@ function body(mountId){
   err.setAttribute("style","color:var(--red);margin-bottom:12px");
   err.textContent=st.err;frag.appendChild(err)}
  if(st.loading)frag.appendChild(wkEl("p","sub","正在读取…"));
- if(st.tab==="tasks"||st.tab==="calendar"){var mount=document.createElement("div");
+ if(st.tab==="tasks"||st.tab==="calendar"||st.tab==="knowledge"){var mount=document.createElement("div");
   mount.id=mountId;frag.appendChild(mount)}
  else if(st.tab==="routines")frag.appendChild(routinesBody());
  else if(st.tab==="memory")frag.appendChild(memBody());
@@ -10100,7 +11409,9 @@ function render(){
   if(st.tab==="tasks"&&window.JarvisIslandsBoot&&JarvisIslandsBoot.renderTaskIsland)
    JarvisIslandsBoot.renderTaskIsland(pair[1],taskSnapshot(),taskBridge);
   if(st.tab==="calendar"&&window.JarvisIslandsBoot&&JarvisIslandsBoot.renderCalendarIsland)
-   JarvisIslandsBoot.renderCalendarIsland(pair[1],calendarSnapshot())})}
+    JarvisIslandsBoot.renderCalendarIsland(pair[1],calendarSnapshot(),calendarBridge);
+   if(st.tab==="knowledge"&&window.JarvisIslandsBoot&&JarvisIslandsBoot.renderCardIsland)
+    JarvisIslandsBoot.renderCardIsland(pair[1],"knowledge",knowledgeSnapshot(),knowledgeBridge)})}
 function loadRecovery(){
  return JarvisAdapter.workflowRuns().then(function(wd){
   var runs=((wd&&wd.runs)||[]).slice(0,5);
@@ -10137,7 +11448,13 @@ function load(){
  else if(st.tab==="calendar")p=Promise.all([
    JarvisAdapter.listRoutines(sp||undefined).then(function(d){st.routines=(d&&d.routines)||[];st.pausedAll=!!(d&&d.paused_all)}),
    JarvisAdapter.listTasks("",sp,"newest").then(function(d){st.tasks=(d&&(d.items||d.tasks))||[]}),
-   JarvisAdapter.listApprovalRequests("pending").then(function(d){st.calApprovals=Array.isArray(d)?d:[]})]);
+   JarvisAdapter.listApprovalRequests("pending").then(function(d){st.calApprovals=Array.isArray(d)?d:[]}),
+    /* 日程/会议单源失败只记 calMsg，不拖垮整页例行/任务/审批 */
+    JarvisAdapter.listCalendarEvents().then(function(d){st.calEvents=(d&&d.events)||[]})
+     .catch(function(e){st.calEvents=[];st.calMsg="日程读取失败："+JarvisAdapter.errorText(e)}),
+    JarvisAdapter.listMeetings().then(function(d){st.meetings=(d&&d.meetings)||[]})
+     .catch(function(e){st.meetings=[];st.calMsg="会议读取失败："+JarvisAdapter.errorText(e)})]);
+  else if(st.tab==="knowledge")p=loadKnowledge();
  else if(st.tab==="routines")p=JarvisAdapter.listRoutines(sp||undefined)
   .then(function(d){st.routines=(d&&d.routines)||[];
    st.pausedAll=!!(d&&d.paused_all)});
@@ -10299,7 +11616,7 @@ JarvisClean.on(document,"change",function(ev){
 var api={open:load,render:render};
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("work",api);
 api.openRoutines=function(){st.tab="routines";load()};
-api.openTab=function(tab){if(["tasks","calendar","routines","memory","files"].indexOf(tab)<0)return false;
+api.openTab=function(tab){if(["tasks","calendar","routines","memory","knowledge","files"].indexOf(tab)<0)return false;
  if(document.body.classList.contains("mobile")){if(window.phShow)phShow("work")}
  else if(window.show)show("work");
  st.tab=tab;st.q="";load();return true};window.openRoutinesPage=function(){
@@ -11910,7 +13227,8 @@ window.__jcCards.reminder={
    else if(act==="teachConfirm")teachConfirm(kind);
    else if(act==="teachDiscard")teachDiscard(kind);
    else if(act==="teachRetryLoad")teachLoad(true);
-   else if(act==="rrAckPending")rrAckPending(kind)},
+    else if(act==="rrAckPending")rrAckPending(kind);
+    else if(act==="rrClosePending")rrClosePending(kind,id)},
   onPluginToggle:function(){},onFileUpload:function(){},
   onFileSearchInput:function(){},onFileSearch:function(){},onFileSearchAll:function(){}}};
 function rrEnsureLoad(){
@@ -11933,6 +13251,24 @@ async function rrAckPending(deliveryId){
   rrState.ackBusy=false;await rrLoadPending();
  }catch(e){rrState.ackBusy=false;
   toast("确认提醒失败："+_b2Err(e));
+  if(window.renderSettings)renderSettings()}}
+/* ifaceC 提醒闭环（756）：done/snooze(10 分钟)/dismiss 经
+   closeReminderDelivery 单通道；snooze 被后端判 noop 时如实报
+   未重排，不谎称已延后。 */
+async function rrClosePending(deliveryId,action){
+ const id=String(deliveryId||"").trim();
+ if(!id||rrState.ackBusy)return;
+ if(!_b2Live()){toast("原型模式未连接后端，提醒未处理，不显示假成功");return}
+ rrState.ackBusy=true;if(window.renderSettings)renderSettings();
+ try{const d=await JarvisAdapter.closeReminderDelivery(
+   id,action,action==="snooze"?10:null);
+  if(d&&d.closed===false)toast("后端未重排这条提醒（可能已错过），状态以列表为准");
+  else toast(action==="done"?"提醒已完成（后端已确认）":
+   action==="snooze"?"已延后 10 分钟再提醒（后端已确认）":
+   "提醒已关闭，不再追问（后端已确认）");
+  rrState.ackBusy=false;await rrLoadPending();
+ }catch(e){rrState.ackBusy=false;
+  toast("处理提醒失败："+_b2Err(e));
   if(window.renderSettings)renderSettings()}}
 async function rrLoad(force){
  if(!_b2Live()||rrState.loading||(rrState.loaded&&!force))return;
@@ -12138,7 +13474,8 @@ let pairSyncTimer=null;
 function jcSaveBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=name||"jarvis-download";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),500)}
 function pairErr(e){const A=window.JarvisAdapter;return (A&&A.errorText)?A.errorText(e):String(e||"未知错误")}
 /* 系统推送订阅登记在模块13（通知中心+推送）既有实现，本段不重复登记。 */
-let fileState={busy:"",loaded:false,spaces:[],path:null,entries:[],scope:null,msg:"",preview:null};
+let fileState={busy:"",loaded:false,spaces:[],path:null,entries:[],scope:null,msg:"",preview:null,
+ trash:{open:false,loading:false,error:"",entries:[],busyId:""}};
 const FILE_ROLE_ZH={owner:"所有者",admin:"管理员",member:"成员",viewer:"只读成员"};
 function fileErrZh(e){const A=window.JarvisAdapter;if(e&&e.status===404)return "找不到这个位置：可能已被移动或删除，或你不是这个空间的成员（后端不区分这两种情况，未显示任何文件）。";if(e&&e.status===403)return "后端拒绝："+(A&&A.errorText?A.errorText(e):String(e));return A&&A.errorText?A.errorText(e):String(e||"未知错误")}
 function fileParent(p){if(!p)return null;const roots=fileState.spaces.flatMap(s=>[s.shared_path,s.private_path]);if(roots.includes(p))return "";const i=p.lastIndexOf("/");const up=i<0?"":p.slice(0,i);if(/^spaces\/[^/]+(\/accounts)?$/.test(up))return "";return up}
@@ -12188,19 +13525,153 @@ window.__jcCards.file={
      return{kind:"file",path:rp,name:e.name||rp,label:e.name||rp,
       sub:(e.library_label?e.library_label+" · ":"")+rp}}):null,
    searchNote:st.searchNote||"",
-   msg:st.msg||""}},
- bridge:{onAct:function(act,path,name){
-   if(act==="fileNav")fileNav(path);
-   else if(act==="fileNavParent")fileNavParent();
-   else if(act==="filePreview")filePreview(path);
-   else if(act==="fileDownload")fileDownload(path,name);
-   else if(act==="filePreviewClose")filePreviewClose()},
+   msg:st.msg||"",
+    trash:{open:!!st.trash.open,loading:!!st.trash.loading,
+     error:st.trash.error||"",busyId:st.trash.busyId||"",
+     entries:(st.trash.entries||[]).map(r=>({
+      backupId:String(r.backup_id||""),
+      label:String(r.path||"").split("/").filter(Boolean).pop()||String(r.path||""),
+      sub:[r.kind||"文件",r.path||"",
+       r.deleted_by?"删除人："+r.deleted_by:""].filter(Boolean).join(" · ")}))}}},
+  bridge:{onAct:function(act,path,name,extra){
+    if(act==="fileNav")fileNav(path);
+    else if(act==="fileNavParent")fileNavParent();
+    else if(act==="filePreview")filePreview(path);
+    else if(act==="fileDownload")fileDownload(path,name);
+    else if(act==="filePreviewClose")filePreviewClose();
+    else if(act==="fileMkdir")fileMkdir(path);
+    else if(act==="fileRename")fileRename(path,name);
+    else if(act==="trashToggle")fileTrashToggle();
+    else if(act==="trashRefresh")fileTrashLoad();
+    else if(act==="trashRestore")fileTrashRestore(path);
+    else if(act==="trashPurge")fileTrashPurge(path);
+    else if(act==="fileExecDeletion")fileExecDeletion(path);
+    else if(act==="docGenerate")fileDocGenerate(path,name,extra)},
+   onToolFile:function(file,action,page){fileTool(file,action,page)},
   onPluginToggle:function(){},
   onFileUpload:function(f){fileUpload(f)},
   onFileSearchInput:function(v){fileState.searchQ=v},
   onFileSearch:function(){fileSearch()},
   onFileSearchAll:function(){fileSearchAll()}}};
 
+/* ifaceC 文件簇宿主：mkdir/改名/回收站/执行已批删除/识别工具/
+   生成文档，全部经 JarvisAdapter 单通道；当前 Space 带 space_id
+   （barcode/pdf/文档生成），文件路径编码 Space 由服务端裁定
+   viewer 只读。失败诚实回 msg，不假成功。 */
+async function fileMkdir(name){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A){fileState.msg="原型模式未连接后端，未建文件夹。";renderSettings();return}
+ if(fileState.busy)return;
+ const clean=String(name||"").trim().replace(/^\/+|\/+$/g,"");
+ if(!clean){fileState.msg="先填文件夹名字。";renderSettings();return}
+ const path=fileState.path?fileState.path+"/"+clean:clean;
+ fileState.busy="mkdir";renderSettings();
+ try{const d=await A.mkdirFile(path);
+  fileState.busy="";
+  fileState.msg=d&&d.created===false?
+   "文件夹已存在，未重复新建："+path:"文件夹已新建（后端已确认）："+path;
+  await fileNav(fileState.path||"");
+ }catch(e){fileState.busy="";fileState.msg="新建文件夹失败："+fileErrZh(e);renderSettings()}}
+async function fileRename(path,newName){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A){fileState.msg="原型模式未连接后端，未改名。";renderSettings();return}
+ if(fileState.busy)return;
+ fileState.busy="rename";renderSettings();
+ try{await A.renameFile(path,String(newName||"").trim());
+  fileState.busy="";fileState.msg="已改名（后端已确认）："+path;
+  await fileNav(fileState.path||"");
+ }catch(e){fileState.busy="";fileState.msg="改名失败："+fileErrZh(e);renderSettings()}}
+async function fileTrashLoad(){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A){fileState.trash.error="原型模式未连接后端，回收站未读取。";renderSettings();return}
+ if(fileState.trash.loading)return;
+ fileState.trash.loading=true;fileState.trash.error="";renderSettings();
+ try{const d=await A.listTrash();
+  fileState.trash.entries=(d&&d.entries)||[];
+ }catch(e){fileState.trash.error="回收站读取失败："+fileErrZh(e)}
+ fileState.trash.loading=false;renderSettings()}
+function fileTrashToggle(){
+ fileState.trash.open=!fileState.trash.open;renderSettings();
+ if(fileState.trash.open)fileTrashLoad()}
+async function fileTrashRestore(backupId){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A||fileState.trash.busyId)return;
+ fileState.trash.busyId=backupId;fileState.trash.error="";renderSettings();
+ try{const d=await A.restoreTrash(backupId);
+  fileState.trash.entries=fileState.trash.entries.filter(
+   r=>String(r.backup_id)!==String(backupId));
+  fileState.msg="已恢复到原位置（后端已确认）："+((d&&d.path)||"");
+ }catch(e){fileState.trash.error="恢复失败："+fileErrZh(e)}
+ fileState.trash.busyId="";renderSettings()}
+async function fileTrashPurge(backupId){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A||fileState.trash.busyId)return;
+ fileState.trash.busyId=backupId;fileState.trash.error="";renderSettings();
+ try{await A.purgeTrash(backupId);
+  fileState.trash.entries=fileState.trash.entries.filter(
+   r=>String(r.backup_id)!==String(backupId));
+  fileState.msg="已彻底删除（后端已确认，不可恢复）。";
+ }catch(e){fileState.trash.error="彻底删除失败："+fileErrZh(e)}
+ fileState.trash.busyId="";renderSettings()}
+async function fileExecDeletion(approvalId){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A){fileState.msg="原型模式未连接后端，未执行删除。";renderSettings();return}
+ if(fileState.busy)return;
+ fileState.busy="execDel";renderSettings();
+ try{const d=await A.executeFileDeletion(String(approvalId||"").trim());
+  fileState.busy="";
+  fileState.msg="删除已执行，文件已移进回收站可恢复（后端已确认）"+
+   ((d&&d.path)?"："+d.path:"。");
+  if(fileState.trash.open)fileTrashLoad();
+  await fileNav(fileState.path||"");
+ }catch(e){fileState.busy="";fileState.msg="执行删除失败："+fileErrZh(e);renderSettings()}}
+async function fileTool(file,action,page){
+ const A=window.JarvisAdapter;
+ if(!file)return;
+ if(!LIVE||!A){fileState.msg="原型模式未连接后端，识别未执行。";renderSettings();return}
+ if(fileState.busy)return;
+ const sp=typeof curSpaceId==="function"?curSpaceId():undefined;
+ fileState.busy="tool";fileState.msg="正在识别「"+file.name+"」…";renderSettings();
+ try{
+  if(action==="ocr"){
+   const d=await A.ocrRecognize(file);
+   fileState.msg="OCR 完成（"+((d&&d.engine)||"")+"，识别结果请核对）："+
+    String((d&&d.text)||"").slice(0,500)}
+  else if(action==="barcode"){
+   const d=await A.decodeBarcode(file,sp);
+   const rows=(d&&d.results)||[];
+   fileState.msg=rows.length?"扫到 "+rows.length+" 个码："+
+    rows.map(r=>r.text+"（"+r.format+"）").join("；"):
+    "没有扫到条码/二维码（后端真识别为空）。"}
+  else if(action==="pdfInfo"){
+   const d=await A.pdfInfo(file,sp);
+   fileState.msg="PDF 共 "+((d&&d.page_count)||0)+" 页（后端真值）："+
+    ((d&&d.pages)||[]).map((pg,i)=>"第"+(i+1)+"页 "+
+     Math.round(pg.width_pt)+"×"+Math.round(pg.height_pt)+"pt").join("；")}
+  else if(action==="pdfRender"){
+   const blob=await A.pdfRender(file,Number(page)||0,sp);
+   jcSaveBlob(blob,"pdf-page-"+(Number(page)||0)+".png");
+   fileState.msg="PDF 第 "+((Number(page)||0)+1)+" 页已渲染为图片并下载（后端真渲染）。"}
+ }catch(e){fileState.msg="识别失败："+fileErrZh(e)}
+ fileState.busy="";renderSettings()}
+async function fileDocGenerate(kind,title,text){
+ const A=window.JarvisAdapter;
+ if(!LIVE||!A){fileState.msg="原型模式未连接后端，未生成文档。";renderSettings();return}
+ if(fileState.busy)return;
+ const lines=String(text||"").split("\n").map(x=>x.trim()).filter(Boolean);
+ const sp=typeof curSpaceId==="function"?curSpaceId():undefined;
+ const body={title:String(title||"").trim(),space_id:sp||""};
+ if(kind==="pdf")body.paragraphs=lines;
+ else if(kind==="xlsx")body.sheets=[{name:"Sheet1",
+  rows:lines.map(x=>x.split(/[,，\t]/).map(c=>c.trim()))}];
+ else body.slides=lines.length?lines.map(x=>({title:x,bullets:[]})):
+  [{title:body.title,bullets:[]}];
+ fileState.busy="docGen";renderSettings();
+ try{const blob=await A.generateDocument(kind,body);
+  jcSaveBlob(blob,"document."+kind);
+  fileState.msg="文档已生成并下载（后端真生成）："+body.title+"."+kind;
+ }catch(e){fileState.msg="生成文档失败："+fileErrZh(e)}
+ fileState.busy="";renderSettings()}
 async function fileSearch(){const A=window.JarvisAdapter;const q=String(fileState.searchQ||"").trim();if(!LIVE||!A){fileState.msg="原型模式未连接后端，文件区未读取，不显示假数据。";renderSettings();return}if(!q){fileState.msg="搜索失败：先填搜索词。";renderSettings();return}if(fileState.busy)return;fileState.busy="search";renderSettings();try{const d=await A.searchFiles(q,10,curSpaceId());fileState.searchResults=(d&&(d.results||d.entries||d.files))||[];fileState.searchNote="";fileState.msg=""}catch(e){fileState.searchResults=null;fileState.msg="搜索失败："+fileErrZh(e)}fileState.busy="";renderSettings()}
 /* fe16/buttons 三库合并搜索：后端 GET /v1/files/search-all（工作区
    文件+知识库+企业知识库，Space 成员门非成员 404，逐库 sources

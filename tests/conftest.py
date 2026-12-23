@@ -4690,3 +4690,63 @@ def _byte_format_ts_core(monkeypatch):
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _csv_guard_ts_core(monkeypatch):
+    """Csv-guard judgement sole authority is the TS
+    core (dual202 A): inject the explicit resident
+    test transport so csv-guard tests judge through
+    sidecar/src/csv-guard-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.csv_guard_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _pkce_verifier_ts_core(monkeypatch):
+    """Pkce-verifier judgement sole authority is the TS
+    core (dual203 A): inject the explicit resident
+    test transport so pkce-verifier tests judge through
+    sidecar/src/pkce-verifier-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.pkce_verifier_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _date_shape_ts_core(monkeypatch):
+    """Date-shape judgement sole authority is the TS
+    core (dual204 A): inject the explicit resident
+    test transport so date-shape tests judge through
+    sidecar/src/date-shape-judgement.ts, never a
+    Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.date_shape_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield

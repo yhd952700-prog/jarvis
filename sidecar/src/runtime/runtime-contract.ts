@@ -206,7 +206,7 @@ export function runtimeCapabilityDescriptor(): Record<string, unknown> {
       prepared_in: "corefusion4 shard D c75ec23c (164 files, not bundled)",
       dependencies: ["typebox@1.4.5", "libphonenumber-js@1.13.17"],
       blocked_on:
-        "@openclaw/ai seam (4 symbols, Provider line) + dependency/SBOM bundle acceptance + upstream tests green in sidecar env",
+        "host reverse-callback IPC landed 2026-12-23 (host-callback.ts + src/dual_engine/host_callback.py); remaining: typebox/libphonenumber vendor sources into bundle + 8 upstream suites green + true provider/Space/approval/budget acceptance + Windows/pinned Node",
     },
   };
 }

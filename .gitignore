@@ -224,3 +224,5 @@ frontend/dist-islands/
 packaging/node-runtime/
 # restic 官方归档构建暂存（fetch_restic.py 下载校验，不入库）
 packaging/restic-runtime/
+# agent-desktop 官方归档构建暂存（fetch_agent_desktop.py 下载校验，不入库）
+packaging/agent-desktop-runtime/

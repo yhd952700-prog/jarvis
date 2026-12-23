@@ -1821,7 +1821,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `129cddf411ec3bd2964439d01c7b5313`, 154265 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c91dd7ecfc19a2ed4b27c5082649d70e`, 155956 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -4583,6 +4583,39 @@ SOFTWARE.
   refused); JARVIS byte-format-judgement criteria preserved
   verbatim (80000-case differential parity vs deleted Python, 0
   mismatches).
+- sidecar/src/csv-guard-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC csv.guard
+  under the global_legacy envelope (payload
+  space_id/csv_guard_space_id cross-space claim
+  refused); JARVIS csv-guard-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/pkce-verifier-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC pkce.verifier
+  under the global_legacy envelope (payload
+  space_id/pkce_verifier_space_id cross-space claim
+  refused); JARVIS pkce-verifier-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
+- sidecar/src/date-shape-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC date.shape
+  under the global_legacy envelope (payload
+  space_id/date_shape_space_id cross-space claim
+  refused); JARVIS date-shape-judgement criteria preserved
+  verbatim (80000-case differential parity vs deleted Python, 0
+  mismatches).
 - sidecar/src/deep-research-tool-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -4684,7 +4717,7 @@ SOFTWARE.
   mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `422ac38b23dffe5ebbccd9b832ac3560`, 363499 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5b35a1c21da560cd5b9a77d37a722910`, 368612 bytes, verbatim)
 
 ````json
 {
@@ -9019,6 +9052,75 @@ SOFTWARE.
         "src/common/byte_format.py"
       ],
       "wiring_status": "wired default on: byte-format judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated csv-guard verdict)",
+      "jarvis_path": "src/dual_engine/csv_guard_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/csv_guard_judgement.py",
+        "sidecar/src/csv-guard-judgement.ts",
+        "src/common/csv_guard.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 202nd batch A (2026-12-23): csv-guard judgement (leading = + - @ tab CR text neutralised with a single-quote prefix on export, safe text and non-text values pass through unchanged) moved to TS sole authority sidecar/src/csv-guard-judgement.ts (IPC csv.guard, global_legacy envelope); Python judgement in src/common/csv_guard.py deleted, adapter probes in old order and extracts typed facts only, cell text never crosses IPC, quote concatenation stays local, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/csv-guard-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/csv_guard.py"
+      ],
+      "wiring_status": "wired default on: csv-guard judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated pkce-verifier verdict)",
+      "jarvis_path": "src/dual_engine/pkce_verifier_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/pkce_verifier_judgement.py",
+        "sidecar/src/pkce-verifier-judgement.ts",
+        "src/common/pkce.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 203rd batch A (2026-12-23): pkce-verifier judgement (RFC 7636 code_verifier is a string of 43-128 unreserved characters, anything else refused before any S256 challenge is produced) moved to TS sole authority sidecar/src/pkce-verifier-judgement.ts (IPC pkce.verifier, global_legacy envelope); Python judgement in src/common/pkce.py deleted, adapter probes in old order and extracts typed facts only, verifier itself never crosses IPC, Authlib S256 computation and secrets generation stay local, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/pkce-verifier-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/pkce.py"
+      ],
+      "wiring_status": "wired default on: pkce-verifier judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated date-shape verdict)",
+      "jarvis_path": "src/dual_engine/date_shape_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/date_shape_judgement.py",
+        "sidecar/src/date-shape-judgement.ts",
+        "src/common/date_parse.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 204th batch A (2026-12-23): date-shape judgement (only complete year-month-day strings pass, routed dayfirst for the legacy slash d/m/Y shape and yearfirst for ISO / Y/M/D / compact YYYYMMDD / month-name shapes, everything else refused before dateutil ever sees it) moved to TS sole authority sidecar/src/date-shape-judgement.ts (IPC date.shape, global_legacy envelope); Python judgement in src/common/date_parse.py deleted, adapter probes in old order and extracts typed facts only, date text itself never crosses IPC, dateutil parsing and aware-to-UTC conversion stay local, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/date-shape-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/date_parse.py"
+      ],
+      "wiring_status": "wired default on: date-shape judgement"
     },
     {
       "dependencies_introduced": [],

@@ -77,6 +77,15 @@ RESTIC_STAGING_DIR = REPO_ROOT / "packaging" / "restic-runtime"
 RESTIC_LICENSE_TEXT = (
     REPO_ROOT / "packaging" / "licenses" / "restic-BSD-2-Clause.txt"
 )
+#: 电脑控制引擎 agent-desktop 钉版清单 + 构建暂存（官方归档，不入库）；
+#: 可用环境变量 JARVIS_AGENT_DESKTOP_ARCHIVE 覆盖，下载暂存见
+#: packaging/fetch_agent_desktop.py（同清单 sha256 校验）。上游 exe
+#: 未签名，来源证明靠 attestation + 钉版哈希，见清单 signed=false。
+AGENT_DESKTOP_MANIFEST = REPO_ROOT / "packaging" / "agent-desktop-manifest.json"
+AGENT_DESKTOP_STAGING_DIR = REPO_ROOT / "packaging" / "agent-desktop-runtime"
+AGENT_DESKTOP_LICENSE_TEXT = (
+    REPO_ROOT / "packaging" / "licenses" / "Apache-2.0.txt"
+)
 
 #: 上游 wheel **未随包**许可证文本的发行包：构建时把上游 LICENSE 原文补进
 #: ``*.dist-info/licenses/``。key 为 METADATA ``Name`` 的小写形式，
@@ -232,6 +241,11 @@ _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "runtime-restic/restic.exe",
     "runtime-restic/LICENSE",
     "packaging/restic-manifest.json",
+    # 电脑控制引擎随包必备：钉版 agent-desktop 单 exe + Apache-2.0
+    # 全文 + 钉版清单，缺一即语义桌面控制静默不启用，自检必须拦住。
+    "runtime-agent-desktop/agent-desktop.exe",
+    "runtime-agent-desktop/LICENSE",
+    "packaging/agent-desktop-manifest.json",
 )
 
 #: ``config/`` 里绝不进包的东西：凭据、身份登记表、私钥、容器环境变量。
@@ -1224,6 +1238,95 @@ def copy_restic(
     return {"restic_version": manifest["version"],
             "restic_runtime": "bundled",
             "restic_sha256": digest}
+
+
+def copy_agent_desktop(
+    app_dir: Path,
+    *,
+    require: bool = True,
+    archive_path: Path | None = None,
+    manifest_path: Path | None = None,
+) -> Dict[str, Any]:
+    """把钉版 agent-desktop 官方归档校验后解进安装树（二进制随包）。
+
+    真相源是 ``packaging/agent-desktop-manifest.json``：版本 1.4.1、
+    Apache-2.0、官方归档与 exe 双 sha256 钉版。归档由
+    ``JARVIS_AGENT_DESKTOP_ARCHIVE`` 或
+    ``packaging/agent-desktop-runtime/`` 提供（下载暂存见
+    fetch_agent_desktop.py），本体不入库。Windows payload
+    （``require=True``）缺失或哈希不符即中止出包，绝不静默出一个
+    语义桌面控制不启用的包；探测树 ``require=False`` 如实登记
+    skipped-missing。上游 exe 未做 Authenticode 签名（清单
+    signed=false 如实登记），来源证明靠 GitHub build attestation
+    + 钉版哈希双门，正式包签名待 Hughes 证书决策。
+    """
+    import tarfile
+
+    manifest_file = Path(manifest_path) if manifest_path else AGENT_DESKTOP_MANIFEST
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(
+            f"packaging/agent-desktop-manifest.json 无法解析：{exc}，拒绝出包。"
+        ) from exc
+    archive = (manifest.get("archives") or {}).get("windows_amd64") or {}
+    if manifest.get("version") != "1.4.1" or \
+            manifest.get("license") != "Apache-2.0" or \
+            not archive.get("sha256") or not archive.get("exe_sha256") or \
+            not archive.get("member"):
+        raise SystemExit("agent-desktop 钉版清单漂移（版本/许可证/哈希），拒绝出包。")
+    if archive_path is None:
+        env = os.environ.get("JARVIS_AGENT_DESKTOP_ARCHIVE", "").strip()
+        archive_path = Path(env) if env else (
+            AGENT_DESKTOP_STAGING_DIR / str(archive.get("file") or ""))
+    archive_path = Path(archive_path)
+    if not archive_path.is_file():
+        if require:
+            raise SystemExit(
+                f"agent-desktop 官方归档缺失：{archive_path} 不存在，拒绝出包"
+                "（先跑 python packaging/fetch_agent_desktop.py 下载暂存，"
+                "或设 JARVIS_AGENT_DESKTOP_ARCHIVE 指向已校验归档）。")
+        return {"agent_desktop_version": manifest["version"],
+                "agent_desktop_runtime": "skipped-missing"}
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    if digest != archive["sha256"]:
+        raise SystemExit(
+            f"agent-desktop 归档 sha256 不符：实得 {digest}，清单钉版 "
+            f"{archive['sha256']}，拒绝出包。")
+    try:
+        with tarfile.open(archive_path, "r:gz") as tf:
+            member = tf.extractfile(archive["member"])
+            payload = member.read() if member is not None else None
+    except (OSError, KeyError, tarfile.TarError) as exc:
+        raise SystemExit(
+            f"agent-desktop 归档内找不到 {archive['member']}：{exc}，拒绝出包。"
+        ) from exc
+    if payload is None:
+        raise SystemExit(
+            f"agent-desktop 归档内找不到 {archive['member']}，拒绝出包。")
+    exe_digest = hashlib.sha256(payload).hexdigest()
+    if exe_digest != archive["exe_sha256"]:
+        raise SystemExit(
+            f"agent-desktop exe sha256 不符：实得 {exe_digest}，清单钉版 "
+            f"{archive['exe_sha256']}，拒绝出包。")
+    if not AGENT_DESKTOP_LICENSE_TEXT.is_file():
+        raise SystemExit(
+            f"agent-desktop 许可证全文缺失：{AGENT_DESKTOP_LICENSE_TEXT}，拒绝出包。")
+    dest_dir = app_dir / "runtime-agent-desktop"
+    if dest_dir.is_symlink():
+        raise SystemExit("payload runtime-agent-desktop 是符号链接，拒绝出包。")
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir)
+    dest_dir.mkdir(parents=True)
+    (dest_dir / "agent-desktop.exe").write_bytes(payload)
+    shutil.copyfile(AGENT_DESKTOP_LICENSE_TEXT, dest_dir / "LICENSE")
+    manifest_dest = app_dir / "packaging" / "agent-desktop-manifest.json"
+    manifest_dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(manifest_file, manifest_dest)
+    return {"agent_desktop_version": manifest["version"],
+            "agent_desktop_runtime": "bundled",
+            "agent_desktop_sha256": digest,
+            "agent_desktop_exe_sha256": exe_digest}
 
 
 def copy_sidecar(
@@ -2614,6 +2717,10 @@ def build(out_dir: Path, version: str, prune: bool = True,
     restic_info = copy_restic(app_dir)
     print(f"      restic   -> {restic_info['restic_version']} "
           f"（{restic_info['restic_runtime']}，runtime-restic/restic.exe）")
+    agent_desktop_info = copy_agent_desktop(app_dir)
+    print(f"      agent-desktop -> {agent_desktop_info['agent_desktop_version']} "
+          f"（{agent_desktop_info['agent_desktop_runtime']}，"
+          "runtime-agent-desktop/agent-desktop.exe）")
     sidecar_info = copy_sidecar(app_dir)
     print(f"      sidecar  -> {sidecar_info['sidecar_files']} 个文件"
           f"（v{sidecar_info['sidecar_version']}）+ runtime-node "

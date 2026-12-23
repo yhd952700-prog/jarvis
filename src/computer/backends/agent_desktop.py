@@ -49,11 +49,22 @@ _REF_RE = re.compile(r"^@[\w.-]+:e\d+$")
 _TIMEOUT_S = 30.0
 
 
+def _bundled_candidates() -> list:
+    """随包 agent-desktop 候选（程序根 runtime-agent-desktop/，钉版校验）。"""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[3]
+    return [root / "runtime-agent-desktop" / "agent-desktop.exe",
+            root / "runtime-agent-desktop" / "agent-desktop"]
+
+
 def find_agent_desktop_binary(explicit: Optional[str] = None) -> Optional[str]:
-    """二进制发现：显式 > 环境变量 > PATH。在位才算可用，不下载不打包。"""
+    """二进制发现：显式 > 环境变量 > 随包钉版 > PATH。在位才算可用。"""
     candidate = explicit or os.environ.get("JARVIS_AGENT_DESKTOP_BIN") or ""
     if candidate:
         return candidate if os.path.isfile(candidate) and os.access(candidate, os.X_OK) else None
+    for bundled in _bundled_candidates():
+        if bundled.is_file():
+            return str(bundled)
     return shutil.which("agent-desktop")
 
 

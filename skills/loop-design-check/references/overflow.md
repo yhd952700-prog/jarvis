@@ -77,7 +77,7 @@ Retry cap, hard stop, human flips the last switch = damping. **Negative feedback
 **Plus three red lines (violate any = not allowed to go automatic):**
 - **Keep judgment with the human.** Acceptance / the "done" cell is flipped by a human; the loop is not the acceptance officer.
 - **Responsibility doesn't transfer.** Anything whose failure you can't afford (merge the wrong PR / publish the wrong thing / misallocate money) → **don't hand over the authority automatically.**
-- **Counter-intuitive warning.** The more "self-improving / rewrites-its-own-rules" a loop is, the **stricter the human review it needs** (to see what it rewrote the rules into) — not looser. The machine is too fast to intercept after the fact, so the human's judgment must sit **before the action** (a hard gate), not as a post-hoc patch.
+- **Counter-intuitive warning.** The more "self-improving / rewrites-its-own-rules" a loop is (a hypothetical loop type — in Jarvis this capability is NOT_IMPLEMENTED, not yet built), the **stricter the human review it needs** (to see what it rewrote the rules into) — not looser. The machine is too fast to intercept after the fact, so the human's judgment must sit **before the action** (a hard gate), not as a post-hoc patch.
 
 ---
 

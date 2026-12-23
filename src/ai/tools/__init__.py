@@ -36,6 +36,7 @@ from .builtin import (
     DateTimeTool,
     FileTool,
 )
+from .jcode_tool import JcodeCodingTool, JcodeUnavailable
 from .executor import (
     ToolExecutor,
     ToolCandidate,
@@ -72,6 +73,8 @@ __all__ = [
     "MemoryTool",
     "DateTimeTool",
     "FileTool",
+    "JcodeCodingTool",
+    "JcodeUnavailable",
     # Executor
     "ToolExecutor",
     "ToolCandidate",

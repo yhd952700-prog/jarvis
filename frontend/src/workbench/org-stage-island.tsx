@@ -79,6 +79,7 @@ export interface OrgBridge {
   // Employee dragged onto a Space chip; the host saves through the
   // same updateEmployee face as the right-click 移至 menu.
   onMoveEmployee(id: string, companyId: string): void;
+  onOrgAction?: OrgActionFn;
 }
 
 function SpaceDrop({ id, name }: { id: string; name: string }) {
@@ -311,7 +312,13 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
     handleRef.current?.unmount();
     handleRef.current = null;
   }, []);
-  if (!hasEmployees) return <OrgStaticView snap={snap} bridge={bridge} />;
+  const panel = bridge.onOrgAction ? (
+    <ActionPanel title="组织管理（公司 / 空间 / 节点 / 模板 / 群聊）"
+      actions={ORG_ACTIONS} spaces={snap.spaces}
+      onAction={bridge.onOrgAction} />
+  ) : null;
+  if (!hasEmployees) return (<>
+    <OrgStaticView snap={snap} bridge={bridge} />{panel}</>);
   const root = (
     <div className="org-root" style={{ textAlign: "center", margin: "8px 0 16px" }}>
       <b>Hughes</b>
@@ -329,6 +336,7 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
       ) : null}
       <OrgStaticView snap={snap} bridge={bridge} />
     </>) : null}
+    {panel}
   </>);
 }
 
@@ -724,6 +732,255 @@ export function VaultView({ snap, bridge }:
     )}
   </>);
 }
+
+
+/* ---------- 接口586 A组织簇：真管理面板（目录式动作） ----------
+   每个动作对应 Adapter 一个真实方法，经宿主 bridge 显式分发；
+   失败诚实显示后端错误，不造假成功。Space 可见性由后端裁定，
+   面板不做前端过滤。定版三区/菜单不变，面板只在组织架构页与
+   员工资料内出现。 */
+export interface OrgActionField {
+  k: string; label: string;
+  type?: "text" | "textarea" | "number" | "checkbox" | "boolselect"
+    | "json" | "list" | "nulltext" | "space" | "select";
+  req?: boolean; def?: string; options?: string[];
+}
+export interface OrgAction {
+  id: string; label: string; group: string;
+  confirm?: string; fields?: OrgActionField[];
+}
+export type OrgActionFn = (
+  action: string, payload: Record<string, unknown>) => Promise<unknown>;
+
+export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
+  title: string; actions: OrgAction[];
+  defaults?: Record<string, string>;
+  spaces?: { id: string; name: string }[];
+  onAction: OrgActionFn;
+}) {
+  const [actionId, setActionId] = useState(actions[0]?.id ?? "");
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+  const [err, setErr] = useState("");
+  const action = actions.find((a) => a.id === actionId) ?? actions[0];
+  const groups = [...new Set(actions.map((a) => a.group))];
+  const defOf = (f: OrgActionField) => {
+    const d = f.def ?? "";
+    return d.startsWith("@") ? (defaults?.[d.slice(1)] ?? "") : d;
+  };
+  const valOf = (f: OrgActionField) =>
+    vals[action.id + ":" + f.k] ?? defOf(f);
+  async function run() {
+    if (!action || busy) return;
+    const payload: Record<string, unknown> = {};
+    const body: Record<string, unknown> = {};
+    let hasBody = false;
+    for (const f of action.fields ?? []) {
+      const raw = valOf(f).trim();
+      let v: unknown;
+      if (f.type === "checkbox") v = raw === "true";
+      else if (f.type === "boolselect") {
+        if (!raw) continue;
+        v = raw === "true";
+      } else if (!raw) {
+        if (f.req) { setErr("请填写：" + f.label); return; }
+        if (f.type === "nulltext") v = null;
+        else continue;
+      } else if (f.type === "number") {
+        v = Number(raw);
+        if (!Number.isFinite(v as number)) {
+          setErr(f.label + " 必须是数字"); return;
+        }
+      } else if (f.type === "list") {
+        v = raw.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
+      } else if (f.type === "json") {
+        try { v = JSON.parse(raw); } catch {
+          setErr(f.label + " 不是合法 JSON"); return;
+        }
+      } else v = raw;
+      if (f.k === "body") { payload.body = v; hasBody = true; }
+      else if (f.k.startsWith("body.")) {
+        body[f.k.slice(5)] = v; hasBody = true;
+      } else payload[f.k] = v;
+    }
+    if (hasBody && payload.body === undefined) payload.body = body;
+    if (action.confirm && !window.confirm(action.confirm)) return;
+    setBusy(true); setErr(""); setResult("");
+    try {
+      const d = await onAction(action.id, payload);
+      setResult(JSON.stringify(d ?? {}, null, 2).slice(0, 8000));
+    } catch (e: any) {
+      setErr(String(e?.message ?? e));
+    } finally { setBusy(false); }
+  }
+  if (!action) return null;
+  return (
+    <details className="jc-adv" style={{ marginTop: "var(--sp-3)" }}>
+      <summary>{title}</summary>
+      <div style={{ display: "flex", flexDirection: "column",
+        gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+        <label>操作
+          <select value={action.id} aria-label={title + "操作"}
+            onChange={(e) => { setActionId(e.target.value);
+              setErr(""); setResult(""); }}>
+            {groups.map((g) => (
+              <optgroup key={g} label={g}>
+                {actions.filter((a) => a.group === g).map((a) => (
+                  <option key={a.id} value={a.id}>{a.label}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        {(action.fields ?? []).map((f) => {
+          const key = action.id + ":" + f.k;
+          const set = (v: string) =>
+            setVals((s) => ({ ...s, [key]: v }));
+          if (f.type === "checkbox") return (
+            <label key={f.k}>
+              <input type="checkbox" checked={valOf(f) === "true"}
+                onChange={(e) => set(e.target.checked ? "true" : "false")} />
+              {" "}{f.label}
+            </label>
+          );
+          if (f.type === "space") return (
+            <label key={f.k}>{f.label}
+              <select value={valOf(f)} aria-label={f.label}
+                onChange={(e) => set(e.target.value)}>
+                <option value="">请选择空间</option>
+                {(spaces ?? []).map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </label>
+          );
+          if (f.type === "select" || f.type === "boolselect") return (
+            <label key={f.k}>{f.label}
+              <select value={valOf(f)} aria-label={f.label}
+                onChange={(e) => set(e.target.value)}>
+                {f.type === "boolselect" ? (<>
+                  <option value="">不改</option>
+                  <option value="true">是</option>
+                  <option value="false">否</option>
+                </>) : (<>
+                  {!f.req && <option value="">不填</option>}
+                  {(f.options ?? []).map((o) => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </>)}
+              </select>
+            </label>
+          );
+          if (f.type === "textarea" || f.type === "json") return (
+            <label key={f.k}>{f.label}
+              <textarea value={valOf(f)} aria-label={f.label} rows={4}
+                onChange={(e) => set(e.target.value)} />
+            </label>
+          );
+          return (
+            <label key={f.k}>{f.label}
+              <input value={valOf(f)} aria-label={f.label}
+                inputMode={f.type === "number" ? "decimal" : undefined}
+                onChange={(e) => set(e.target.value)} />
+            </label>
+          );
+        })}
+        <div>
+          <button type="button" className="btn-p" disabled={busy}
+            onClick={() => void run()}>
+            {busy ? "执行中…" : "执行：" + action.label}
+          </button>
+        </div>
+        {err && <p className="sub" role="alert">{err}</p>}
+        {result && (
+          <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word",
+            maxHeight: 320, overflow: "auto", fontSize: "var(--fs-13)" }}>
+            {result}
+          </pre>
+        )}
+      </div>
+    </details>
+  );
+}
+
+export const ORG_ACTIONS: OrgAction[] = [
+ {"id": "validateAllowedDomains", "label": "校验允许域名", "group": "公司与空间", "fields": [{"k": "companyId", "label": "空间", "type": "space", "req": true}, {"k": "body.domains", "label": "域名（逗号分隔）", "type": "list", "req": true}]},
+ {"id": "getCompanySpace", "label": "查看公司空间", "group": "公司与空间", "fields": [{"k": "companyId", "label": "空间", "type": "space", "req": true}]},
+ {"id": "listCompanySpaces", "label": "列出公司空间", "group": "公司与空间"},
+ {"id": "getCompanySpaceDetail", "label": "空间详情", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}]},
+ {"id": "listCompanySpaceBots", "label": "空间员工", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}]},
+ {"id": "listCompanySpaceMembers", "label": "空间成员", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}]},
+ {"id": "addCompanySpaceMember", "label": "添加空间成员", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "body.principal_id", "label": "成员账号", "req": true}, {"k": "body.role", "label": "角色", "def": "member"}]},
+ {"id": "patchCompanySpaceMember", "label": "改成员角色", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "principalId", "label": "成员账号", "req": true}, {"k": "body.role", "label": "新角色", "req": true}]},
+ {"id": "removeCompanySpaceMember", "label": "移除空间成员", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "principalId", "label": "成员账号", "req": true}], "confirm": "确认移除该空间成员？"},
+ {"id": "listCompanySpaceRecords", "label": "空间记录", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "kind", "label": "记录类型"}]},
+ {"id": "createCompanySpaceRecord", "label": "新增空间记录", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "body.kind", "label": "记录类型", "req": true}, {"k": "body.payload", "label": "内容", "type": "textarea"}, {"k": "body.bot_id", "label": "关联员工 ID"}]},
+ {"id": "listSpacesV1", "label": "列出空间（V1）", "group": "公司与空间"},
+ {"id": "createSpaceV1", "label": "新建空间（V1）", "group": "公司与空间", "fields": [{"k": "body.name", "label": "空间名", "req": true}, {"k": "body.intro", "label": "一句话介绍"}]},
+ {"id": "getSpaceV1", "label": "空间详情（V1）", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}]},
+ {"id": "deleteSpaceV1", "label": "删除空间（V1）", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}], "confirm": "确认删除该空间？此操作不可撤销。"},
+ {"id": "addSpaceMemberV1", "label": "添加成员（V1）", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "body.principal", "label": "成员账号", "req": true}, {"k": "body.role", "label": "角色", "type": "select", "def": "member", "options": ["member", "admin"]}]},
+ {"id": "removeSpaceMemberV1", "label": "移除成员（V1）", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "principal", "label": "成员账号", "req": true}], "confirm": "确认移除该成员？"},
+ {"id": "addSpaceTask", "label": "空间任务墙加任务", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "body.title", "label": "任务标题", "req": true}, {"k": "body.assignee", "label": "负责人账号"}]},
+ {"id": "patchSpaceTask", "label": "改空间任务", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "itemId", "label": "任务 ID", "req": true}, {"k": "body.title", "label": "新标题"}, {"k": "body.status", "label": "状态", "type": "select", "options": ["todo", "doing", "done"]}, {"k": "body.assignee", "label": "负责人账号"}]},
+ {"id": "deleteSpaceTask", "label": "删空间任务", "group": "公司与空间", "fields": [{"k": "spaceId", "label": "空间", "type": "space", "req": true}, {"k": "itemId", "label": "任务 ID", "req": true}], "confirm": "确认删除该空间任务？"},
+ {"id": "adoptEmployee", "label": "取用员工副本", "group": "员工管理", "fields": [{"k": "body.name", "label": "员工名", "req": true}, {"k": "body.owner", "label": "来源账号"}, {"k": "body.as_name", "label": "复制后的名字"}]},
+ {"id": "batchHireEmployees", "label": "批量创建员工", "group": "员工管理", "fields": [{"k": "body.employees", "label": "员工条目 JSON 数组", "type": "json", "req": true}], "confirm": "确认批量创建这些员工？"},
+ {"id": "listEmployeeCapabilities", "label": "可选默认能力清单", "group": "员工管理"},
+ {"id": "listGlobalCorrectionRules", "label": "全局纠正规矩", "group": "员工管理", "fields": [{"k": "includeRevoked", "label": "含已撤销", "type": "checkbox"}]},
+ {"id": "addGlobalCorrectionRule", "label": "新增全局纠正规矩", "group": "员工管理", "fields": [{"k": "body.content", "label": "规矩内容", "type": "textarea", "req": true}, {"k": "body.source", "label": "来源"}]},
+ {"id": "revokeGlobalCorrectionRule", "label": "撤销全局纠正规矩", "group": "员工管理", "fields": [{"k": "ruleId", "label": "规矩 ID", "req": true}, {"k": "body.reason", "label": "撤销原因"}], "confirm": "确认撤销这条全局纠正规矩？"},
+ {"id": "importEmployeePreview", "label": "导入员工预览", "group": "员工管理", "fields": [{"k": "body.config", "label": "导出的员工配置 JSON", "type": "json", "req": true}, {"k": "body.on_conflict", "label": "冲突处理", "type": "select", "def": "skip", "options": ["skip", "rename"]}, {"k": "body.as_name", "label": "导入后的名字"}]},
+ {"id": "importEmployee", "label": "导入员工", "group": "员工管理", "fields": [{"k": "body.config", "label": "导出的员工配置 JSON", "type": "json", "req": true}, {"k": "body.on_conflict", "label": "冲突处理", "type": "select", "def": "skip", "options": ["skip", "rename"]}, {"k": "body.as_name", "label": "导入后的名字"}, {"k": "body.confirm", "label": "确认导入", "type": "checkbox"}], "confirm": "确认导入该员工配置？"},
+ {"id": "reorderBots", "label": "员工排序", "group": "员工管理", "fields": [{"k": "body.ids", "label": "员工 ID 顺序（逗号分隔）", "type": "list", "req": true}]},
+ {"id": "getOrgTree", "label": "组织树", "group": "组织节点", "fields": [{"k": "viewAccount", "label": "视角账号（可选）"}]},
+ {"id": "createOrgNode", "label": "新建组织节点", "group": "组织节点", "fields": [{"k": "body.name", "label": "节点名", "req": true}, {"k": "body.kind", "label": "节点类型", "def": "department"}, {"k": "body.parent_id", "label": "上级节点 ID（空=根）"}, {"k": "body.description", "label": "说明"}]},
+ {"id": "getOrgNode", "label": "节点详情", "group": "组织节点", "fields": [{"k": "nodeId", "label": "节点 ID", "req": true}]},
+ {"id": "patchOrgNode", "label": "改组织节点", "group": "组织节点", "fields": [{"k": "nodeId", "label": "节点 ID", "req": true}, {"k": "body.name", "label": "新名"}, {"k": "body.kind", "label": "新类型"}, {"k": "body.description", "label": "新说明"}]},
+ {"id": "moveOrgNode", "label": "移动组织节点", "group": "组织节点", "fields": [{"k": "nodeId", "label": "节点 ID", "req": true}, {"k": "body.parent_id", "label": "新上级 ID（空=移到根）", "type": "nulltext"}]},
+ {"id": "deleteOrgNode", "label": "删除组织节点", "group": "组织节点", "fields": [{"k": "nodeId", "label": "节点 ID", "req": true}, {"k": "cascade", "label": "级联删子树", "type": "checkbox"}], "confirm": "确认删除该组织节点？"},
+ {"id": "setOrgLead", "label": "设置节点负责人", "group": "组织节点", "fields": [{"k": "nodeId", "label": "节点 ID", "req": true}, {"k": "body.subject_type", "label": "负责人类型", "type": "select", "def": "employee", "options": ["employee", "human"]}, {"k": "body.subject_id", "label": "账号"}, {"k": "body.subject_agent_id", "label": "员工 ID"}, {"k": "body.title", "label": "称谓"}]},
+ {"id": "clearOrgLead", "label": "取消节点负责人", "group": "组织节点", "fields": [{"k": "nodeId", "label": "节点 ID", "req": true}, {"k": "clearReports", "label": "自动解绑下级汇报", "type": "checkbox"}], "confirm": "确认取消该节点负责人？"},
+ {"id": "addOrgMember", "label": "成员挂到节点", "group": "组织节点", "fields": [{"k": "nodeId", "label": "节点 ID", "req": true}, {"k": "body.subject_type", "label": "成员类型", "type": "select", "def": "employee", "options": ["employee", "human"]}, {"k": "body.subject_id", "label": "账号"}, {"k": "body.subject_agent_id", "label": "员工 ID"}, {"k": "body.subject_label", "label": "显示名"}, {"k": "body.title", "label": "岗位称谓"}, {"k": "body.is_primary", "label": "主岗", "type": "checkbox"}, {"k": "body.is_lead", "label": "负责人", "type": "checkbox"}, {"k": "body.reports_to_assignment_id", "label": "汇报对象任职 ID"}]},
+ {"id": "patchOrgAssignment", "label": "调整任职", "group": "组织节点", "fields": [{"k": "assignmentId", "label": "任职 ID", "req": true}, {"k": "body.title", "label": "岗位称谓"}, {"k": "body.is_primary", "label": "主岗", "type": "boolselect"}, {"k": "body.is_lead", "label": "负责人", "type": "boolselect"}, {"k": "body.reports_to_assignment_id", "label": "汇报对象任职 ID"}, {"k": "body.clear_reports_to", "label": "清除汇报对象", "type": "checkbox"}]},
+ {"id": "deleteOrgAssignment", "label": "卸载成员", "group": "组织节点", "fields": [{"k": "assignmentId", "label": "任职 ID", "req": true}, {"k": "clearReports", "label": "自动解绑下级汇报", "type": "checkbox"}], "confirm": "确认卸载该成员？"},
+ {"id": "orgImpact", "label": "组织调整影响预演", "group": "组织节点", "fields": [{"k": "body.action", "label": "动作", "type": "select", "req": true, "def": "delete_node", "options": ["delete_node", "move_node", "clear_lead", "remove_assignment"]}, {"k": "body.node_id", "label": "节点 ID"}, {"k": "body.assignment_id", "label": "任职 ID"}, {"k": "body.target_parent_id", "label": "目标上级 ID"}, {"k": "body.cascade", "label": "级联", "type": "checkbox"}, {"k": "body.clear_reports", "label": "解绑汇报", "type": "checkbox"}]},
+ {"id": "listOrgVersions", "label": "组织历史版本", "group": "组织节点", "fields": [{"k": "limit", "label": "条数", "type": "number", "def": "50"}, {"k": "viewAccount", "label": "视角账号（可选）"}]},
+ {"id": "getOrgVersion", "label": "查看历史版本", "group": "组织节点", "fields": [{"k": "versionId", "label": "版本 ID", "req": true}]},
+ {"id": "rollbackOrgVersion", "label": "回滚组织版本", "group": "组织节点", "fields": [{"k": "versionId", "label": "版本 ID", "req": true}], "confirm": "确认回滚到该组织版本？当前结构将被重建为该版。"},
+ {"id": "listOrgTemplates", "label": "组织模板列表", "group": "组织模板", "fields": [{"k": "includeHidden", "label": "含已隐藏", "type": "checkbox"}]},
+ {"id": "createOrgTemplate", "label": "新建组织模板", "group": "组织模板", "fields": [{"k": "body.name", "label": "模板名", "req": true}, {"k": "body.description", "label": "说明"}, {"k": "body.industry", "label": "行业"}]},
+ {"id": "getOrgTemplate", "label": "模板详情", "group": "组织模板", "fields": [{"k": "templateId", "label": "模板 ID", "req": true}]},
+ {"id": "patchOrgTemplate", "label": "改组织模板", "group": "组织模板", "fields": [{"k": "templateId", "label": "模板 ID", "req": true}, {"k": "body.name", "label": "新名"}, {"k": "body.description", "label": "新说明"}, {"k": "body.industry", "label": "行业"}, {"k": "body.root", "label": "结构 JSON", "type": "json"}, {"k": "body.revision", "label": "修订号", "type": "number"}]},
+ {"id": "copyOrgTemplate", "label": "复制组织模板", "group": "组织模板", "fields": [{"k": "templateId", "label": "模板 ID", "req": true}, {"k": "body.name", "label": "副本名"}]},
+ {"id": "exportOrgTemplate", "label": "导出组织模板", "group": "组织模板", "fields": [{"k": "templateId", "label": "模板 ID", "req": true}]},
+ {"id": "importOrgTemplate", "label": "导入组织模板", "group": "组织模板", "fields": [{"k": "body", "label": "模板 JSON", "type": "json", "req": true}, {"k": "name", "label": "导入后的名字"}]},
+ {"id": "hideOrgTemplate", "label": "隐藏组织模板", "group": "组织模板", "fields": [{"k": "templateId", "label": "模板 ID", "req": true}]},
+ {"id": "unhideOrgTemplate", "label": "取消隐藏模板", "group": "组织模板", "fields": [{"k": "templateId", "label": "模板 ID", "req": true}]},
+ {"id": "deleteOrgTemplate", "label": "删除组织模板", "group": "组织模板", "fields": [{"k": "templateId", "label": "模板 ID", "req": true}], "confirm": "确认删除该组织模板？"},
+ {"id": "previewOrgTemplate", "label": "预览应用模板", "group": "组织模板", "fields": [{"k": "templateId", "label": "模板 ID", "req": true}, {"k": "body.mode", "label": "应用方式", "type": "select", "req": true, "def": "subtree", "options": ["subtree", "merge", "replace"]}, {"k": "body.target_parent_id", "label": "目标上级 ID"}, {"k": "body.target_node_id", "label": "目标节点 ID"}, {"k": "body.selected_keys", "label": "选中节点 key（逗号分隔）", "type": "list"}, {"k": "body.resolutions", "label": "冲突处理 JSON", "type": "json"}]},
+ {"id": "applyOrgTemplate", "label": "应用组织模板", "group": "组织模板", "fields": [{"k": "templateId", "label": "模板 ID", "req": true}, {"k": "body.mode", "label": "应用方式", "type": "select", "req": true, "def": "subtree", "options": ["subtree", "merge", "replace"]}, {"k": "body.target_parent_id", "label": "目标上级 ID"}, {"k": "body.target_node_id", "label": "目标节点 ID"}, {"k": "body.selected_keys", "label": "选中节点 key（逗号分隔）", "type": "list"}, {"k": "body.resolutions", "label": "冲突处理 JSON", "type": "json"}, {"k": "body.preview_token", "label": "预览令牌（先预览获取）", "req": true}], "confirm": "确认把该模板应用到组织结构？"},
+ {"id": "listGroupChats", "label": "群聊列表", "group": "群聊与分组"},
+ {"id": "createGroupChat", "label": "新建群聊", "group": "群聊与分组", "fields": [{"k": "body.name", "label": "群聊名", "req": true}, {"k": "body.member_bot_ids", "label": "成员员工 ID（逗号分隔）", "type": "list"}]},
+ {"id": "getGroupChat", "label": "群聊详情", "group": "群聊与分组", "fields": [{"k": "chatId", "label": "群聊 ID", "req": true}]},
+ {"id": "patchGroupChat", "label": "改群聊名", "group": "群聊与分组", "fields": [{"k": "chatId", "label": "群聊 ID", "req": true}, {"k": "body.name", "label": "新名", "req": true}]},
+ {"id": "archiveGroupChat", "label": "归档群聊", "group": "群聊与分组", "fields": [{"k": "chatId", "label": "群聊 ID", "req": true}]},
+ {"id": "restoreGroupChat", "label": "恢复群聊", "group": "群聊与分组", "fields": [{"k": "chatId", "label": "群聊 ID", "req": true}]},
+ {"id": "leaveGroupChat", "label": "离开群聊", "group": "群聊与分组", "fields": [{"k": "chatId", "label": "群聊 ID", "req": true}]},
+ {"id": "rejoinGroupChat", "label": "重新加入群聊", "group": "群聊与分组", "fields": [{"k": "chatId", "label": "群聊 ID", "req": true}]},
+ {"id": "addGroupChatMember", "label": "群聊加成员", "group": "群聊与分组", "fields": [{"k": "chatId", "label": "群聊 ID", "req": true}, {"k": "body.bot_id", "label": "员工 ID", "req": true}]},
+ {"id": "removeGroupChatMember", "label": "群聊移成员", "group": "群聊与分组", "fields": [{"k": "chatId", "label": "群聊 ID", "req": true}, {"k": "botId", "label": "员工 ID", "req": true}], "confirm": "确认把该员工移出群聊？"},
+ {"id": "deleteGroupChat", "label": "解散群聊", "group": "群聊与分组", "fields": [{"k": "chatId", "label": "群聊 ID", "req": true}], "confirm": "确认解散该群聊？"},
+ {"id": "listWorkbenchGroups", "label": "员工分组列表", "group": "群聊与分组"},
+ {"id": "createWorkbenchGroup", "label": "新建员工分组", "group": "群聊与分组", "fields": [{"k": "body.name", "label": "分组名", "req": true}]},
+ {"id": "patchWorkbenchGroup", "label": "改员工分组", "group": "群聊与分组", "fields": [{"k": "groupId", "label": "分组 ID", "req": true}, {"k": "body.name", "label": "新名"}, {"k": "body.folded", "label": "折叠", "type": "boolselect"}]},
+ {"id": "reorderWorkbenchGroups", "label": "分组排序", "group": "群聊与分组", "fields": [{"k": "body.ids", "label": "分组 ID 顺序（逗号分隔）", "type": "list", "req": true}]},
+ {"id": "deleteWorkbenchGroup", "label": "删除员工分组", "group": "群聊与分组", "fields": [{"k": "groupId", "label": "分组 ID", "req": true}], "confirm": "确认删除该员工分组？"},
+ {"id": "getJarvisRoutines", "label": "贾维斯例程", "group": "群聊与分组"},
+ {"id": "saveJarvisRoutines", "label": "保存贾维斯例程", "group": "群聊与分组", "fields": [{"k": "body.routines", "label": "例程（逗号分隔）", "type": "list"}]},
+ {"id": "migrateWorkbenchSnapshot", "label": "导入工作台快照", "group": "群聊与分组", "fields": [{"k": "body", "label": "快照 JSON（bots/groups/group_chats）", "type": "json", "req": true}], "confirm": "确认导入工作台快照？将按快照写入员工、分组与群聊。"},
+];
 
 /* ---------- mount ---------- */
 const roots = new Map<string, Root>();
