@@ -19576,3 +19576,107 @@ def test_marine_navigation_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，航海导航"
         "软件数据根数据目录被绕过")
+
+
+def test_linguistic_fieldwork_tool_data_roots_rejected_all_faces() -> None:
+    """265C: linguistic fieldwork tool data roots, all faces.
+
+    %APPDATA%\\Praat (Praat preferences, buttons file and
+    plug-ins), %ProgramData%\\SIL\\FieldWorks (FLEx
+    project folders and Linked Files),
+    %LOCALAPPDATA%\\SayMore (SayMore.settings) and
+    %LOCALAPPDATA%\\SIL\\Bloom (Bloom ReaderTools
+    settings, Collections and localizations) are in
+    no exact set on any face. Chosen as program, data
+    or backup dir, recursive deletion removes fieldwork
+    preferences, projects, settings and collections,
+    with no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name dirs
+    stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百六十五批 C" in text, (
+            f"{face} 语言学田野调查工具数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\praat",
+        "c:\\programdata\\sil\\fieldworks",
+        "c:\\users\\u\\appdata\\local\\saymore",
+        "c:\\users\\u\\appdata\\local\\sil\\bloom",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\Praat")
+    assert is_root("C:\\ProgramData\\SIL\\FieldWorks")
+    assert is_root(local + "\\SayMore\\")
+    assert is_root(local + "\\SIL\\Bloom")
+    assert not is_root(roaming + "\\Praat\\JarvisData")
+    assert not is_root(
+        "C:\\ProgramData\\SIL\\FieldWorks\\JarvisData")
+    assert not is_root("D:\\Praat")
+    assert not is_root("D:\\SayMore")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Praat"),
+        ("{commonappdata}", "SIL\\FieldWorks"),
+        ("{localappdata}", "SayMore"),
+        ("{localappdata}", "SIL\\Bloom"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺语言学田野调查"
+                f"工具数据根{const} {leaf}")
+        assert "语言学田野调查工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Praat"),
+        ("ProgramData", "SIL\\FieldWorks"),
+        ("LOCALAPPDATA", "SayMore"),
+        ("LOCALAPPDATA", "SIL\\Bloom"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺语言学田野调查"
+                f"工具数据根{env} {leaf}")
+        assert "语言学田野调查工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百六十五批 C" in macro
+    for var, leaf in (
+            ("$R3", "Praat"),
+            ("$R7", "SIL\\FieldWorks"),
+            ("$R4", "SayMore"),
+            ("$R4", "SIL\\Bloom")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 语言学田野调查工具数据根宏缺 "
+            f"{var} {leaf}")
+    assert "语言学田野调查工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，语言学田野调查"
+        "工具数据根数据目录被绕过")

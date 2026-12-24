@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/life/trips.py Python judgement deleted (life-trips verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, space/title/destination/booked_ref text and exception text never cross IPC, _common coercion/Decimal/sorting comparison/JSON store probes stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-life-trips-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS life-trips judgement preserved (create_trip Space/date-window/title/destination gates, add_item currency-before-Space/kind-set/time-window/cost gates, trip_summary day count/per-currency cost ordering/outside-window and conflict selection/unbooked count, list_trips count, booking_placed always False, old probe order; _common coercion/Decimal/sorting comparison/JSON store probes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/life-trips-judgement.ts (IPC life.trips; Python adapter src/dual_engine/life_trips_judgement.py + src/life/trips.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-life-trips-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/ai/cost_routing.py Python judgement deleted (cost-routing grade verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, message text, cleaned text and exception text never cross IPC, flag truthiness/context is-None/token estimate/threshold comparisons/string probes stay Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

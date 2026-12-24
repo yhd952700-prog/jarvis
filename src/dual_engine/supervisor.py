@@ -11174,20 +11174,71 @@ class SidecarSupervisor:
         # verdict is doubt and reads standing on the
         # 176B terms, and a dead new candidate doubts
         # nothing, so no retry wedges once the tree
-        # is truly dead. Held candidates cannot
-        # revive between the reads: a dead
-        # candidate's tree cannot spawn, and its
-        # pump handles were fixed before it could
-        # stand in any of these slots. BaseException
-        # propagates.
+        # is truly dead. BaseException propagates.
+        # Held-candidate confirm (265B): 212B-264B
+        # confirmed the group, signal pre-pin,
+        # capture-success, descendant verdict,
+        # survivors-all-dead registry and held,
+        # fully-stopped registry and held, this
+        # verdict's registry, failed-orphan,
+        # cleanup and orphan handoff retire gates,
+        # successor, monitor FAILED orphan, monitor
+        # cleanup+STOPPED, monitor FAILED cleanup
+        # landing, blocked resume, cleanup landing
+        # confirm window, orphan aux, cleanup
+        # still-owed, stop still-owed, monitor
+        # loop-top retire, cleanup handoff
+        # terminal, monitor death, spawn-abort,
+        # stop clean, cleanup monitor start, orphan
+        # reaper start, orphan reap pass,
+        # supervised-tree capture pass,
+        # blocked-survivor reap pass, stop
+        # early-return, interrupted-stop terminal,
+        # interrupted-install terminal, stop reap
+        # tick, manual-start owner tick,
+        # probe-health reap tick, restart owner
+        # tick, restart spawn-failure survivor,
+        # signal-pass descendant, survivor-prune,
+        # containment-clear, install-fence,
+        # containment-stand, wait group-dead,
+        # shutdown drain graceful and sweep,
+        # restart entry sweep, promotion, stop
+        # prune held, capture loop exit, kill-child
+        # and status orphaned clean candidates, but
+        # the 218B second registry read above
+        # judged only the candidates that read
+        # alone showed: a held candidate was never
+        # re-judged. A dead candidate's tree cannot
+        # spawn, yet descendant capture
+        # registration runs concurrently on its own
+        # lock (cadence loop, verdict refresh,
+        # pre-signal capture), so a live setsid
+        # descendant could register in a held dead
+        # candidate's captured set after the first
+        # verdict answered no-standing and before
+        # the startup timeout retry landed; the
+        # confirm read excluded that candidate as
+        # held and this verdict read no-standing
+        # beside the live descendant, so the retry
+        # respawned and the descendant stood owned
+        # by nobody (the 263B/264B held shape). A
+        # clean candidate confirms with a second
+        # verdict on the held candidates too,
+        # judging only the confirm-only descendants
+        # and new candidates that read alone shows:
+        # a proven live confirm-only descendant
+        # reads standing, a failed confirm verdict
+        # is doubt and reads standing on the 176B
+        # terms, and a dead or reused-pid
+        # confirm-only entry doubts nothing, so no
+        # retry wedges once the tree is truly dead
+        # and an innocent reused pid is never
+        # signalled. BaseException propagates.
         with self._lock:
             confirm = [self._child, self._spawning_child,
                        *self._survivors]
-        held = {
-            id(c) for c in candidates if c is not None}
         return self._any_survivor_standing(
-            c for c in confirm
-            if c is not None and id(c) not in held)
+            c for c in confirm if c is not None)
 
     def _prune_survivors_locked(self) -> None:
         """Drop measured-dead survivors; caller holds _lock.

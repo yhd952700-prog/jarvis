@@ -2333,6 +2333,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R7\Expedition"
     StrCpy $R0 1
   ${EndIf}
+  ; 语言学田野调查工具数据根精确同拒（第二百六十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Praat（Praat 偏好、按钮文件与插件）、
+  ; $R7\SIL\FieldWorks（FLEx 项目文件夹与
+  ; Linked Files）、$R4\SayMore（SayMore.settings
+  ; 设置）与 $R4\SIL\Bloom（Bloom ReaderTools
+  ; 设置、Collections 与 localizations）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删偏好、
+  ; 项目、设置与收藏集，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Praat"
+  ${OrIf} ${DIR} == "$R7\SIL\FieldWorks"
+  ${OrIf} ${DIR} == "$R4\SayMore"
+  ${OrIf} ${DIR} == "$R4\SIL\Bloom"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

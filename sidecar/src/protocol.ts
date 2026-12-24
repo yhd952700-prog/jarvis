@@ -416,6 +416,7 @@ export const METHOD_SCHEMAS: Record<
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
+  "life.trips": opMethod(1),
   "cost_routing.grade": opMethod(1),
   "avatar_id.validate": opMethod(1),
   "desktop.no_window_flags": opMethod(1),

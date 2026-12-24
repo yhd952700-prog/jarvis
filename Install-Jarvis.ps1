@@ -1880,6 +1880,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 航线、航迹、偏好、日志与数据库，再无恢复。
   # 精确相等即拒；专用子目录（opencpn\JarvisData）
   # 与普通同名目录照常放行。
+  # 语言学田野调查工具数据根精确同拒（第二百六十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 264C 拒航海导航软件数据根，但语言学田野
+  # 调查工具数据根 %APPDATA%\Praat（Praat 偏好、
+  # 按钮文件与插件）、%ProgramData%\SIL\FieldWorks
+  # （FLEx 项目文件夹与 Linked Files）、
+  # %LOCALAPPDATA%\SayMore（SayMore.settings 设置）
+  # 与 %LOCALAPPDATA%\SIL\Bloom（Bloom ReaderTools
+  # 设置、Collections 与 localizations）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删偏好、项目、设置与
+  # 收藏集，再无恢复。
+  # 精确相等即拒；专用子目录（Praat\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2392,7 +2406,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "opencpn" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Rose Point Navigation Systems" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "TimeZero" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Expedition" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Expedition" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Praat" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "SIL\FieldWorks" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SayMore" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SIL\Bloom" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -4320,6 +4338,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 航线、航迹、偏好、日志与数据库，再无恢复。
   # 精确相等即拒；专用子目录（opencpn\JarvisData）
   # 与普通同名目录照常放行。
+  # 语言学田野调查工具数据根精确同拒（第二百六十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 264C 拒航海导航软件数据根，但语言学田野
+  # 调查工具数据根 %APPDATA%\Praat（Praat 偏好、
+  # 按钮文件与插件）、%ProgramData%\SIL\FieldWorks
+  # （FLEx 项目文件夹与 Linked Files）、
+  # %LOCALAPPDATA%\SayMore（SayMore.settings 设置）
+  # 与 %LOCALAPPDATA%\SIL\Bloom（Bloom ReaderTools
+  # 设置、Collections 与 localizations）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删偏好、项目、设置与
+  # 收藏集，再无恢复。
+  # 精确相等即拒；专用子目录（Praat\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4832,7 +4864,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "opencpn" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Rose Point Navigation Systems" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "TimeZero" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Expedition" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Expedition" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Praat" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "SIL\FieldWorks" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SayMore" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SIL\Bloom" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
