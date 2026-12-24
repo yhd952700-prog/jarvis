@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `cf7d016119b45ac4294e1a52e1457de8`, 190905 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a603d4bcbfa8fd8a7e92bb6c4861b480`, 191500 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,17 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/context-budget-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC context.budget
+  under the global_legacy envelope, no Space claimed
+  (payload space_id/context_budget_space_id cross-space claim
+  refused); JARVIS context-budget-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/intel-decision-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5456,7 +5467,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e3256b66e22982c8eafa82450c648026`, 479270 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8563d9a0ecac775571d8fd663616b4d3`, 481474 bytes, verbatim)
 
 ````json
 {
@@ -10527,6 +10538,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated context-budget verdict)",
+      "jarvis_path": "src/dual_engine/context_budget_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/context_budget_judgement.py",
+        "sidecar/src/context-budget-judgement.ts",
+        "src/ai/context_budget.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 267th batch A (2026-12-24): context-budget verdicts (resolve_context_window env/config/known/default precedence with invalid-env fallback warning, deterministic_summary key-fact/dialogue-point layering dedupe and character budget, trim_history turn grouping, budget filling, minimum-turn forced fitting, summary merge/truncation and ContextBudgetExceeded verdict) moved to TS sole authority sidecar/src/context-budget-judgement.ts (IPC context.budget, global_legacy envelope, no Space claimed); Python judgement in src/ai/context_budget.py deleted, adapter probes in old order and extracts typed facts only (outcome enums, numeric values, comparison/truthiness booleans, probe error stages, indices, lengths), system/current/history/summary text, provider/model text and exception text never cross IPC and are refilled locally, estimate_tokens counting, env reading/parsing, sentence splitting, key-fact regex matching and equality/truthiness comparison probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/context-budget-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/context_budget.py"
+      ],
+      "wiring_status": "wired default on: context-budget judgement"
     },
     {
       "dependencies_introduced": [],

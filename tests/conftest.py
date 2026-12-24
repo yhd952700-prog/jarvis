@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _context_budget_ts_core(monkeypatch):
+    """Context budget judgement sole authority
+    is the TS core (dual267 A): inject the explicit
+    resident test transport so context-budget
+    tests judge through
+    sidecar/src/context-budget-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.context_budget_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _intel_decision_ts_core(monkeypatch):
     """Intel decision judgement sole authority
     is the TS core (dual266 A): inject the explicit

@@ -382,15 +382,13 @@ jobs:
                 if ($r.status -ne 'PASS') { Write-Host "::error::lifecycle $($r.id) $($r.status): $($r.note)" }
               }
             }
-            foreach ($logDir in @("$env:RUNNER_TEMP\jarvis-lifecycle\JarvisData\logs",
-                                  "$env:LOCALAPPDATA\Jarvis\data\logs",
-                                  "$env:RUNNER_TEMP\jarvis-lifecycle\Jarvis\logs")) {
-              if (Test-Path $logDir) {
-                foreach ($f in Get-ChildItem $logDir -Filter '*.log' -File -ErrorAction SilentlyContinue) {
-                  $tail = (Get-Content $f.FullName -Tail 25 -Encoding UTF8 -ErrorAction SilentlyContinue) -join '%0A'
-                  if ($tail) { Write-Host "::error::bootlog $logDir\$($f.Name) tail:%0A$tail" }
-                }
-              } else { Write-Host "::error::bootlog dir absent: $logDir" }
+            $lcRoot = "$env:RUNNER_TEMP\jarvis-lifecycle"
+            $logFiles = @(Get-ChildItem $lcRoot -Filter '*.log' -File -Recurse -ErrorAction SilentlyContinue |
+                          Sort-Object Length -Descending | Select-Object -First 4)
+            if ($logFiles.Count -eq 0) { Write-Host "::error::bootlog none under $lcRoot" }
+            foreach ($f in $logFiles) {
+              $tail = (Get-Content $f.FullName -Tail 25 -Encoding UTF8 -ErrorAction SilentlyContinue) -join '%0A'
+              if ($tail) { Write-Host "::error::bootlog $($f.FullName) ($($f.Length)B) tail:%0A$tail" }
             }
             throw "Install lifecycle E2E failed (exit $LASTEXITCODE)"
           }

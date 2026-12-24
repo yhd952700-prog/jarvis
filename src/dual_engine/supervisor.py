@@ -10334,11 +10334,74 @@ class SidecarSupervisor:
             # moved meanwhile is the superseding
             # actor's ownership, never a reason to
             # stand this landing's reaper beside it.
-            # Held candidates cannot revive between
-            # the reads: a dead candidate's tree
-            # cannot spawn, and its pump handles were
-            # fixed before it could stand in any of
-            # these slots. BaseException propagates.
+            # BaseException propagates.
+            # Held-candidate confirm (267B):
+            # 212B-266B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead registry
+            # and held, fully-stopped registry and
+            # held, startup registry and held,
+            # failed-orphan registry and held, this
+            # retire gate's registry, orphan
+            # handoff retire gate, successor,
+            # monitor FAILED orphan, monitor
+            # cleanup+STOPPED, monitor FAILED
+            # cleanup landing, blocked resume,
+            # cleanup landing confirm window, orphan
+            # aux, cleanup still-owed, stop
+            # still-owed, monitor loop-top retire,
+            # cleanup handoff terminal, monitor
+            # death, spawn-abort, stop clean,
+            # cleanup monitor start, orphan reaper
+            # start, orphan reap pass, supervised-
+            # tree capture pass, blocked-survivor
+            # reap pass, stop early-return,
+            # interrupted-stop terminal,
+            # interrupted-install terminal, stop
+            # reap tick, manual-start owner tick,
+            # probe-health reap tick, restart owner
+            # tick, restart spawn-failure survivor,
+            # signal-pass descendant, survivor-
+            # prune, containment-clear, install-
+            # fence, containment-stand, wait
+            # group-dead, shutdown drain graceful
+            # and sweep, restart entry sweep,
+            # promotion, stop prune held, capture
+            # loop exit, kill-child and status
+            # orphaned clean candidates, but the
+            # 220B second registry read above judged
+            # only the candidates that read alone
+            # showed: a held candidate was never
+            # re-judged. A dead candidate's tree
+            # cannot spawn, yet descendant capture
+            # registration runs concurrently on its
+            # own lock (cadence loop, verdict
+            # refresh, pre-signal capture), so a
+            # live setsid descendant could register
+            # in a held dead candidate's captured
+            # set after the gate's first verdict
+            # answered no-standing and before the
+            # clean answer landed; the confirm read
+            # excluded that candidate as held and
+            # the FAILED landing returned with no
+            # cleanup reaper and no handoff aux
+            # standing over the live descendant,
+            # owned by nobody (the 263B-266B held
+            # shape). A clean candidate confirms
+            # with a second verdict on the held
+            # candidates too, judging only the
+            # confirm-only descendants and new
+            # candidates that read alone shows, with
+            # the fence above re-checked first: a
+            # proven live confirm-only descendant
+            # stands the reaper, a failed confirm
+            # verdict is doubt and stands the
+            # handoff on the 164B terms below, and a
+            # dead or reused-pid confirm-only entry
+            # doubts nothing, so the landing still
+            # retires once the tree is truly dead
+            # and an innocent reused pid is never
+            # signalled. BaseException propagates.
             with self._lock:
                 if (generation != self._generation
                         or self._state
@@ -10347,15 +10410,11 @@ class SidecarSupervisor:
                 confirm = [self._child,
                            self._spawning_child,
                            *self._survivors]
-            held = {
-                id(c) for c in candidates
-                if c is not None}
             try:
                 survivor_stands = any(
                     self._survivor_alive(candidate)
                     for candidate in confirm
-                    if candidate is not None
-                    and id(candidate) not in held)
+                    if candidate is not None)
             except Exception:
                 logger.exception(
                     "dual-engine cleanup survivor "

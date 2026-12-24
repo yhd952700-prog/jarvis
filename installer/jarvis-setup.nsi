@@ -2366,6 +2366,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\The Word"
     StrCpy $R0 1
   ${EndIf}
+  ; 2D动画与漫画绘画工具数据根精确同拒（第二百六十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Toon Boom Animation（Harmony 偏好与设置）、
+  ; $R3\CELSYSUserData（Clip Studio Paint 用户
+  ; 数据、素材与设置）、$R3\Pencil2D（预设与
+  ; 笔刷）与 $R4\FireAlpaca（配置、笔刷与预设）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删偏好、
+  ; 素材、预设与笔刷，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Toon Boom Animation"
+  ${OrIf} ${DIR} == "$R3\CELSYSUserData"
+  ${OrIf} ${DIR} == "$R3\Pencil2D"
+  ${OrIf} ${DIR} == "$R4\FireAlpaca"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

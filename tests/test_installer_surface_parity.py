@@ -19782,3 +19782,105 @@ def test_bible_study_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，圣经研读"
         "工具数据根数据目录被绕过")
+
+
+def test_2d_animation_manga_painting_tool_data_roots_rejected_all_faces() -> None:
+    """267C: 2D animation/manga painting tool data roots, all faces.
+
+    %APPDATA%\\Toon Boom Animation (Harmony preferences
+    and settings), %APPDATA%\\CELSYSUserData (Clip
+    Studio Paint user data, materials and settings),
+    %APPDATA%\\Pencil2D (presets and brushes) and
+    %LOCALAPPDATA%\\FireAlpaca (config, brushes and
+    presets) are in no exact set on any face. Chosen
+    as program, data or backup dir, recursive deletion
+    removes preferences, materials, presets and
+    brushes, with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百六十七批 C" in text, (
+            f"{face} 2D动画与漫画绘画工具数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\toon boom animation",
+        "c:\\users\\u\\appdata\\roaming\\celsysuserdata",
+        "c:\\users\\u\\appdata\\roaming\\pencil2d",
+        "c:\\users\\u\\appdata\\local\\firealpaca",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\Toon Boom Animation")
+    assert is_root(roaming + "\\CELSYSUserData\\")
+    assert is_root(roaming + "\\Pencil2D")
+    assert is_root(local + "\\FireAlpaca")
+    assert not is_root(roaming + "\\Toon Boom Animation\\JarvisData")
+    assert not is_root(roaming + "\\Pencil2D\\JarvisData")
+    assert not is_root("D:\\Toon Boom Animation")
+    assert not is_root("D:\\FireAlpaca")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Toon Boom Animation"),
+        ("{userappdata}", "CELSYSUserData"),
+        ("{userappdata}", "Pencil2D"),
+        ("{localappdata}", "FireAlpaca"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺2D动画与漫画绘画"
+                f"工具数据根{const} {leaf}")
+        assert "2D动画与漫画绘画工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Toon Boom Animation"),
+        ("APPDATA", "CELSYSUserData"),
+        ("APPDATA", "Pencil2D"),
+        ("LOCALAPPDATA", "FireAlpaca"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺2D动画与漫画绘画"
+                f"工具数据根{env} {leaf}")
+        assert "2D动画与漫画绘画工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百六十七批 C" in macro
+    for var, leaf in (
+            ("$R3", "Toon Boom Animation"),
+            ("$R3", "CELSYSUserData"),
+            ("$R3", "Pencil2D"),
+            ("$R4", "FireAlpaca")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 2D动画与漫画绘画工具数据根宏缺 "
+            f"{var} {leaf}")
+    assert "2D动画与漫画绘画工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，2D动画与漫画绘画"
+        "工具数据根数据目录被绕过")

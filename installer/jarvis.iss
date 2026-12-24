@@ -4324,6 +4324,25 @@ begin
       '\\Accordance') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\The Word') or
+    { 2D动画与漫画绘画工具数据根精确同拒（第二百六十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Toon Boom Animation（Harmony
+      偏好与设置）、%APPDATA%\CELSYSUserData
+      （Clip Studio Paint 用户数据、素材与设置）、
+      %APPDATA%\Pencil2D（预设与笔刷）与
+      %LOCALAPPDATA%\FireAlpaca（配置、笔刷与
+      预设）本身三面零覆盖——卸载递归删连带删
+      偏好、素材、预设与笔刷，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Toon Boom Animation') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\CELSYSUserData') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Pencil2D') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\FireAlpaca') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6848,6 +6867,25 @@ begin
       '\\Accordance') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\The Word') or
+    { 2D动画与漫画绘画工具数据根精确同拒（第二百六十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Toon Boom Animation（Harmony
+      偏好与设置）、%APPDATA%\CELSYSUserData
+      （Clip Studio Paint 用户数据、素材与设置）、
+      %APPDATA%\Pencil2D（预设与笔刷）与
+      %LOCALAPPDATA%\FireAlpaca（配置、笔刷与
+      预设）本身三面零覆盖——卸载递归删连带删
+      偏好、素材、预设与笔刷，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Toon Boom Animation') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\CELSYSUserData') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Pencil2D') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\FireAlpaca') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

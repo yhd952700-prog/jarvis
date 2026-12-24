@@ -16,6 +16,37 @@
 窗口来源优先级：环境变量 ``JARVIS_CONTEXT_WINDOW`` > 模型配置显式值 >
 内置模型家族表 > 保守 8192。环境变量只接受 2048–1,000,000 的整数，非法值
 回落并打 warn（不影响启动）。
+
+判定唯一权威是 TS 核心
+``sidecar/src/context-budget-judgement.ts``
+（双引擎 267A 真移植，判定形态 Paperclip MIT
+validators，IPC ``context.budget``）：窗口来源
+优先、确定性摘要分层去重截断、轮次分组与预算
+装填、最低轮次强制拟合、摘要合并截断与超限
+判定。此前 Python 判定已删，本模块只做旧序
+分阶段探针适配保旧序短路：env 读取解析、
+configured/provider/model 探针、消息角色与
+内容探针、逐轮成本探针、摘要候选探针。
+typed facts 进 IPC（outcome 枚举、数值、
+比较/真值布尔、探针错误源、下标与长度），
+system/current/history/摘要原文、provider/
+model 原文与异常原文不进 IPC 本地回填，
+estimate_tokens 计数、句切与关键事实正则、
+等值/真值比较留 Python 数据面。旧 API 无
+Space 主张，走 global_legacy 信封。核心不可用
+上抛 fail-closed，绝不本地编造判定。生产
+调用方 ai/jarvis 对话裁剪、ai/conversation_store
+确定性摘要。
+
+怪癖保：env 窗口胜 config 胜已知家族胜保守
+默认、非法 env 回落告警；关键事实先于对话
+要点收集、去重按完整带标签文本；历史从最新
+轮往前装、最低轮次逐条强制拟合、early_summary
+抑制 summarize 回调。收窄登记：evil 强制/
+等值/hash/真值钩子留 Python 探针按旧序执行，
+str 子类 hash/eq 钩子不超出适配器精确字符串
+探针复现，int 子类算术钩子不超出数值探针，
+非法 env 告警在探针后发出、内容逐字一致。
 """
 
 from __future__ import annotations
@@ -23,8 +54,9 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any
 
 logger = logging.getLogger("jarvis.ai.context_budget")
 
@@ -60,7 +92,7 @@ _KEY_FACT_HINTS = re.compile(
 _SENTENCE_BREAK = re.compile(r"(?<=[。！？!?\n])|(?<=\.)\s+")
 
 
-def _split_sentences(text: Any, *, max_chars: int = SUMMARY_SENTENCE_MAX_CHARS) -> List[str]:
+def _split_sentences(text: Any, *, max_chars: int = SUMMARY_SENTENCE_MAX_CHARS) -> list[str]:
     """按中英文句末标点/换行切句，压成单行并逐句截断。"""
     if not isinstance(text, str) or not text.strip():
         return []
@@ -69,22 +101,22 @@ def _split_sentences(text: Any, *, max_chars: int = SUMMARY_SENTENCE_MAX_CHARS) 
     return [piece[:max_chars] for piece in pieces]
 
 
-#: 已知模型的上下文窗口（按 "provider model" 小写串做前缀匹配）。
-#: 只收录确定值；不确定的一律落到 DEFAULT_WINDOW_TOKENS，不猜大窗口。
+#: 已知模型家族前缀探针表（窗口数值判定在 TS 核心，
+#: 按 "provider model" 小写串做前缀包含探针，旧序不变）。
 _KNOWN_WINDOW_PREFIXES = (
-    ("gpt-4.1", 128000),
-    ("gpt-4o", 128000),
-    ("gpt-4-turbo", 128000),
-    ("claude", 200000),
-    ("deepseek", 65536),
-    ("gemini", 32768),
-    ("qwen", 32768),
-    ("moonshot", 32768),
-    ("kimi", 32768),
-    ("llama", 8192),
-    ("mistral", 32768),
-    ("ollama", 8192),
-    ("local", 8192),
+    "gpt-4.1",
+    "gpt-4o",
+    "gpt-4-turbo",
+    "claude",
+    "deepseek",
+    "gemini",
+    "qwen",
+    "moonshot",
+    "kimi",
+    "llama",
+    "mistral",
+    "ollama",
+    "local",
 )
 
 
@@ -111,7 +143,7 @@ class ContextBudgetExceeded(RuntimeError):
 class TrimResult:
     """一次裁剪的完整结论（既给 provider 用，也给日志/测试看）。"""
 
-    messages: List[Dict[str, str]]
+    messages: list[dict[str, str]]
     kept_turns: int
     dropped_turns: int
     dropped_messages: int
@@ -132,6 +164,7 @@ def estimate_tokens(text: Any) -> int:
 
     **全项目唯一的 token 估算实现**：裁剪预算、配额拦截、用量账本与知识库
     注入都必须调用这里，不得再写 ``len(text) // 4`` 之类的第二套口径。
+    双引擎分工：计数是数据面探针留 Python，预算判定在 TS 核心。
     """
     if not isinstance(text, str) or not text:
         return 0
@@ -145,41 +178,51 @@ def estimate_tokens(text: Any) -> int:
     return wide_chars + (ascii_chars + 3) // 4
 
 
-def _env_context_window() -> Optional[int]:
-    """读取环境变量里的窗口覆盖；未设置返回 ``None``。
+def _judge(method: str, facts: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.context_budget_judgement import (
+        GLOBAL_SPACE,
+        judge,
+    )
 
-    非法值（非整数 / 过小 / 过大）一律回落并打一条 warn，绝不让启动失败：
-    用户手里可能有 128k 的模型，填错不该把整个对话功能变成异常。
-    """
-    raw = (os.environ.get(CONTEXT_WINDOW_ENV) or "").strip()
-    if not raw:
-        return None
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        logger.warning(
-            "evt=context.window.invalid env=%s value=%r reason=not_an_integer "
-            "action=fallback",
-            CONTEXT_WINDOW_ENV,
-            raw[:40],
-        )
-        return None
-    if value < MIN_CONTEXT_WINDOW_TOKENS or value > MAX_CONTEXT_WINDOW_TOKENS:
-        logger.warning(
-            "evt=context.window.invalid env=%s value=%r reason=out_of_range "
-            "min=%s max=%s action=fallback",
-            CONTEXT_WINDOW_ENV,
-            raw[:40],
-            MIN_CONTEXT_WINDOW_TOKENS,
-            MAX_CONTEXT_WINDOW_TOKENS,
-        )
-        return None
-    return value
+    verdict = judge(method, GLOBAL_SPACE, facts)
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"context budget probe {source} failed "
+            "without a captured error")
+    return verdict
+
+
+class _Probe:
+    """Legacy-order probe state: facts for the TS
+    core and captured probe errors. Probing stops
+    at the first potential refusal or probe error,
+    exactly where legacy would have raised."""
+
+    def __init__(self) -> None:
+        self.facts: dict[str, Any] = {
+            "stop": None, "error_source": None}
+        self.errors: dict[str, BaseException] = {}
+
+    @property
+    def stopped(self) -> bool:
+        return self.facts["stop"] is not None
+
+    def error(self, source: str, exc: BaseException) -> None:
+        self.facts["stop"] = "error"
+        self.facts["error_source"] = source
+        self.errors[source] = exc
+
+    def judge(self, method: str) -> dict[str, Any]:
+        return _judge(method, self.facts, self.errors)
 
 
 def resolve_context_window(
     *,
-    configured: Optional[int] = None,
+    configured: int | None = None,
     provider: str = "",
     model: str = "",
 ) -> tuple[int, str]:
@@ -189,63 +232,70 @@ def resolve_context_window(
     → ``config``（用户/模型配置显式值，且 > 0）→ ``known``（内置家族表）
     → ``default``（保守 8192）。环境变量是覆盖语义，优先级高于配置；
     ModelConfig 目前没有 ``context_window`` 字段，调用方可先传 ``None``。
+    判定在 TS 核心；本适配按旧序探针并在首个潜在定案处停探。
     """
-    env_window = _env_context_window()
-    if env_window is not None:
-        return env_window, "env"
-    if isinstance(configured, int) and configured > 0:
-        return configured, "config"
-    haystack = f"{provider or ''} {model or ''}".lower()
-    for prefix, window in _KNOWN_WINDOW_PREFIXES:
-        if prefix in haystack:
-            return window, "known"
-    return DEFAULT_WINDOW_TOKENS, "default"
-
-
-def _group_into_turns(
-    history: Sequence[Any],
-) -> List[List[tuple[int, Dict[str, str]]]]:
-    """把消息列表按轮分组：遇到 ``user`` 开新轮，其余消息归属当前轮。
-
-    返回 ``(原始下标, 消息)``：裁剪后要按"哪些下标被保留"算摘要与丢弃数，
-    用下标而不是 ``id(dict)``，历史里出现同一条消息两次时也不会误判。
-    """
-    turns: List[List[tuple[int, Dict[str, str]]]] = []
-    for index, item in enumerate(history):
-        if not isinstance(item, dict):
-            continue
-        role = str(item.get("role") or "")
-        if not turns or role == "user":
-            turns.append([(index, item)])
+    probe = _Probe()
+    env_value: int | None = None
+    raw = ""
+    stage = "env_probe"
+    try:
+        raw = (os.environ.get(CONTEXT_WINDOW_ENV) or "").strip()
+        if not raw:
+            probe.facts["env_state"] = "absent"
         else:
-            turns[-1].append((index, item))
-    return turns
-
-
-def _fit_turns_to_budget(
-    turns: Sequence[Sequence[tuple[int, Dict[str, str]]]],
-    room: int,
-) -> Optional[tuple[List[List[tuple[int, Dict[str, str]]]], int]]:
-    """把"必须保留的最近 N 轮"塞进 ``room``，单条超大消息允许被丢掉。
-
-    单条 12000 字的助手回复会单独撑爆一整轮——只按轮裁时，这种"轮数没超但
-    token 爆了"的历史要么整轮被丢弃后再也保不住最近轮次，要么直接把对话判成
-    超限。这里改为：整轮放不下就逐条收，放不下的那条进摘要；每轮至少保留
-    第一条消息（user 提问），连它都放不下才返回 ``None``（真正超限）。
-    """
-    kept_turns: List[List[tuple[int, Dict[str, str]]]] = []
-    kept_tokens = 0
-    for turn in turns:
-        kept_turn: List[tuple[int, Dict[str, str]]] = []
-        for index, message in turn:
-            cost = estimate_tokens(message.get("content"))
-            if kept_tokens + cost <= room:
-                kept_turn.append((index, message))
-                kept_tokens += cost
-        if not kept_turn:
-            return None
-        kept_turns.append(kept_turn)
-    return kept_turns, kept_tokens
+            try:
+                value = int(raw)
+            except (TypeError, ValueError):
+                probe.facts["env_state"] = "not_integer"
+            else:
+                if value < MIN_CONTEXT_WINDOW_TOKENS or \
+                        value > MAX_CONTEXT_WINDOW_TOKENS:
+                    probe.facts["env_state"] = "out_of_range"
+                else:
+                    probe.facts["env_state"] = "ok"
+                    env_value = value
+        if probe.facts["env_state"] != "ok":
+            stage = "configured_probe"
+            is_int = isinstance(configured, int)
+            probe.facts["configured_is_int"] = is_int
+            positive = bool(configured > 0) if is_int else False
+            probe.facts["configured_positive"] = positive
+            if not (is_int and positive):
+                stage = "provider_probe"
+                haystack = f"{provider or ''} {model or ''}".lower()
+                hits: list[bool] = []
+                for prefix in _KNOWN_WINDOW_PREFIXES:
+                    hit = prefix in haystack
+                    hits.append(hit)
+                    if hit:
+                        break
+                probe.facts["prefix_hits"] = hits
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        probe.error(stage, exc)
+    verdict = probe.judge("resolve_context_window")
+    warn = verdict.get("warn")
+    if warn == "not_an_integer":
+        logger.warning(
+            "evt=context.window.invalid env=%s value=%r reason=not_an_integer "
+            "action=fallback",
+            CONTEXT_WINDOW_ENV,
+            raw[:40],
+        )
+    elif warn == "out_of_range":
+        logger.warning(
+            "evt=context.window.invalid env=%s value=%r reason=out_of_range "
+            "min=%s max=%s action=fallback",
+            CONTEXT_WINDOW_ENV,
+            raw[:40],
+            MIN_CONTEXT_WINDOW_TOKENS,
+            MAX_CONTEXT_WINDOW_TOKENS,
+        )
+    source = str(verdict.get("source"))
+    if source == "env":
+        return env_value, "env"  # type: ignore[return-value]
+    if source == "config":
+        return configured, "config"  # type: ignore[return-value]
+    return int(verdict["window"]), source
 
 
 def _first_sentence(text: Any, *, max_chars: int = SUMMARY_SENTENCE_MAX_CHARS) -> str:
@@ -267,7 +317,7 @@ def _first_sentence(text: Any, *, max_chars: int = SUMMARY_SENTENCE_MAX_CHARS) -
 
 
 def deterministic_summary(
-    messages: Sequence[Dict[str, str]],
+    messages: Sequence[dict[str, str]],
     *,
     max_chars: int = SUMMARY_MAX_CHARS,
 ) -> str:
@@ -279,47 +329,93 @@ def deterministic_summary(
     * 【关键事实】逐句扫描约束/数字/否定/期限等提示词，优先保留；
     * 【对话要点】再补每条消息首句，维持原有可读性；
     * 每条摘要带 ``[#seq]`` 前缀（若调用方提供 seq），可回溯到原始消息。
+
+    分层/去重/截断判定在 TS 核心；本适配按旧序
+    探针候选（标签/句切/提示词/首句），原文不进 IPC。
     """
-    key_parts: List[str] = []
-    plain_parts: List[str] = []
+    probe = _Probe()
+    candidates: list[dict[str, Any]] = []
+    texts: list[str] = []
+    eq_ids: dict[str, int] = {}
+    stage = "summary_probe"
     seen: set = set()
     used = 0
+    has_parts = False
 
-    def _tag(message: Dict[str, str]) -> str:
+    def _tag(message: dict[str, str]) -> str:
         seq = (message or {}).get("seq")
         return f"[#{seq}] " if seq is not None else ""
 
-    def _append(target: List[str], text: str) -> bool:
-        nonlocal used
-        if text in seen:
+    def _append(layer: str, msg: int, text: str) -> bool:
+        # Staging simulation in legacy order so probe
+        # errors and inner-loop breaks land exactly
+        # where legacy raised/stopped; the verdict
+        # itself is recomputed by the TS core from
+        # the recorded candidate facts.
+        nonlocal used, has_parts
+        exact = str.__str__(text)
+        eq = eq_ids.setdefault(exact, len(eq_ids))
+        candidates.append({
+            "layer": layer, "msg": msg, "eq": eq,
+            "len": len(text)})
+        texts.append(text)
+        if exact in seen:
             return True
-        remaining = max_chars - used - (1 if (key_parts or plain_parts) else 0)
+        remaining = max_chars - used - (1 if has_parts else 0)
         if remaining <= 0:
             return False
         part = text[:remaining]
         if not part:
             return False
-        target.append(part)
-        seen.add(text)
+        seen.add(exact)
+        has_parts = True
         used += len(part) + 1
         return used < max_chars
 
-    # 第一层：关键事实。先全量收集，避免前面的普通首句把预算挤掉。
-    for message in messages:
-        tag = _tag(message or {})
-        for sentence in _split_sentences((message or {}).get("content", "")):
-            if _KEY_FACT_HINTS.search(sentence):
-                if not _append(key_parts, tag + sentence):
+    try:
+        for msg, message in enumerate(messages):
+            tag = _tag(message or {})
+            for sentence in _split_sentences(
+                    (message or {}).get("content", "")):
+                if _KEY_FACT_HINTS.search(sentence):
+                    if not _append("key", msg, tag + sentence):
+                        break
+        for msg, message in enumerate(messages):
+            tag = _tag(message or {})
+            sentence = _first_sentence(
+                (message or {}).get("content", ""))
+            if sentence and (tag + sentence) not in seen:
+                if not _append("plain", msg, tag + sentence):
                     break
-    # 第二层：每条消息首句（跳过已在关键事实层出现的句子）。
-    for message in messages:
-        tag = _tag(message or {})
-        sentence = _first_sentence((message or {}).get("content", ""))
-        if sentence and (tag + sentence) not in seen:
-            if not _append(plain_parts, tag + sentence):
-                break
-
-    sections: List[str] = []
+        probe.facts["candidates"] = candidates
+        if isinstance(max_chars, int):
+            probe.facts["max_chars_kind"] = "int"
+            probe.facts["max_chars_value"] = str(
+                int.__int__(max_chars))
+        elif isinstance(max_chars, float):
+            probe.facts["max_chars_kind"] = "float"
+            probe.facts["max_chars_value"] = max(
+                -1e308, min(1e308, max_chars))
+        else:
+            probe.facts["max_chars_kind"] = "int"
+            probe.facts["max_chars_value"] = "0"
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        probe.error(stage, exc)
+        probe.facts["candidates"] = candidates
+    verdict = probe.judge("deterministic_summary")
+    if verdict.get("action") == "raise_slice_type":
+        raise TypeError(
+            "slice indices must be integers or None or "
+            "have an __index__ method")
+    key_parts: list[str] = []
+    plain_parts: list[str] = []
+    for part in verdict.get("parts") or []:
+        text = texts[int(part["i"])][:int(part["take"])]
+        if part.get("layer") == "key":
+            key_parts.append(text)
+        else:
+            plain_parts.append(text)
+    sections: list[str] = []
     if key_parts:
         sections.append("【关键事实】" + "；".join(key_parts))
     if plain_parts:
@@ -327,28 +423,8 @@ def deterministic_summary(
     return "".join(sections)
 
 
-def _truncate_summary(summary: str, allowed_tokens: int) -> str:
-    """把摘要截到 token 预算内。
-
-    中文按 1 字≈1 token；英文按 4 字符≈1 token。用字符二分找最长前缀，
-    估算单调，二分安全。
-    """
-    if allowed_tokens <= 0 or not summary:
-        return ""
-    if estimate_tokens(summary) <= allowed_tokens:
-        return summary
-    low, high = 0, len(summary)
-    while low < high:
-        mid = (low + high + 1) // 2
-        if estimate_tokens(summary[:mid]) <= allowed_tokens:
-            low = mid
-        else:
-            high = mid - 1
-    return summary[:low].rstrip("； ")
-
-
 def trim_history(
-    history: Sequence[Dict[str, str]],
+    history: Sequence[dict[str, str]],
     *,
     window_tokens: int,
     system_text: str,
@@ -356,7 +432,7 @@ def trim_history(
     keep_recent_turns: int = DEFAULT_KEEP_RECENT_TURNS,
     min_recent_turns: int = MIN_RECENT_TURNS,
     early_summary: str = "",
-    summarize: Optional[Callable[[List[Dict[str, str]]], str]] = None,
+    summarize: Callable[[list[dict[str, str]]], str] | None = None,
     window_source: str = "",
 ) -> TrimResult:
     """按 token 预算裁剪历史，返回可直接发给 provider 的 messages。
@@ -370,100 +446,244 @@ def trim_history(
 
     ``early_summary``：外部算好的摘要（例如未来的模型滚动摘要）优先；
     否则用 ``summarize`` 回调（可选，用于接模型摘要）；再否则用确定性摘要。
+
+    分组/装填/拟合/摘要合并截断判定在 TS 核心；
+    本适配按旧序分阶段探针，原文不进 IPC。
     """
-    window = max(1, int(window_tokens))
-    reserve = max(MIN_OUTPUT_RESERVE_TOKENS, int(window * OUTPUT_RESERVE_RATIO))
-    budget = window - reserve
-    base_tokens = estimate_tokens(system_text) + estimate_tokens(current_message)
-    if base_tokens > budget:
-        raise ContextBudgetExceeded(
-            window_tokens=window, needed_tokens=base_tokens + reserve
-        )
-
-    turns = _group_into_turns(history)
-    room = budget - base_tokens
-
-    selected: List[List[tuple[int, Dict[str, str]]]] = []
-    used_tokens = 0
-    for turn in reversed(turns):
-        if len(selected) >= max(0, keep_recent_turns):
-            break
-        turn_tokens = sum(estimate_tokens(m.get("content")) for _, m in turn)
-        if used_tokens + turn_tokens > room:
-            break
-        selected.insert(0, turn)
-        used_tokens += turn_tokens
-
-    # 最低轮数保障：预算内不足 2 轮时，强制保留最近 2 轮。整轮装不下就把超长
-    # 的单条消息丢掉（它会被折进摘要）；连每轮第一条都放不下才真正超限。
-    required = min(max(0, min_recent_turns), len(turns))
-    if len(selected) < required:
-        forced = turns[-required:] if required else []
-        fitted = _fit_turns_to_budget(forced, room)
-        if fitted is None:
-            minimal = sum(
-                estimate_tokens(turn[0][1].get("content")) for turn in forced if turn
-            )
-            raise ContextBudgetExceeded(
-                window_tokens=window,
-                needed_tokens=base_tokens + minimal + reserve,
-            )
-        selected, used_tokens = fitted
-
-    kept_indices = {index for turn in selected for index, _ in turn}
-    kept_count = len(selected)
-    dropped_turns = sum(
-        1 for turn in turns if any(index not in kept_indices for index, _ in turn)
-    )
-    dropped_messages = [
-        message
-        for index, message in enumerate(history)
-        if index not in kept_indices and isinstance(message, dict)
-    ]
-
-    if dropped_messages or early_summary:
-        # 分层合并：持久化的"已丢弃历史摘要"（early_summary）在前，本次窗口
-        # 内新裁掉的消息摘要在后；只取其一都会丢一半记忆。
-        # 兼容契约：显式传入 ``summarize`` 回调时，early_summary 仍独占摘要位
-        # （回调方自己负责滚动合并，不能被本模块偷偷再调一次）。
-        pieces: List[str] = []
-        if early_summary:
-            pieces.append(early_summary)
-        if dropped_messages:
-            if summarize is not None:
-                if not early_summary:
-                    pieces.append(summarize(dropped_messages))
+    probe = _Probe()
+    stage = "window_probe"
+    items: list[Any] = []
+    second_items: list[Any] = []
+    try:
+        window = max(1, int(window_tokens))
+        reserve = max(
+            MIN_OUTPUT_RESERVE_TOKENS,
+            int(window * OUTPUT_RESERVE_RATIO))
+        budget = window - reserve
+        stage = "base_probe"
+        base_tokens = estimate_tokens(system_text) + \
+            estimate_tokens(current_message)
+        room = budget - base_tokens
+        probe.facts.update({
+            "window": str(window), "reserve": str(reserve),
+            "budget": str(budget), "base": str(base_tokens),
+            "room": str(room)})
+        if base_tokens <= budget:
+            stage = "history_probe"
+            item_facts: list[dict[str, Any]] = []
+            turns: list[list[int]] = []
+            for index, item in enumerate(history):
+                items.append(item)
+                if not isinstance(item, dict):
+                    item_facts.append(
+                        {"is_dict": False, "role_is_user": None})
+                    continue
+                role = str(item.get("role") or "")
+                if not turns:
+                    item_facts.append(
+                        {"is_dict": True, "role_is_user": None})
+                    turns.append([index])
+                else:
+                    is_user = role == "user"
+                    item_facts.append(
+                        {"is_dict": True, "role_is_user": is_user})
+                    if is_user:
+                        turns.append([index])
+                    else:
+                        turns[-1].append(index)
+            probe.facts["items"] = item_facts
+            stage = "selection_probe"
+            costs: dict[str, int] = {}
+            keep_values: list[Any] = []
+            selected: list[list[int]] = []
+            used_tokens = 0
+            for turn in reversed(turns):
+                keep = max(0, keep_recent_turns)
+                keep_values.append(
+                    min(keep, 1e308) if isinstance(keep, float)
+                    else int(keep) if isinstance(keep, bool)
+                    else keep)
+                if len(selected) >= keep:
+                    break
+                turn_tokens = 0
+                for index in turn:
+                    cost = estimate_tokens(
+                        items[index].get("content"))
+                    costs[str(index)] = cost
+                    turn_tokens += cost
+                if used_tokens + turn_tokens > room:
+                    break
+                selected.insert(0, turn)
+                used_tokens += turn_tokens
+            probe.facts["costs"] = costs
+            probe.facts["keep_values"] = keep_values
+            stage = "required_probe"
+            required_raw = max(0, min_recent_turns)
+            probe.facts["required_raw"] = (
+                min(required_raw, len(turns) + 1)
+                if isinstance(required_raw, float)
+                else int(required_raw)
+                if isinstance(required_raw, bool)
+                else required_raw)
+            required = min(required_raw, len(turns))
+            fit_costs: dict[str, int] = {}
+            if len(selected) < required:
+                stage = "fit_probe"
+                forced = turns[-required:] if required else []
+                fitted: list[list[int]] = []
+                fitted_tokens = 0
+                fit_failed = False
+                for turn in forced:
+                    kept_turn: list[int] = []
+                    for index in turn:
+                        cost = estimate_tokens(
+                            items[index].get("content"))
+                        fit_costs[str(index)] = cost
+                        if fitted_tokens + cost <= room:
+                            kept_turn.append(index)
+                            fitted_tokens += cost
+                    if not kept_turn:
+                        fit_failed = True
+                        break
+                    fitted.append(kept_turn)
+                if fit_failed:
+                    stage = "minimal_probe"
+                    minimal = 0
+                    for turn in forced:
+                        if turn:
+                            minimal += estimate_tokens(
+                                items[turn[0]].get("content"))
+                    probe.facts["minimal"] = str(minimal)
+                else:
+                    selected = fitted
+                    used_tokens = fitted_tokens
+            probe.facts["fit_costs"] = fit_costs
+            kept_indices = {
+                index for turn in selected for index in turn}
+            stage = "second_pass_probe"
+            second_is_dict: list[bool] = []
+            dropped_messages: list[Any] = []
+            for index, item in enumerate(history):
+                second_items.append(item)
+                is_dict = isinstance(item, dict)
+                second_is_dict.append(is_dict)
+                if index not in kept_indices and is_dict:
+                    dropped_messages.append(item)
+            probe.facts["second_is_dict"] = second_is_dict
+            stage = "early_probe"
+            early_seq: list[bool] = []
+            if dropped_messages:
+                has_early = bool(early_summary)
+                early_seq.append(has_early)
+                if summarize is not None:
+                    early_seq.append(bool(early_summary))
             else:
-                pieces.append(deterministic_summary(dropped_messages))
+                first = bool(early_summary)
+                early_seq.append(first)
+                if first:
+                    early_seq.append(bool(early_summary))
+            probe.facts["early_truthy"] = early_seq
+            probe.facts["summarize_present"] = summarize is not None
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        probe.error(stage, exc)
+        dropped_messages = []
+    verdict = probe.judge("trim_plan")
+    if verdict.get("action") == "exceeded":
+        raise ContextBudgetExceeded(
+            window_tokens=int(verdict["window"]),
+            needed_tokens=int(verdict["needed"]))
+    selected_indices = [
+        int(i) for i in verdict.get("selected_indices") or []]
+    dropped_indices = [
+        int(i) for i in verdict.get("dropped_indices") or []]
+    # Dropped messages in second-pass order, refilled
+    # locally by index (the callback and deterministic
+    # summary receive the original dict objects).
+    dropped_messages = [
+        second_items[i] for i in dropped_indices]
+    mode = str(verdict.get("summary_mode"))
+    budget = int(verdict["budget"])
+    base_tokens = int(verdict["base"])
+    used_tokens = int(verdict["used"])
+    dropped_turns = int(verdict["dropped_turns"])
+    summary = ""
+    if mode != "none":
+        pieces: list[Any] = []
+        if mode in ("early_only", "early_deterministic",
+                    "early_callback"):
+            pieces.append(early_summary)
+        if mode in ("callback", "early_callback"):
+            pieces.append(summarize(dropped_messages))  # type: ignore[misc]
+        elif mode in ("deterministic", "early_deterministic"):
+            pieces.append(deterministic_summary(dropped_messages))
         summary = "；".join(piece for piece in pieces if piece)
         header = f"\n\n## 早期对话摘要（已省略 {dropped_turns} 轮）\n"
-        available_for_summary = budget - base_tokens - used_tokens - estimate_tokens(header)
-        summary = _truncate_summary(summary, available_for_summary)
-    else:
-        summary = ""
-
+        available = budget - base_tokens - used_tokens - \
+            estimate_tokens(header)
+        finish = _Probe()
+        stage = "truncate_probe"
+        try:
+            summary_truthy = bool(summary)
+            finish.facts["allowed"] = str(available)
+            finish.facts["summary_truthy"] = summary_truthy
+            if available > 0 and summary_truthy:
+                finish.facts["summary_len"] = len(summary)
+                estimate = estimate_tokens(summary)
+                finish.facts["summary_estimate"] = estimate
+                probes: list[list[int]] = []
+                if estimate > available:
+                    low, high = 0, len(summary)
+                    while low < high:
+                        mid = (low + high + 1) // 2
+                        value = estimate_tokens(summary[:mid])
+                        probes.append([mid, value])
+                        if value <= available:
+                            low = mid
+                        else:
+                            high = mid - 1
+                finish.facts["probes"] = probes
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            finish.error(stage, exc)
+        finish_verdict = finish.judge("trim_finish")
+        finish_mode = str(finish_verdict.get("mode"))
+        if finish_mode == "empty":
+            summary = ""
+        elif finish_mode == "cut":
+            summary = summary[:int(finish_verdict["take"])].rstrip(
+                "； ")
     summary_block = ""
     if summary:
         summary_block = (
             f"\n\n## 早期对话摘要（已省略 {dropped_turns} 轮）\n{summary}"
         )
     system_content = system_text + summary_block
-
-    messages: List[Dict[str, str]] = [{"role": "system", "content": system_content}]
-    for turn in selected:
-        messages.extend(message for _, message in turn)
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": system_content}]
+    for index in selected_indices:
+        messages.append(items[index])
     messages.append({"role": "user", "content": current_message})
-
-    elapsed_tokens = base_tokens + used_tokens + estimate_tokens(summary_block)
+    counts = _Probe()
+    stage = "counts_probe"
+    try:
+        block_estimate = estimate_tokens(summary_block)
+        # Legacy estimates the block twice (elapsed and
+        # summary_tokens); probe both, TS sums.
+        estimate_tokens(summary_block)
+        counts.facts.update({
+            "base": str(base_tokens), "used": str(used_tokens),
+            "summary_block_estimate": str(block_estimate)})
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        counts.error(stage, exc)
+    counts_verdict = counts.judge("trim_counts")
     return TrimResult(
         messages=messages,
-        kept_turns=kept_count,
+        kept_turns=int(verdict["kept_turns"]),
         dropped_turns=dropped_turns,
-        dropped_messages=len(dropped_messages),
-        estimated_tokens=elapsed_tokens,
+        dropped_messages=len(dropped_indices),
+        estimated_tokens=int(counts_verdict["estimated"]),
         prompt_budget_tokens=budget,
-        window_tokens=window,
+        window_tokens=int(verdict["window"]),
         window_source=window_source,
         summary=summary,
-        summary_tokens=estimate_tokens(summary_block),
+        summary_tokens=int(counts_verdict["summary_tokens"]),
     )

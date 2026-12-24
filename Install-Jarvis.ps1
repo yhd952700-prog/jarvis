@@ -1908,6 +1908,19 @@ function Assert-SafeInstallDir([string]$Path) {
   # 模块，再无恢复。
   # 精确相等即拒；专用子目录（Logos\JarvisData）
   # 与普通同名目录照常放行。
+  # 2D动画与漫画绘画工具数据根精确同拒（第二百六十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 266C 拒圣经研读工具数据根，但2D动画与漫画
+  # 绘画工具数据根 %APPDATA%\Toon Boom Animation
+  # （Harmony 偏好与设置）、%APPDATA%\CELSYSUserData
+  # （Clip Studio Paint 用户数据、素材与设置）、
+  # %APPDATA%\Pencil2D（预设与笔刷）与
+  # %LOCALAPPDATA%\FireAlpaca（配置、笔刷与预设）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删偏好、素材、
+  # 预设与笔刷，再无恢复。
+  # 精确相等即拒；专用子目录（Pencil2D\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2428,7 +2441,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Logos" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Verbum" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Accordance" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "The Word" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "The Word" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Toon Boom Animation" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CELSYSUserData" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pencil2D" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FireAlpaca" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -4384,6 +4401,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 模块，再无恢复。
   # 精确相等即拒；专用子目录（Logos\JarvisData）
   # 与普通同名目录照常放行。
+  # 2D动画与漫画绘画工具数据根精确同拒（第二百六十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 266C 拒圣经研读工具数据根，但2D动画与漫画
+  # 绘画工具数据根 %APPDATA%\Toon Boom Animation
+  # （Harmony 偏好与设置）、%APPDATA%\CELSYSUserData
+  # （Clip Studio Paint 用户数据、素材与设置）、
+  # %APPDATA%\Pencil2D（预设与笔刷）与
+  # %LOCALAPPDATA%\FireAlpaca（配置、笔刷与预设）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删偏好、素材、
+  # 预设与笔刷，再无恢复。
+  # 精确相等即拒；专用子目录（Pencil2D\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4904,7 +4934,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Logos" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Verbum" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Accordance" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "The Word" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "The Word" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Toon Boom Animation" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CELSYSUserData" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pencil2D" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FireAlpaca" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
