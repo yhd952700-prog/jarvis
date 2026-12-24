@@ -2652,6 +2652,79 @@ class SidecarSupervisor:
             )
         self.cold_start_ms = (time.monotonic() - _started) * 1000.0
 
+    def _install_fence_clean(
+            self, child: _Child, generation: int, *,
+            latched: bool) -> bool:
+        """Confirm an install fence's clean candidate (252B).
+
+        212B-251B confirmed the group, signal pre-pin,
+        capture-success, descendant verdict,
+        survivors-all-dead, fully-stopped, startup,
+        failed-orphan, cleanup and orphan handoff
+        synchronous retire gates, successor, monitor
+        FAILED orphan, monitor cleanup+STOPPED,
+        monitor FAILED cleanup landing, blocked
+        resume, cleanup landing confirm window,
+        orphan aux, cleanup still-owed, stop
+        still-owed, monitor loop-top retire, cleanup
+        handoff terminal landing, monitor death
+        landing, spawn-abort landing, stop clean
+        landing, cleanup monitor start, orphan
+        reaper start, orphan reap pass, supervised-
+        tree capture pass, blocked-survivor reap
+        pass, stop early-return, interrupted-stop
+        terminal, interrupted-install terminal, stop
+        reap tick, manual-start owner tick, probe-
+        health reap tick, restart owner tick, restart
+        spawn-failure survivor, signal-pass
+        descendant, survivor-prune and containment-
+        clear clean candidates, but the install
+        fences below -- the latched and plain-stop
+        faces that kill the fresh child and land
+        STOPPED -- still took the single kill +
+        pump-join verdict as the whole candidate
+        set. Descendant capture registration runs
+        concurrently on its own lock (cadence loop,
+        verdict refresh), so a live setsid
+        descendant could register in the fresh
+        child's captured set after that verdict
+        answered dead and before the STOPPED
+        landing; on the latched face the fresh
+        child stands in no registry at all, so the
+        descendant stood alive owned by nobody
+        under the STOPPED truth and the cleanup
+        reaper stood behind the notify never knew
+        it. A clean candidate confirms with a
+        second standing read before landing (the
+        250B/251B double read): a proven live
+        confirm-only descendant, or a failed
+        confirm verdict reading standing on the
+        176B terms, takes the caller's original
+        survivor landing (FAILED + cleanup reaper,
+        which reaps it) without signalling anything
+        here, and a dead or reused-pid confirm-only
+        entry doubts nothing, so the fence still
+        lands STOPPED once the tree is truly dead.
+        The confirm read re-checks the fence: a
+        generation that moved meanwhile, or a latch
+        / stop fence that no longer stands, is
+        doubt and never a clean STOPPED -- the
+        survivor landing's own cleanup gate
+        re-checks the generation before standing
+        its reaper beside a superseding actor.
+        BaseException propagates without landing
+        the clean truth.
+        """
+        if (self._survivor_standing(child)
+                or self._survivor_standing(child)):
+            return False
+        with self._lock:
+            if generation != self._generation:
+                return False
+            if latched:
+                return self._emergency_stopped
+            return self._spawn_stop_requested()
+
     def _install_spawned_child(
             self, child: _Child, generation: int) -> None:
         """Install a spawned child and start its monitor.
@@ -2675,17 +2748,22 @@ class SidecarSupervisor:
             # child, land STOPPED, fail closed. Same stale check
             # the monitor respawn path already makes.
             killed = self._kill_child(child)
-            if not killed or not self._join_pump_threads(
-                    (child,),
-                    tick=getattr(
-                        self._spawn_stop_local,
-                        "shutdown_reap_tick", None)):
+            pumps_ok = killed and self._join_pump_threads(
+                (child,),
+                tick=getattr(
+                    self._spawn_stop_local,
+                    "shutdown_reap_tick", None))
+            if not killed or not pumps_ok \
+                    or not self._install_fence_clean(
+                        child, generation, latched=True):
                 # Survivor under the latch (kill survivor, or
                 # pumps blocked on a pipe-holding descendant,
-                # 98B): keep it as the reported child in
-                # honest FAILED so restart() retries before
-                # spawning beside it -- never STOPPED with a
-                # live process hidden from status.
+                # 98B, or a confirm-only descendant standing
+                # at the 252B confirm): keep it as the
+                # reported child in honest FAILED so
+                # restart() retries before spawning beside
+                # it -- never STOPPED with a live process
+                # hidden from status.
                 with self._lock:
                     self._child = child
                     self._last_error = (
@@ -2695,6 +2773,10 @@ class SidecarSupervisor:
                         f"sidecar child pid={child.proc.pid} pipes "
                         "still held after kill (pump threads "
                         "alive); manual restart required"
+                        if not pumps_ok else
+                        f"sidecar child pid={child.proc.pid} "
+                        "descendant still standing after kill; "
+                        "manual restart required"
                     )[:300]
                 self._land_failed_with_cleanup(
                     generation, preserve_failed=False)
@@ -2744,11 +2826,14 @@ class SidecarSupervisor:
             # kill the fresh child and land STOPPED exactly
             # as the mid-spawn abort does.
             killed = self._kill_child(child)
-            if not killed or not self._join_pump_threads(
-                    (child,),
-                    tick=getattr(
-                        self._spawn_stop_local,
-                        "shutdown_reap_tick", None)):
+            pumps_ok = killed and self._join_pump_threads(
+                (child,),
+                tick=getattr(
+                    self._spawn_stop_local,
+                    "shutdown_reap_tick", None))
+            if not killed or not pumps_ok \
+                    or not self._install_fence_clean(
+                        child, generation, latched=False):
                 with self._lock:
                     self._child = child
                     self._ever_started = True
@@ -2759,7 +2844,11 @@ class SidecarSupervisor:
                         if not killed else
                         f"sidecar child pid={child.proc.pid} pipes "
                         "still held after kill (pump threads "
-                        "alive); manual restart required")[:300]
+                        "alive); manual restart required"
+                        if not pumps_ok else
+                        f"sidecar child pid={child.proc.pid} "
+                        "descendant still standing after kill; "
+                        "manual restart required")[:300]
                 self._land_failed_with_cleanup(
                     generation, preserve_failed=False)
             else:
@@ -6810,6 +6899,7 @@ class SidecarSupervisor:
                     "dual-engine descendant snapshot "
                     "failed; group signal only")
                 snapshot = ()
+
             def signal_entries(entries) -> None:
                 for pid, starttime in entries:
                     # Per-descendant guard (187B): one

@@ -1025,6 +1025,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-connections-status-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-connections-status-judgement'),
     ('rakazo-computer-status-judgement', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-computer-status-judgement'),
     ('paperclip-skill-library-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-skill-library-judgement'),
+    ('paperclip-center-status-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-center-status-judgement'),
     ('paperclip-iso-time-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-iso-time-judgement'),
     ('paperclip-artifacts-cli-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-artifacts-cli-judgement'),
     ('paperclip-search-tokens-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-search-tokens-judgement'),

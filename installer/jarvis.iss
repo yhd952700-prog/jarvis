@@ -4022,6 +4022,25 @@ begin
       '\LiteratureAndLatte\Scrivener') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Movie Magic Screenwriter') or
+    { 直播制作软件数据根精确同拒（第二百五十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\slobs-client（Streamlabs Desktop
+      用户数据/场景集合/设置/缓存）、%ProgramData%\
+      XSplit\Broadcaster（演示文稿备份/崩溃转储）、
+      %APPDATA%\Wirecast（偏好设置）与
+      %APPDATA%\ManyCam（设置/日志）本身三面零
+      覆盖——卸载递归删连带删场景集合、演示文稿备份、
+      偏好设置、设置、日志与缓存，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\slobs-client') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\XSplit\Broadcaster') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Wirecast') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ManyCam') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6244,6 +6263,25 @@ begin
       '\LiteratureAndLatte\Scrivener') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Movie Magic Screenwriter') or
+    { 直播制作软件数据根精确同拒（第二百五十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\slobs-client（Streamlabs Desktop
+      用户数据/场景集合/设置/缓存）、%ProgramData%\
+      XSplit\Broadcaster（演示文稿备份/崩溃转储）、
+      %APPDATA%\Wirecast（偏好设置）与
+      %APPDATA%\ManyCam（设置/日志）本身三面零
+      覆盖——卸载递归删连带删场景集合、演示文稿备份、
+      偏好设置、设置、日志与缓存，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\slobs-client') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\XSplit\Broadcaster') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Wirecast') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ManyCam') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

@@ -416,6 +416,7 @@ export const METHOD_SCHEMAS: Record<
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
+  "center.status": opMethod(1),
   "iso.time": opMethod(1),
   "artifacts.cli": opMethod(1),
   "search.tokens": opMethod(1),

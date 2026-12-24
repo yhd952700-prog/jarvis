@@ -1698,6 +1698,19 @@ function Assert-SafeInstallDir([string]$Path) {
   # 与剧本格式设置、词典、词表、主题与设置，再无恢复。
   # 精确相等即拒；专用子目录（Final Draft\JarvisData）
   # 与普通同名目录照常放行。
+  # 直播制作软件数据根精确同拒（第二百五十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 251C 拒剧本与长篇写作软件数据根，但直播制作软件
+  # 数据根 %APPDATA%\slobs-client（Streamlabs Desktop
+  # 用户数据/场景集合/设置/缓存）、%ProgramData%\
+  # XSplit\Broadcaster（XSplit Broadcaster 演示文稿
+  # 备份/崩溃转储）、%APPDATA%\Wirecast（Wirecast
+  # 偏好设置）与 %APPDATA%\ManyCam（ManyCam 设置/
+  # 日志）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删场景集合、演示文稿
+  # 备份、偏好设置、设置、日志与缓存，再无恢复。
+  # 精确相等即拒；专用子目录（slobs-client\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2158,7 +2171,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Final Draft" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Fade In" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LiteratureAndLatte\Scrivener" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movie Magic Screenwriter" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movie Magic Screenwriter" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "slobs-client" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "XSplit\Broadcaster" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wirecast" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ManyCam" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3904,6 +3921,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 与剧本格式设置、词典、词表、主题与设置，再无恢复。
   # 精确相等即拒；专用子目录（Final Draft\JarvisData）
   # 与普通同名目录照常放行。
+  # 直播制作软件数据根精确同拒（第二百五十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 251C 拒剧本与长篇写作软件数据根，但直播制作软件
+  # 数据根 %APPDATA%\slobs-client（Streamlabs Desktop
+  # 用户数据/场景集合/设置/缓存）、%ProgramData%\
+  # XSplit\Broadcaster（XSplit Broadcaster 演示文稿
+  # 备份/崩溃转储）、%APPDATA%\Wirecast（Wirecast
+  # 偏好设置）与 %APPDATA%\ManyCam（ManyCam 设置/
+  # 日志）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删场景集合、演示文稿
+  # 备份、偏好设置、设置、日志与缓存，再无恢复。
+  # 精确相等即拒；专用子目录（slobs-client\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4364,7 +4394,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Final Draft" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Fade In" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LiteratureAndLatte\Scrivener" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movie Magic Screenwriter" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movie Magic Screenwriter" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "slobs-client" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "XSplit\Broadcaster" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wirecast" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ManyCam" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

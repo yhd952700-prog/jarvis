@@ -459,6 +459,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "computer.status": _op_method(1),
     "skill.library": _op_method(1),
     "data.market_intel": _op_method(1),
+    "center.status": _op_method(1),
     "iso.time": _op_method(1),
     "artifacts.cli": _op_method(1),
     "search.tokens": _op_method(1),

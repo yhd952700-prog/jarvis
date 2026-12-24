@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/integrations/center_status.py Python judgement deleted (center-status verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, center object/service id/space value/probe result/labels/lists/exception text never cross IPC, account_connected stays Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-center-status-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS center-status judgement preserved (center-None/probe-error collapse to False with probe-result passthrough, status dict skeleton with configured/not_configured selection and fixed route/risk, old short-circuit order; account_connected stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/center-status-judgement.ts (IPC center.status; Python adapter src/dual_engine/center_status_judgement.py + src/integrations/center_status.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-center-status-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/common/iso_time.py Python judgement deleted (ISO-time verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, timestamp text/parsed datetime/epoch/exception text never cross IPC, dateutil isoparse stays Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

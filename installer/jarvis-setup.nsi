@@ -2112,6 +2112,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\Movie Magic Screenwriter"
     StrCpy $R0 1
   ${EndIf}
+  ; 直播制作软件数据根精确同拒（第二百五十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\slobs-client（Streamlabs Desktop 用户数据/
+  ; 场景集合/设置/缓存）、$R7\XSplit\Broadcaster
+  ; （演示文稿备份/崩溃转储）、$R3\Wirecast（偏好
+  ; 设置）与 $R3\ManyCam（设置/日志）本身三面零
+  ; 覆盖——卸载 RMDir /r 连带删场景集合、演示文稿
+  ; 备份、偏好设置、设置、日志与缓存，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。环境根空串
+  ; 不误拒。
+  ${If} ${DIR} == "$R3\slobs-client"
+  ${OrIf} ${DIR} == "$R7\XSplit\Broadcaster"
+  ${OrIf} ${DIR} == "$R3\Wirecast"
+  ${OrIf} ${DIR} == "$R3\ManyCam"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

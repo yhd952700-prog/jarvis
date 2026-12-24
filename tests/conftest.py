@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _center_status_ts_core(monkeypatch):
+    """Center-status judgement sole authority
+    is the TS core (dual252 A): inject the explicit
+    resident test transport so center-status
+    tests judge through
+    sidecar/src/center-status-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.center_status_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _iso_time_ts_core(monkeypatch):
     """ISO-time judgement sole authority
     is the TS core (dual251 A): inject the explicit

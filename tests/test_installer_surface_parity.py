@@ -18192,3 +18192,111 @@ def test_screenwriting_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，剧本与长篇写作软件"
         "数据根数据目录被绕过")
+
+
+def test_live_streaming_production_tool_data_roots_rejected_all_faces() -> None:
+    """252C: live streaming production tool data roots.
+
+    %APPDATA%\\slobs-client (Streamlabs Desktop user data,
+    scene collections, settings and cache),
+    %ProgramData%\\XSplit\\Broadcaster (XSplit Broadcaster
+    presentation backups and crash dumps),
+    %APPDATA%\\Wirecast (Wirecast preferences folder) and
+    %APPDATA%\\ManyCam (ManyCam settings and logs) are in
+    no exact set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes scene
+    collections, presentation backups, preferences,
+    settings, logs and cache, with no recovery. Reject
+    exactly on all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百五十二批 C" in text, (
+            f"{face} 直播制作软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\slobs-client",
+        "c:\\programdata\\xsplit\\broadcaster",
+        "c:\\users\\u\\appdata\\roaming\\wirecast",
+        "c:\\users\\u\\appdata\\roaming\\manycam",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\slobs-client")
+    assert is_root(
+        "C:\\ProgramData\\XSplit\\Broadcaster\\")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\Wirecast")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\ManyCam")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\"
+        "slobs-client\\JarvisData")
+    assert not is_root(
+        "C:\\ProgramData\\XSplit\\Broadcaster\\JarvisData")
+    assert not is_root("D:\\slobs-client")
+    assert not is_root("D:\\Wirecast")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "slobs-client"),
+        ("{commonappdata}", "XSplit\\Broadcaster"),
+        ("{userappdata}", "Wirecast"),
+        ("{userappdata}", "ManyCam"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺直播制作软件"
+                f"数据根{const} {leaf}")
+        assert "直播制作软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "slobs-client"),
+        ("ProgramData", "XSplit\\Broadcaster"),
+        ("APPDATA", "Wirecast"),
+        ("APPDATA", "ManyCam"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺直播制作软件"
+                f"数据根{env} {leaf}")
+        assert "直播制作软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百五十二批 C" in macro
+    for var, leaf in (
+            ("$R3", "slobs-client"),
+            ("$R7", "XSplit\\Broadcaster"),
+            ("$R3", "Wirecast"),
+            ("$R3", "ManyCam")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 直播制作软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "直播制作软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，直播制作软件"
+        "数据根数据目录被绕过")
