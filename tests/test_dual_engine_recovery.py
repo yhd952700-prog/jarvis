@@ -36985,3 +36985,485 @@ def test_capture_loop_exit_clean_candidate_confirms_registry(
                 proc.kill()
             with contextlib.suppress(Exception):
                 proc.wait(timeout=5)
+
+
+
+def test_kill_child_clean_candidate_confirms_registry(
+        monkeypatch):
+    # 261B: 212B-260B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead, fully-stopped, startup,
+    # failed-orphan, cleanup and orphan handoff
+    # retire gates, successor, monitor FAILED
+    # orphan, monitor cleanup+STOPPED, monitor
+    # FAILED cleanup landing, blocked resume,
+    # cleanup landing confirm window, orphan aux,
+    # cleanup still-owed, stop still-owed, monitor
+    # loop-top retire, cleanup handoff terminal,
+    # monitor death, spawn-abort, stop clean,
+    # cleanup monitor start, orphan reaper start,
+    # orphan reap pass, supervised-tree capture
+    # pass, blocked-survivor reap pass, stop
+    # early-return, interrupted-stop terminal,
+    # interrupted-install terminal, stop reap
+    # tick, manual-start owner tick, probe-health
+    # reap tick, restart owner tick, restart
+    # spawn-failure survivor, signal-pass
+    # descendant, survivor-prune, containment-
+    # clear, install-fence, containment-stand,
+    # wait group-dead, shutdown drain graceful
+    # and sweep, restart entry sweep, promotion,
+    # stop prune held and capture loop exit clean
+    # candidates, but _kill_child -- the kill
+    # authority every containment, install-fence,
+    # drain-escalation and reap face lands on --
+    # still took one standing read as the whole
+    # candidate set: a first clean read skipped
+    # the SIGKILL sweep at once, and the terminal
+    # read at most reported not-killed without
+    # ever signalling what it found. Descendant
+    # capture registration runs concurrently on
+    # its own lock (cadence loop, verdict refresh,
+    # pre-signal capture), so a live setsid
+    # descendant could register in the captured
+    # set after that read answered clean and
+    # before the kill landed; this pass never
+    # signalled it and only a later cadence /
+    # cleanup retry owned it. A clean candidate
+    # confirms with a second standing read before
+    # the sweep is skipped (the 251B-260B double
+    # read), and the terminal clean candidate
+    # confirms the same way: a proven live
+    # confirm-only descendant enters the SIGKILL
+    # sweep and is killed in this same pass
+    # (identity-verified captured set only, so a
+    # serving sibling is never touched), a failed
+    # confirm verdict is doubt and reads standing
+    # on the 185B terms (the sweep still goes
+    # out, the wait re-measures to its deadline,
+    # the terminal verdict reports not-killed),
+    # and a dead or reused-pid confirm-only entry
+    # doubts nothing, so a truly dead tree still
+    # reports killed and an innocent reused pid
+    # is never signalled. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sup = SidecarSupervisor(FAST)
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        if hook.get("root") is not proc \
+                or not hook.get("armed"):
+            return real_alive(cls, proc)
+        hook["calls"] = hook.get("calls", 0) + 1
+        if hook["calls"] >= 2 \
+                and hook.get("confirm_error") is not None:
+            # Persistent confirm failure (254B
+            # lesson): the wait loop retests, so a
+            # one-shot failure would heal inside it
+            # and mask the doubt terms.
+            raise hook["confirm_error"]
+        result = real_alive(cls, proc)
+        if hook["calls"] == 1 and not result \
+                and hook.get("late"):
+            # Concurrent capture lands just after
+            # the kill verdict answered clean,
+            # before the sweep decision lands.
+            with SidecarSupervisor._descendant_lock:
+                held = set(getattr(
+                    proc, "_descendants", ()))
+                proc._descendants = held | set(
+                    hook["late"])
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+
+    def dead_root():
+        root = spawn()
+        sup._pin_root_identity(root)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        return root
+
+    try:
+        # Concurrent-registration face: the live
+        # descendant registers after the clean
+        # verdict; the confirm read puts it in
+        # the SIGKILL sweep in this same pass,
+        # and the serving sibling beside the dead
+        # root is never touched.
+        root = dead_root()
+        late = spawn()
+        serving = spawn()
+        hook.clear()
+        hook.update(root=root, armed=True,
+                    late=[entry(late)])
+        killed = sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        assert killed, (
+            "kill skipped its sweep on a single "
+            "clean verdict over a live descendant "
+            "registered after it")
+        assert late.wait(timeout=5) == -signal.SIGKILL
+        hook.clear()
+        assert serving.poll() is None
+
+        # Clean face: nothing registers late; the
+        # dead tree still reports killed.
+        root = dead_root()
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+
+        # Dead / reused confirm-only face: a dead
+        # entry and a live pid under a wrong
+        # starttime doubt nothing, the kill still
+        # reports killed and the innocent reused
+        # pid is never signalled.
+        root = dead_root()
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        innocent = spawn()
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook.clear()
+        hook.update(root=root, armed=True,
+                    late=[dead_entry, reused])
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        hook.clear()
+        assert innocent.poll() is None
+
+        # Confirm-failure face: the confirm
+        # verdict fails persistently, doubt reads
+        # standing (185B), the sweep still goes
+        # out and kills the confirm-only
+        # descendant, the wait runs to its bound
+        # and the terminal verdict reports
+        # not-killed instead of a false clean;
+        # healed, the same kill reports killed.
+        root = dead_root()
+        late = spawn()
+        hook.clear()
+        hook.update(
+            root=root, armed=True,
+            late=[entry(late)],
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        started = time.monotonic()
+        killed = sup._kill_child(
+            _Child(proc=root, token=""), wait_s=0.3)
+        elapsed = time.monotonic() - started
+        assert not killed
+        assert elapsed < 5.0
+        assert late.wait(timeout=5) == -signal.SIGKILL, (
+            "confirm doubt skipped the sweep; the "
+            "confirm-only descendant was never "
+            "signalled")
+        hook.clear()
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+
+        # Interruption face: a BaseException
+        # confirm failure propagates untouched; a
+        # healed kill then reports killed.
+        root = dead_root()
+        hook.clear()
+        hook.update(
+            root=root, armed=True,
+            confirm_error=_ConfirmKill(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmKill):
+            sup._kill_child(
+                _Child(proc=root, token=""),
+                wait_s=2.0)
+        hook.clear()
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+
+        # Live-root face: a standing root with a
+        # captured descendant still takes the
+        # sweep exactly as before, both killed.
+        root = spawn()
+        sup._pin_root_identity(root)
+        descendant = spawn()
+        root._descendants = {entry(descendant)}
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert descendant.wait(
+            timeout=5) == -signal.SIGKILL
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+
+
+def test_status_orphaned_clean_candidate_confirms_registry(
+        monkeypatch):
+    # 262B: 212B-261B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead, fully-stopped, startup,
+    # failed-orphan, cleanup and orphan handoff
+    # retire gates, successor, monitor FAILED
+    # orphan, monitor cleanup+STOPPED, monitor
+    # FAILED cleanup landing, blocked resume,
+    # cleanup landing confirm window, orphan aux,
+    # cleanup still-owed, stop still-owed, monitor
+    # loop-top retire, cleanup handoff terminal,
+    # monitor death, spawn-abort, stop clean,
+    # cleanup monitor start, orphan reaper start,
+    # orphan reap pass, supervised-tree capture
+    # pass, blocked-survivor reap pass, stop
+    # early-return, interrupted-stop terminal,
+    # interrupted-install terminal, stop reap
+    # tick, manual-start owner tick, probe-health
+    # reap tick, restart owner tick, restart
+    # spawn-failure survivor, signal-pass
+    # descendant, survivor-prune, containment-
+    # clear, install-fence, containment-stand,
+    # wait group-dead, shutdown drain graceful
+    # and sweep, restart entry sweep, promotion,
+    # stop prune held, capture loop exit and
+    # kill-child clean candidates, but status() --
+    # the single status truth every health surface
+    # reads -- still took one registry snapshot
+    # and one standing read per survivor as the
+    # whole orphaned candidate set. Descendant
+    # capture registration runs concurrently on
+    # its own lock (cadence loop, verdict refresh,
+    # pre-signal capture), so a live setsid
+    # descendant could register in a survivor's
+    # captured set after that read answered clean
+    # and before the snapshot landed; status then
+    # reported orphaned=[] and
+    # needs_manual_restart=False beside the live
+    # orphan, hiding it from every health surface
+    # and suppressing the manual-restart surface
+    # that is the only recovery when no monitor
+    # owns the reap. A clean candidate confirms
+    # with a second standing read (the 250B-261B
+    # double read): a proven live confirm-only
+    # descendant reads standing and the survivor
+    # stays listed in orphaned_pids, a failed
+    # confirm verdict is doubt and reads standing
+    # on the 182B terms, and a dead or reused-pid
+    # confirm-only entry doubts nothing, so a
+    # truly dead survivor still reports clean and
+    # an innocent reused pid is never listed or
+    # signalled. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmStatus(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sup = SidecarSupervisor(FAST)
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        if hook.get("root") is not proc \
+                or not hook.get("armed"):
+            return real_alive(cls, proc)
+        hook["calls"] = hook.get("calls", 0) + 1
+        if hook["calls"] >= 2 \
+                and hook.get("confirm_error") is not None:
+            # Persistent confirm failure (254B
+            # lesson): status is re-read on every
+            # health poll, so a one-shot failure
+            # would heal on the next poll and mask
+            # the doubt terms.
+            raise hook["confirm_error"]
+        result = real_alive(cls, proc)
+        if hook["calls"] == 1 and not result \
+                and hook.get("late"):
+            # Concurrent capture lands just after
+            # the status verdict answered clean,
+            # before the snapshot lands.
+            with SidecarSupervisor._descendant_lock:
+                held = set(getattr(
+                    proc, "_descendants", ()))
+                proc._descendants = held | set(
+                    hook["late"])
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+
+    def dead_root():
+        root = spawn()
+        sup._pin_root_identity(root)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        sup._survivors = [_Child(proc=root, token="")]
+        return root
+
+    try:
+        # Concurrent-registration face: the live
+        # descendant registers after the clean
+        # verdict; the confirm read keeps the
+        # survivor listed as orphaned with the
+        # manual-restart surface standing, and
+        # the serving sibling beside the dead
+        # root is never listed or touched.
+        root = dead_root()
+        late = spawn()
+        serving = spawn()
+        hook.clear()
+        hook.update(root=root, armed=True,
+                    late=[entry(late)])
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid], (
+            "status reported orphaned=[] on a "
+            "single clean verdict over a live "
+            "descendant registered after it")
+        assert status["needs_manual_restart"] is True
+        assert status["survivor_auto_recovery"] is False
+        hook.clear()
+        assert serving.poll() is None
+        assert late.poll() is None
+
+        # Clean face: nothing registers late; the
+        # dead survivor still reports clean.
+        root = dead_root()
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+
+        # Dead / reused confirm-only face: a dead
+        # entry and a live pid under a wrong
+        # starttime doubt nothing, the survivor
+        # still reports clean and the innocent
+        # reused pid is never listed or signalled.
+        root = dead_root()
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        innocent = spawn()
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook.clear()
+        hook.update(root=root, armed=True,
+                    late=[dead_entry, reused])
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+        hook.clear()
+        assert innocent.poll() is None
+
+        # Confirm-failure face: the confirm
+        # verdict fails persistently, doubt reads
+        # standing (182B) on every poll instead
+        # of a false clean; healed, the same
+        # status reports clean again.
+        root = dead_root()
+        hook.clear()
+        hook.update(
+            root=root, armed=True,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid]
+        assert status["needs_manual_restart"] is True
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid], (
+            "persistent confirm failure healed "
+            "into a false clean on re-poll")
+        hook.clear()
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+
+        # Interruption face: a BaseException
+        # confirm failure propagates untouched; a
+        # healed status then reports clean.
+        root = dead_root()
+        hook.clear()
+        hook.update(
+            root=root, armed=True,
+            confirm_error=_ConfirmStatus(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmStatus):
+            sup.status()
+        hook.clear()
+        assert sup.status()["orphaned_pids"] == []
+
+        # Live-root face: a standing survivor
+        # root still lists as orphaned exactly
+        # as before.
+        root = spawn()
+        sup._pin_root_identity(root)
+        sup._survivors = [_Child(proc=root, token="")]
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid]
+        assert status["needs_manual_restart"] is True
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)

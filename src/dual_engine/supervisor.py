@@ -912,9 +912,70 @@ class SidecarSupervisor:
             # derived below. The unmeasured survivor
             # stays listed; the reap cadence re-measures
             # it once the verdict heals.
+            # Clean-candidate confirm (262B): 212B-261B
+            # confirmed the group, signal pre-pin,
+            # capture-success, descendant verdict,
+            # survivors-all-dead, fully-stopped,
+            # startup, failed-orphan, cleanup and
+            # orphan handoff retire gates, successor,
+            # monitor FAILED orphan, monitor
+            # cleanup+STOPPED, monitor FAILED cleanup
+            # landing, blocked resume, cleanup
+            # landing confirm window, orphan aux,
+            # cleanup still-owed, stop still-owed,
+            # monitor loop-top retire, cleanup
+            # handoff terminal, monitor death,
+            # spawn-abort, stop clean, cleanup
+            # monitor start, orphan reaper start,
+            # orphan reap pass, supervised-tree
+            # capture pass, blocked-survivor reap
+            # pass, stop early-return, interrupted-
+            # stop terminal, interrupted-install
+            # terminal, stop reap tick, manual-start
+            # owner tick, probe-health reap tick,
+            # restart owner tick, restart spawn-
+            # failure survivor, signal-pass
+            # descendant, survivor-prune,
+            # containment-clear, install-fence,
+            # containment-stand, wait group-dead,
+            # shutdown drain graceful and sweep,
+            # restart entry sweep, promotion, stop
+            # prune held, capture loop exit and
+            # kill-child clean candidates, but this
+            # status snapshot -- the single status
+            # truth every health surface reads --
+            # still took one registry snapshot and
+            # one standing read per survivor as the
+            # whole orphaned candidate set.
+            # Descendant capture registration runs
+            # concurrently on its own lock (cadence
+            # loop, verdict refresh, pre-signal
+            # capture), so a live setsid descendant
+            # could register in a survivor's
+            # captured set after that read answered
+            # clean and before the snapshot landed;
+            # status then reported orphaned=[] and
+            # needs_manual_restart=False beside the
+            # live orphan, hiding it from every
+            # health surface and suppressing the
+            # manual-restart surface that is the
+            # only recovery when no monitor owns
+            # the reap. A clean candidate confirms
+            # with a second standing read (the
+            # 250B-261B double read): a proven live
+            # confirm-only descendant reads standing
+            # and the survivor stays listed, a
+            # failed confirm verdict is doubt and
+            # reads standing on the 182B terms, and
+            # a dead or reused-pid confirm-only
+            # entry doubts nothing, so a truly dead
+            # survivor still reports clean and an
+            # innocent reused pid is never listed.
+            # BaseException propagates.
             orphaned_pids = [
                 survivor.proc.pid for survivor in self._survivors
-                if self._survivor_standing(survivor)]
+                if self._survivor_standing(survivor)
+                or self._survivor_standing(survivor)]
             # Automatic survivor recovery is actually owned by a
             # live monitor (not merely hoped for): a recovery-
             # blocked FAILED will respawn under the same restart
@@ -9349,7 +9410,66 @@ class SidecarSupervisor:
                 proc.stdin.close()
         except OSError:
             pass
-        if self._process_group_standing(proc):
+        # Clean-candidate confirm (261B): 212B-260B
+        # confirmed the group, signal pre-pin,
+        # capture-success, descendant verdict,
+        # survivors-all-dead, fully-stopped, startup,
+        # failed-orphan, cleanup and orphan handoff
+        # retire gates, successor, monitor FAILED
+        # orphan, monitor cleanup+STOPPED, monitor
+        # FAILED cleanup landing, blocked resume,
+        # cleanup landing confirm window, orphan aux,
+        # cleanup still-owed, stop still-owed, monitor
+        # loop-top retire, cleanup handoff terminal,
+        # monitor death, spawn-abort, stop clean,
+        # cleanup monitor start, orphan reaper start,
+        # orphan reap pass, supervised-tree capture
+        # pass, blocked-survivor reap pass, stop
+        # early-return, interrupted-stop terminal,
+        # interrupted-install terminal, stop reap
+        # tick, manual-start owner tick, probe-health
+        # reap tick, restart owner tick, restart
+        # spawn-failure survivor, signal-pass
+        # descendant, survivor-prune, containment-
+        # clear, install-fence, containment-stand,
+        # wait group-dead, shutdown drain graceful
+        # and sweep, restart entry sweep, promotion,
+        # stop prune held and capture loop exit clean
+        # candidates, but this kill -- the authority
+        # every containment, install-fence,
+        # drain-escalation and reap face lands on --
+        # still took one standing read as the whole
+        # candidate set: a first clean read skipped
+        # the SIGKILL sweep at once, and the terminal
+        # read at most reported not-killed without
+        # ever signalling what it found. Descendant
+        # capture registration runs concurrently on
+        # its own lock (cadence loop, verdict refresh,
+        # pre-signal capture), so a live setsid
+        # descendant could register in the captured
+        # set after that read answered clean and
+        # before the kill landed; this pass never
+        # signalled it and only a later cadence /
+        # cleanup retry owned it. A clean candidate
+        # confirms with a second standing read before
+        # the sweep is skipped (the 251B-260B double
+        # read), and the terminal clean candidate
+        # confirms the same way: a proven live
+        # confirm-only descendant enters the SIGKILL
+        # sweep and is killed in this same pass
+        # (identity-verified captured set only, so a
+        # serving sibling is never touched), a failed
+        # confirm verdict is doubt and reads standing
+        # on the 185B terms (the sweep still goes
+        # out, the wait re-measures to its deadline,
+        # the terminal verdict reports not-killed),
+        # and a dead or reused-pid confirm-only entry
+        # doubts nothing, so a truly dead tree still
+        # reports killed and an innocent reused pid
+        # is never signalled. BaseException
+        # propagates.
+        if (self._process_group_standing(proc)
+                or self._process_group_standing(proc)):
             # Whole group, not just the child: grandchildren the
             # sidecar spawned must not survive the kill as orphans.
             self._signal_process_group(proc, _SIGKILL)
@@ -9360,7 +9480,8 @@ class SidecarSupervisor:
                         "shutdown_reap_tick", None)):
                 logger.error(
                     "sidecar pid=%s did not die after kill", proc.pid)
-        return not self._process_group_standing(proc)
+        return not self._process_group_standing(proc) \
+            and not self._process_group_standing(proc)
 
     # -- survivor reaping / bounded health (29B) ----------------------
 

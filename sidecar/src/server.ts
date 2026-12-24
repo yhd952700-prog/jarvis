@@ -264,6 +264,8 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchNoWindowFlags } from "./no-window-flags-judgement.ts";
+import { dispatchListenerRemove } from "./listener-remove-judgement.ts";
 import { dispatchAlertSinks } from "./alert-sinks-judgement.ts";
 import { dispatchStopLog } from "./stop-log-judgement.ts";
 import { dispatchWindowIcon } from "./window-icon-judgement.ts";
@@ -800,6 +802,8 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "desktop.no_window_flags":
+    case "listeners.remove":
     case "alerts.sinks":
     case "gateway.stop_log":
     case "window.icon":
@@ -2139,6 +2143,18 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "desktop.no_window_flags"
+                                            ? dispatchNoWindowFlags({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "listeners.remove"
+                                            ? dispatchListenerRemove({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

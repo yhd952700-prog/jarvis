@@ -15,4 +15,7 @@ paths = [
 regexes = [
   '''AKIAFAKEFAKEFAKEFAKE''',
   '''(?i)(example|placeholder|changeme|your[-_ ]?(api[-_ ]?)?key)''',
+  # Pinned paperclip upstream commit hash in dual-engine registry rows (not a secret);
+  # baseline fingerprints are line-based and shift every dual batch.
+  '''76e93e69032b5e95ea6023fbfba7c8f02b5ffb77''',
 ]

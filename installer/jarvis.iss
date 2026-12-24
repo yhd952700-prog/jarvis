@@ -4200,6 +4200,49 @@ begin
       '\\DisplayFusion') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\Stardock\Fences') or
+    { BIM建筑信息模型工具数据根精确同拒（第二百六十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Autodesk\Revit（各版本 Revit.ini、
+      快捷键与插件）、%APPDATA%\Graphisoft
+      （Archicad 偏好、工作环境与 Teamwork 缓存）、
+      %APPDATA%\Nemetschek\Vectorworks（各版本库、
+      插件、设置与工作区）与 %LOCALAPPDATA%\
+      Trimble\Tekla Structures（各版本 user.ini、
+      选项与功能区定制）本身三面零覆盖——卸载
+      递归删连带删设置、快捷键、插件、偏好、工作
+      环境、库、工作区与定制，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Autodesk\Revit') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Graphisoft') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Nemetschek\Vectorworks') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Trimble\Tekla Structures') or
+    { UI原型设计工具数据根精确同拒（第二百六十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Figma（桌面版 Desktop/
+      DesktopProfile 缓存与会话）、
+      %LOCALAPPDATA%\Axure（本地设置与各版本
+      自动保存项目备份）、%APPDATA%\Balsamiq\
+      Balsamiq Wireframes（Support Folder 项目
+      备份 LocalFiles/UnsavedFiles）与
+      %LOCALAPPDATA%\Justinmind（Default 日志
+      与工作区配置）本身三面零覆盖——卸载
+      递归删连带删缓存、会话、设置、自动保存
+      备份、项目备份与工作区配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Figma') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Axure') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Balsamiq\Balsamiq Wireframes') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Justinmind') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6600,6 +6643,49 @@ begin
       '\\DisplayFusion') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\Stardock\Fences') or
+    { BIM建筑信息模型工具数据根精确同拒（第二百六十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Autodesk\Revit（各版本 Revit.ini、
+      快捷键与插件）、%APPDATA%\Graphisoft
+      （Archicad 偏好、工作环境与 Teamwork 缓存）、
+      %APPDATA%\Nemetschek\Vectorworks（各版本库、
+      插件、设置与工作区）与 %LOCALAPPDATA%\
+      Trimble\Tekla Structures（各版本 user.ini、
+      选项与功能区定制）本身三面零覆盖——卸载
+      递归删连带删设置、快捷键、插件、偏好、工作
+      环境、库、工作区与定制，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Autodesk\Revit') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Graphisoft') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Nemetschek\Vectorworks') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Trimble\Tekla Structures') or
+    { UI原型设计工具数据根精确同拒（第二百六十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Figma（桌面版 Desktop/
+      DesktopProfile 缓存与会话）、
+      %LOCALAPPDATA%\Axure（本地设置与各版本
+      自动保存项目备份）、%APPDATA%\Balsamiq\
+      Balsamiq Wireframes（Support Folder 项目
+      备份 LocalFiles/UnsavedFiles）与
+      %LOCALAPPDATA%\Justinmind（Default 日志
+      与工作区配置）本身三面零覆盖——卸载
+      递归删连带删缓存、会话、设置、自动保存
+      备份、项目备份与工作区配置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Figma') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Axure') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Balsamiq\Balsamiq Wireframes') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Justinmind') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

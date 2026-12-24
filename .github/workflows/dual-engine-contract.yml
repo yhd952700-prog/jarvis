@@ -81,6 +81,8 @@ on:
       - "src/common/forecast.py"
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
+      - "src/desktop/_platform.py"
+      - "src/common/listeners.py"
       - "src/observability/alerts/sinks.py"
       - "src/desktop/stop_log.py"
       - "src/desktop/window_icon.py"
@@ -414,6 +416,8 @@ on:
       - "src/common/forecast.py"
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
+      - "src/desktop/_platform.py"
+      - "src/common/listeners.py"
       - "src/observability/alerts/sinks.py"
       - "src/desktop/stop_log.py"
       - "src/desktop/window_icon.py"
@@ -961,6 +965,8 @@ jobs:
             tests/test_dual_engine_computer_status.py \
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
+            tests/test_dual_engine_no_window_flags.py \
+            tests/test_dual_engine_listener_remove.py \
             tests/test_dual_engine_alert_sinks.py \
             tests/test_dual_engine_stop_log.py \
             tests/test_dual_engine_window_icon.py \

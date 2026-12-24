@@ -1025,6 +1025,8 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-connections-status-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-connections-status-judgement'),
     ('rakazo-computer-status-judgement', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-computer-status-judgement'),
     ('paperclip-skill-library-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-skill-library-judgement'),
+    ('paperclip-no-window-flags-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-no-window-flags-judgement'),
+    ('paperclip-listener-remove-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-listener-remove-judgement'),
     ('paperclip-alert-sinks-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-alert-sinks-judgement'),
     ('paperclip-stop-log-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-stop-log-judgement'),
     ('paperclip-window-icon-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-window-icon-judgement'),

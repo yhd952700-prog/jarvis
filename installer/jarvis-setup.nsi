@@ -2261,6 +2261,43 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Stardock\Fences"
     StrCpy $R0 1
   ${EndIf}
+  ; BIM建筑信息模型工具数据根精确同拒（第二百六十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Autodesk\Revit（各版本 Revit.ini、快捷键
+  ; 与插件）、$R3\Graphisoft（Archicad 偏好、工作
+  ; 环境与 Teamwork 缓存）、$R3\Nemetschek\
+  ; Vectorworks（各版本库、插件、设置与工作区）与
+  ; $R4\Trimble\Tekla Structures（各版本 user.ini、
+  ; 选项与功能区定制）本身三面零覆盖——卸载
+  ; RMDir /r 连带删设置、快捷键、插件、偏好、工作
+  ; 环境、库、工作区与定制，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Autodesk\Revit"
+  ${OrIf} ${DIR} == "$R3\Graphisoft"
+  ${OrIf} ${DIR} == "$R3\Nemetschek\Vectorworks"
+  ${OrIf} ${DIR} == "$R4\Trimble\Tekla Structures"
+    StrCpy $R0 1
+  ${EndIf}
+  ; UI原型设计工具数据根精确同拒（第二百六十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Figma（桌面版 Desktop/DesktopProfile
+  ; 缓存与会话）、$R4\Axure（本地设置与各版本
+  ; 自动保存项目备份）、$R3\Balsamiq\
+  ; Balsamiq Wireframes（Support Folder 项目
+  ; 备份 LocalFiles/UnsavedFiles）与
+  ; $R4\Justinmind（Default 日志与工作区配置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删缓存、
+  ; 会话、设置、自动保存备份、项目备份与工作区
+  ; 配置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Figma"
+  ${OrIf} ${DIR} == "$R4\Axure"
+  ${OrIf} ${DIR} == "$R3\Balsamiq\Balsamiq Wireframes"
+  ${OrIf} ${DIR} == "$R4\Justinmind"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

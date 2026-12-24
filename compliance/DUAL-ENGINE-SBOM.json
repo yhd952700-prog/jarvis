@@ -3712,6 +3712,36 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/desktop/_platform.py Python judgement deleted (no-window-flags verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, flag value and exception text never cross IPC, os.name/equality/truthiness and CREATE_NO_WINDOW getattr probes stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-no-window-flags-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS no-window-flags judgement preserved (nt returns CREATE_NO_WINDOW or 0 default, non-nt returns 0 without probing subprocess, flag returned as-is, probe exceptions/BaseException propagate, old probe order; os.name/equality/truthiness and CREATE_NO_WINDOW getattr probes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/no-window-flags-judgement.ts (IPC desktop.no_window_flags; Python adapter src/dual_engine/no_window_flags_judgement.py + src/desktop/_platform.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-no-window-flags-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/common/listeners.py Python judgement deleted (listener-remove verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, callback, list contents and exception text never cross IPC, _listeners/remove attribute and remove-call probes stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-listener-remove-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS listener-remove judgement preserved (removed True, ValueError including subclasses False, other exceptions/BaseException propagate, old probe order; _listeners/remove attribute and remove-call probes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/listener-remove-judgement.ts (IPC listeners.remove; Python adapter src/dual_engine/listener_remove_judgement.py + src/common/listeners.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-listener-remove-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/observability/alerts/sinks.py Python judgement deleted (alert-sinks verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, alert content, channel URLs, sink objects and exception text never cross IPC, ConsoleLogSink/configured_channels/AppriseSink/iteration/send/logger probes stay Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

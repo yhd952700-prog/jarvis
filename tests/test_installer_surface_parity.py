@@ -19157,3 +19157,213 @@ def test_desktop_wallpaper_widget_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，桌面壁纸与桌面"
         "小部件工具数据根数据目录被绕过")
+
+
+def test_bim_tool_data_roots_rejected_all_faces() -> None:
+    """261C: BIM building information modelling tool data roots.
+
+    %APPDATA%\\Autodesk\\Revit (per-release Revit.ini,
+    keyboard shortcuts and addins), %APPDATA%\\Graphisoft
+    (Archicad preferences, work environment and Teamwork
+    cache), %APPDATA%\\Nemetschek\\Vectorworks (per-version
+    libraries, plug-ins, settings and workspaces) and
+    %LOCALAPPDATA%\\Trimble\\Tekla Structures (per-version
+    user.ini, options and ribbon customisations) are in no
+    exact set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes settings,
+    shortcuts, addins, preferences, work environment,
+    libraries, plug-ins, workspaces and customisations,
+    with no recovery.
+    Reject exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百六十一批 C" in text, (
+            f"{face} BIM建筑信息模型工具数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\autodesk\\revit",
+        "c:\\users\\u\\appdata\\roaming\\graphisoft",
+        "c:\\users\\u\\appdata\\roaming\\nemetschek\\vectorworks",
+        "c:\\users\\u\\appdata\\local\\trimble\\tekla structures",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\Autodesk\\Revit")
+    assert is_root(roaming + "\\Graphisoft\\")
+    assert is_root(roaming + "\\Nemetschek\\Vectorworks")
+    assert is_root(local + "\\Trimble\\Tekla Structures")
+    assert not is_root(roaming + "\\Autodesk\\Revit\\JarvisData")
+    assert not is_root(roaming + "\\Graphisoft\\JarvisData")
+    assert not is_root("D:\\Revit")
+    assert not is_root("D:\\Graphisoft")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Autodesk\\Revit"),
+        ("{userappdata}", "Graphisoft"),
+        ("{userappdata}", "Nemetschek\\Vectorworks"),
+        ("{localappdata}", "Trimble\\Tekla Structures"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺BIM建筑信息模型"
+                f"工具数据根{const} {leaf}")
+        assert "BIM建筑信息模型工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Autodesk\\Revit"),
+        ("APPDATA", "Graphisoft"),
+        ("APPDATA", "Nemetschek\\Vectorworks"),
+        ("LOCALAPPDATA", "Trimble\\Tekla Structures"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺BIM建筑信息模型"
+                f"工具数据根{env} {leaf}")
+        assert "BIM建筑信息模型工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百六十一批 C" in macro
+    for var, leaf in (
+            ("$R3", "Autodesk\\Revit"),
+            ("$R3", "Graphisoft"),
+            ("$R3", "Nemetschek\\Vectorworks"),
+            ("$R4", "Trimble\\Tekla Structures")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI BIM建筑信息模型工具数据根宏缺 "
+            f"{var} {leaf}")
+    assert "BIM建筑信息模型工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，BIM建筑信息模型"
+        "工具数据根数据目录被绕过")
+
+
+def test_ui_prototyping_tool_data_roots_rejected_all_faces() -> None:
+    """262C: UI prototyping tool data roots.
+
+    %APPDATA%\\Figma (desktop Desktop/DesktopProfile
+    cache and session), %LOCALAPPDATA%\\Axure (local
+    settings and per-version autosaved project backups),
+    %APPDATA%\\Balsamiq\\Balsamiq Wireframes (support
+    folder LocalFiles/UnsavedFiles project backups) and
+    %LOCALAPPDATA%\\Justinmind (Default logs and
+    workspace configuration) are in no exact set on any
+    face. Chosen as program, data or backup dir,
+    recursive deletion removes cache, session, settings,
+    autosaved backups, project backups and workspace
+    configuration, with no recovery.
+    Reject exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百六十二批 C" in text, (
+            f"{face} UI原型设计工具数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\figma",
+        "c:\\users\\u\\appdata\\local\\axure",
+        "c:\\users\\u\\appdata\\roaming\\balsamiq"
+        "\\balsamiq wireframes",
+        "c:\\users\\u\\appdata\\local\\justinmind",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\Figma")
+    assert is_root(local + "\\Axure\\")
+    assert is_root(roaming + "\\Balsamiq\\Balsamiq Wireframes")
+    assert is_root(local + "\\Justinmind")
+    assert not is_root(roaming + "\\Figma\\JarvisData")
+    assert not is_root(local + "\\Axure\\JarvisData")
+    assert not is_root("D:\\Figma")
+    assert not is_root("D:\\Axure")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Figma"),
+        ("{localappdata}", "Axure"),
+        ("{userappdata}", "Balsamiq\\Balsamiq Wireframes"),
+        ("{localappdata}", "Justinmind"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺UI原型设计"
+                f"工具数据根{const} {leaf}")
+        assert "UI原型设计工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Figma"),
+        ("LOCALAPPDATA", "Axure"),
+        ("APPDATA", "Balsamiq\\Balsamiq Wireframes"),
+        ("LOCALAPPDATA", "Justinmind"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺UI原型设计"
+                f"工具数据根{env} {leaf}")
+        assert "UI原型设计工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百六十二批 C" in macro
+    for var, leaf in (
+            ("$R3", "Figma"),
+            ("$R4", "Axure"),
+            ("$R3", "Balsamiq\\Balsamiq Wireframes"),
+            ("$R4", "Justinmind")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI UI原型设计工具数据根宏缺 "
+            f"{var} {leaf}")
+    assert "UI原型设计工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，UI原型设计"
+        "工具数据根数据目录被绕过")

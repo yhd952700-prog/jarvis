@@ -1822,6 +1822,36 @@ function Assert-SafeInstallDir([string]$Path) {
   # 壁纸、历史、快照与备份，再无恢复。
   # 精确相等即拒；专用子目录（Rainmeter\JarvisData）
   # 与普通同名目录照常放行。
+  # BIM建筑信息模型工具数据根精确同拒（第二百六十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 260C 拒桌面壁纸与桌面小部件工具数据根，但 BIM
+  # 建筑信息模型工具数据根 %APPDATA%\Autodesk\Revit
+  # （各版本 Revit.ini、快捷键与插件）、
+  # %APPDATA%\Graphisoft（Archicad 偏好、工作环境
+  # 与 Teamwork 缓存）、%APPDATA%\Nemetschek\
+  # Vectorworks（各版本库、插件、设置与工作区）与
+  # %LOCALAPPDATA%\Trimble\Tekla Structures（各版本
+  # user.ini、选项与功能区定制）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删设置、快捷键、插件、偏好、工作
+  # 环境、库、工作区与定制，再无恢复。
+  # 精确相等即拒；专用子目录（Graphisoft\JarvisData）
+  # 与普通同名目录照常放行。
+  # UI原型设计工具数据根精确同拒（第二百六十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 261C 拒 BIM 建筑信息模型工具数据根，但 UI
+  # 原型设计工具数据根 %APPDATA%\Figma（桌面版
+  # Desktop/DesktopProfile 缓存与会话）、
+  # %LOCALAPPDATA%\Axure（本地设置与各版本自动
+  # 保存项目备份）、%APPDATA%\Balsamiq\
+  # Balsamiq Wireframes（Support Folder 项目备份
+  # LocalFiles/UnsavedFiles）与 %LOCALAPPDATA%\
+  # Justinmind（Default 日志与工作区配置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删缓存、会话、设置、
+  # 自动保存备份、项目备份与工作区配置，再无恢复。
+  # 精确相等即拒；专用子目录（Figma\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2318,7 +2348,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Rainmeter" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Lively Wallpaper" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DisplayFusion" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Stardock\Fences" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Stardock\Fences" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Autodesk\Revit" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Graphisoft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Nemetschek\Vectorworks" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Trimble\Tekla Structures" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Figma" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Axure" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Balsamiq\Balsamiq Wireframes" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Justinmind" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -4188,6 +4226,36 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 壁纸、历史、快照与备份，再无恢复。
   # 精确相等即拒；专用子目录（Rainmeter\JarvisData）
   # 与普通同名目录照常放行。
+  # BIM建筑信息模型工具数据根精确同拒（第二百六十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 260C 拒桌面壁纸与桌面小部件工具数据根，但 BIM
+  # 建筑信息模型工具数据根 %APPDATA%\Autodesk\Revit
+  # （各版本 Revit.ini、快捷键与插件）、
+  # %APPDATA%\Graphisoft（Archicad 偏好、工作环境
+  # 与 Teamwork 缓存）、%APPDATA%\Nemetschek\
+  # Vectorworks（各版本库、插件、设置与工作区）与
+  # %LOCALAPPDATA%\Trimble\Tekla Structures（各版本
+  # user.ini、选项与功能区定制）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删设置、快捷键、插件、偏好、工作
+  # 环境、库、工作区与定制，再无恢复。
+  # 精确相等即拒；专用子目录（Graphisoft\JarvisData）
+  # 与普通同名目录照常放行。
+  # UI原型设计工具数据根精确同拒（第二百六十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 261C 拒 BIM 建筑信息模型工具数据根，但 UI
+  # 原型设计工具数据根 %APPDATA%\Figma（桌面版
+  # Desktop/DesktopProfile 缓存与会话）、
+  # %LOCALAPPDATA%\Axure（本地设置与各版本自动
+  # 保存项目备份）、%APPDATA%\Balsamiq\
+  # Balsamiq Wireframes（Support Folder 项目备份
+  # LocalFiles/UnsavedFiles）与 %LOCALAPPDATA%\
+  # Justinmind（Default 日志与工作区配置）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删缓存、会话、设置、
+  # 自动保存备份、项目备份与工作区配置，再无恢复。
+  # 精确相等即拒；专用子目录（Figma\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4684,7 +4752,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Rainmeter" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Lively Wallpaper" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DisplayFusion" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Stardock\Fences" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Stardock\Fences" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Autodesk\Revit" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Graphisoft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Nemetschek\Vectorworks" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Trimble\Tekla Structures" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Figma" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Axure" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Balsamiq\Balsamiq Wireframes" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Justinmind" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

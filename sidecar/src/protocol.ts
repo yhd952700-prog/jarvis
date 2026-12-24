@@ -416,6 +416,8 @@ export const METHOD_SCHEMAS: Record<
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
+  "desktop.no_window_flags": opMethod(1),
+  "listeners.remove": opMethod(1),
   "alerts.sinks": opMethod(1),
   "gateway.stop_log": opMethod(1),
   "window.icon": opMethod(1),

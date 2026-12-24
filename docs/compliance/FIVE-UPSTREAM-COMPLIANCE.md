@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `b127361d9df4d4fd1b29854d39f0dcab`, 187383 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `cb7e4d9925be3ed402b7d964f48d6dbe`, 188554 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,28 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/no-window-flags-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC desktop.no_window_flags
+  under the global_legacy envelope (payload
+  space_id/no_window_flags_space_id cross-space claim
+  refused); JARVIS no-window-flags-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- sidecar/src/listener-remove-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC listeners.remove
+  under the global_legacy envelope (payload
+  space_id/listener_remove_space_id cross-space claim
+  refused); JARVIS listener-remove-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/alert-sinks-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5388,7 +5410,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `66e7b737c63082cb11b275abe4f5c96e`, 466096 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2aaa85e16d20d4fb6cc7b40bbd29b2da`, 470299 bytes, verbatim)
 
 ````json
 {
@@ -10459,6 +10481,52 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated no-window-flags verdict)",
+              "jarvis_path": "src/dual_engine/no_window_flags_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/no_window_flags_judgement.py",
+                        "sidecar/src/no-window-flags-judgement.ts",
+                        "src/desktop/_platform.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 262nd batch A (2026-12-24): no-window-flags verdicts (only os.name == nt returns subprocess.CREATE_NO_WINDOW or the 0 missing-attribute default, non-nt returns 0 without probing subprocess, flag value returned as-is, probe exceptions/BaseException propagate) moved to TS sole authority sidecar/src/no-window-flags-judgement.ts (IPC desktop.no_window_flags, global_legacy envelope); Python judgement in src/desktop/_platform.py deleted, adapter probes in old order and extracts typed facts only (is_nt boolean, outcome enum and probe error stage), flag value and exception text never cross IPC and are refilled locally, os.name/equality/truthiness and CREATE_NO_WINDOW getattr probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/no-window-flags-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/desktop/_platform.py"
+              ],
+              "wiring_status": "wired default on: no-window-flags judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated listener-remove verdict)",
+              "jarvis_path": "src/dual_engine/listener_remove_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/listener_remove_judgement.py",
+                        "sidecar/src/listener-remove-judgement.ts",
+                        "src/common/listeners.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 261st batch A (2026-12-24): listener-remove verdicts (removed returns True, ValueError including subclasses returns False, any other exception or BaseException propagates) moved to TS sole authority sidecar/src/listener-remove-judgement.ts (IPC listeners.remove, global_legacy envelope); Python judgement in src/common/listeners.py deleted, adapter probes in old order and extracts typed facts only (outcome enum, ValueError classification boolean and probe error stage), callback, list contents and exception text never cross IPC and are refilled locally, _listeners/remove attribute and remove-call probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/listener-remove-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/common/listeners.py"
+              ],
+              "wiring_status": "wired default on: listener-remove judgement"
     },
     {
               "dependencies_introduced": [],
