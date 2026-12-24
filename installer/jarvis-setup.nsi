@@ -1879,6 +1879,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R7\Brady Corp"
     StrCpy $R0 1
   ${EndIf}
+  ; 激光雕刻与CNC加工工具数据根精确同拒（第二百三十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\LightBurn（LightBurn 偏好与设备配置档）、
+  ; $R3\xTool Creative Space（XCS 缓存与 Local
+  ; Storage）、$R7\Vectric（VCarve 应用数据、刀具
+  ; 数据库与后处理器）与 $R3\gSender（gSender
+  ; 配置与日志）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删偏好、设备配置档、刀具数据库、后处理器
+  ; 与机器配置，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\LightBurn"
+  ${OrIf} ${DIR} == "$R3\xTool Creative Space"
+  ${OrIf} ${DIR} == "$R7\Vectric"
+  ${OrIf} ${DIR} == "$R3\gSender"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

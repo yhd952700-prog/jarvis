@@ -3734,6 +3734,26 @@ begin
       '\Zebra Technologies') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\Brady Corp') or
+    { 激光雕刻与CNC加工工具数据根精确同拒（第二百三十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\LightBurn（LightBurn 偏好与
+      设备配置档）、%APPDATA%\xTool Creative Space
+      （XCS 缓存与 Local Storage）、
+      %PROGRAMDATA%\Vectric（VCarve 应用数据、刀具
+      数据库与后处理器）与 %APPDATA%\gSender
+      （gSender 配置与日志）本身三面零覆盖——卸载
+      递归删连带删偏好、设备配置档、刀具数据库、
+      后处理器与机器配置，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LightBurn') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\xTool Creative Space') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Vectric') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\gSender') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5668,6 +5688,26 @@ begin
       '\Zebra Technologies') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\Brady Corp') or
+    { 激光雕刻与CNC加工工具数据根精确同拒（第二百三十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\LightBurn（LightBurn 偏好与
+      设备配置档）、%APPDATA%\xTool Creative Space
+      （XCS 缓存与 Local Storage）、
+      %PROGRAMDATA%\Vectric（VCarve 应用数据、刀具
+      数据库与后处理器）与 %APPDATA%\gSender
+      （gSender 配置与日志）本身三面零覆盖——卸载
+      递归删连带删偏好、设备配置档、刀具数据库、
+      后处理器与机器配置，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LightBurn') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\xTool Creative Space') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Vectric') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\gSender') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

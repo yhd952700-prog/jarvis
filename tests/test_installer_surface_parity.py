@@ -16631,3 +16631,107 @@ def test_label_printing_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，标签打印工具"
         "数据根数据目录被绕过")
+
+
+def test_laser_cnc_tool_data_roots_rejected_all_faces() -> None:
+    """237C: laser engraving and CNC tool data roots.
+
+    %LOCALAPPDATA%\\LightBurn (LightBurn preferences
+    and device profiles), %APPDATA%\\xTool Creative
+    Space (XCS cache and Local Storage),
+    %PROGRAMDATA%\\Vectric (VCarve application data,
+    tool database and postprocessors) and
+    %APPDATA%\\gSender (gSender config and logs) are
+    in no exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion removes
+    preferences, device profiles, tool databases,
+    postprocessors and machine config, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百三十七批 C" in text, (
+            f"{face} 激光雕刻与CNC加工工具数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\lightburn",
+        "c:\\users\\u\\appdata\\roaming\\xtool creative space",
+        "c:\\programdata\\vectric",
+        "c:\\users\\u\\appdata\\roaming\\gsender",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    program_data = "C:\\ProgramData"
+    assert is_root(local + "\\LightBurn")
+    assert is_root(roaming + "\\xTool Creative Space\\")
+    assert is_root(program_data + "\\Vectric")
+    assert is_root(roaming + "\\gSender")
+    assert not is_root(local + "\\LightBurn\\JarvisData")
+    assert not is_root(program_data + "\\Vectric\\JarvisData")
+    assert not is_root("D:\\LightBurn")
+    assert not is_root("D:\\Vectric")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "LightBurn"),
+        ("{userappdata}", "xTool Creative Space"),
+        ("{commonappdata}", "Vectric"),
+        ("{userappdata}", "gSender"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺激光雕刻与CNC加工"
+                f"工具数据根 {const} {leaf}")
+        assert "激光雕刻与CNC加工工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("LOCALAPPDATA", "LightBurn"),
+        ("APPDATA", "xTool Creative Space"),
+        ("ProgramData", "Vectric"),
+        ("APPDATA", "gSender"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺激光雕刻与CNC加工"
+                f"工具数据根 {env} {leaf}")
+        assert "激光雕刻与CNC加工工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百三十七批 C" in macro
+    for var, leaf in (
+            ("$R4", "LightBurn"),
+            ("$R3", "xTool Creative Space"),
+            ("$R7", "Vectric"),
+            ("$R3", "gSender")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 激光雕刻与CNC加工工具数据根宏缺 "
+            f"{var} {leaf}")
+    assert "激光雕刻与CNC加工工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，激光雕刻与CNC加工"
+        "工具数据根数据目录被绕过")

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8e38bfb431159b59287fa3ba58b1dc89`, 173533 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6e5072ffebf075402aff3f1333357203`, 174099 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/text-decode-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC text.decode
+  under the global_legacy envelope
+  (payload space_id/text_decode_space_id cross-space claim
+  refused); JARVIS text-decode-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/life-care-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5103,7 +5115,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f5f07c71531fc585c045311d4943ee95`, 419152 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `86a291d1af81578e13657283750b9b44`, 420888 bytes, verbatim)
 
 ````json
 {
@@ -10174,6 +10186,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated text decode verdict)",
+          "jarvis_path": "src/dual_engine/text_decode_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/text_decode_judgement.py",
+                "sidecar/src/text-decode-judgement.ts",
+                "src/common/text_decode.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 237th batch A (2026-12-23): text decode verdicts moved to TS sole authority sidecar/src/text-decode-judgement.ts (IPC text.decode, global_legacy envelope); Python judgement in src/common/text_decode.py deleted, adapter probes in old order and extracts typed facts only, raw bytes/decoded text/detected encoding name never cross IPC and are refilled locally, charset-normalizer detection and codec decodes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/text-decode-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/text_decode.py"
+          ],
+          "wiring_status": "wired default on: text decode judgement"
     },
     {
           "dependencies_introduced": [],

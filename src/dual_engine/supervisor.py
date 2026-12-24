@@ -9250,7 +9250,65 @@ class SidecarSupervisor:
                     and self._monitor.is_alive()):
                 return False
         if not any(self._survivor_alive(c) for c in survivors):
-            return False
+            # Clean-candidate confirm (237B): 212B-236B
+            # confirmed the group, signal, capture,
+            # descendant, survivors-all-dead,
+            # fully-stopped, startup, failed-orphan,
+            # cleanup and orphan handoff synchronous
+            # retire gates, successor, monitor FAILED
+            # orphan, monitor cleanup+STOPPED, monitor
+            # FAILED cleanup landing, blocked resume,
+            # cleanup landing confirm window, orphan
+            # aux, cleanup still-owed, stop still-owed,
+            # monitor loop-top retire, cleanup handoff
+            # terminal landing, monitor death landing,
+            # spawn-abort landing, stop clean landing
+            # and cleanup monitor start clean
+            # candidates, but this orphan reaper start
+            # gate still took one registry snapshot as
+            # the whole candidate set and returned False
+            # -- no reaper stood -- on its clean verdict
+            # alone. Registration runs concurrently
+            # (containment survivor appends), so a live
+            # orphan could register after that snapshot
+            # and before the clean answer landed; the
+            # gate itself then reported no orphan to
+            # reap beside the serving child and only a
+            # caller's re-measure stood between it and
+            # an ownerless orphan. A clean candidate
+            # confirms with a second registry read and
+            # judges only the candidates that read alone
+            # shows, on the same terms as the first: a
+            # proven live new candidate stands the
+            # orphan reaper below, which reaps it
+            # without touching the serving child, a
+            # failed confirm verdict is doubt and reads
+            # standing on the 176B terms, and a dead
+            # new candidate doubts nothing, so the gate
+            # still stands down once the tree is truly
+            # dead. The confirm read re-checks the
+            # fence: a generation / emergency / monitor
+            # fence that moved meanwhile is the
+            # superseding actor's ownership, never a
+            # reason to stand this reaper beside it.
+            # Held candidates cannot revive between the
+            # reads: a dead candidate's tree cannot
+            # spawn, and its pump handles were fixed
+            # before it could stand in the registry.
+            # BaseException propagates.
+            with self._lock:
+                if (generation != self._generation
+                        or self._emergency_stopped
+                        or (self._monitor is not None
+                            and self._monitor.is_alive())):
+                    return False
+                confirm = list(self._survivors)
+            held = {id(c) for c in survivors}
+            if not any(
+                    self._survivor_standing(candidate)
+                    for candidate in confirm
+                    if id(candidate) not in held):
+                return False
         # Registration and start share the cleanup try
         # (113B cleanup-monitor twin): a Ctrl-C between the
         # pointer landing and the start would leave it

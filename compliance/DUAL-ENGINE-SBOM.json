@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/common/text_decode.py Python judgement deleted (text decode verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, raw bytes/decoded text/detected encoding name never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-text-decode-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS text-decode judgement preserved (empty input, UTF-16 BOM strict decode, utf-8-sig priority, 32-byte and chaos-0.1 detection trust gate, GB18030 legacy fallback, fail-closed refusal; charset-normalizer detection and codec decodes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/text-decode-judgement.ts (IPC text.decode; Python adapter src/dual_engine/text_decode_judgement.py + src/common/text_decode.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-text-decode-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/life/care.py Python judgement deleted (life care verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, names/relations/date text/space and person ids never cross IPC, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",
