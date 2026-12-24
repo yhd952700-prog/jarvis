@@ -1737,6 +1737,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 删配置、转写、生词本、词库与学习数据，再无恢复。
   # 精确相等即拒；专用子目录（GoldenDict\JarvisData）
   # 与普通同名目录照常放行。
+  # 统计分析软件数据根精确同拒（第二百五十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 254C 拒词典翻译软件数据根，但统计分析软件
+  # 数据根 %LOCALAPPDATA%\RStudio（RStudio 内部状态、
+  # 打开文档、未保存源文件与日志）、%APPDATA%\IBM\
+  # SPSS Statistics（SPSS Statistics 用户偏好与已装
+  # 扩展）、%LOCALAPPDATA%\OriginLab（Origin 已装应用、
+  # 模板与定制数据）与 %APPDATA%\GraphPad Software\
+  # Prism（Prism 偏好、配色方案、自定义方程与日志）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删状态、未保存源文件、偏好、
+  # 扩展、应用、模板、方程与日志，再无恢复。
+  # 精确相等即拒；专用子目录（RStudio\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2209,7 +2223,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "GoldenDict" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DeepL Voice" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Yodao\DeskDict" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Francochinois\eudic" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Francochinois\eudic" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RStudio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IBM\SPSS Statistics" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OriginLab" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GraphPad Software\Prism" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3994,6 +4012,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 删配置、转写、生词本、词库与学习数据，再无恢复。
   # 精确相等即拒；专用子目录（GoldenDict\JarvisData）
   # 与普通同名目录照常放行。
+  # 统计分析软件数据根精确同拒（第二百五十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 254C 拒词典翻译软件数据根，但统计分析软件
+  # 数据根 %LOCALAPPDATA%\RStudio（RStudio 内部状态、
+  # 打开文档、未保存源文件与日志）、%APPDATA%\IBM\
+  # SPSS Statistics（SPSS Statistics 用户偏好与已装
+  # 扩展）、%LOCALAPPDATA%\OriginLab（Origin 已装应用、
+  # 模板与定制数据）与 %APPDATA%\GraphPad Software\
+  # Prism（Prism 偏好、配色方案、自定义方程与日志）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删状态、未保存源文件、偏好、
+  # 扩展、应用、模板、方程与日志，再无恢复。
+  # 精确相等即拒；专用子目录（RStudio\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4466,7 +4498,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "GoldenDict" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DeepL Voice" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Yodao\DeskDict" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Francochinois\eudic" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Francochinois\eudic" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RStudio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IBM\SPSS Statistics" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OriginLab" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GraphPad Software\Prism" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

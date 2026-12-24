@@ -35411,3 +35411,219 @@ def test_wait_group_dead_clean_candidate_confirms_registry(
                 proc.kill()
             with contextlib.suppress(Exception):
                 proc.wait(timeout=5)
+
+
+def test_shutdown_drain_graceful_clean_candidate_confirms_registry(
+        monkeypatch):
+    # 255B: 212B-254B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead, fully-stopped, startup,
+    # failed-orphan, cleanup and orphan handoff
+    # synchronous retire gates, successor, monitor
+    # FAILED orphan, monitor cleanup+STOPPED,
+    # monitor FAILED cleanup landing, blocked
+    # resume, cleanup landing confirm window,
+    # orphan aux, cleanup still-owed, stop
+    # still-owed, monitor loop-top retire, cleanup
+    # handoff terminal landing, monitor death
+    # landing, spawn-abort landing, stop clean
+    # landing, cleanup monitor start, orphan
+    # reaper start, orphan reap pass, supervised-
+    # tree capture pass, blocked-survivor reap
+    # pass, stop early-return, interrupted-stop
+    # terminal, interrupted-install terminal, stop
+    # reap tick, manual-start owner tick, probe-
+    # health reap tick, restart owner tick, restart
+    # spawn-failure survivor, signal-pass
+    # descendant, survivor-prune, containment-
+    # clear, install-fence, containment-stand and
+    # wait group-dead clean candidates, but the
+    # shutdown drain's graceful-exit face still
+    # took one standing read as the whole
+    # candidate set: a child that exited inside
+    # its grace with a first clean read returned
+    # shutdown-clean at once, never reaching the
+    # group sweep below. Descendant capture
+    # registration runs concurrently on its own
+    # lock (the until-stopped capture loop the
+    # shutdown itself stands), so a live setsid
+    # descendant could register in the captured
+    # set after that read answered clean and
+    # before the drain landed; the stop clean
+    # landing confirm (235B) judges only
+    # candidates its registry read alone shows,
+    # and this child is a held candidate there,
+    # so its captured set is never re-judged --
+    # the stop landed STOPPED, cleared the child
+    # and stood no cleanup reaper over the live
+    # descendant. A clean candidate confirms
+    # with a second standing read before it
+    # returns clean (the 251B-254B double read):
+    # a proven live confirm-only descendant
+    # falls through to the drain's own bounded
+    # SIGTERM/SIGKILL sweep, which signals the
+    # identity-verified captured set, a failed
+    # confirm verdict is doubt and reads
+    # standing on the 185B terms (the sweep
+    # re-measures healed, so no drain wedges),
+    # and a dead or reused-pid confirm-only
+    # entry doubts nothing, so a truly dead tree
+    # still returns clean and an innocent reused
+    # pid is never signalled. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sup = SidecarSupervisor(FAST)
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        if hook.get("root") is proc and hook.get("armed"):
+            hook["calls"] = hook.get("calls", 0) + 1
+            if hook["calls"] == 2 \
+                    and hook.get("confirm_error") is not None:
+                raise hook["confirm_error"]
+            result = real_alive(cls, proc)
+            if hook["calls"] == 1 and hook.get("late"):
+                # Concurrent capture lands the entry
+                # just after the first verdict
+                # answered, before the drain lands.
+                with SidecarSupervisor._descendant_lock:
+                    held = set(
+                        getattr(proc, "_descendants", ()))
+                    proc._descendants = (
+                        held | set(hook["late"]))
+            return result
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+
+    def dead_root():
+        root = spawn()
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        return root
+
+    def drain(root):
+        return sup._shutdown_child_drain(
+            _Child(proc=root, token="<redacted>"))
+
+    try:
+        # Concurrent-registration face: the live
+        # descendant registers after the first
+        # verdict; the confirm read keeps the
+        # drain from returning clean and its own
+        # sweep actually kills the descendant.
+        root = dead_root()
+        late = spawn()
+        hook.clear()
+        hook.update(root=root, armed=True, calls=0,
+                    late=[entry(late)])
+        assert drain(root)
+        hook.clear()
+        assert wait_until(lambda: late.poll() is not None), (
+            "drain returned clean over a live "
+            "descendant registered after its "
+            "single verdict")
+
+        # Clean face: nothing registers late; the
+        # dead tree still returns clean.
+        root = dead_root()
+        assert drain(root)
+
+        # Dead / reused confirm-only face: a dead
+        # entry and a live pid under a wrong
+        # starttime doubt nothing and the innocent
+        # reused pid is never signalled.
+        root = dead_root()
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        innocent = spawn()
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook.clear()
+        hook.update(root=root, armed=True, calls=0,
+                    late=[dead_entry, reused])
+        assert drain(root)
+        hook.clear()
+        assert innocent.poll() is None
+
+        # Confirm-failure face: the confirm verdict
+        # fails, doubt reads standing (185B) and
+        # the drain falls through to its sweep,
+        # which re-measures healed and returns
+        # clean instead of wedging.
+        root = dead_root()
+        hook.clear()
+        hook.update(
+            root=root, armed=True, calls=0,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        assert drain(root)
+        assert hook["calls"] >= 2, (
+            "drain returned clean on its single "
+            "verdict; no confirm read ran")
+        hook.clear()
+        assert drain(root)
+
+        # Interruption face: a BaseException
+        # confirm failure propagates and no clean
+        # shutdown truth lands; a healed retry
+        # then returns clean.
+        root = dead_root()
+        hook.clear()
+        hook.update(
+            root=root, armed=True, calls=0,
+            confirm_error=_ConfirmKill(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmKill):
+            drain(root)
+        hook.clear()
+        assert drain(root)
+
+        # Serving face: a live serving sibling
+        # beside the dead root is never in the
+        # captured set and stays alive through
+        # the clean drain.
+        root = dead_root()
+        serving = spawn()
+        assert drain(root)
+        assert serving.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)

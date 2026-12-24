@@ -8930,7 +8930,64 @@ class SidecarSupervisor:
                 proc.wait(timeout=min(0.05, remaining))
             except subprocess.TimeoutExpired:
                 continue
+        # Clean-candidate confirm (255B): 212B-254B
+        # confirmed the group, signal pre-pin,
+        # capture-success, descendant verdict,
+        # survivors-all-dead, fully-stopped, startup,
+        # failed-orphan, cleanup and orphan handoff
+        # synchronous retire gates, successor, monitor
+        # FAILED orphan, monitor cleanup+STOPPED,
+        # monitor FAILED cleanup landing, blocked
+        # resume, cleanup landing confirm window,
+        # orphan aux, cleanup still-owed, stop
+        # still-owed, monitor loop-top retire, cleanup
+        # handoff terminal landing, monitor death
+        # landing, spawn-abort landing, stop clean
+        # landing, cleanup monitor start, orphan
+        # reaper start, orphan reap pass, supervised-
+        # tree capture pass, blocked-survivor reap
+        # pass, stop early-return, interrupted-stop
+        # terminal, interrupted-install terminal, stop
+        # reap tick, manual-start owner tick, probe-
+        # health reap tick, restart owner tick, restart
+        # spawn-failure survivor, signal-pass
+        # descendant, survivor-prune, containment-
+        # clear, install-fence, containment-stand and
+        # wait group-dead clean candidates, but this
+        # drain's graceful-exit face still took one
+        # standing read as the whole candidate set:
+        # a child that exited inside its grace with
+        # a first clean read returned shutdown-clean
+        # at once, never reaching the group sweep
+        # below. Descendant capture registration
+        # runs concurrently on its own lock (the
+        # until-stopped capture loop the shutdown
+        # itself stands), so a live setsid descendant
+        # could register in the captured set after
+        # that read answered clean and before the
+        # drain landed; the stop clean landing
+        # confirm (235B) judges only candidates its
+        # registry read alone shows, and this child
+        # is a held candidate there, so its captured
+        # set is never re-judged -- the stop landed
+        # STOPPED, cleared the child and stood no
+        # cleanup reaper over the live descendant. A
+        # clean candidate confirms with a second
+        # standing read before it returns clean
+        # (the 251B-254B double read): a proven live
+        # confirm-only descendant falls through to
+        # the bounded SIGTERM/SIGKILL sweep below,
+        # which signals the identity-verified
+        # captured set, a failed confirm verdict is
+        # doubt and reads standing on the 185B terms
+        # (the sweep re-measures healed, so no drain
+        # wedges), and a dead or reused-pid
+        # confirm-only entry doubts nothing, so a
+        # truly dead tree still returns clean and an
+        # innocent reused pid is never signalled.
+        # BaseException propagates.
         if proc.poll() is not None \
+                and not self._process_group_standing(proc) \
                 and not self._process_group_standing(proc):
             return True
         # Child exited gracefully but a grandchild it spawned

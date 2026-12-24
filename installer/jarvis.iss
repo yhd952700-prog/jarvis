@@ -4078,6 +4078,27 @@ begin
       '\Yodao\DeskDict') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Francochinois\eudic') or
+    { 统计分析软件数据根精确同拒（第二百五十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\RStudio（RStudio 内部状态、打开
+      文档、未保存源文件与日志）、%APPDATA%\IBM\
+      SPSS Statistics（SPSS Statistics 用户偏好与已装
+      扩展）、%LOCALAPPDATA%\OriginLab（Origin 已装
+      应用、模板与定制数据）与 %APPDATA%\
+      GraphPad Software\Prism（Prism 偏好、配色方案、
+      自定义方程与日志）本身三面零覆盖——卸载递归删
+      连带删状态、未保存源文件、偏好、扩展、应用、
+      模板、方程与日志，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\RStudio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IBM\SPSS Statistics') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\OriginLab') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GraphPad Software\Prism') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6356,6 +6377,27 @@ begin
       '\Yodao\DeskDict') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Francochinois\eudic') or
+    { 统计分析软件数据根精确同拒（第二百五十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\RStudio（RStudio 内部状态、打开
+      文档、未保存源文件与日志）、%APPDATA%\IBM\
+      SPSS Statistics（SPSS Statistics 用户偏好与已装
+      扩展）、%LOCALAPPDATA%\OriginLab（Origin 已装
+      应用、模板与定制数据）与 %APPDATA%\
+      GraphPad Software\Prism（Prism 偏好、配色方案、
+      自定义方程与日志）本身三面零覆盖——卸载递归删
+      连带删状态、未保存源文件、偏好、扩展、应用、
+      模板、方程与日志，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\RStudio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IBM\SPSS Statistics') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\OriginLab') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GraphPad Software\Prism') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

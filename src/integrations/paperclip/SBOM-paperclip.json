@@ -5069,6 +5069,29 @@
     },
     {
               "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated html-text verdict)",
+              "jarvis_path": "src/dual_engine/html_text_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/html_text_judgement.py",
+                        "sidecar/src/html-text-judgement.ts",
+                        "src/common/html_text.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 255th batch A (2026-12-23): html-text verdicts (type/empty gates, lxml-missing and parse/FATAL error selection, head-first-title selection, tree-walk block assembly) moved to TS sole authority sidecar/src/html-text-judgement.ts (IPC html.text, global_legacy envelope); Python judgement in src/common/html_text.py deleted, adapter probes in old order and extracts typed facts only (booleans, tag-name hashes and text-token identities), HTML/text content/title/tag names/exception text never cross IPC and are refilled locally by token identity, lxml/tree-shape probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/html-text-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/common/html_text.py"
+              ],
+              "wiring_status": "wired default on: html-text judgement"
+    },
+    {
+              "dependencies_introduced": [],
               "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated link-header verdict)",
               "jarvis_path": "src/dual_engine/link_header_judgement.py",
               "jarvis_paths": [

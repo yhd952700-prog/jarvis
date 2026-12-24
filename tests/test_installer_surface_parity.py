@@ -18515,3 +18515,116 @@ def test_dictionary_translation_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，词典翻译软件"
         "数据根数据目录被绕过")
+
+
+def test_statistics_analysis_tool_data_roots_rejected_all_faces() -> None:
+    """255C: statistics analysis tool data roots.
+
+    %LOCALAPPDATA%\\RStudio (RStudio internal state, open
+    documents, unsaved sources and logs),
+    %APPDATA%\\IBM\\SPSS Statistics (SPSS Statistics user
+    preferences and installed extensions),
+    %LOCALAPPDATA%\\OriginLab (Origin installed apps,
+    templates and customization data) and
+    %APPDATA%\\GraphPad Software\\Prism (Prism preferences,
+    colour schemes, user-defined equations and logs) are
+    in no exact set on any face. Chosen as program, data
+    or backup dir, recursive deletion removes state,
+    unsaved sources, preferences, extensions, apps,
+    templates, equations and logs, with no recovery.
+    Reject exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百五十五批 C" in text, (
+            f"{face} 统计分析软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\rstudio",
+        "c:\\users\\u\\appdata\\roaming\\ibm\\spss statistics",
+        "c:\\users\\u\\appdata\\local\\originlab",
+        "c:\\users\\u\\appdata\\roaming\\graphpad software\\prism",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Local\\RStudio")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\IBM\\"
+        "SPSS Statistics\\")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Local\\OriginLab")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\"
+        "GraphPad Software\\Prism")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Local\\RStudio\\"
+        "JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\IBM\\"
+        "SPSS Statistics\\JarvisData")
+    assert not is_root("D:\\RStudio")
+    assert not is_root("D:\\Prism")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "RStudio"),
+        ("{userappdata}", "IBM\\SPSS Statistics"),
+        ("{localappdata}", "OriginLab"),
+        ("{userappdata}", "GraphPad Software\\Prism"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺统计分析软件"
+                f"数据根{const} {leaf}")
+        assert "统计分析软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("LOCALAPPDATA", "RStudio"),
+        ("APPDATA", "IBM\\SPSS Statistics"),
+        ("LOCALAPPDATA", "OriginLab"),
+        ("APPDATA", "GraphPad Software\\Prism"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺统计分析软件"
+                f"数据根{env} {leaf}")
+        assert "统计分析软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百五十五批 C" in macro
+    for var, leaf in (
+            ("$R4", "RStudio"),
+            ("$R3", "IBM\\SPSS Statistics"),
+            ("$R4", "OriginLab"),
+            ("$R3", "GraphPad Software\\Prism")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 统计分析软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "统计分析软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，统计分析软件"
+        "数据根数据目录被绕过")

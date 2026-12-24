@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2ea42a7948e9b46907340e82da4a9de7`, 183992 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c736623f8dfed2049d8bb3ee8c5226ac`, 184549 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,17 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/html-text-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC html.text
+  under the global_legacy envelope (payload
+  space_id/html_text_space_id cross-space claim
+  refused); JARVIS html-text-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/link-header-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5322,7 +5333,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a300c9a7c55c614e80da24a5b8e8b9a3`, 453622 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2cd8e777599f248b1f6ed2cf9a59163f`, 455608 bytes, verbatim)
 
 ````json
 {
@@ -10393,6 +10404,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated html-text verdict)",
+              "jarvis_path": "src/dual_engine/html_text_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/html_text_judgement.py",
+                        "sidecar/src/html-text-judgement.ts",
+                        "src/common/html_text.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 255th batch A (2026-12-23): html-text verdicts (type/empty gates, lxml-missing and parse/FATAL error selection, head-first-title selection, tree-walk block assembly) moved to TS sole authority sidecar/src/html-text-judgement.ts (IPC html.text, global_legacy envelope); Python judgement in src/common/html_text.py deleted, adapter probes in old order and extracts typed facts only (booleans, tag-name hashes and text-token identities), HTML/text content/title/tag names/exception text never cross IPC and are refilled locally by token identity, lxml/tree-shape probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/html-text-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/common/html_text.py"
+              ],
+              "wiring_status": "wired default on: html-text judgement"
     },
     {
               "dependencies_introduced": [],

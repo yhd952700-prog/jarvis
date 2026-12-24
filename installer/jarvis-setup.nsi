@@ -2159,6 +2159,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\Francochinois\eudic"
     StrCpy $R0 1
   ${EndIf}
+  ; 统计分析软件数据根精确同拒（第二百五十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\RStudio（RStudio 内部状态、打开文档、未保存
+  ; 源文件与日志）、$R3\IBM\SPSS Statistics（SPSS
+  ; Statistics 用户偏好与已装扩展）、$R4\OriginLab
+  ; （Origin 已装应用、模板与定制数据）与
+  ; $R3\GraphPad Software\Prism（Prism 偏好、配色
+  ; 方案、自定义方程与日志）本身三面零覆盖——卸载
+  ; RMDir /r 连带删状态、未保存源文件、偏好、扩展、
+  ; 应用、模板、方程与日志，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\RStudio"
+  ${OrIf} ${DIR} == "$R3\IBM\SPSS Statistics"
+  ${OrIf} ${DIR} == "$R4\OriginLab"
+  ${OrIf} ${DIR} == "$R3\GraphPad Software\Prism"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -81,6 +81,7 @@ on:
       - "src/common/forecast.py"
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
+      - "src/common/html_text.py"
       - "src/common/link_header.py"
       - "src/common/web_extract.py"
       - "src/integrations/center_status.py"
@@ -408,6 +409,7 @@ on:
       - "src/common/forecast.py"
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
+      - "src/common/html_text.py"
       - "src/common/link_header.py"
       - "src/common/web_extract.py"
       - "src/integrations/center_status.py"
@@ -949,6 +951,7 @@ jobs:
             tests/test_dual_engine_computer_status.py \
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
+            tests/test_dual_engine_html_text.py \
             tests/test_dual_engine_link_header.py \
             tests/test_dual_engine_web_extract.py \
             tests/test_dual_engine_center_status.py \
