@@ -459,6 +459,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "computer.status": _op_method(1),
     "skill.library": _op_method(1),
     "data.market_intel": _op_method(1),
+    "upgrade.version": _op_method(1),
     "html.text": _op_method(1),
     "link.header": _op_method(1),
     "web.extract": _op_method(1),

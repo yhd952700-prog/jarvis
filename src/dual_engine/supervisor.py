@@ -12871,7 +12871,64 @@ class SidecarSupervisor:
         # the death landing). The guarded verdict keeps the
         # group standing: the sweep signal still goes out
         # and the wait re-measures to its deadline.
-        if self._process_group_standing(dead.proc):
+        # Clean-candidate confirm (256B): 212B-255B
+        # confirmed the group, signal pre-pin,
+        # capture-success, descendant verdict,
+        # survivors-all-dead, fully-stopped, startup,
+        # failed-orphan, cleanup and orphan handoff
+        # synchronous retire gates, successor, monitor
+        # FAILED orphan, monitor cleanup+STOPPED,
+        # monitor FAILED cleanup landing, blocked
+        # resume, cleanup landing confirm window,
+        # orphan aux, cleanup still-owed, stop
+        # still-owed, monitor loop-top retire, cleanup
+        # handoff terminal landing, monitor death
+        # landing, spawn-abort landing, stop clean
+        # landing, cleanup monitor start, orphan
+        # reaper start, orphan reap pass, supervised-
+        # tree capture pass, blocked-survivor reap
+        # pass, stop early-return, interrupted-stop
+        # terminal, interrupted-install terminal, stop
+        # reap tick, manual-start owner tick, probe-
+        # health reap tick, restart owner tick, restart
+        # spawn-failure survivor, signal-pass
+        # descendant, survivor-prune, containment-
+        # clear, install-fence, containment-stand,
+        # wait group-dead and shutdown drain graceful
+        # clean candidates, but this entry sweep gate
+        # still took one standing read as the whole
+        # candidate set: a first clean read skipped
+        # the SIGKILL sweep and its wait group-dead
+        # confirm (254B) entirely, and the pump join
+        # behind it judges pipes, not the captured
+        # set. Descendant capture registration runs
+        # concurrently on its own lock (cadence loop,
+        # verdict refresh), so a live setsid
+        # descendant could register in the captured
+        # set after that read answered clean and
+        # before the respawn landed beside it, owned
+        # by nobody once the dead child was replaced.
+        # A clean candidate confirms with a second
+        # standing read before it skips the sweep
+        # (the 251B-255B double read): a proven live
+        # confirm-only descendant enters the sweep
+        # below, which signals the identity-verified
+        # captured set, a failed confirm verdict is
+        # doubt and reads standing on the 185B terms
+        # (the sweep wait re-measures healed, so no
+        # restart wedges), and a dead or reused-pid
+        # confirm-only entry doubts nothing, so a
+        # truly dead tree still respawns and an
+        # innocent reused pid is never signalled. The
+        # confirm re-checks the generation fence: a
+        # fence that moved meanwhile is the
+        # superseding actor's ownership, never a
+        # reason to sweep beside it. BaseException
+        # propagates.
+        if (self._process_group_standing(dead.proc)
+                or (generation == self._generation
+                    and self._process_group_standing(
+                        dead.proc))):
             # The crashed child's grandchildren (same group or
             # setsid-escaped, captured while it lived) must not
             # run beside the respawn as orphans. Sweep before

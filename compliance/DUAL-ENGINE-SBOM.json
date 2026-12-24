@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/upgrade/versioning.py Python judgement deleted (upgrade-version verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, version strings/file contents/paths/exception text never cross IPC, regex/packaging/tomllib/json/metadata probes stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-upgrade-version-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS upgrade-version judgement preserved (invalid-version refusal, source priority with per-source validation, per-source shape gates, is-newer selection, old short-circuit order; regex/packaging/tomllib/json/metadata probes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/upgrade-version-judgement.ts (IPC upgrade.version; Python adapter src/dual_engine/upgrade_version_judgement.py + src/upgrade/versioning.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-upgrade-version-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/common/html_text.py Python judgement deleted (html-text verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, HTML/text content/title/tag names/exception text never cross IPC, lxml import/parser/parse/error-log/tree-shape probes stay Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

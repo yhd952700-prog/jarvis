@@ -4099,6 +4099,26 @@ begin
       '\OriginLab') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\GraphPad Software\Prism') or
+    { 模拟赛车伴随工具数据根精确同拒（第二百五十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\SimHubWpf（SimHub 设置、许可证
+      激活与启动偏好）、%LOCALAPPDATA%\Britton_IT_Ltd
+      （CrewChief 配置文件与全部设置）、
+      %LOCALAPPDATA%\Racelabapps（RaceLab 本地安装
+      与设置数据）与 %APPDATA%\Kapps（Kapps 设置，
+      官方 FAQ 指明备份此夹）本身三面零覆盖——卸载
+      递归删连带删设置、许可证激活、配置、布局与
+      叠加层偏好，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\SimHubWpf') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Britton_IT_Ltd') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Racelabapps') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Kapps') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6398,6 +6418,26 @@ begin
       '\OriginLab') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\GraphPad Software\Prism') or
+    { 模拟赛车伴随工具数据根精确同拒（第二百五十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\SimHubWpf（SimHub 设置、许可证
+      激活与启动偏好）、%LOCALAPPDATA%\Britton_IT_Ltd
+      （CrewChief 配置文件与全部设置）、
+      %LOCALAPPDATA%\Racelabapps（RaceLab 本地安装
+      与设置数据）与 %APPDATA%\Kapps（Kapps 设置，
+      官方 FAQ 指明备份此夹）本身三面零覆盖——卸载
+      递归删连带删设置、许可证激活、配置、布局与
+      叠加层偏好，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\SimHubWpf') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Britton_IT_Ltd') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Racelabapps') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Kapps') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

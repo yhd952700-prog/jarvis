@@ -18628,3 +18628,113 @@ def test_statistics_analysis_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，统计分析软件"
         "数据根数据目录被绕过")
+
+
+def test_sim_racing_companion_tool_data_roots_rejected_all_faces() -> None:
+    """256C: sim racing companion tool data roots.
+
+    %LOCALAPPDATA%\\SimHubWpf (SimHub settings, licence
+    activation and start preferences),
+    %LOCALAPPDATA%\\Britton_IT_Ltd (CrewChief
+    configuration files holding all its settings),
+    %LOCALAPPDATA%\\Racelabapps (RaceLab local install
+    and settings data) and %APPDATA%\\Kapps (Kapps
+    settings, the folder its FAQ says to back up) are
+    in no exact set on any face. Chosen as program, data
+    or backup dir, recursive deletion removes settings,
+    licence activation, configuration, layouts and
+    overlay preferences, with no recovery.
+    Reject exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百五十六批 C" in text, (
+            f"{face} 模拟赛车伴随工具数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\simhubwpf",
+        "c:\\users\\u\\appdata\\local\\britton_it_ltd",
+        "c:\\users\\u\\appdata\\local\\racelabapps",
+        "c:\\users\\u\\appdata\\roaming\\kapps",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Local\\SimHubWpf")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Local\\Britton_IT_Ltd\\")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Local\\Racelabapps")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\Kapps")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Local\\SimHubWpf\\"
+        "JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\Kapps\\"
+        "JarvisData")
+    assert not is_root("D:\\SimHubWpf")
+    assert not is_root("D:\\Kapps")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "SimHubWpf"),
+        ("{localappdata}", "Britton_IT_Ltd"),
+        ("{localappdata}", "Racelabapps"),
+        ("{userappdata}", "Kapps"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺模拟赛车伴随工具"
+                f"数据根{const} {leaf}")
+        assert "模拟赛车伴随工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("LOCALAPPDATA", "SimHubWpf"),
+        ("LOCALAPPDATA", "Britton_IT_Ltd"),
+        ("LOCALAPPDATA", "Racelabapps"),
+        ("APPDATA", "Kapps"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺模拟赛车伴随工具"
+                f"数据根{env} {leaf}")
+        assert "模拟赛车伴随工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百五十六批 C" in macro
+    for var, leaf in (
+            ("$R4", "SimHubWpf"),
+            ("$R4", "Britton_IT_Ltd"),
+            ("$R4", "Racelabapps"),
+            ("$R3", "Kapps")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 模拟赛车伴随工具数据根宏缺 "
+            f"{var} {leaf}")
+    assert "模拟赛车伴随工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，模拟赛车伴随工具"
+        "数据根数据目录被绕过")

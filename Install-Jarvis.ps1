@@ -1751,6 +1751,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 扩展、应用、模板、方程与日志，再无恢复。
   # 精确相等即拒；专用子目录（RStudio\JarvisData）
   # 与普通同名目录照常放行。
+  # 模拟赛车伴随工具数据根精确同拒（第二百五十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 255C 拒统计分析软件数据根，但模拟赛车伴随
+  # 工具数据根 %LOCALAPPDATA%\SimHubWpf（SimHub
+  # 设置、许可证激活与启动偏好）、%LOCALAPPDATA%\
+  # Britton_IT_Ltd（CrewChief 配置文件与全部设置）、
+  # %LOCALAPPDATA%\Racelabapps（RaceLab 本地安装
+  # 与设置数据）与 %APPDATA%\Kapps（Kapps 设置，
+  # 官方 FAQ 指明备份此夹）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删设置、许可证激活、配置、布局与叠加层
+  # 偏好，再无恢复。
+  # 精确相等即拒；专用子目录（SimHubWpf\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2227,7 +2241,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RStudio" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "IBM\SPSS Statistics" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OriginLab" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GraphPad Software\Prism" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GraphPad Software\Prism" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SimHubWpf" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Britton_IT_Ltd" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Racelabapps" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kapps" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -4026,6 +4044,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 扩展、应用、模板、方程与日志，再无恢复。
   # 精确相等即拒；专用子目录（RStudio\JarvisData）
   # 与普通同名目录照常放行。
+  # 模拟赛车伴随工具数据根精确同拒（第二百五十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 255C 拒统计分析软件数据根，但模拟赛车伴随
+  # 工具数据根 %LOCALAPPDATA%\SimHubWpf（SimHub
+  # 设置、许可证激活与启动偏好）、%LOCALAPPDATA%\
+  # Britton_IT_Ltd（CrewChief 配置文件与全部设置）、
+  # %LOCALAPPDATA%\Racelabapps（RaceLab 本地安装
+  # 与设置数据）与 %APPDATA%\Kapps（Kapps 设置，
+  # 官方 FAQ 指明备份此夹）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删设置、许可证激活、配置、布局与叠加层
+  # 偏好，再无恢复。
+  # 精确相等即拒；专用子目录（SimHubWpf\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4502,7 +4534,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "RStudio" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "IBM\SPSS Statistics" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OriginLab" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GraphPad Software\Prism" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GraphPad Software\Prism" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SimHubWpf" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Britton_IT_Ltd" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Racelabapps" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kapps" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

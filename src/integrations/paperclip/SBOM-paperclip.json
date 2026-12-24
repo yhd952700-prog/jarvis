@@ -5069,6 +5069,29 @@
     },
     {
               "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated upgrade-version verdict)",
+              "jarvis_path": "src/dual_engine/upgrade_version_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/upgrade_version_judgement.py",
+                        "sidecar/src/upgrade-version-judgement.ts",
+                        "src/upgrade/versioning.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 256th batch A (2026-12-23): upgrade-version verdicts (invalid-version refusal, source priority with per-source validation, per-source shape gates, is-newer selection) moved to TS sole authority sidecar/src/upgrade-version-judgement.ts (IPC upgrade.version, global_legacy envelope); Python judgement in src/upgrade/versioning.py deleted, adapter probes in old order and extracts typed facts only (existence, shape and parse-success/error-kind booleans), version strings/file contents/paths/exception text never cross IPC and are refilled locally, regex/packaging/tomllib/json/metadata probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/upgrade-version-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/upgrade/versioning.py"
+              ],
+              "wiring_status": "wired default on: upgrade-version judgement"
+    },
+    {
+              "dependencies_introduced": [],
               "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated html-text verdict)",
               "jarvis_path": "src/dual_engine/html_text_judgement.py",
               "jarvis_paths": [

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c736623f8dfed2049d8bb3ee8c5226ac`, 184549 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `7921f6d28132479b9cf41b57e000894e`, 185130 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,17 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/upgrade-version-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC upgrade.version
+  under the global_legacy envelope (payload
+  space_id/upgrade_version_space_id cross-space claim
+  refused); JARVIS upgrade-version-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/html-text-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5333,7 +5344,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2cd8e777599f248b1f6ed2cf9a59163f`, 455608 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a5a612370ec8561cbeef605dfce25fa7`, 457658 bytes, verbatim)
 
 ````json
 {
@@ -10404,6 +10415,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated upgrade-version verdict)",
+              "jarvis_path": "src/dual_engine/upgrade_version_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/upgrade_version_judgement.py",
+                        "sidecar/src/upgrade-version-judgement.ts",
+                        "src/upgrade/versioning.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 256th batch A (2026-12-23): upgrade-version verdicts (invalid-version refusal, source priority with per-source validation, per-source shape gates, is-newer selection) moved to TS sole authority sidecar/src/upgrade-version-judgement.ts (IPC upgrade.version, global_legacy envelope); Python judgement in src/upgrade/versioning.py deleted, adapter probes in old order and extracts typed facts only (existence, shape and parse-success/error-kind booleans), version strings/file contents/paths/exception text never cross IPC and are refilled locally, regex/packaging/tomllib/json/metadata probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/upgrade-version-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/upgrade/versioning.py"
+              ],
+              "wiring_status": "wired default on: upgrade-version judgement"
     },
     {
               "dependencies_introduced": [],

@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _upgrade_version_ts_core(monkeypatch):
+    """Upgrade-version judgement sole authority
+    is the TS core (dual256 A): inject the explicit
+    resident test transport so upgrade-version
+    tests judge through
+    sidecar/src/upgrade-version-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.upgrade_version_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _html_text_ts_core(monkeypatch):
     """HTML-text judgement sole authority
     is the TS core (dual255 A): inject the explicit
