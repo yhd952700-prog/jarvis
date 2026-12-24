@@ -1724,6 +1724,19 @@ function Assert-SafeInstallDir([string]$Path) {
   # 应用数据、日志、设置与缓存，再无恢复。
   # 精确相等即拒；专用子目录（Loom\JarvisData）
   # 与普通同名目录照常放行。
+  # 词典翻译软件数据根精确同拒（第二百五十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 253C 拒屏幕录制软件数据根，但词典翻译软件
+  # 数据根 %APPDATA%\GoldenDict（GoldenDict 配置
+  # 与索引）、%APPDATA%\DeepL Voice（DeepL Voice
+  # 设置、会议转写与日志）、%LOCALAPPDATA%\Yodao\
+  # DeskDict（有道词典设置、生词本与离线词库）与
+  # %LOCALAPPDATA%\Francochinois\eudic（欧路词典
+  # 本地词典、学习数据与缓存）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删连带
+  # 删配置、转写、生词本、词库与学习数据，再无恢复。
+  # 精确相等即拒；专用子目录（GoldenDict\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2192,7 +2205,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "TechSmith\Camtasia" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Loom" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blueberry" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movavi\Screen Recorder" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movavi\Screen Recorder" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GoldenDict" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DeepL Voice" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Yodao\DeskDict" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Francochinois\eudic" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3964,6 +3981,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 应用数据、日志、设置与缓存，再无恢复。
   # 精确相等即拒；专用子目录（Loom\JarvisData）
   # 与普通同名目录照常放行。
+  # 词典翻译软件数据根精确同拒（第二百五十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 253C 拒屏幕录制软件数据根，但词典翻译软件
+  # 数据根 %APPDATA%\GoldenDict（GoldenDict 配置
+  # 与索引）、%APPDATA%\DeepL Voice（DeepL Voice
+  # 设置、会议转写与日志）、%LOCALAPPDATA%\Yodao\
+  # DeskDict（有道词典设置、生词本与离线词库）与
+  # %LOCALAPPDATA%\Francochinois\eudic（欧路词典
+  # 本地词典、学习数据与缓存）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删连带
+  # 删配置、转写、生词本、词库与学习数据，再无恢复。
+  # 精确相等即拒；专用子目录（GoldenDict\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4432,7 +4462,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "TechSmith\Camtasia" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Loom" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blueberry" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movavi\Screen Recorder" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movavi\Screen Recorder" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GoldenDict" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DeepL Voice" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Yodao\DeskDict" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Francochinois\eudic" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

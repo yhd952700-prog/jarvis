@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9fc3282c3ae9fdbb88f968571398b643`, 183427 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2ea42a7948e9b46907340e82da4a9de7`, 183992 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,17 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/link-header-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC link.header
+  under the global_legacy envelope (payload
+  space_id/link_header_space_id cross-space claim
+  refused); JARVIS link-header-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/web-extract-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5311,7 +5322,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5ebd97636eaa1f35b0a2a5c7382fecbd`, 451572 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a300c9a7c55c614e80da24a5b8e8b9a3`, 453622 bytes, verbatim)
 
 ````json
 {
@@ -10382,6 +10393,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated link-header verdict)",
+              "jarvis_path": "src/dual_engine/link_header_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/link_header_judgement.py",
+                        "sidecar/src/link-header-judgement.ts",
+                        "src/common/link_header.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 254th batch A (2026-12-23): link-header verdicts (type/length/control-char/empty gates, no-entries and entry-URL rejection selection, rel-token selection, query-param first-value selection) moved to TS sole authority sidecar/src/link-header-judgement.ts (IPC link.header, global_legacy envelope); Python judgement in src/common/link_header.py deleted, adapter probes in old order and extracts typed facts only (booleans, lengths and token/key hashes), header value/entry URLs/rel tokens/query keys and values/exception text never cross IPC and are refilled locally by identity, httpx/url validation/parse_qs probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/link-header-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/common/link_header.py"
+              ],
+              "wiring_status": "wired default on: link-header judgement"
     },
     {
           "dependencies_introduced": [],

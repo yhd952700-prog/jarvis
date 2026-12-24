@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _link_header_ts_core(monkeypatch):
+    """Link-header judgement sole authority
+    is the TS core (dual254 A): inject the explicit
+    resident test transport so link-header
+    tests judge through
+    sidecar/src/link-header-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.link_header_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _web_extract_ts_core(monkeypatch):
     """Web-extract judgement sole authority
     is the TS core (dual253 A): inject the explicit

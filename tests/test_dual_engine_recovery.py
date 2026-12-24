@@ -35189,3 +35189,225 @@ def test_stand_containment_clean_candidate_confirms_registry(
                 proc.kill()
             with contextlib.suppress(Exception):
                 proc.wait(timeout=5)
+
+
+def test_wait_group_dead_clean_candidate_confirms_registry(
+        monkeypatch):
+    # 254B: 212B-253B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead, fully-stopped, startup,
+    # failed-orphan, cleanup and orphan handoff
+    # synchronous retire gates, successor, monitor
+    # FAILED orphan, monitor cleanup+STOPPED,
+    # monitor FAILED cleanup landing, blocked
+    # resume, cleanup landing confirm window,
+    # orphan aux, cleanup still-owed, stop
+    # still-owed, monitor loop-top retire, cleanup
+    # handoff terminal landing, monitor death
+    # landing, spawn-abort landing, stop clean
+    # landing, cleanup monitor start, orphan
+    # reaper start, orphan reap pass, supervised-
+    # tree capture pass, blocked-survivor reap
+    # pass, stop early-return, interrupted-stop
+    # terminal, interrupted-install terminal, stop
+    # reap tick, manual-start owner tick, probe-
+    # health reap tick, restart owner tick, restart
+    # spawn-failure survivor, signal-pass
+    # descendant, survivor-prune, containment-
+    # clear, install-fence and containment-stand
+    # clean candidates, but
+    # _wait_process_group_dead -- the group-dead
+    # wait the kill path and the restart entry
+    # sweep both land on -- still took one
+    # standing read as the whole candidate set:
+    # the first clean read returned dead at once.
+    # Descendant capture registration runs
+    # concurrently on its own lock (cadence loop,
+    # verdict refresh), so a live setsid
+    # descendant could register in the captured
+    # set after that read answered dead and
+    # before the wait landed; on the restart
+    # entry face no registry confirm follows --
+    # the pump join judges pipes, not the
+    # captured set -- so the respawn ran beside
+    # the live descendant, owned by nobody once
+    # the dead child was replaced. A clean
+    # candidate confirms with a second standing
+    # read before it returns dead (the
+    # 251B-253B double read): a proven live
+    # confirm-only descendant keeps the wait
+    # standing on its own tick / deadline terms
+    # (the wait itself never signals, so a
+    # serving sibling is never touched), a
+    # failed confirm verdict is doubt and reads
+    # standing on the 185B terms, and a dead or
+    # reused-pid confirm-only entry doubts
+    # nothing, so no wait wedges once the tree
+    # is truly dead. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        if hook.get("root") is proc and hook.get("armed"):
+            hook["calls"] = hook.get("calls", 0) + 1
+            if hook["calls"] == 2 \
+                    and hook.get("confirm_error") is not None:
+                raise hook["confirm_error"]
+            result = real_alive(cls, proc)
+            if hook["calls"] == 1 and hook.get("late"):
+                # Concurrent capture lands the entry
+                # just after the first verdict
+                # answered, before the wait lands.
+                with SidecarSupervisor._descendant_lock:
+                    held = set(
+                        getattr(proc, "_descendants", ()))
+                    proc._descendants = (
+                        held | set(hook["late"]))
+            return result
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+
+    def dead_root():
+        root = spawn()
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        return root
+
+    try:
+        # Concurrent-registration face: the live
+        # descendant registers after the first
+        # verdict; the confirm read keeps the wait
+        # standing and its tick actually kills the
+        # descendant before the wait returns dead.
+        root = dead_root()
+        late = spawn()
+        hook.clear()
+        hook.update(root=root, armed=True, calls=0,
+                    late=[entry(late)])
+        ticks = []
+
+        def tick():
+            ticks.append(1)
+            if late.poll() is None:
+                late.kill()
+
+        assert SidecarSupervisor._wait_process_group_dead(
+            root, 5, tick=tick)
+        hook.clear()
+        assert ticks, (
+            "wait returned dead over a live "
+            "descendant registered after its "
+            "single verdict")
+        assert wait_until(lambda: late.poll() is not None), (
+            "wait tick never killed the "
+            "confirm-only descendant")
+
+        # Clean face: nothing registers late; the
+        # dead tree still returns dead.
+        root = dead_root()
+        assert SidecarSupervisor._wait_process_group_dead(
+            root, 5)
+
+        # Dead / reused confirm-only face: a dead
+        # entry and a live pid under a wrong
+        # starttime doubt nothing and the innocent
+        # reused pid is never signalled.
+        root = dead_root()
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        innocent = spawn()
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook.clear()
+        hook.update(root=root, armed=True, calls=0,
+                    late=[dead_entry, reused])
+        assert SidecarSupervisor._wait_process_group_dead(
+            root, 5)
+        hook.clear()
+        assert innocent.poll() is None
+
+        # Confirm-failure face: the confirm verdict
+        # fails, doubt reads standing (185B) and
+        # the wait runs to its deadline instead of
+        # returning dead; once healed the retry
+        # returns dead, so the wait never wedges.
+        root = dead_root()
+        hook.clear()
+        hook.update(
+            root=root, armed=True, calls=0,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        assert not SidecarSupervisor._wait_process_group_dead(
+            root, 0.25)
+        hook.clear()
+        assert SidecarSupervisor._wait_process_group_dead(
+            root, 5)
+
+        # Interruption face: a BaseException
+        # confirm failure propagates and no clean
+        # dead truth lands; a healed retry then
+        # returns dead cleanly.
+        root = dead_root()
+        hook.clear()
+        hook.update(
+            root=root, armed=True, calls=0,
+            confirm_error=_ConfirmKill(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmKill):
+            SidecarSupervisor._wait_process_group_dead(
+                root, 5)
+        hook.clear()
+        assert SidecarSupervisor._wait_process_group_dead(
+            root, 5)
+
+        # Serving face: the wait never signals --
+        # a live serving sibling beside the dead
+        # root, and a live root itself under a
+        # short bound, both stay alive.
+        root = dead_root()
+        serving = spawn()
+        assert SidecarSupervisor._wait_process_group_dead(
+            root, 5)
+        assert serving.poll() is None
+        assert not SidecarSupervisor._wait_process_group_dead(
+            serving, 0.25)
+        assert serving.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)

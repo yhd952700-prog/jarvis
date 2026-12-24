@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/common/link_header.py Python judgement deleted (link-header verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, header value/entry URLs/rel tokens/query keys and values/exception text never cross IPC, httpx/url validation/parse_qs probes stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-link-header-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS link-header judgement preserved (type/length/control-char/empty gates, no-entries and entry-URL rejection selection, rel-token selection, query-param first-value selection, old short-circuit order; httpx/url validation/parse_qs probes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/link-header-judgement.ts (IPC link.header; Python adapter src/dual_engine/link_header_judgement.py + src/common/link_header.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-link-header-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/common/web_extract.py Python judgement deleted (web-extract verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, HTML/cleaned HTML/article text/title/author/date/version string/exception text never cross IPC, sanitize/trafilatura/lxml probes stay Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

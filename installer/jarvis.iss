@@ -4059,6 +4059,25 @@ begin
       '\Blueberry') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Movavi\Screen Recorder') or
+    { 词典翻译软件数据根精确同拒（第二百五十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\GoldenDict（GoldenDict 配置与索引）、
+      %APPDATA%\DeepL Voice（设置、会议转写与日志）、
+      %LOCALAPPDATA%\Yodao\DeskDict（有道词典设置、
+      生词本与离线词库）与 %LOCALAPPDATA%\
+      Francochinois\eudic（欧路词典本地词典、学习
+      数据与缓存）本身三面零覆盖——卸载递归删连带删
+      配置、转写、生词本、词库与学习数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GoldenDict') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DeepL Voice') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Yodao\DeskDict') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Francochinois\eudic') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6318,6 +6337,25 @@ begin
       '\Blueberry') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Movavi\Screen Recorder') or
+    { 词典翻译软件数据根精确同拒（第二百五十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\GoldenDict（GoldenDict 配置与索引）、
+      %APPDATA%\DeepL Voice（设置、会议转写与日志）、
+      %LOCALAPPDATA%\Yodao\DeskDict（有道词典设置、
+      生词本与离线词库）与 %LOCALAPPDATA%\
+      Francochinois\eudic（欧路词典本地词典、学习
+      数据与缓存）本身三面零覆盖——卸载递归删连带删
+      配置、转写、生词本、词库与学习数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GoldenDict') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DeepL Voice') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Yodao\DeskDict') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Francochinois\eudic') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

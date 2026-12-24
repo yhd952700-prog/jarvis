@@ -30,7 +30,7 @@ import os
 import sqlite3
 import sys
 from collections.abc import Sequence
-from typing import Any, Dict, List, Optional
+from typing import Any, Optional
 
 from src.ai.workspace import resolve_in_workspace, workspace_root
 from src.common.byte_format import ByteFormatError, format_byte_size

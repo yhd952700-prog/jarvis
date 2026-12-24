@@ -7215,8 +7215,60 @@ class SidecarSupervisor:
     def _wait_process_group_dead(
             cls, proc: subprocess.Popen, timeout_s: float,
             tick: Callable[[], None] | None = None) -> bool:
+        # Clean-candidate confirm (254B): 212B-253B
+        # confirmed the group, signal pre-pin,
+        # capture-success, descendant verdict,
+        # survivors-all-dead, fully-stopped, startup,
+        # failed-orphan, cleanup and orphan handoff
+        # synchronous retire gates, successor, monitor
+        # FAILED orphan, monitor cleanup+STOPPED,
+        # monitor FAILED cleanup landing, blocked
+        # resume, cleanup landing confirm window,
+        # orphan aux, cleanup still-owed, stop
+        # still-owed, monitor loop-top retire, cleanup
+        # handoff terminal landing, monitor death
+        # landing, spawn-abort landing, stop clean
+        # landing, cleanup monitor start, orphan
+        # reaper start, orphan reap pass, supervised-
+        # tree capture pass, blocked-survivor reap
+        # pass, stop early-return, interrupted-stop
+        # terminal, interrupted-install terminal, stop
+        # reap tick, manual-start owner tick, probe-
+        # health reap tick, restart owner tick, restart
+        # spawn-failure survivor, signal-pass
+        # descendant, survivor-prune, containment-
+        # clear, install-fence and containment-stand
+        # clean candidates, but this wait -- the
+        # group-dead wait the kill path and the
+        # restart entry sweep both land on -- still
+        # took one standing read as the whole
+        # candidate set: the first clean read
+        # returned dead at once. Descendant capture
+        # registration runs concurrently on its own
+        # lock (cadence loop, verdict refresh), so a
+        # live setsid descendant could register in
+        # the captured set after that read answered
+        # dead and before the wait landed; on the
+        # restart entry face no registry confirm
+        # follows -- the pump join judges pipes, not
+        # the captured set -- so the respawn ran
+        # beside the live descendant, owned by nobody
+        # once the dead child was replaced. A clean
+        # candidate confirms with a second standing
+        # read before it returns dead (the 251B-253B
+        # double read): a proven live confirm-only
+        # descendant keeps the wait standing on its
+        # own tick / deadline terms (the wait itself
+        # never signals, so a serving sibling is
+        # never touched), a failed confirm verdict
+        # is doubt and reads standing on the 185B
+        # terms, and a dead or reused-pid
+        # confirm-only entry doubts nothing, so no
+        # wait wedges once the tree is truly dead.
+        # BaseException propagates.
         deadline = time.monotonic() + timeout_s
-        while cls._process_group_standing(proc):
+        while (cls._process_group_standing(proc)
+               or cls._process_group_standing(proc)):
             if tick is not None:
                 # Owner tick through the kill wait (141B):
                 # the stop's shutdown drain waits here on
