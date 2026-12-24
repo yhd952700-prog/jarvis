@@ -136,11 +136,50 @@ class Kernel:
         self.lifecycle = KernelLifecycle.STOPPED
 
     def pause(self) -> None:
-        if self.lifecycle not in (KernelLifecycle.READY, KernelLifecycle.UNINITIALIZED):
-            raise KernelStateError(f"cannot pause from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.PAUSED
+        """pause 转换判定唯一权威在 TS 核心
+        ``kernels-transition-judgement.ts``
+        （dual278 A）：合法前置（READY /
+        UNINITIALIZED）与目标态选取均由 TS 判定，
+        Python 旧判定已删除；本方法只按旧序探针
+        （lifecycle 元组成员探针，旧相等语义），
+        lifecycle 值与错误原文不进 IPC 本地回填，
+        裁定在状态变更前请求、核心不可用
+        fail-closed，绝不伪造成功。"""
+        from src.dual_engine import (
+            kernels_transition_judgement as contract,
+        )
+
+        verdict = contract.judge(
+            "transition", contract.GLOBAL_SPACE,
+            {"action": "pause",
+             "in_legal_set": self.lifecycle in (
+                 KernelLifecycle.READY,
+                 KernelLifecycle.UNINITIALIZED)})
+        if verdict["outcome"] == "refuse":
+            raise KernelStateError(
+                f"cannot pause from {self.lifecycle}")
+        self.lifecycle = KernelLifecycle(verdict["target_state"])
 
     def resume(self) -> None:
-        if self.lifecycle is not KernelLifecycle.PAUSED:
-            raise KernelStateError(f"cannot resume from {self.lifecycle}")
-        self.lifecycle = KernelLifecycle.READY
+        """resume 转换判定唯一权威在 TS 核心
+        ``kernels-transition-judgement.ts``
+        （dual278 A）：合法前置（仅 PAUSED）与
+        目标态选取均由 TS 判定，Python 旧判定
+        已删除；本方法只按旧序探针（lifecycle
+        身份探针，旧 identity 语义），lifecycle
+        值与错误原文不进 IPC 本地回填，裁定在
+        状态变更前请求、核心不可用 fail-closed，
+        绝不伪造成功。"""
+        from src.dual_engine import (
+            kernels_transition_judgement as contract,
+        )
+
+        verdict = contract.judge(
+            "transition", contract.GLOBAL_SPACE,
+            {"action": "resume",
+             "is_paused":
+                 self.lifecycle is KernelLifecycle.PAUSED})
+        if verdict["outcome"] == "refuse":
+            raise KernelStateError(
+                f"cannot resume from {self.lifecycle}")
+        self.lifecycle = KernelLifecycle(verdict["target_state"])

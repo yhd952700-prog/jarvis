@@ -922,10 +922,10 @@ def _env_dir_default(env_var: str, fallback: Path) -> Path:
 
 
 def console_dir_default() -> Path:
-    """与网关 ``console_static`` 一致的旧驾驶舱产物目录（回滚面）。
+    """旧 console 残留目录（present-only 修复面，2026-12-24 已删树）。
 
-    canonical dist 即仓库根 ``console/``（安装布局同名）；不存在也如实
-    返回该路径，由 asset_state 按在位才查标注，绝不指已删除的旧树。
+    安装布局旧 ``console/`` 或 env 残留；不存在也如实返回该路径，
+    由 asset_state 按在位才查标注，不作现行入口。
     """
     return _env_dir_default(CONSOLE_DIST_ENV, REPO_ROOT / "console")
 

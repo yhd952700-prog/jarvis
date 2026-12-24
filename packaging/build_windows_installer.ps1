@@ -11,12 +11,9 @@
 # 前置条件：
 #   * .venv（Python 3.12，已装项目依赖）
 #   * Inno Setup 6 的 ISCC.exe（可选；缺失时只出 payload 与安装脚本，不伪造 exe）
-#   * Node.js + npm（仅 -BuildFrontendFromSource 时需要，见下）
 #
-# 前端口径：随包控制台默认取仓库根 console\ 的 canonical dist 原样入包，
-# 不重建。-BuildFrontendFromSource 显式打开才从现行源码 console-src\
-# 重建（产物 console-next\，按 source-build 口径验锚后入包）；重建产物
-# 会替换本包的 canonical dist，正式发布前须核 sw.js 预缓存清单对齐。
+# 前端口径：ui2-workbench 唯一前端原样入包，不构建（旧 console 树
+# 已于 2026-12-24 删除，无源码重建开关）。
 #
 # 产物（全部在 dist\，已被 .gitignore 忽略，不提交）：
 #   dist\payload\app\              安装内容
@@ -45,9 +42,6 @@ param(
     # 推导结果落系统盘时安装器直接拒绝，不会静默装到 C 盘、也不退回数据目录。
     [string]$UpgradeBackupRoot = "",
     [switch]$SkipFrontend,
-    # 显式从现行源码 console-src\ 重建前端：默认关，打开时脚本会大声
-    # 警告产物将替换本包 canonical dist（见文件头前端口径）。
-    [switch]$BuildFrontendFromSource,
     [switch]$SkipSmoke,
     [switch]$SkipInstaller,
     [switch]$SkipRelease,
@@ -155,8 +149,8 @@ if ($guardExit -ne 0) {
 }
 
 # ------------------------------------------------------- 0.1 工具链自检
-# 钉死版本见 packaging/toolchain.py（Python / uv / ISCC 6 / git；node/npm
-# 只在 -BuildFrontendFromSource 时考核）。不满足即显性失败，不静默用错版。
+# 钉死版本见 packaging/toolchain.py（Python / uv / ISCC 6 / git）。
+# 不满足即显性失败，不静默用错版。
 Write-Step "工具链自检（packaging/toolchain.py --platform windows）"
 & $Python (Join-Path $PSScriptRoot "toolchain.py") --platform windows
 if ($LASTEXITCODE -ne 0) {
@@ -188,52 +182,16 @@ Write-Host ("  Build Version={0} Commit={1} Branch={2} Dirty={3}" -f $BuildPrefl
 Write-Host ("  单文件现算 md5={0}" -f $BuildPreflight.single_file_md5)
 
 # ---------------------------------------------------------------- 1. 前端
-# 默认口径：正典 dist（仓库根 console\）原样入包，只验在位，不构建。
-# stage_payload 会把正典指纹写进 payload 的来源记录，打包端逐字节验锚。
-$ConsoleDistForStage = Join-Path $Root "console"
-if ($BuildFrontendFromSource) {
-    Write-Host ""
-    Write-Host "!! 警告：-BuildFrontendFromSource 将从 console-src\ 重建前端，" -ForegroundColor Red
-    Write-Host "!! 产物 console-next\ 会替换本包 canonical dist（console\）。" -ForegroundColor Red
-    Write-Host "!! 发布前须核 console-src\public\sw.js 预缓存清单与新产物对齐。" -ForegroundColor Red
-    Write-Step "构建驾驶舱（console-src -> console-next）"
-    $consoleDir = Join-Path $Root "console-src"
-    # npm/vite 会把体积告警写到 stderr；本脚本 EAP=Stop 时会被当成终止错误。
-    # 临时放行 stderr，是否成功仍以 $LASTEXITCODE 为准。
-    $previousEap = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        if (-not (Test-Path (Join-Path $consoleDir "node_modules"))) {
-            Write-Host "  首次构建：npm install（可能需要几分钟）"
-            Push-Location $consoleDir
-            try { & npm.cmd install } finally { Pop-Location }
-            if ($LASTEXITCODE -ne 0) { throw "npm install 失败（exit $LASTEXITCODE）" }
-        }
-    } finally {
-        $ErrorActionPreference = $previousEap
-    }
-    # build_console.py 跑 console-src/scripts/stage.mjs（vite 构建到
-    # 仓库根 console-next\ + 主题拷贝）并写构建来源记录（源码/产物指纹）。
-    Write-Step "构建控制台并写入构建来源记录（build_console.py）"
-    $ConsoleDistForStage = Join-Path $Root "console-next"
-    & $Python (Join-Path $Root "packaging\build_console.py") `
-        --source $consoleDir --dest $ConsoleDistForStage `
-        --version $Version
-    if ($LASTEXITCODE -ne 0) { throw "控制台构建失败（exit $LASTEXITCODE）" }
-} else {
-    Write-Step "前端：使用仓库根 console\ 正典 dist（不重建）"
-    if ($SkipFrontend) {
-        Write-Host "  （-SkipFrontend 在正典口径下与默认行为相同：本就没有任何构建动作）"
-    }
-    if (-not (Test-Path (Join-Path $ConsoleDistForStage "index.html"))) {
-        throw "正典控制台缺失：$ConsoleDistForStage\index.html 不存在（仓库根 console\ 应随仓库一起检出）。"
-    }
-    Write-Host "  正典 dist 在位：$ConsoleDistForStage"
+# ui2-workbench 唯一前端原样入包，只验在位，不构建。
+Write-Step "前端：使用仓库根 ui2-workbench（唯一前端，不构建）"
+if (-not (Test-Path (Join-Path $Root "ui2-workbench\index.html"))) {
+    throw "工作台缺失：ui2-workbench\index.html 不存在（应随仓库一起检出）。"
 }
+Write-Host "  ui2-workbench 在位"
 
 # ------------------------------------------------------- 2. payload 组装
-Write-Step "组装 payload（源码 + 配置 + 驾驶舱 + 离线运行时）"
-& $Python (Join-Path $Root "packaging\stage_payload.py") --out $PayloadRoot --version $Version --console-dist $ConsoleDistForStage
+Write-Step "组装 payload（源码 + 配置 + 工作台 + 离线运行时）"
+& $Python (Join-Path $Root "packaging\stage_payload.py") --out $PayloadRoot --version $Version
 if ($LASTEXITCODE -ne 0) { throw "payload 组装失败（exit $LASTEXITCODE）" }
 
 Write-Step "安装树入口完整性（升级会删掉新版缺失的旧文件）"
@@ -613,7 +571,7 @@ if ($signCode -eq 0 -or $signCode -eq 2) {
     Write-Host "签名状态：$signState" -ForegroundColor Yellow
     Write-Host "提醒：生成证书后重跑本脚本即可自动签名：powershell -ExecutionPolicy Bypass -File packaging\new_signing_cert.ps1" -ForegroundColor Yellow
 }
-Write-Host "提醒：前端产物已参与本次同源构建，指纹见 payload\console\console-contract.json。" -ForegroundColor Yellow
+Write-Host "提醒：前端产物已参与本次同源构建，指纹见 payload\frontend-contract.json。" -ForegroundColor Yellow
 
 if ($smokeCode -ne 0) {
     Write-Host "冒烟未通过：产物已生成，但运行链路**未验证通过**。" -ForegroundColor Yellow

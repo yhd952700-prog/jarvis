@@ -382,15 +382,6 @@ def api_usage_observation(request: Request) -> Dict[str, Any]:
 
     candidate, legacy = registered_ops(request.app.routes)
     snapshot = get_store().snapshot(candidate, legacy)
-    # console 退役步2 观察证据与 196/legacy 面同面核销（fe26 片B）：
-    # 双计数此前只有回环 /v1/startup 一个读者，管理员证据面看不到，
-    # 删除门证据两面分离。经挂载时注册的 app.state provider 读同一
-    # 唯一读法（同 startup 先例），本模块零旧包服务模块引用、不增
-    # 退役引用面；未挂载如实 None，不编造双归零。
-    provider = getattr(
-        request.app.state, "legacy_console_observation_provider", None)
-    snapshot["legacy_console_observation"] = (
-        provider() if callable(provider) else None)
     return snapshot
 
 

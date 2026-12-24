@@ -16998,7 +16998,18 @@ paths:
 
         这是把"只写不读"的告警存储变成操作员可见的第一步：执行失败告警（真实路径）
 
-        此前只落日志/JSON，没有任何 API 或 UI 能读取。本端点如实返回当前库里的内容。'
+        此前只落日志/JSON，没有任何 API 或 UI 能读取。本端点如实返回当前库里的内容。
+
+
+        判定唯一权威在 TS 核心 ``alerts-list-judgement.ts``
+
+        （dual274 A）：最近 50 条选取、计数、状态标签与用户
+
+        文案均由 TS 判定，Python 旧判定已删除；本函数只按
+
+        旧序探针 AlertStore 并提取 typed facts，告警内容不进
+
+        IPC，核心不可用 fail-closed 抛错不编造。'
       operationId: list_alerts_v1_alerts_get
       parameters:
       - in: header
@@ -17054,7 +17065,18 @@ paths:
 
         里的 15s 守护线程会把真实快照喂给 AlertManager.evaluate_all，真实越界才会
 
-        产生真实告警。本端点如实返回规则状态，不美化。'
+        产生真实告警。本端点如实返回规则状态，不美化。
+
+
+        判定唯一权威在 TS 核心 ``alerts-list-judgement.ts``
+
+        （dual274 A）：count、逐规则状态标签、severity 标签
+
+        选取与用户文案后缀均由 TS 判定；本函数只按旧序逐字段
+
+        探针规则属性并提取 typed facts，规则内容不进 IPC，
+
+        核心不可用 fail-closed。'
       operationId: list_alert_rules_v1_alerts_rules_get
       parameters:
       - in: header

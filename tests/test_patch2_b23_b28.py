@@ -18,7 +18,6 @@ must agree with PROVIDERS.
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,7 +130,7 @@ def test_b28_oauth_available_derived_from_contract():
     assert expected == {"github", "google-drive", "gmail"}
     for sid in PROVIDERS:
         assert oauth_available(sid) == (sid in expected)
-    page = (ROOT / "console-src/src/pages/ConnectionsPage.tsx").read_text(encoding="utf-8")
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
     assert "OAUTH_SERVICES" not in page
     assert "oauth_available" in page
 

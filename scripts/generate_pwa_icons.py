@@ -28,7 +28,7 @@ import zlib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUT = REPO_ROOT / "console-src" / "public"
+DEFAULT_OUT = REPO_ROOT / "ui2-workbench"
 
 # 底色：深海军蓝渐变（顶部稍亮 → 底部近黑），与 manifest 的 theme_color #050912
 # 同色系；钢蓝色反应堆在上面对比清晰，浅色/深色系统主题下都可辨识。

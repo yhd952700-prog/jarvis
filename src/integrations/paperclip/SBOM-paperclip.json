@@ -5069,6 +5069,75 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated kernels transition verdict)",
+      "jarvis_path": "src/dual_engine/kernels_transition_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/kernels_transition_judgement.py",
+        "sidecar/src/kernels-transition-judgement.ts",
+        "src/kernels/_base.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 278th batch A (2026-12-24): kernel base pause/resume transition verdicts (pause legal only from READY/UNINITIALIZED, resume legal only from PAUSED, target state per action) moved to TS sole authority (IPC ops.kernels_transition, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes lifecycle in old order with typed facts only, lifecycle value and error text never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/kernels-transition-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/kernels/_base.py"
+      ],
+      "wiring_status": "wired default on: kernels transition judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated kernels drive-all verdict)",
+      "jarvis_path": "src/dual_engine/kernels_drive_all_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/kernels_drive_all_judgement.py",
+        "sidecar/src/kernels-drive-all-judgement.ts",
+        "src/kernels/_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 277th batch A (2026-12-24): kernel registry drive-all verdicts (absent bucket selection, drive outcome bucket, result key per action) moved to TS sole authority (IPC ops.kernels_drive_all, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes registry entries in old phased order with typed facts only, kernel name, reason text and exception text never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/kernels-drive-all-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/kernels/_registry.py"
+      ],
+      "wiring_status": "wired default on: kernels drive-all judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated kernels snapshot verdict)",
+      "jarvis_path": "src/dual_engine/kernels_snapshot_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/kernels_snapshot_judgement.py",
+        "sidecar/src/kernels-snapshot-judgement.ts",
+        "src/kernels/_registry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 276th batch A (2026-12-24): kernel registry snapshot/gap verdicts (has_instance, lifecycle normalisation source, absent reason selection, uninitialized gap inclusion) moved to TS sole authority (IPC ops.kernels_snapshot, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes registry entries in old phased order with typed facts only, kernel name, class name, reason text, lifecycle value and exception text never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/kernels-snapshot-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/kernels/_registry.py"
+      ],
+      "wiring_status": "wired default on: kernels snapshot judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed before any action, call raises, no fabricated kernels lifecycle verdict)",
       "jarvis_path": "src/dual_engine/kernels_lifecycle_judgement.py",
       "jarvis_paths": [

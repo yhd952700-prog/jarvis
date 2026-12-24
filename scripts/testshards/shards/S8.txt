@@ -51,7 +51,6 @@ tests/test_s3_3_key_onboarding.py
 tests/test_s3_4_gate.py
 tests/test_s3_4_integration.py
 tests/test_s3_5_cache_wiring.py
-tests/test_s3_deg_key_entry.py
 tests/test_sandbox_backends.py
 tests/test_sandbox_monty_backend.py
 tests/test_sandbox_restricted_python.py

@@ -213,18 +213,35 @@ def get_entry(name: str) -> Optional[KernelEntry]:
     return _ENTRY_BY_NAME.get(name)
 
 
-def _lifecycle_value(inst: Any) -> Optional[str]:
-    """把一个实例的 ``lifecycle`` 规整成可 JSON 化的字符串，未知时返回 ``None``。"""
-    lc = getattr(inst, "lifecycle", None)
-    if lc is None:
-        return None
-    if isinstance(lc, KernelLifecycle):
-        return lc.value
-    return str(lc)
+#: Absent-instance default reason text stays local
+#: (never crosses IPC); the TS core selects the source.
+_NOT_CREATED_REASON = (
+    "实例尚未被创建（惰性单例，首次使用时才由 get_*() 构造）"
+)
+
+
+def _snapshot_judge(method: str, **facts: Any) -> dict[str, Any]:
+    from src.dual_engine import (
+        kernels_snapshot_judgement as contract,
+    )
+
+    return contract.judge(method, contract.GLOBAL_SPACE, facts)
 
 
 def snapshot() -> Dict[str, Dict[str, Any]]:
     """返回每个内核实时的生命周期状态（只读，不创建任何实例）。
+
+    判定唯一权威在 TS 核心
+    ``kernels-snapshot-judgement.ts``（dual276 A）：
+    逐内核 has_instance、lifecycle 规整来源
+    （null/枚举 value/str）、无实例 reason 选取
+    （entry reason / 未创建默认文案）均由 TS 判定，
+    Python 旧判定已删除；本函数只按旧序分段探针
+    （accessor → entry.reason / entry.name /
+    target_class.__name__ / inst.lifecycle），内核
+    名、类名、reason 原文、lifecycle 原文、异常
+    原文不进 IPC 本地回填，核心不可用 fail-closed
+    不编造快照。
 
     - 实例存在：报告其 ``lifecycle``（``has_instance=True``）。
     - 实例不存在（12 个惰性单例尚未被使用 / context / execution 无规范单例）：
@@ -234,10 +251,18 @@ def snapshot() -> Dict[str, Dict[str, Any]]:
     out: Dict[str, Dict[str, Any]] = {}
     for entry in KERNEL_ENTRIES:
         inst = entry.accessor()  # 不创建
-        if inst is None:
+        verdict = _snapshot_judge(
+            "snapshot", phase="entry",
+            instance_present=inst is not None)
+        if not verdict["has_instance"]:
+            reason_value = entry.reason
+            verdict = _snapshot_judge(
+                "snapshot", phase="reason",
+                reason_present=bool(reason_value))
             reason = (
-                entry.reason
-                or "实例尚未被创建（惰性单例，首次使用时才由 get_*() 构造）"
+                reason_value
+                if verdict["reason_source"] == "entry"
+                else _NOT_CREATED_REASON
             )
             out[entry.name] = {
                 "name": entry.name,
@@ -247,47 +272,92 @@ def snapshot() -> Dict[str, Dict[str, Any]]:
                 "reason": reason,
             }
         else:
+            name_value = entry.name
+            target_value = entry.target_class.__name__
+            lc = getattr(inst, "lifecycle", None)
+            kind = (
+                "none" if lc is None
+                else "enum"
+                if isinstance(lc, KernelLifecycle)
+                else "other"
+            )
+            verdict = _snapshot_judge(
+                "snapshot", phase="lifecycle", kind=kind)
+            source = verdict["lifecycle_source"]
+            lifecycle = (
+                None if source == "null"
+                else lc.value if source == "enum_value"
+                else str(lc)
+            )
             out[entry.name] = {
-                "name": entry.name,
-                "target_class": entry.target_class.__name__,
+                "name": name_value,
+                "target_class": target_value,
                 "has_instance": True,
-                "lifecycle": _lifecycle_value(inst),
+                "lifecycle": lifecycle,
                 "reason": "",
             }
     return out
 
 
-def _drive_all(method: str, result_key: str) -> Dict[str, Any]:
-    """已存在实例 lifecycle 驱动唯一判定（backend-five24）。
+def _drive_judge(**facts: Any) -> dict[str, Any]:
+    from src.dual_engine import (
+        kernels_drive_all_judgement as contract,
+    )
 
-    initialize/shutdown/pause/resume 此前四份逐字复制：只对已存在
-    实例操作（不创建），不存在记 skipped/no_canonical，驱动异常
-    如实记 errors 不吞。method/result_key 由公开名绑定。
-    """
-    done: List[str] = []
-    skipped_not_present: List[str] = []
-    no_canonical: List[str] = []
-    errors: List[Dict[str, str]] = []
+    return contract.judge(
+        "drive", contract.GLOBAL_SPACE, facts)
+
+
+def _drive_all(method: str) -> Dict[str, Any]:
+    """已存在实例 lifecycle 批量驱动唯一判定在 TS
+    核心 ``kernels-drive-all-judgement.ts``
+    （dual277 A）：无实例分桶（no_canonical /
+    skipped）、驱动结果分桶（done / errors）、
+    result_key 选取均由 TS 判定，Python 旧判定
+    已删除；本函数只按旧序分段探针（accessor →
+    无实例时 entry.reason → 动作调用 →
+    entry.name / str(exc) 本地回填），内核名、
+    reason 原文、异常原文不进 IPC，entry 裁定在
+    动作调用前请求、核心不可用 fail-closed，
+    BaseException 仍透传不记 errors。只对已存在
+    实例操作（不创建）。"""
+    buckets: Dict[str, List[Any]] = {
+        "done": [],
+        "skipped_not_present": [],
+        "no_canonical_instance": [],
+        "errors": [],
+    }
 
     for entry in KERNEL_ENTRIES:
         inst = entry.accessor()  # 不创建
-        if inst is None:
-            if entry.reason:
-                no_canonical.append(entry.name)
-            else:
-                skipped_not_present.append(entry.name)
+        verdict = _drive_judge(
+            phase="entry", instance_present=inst is not None)
+        if verdict["outcome"] == "probe_reason":
+            verdict = _drive_judge(
+                phase="absent",
+                reason_present=bool(entry.reason))
+            buckets[verdict["bucket"]].append(entry.name)
             continue
         try:
             getattr(inst, method)()
-            done.append(entry.name)
+            name_value = entry.name
         except Exception as exc:  # 如实记录，不静默
-            errors.append({"name": entry.name, "error": str(exc)})
+            verdict = _drive_judge(
+                phase="outcome", kind="error")
+            buckets[verdict["bucket"]].append(
+                {"name": entry.name, "error": str(exc)})
+        else:
+            verdict = _drive_judge(
+                phase="outcome", kind="success")
+            buckets[verdict["bucket"]].append(name_value)
 
+    verdict = _drive_judge(phase="result_key", action=method)
     return {
-        result_key: done,
-        "skipped_not_present": skipped_not_present,
-        "no_canonical_instance": no_canonical,
-        "errors": errors,
+        verdict["result_key"]: buckets["done"],
+        "skipped_not_present": buckets["skipped_not_present"],
+        "no_canonical_instance":
+            buckets["no_canonical_instance"],
+        "errors": buckets["errors"],
     }
 
 
@@ -300,12 +370,12 @@ def initialize_all() -> Dict[str, Any]:
     - ``no_canonical_instance``：context / execution，设计上就没有规范单例。
     - ``errors``：驱动时抛出的异常（如实记录，不吞掉）。
     """
-    return _drive_all("initialize", "initialized")
+    return _drive_all("initialize")
 
 
 def shutdown_all() -> Dict[str, Any]:
     """对称地 ``shutdown()`` 已存在的实例（不创建任何实例）。"""
-    return _drive_all("shutdown", "shutdown")
+    return _drive_all("shutdown")
 
 
 def pause_all() -> Dict[str, Any]:
@@ -319,7 +389,7 @@ def pause_all() -> Dict[str, Any]:
     其它状态调用会抛 ``KernelStateError``，这类非法转换会被如实记录到 ``errors``
     而不是被吞掉或伪造成 PAUSED。
     """
-    return _drive_all("pause", "paused")
+    return _drive_all("pause")
 
 
 def resume_all() -> Dict[str, Any]:
@@ -329,11 +399,19 @@ def resume_all() -> Dict[str, Any]:
     UNINITIALIZED / STOPPED 等状态调用会抛 ``KernelStateError``，如实记入
     ``errors``。
     """
-    return _drive_all("resume", "resumed")
+    return _drive_all("resume")
 
 
 def uninitialized_but_present() -> List[str]:
     """把「实例存在但 ``lifecycle`` 还是 ``UNINITIALIZED``」这个真实缺口报出来。
+
+    纳入判定唯一权威在 TS 核心
+    ``kernels-snapshot-judgement.ts``（dual276 A）：
+    无实例跳过、lifecycle 为 None 或 UNINITIALIZED
+    纳入均由 TS 判定，Python 旧判定已删除；本函数
+    只按旧序分段探针（accessor → inst.lifecycle →
+    entry.name），内核名与异常原文不进 IPC，核心
+    不可用 fail-closed。
 
     这是本项目「可观测」的硬性要求：指示灯撒谎的前兆就是「明明在服务，却永远
     UNINITIALIZED」。返回这些内核名，供运维 / 主权主体决定是否驱动 ``initialize_all()``。
@@ -341,9 +419,16 @@ def uninitialized_but_present() -> List[str]:
     gap: List[str] = []
     for entry in KERNEL_ENTRIES:
         inst = entry.accessor()  # 不创建
-        if inst is None:
+        verdict = _snapshot_judge(
+            "gap", phase="entry",
+            instance_present=inst is not None)
+        if verdict["outcome"] == "skip":
             continue
         lc = getattr(inst, "lifecycle", None)
-        if lc is None or lc is KernelLifecycle.UNINITIALIZED:
+        verdict = _snapshot_judge(
+            "gap", phase="lifecycle",
+            is_none=lc is None,
+            is_uninitialized=lc is KernelLifecycle.UNINITIALIZED)
+        if verdict["include"]:
             gap.append(entry.name)
     return gap

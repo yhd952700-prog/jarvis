@@ -258,9 +258,9 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # test job's os-console build steps (2026-12-08), and to :346/:936
             # when the workflow grew again (2026-12-08), and to :376/:966
             # when it grew again (2026-12-11, E24).
-            ".github/workflows/ci.yml:521",  # guardrails pin；2026-12-21 I片B 重指
-            ".github/workflows/ci.yml:1112",  # guardrails-extended pin；2026-12-21 I片B 重指
-            ".github/workflows/ci.yml:1719",  # console-readability pin；2026-12-21 I片B 重指
+            ".github/workflows/ci.yml:516",  # guardrails pin；2026-12-24 ci-ch 重指
+            ".github/workflows/ci.yml:1107",  # guardrails-extended pin；2026-12-24 ci-ch 重指
+            ".github/workflows/ci.yml:1714",  # console-readability pin；2026-12-24 ci-ch 重指
         ),
     },
     {
@@ -342,7 +342,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "and no longer pinned by deployment (console retirement, "
             "config check, patch3 shard 1)"
         ),
-        "refs": ("src/gateway/console_static.py:468",),  # ci-cd-a 重指读行
+        "refs": ("src/gateway/console_static.py::resolve_ui2_dir",),  # ci-ch symbol 锚（:468 行锚随旧 console 清理漂移）
     },
     {
         "var": "JARVIS_WORKSPACE_ROOT",
@@ -748,23 +748,6 @@ ALLOWLIST: Dict[str, str] = {
         "data root, else ./data/computer_leases.db, and switch defaults "
         "in a fresh DB stay OFF. A DB location override, not a safety "
         "switch."
-    ),
-    "JARVIS_CONSOLE_DIST": (
-        "explicit legacy-console dist directory "
-        "(src/gateway/console_static.py:254). Unset default-resolves the "
-        "tracked console/ bundle, then the installed-payload console/ "
-        "layout, requiring an index.html, else None (API-only, honest "
-        "404); an explicit bad value is refused, never overridden. ui2 "
-        "is the root-entry authority (see the JARVIS_UI2_DIR seed entry, "
-        "which already adjudicated this bundle as default-resolved and "
-        "no longer pinned by deployment)."
-    ),
-    "JARVIS_DEFAULT_ENTRY": (
-        "removed console-rollback switch, read only to observe residual "
-        "deployments (src/gateway/console_static.py:335). Unset returns "
-        "the ui2 root entry; even =console is ignored with a warning "
-        "and still returns 'ui2' (:348). Presence cannot re-enable the "
-        "rollback, so absence is not the permissive branch."
     ),
     "JARVIS_KEY_LIMITS_DB": (
         "path override for the key-limits store "

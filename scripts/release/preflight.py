@@ -541,12 +541,12 @@ CHECKLIST: Tuple[ChecklistRow, ...] = (
     # 注：errorMessage.ts 两行已随 FULLMARKS P2 consoleos 线删除——console-src
     # 无 errorMessage.ts（detail/422 均无对应物）；错误提示改走 lib/api.ts 的
     # 通用「请求未成功（状态码）」文案，顶层 code 兼容由后端契约守卫。
-    ("前端", "注册字段 password", "console-src/src/auth.ts", ("password",),
-     "与后端 SelfRegisterRequest 一致"),
+    ("前端", "注册字段 password", "ui2-clean/index.html", ("password",),
+     "ui2 作者源含 password 字段（旧 console-src 已删 2026-12-24）"),
     ("前端", "静态缓存分档", "src/gateway/console_static.py", ("immutable",),
      "哈希资源 immutable / index no-cache"),
-    ("前端", "登录首屏可达", "console-src/src/App.tsx", None,
-     "首屏渲染登录表单（App.tsx 内 Login 组件）"),
+    ("前端", "ui2 首屏可达", "ui2-workbench/index.html", None,
+     "唯一前端入口在位（旧 console 已删 2026-12-24）"),
     ("合规", "docs/compliance 落位", "docs/compliance", None,
      "合规文档目录（许可证全文 / NOTICES / SBOM，升级包按 docs/compliance/ 原样打包）"),
     ("合规", "安装目录 licenses", "packaging/licenses", None,

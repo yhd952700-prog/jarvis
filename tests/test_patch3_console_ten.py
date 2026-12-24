@@ -8,8 +8,6 @@ selfupgrade staging 改指 frontend、出站披露改指 ui2 作者源、
 """
 from __future__ import annotations
 
-import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -52,10 +50,7 @@ def test_launchers_and_smoke_do_not_pin_legacy_console() -> None:
 def test_upgrade_probe_points_at_ui2_first() -> None:
     probe = _read("src/upgrade/startup_probe.py")
     assert '"JARVIS_UI2_DIR"' in probe
-    # 旧包 env 只在 ui2 缺席的 legacy-only 沙箱才设（外部兼容探针）。
-    ui2_at = probe.index("JARVIS_UI2_DIR")
-    console_at = probe.index("JARVIS_CONSOLE_DIST")
-    assert ui2_at < console_at
+    assert "JARVIS_CONSOLE_DIST" not in probe
 
 
 # ── 插件/事件：出站披露改指 ui2 作者源 ─────────────────────────────
@@ -78,39 +73,35 @@ def test_selfupgrade_staging_junctions_frontend_node_modules() -> None:
 
 # ── 测试/打包：stage_payload console present-only ──────────────────
 
-def test_stage_payload_console_present_only_ui2_hard_gate() -> None:
+def test_stage_payload_ui2_only_hard_gate() -> None:
     stage = _read("packaging/stage_payload.py")
-    # 默认来源缺席不得 SystemExit 挡打包（ui2-only 树可打包）；
-    # 显式 --console-dist 指坏目录仍 fail-closed。
-    assert "console_present" in stage
+    # 旧 console 已删：打包只带 ui2，无旧包 present-only 分支。
+    assert "console_present" not in stage
+    assert "CANONICAL_CONSOLE_DIST" not in stage
     assert "copy_ui2_workbench" in stage
     # 签章打印不得硬取 console_files（ui2-only 签章无此键）。
     assert "console_stamp['console_files']" not in stage
     assert 'console_stamp["console_files"]' not in stage
 
 
-# ── 动态路由：非 GET/HEAD 旧前缀命中也计数 ─────────────────────────
+# ── 动态路由：旧前缀已删诚实 404 ─────────────────────────
 
-def test_legacy_prefix_non_get_hits_are_counted(tmp_path: Path) -> None:
+def test_legacy_prefix_is_honest_404(tmp_path: Path) -> None:
     pytest.importorskip("fastapi")
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from src.gateway.console_static import legacy_console_observation, mount_console
+    from src.gateway.console_static import mount_console
 
-    console_dir = tmp_path / "console"
-    console_dir.mkdir()
-    (console_dir / "index.html").write_text("<html>legacy</html>", encoding="utf-8")
     ui2_dir = tmp_path / "ui2-workbench"
     ui2_dir.mkdir()
     (ui2_dir / "index.html").write_text("<html>ui2</html>", encoding="utf-8")
     app = FastAPI()
-    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
+    mount_console(app, ui2_dir=ui2_dir)
     with TestClient(app, raise_server_exceptions=False) as client:
         assert client.post("/console/legacy-write").status_code == 404
-        assert client.get("/console/").status_code == 200
-    observation = legacy_console_observation(app)
-    assert observation["prefix_hits"] == 2
+        assert client.get("/console/").status_code == 404
+        assert client.get("/").status_code == 200
 
 
 # ── 注册/反射：src 旧面引用文件精确清单，只许缩不许涨 ───────────────
@@ -158,12 +149,8 @@ def test_src_legacy_reference_surface_only_shrinks() -> None:
 
 
 def test_env_reference_surface_only_shrinks() -> None:
-    """两 env 名引用文件数只许缩：patch-zero s1 回滚 env 移除后
-    上限 27（基线 33→patch3 29→本轮 26 跟踪 + 新守卫文件含针）。
-    B5 分片C 复测（2026-12-23，基线 c13505f77）：HEAD 实测已 28，
-    上限 27 在基线即红（他线新增引用未同步本守卫）；本片证据脚本
-    scripts/b5_console_restic_evidence.py 含针再 +1，上限如实重定
-    29 并以此为新只许缩基线，删除批同批清零。"""
+    """两 env 名引用文件数只许缩：删树批（2026-12-24）后上限 19
+    （docs 历史 + 旧安装兼容清理/报告面 + 本守卫针）。"""
     proc = subprocess.run(
         ["git", "grep", "-l", "-E",
          r"JARVIS_CONSOLE_DIST|JARVIS_DEFAULT_ENTRY"],
@@ -177,7 +164,7 @@ def test_env_reference_surface_only_shrinks() -> None:
         and line.strip() != "scripts/verify_deployment_gate_vars.py"
     ]
     assert files, "env 引用面为空——扫描失效不得假绿"
-    assert len(files) <= 29, f"env 引用面回涨：{len(files)} {sorted(files)}"
+    assert len(files) <= 19, f"env 引用面回涨：{len(files)} {sorted(files)}"
     # 部署/启动面不得再出现（docs 历史与删除批面除外）。
     # launch/smoke 保留清残留 env 的代码（提及针名但不指旧包，
     # 由 test_launchers_and_smoke_do_not_pin_legacy_console 钉住）。

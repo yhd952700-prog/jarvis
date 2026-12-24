@@ -2591,7 +2591,59 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "PhraseExpress" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "espanso" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Beeftext" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "PhraseExpress" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "PhraseExpress" }),
+  # 游戏开发引擎与编辑器软件数据根精确同拒（第二百七十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 275C 拒文本扩展与片段管理软件数据根，但游戏开发引擎
+  # 与编辑器软件数据根
+  # %APPDATA%\Godot（编辑器数据与设置、导出模板与
+  # app_userdata）、%APPDATA%\Unity（Asset Store 下载
+  # 包）、%APPDATA%\GameMakerStudio2（用户设置与偏好）
+  # 与 %PROGRAMDATA%\GameMakerStudio2（系统设置、运行时
+  # 与构建工具）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删编辑器设置、导出模板、
+  # 下载资产包、偏好与运行时，再无恢复。
+  # 精确相等即拒；专用子目录（Godot\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Godot" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Unity" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GameMakerStudio2" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "GameMakerStudio2" }),
+  # LaTeX 排版工具软件数据根精确同拒（第二百七十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 276C 拒游戏开发引擎与编辑器软件数据根，但 LaTeX
+  # 排版工具软件数据根
+  # %APPDATA%\MiKTeX（用户配置与安装树）、
+  # %LOCALAPPDATA%\MiKTeX（用户数据树）、
+  # %APPDATA%\texstudio（编辑器设置、会话与补全数据）
+  # 与 %APPDATA%\TUG\TeXworks（资源目录：补全、配置、
+  # 词典与模板）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删 TeX 配置、已装宏包、
+  # 编辑器设置与模板，再无恢复。
+  # 精确相等即拒；专用子目录（MiKTeX\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MiKTeX" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MiKTeX" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "texstudio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "TUG\TeXworks" }),
+  # 磁盘空间分析工具软件数据根精确同拒（第二百七十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 277C 拒 LaTeX 排版工具软件数据根，但磁盘空间
+  # 分析工具软件数据根
+  # %APPDATA%\WizTree3（WizTree 设置文件）、
+  # %APPDATA%\JAM Software\TreeSize（扫描历史）、
+  # %APPDATA%\JAM Software\TreeSize Professional
+  # （XML 配置文件）与
+  # %APPDATA%\JAM Software\TreeSize Free（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删分析器设置、扫描历史与
+  # 配置文件，再无恢复。
+  # 精确相等即拒；专用子目录（WizTree3\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "WizTree3" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Professional" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Free" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5230,7 +5282,59 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "PhraseExpress" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "espanso" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Beeftext" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "PhraseExpress" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "PhraseExpress" }),
+  # 游戏开发引擎与编辑器软件数据根精确同拒（第二百七十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 275C 拒文本扩展与片段管理软件数据根，但游戏开发引擎
+  # 与编辑器软件数据根
+  # %APPDATA%\Godot（编辑器数据与设置、导出模板与
+  # app_userdata）、%APPDATA%\Unity（Asset Store 下载
+  # 包）、%APPDATA%\GameMakerStudio2（用户设置与偏好）
+  # 与 %PROGRAMDATA%\GameMakerStudio2（系统设置、运行时
+  # 与构建工具）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删编辑器设置、导出模板、
+  # 下载资产包、偏好与运行时，再无恢复。
+  # 精确相等即拒；专用子目录（Godot\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Godot" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Unity" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GameMakerStudio2" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "GameMakerStudio2" }),
+  # LaTeX 排版工具软件数据根精确同拒（第二百七十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 276C 拒游戏开发引擎与编辑器软件数据根，但 LaTeX
+  # 排版工具软件数据根
+  # %APPDATA%\MiKTeX（用户配置与安装树）、
+  # %LOCALAPPDATA%\MiKTeX（用户数据树）、
+  # %APPDATA%\texstudio（编辑器设置、会话与补全数据）
+  # 与 %APPDATA%\TUG\TeXworks（资源目录：补全、配置、
+  # 词典与模板）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删 TeX 配置、已装宏包、
+  # 编辑器设置与模板，再无恢复。
+  # 精确相等即拒；专用子目录（MiKTeX\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MiKTeX" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MiKTeX" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "texstudio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "TUG\TeXworks" }),
+  # 磁盘空间分析工具软件数据根精确同拒（第二百七十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 277C 拒 LaTeX 排版工具软件数据根，但磁盘空间
+  # 分析工具软件数据根
+  # %APPDATA%\WizTree3（WizTree 设置文件）、
+  # %APPDATA%\JAM Software\TreeSize（扫描历史）、
+  # %APPDATA%\JAM Software\TreeSize Professional
+  # （XML 配置文件）与
+  # %APPDATA%\JAM Software\TreeSize Free（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删分析器设置、扫描历史与
+  # 配置文件，再无恢复。
+  # 精确相等即拒；专用子目录（WizTree3\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "WizTree3" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Professional" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Free" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

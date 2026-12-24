@@ -10,33 +10,26 @@
   `ui2-workbench/` 是其同步生成副本（`ui2-clean/sync-workbench.py`
   复制 + md5 断言）。网关默认入口根路径与 `/ui2` 别名同源服务 ui2；
   桌面端打开根路径。任何新功能、新页面、新资产只进 ui2，不进旧树。
-- **`console/`（69 跟踪文件）与 `console-src/`（106 跟踪文件）= 旧
-  驾驶舱回滚面，退役登记在案**：全引用面清单、逐项处置、删除十查
-  证据状态与串行顺序见 `docs/console-retirement-20261219.md`。删除
-  前只许修回滚可用性，不许加功能；§1–§3 的 dist 护栏在回滚面存续
-  期间继续有效，删除批同批退役护栏与签章。
-- **`/console` 旧前缀处置**：退役观察期保留——`/console/*` 恒服务
-  旧包（缺失诚实 404，不拿 ui2 外壳冒充），命中全路径计数
-  （分面/总计/内部外部/客户端版本/最后调用，唯一读法
-  `legacy_console_observation`）；回滚 env `JARVIS_DEFAULT_ENTRY`
-  已移除（patch-zero s1，残留只进观察不生效，回滚只剩 git
-  历史）。删除批前置门：deletion_gate ready（满 30 天观察窗 +
-  旧包在位 + 双归零，离线未知不算零）或 Hughes 裁定不等归零，
-  + 老包升级/安装真机或 CI 证据；步1 落定方案见退役登记
-  patch-zero 分片1 节（主树未提交删除不采纳）。删除批把
-  `/console/*` 改为诚实 404（或 308 到根路径，删除批裁定），
-  不留第二前端。
+- **`console/`（69 跟踪文件）与 `console-src/`（106 跟踪文件）已于
+  2026-12-24 按 Hughes「可以清掉」裁定原子删除**（补丁清旧 B19/B20
+  清除）：构建/打包/服务/守卫引用面同批清理，守卫改断言旧树与
+  旧路由不存在（`tests/test_old_console_removed.py`）。§1–§3 为
+  历史记录，不再是现行口径；旧包只存 git 历史。
+- **`/console` 旧前缀处置（已执行）**：`/console/*` 诚实 JSON 404，
+  不拿 ui2 外壳冒充；根 `/sw.js` 自注销旧 SW 并清旧缓存；回滚
+  env `JARVIS_DEFAULT_ENTRY`/`JARVIS_CONSOLE_DIST` 生产代码不再
+  读取（残留仅诊断/清理面识别）。ui2 缺失时 API-only 诚实报错，
+  无旧包回退。
 - **Design Tokens 唯一权威 = ui2 `:root`（84 变量，2026-12-19 分片 B）**：
   `design/tokens.json` 为其生成镜像（`scripts/generate_design_tokens.py`
   `--check` 守漂移，禁手改）；旧 console `--jarvis-*` 值在
-  `console-src/src/styles/tokens.css` 与 `design/site/index.html`
-  冻结不变、非权威，随旧控制台退役串行删除。吉祥物动画类唯一式
+  旧 console token 源随旧树已删，`design/site/index.html` 非权威。吉祥物动画类唯一式
   `mascot-anim-waiting-input`（状态值 `waiting_for_input` 不变）。
 - 主树他线已在途删除 `console/` 全部 69 文件（未提交工作区改动）：
   该删除归他线，本登记不重复执行；`console-src/` 与引用面清理按
   登记文件串行顺序交治理线串行合并。
 
-## 1. 正典（旧驾驶舱回滚面，退役前有效）
+## 1. 历史正典（旧驾驶舱，2026-12-24 已删除，仅作历史记录）
 
 - **旧发布前端 = `console/`**：自第三季 A3 批（2026-11-22）起，dist 由
   **`console-src/`（可维护源码正典，Vite + React + TS）**按 wb 的 71 选择器

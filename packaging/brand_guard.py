@@ -55,13 +55,6 @@ PAYLOAD_SURFACES = (
     "ui2-workbench/sw.js",
 )
 
-#: 旧 console 回滚面固定产物：在位才逐字核对（lockup 照查），缺失不算
-#: 违规——删除批随树一并移除本表，防回滚包品牌字面无人核。
-LEGACY_PAYLOAD_SURFACES = (
-    "console/index.html",
-    "console/manifest.webmanifest",
-    "console/sw.js",
-)
 
 #: payload 全量扫描时跳过的子树：第三方运行时、二进制资源，不含自家品牌字面。
 PAYLOAD_SKIP_DIRS = ("runtime", "assets", "node_modules")
@@ -86,11 +79,10 @@ FORBIDDEN = (
 
 #: 仓库全量品牌扫描的目录：安装器、文档、前端、后端、打包脚本。
 #: ui2-clean/frontend 为现行前端作者源（第十六批片B 补扫，此前只扫
-#: console-src 旧源码，ui2 禁词无人扫）；console-src 保留至删树批。
+#: console-src 旧源码，ui2 禁词无人扫）；旧树已于 2026-12-24 删除。
 REPO_SCAN_DIRS = (
     "installer",
     "docs",
-    "console-src",
     "ui2-clean",
     "frontend",
     "src",
@@ -381,19 +373,6 @@ def scan(
             if rel in (
                 "START-HERE.txt",
                 "THIRD-PARTY-NOTICES.txt",
-            ):
-                violations += _check_lockup(rel, text, lockup)
-        # 旧 console 回滚面：在位才核对（含 lockup），缺失不违规。
-        for rel in LEGACY_PAYLOAD_SURFACES:
-            path = payload / rel
-            if not path.is_file():
-                continue
-            text = _read(path)
-            checked.add(rel)
-            violations += _check_forbidden(rel, text, version)
-            if rel in (
-                "console/index.html",
-                "console/manifest.webmanifest",
             ):
                 violations += _check_lockup(rel, text, lockup)
         # 全量逐字扫描：旧主名/错字/死域名不允许藏在任何自有文本里。

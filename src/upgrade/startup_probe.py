@@ -376,16 +376,10 @@ def _child_env(
     env["JARVIS_DATA_DIR"] = str(data_dir)
     env["JARVIS_SELF_CHECK"] = "1"
     ui2_dir = sandbox / "ui2-workbench"
-    console_dir = sandbox / "console"
     if (ui2_dir / "index.html").is_file():
-        # 默认入口是 ui2（唯一前端权威）：自检沙箱里指向沙箱 ui2，
-        # 验证“升级后默认界面能打开”；旧包由网关默认解析同根
-        # console/，不再显式指旧包（console 十查·配置/外部兼容）。
+        # 默认入口是 ui2（唯一前端权威，旧 console 已删）：自检沙箱
+        # 里指向沙箱 ui2，验证“升级后默认界面能打开”。
         env["JARVIS_UI2_DIR"] = str(ui2_dir)
-    elif (console_dir / "index.html").is_file():
-        # legacy-only 沙箱（老包升级兼容）：无 ui2 时才显式指旧包，
-        # 否则只会起 API，验证不到界面能打开。
-        env["JARVIS_CONSOLE_DIST"] = str(console_dir)
     env.update({str(key): str(value) for key, value in config.env.items()})
     return env
 

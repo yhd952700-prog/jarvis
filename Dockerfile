@@ -4,9 +4,8 @@
 #   1. builder   装 Python 依赖与包本身
 #   2. runtime   运行镜像，只带运行需要的东西，非 root 用户
 #
-# 前端是仓库内静态树（ui2-workbench/ 唯一前端权威 + console/ 旧
-# dist 回滚面），直接 COPY 进镜像，不再有 Node 构建阶段——构建面
-# 已脱离旧 console 源码树（console 退役十查·构建，分片C）。
+# 前端是仓库内静态树（ui2-workbench/ 唯一前端权威；旧 console 树
+# 已于 2026-12-24 删除），直接 COPY 进镜像，无 Node 构建阶段。
 # src/gateway/console_static.py 让网关直接服务静态树，一个进程
 # 就是完整产品。
 
@@ -150,12 +149,6 @@ COPY --chown=app:app capability-registry.yaml ./capability-registry.yaml
 COPY --from=node-runtime --chown=app:app /usr/local/bin/node /usr/local/bin/node
 COPY --chown=app:app sidecar/ ./sidecar/
 COPY --chown=app:app ui2-workbench/ ./ui2-workbench/
-
-# 旧 console dist（回滚面）：仓库跟踪的 wb 世代静态树直接随包，
-# 路径与 src/gateway/console_static.py 的 DEFAULT_CONSOLE_DIST
-# （<repo>/console/）一致；不再从旧源码树构建。删树批同批移除
-# 本行（见 docs/console-retirement-20261219.md）。
-COPY --chown=app:app console/ ./console/
 
 # 运行期状态（身份库、SQLite）落在这里；由 compose 挂卷持久化。
 # /app/logs：config/logging.yaml 的 FileHandler 指向相对路径 logs/jarvis.log，

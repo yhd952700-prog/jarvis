@@ -126,8 +126,7 @@ def test_console_root_sw_unregisters_when_legacy_absent(tmp_path):
     (ui2 / "index.html").write_text("<html>ui2</html>",
                                     encoding="utf-8")
     app = FastAPI()
-    mount_console(app, dist=tmp_path / "missing-console",
-                  ui2_dir=ui2)
+    mount_console(app, ui2_dir=ui2)
     with TestClient(app) as client:
         resp = client.get("/sw.js")
     assert resp.status_code == 200

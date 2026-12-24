@@ -3426,6 +3426,51 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/kernels/_base.py Python judgement deleted (pause/resume transition legality, target state per action); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-kernels-transition-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS kernels transition judgement preserved (old-order lifecycle probes, lifecycle value/error text local; state assignment stays Python probe/data-plane work, verdict before any state change).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/kernels-transition-judgement.ts (IPC ops.kernels_transition; Python adapter src/dual_engine/kernels_transition_judgement.py + src/kernels/_base.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-kernels-transition-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/kernels/_registry.py Python judgement deleted (drive-all absent bucket selection, drive outcome bucket, result key per action); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-kernels-drive-all-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS kernels drive-all judgement preserved (phased old-order probes, kernel name/reason/exception text local; registry probes and action calls stay Python probe/data-plane work, entry verdict before any action call).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/kernels-drive-all-judgement.ts (IPC ops.kernels_drive_all; Python adapter src/dual_engine/kernels_drive_all_judgement.py + src/kernels/_registry.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-kernels-drive-all-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/kernels/_registry.py Python judgement deleted (snapshot has_instance/lifecycle normalisation source/absent reason selection, uninitialized_but_present gap inclusion); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-kernels-snapshot-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS kernels snapshot judgement preserved (phased old-order probes, kernel name/class name/reason/lifecycle/exception text local; registry probes and execute-class drivers stay Python probe/data-plane work).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/kernels-snapshot-judgement.ts (IPC ops.kernels_snapshot; Python adapter src/dual_engine/kernels_snapshot_judgement.py + src/kernels/_registry.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-kernels-snapshot-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/gateway/kernels.py Python judgement deleted (pause/resume drive: unknown 404, factory-only 409, no instance 409 with per-action reason selection, illegal transition 409, success done-key selection); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

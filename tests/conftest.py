@@ -5319,6 +5319,69 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _kernels_transition_ts_core(monkeypatch):
+    """Kernels transition judgement sole authority
+    is the TS core (dual278 A): inject the explicit
+    resident test transport so kernels-transition
+    tests judge through
+    sidecar/src/kernels-transition-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.kernels_transition_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _kernels_drive_all_ts_core(monkeypatch):
+    """Kernels drive-all judgement sole authority
+    is the TS core (dual277 A): inject the explicit
+    resident test transport so kernels-drive-all
+    tests judge through
+    sidecar/src/kernels-drive-all-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.kernels_drive_all_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _kernels_snapshot_ts_core(monkeypatch):
+    """Kernels snapshot judgement sole authority
+    is the TS core (dual276 A): inject the explicit
+    resident test transport so kernels-snapshot
+    tests judge through
+    sidecar/src/kernels-snapshot-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.kernels_snapshot_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _kernels_lifecycle_ts_core(monkeypatch):
     """Kernels lifecycle judgement sole authority
     is the TS core (dual275 A): inject the explicit

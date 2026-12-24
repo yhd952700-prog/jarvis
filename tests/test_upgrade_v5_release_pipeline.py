@@ -37,11 +37,6 @@ def _load(name: str, relpath: str):
 
 
 @pytest.fixture(scope="module")
-def provenance():
-    return _load("v5_console_provenance", "packaging/console_provenance.py")
-
-
-@pytest.fixture(scope="module")
 def make_release():
     return _load("v5_make_release", "packaging/make_release.py")
 
@@ -59,115 +54,6 @@ _CONSOLE_FILES = {
     "assets/app.js": "console.log('wb')\n",
     "theme/jarvis-theme.css": "/* theme */\n",
 }
-
-
-# ---------------------------------------------------------------- provenance
-
-
-def test_canonical_metadata_roundtrip(provenance, tmp_path: Path):
-    canonical = _write_console_tree(tmp_path / "canonical", _CONSOLE_FILES)
-    dest = tmp_path / "dest"
-    shutil.copytree(canonical, dest)
-    meta = provenance.write_canonical_dist_metadata(
-        dest, canonical_dir=canonical, version="0.5.1"
-    )
-    assert meta["provenance_kind"] == "canonical-dist"
-    assert meta["source_sha256"] == meta["files_sha256"]
-    assert meta["file_count"] == len(_CONSOLE_FILES)
-    written = json.loads((dest / "console-build.json").read_text(encoding="utf-8"))
-    assert written["source_sha256"] == meta["source_sha256"]
-
-
-def test_canonical_metadata_rejects_unfaithful_copy(provenance, tmp_path: Path):
-    canonical = _write_console_tree(tmp_path / "canonical", _CONSOLE_FILES)
-    dest = tmp_path / "dest"
-    shutil.copytree(canonical, dest)
-    (dest / "assets" / "app.js").write_text("tampered\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="不是正典 dist 的忠实副本"):
-        provenance.write_canonical_dist_metadata(
-            dest, canonical_dir=canonical, version="0.5.1"
-        )
-
-
-# ------------------------------------------------------------- make_release
-
-
-def _entries_for(console_dir: Path) -> list[tuple[str, Path]]:
-    return [
-        ("console/" + path.relative_to(console_dir).as_posix(), path)
-        for path in sorted(console_dir.rglob("*"))
-        if path.is_file()
-    ]
-
-
-def _stage_canonical_payload(
-    provenance, tmp_path: Path, *, version: str = "0.5.1"
-) -> tuple[Path, Path]:
-    """返回 (仓库锚目录, payload 控制台目录)：锚目录模拟仓库根 console/。"""
-    anchor = _write_console_tree(tmp_path / "repo" / "console", _CONSOLE_FILES)
-    payload_console = tmp_path / "payload" / "console"
-    shutil.copytree(anchor, payload_console)
-    provenance.write_canonical_dist_metadata(
-        payload_console, canonical_dir=anchor, version=version
-    )
-    # 契约签章由 stage/make_release 另行写入，来源校验应忽略它
-    (payload_console / "console-contract.json").write_text("{}\n", encoding="utf-8")
-    return anchor, payload_console
-
-
-def test_verify_provenance_canonical_accepts(make_release, provenance, tmp_path, monkeypatch):
-    anchor, payload_console = _stage_canonical_payload(provenance, tmp_path)
-    monkeypatch.setattr(make_release, "REPO_ROOT", anchor.parent)
-    make_release._verify_console_provenance(_entries_for(payload_console), "0.5.1")
-
-
-def test_verify_provenance_canonical_rejects_tampered_payload(
-    make_release, provenance, tmp_path, monkeypatch
-):
-    anchor, payload_console = _stage_canonical_payload(provenance, tmp_path)
-    monkeypatch.setattr(make_release, "REPO_ROOT", anchor.parent)
-    (payload_console / "assets" / "app.js").write_text("tampered\n", encoding="utf-8")
-    with pytest.raises(make_release.BuildError, match="被改动"):
-        make_release._verify_console_provenance(_entries_for(payload_console), "0.5.1")
-
-
-def test_verify_provenance_canonical_rejects_anchor_drift(
-    make_release, provenance, tmp_path, monkeypatch
-):
-    anchor, payload_console = _stage_canonical_payload(provenance, tmp_path)
-    monkeypatch.setattr(make_release, "REPO_ROOT", anchor.parent)
-    (anchor / "assets" / "app.js").write_text("new canonical\n", encoding="utf-8")
-    with pytest.raises(make_release.BuildError, match="正典 dist 不一致"):
-        make_release._verify_console_provenance(_entries_for(payload_console), "0.5.1")
-
-
-def test_verify_provenance_canonical_rejects_version_mismatch(
-    make_release, provenance, tmp_path, monkeypatch
-):
-    anchor, payload_console = _stage_canonical_payload(provenance, tmp_path)
-    monkeypatch.setattr(make_release, "REPO_ROOT", anchor.parent)
-    with pytest.raises(make_release.BuildError, match="版本"):
-        make_release._verify_console_provenance(_entries_for(payload_console), "0.5.2")
-
-
-def test_verify_provenance_source_build_still_accepted(
-    make_release, provenance, tmp_path, monkeypatch
-):
-    """历史口径回归：console-src 源码指纹记录仍可验过，不能被正典口径误伤。"""
-    source_dir = tmp_path / "repo" / "console-src"
-    (source_dir / "src").mkdir(parents=True)
-    (source_dir / "src" / "main.tsx").write_text("export {}\n", encoding="utf-8")
-    payload_console = tmp_path / "payload" / "console"
-    _write_console_tree(payload_console, _CONSOLE_FILES)
-    provenance.write_build_metadata(
-        payload_console,
-        source_dir=source_dir,
-        version="0.5.1",
-        command="npm run build",
-    )
-    (payload_console / "console-contract.json").write_text("{}\n", encoding="utf-8")
-    monkeypatch.setattr(make_release, "REPO_ROOT", tmp_path / "repo")
-    make_release._verify_console_provenance(_entries_for(payload_console), "0.5.1")
 
 
 # ------------------------------------------------- make_release build (real)
@@ -214,12 +100,6 @@ def _fixture_app_tree(root: Path, version: str) -> Path:
     for name in make_release_mod.APP_TREE_LICENSE_FILES:
         rel = name.split("/", 1)[1]
         (licenses / rel).write_text("license fixture\n", encoding="utf-8")
-    console_src = REPO / "console"
-    shutil.copytree(console_src, app / "console")
-    provenance_mod = sys.modules["v5_console_provenance"]
-    provenance_mod.write_canonical_dist_metadata(
-        app / "console", canonical_dir=console_src, version=version
-    )
     # 同步 make_release 的真实关键文件清单（含 ui2-workbench 两文件）：
     # 缺哪项补哪项桩，已造的真文件不动；门禁本身不降级。
     for rel in make_release_mod.REQUIRED_RELEASE_FILES:
@@ -304,7 +184,7 @@ def _stage_dual_payload(app: Path, root: Path) -> Path:
 
 
 def test_make_release_builds_signed_real_format_manifest(
-    make_release, provenance, tmp_path: Path, monkeypatch
+    make_release, tmp_path: Path, monkeypatch
 ):
     version = "0.5.1"
     app = _fixture_app_tree(tmp_path, version)
@@ -370,17 +250,17 @@ def test_installer_script_audit_guards():
     # 发布包 glob 必须与 make_release 的实际产物名一致（旧 jarvis-*.zip 永不命中）
     assert "jarvis-*-upgrade.zip" in text
     assert "jarvis-*.zip" not in text
-    # 前端默认正典口径：源码重建必须是显式开关，且 stage 调用显式传来源
-    assert "BuildFrontendFromSource" in text
-    assert "--console-dist $ConsoleDistForStage" in text
+    # 前端 ui2-only：无旧源码重建开关，stage 不传旧 dist 来源
+    assert "BuildFrontendFromSource" not in text
+    assert "--console-dist" not in text
     # 版本仍只从单一真源解析，不许写死字面量兜底
     assert "Resolve-Version" in text and "src\\version.py" in text
 
 
-def test_stage_payload_defaults_to_canonical_console():
+def test_stage_payload_ui2_only():
     stage = _load("v5_stage_payload", "packaging/stage_payload.py")
-    assert stage.CANONICAL_CONSOLE_DIST == REPO / "console"
-    assert (stage.CANONICAL_CONSOLE_DIST / "index.html").is_file()
+    assert not hasattr(stage, "CANONICAL_CONSOLE_DIST")
+    assert stage.UI2_WORKBENCH_DIR == REPO / "ui2-workbench"
     import inspect
 
-    assert "console_dist" in inspect.signature(stage.build).parameters
+    assert "console_dist" not in inspect.signature(stage.build).parameters

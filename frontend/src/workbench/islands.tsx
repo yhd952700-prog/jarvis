@@ -194,23 +194,67 @@ function MessageBody({ text, sources }: { text: string; sources?: RichSource[] }
 // Message hover actions (Grok/Muse pattern Hughes asked for):
 // reply-quote, copy, save, emoji reaction. Island only emits the
 // intent; host owns composer/clipboard/download/reaction state.
+// Full emoji picker categories (Hughes screenshot pattern: quick
+// row, then + opens a categorised grid). Native Unicode emoji,
+// no extra dependency or image assets.
+const EMOJI_CATS: { icon: string; label: string; list: string }[] = [
+  { icon: "😀", label: "笑脸和人物", list: "😀😁😂🤣😃😄😅😆😉😊😋😎😍😘🥰😗😙😚🙂🤗🤩🤔🤨😐😑🙄😏😣😥😮🤐😯😪😫🥱😴😌😛😜😝🤤😒😓😔😕🙃🤑😲☹️🙁😖😞😟😤😢😭😦😧😨😩🤯😬😰😱🥵🥶😳🤪😵🥴😠😡🤬😷🤒🤕🤢🤮🤧😇🥳🥺🤠🤡🤥🤫🤭🧐🤓😈👿👹👺💀👻👽🤖💩😺😸😹😻😼😽🙀😿😾" },
+  { icon: "👋", label: "手势", list: "👋🤚🖐️✋🖖👌🤌🤏✌️🤞🤟🤘🤙👈👉👆🖕👇☝️👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏✍️💅🤳💪🦾🦿🦵🦶👂🦻👃🧠🦷🦴👀👁️👅👄💋" },
+  { icon: "❤️", label: "爱心", list: "❤️🧡💛💚💙💜🖤🤍🤎💔❣️💕💞💓💗💖💘💝💟♥️💌💋💯💢💥💫💦💨🕳️💣💤" },
+  { icon: "🐶", label: "动物和自然", list: "🐶🐱🐭🐹🐰🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🙈🙉🙊🐒🐔🐧🐦🐤🦆🦅🦉🦇🐺🐗🐴🦄🐝🐛🦋🐌🐞🐜🦟🦗🕷️🦂🐢🐍🦎🦖🦕🐙🦑🦐🦞🦀🐡🐠🐟🐬🐳🐋🦈🐊🐅🐆🦓🦍🦧🐘🦛🦏🐪🐫🦒🦘🐃🐂🐄🐎🐖🐏🐑🦙🐐🦌🐕🐩🦮🐈🐓🦃🦚🦜🦢🦩🕊️🐇🦝🦨🦦🦥🐁🐀🐿️🦔🌵🎄🌲🌳🌴🌱🌿☘️🍀🍁🍂🍃🍄🌾💐🌷🌹🥀🌺🌸🌼🌻🌞🌝🌛🌜🌚🌕🌖🌗🌘🌑🌒🌓🌔🌙🌎🌍🌏⭐🌟💫✨⚡☄️💥🔥🌪️🌈☀️🌤️⛅🌥️☁️🌦️🌧️⛈️🌩️🌨️❄️☃️⛄🌬️💨💧💦☔☂️🌊🌫️" },
+  { icon: "🍎", label: "食物", list: "🍏🍎🍐🍊🍋🍌🍉🍇🍓🫐🍈🍒🍑🥭🍍🥥🥝🍅🍆🥑🥦🥬🥒🌶️🫑🌽🥕🫒🧄🧅🥔🍠🥐🥯🍞🥖🥨🧀🥚🍳🧈🥞🧇🥓🥩🍗🍖🦴🌭🍔🍟🍕🫓🥪🥙🧆🌮🌯🫔🥗🥘🫕🥫🍝🍜🍲🍛🍣🍱🥟🦪🍤🍙🍚🍘🍥🥠🥮🍢🍡🍧🍨🍦🥧🧁🍰🎂🍮🍭🍬🍫🍿🍩🍪🌰🥜🍯🥛🍼🫖☕🍵🧃🥤🧋🍶🍺🍻🥂🍷🥃🍸🍹🧉🍾🧊🥄🍴🍽️🥣🥡🥢🧂" },
+  { icon: "⚽", label: "活动", list: "⚽🏀🏈⚾🥎🎾🏐🏉🥏🎱🪀🏓🏸🏒🏑🥍🏏🪃🥅⛳🪁🏹🎣🤿🥊🥋🎽🛹🛼🛷⛸️🥌🎿⛷️🏂🪂🏋️🤼🤸⛹️🤺🤾🏌️🏇🧘🏄🏊🚣🧗🚵🚴🏆🥇🥈🥉🏅🎖️🏵️🎗️🎫🎟️🎭🎨🎬🎤🎧🎼🎹🥁🪘🎷🎺🪗🎸🪕🎻🎲♟️🎯🎳🎮🎰🧩" },
+  { icon: "🚗", label: "旅行", list: "🚗🚕🚙🚌🚎🏎️🚓🚑🚒🚐🛻🚚🚛🚜🦽🦼🛴🚲🛵🏍️🛺🚨🚔🚍🚘🚖🚡🚠🚟🚃🚋🚞🚝🚄🚅🚈🚂🚆🚇🚊🚉✈️🛫🛬🪂💺🚁🚟🚠🚡🛰️🚀🛸🛎️🧳⌛⏳⌚⏰⏱️⏲️🕰️🕛🕧🕐🕜🕑🕝🕒🕞🕓🕟🕔🕠🕕🕡🕖🕢🕗🕣🕘🕤🕙🕥🕚🕦🌑🌒🌓🌔🌕🌖🌗🌘🌙🌚🌛🌜🌡️☀️🌝🌞🪐⭐🌟🌠🌌☁️⛅⛈️🌤️🌥️🌦️🌧️🌨️🌩️🌪️🌫️🌬️🌀🌈🌂☂️☔⛱️⚡❄️☃️⛄☄️🔥💧🌊" },
+  { icon: "💡", label: "物品", list: "⌚📱📲💻⌨️🖥️🖨️🖱️🖲️🕹️🗜️💽💾💿📀📼📷📸📹🎥📽️🎞️📞☎️📟📠📺📻🎙️🎚️🎛️🧭⏱️⏲️⏰🕰️⌛⏳📡🔋🔌💡🔦🕯️🪔🧯🛢️💸💵💴💶💷🪙💰💳💎⚖️🪜🧰🔧🔨⚒️🛠️⛏️🪛🔩⚙️🧱⛓️🧲🔫💣🧨🪓🔪🗡️⚔️🛡️🚬⚰️🪦⚱️🏺🔮📿🧿💈⚗️🔭🔬🕳️🩹🩺💊💉🩸🧬🦠🧫🧪🌡️🧹🪠🧺🧻🚽🚰🚿🛁🛀🧼🪥🪒🧽🧴🛎️🔑🗝️🚪🪑🛏️🛋️🪟🪞🛍️🛒🎁🎈🎏🎀🪄🪅🎊🎉🎎🏮🎐🧧✉️📩📨📧💌📥📤📦🏷️🪧📪📫📬📭📮📯📜📃📄📑🧾📊📈📉🗒️🗓️📆📅🗑️📇🗃️🗳️🗄️📋📁📂🗂️🗞️📰📓📔📒📕📗📘📙📚📖🔖🧷🔗📎🖇️📐📏🧮📌📍✂️🖊️🖋️✒️🖌️🖍️📝✏️🔍🔎🔏🔐🔒🔓" },
+  { icon: "🔣", label: "符号", list: "❤️🧡💛💚💙💜🖤🤍🤎💔❣️💕💞💓💗💖💘💝💟☮️✝️☪️🕉️☸️✡️🔯🕎☯️☦️🛐⛎♈♉♊♋♌♍♎♏♐♑♒♓🆔⚛️🉑☢️☣️📴📳🈶🈚🈸🈺🈷️✴️🆚💮🉐㊙️㊗️🈴🈵🈹🈲🅰️🅱️🆎🆑🅾️🆘❌⭕🛑⛔📛🚫💯💢♨️🚷🚯🚳🚱🔞📵🚭❗❕❓❔‼️⁉️🔅🔆〽️⚠️🚸🔱⚜️🔰♻️✅🈯💹❇️✳️❎🌐💠Ⓜ️🌀💤🏧🚾♿🅿️🈳🈂️🛂🛃🛄🛅🚹🚺🚼⚧️🚻🚮🎦📶🈁🔣ℹ️🔤🔡🔠🆖🆗🆙🆒🆕🆓0️⃣1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣8️⃣9️⃣🔟🔢#️⃣*️⃣⏏️▶️⏸️⏯️⏹️⏺️⏭️⏮️⏩⏪⏫⏬◀️🔼🔽➡️⬅️⬆️⬇️↗️↘️↙️↖️↕️↔️↪️↩️⤴️⤵️🔀🔁🔂🔄🔃🎵🎶➕➖➗✖️♾️💲💱™️©️®️〰️➰➿🔚🔙🔛🔝🔜✔️☑️🔘🔴🟠🟡🟢🔵🟣⚫⚪🟤🔺🔻🔸🔹🔶🔷🔳🔲▪️▫️◾◽◼️◻️🟥🟧🟨🟩🟦🟪⬛⬜🟫🔈🔇🔉🔊🔔🔕📣📢👁️‍🗨️💬💭🗯️♠️♣️♥️♦️🃏🎴🀄🕐🕑🕒🕓🕔🕕🕖🕗🕘🕙🕚🕛" },
+  { icon: "🏳️", label: "旗帜", list: "🏁🚩🎌🏴🏳️🏳️‍🌈🏳️‍⚧️🏴‍☠️🇭🇰🇨🇳🇹🇼🇲🇴🇺🇸🇬🇧🇨🇦🇦🇺🇳🇿🇯🇵🇰🇷🇸🇬🇲🇾🇹🇭🇻🇳🇮🇩🇵🇭🇮🇳🇦🇪🇸🇦🇶🇦🇰🇼🇹🇷🇷🇺🇺🇦🇵🇱🇩🇪🇫🇷🇮🇹🇪🇸🇵🇹🇳🇱🇧🇪🇨🇭🇦🇹🇸🇪🇳🇴🇩🇰🇫🇮🇮🇪🇬🇷🇨🇿🇭🇺🇷🇴🇧🇬🇭🇷🇷🇸🇸🇰🇸🇮🇱🇹🇱🇻🇪🇪🇲🇽🇧🇷🇦🇷🇨🇱🇨🇴🇵🇪🇻🇪🇿🇦🇳🇬🇰🇪🇪🇬🇲🇦🇮🇱🇮🇷🇮🇶🇵🇰🇧🇩🇱🇰🇳🇵🇲🇲🇰🇭🇱🇦🇧🇳" },
+];
+function emojiList(s: string): string[] {
+  type Seg = new (locale?: string, opts?: { granularity: string }) =>
+    { segment: (input: string) => Iterable<{ segment: string }> };
+  const seg = (Intl as unknown as { Segmenter?: Seg }).Segmenter;
+  if (seg) return Array.from(new seg(undefined, { granularity: "grapheme" }).segment(s), (x) => x.segment);
+  return Array.from(s);
+}
 function MsgActions({ index, bridge }: { index: number; bridge: Bridge }) {
   const [react, setReact] = useState(false);
-  const act = (a: string, arg?: string) => { setReact(false); bridge.onMsgAction(index, a, arg); };
+  const [full, setFull] = useState(false);
+  const [cat, setCat] = useState(0);
+  const act = (a: string, arg?: string) => { setReact(false); setFull(false); bridge.onMsgAction(index, a, arg); };
   return (
     <div className={"msg-acts" + (react ? " open" : "")}>
       <button type="button" title="回复" aria-label="回复这条消息" onClick={() => act("reply")}>↩</button>
       <button type="button" title="复制" aria-label="复制这条消息" onClick={() => act("copy")}>⧉</button>
       <button type="button" title="保存" aria-label="保存这条消息" onClick={() => act("save")}>⭳</button>
       <button type="button" title="表情" aria-label="给这条消息加表情" aria-expanded={react}
-        onClick={() => setReact(!react)}>☺</button>
+        onClick={() => { setReact(!react); setFull(false); }}>☺</button>
       {react && (
         <span className="msg-react-pick">
           {["👍", "❤️", "😂", "🎉"].map((em) => (
             <button type="button" key={em} aria-label={"表情 " + em}
               onClick={() => act("react", em)}>{em}</button>
           ))}
+          <button type="button" title="更多表情" aria-label="更多表情" aria-expanded={full}
+            onClick={() => setFull(!full)}>＋</button>
         </span>
+      )}
+      {react && full && (
+        <div className="msg-emoji-panel" role="dialog" aria-label="选择表情">
+          <div className="msg-emoji-tabs">
+            {EMOJI_CATS.map((c, i) => (
+              <button type="button" key={c.label} title={c.label} aria-label={c.label}
+                aria-pressed={cat === i} className={cat === i ? "on" : ""}
+                onClick={() => setCat(i)}>{c.icon}</button>
+            ))}
+          </div>
+          <div className="msg-emoji-cat">{EMOJI_CATS[cat].label}</div>
+          <div className="msg-emoji-grid">
+            {emojiList(EMOJI_CATS[cat].list).map((em, i) => (
+              <button type="button" key={em + i} aria-label={"表情 " + em}
+                onClick={() => act("react", em)}>{em}</button>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );

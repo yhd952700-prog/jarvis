@@ -44,7 +44,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 #: Code roots scanned for the literal. ``docs/`` is deliberately absent:
 #: historical records there may still name the deleted tree.
-SCAN_DIRS = ("src", "scripts", "packaging", "tests", "installer", "console-src", ".github")
+SCAN_DIRS = ("src", "scripts", "packaging", "tests", "installer", ".github")
 SCAN_FILES = ("Dockerfile",)
 SCAN_GLOBS = ("docker-compose*.yml",)
 
@@ -170,7 +170,7 @@ def main() -> int:
         for violation in violations:
             print(f"  {violation}", file=sys.stderr)
         print(
-            "Fix: retarget the reference to console-src/ (source) or console/ "
+            "Fix: retarget the reference to ui2-clean/ (source) or ui2-workbench/ "
             "(canonical dist), or delete it. Historical mentions belong in "
             "docs/ only.",
             file=sys.stderr,

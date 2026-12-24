@@ -26,8 +26,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = REPO_ROOT / "data"
 LOG_DIR = REPO_ROOT / "logs"
-#: canonical dist（仓库根 ``console/``，与网关 ``console_static`` 同一真相）。
-CONSOLE_DIST = REPO_ROOT / "console"
+#: 唯一前端权威（仓库根 ``ui2-workbench/``，与网关同源挂载同一真相；
+#: 旧 console 树已于 2026-12-24 删除）。
+CONSOLE_DIST = REPO_ROOT / "ui2-workbench"
 
 
 #: 诊断包与桌面日志的默认落点（可用 ``JARVIS_DIAGNOSTICS_DIR`` 覆盖）。

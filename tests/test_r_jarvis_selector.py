@@ -12,17 +12,13 @@ jarvis_agent 真值，前端按全部空间语义入选；payload 键集不变
 """
 from __future__ import annotations
 
-import json
 import pathlib
-import shutil
-import subprocess
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SRC = ROOT / "console-src" / "src"
 CANARY = "canary-r3-secret-9c2"
 LEGACY = {"scope": "global_legacy", "space_id": None, "company_id": None,
           "agent_id": None, "isolated": False}
@@ -92,93 +88,6 @@ def test_bots_payload_exposes_jarvis_agent_true_id_not_a_bot_row():
     prebuilt = [b for b in data["bots"] if b.get("prebuilt")]
     assert prebuilt == []
     assert not any(b["id"].startswith("jarvis-bot-") for b in data["bots"])
-
-
-def test_jarvis_selector_lib_contract_via_node(tmp_path):
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node 不可用，lib 契约未实跑（不冒充通过）")
-    harness = tmp_path / "harness.mjs"
-    lib_url = (SRC / "lib" / "ownership.ts").as_uri()
-    harness.write_text(f"""
-import {{ PRESERVE_SELECTION, parseAgents, agentOptionsForSpace,
-         staleAgentOption, agentLabel, ownershipFields,
-         parseCompanies }} from "{lib_url}";
-const payload = {{ bots: [
-  {{ id: "bot-aaaaaa1", name: "小明", space_id: "space-a" }},
-  {{ id: "bot-dddddd4", name: "小刚", space_id: "space-b" }},
-  {{ id: "jarvis-bot-x", name: "贾维斯", space_id: "",
-     prebuilt: true }},
-], jarvis_agent: {{ id: "jarvis", name: "JARVIS", all_spaces: true }} }};
-const agents = parseAgents(payload);
-const noJarvis = parseAgents({{ bots: payload.bots }});
-const junkJarvis = parseAgents({{ bots: [], jarvis_agent:
-  {{ id: "jarvis", all_spaces: false }} }});
-const companies = parseCompanies({{ companies: [
-  {{ company_id: "co-a", space_id: "space-a", name: "甲" }},
-  {{ company_id: "co-b", space_id: "space-b", name: "乙" }},
-]}});
-const out = {{
-  optsA: agentOptionsForSpace(agents, "space-a"),
-  optsB: agentOptionsForSpace(agents, "space-b"),
-  optsPreserve: agentOptionsForSpace(agents, PRESERVE_SELECTION),
-  optsGlobal: agentOptionsForSpace(agents, ""),
-  optsNoJarvisA: agentOptionsForSpace(noJarvis, "space-a"),
-  junkJarvis,
-  staleJarvis: staleAgentOption(agents, "space-a", "jarvis"),
-  labelJarvis: agentLabel({{ agent_id: "jarvis" }}, agents),
-  labelJarvisUnknown: agentLabel({{ agent_id: "jarvis" }}, noJarvis),
-  fieldsA: ownershipFields(companies, "space-a", "jarvis"),
-  fieldsB: ownershipFields(companies, "space-b", "jarvis"),
-  fieldsGlobal: ownershipFields(companies, "", "jarvis"),
-}};
-console.log(JSON.stringify(out));
-""", encoding="utf-8")
-    proc = subprocess.run([node, str(harness)], capture_output=True,
-                          text=True, timeout=60)
-    assert proc.returncode == 0, proc.stderr
-    out = json.loads(proc.stdout)
-    jarvis_opt = {"agent_id": "jarvis",
-                  "label": "JARVIS（总负责人 · 全部空间）"}
-    # 任意所选空间本体恒可选且在首位；空间员工照旧过滤，预建行永不入选。
-    assert out["optsA"] == [jarvis_opt,
-                            {"agent_id": "bot-aaaaaa1", "label": "小明"}]
-    assert out["optsB"] == [jarvis_opt,
-                            {"agent_id": "bot-dddddd4", "label": "小刚"}]
-    # 保持/全局态本体亦不可选（无 space 不绑 agent，本体不例外）。
-    assert out["optsPreserve"] == [] and out["optsGlobal"] == []
-    # 后端未给 jarvis_agent 时前端不发明本体；畸形标记不入选。
-    assert out["optsNoJarvisA"] == [
-        {"agent_id": "bot-aaaaaa1", "label": "小明"}]
-    assert out["junkJarvis"] == []
-    # 当前绑定本体不再是 stale；标签明示总负责人全部空间。
-    assert out["staleJarvis"] is None
-    assert out["labelJarvis"] == "JARVIS（总负责人 · 全部空间）"
-    assert "不在员工列表" in out["labelJarvisUnknown"]
-    # payload 键集不变：space/company/agent 三键真值。
-    assert out["fieldsA"] == {"space_id": "space-a", "company_id": "co-a",
-                              "agent_id": "jarvis"}
-    assert out["fieldsB"] == {"space_id": "space-b", "company_id": "co-b",
-                              "agent_id": "jarvis"}
-    assert out["fieldsGlobal"] == {
-        "space_id": "", "company_id": "", "agent_id": ""}
-
-
-def test_picker_single_source_desktop_mobile():
-    picker = (SRC / "components" / "OwnershipPicker.tsx").read_text(
-        encoding="utf-8")
-    lib = (SRC / "lib" / "ownership.ts").read_text(encoding="utf-8")
-    conn = (SRC / "pages" / "ConnectionsPage.tsx").read_text(
-        encoding="utf-8")
-    vault_page = (SRC / "pages" / "VaultSection.tsx").read_text(
-        encoding="utf-8")
-    # 同一组件/同一数据源（桌面+手机同源，无分叉、无本地硬编码本体 id）。
-    assert 'api("/v1/workbench/bots?include_archived=true")' in picker
-    assert "jarvis_agent" in lib
-    assert '"jarvis"' not in lib and '"jarvis"' not in picker
-    assert "全部空间" in picker and "全部空间" in lib
-    for page in (conn, vault_page):
-        assert "AgentPicker" in page and "useAgents" in page
 
 
 def test_vault_bind_jarvis_any_space_no_backdoor(tmp_path):

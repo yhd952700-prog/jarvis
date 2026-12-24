@@ -79,7 +79,7 @@ def _prepare_installed_layout() -> bool:
         _report_failure(f"[FAIL] 安装版运行环境准备失败：{type(exc).__name__}: {exc}")
         return False
 
-    console_dir = ROOT / "console"
+    console_dir = ROOT / "ui2-workbench"
     desktop.REPO_ROOT = ROOT
     desktop.DATA_DIR = data_dir
     desktop.LOG_DIR = data_dir / "logs"
@@ -95,8 +95,7 @@ def _prepare_installed_layout() -> bool:
     # 拉不起来。日志配置仍优先读数据目录副本（service 按 LOG_DIR 定位）。
     desktop_service.REPO_ROOT = ROOT
     desktop_service.LOG_DIR = data_dir / "logs"
-    # 驾驶舱在安装包里是 ``app/console``，不是仓库的
-    # ``console/``，因此改由属性返回。
+    # 工作台在安装包里是 ``app/ui2-workbench``，改由属性返回。
     gateway_cls = desktop_service.GatewayService
     gateway_cls.console_dist = property(lambda self: console_dir)
     gateway_cls.console_ready = property(

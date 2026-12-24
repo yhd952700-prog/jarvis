@@ -1079,7 +1079,7 @@ def self_check_log_line(
     data_dir_ok = by_key["data_dir"].ok if "data_dir" in by_key else False
     log_ok, _ = probe_writable(log_dir)
     summary = provider_summary()
-    console_dist = (os.environ.get("JARVIS_CONSOLE_DIST") or "").strip()
+    console_dist = (os.environ.get("JARVIS_UI2_DIR") or "").strip()
     console_index = str(Path(console_dist) / "index.html") if console_dist else ""
     tray_ok = by_key["tray"].ok if "tray" in by_key else False
     model_state = by_key["model"].code if "model" in by_key else "unknown"

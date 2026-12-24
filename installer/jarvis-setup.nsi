@@ -2522,6 +2522,55 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R7\PhraseExpress"
     StrCpy $R0 1
   ${EndIf}
+  ; 游戏开发引擎与编辑器软件数据根精确同拒（第二百七十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Godot（编辑器数据与设置、导出模板与
+  ; app_userdata）、$R3\Unity（Asset Store 下载包）、
+  ; $R3\GameMakerStudio2（用户设置与偏好）与
+  ; $R7\GameMakerStudio2（系统设置、运行时与构建工具）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删编辑器设置、
+  ; 导出模板、下载资产包、偏好与运行时，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Godot"
+  ${OrIf} ${DIR} == "$R3\Unity"
+  ${OrIf} ${DIR} == "$R3\GameMakerStudio2"
+  ${OrIf} ${DIR} == "$R7\GameMakerStudio2"
+    StrCpy $R0 1
+  ${EndIf}
+  ; LaTeX 排版工具软件数据根精确同拒（第二百七十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\MiKTeX（用户配置与安装树）、
+  ; $R4\MiKTeX（用户数据树）、
+  ; $R3\texstudio（编辑器设置、会话与补全数据）与
+  ; $R3\TUG\TeXworks（资源目录：补全、配置、词典
+  ; 与模板）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; TeX 配置、已装宏包、编辑器设置与模板，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\MiKTeX"
+  ${OrIf} ${DIR} == "$R4\MiKTeX"
+  ${OrIf} ${DIR} == "$R3\texstudio"
+  ${OrIf} ${DIR} == "$R3\TUG\TeXworks"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 磁盘空间分析工具软件数据根精确同拒（第二百七十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\WizTree3（WizTree 设置文件）、
+  ; $R3\JAM Software\TreeSize（扫描历史）、
+  ; $R3\JAM Software\TreeSize Professional
+  ; （XML 配置文件）与
+  ; $R3\JAM Software\TreeSize Free（设置）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删分析器设置、
+  ; 扫描历史与配置文件，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\WizTree3"
+  ${OrIf} ${DIR} == "$R3\JAM Software\TreeSize"
+  ${OrIf} ${DIR} == "$R3\JAM Software\TreeSize Professional"
+  ${OrIf} ${DIR} == "$R3\JAM Software\TreeSize Free"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

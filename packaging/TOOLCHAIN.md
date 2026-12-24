@@ -15,7 +15,7 @@
 | openssl | `==3.0.13` | 系统包 `openssl` | `openssl version` | `sign-setup.sh` 用它验证书；osslsigncode 链接同一版本 |
 | git | `>=2.40`（实测 2.43.0） | 系统包 git | `git --version` | 一键构建用它核干净树 + 取 HEAD 提交时间作默认 `released_at` |
 | node | `==24.24.0`（双引擎随包运行时钉版） | Node.js 官方安装包 / nvm（`.nvmrc` 已钉） | `node --version` | 满足 Rakazo `^24.24`；与 `packaging/dual-engine-manifest.json`、`sidecar/package.json` engines、`.nvmrc`、`sidecar/.nvmrc` 同一钉版面。本机系统 Node 实测 v24.22.1、钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，差距登记于 manifest `node.local_gap`；payload 构建以 official_sha256 哈希门校验暂存 node.exe 为官方本体 |
-| npm | `==10.9.4`（仅 `-BuildFrontendFromSource` 时） | 随 node 安装 | `npm --version` | 10.9.4 为随 Node 24.22.1 实测值；钉版 24.24.0 随附 npm 实测 11.21.3，前端构建钉值更新须经构建验证后另行 |
+| npm | `==10.9.4`（随 node 安装） | 随 node 安装 | `npm --version` | 10.9.4 为随 Node 24.22.1 实测值；钉版 24.24.0 随附 npm 实测 11.21.3，前端构建钉值更新须经构建验证后另行 |
 | PowerShell | 5.1 或 7（Windows-only） | Windows 自带 / https://aka.ms/powershell | `$PSVersionTable.PSVersion` | `build_windows_installer.ps1` / `sign_installer.ps1` 的宿主 |
 | Inno Setup（ISCC） | `==6`（Windows-only） | https://jrsoftware.org/isdl.php | `build_windows_installer.ps1` 按 ProgramFiles 路径探测 | 缺失时明确退出码 2、不伪造 exe |
 

@@ -265,6 +265,9 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchKernelsTransition } from "./kernels-transition-judgement.ts";
+import { dispatchKernelsDriveAll } from "./kernels-drive-all-judgement.ts";
+import { dispatchKernelsSnapshot } from "./kernels-snapshot-judgement.ts";
 import { dispatchKernelsLifecycle } from "./kernels-lifecycle-judgement.ts";
 import { dispatchAlertsList } from "./alerts-list-judgement.ts";
 import { dispatchOwnerSummary } from "./owner-summary-judgement.ts";
@@ -816,6 +819,9 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "ops.kernels_transition":
+    case "ops.kernels_drive_all":
+    case "ops.kernels_snapshot":
     case "ops.kernels_lifecycle":
     case "ops.alerts_list":
     case "ops.owner_summary":
@@ -2175,6 +2181,24 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.kernels_transition"
+                                            ? dispatchKernelsTransition({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.kernels_drive_all"
+                                            ? dispatchKernelsDriveAll({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.kernels_snapshot"
+                                            ? dispatchKernelsSnapshot({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -27,7 +27,7 @@
 #                        $JARVIS_DATA_ROOT/gw-<port>)
 #   JARVIS_GATEWAY_PORTS space-separated ports (default: "8991 8992 8993")
 #   JARVIS_VENV          python binary (default: $JARVIS_HOME/../venv-v6/bin/python)
-#   JARVIS_CONSOLE_DIST  console dist dir (optional; passed through only if set)
+#   JARVIS_UI2_DIR  ui2 workbench dir (optional; passed through only if set)
 #   JARVIS_DATA_DIR / LIUHAO_DATA_DIR  explicit single data dir (overrides
 #                        the per-port dir when set -- single-gateway mode)
 #   RSS_LIMIT_KB         proactive replacement threshold (default 1258291 ~1.2GiB)
@@ -226,8 +226,8 @@ start_gw(){
   # and the audit chain keeps its gap. Value = instance data dir/audit_store.db.
   local env_args=(env HOST=127.0.0.1 PORT=$port LIUHAO_PORT_AUTO_SWITCH=0
     JARVIS_DATA_DIR="$dir" AUDIT_DB_PATH="$dir/audit_store.db" TMPDIR="${TMPDIR:-/tmp}")
-  if [ -n "${JARVIS_CONSOLE_DIST:-}" ]; then
-    env_args+=(JARVIS_CONSOLE_DIST="$JARVIS_CONSOLE_DIST")
+  if [ -n "${JARVIS_UI2_DIR:-}" ]; then
+    env_args+=(JARVIS_UI2_DIR="$JARVIS_UI2_DIR")
   fi
   daemon_spawn "$JARVIS_DATA_ROOT/gw-$port.log" "$JARVIS_DATA_ROOT/gw-$port.pid" "$JARVIS_HOME" \
       "${env_args[@]}" "$JARVIS_VENV" -m src.gateway

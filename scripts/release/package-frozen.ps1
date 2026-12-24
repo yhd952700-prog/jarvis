@@ -365,31 +365,13 @@ Invoke-PyGate "运行时依赖链" @("deps", "--repo", $RepoRoot, "--python", $P
 Write-Step "前端基线（旧工作树 → 模块数不一致）"
 Invoke-PyGate "前端源码基线" @("frontend-source", "--repo", $RepoRoot)
 
-$consoleDir = Join-Path $RepoRoot "console-src"
-$consoleIndex = Join-Path $RepoRoot "console\index.html"
-# ui2 为唯一前端权威（console 退役步3）：新鲜度门只硬要求
-# ui2-workbench\index.html，旧 console 只作回滚面——在位才查
-# 新鲜度（陈旧仍 FAIL），缺席只标注，不再挡发布。
+# ui2 为唯一前端（旧 console/console-src 已删 2026-12-24）：
+# 新鲜度门只硬要求 ui2-workbench\index.html 在位。
 $ui2Index = Join-Path $RepoRoot "ui2-workbench\index.html"
 if (-not (Test-Path $ui2Index)) {
     Add-Check "前端产物新鲜度" "FAIL" "缺少 $ui2Index（唯一前端权威未同步）"
-} elseif (-not (Test-Path $consoleIndex)) {
-    Add-Check "前端产物新鲜度" "PASS" "ui2-workbench\index.html 在位；旧 console 缺席（回滚面已退役）"
 } else {
-    $frontendFiles = @(Get-ChildItem (Join-Path $consoleDir "src") -Recurse -File -ErrorAction SilentlyContinue)
-    $newestSource = ($frontendFiles | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
-    $distTime = (Get-Item $consoleIndex).LastWriteTime
-    if ($newestSource -and $newestSource.LastWriteTime -gt $distTime) {
-        Add-Check "前端产物新鲜度" "FAIL" ("$($newestSource.Name) 比 dist\index.html 新（{0:yyyy-MM-dd HH:mm:ss} > {1:yyyy-MM-dd HH:mm:ss}），前端产物是旧的" -f $newestSource.LastWriteTime, $distTime)
-    } else {
-        Add-Check "前端产物新鲜度" "PASS" ("dist\index.html ({0:yyyy-MM-dd HH:mm:ss}) 不早于源码" -f $distTime)
-    }
-}
-$tsbuildinfo = @(Get-ChildItem (Join-Path $consoleDir "tsconfig.tsbuildinfo") -ErrorAction SilentlyContinue)
-if ($tsbuildinfo.Count -gt 0) {
-    Add-Check "tsc 增量缓存" "WARN" ("存在 $($tsbuildinfo.Count) 个 tsbuildinfo（历史坑：缓存过时会给出假诊断），真实构建会先删除")
-} else {
-    Add-Check "tsc 增量缓存" "PASS" "无残留 tsbuildinfo"
+    Add-Check "前端产物新鲜度" "PASS" "ui2-workbench\index.html 在位；旧 console 已删除"
 }
 
 # --------------------------------------------------- 5. stage_payload 可导入

@@ -40,11 +40,6 @@ def _load(name: str, relpath: str):
 
 
 @pytest.fixture(scope="module")
-def provenance():
-    return _load("repro_console_provenance", "packaging/console_provenance.py")
-
-
-@pytest.fixture(scope="module")
 def make_release():
     return _load("repro_make_release", "packaging/make_release.py")
 
@@ -122,6 +117,7 @@ def _write_dual_engine_surface(app: Path, repo: Path) -> None:
         (root / "sidecar" / "src" / "budget-policy.ts").write_text(
             "export const budget = 1;", encoding="utf-8")
 
+
 def _fixture_repo(root: Path) -> Path:
     """假仓库根：docs 白名单 3 文件 + console/ 正典 dist 原样复制。"""
     repo = root / "repo"
@@ -129,12 +125,11 @@ def _fixture_repo(root: Path) -> Path:
         path = repo / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("# fixture doc\n", encoding="utf-8")
-    shutil.copytree(REPO / "console", repo / "console")
     return repo
 
 
 def _fixture_app_tree(root: Path, repo: Path, version: str, released_at: str,
-                      provenance, make_release) -> Path:
+                      make_release) -> Path:
     app = root / "app"
     for rel in (
         "src/gateway/main.py",
@@ -171,11 +166,6 @@ def _fixture_app_tree(root: Path, repo: Path, version: str, released_at: str,
     for name in make_release.APP_TREE_LICENSE_FILES:
         rel = name.split("/", 1)[1]
         (licenses / rel).write_text("license fixture\n", encoding="utf-8")
-    shutil.copytree(repo / "console", app / "console")
-    provenance.write_canonical_dist_metadata(
-        app / "console", canonical_dir=repo / "console",
-        version=version, built_at=released_at,
-    )
     # 同步 make_release 的真实关键文件清单（含 ui2-workbench 两文件）：
     # 缺哪项补哪项桩，已造的真文件不动；门禁本身不降级。
     for rel in make_release.REQUIRED_RELEASE_FILES:
@@ -210,10 +200,10 @@ def _build(make_release, app: Path, out: Path, monkeypatch, repo: Path) -> Path:
     return out
 
 
-def test_released_at_pins_all_timestamps(make_release, provenance, tmp_path, monkeypatch):
+def test_released_at_pins_all_timestamps(make_release, tmp_path, monkeypatch):
     version = "0.5.1"
     repo = _fixture_repo(tmp_path)
-    app = _fixture_app_tree(tmp_path, repo, version, RELEASED_AT, provenance, make_release)
+    app = _fixture_app_tree(tmp_path, repo, version, RELEASED_AT, make_release)
     out = _build(make_release, app, tmp_path / "release", monkeypatch, repo)
 
     manifest = json.loads((out / "JARVIS_RELEASE.json").read_text(encoding="utf-8"))
@@ -226,47 +216,20 @@ def test_released_at_pins_all_timestamps(make_release, provenance, tmp_path, mon
     with zipfile.ZipFile(out / f"jarvis-{version}-upgrade.zip") as zf:
         marker = json.loads(zf.read("JARVIS_RELEASE.json").decode("utf-8"))
         assert marker["released_at"] == RELEASED_AT
-        stamp = json.loads(zf.read("console/console-contract.json").decode("utf-8"))
+        stamp = json.loads(zf.read("frontend-contract.json").decode("utf-8"))
         assert stamp["built_at"] == RELEASED_AT
-        build_meta = json.loads(zf.read("console/console-build.json").decode("utf-8"))
-        assert build_meta["built_at"] == RELEASED_AT
+        assert not any(n.startswith("console/") for n in zf.namelist())
         for info in zf.infolist():
             assert info.date_time == make_release.FIXED_ZIP_TIME, info.filename
 
 
-def test_two_builds_byte_identical(make_release, provenance, tmp_path, monkeypatch):
+def test_two_builds_byte_identical(make_release, tmp_path, monkeypatch):
     version = "0.5.1"
     repo = _fixture_repo(tmp_path)
-    app = _fixture_app_tree(tmp_path, repo, version, RELEASED_AT, provenance, make_release)
+    app = _fixture_app_tree(tmp_path, repo, version, RELEASED_AT, make_release)
     out_a = _build(make_release, app, tmp_path / "release-a", monkeypatch, repo)
     out_b = _build(make_release, app, tmp_path / "release-b", monkeypatch, repo)
 
     for name in (f"jarvis-{version}-upgrade.zip", "JARVIS_RELEASE.json",
                  "dev-path-report.txt"):
         assert (out_a / name).read_bytes() == (out_b / name).read_bytes(), name
-
-
-def test_provenance_built_at_param(provenance, tmp_path):
-    canonical = tmp_path / "canonical"
-    (canonical / "assets").mkdir(parents=True)
-    (canonical / "index.html").write_text("<html>wb</html>\n", encoding="utf-8")
-    (canonical / "assets" / "app.js").write_text("console.log('wb')\n", encoding="utf-8")
-    dest = tmp_path / "dest"
-    shutil.copytree(canonical, dest)
-    meta = provenance.write_canonical_dist_metadata(
-        dest, canonical_dir=canonical, version="0.5.1", built_at=RELEASED_AT
-    )
-    assert meta["built_at"] == RELEASED_AT
-    written = json.loads((dest / "console-build.json").read_text(encoding="utf-8"))
-    assert written["built_at"] == RELEASED_AT
-
-    dest2 = tmp_path / "dest2"
-    shutil.copytree(canonical, dest2)
-    source_dir = tmp_path / "src"
-    (source_dir / "src").mkdir(parents=True)
-    (source_dir / "src" / "main.ts").write_text("export {}\n", encoding="utf-8")
-    meta2 = provenance.write_build_metadata(
-        dest2, source_dir=source_dir, version="0.5.1",
-        command="npm run build", built_at=RELEASED_AT,
-    )
-    assert meta2["built_at"] == RELEASED_AT

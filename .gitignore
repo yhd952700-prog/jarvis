@@ -219,7 +219,6 @@ signing/private/
 /src/selfmod/T1-REMAINING-CHECKLIST.md
 
 console-next/
-console-src/node_modules/
 # Prometheus scrape token files (contents = JARVIS_METRICS_TOKEN)
 .metrics_token
 infra/observability/.metrics_token

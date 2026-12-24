@@ -9,13 +9,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from src.desktop import diagnostics
 from src.desktop.about import _build_time
 from src.desktop.window_icon import MASCOT_PNG_CANDIDATES, mascot_png_path
-from src.gateway.console_static import legacy_console_observation, mount_console
 from src.twa.status import inspect_pwa
 
 
@@ -66,152 +63,6 @@ def test_twa_inspect_pwa_accepts_ui2_manifest(tmp_path: Path) -> None:
     assert result["ready"] is True, result["missing"]
 
 
-def test_legacy_console_prefix_hits_are_counted(
-    tmp_path: Path, monkeypatch
-) -> None:
-    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
-    console_dir = tmp_path / "console"
-    _write_index(console_dir, "index.html")
-    ui2_dir = tmp_path / "ui2-workbench"
-    _write_index(ui2_dir, "index.html")
-    app = FastAPI()
-    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
-    with TestClient(app) as client:
-        assert client.get("/console/").status_code == 200
-        assert client.get("/console/some/route").status_code == 200
-        # 根路径是 ui2，不计入旧前缀观察。
-        assert client.get("/").status_code == 200
-    assert app.state.legacy_console_hits == 2
-    observation = legacy_console_observation(app)
-    assert isinstance(observation["observation_started_at"], float)
-    assert observation["prefix_hits"] == 2
-    assert observation["root_fallback_hits"] == 0
-    assert observation["total_hits"] == 2
-    assert observation["default_entry"] == "ui2"
-    assert observation["configured_entry"] == "ui2"
-    assert observation["rollback_env_configured"] is False
-    assert observation["legacy_bundle_present"] is True
-    assert observation["console_dist_configured"] is False
-    assert observation["deletion_gate"]["status"] == "blocked_hits"
-
-
-def test_root_legacy_asset_fallback_is_counted_separately(
-    tmp_path: Path,
-) -> None:
-    console_dir = tmp_path / "console"
-    _write_index(console_dir, "index.html")
-    (console_dir / "legacy-only.js").write_text("x", encoding="utf-8")
-    ui2_dir = tmp_path / "ui2-workbench"
-    _write_index(ui2_dir, "index.html")
-    app = FastAPI()
-    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
-    with TestClient(app) as client:
-        assert client.get("/legacy-only.js").status_code == 200
-        assert client.get("/").status_code == 200
-    observation = legacy_console_observation(app)
-    assert observation["prefix_hits"] == 0
-    assert observation["root_fallback_hits"] == 1
-
-
-def test_rollback_env_removed_deep_link_serves_ui2(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """patch-zero s1：回滚 env 已移除，深链恒 ui2 外壳。
-
-    残留 JARVIS_DEFAULT_ENTRY=console 只进观察
-    rollback_env_configured，绝不把根切回旧 console。
-    """
-    monkeypatch.setenv("JARVIS_DEFAULT_ENTRY", "console")
-    console_dir = tmp_path / "console"
-    _write_index(console_dir, "index.html")
-    ui2_dir = tmp_path / "ui2-workbench"
-    _write_index(ui2_dir, "index.html")
-    app = FastAPI()
-    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
-    with TestClient(app) as client:
-        assert client.get("/some/deep/route").status_code == 200
-    observation = legacy_console_observation(app)
-    assert observation["prefix_hits"] == 0
-    assert observation["root_fallback_hits"] == 0
-    assert observation["default_entry"] == "ui2"
-    assert observation["configured_entry"] == "ui2"
-    assert observation["rollback_env_configured"] is True
-
-
-def test_rollback_env_residual_visible_when_legacy_missing(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """残留回滚 env + 旧包缺失：入口 ui2，残留部署仍可见。
-
-    回滚 env 已移除不生效；使用面清零看 rollback_env_configured，
-    只看 default_entry 会把仍设该 env 的部署误读为已清零。
-    """
-    monkeypatch.setenv("JARVIS_DEFAULT_ENTRY", "console")
-    ui2_dir = tmp_path / "ui2-workbench"
-    _write_index(ui2_dir, "index.html")
-    app = FastAPI()
-    mount_console(app, dist=tmp_path / "missing", ui2_dir=ui2_dir)
-    with TestClient(app) as client:
-        assert client.get("/").status_code == 200
-        # 旧包缺失时 /console/* 诚实 404 且仍计数。
-        assert client.get("/console/").status_code == 404
-    observation = legacy_console_observation(app)
-    assert observation["prefix_hits"] == 1
-    assert observation["root_fallback_hits"] == 0
-    assert observation["default_entry"] == "ui2"
-    assert observation["configured_entry"] == "ui2"
-    assert observation["rollback_env_configured"] is True
-
-
-def test_observation_initialized_without_any_bundle(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """双包缺失也初始化观察：未观察与观察归零必须可区分。"""
-    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
-    app = FastAPI()
-    mount_console(
-        app, dist=tmp_path / "missing", ui2_dir=tmp_path / "also-missing"
-    )
-    observation = legacy_console_observation(app)
-    assert isinstance(observation["observation_started_at"], float)
-    assert observation["prefix_hits"] == 0
-    assert observation["root_fallback_hits"] == 0
-    assert observation["total_hits"] == 0
-    assert observation["default_entry"] is None
-    assert observation["configured_entry"] == "ui2"
-    assert observation["legacy_bundle_present"] is False
-    assert observation["console_dist_configured"] is False
-    # 离线未知不算零：双包缺失的双归零不是可删证据。
-    assert observation["offline_unknown"] is True
-    assert observation["deletion_gate"]["ready"] is False
-    assert observation["deletion_gate"]["status"] == "unknown_offline"
-    with TestClient(app) as client:
-        assert client.get("/console/").status_code == 404
-    assert legacy_console_observation(app)["prefix_hits"] == 1
-
-
-def test_observation_records_bundle_presence_and_dist_config(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """第九批片B 步2 盲区：双归零须能区分旧包在位与缺失。
-
-    旧包缺失时根回落不可能发生，双归零不证明无人依赖旧入口；
-    JARVIS_CONSOLE_DIST 显式配置面此前观察读数完全看不见，删除批
-    清配置时无从核销仍在显式指向旧包的部署。
-    """
-    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
-    monkeypatch.setenv("JARVIS_CONSOLE_DIST", str(tmp_path / "elsewhere"))
-    ui2_dir = tmp_path / "ui2-workbench"
-    _write_index(ui2_dir, "index.html")
-    app = FastAPI()
-    mount_console(app, dist=tmp_path / "missing", ui2_dir=ui2_dir)
-    observation = legacy_console_observation(app)
-    assert observation["legacy_bundle_present"] is False
-    assert observation["console_dist_configured"] is True
-    assert observation["prefix_hits"] == 0
-    assert observation["root_fallback_hits"] == 0
-
-
 def test_step3_packaging_required_entries_stay_in_sync() -> None:
     """步3 打包同步守卫：必备清单原子批已执行（第三十一批）。
 
@@ -249,7 +100,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
         encoding="utf-8", errors="ignore"
     )
     assert "COPY --chown=app:app ui2-workbench/ ./ui2-workbench/" in dockerfile
-    assert "COPY --chown=app:app console/ ./console/" in dockerfile
+    assert "COPY --chown=app:app console/ ./console/" not in dockerfile
     assert "console-src" not in dockerfile
     assert "COPY --from=console" not in dockerfile
     # 第十三批片B 真缺口：一键启动器 start-jarvis.bat（桌面快捷方式
@@ -277,7 +128,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
         encoding="utf-8"
     )
     assert 'UI2_WORKBENCH_DIR = ROOT / "ui2-workbench"' in start_jarvis
-    assert "if dist is None and not ui2_present:" in start_jarvis
+    assert "console-src" not in start_jarvis
     # 第十五批片B 真缺口：发布预检 gate_frontend 此前只硬要求旧
     # console（缺 console/index.html 或 assets 无 .js 即 FAIL），
     # 步1 删除落定后 ui2 齐全的树也被挡打包；NSIS fixture 必备
@@ -308,7 +159,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert '"ui2-workbench/index.html",' in brand_guard
     assert '"ui2-workbench/manifest.webmanifest",' in brand_guard
     assert '"ui2-workbench/sw.js",' in brand_guard
-    assert "LEGACY_PAYLOAD_SURFACES" in brand_guard
+    assert "LEGACY_PAYLOAD_SURFACES" not in brand_guard
     assert '"ui2-clean",' in brand_guard
     assert '"frontend",' in brand_guard
     # 第十七批片B 真缺口：发布核验门两面此前不在守卫内——
@@ -365,8 +216,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     ).read_text(encoding="utf-8")
     assert 'UI2_WORKBENCH = ROOT / "ui2-workbench"' in guardrails
     assert "def check_ui2(" in guardrails
-    assert "def _legacy_present(" in guardrails
-    assert 'names = ["ui2"]' in guardrails
+    assert "def _legacy_present(" not in guardrails
     # 第二十一批片B 真缺口：CI 可读性诊断门 audit_console_readability
     # ui2 已必查，但旧 console 亦硬要求——run() 先读 console-src
     # registry（缺失 SystemExit）、每形态 boot_console 未就绪即
@@ -449,7 +299,6 @@ def test_step3_diagnostics_gates_ui2_not_legacy(
     )
     assert check["ui2_index"] is True and check["console_index"] is False
     assert not any("ui2-workbench 目录" in a for a in check["actions"])
-
 
 
 def test_step3_repair_gates_ui2_not_legacy(tmp_path: Path, monkeypatch) -> None:
@@ -560,7 +409,6 @@ def test_step3_frontend_guardrails_gate_ui2_not_legacy(
             legacy_dir.mkdir(parents=True)
             (legacy_dir / "stray.txt").write_text("x", encoding="utf-8")
         monkeypatch.setattr(guard, "UI2_WORKBENCH", base / "ui2-workbench")
-        monkeypatch.setattr(guard, "CONSOLE", base / "console")
 
     # 步1 落定态：ui2 齐全、旧包缺席 -> all 过（修前 FAIL+崩）。
     build(tmp_path / "a", ui2=True, legacy="absent")
@@ -569,11 +417,10 @@ def test_step3_frontend_guardrails_gate_ui2_not_legacy(
     build(tmp_path / "b", ui2=False, legacy="absent")
     assert guard.main(["all"]) == 1
     assert guard.check_ui2(tmp_path / "b" / "ui2-workbench")
-    # 旧包在位残缺 -> 五项照查照报，不因 ui2 齐全放行。
+    # 旧包残留目录不影响 ui2 门（旧树复活由 test_old_console_removed 拦）。
     build(tmp_path / "c", ui2=True, legacy="broken")
-    assert guard._legacy_present() is True
-    assert guard.main(["all"]) == 1
-    # 显式点名 legacy 子项仍照查（缺席也报，不静默跳过）。
+    assert guard.main(["all"]) == 0
+    # 显式点名已删 legacy 子项 -> 报错不静默跳过。
     build(tmp_path / "d", ui2=True, legacy="absent")
     assert guard.main(["canon"]) == 1
 
@@ -961,32 +808,6 @@ def test_step8_zero_reference_surfaces_stay_zero() -> None:
             assert "console" not in path.read_text(encoding="utf-8"), path
 
 
-def test_observation_window_start_survives_remount(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """第十批片C 步2 盲区：双归零此前无观察窗起点可读。
-
-    两计数进程内重置，刚重启一分钟的归零与观察一整月的归零读数
-    相同；observation_started_at 首次挂载落定、重挂载保留原起点
-    （与计数同寿命），删除门据此算观察窗长度。
-    """
-    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
-    console_dir = tmp_path / "console"
-    _write_index(console_dir, "index.html")
-    ui2_dir = tmp_path / "ui2-workbench"
-    _write_index(ui2_dir, "index.html")
-    app = FastAPI()
-    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
-    started = legacy_console_observation(app)["observation_started_at"]
-    assert isinstance(started, float) and started > 0
-    with TestClient(app) as client:
-        assert client.get("/console/").status_code == 200
-    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
-    observation = legacy_console_observation(app)
-    assert observation["observation_started_at"] == started
-    assert observation["prefix_hits"] == 1
-
-
 def test_step3_deployment_config_console_pointing_is_locked() -> None:
     """步3/配置十查 tripwire：部署配置显式指旧包面锁定。
 
@@ -1078,53 +899,6 @@ def test_step6_ci_console_reference_surface_does_not_grow() -> None:
     assert referencing == set()  # 分片C：CI 构建面脱离旧树
 
 
-def test_observation_is_readable_on_loopback_startup_status(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """第十一批片C 步2 盲区：观察计数此前无生产读者。
-
-    legacy_console_observation 只有测试与文档在读，实机双归零
-    删除门无从核销。回环-only 的 /v1/startup 加法字段暴露同一
-    唯一读法（不新增端点、不进公开 health 面）；命中旧前缀后
-    读数必须与进程内读法逐字一致。
-    """
-    from src.gateway.startup import router as startup_router
-
-    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
-    monkeypatch.delenv("JARVIS_STARTUP_STATUS", raising=False)
-    console_dir = tmp_path / "console"
-    _write_index(console_dir, "index.html")
-    ui2_dir = tmp_path / "ui2-workbench"
-    _write_index(ui2_dir, "index.html")
-    app = FastAPI()
-    app.include_router(startup_router)
-    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
-    with TestClient(app) as client:
-        assert client.get("/console/").status_code == 200
-        body = client.get("/v1/startup").json()
-    exposed = body["legacy_console_observation"]
-    assert exposed == legacy_console_observation(app)
-    assert exposed["prefix_hits"] == 1
-    assert exposed["root_fallback_hits"] == 0
-    assert exposed["legacy_bundle_present"] is True
-    assert isinstance(exposed["observation_started_at"], float)
-    # 第十二批片B：观察暴露不得反增退役引用面——startup 经挂载时
-    # 注册的 app.state provider 读数，本模块零旧包服务模块引用
-    # （第十一批直 import 使树外引用 190→191，本批收回）。
-    startup_text = (
-        Path(__file__).resolve().parents[1]
-        / "src" / "gateway" / "startup.py"
-    ).read_text(encoding="utf-8")
-    assert "console_static" not in startup_text
-    # 未挂载（如实 None）与已观察双归零可分，不编造零读数。
-    bare = FastAPI()
-    bare.include_router(startup_router)
-    with TestClient(bare) as client:
-        bare_body = client.get("/v1/startup").json()
-    assert bare_body["legacy_console_observation"] is None
-
-
-
 def test_step4_stampers_sign_ui2_and_mirror_legacy() -> None:
     """步4 治理裁定（接管分片 D）：签章主址 frontend-contract.json
     + 旧址过渡镜像，三处签章端（stage/build_release/make_release）
@@ -1158,52 +932,6 @@ def test_step5_selfmod_surface_repointed_to_frontend() -> None:
         text = path.read_text(encoding="utf-8")
         assert "console-src" not in text, rel
         assert "frontend" in text, rel
-
-
-def test_step2_api_usage_snapshot_carries_legacy_console_evidence(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """第二十六批片B 步2：删除门证据统一面。
-
-    196/legacy 调用观察在管理员 /observability/api-usage，console
-    双计数此前只有回环 /v1/startup 一个读者，两面分离、核销须拼
-    两处。现 api-usage 快照加法字段经 app.state provider 带同一
-    唯一读法；未挂载如实 None（与双归零可分）。本模块零旧包
-    服务模块引用，不增退役引用面。
-    """
-    from types import SimpleNamespace
-
-    from src.gateway.observability import api_usage_observation
-    from src.observability import api_usage
-
-    monkeypatch.setattr(
-        api_usage, "_STORE",
-        api_usage.ApiUsageStore(str(tmp_path / "api_usage.db")))
-    monkeypatch.delenv("JARVIS_DEFAULT_ENTRY", raising=False)
-    console_dir = tmp_path / "console"
-    _write_index(console_dir, "index.html")
-    ui2_dir = tmp_path / "ui2-workbench"
-    _write_index(ui2_dir, "index.html")
-    app = FastAPI()
-    mount_console(app, dist=console_dir, ui2_dir=ui2_dir)
-    with TestClient(app) as client:
-        assert client.get("/console/").status_code == 200
-    snapshot = api_usage_observation(
-        SimpleNamespace(app=app))  # type: ignore[arg-type]
-    assert snapshot["legacy_console_observation"] == (
-        legacy_console_observation(app))
-    assert snapshot["legacy_console_observation"]["prefix_hits"] == 1
-    assert snapshot["candidate196"]["registered_ops"] == 0
-    # 未挂载：如实 None，不编造双归零。
-    bare = FastAPI()
-    bare_snapshot = api_usage_observation(
-        SimpleNamespace(app=bare))  # type: ignore[arg-type]
-    assert bare_snapshot["legacy_console_observation"] is None
-    observability_text = (
-        Path(__file__).resolve().parents[1]
-        / "src" / "gateway" / "observability.py"
-    ).read_text(encoding="utf-8")
-    assert "console_static" not in observability_text
 
 
 def test_step3_docs_ui_terms_gate_ui2_not_legacy(tmp_path: Path) -> None:

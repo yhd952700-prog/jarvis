@@ -686,11 +686,11 @@ class GatewayService:
 
     @property
     def console_ready(self) -> bool:
-        return (self._root / "console" / "index.html").is_file()
+        return (self._root / "ui2-workbench" / "index.html").is_file()
 
     @property
     def console_dist(self) -> Path:
-        return self._root / "console"
+        return self._root / "ui2-workbench"
 
     def lan_urls(self) -> list[str]:
         if not self.port:
@@ -831,9 +831,9 @@ class GatewayService:
 
         # ui2 缺失检查排在端口校验之后：配置错误（非法/占用端口）先报，
         # 不被安装不完整掩盖；仍在拉起子进程之前，P0 门不放松。
-        # 2.0 工作台缺失时绝不启动：网关会诚实回落旧 console，用户看到的
-        # 就是登录页（2026-12-18 P0）。安装不完整要明说、给重装出路，
-        # 不能拿旧界面冒充。显式 JARVIS_UI2_DIR 指向可用目录时尊重它。
+        # 2.0 工作台缺失时绝不启动（旧 console 已删，无回落界面）：
+        # 安装不完整要明说、给重装出路。显式 JARVIS_UI2_DIR 指向可用
+        # 目录时尊重它。
         ui2_override = (os.environ.get("JARVIS_UI2_DIR") or "").strip()
         ui2_ok = (
             (Path(ui2_override).expanduser() / "index.html").is_file()

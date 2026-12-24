@@ -16,7 +16,7 @@ Three things in the repository root make it unpublishable as-is:
 3. ``node_modules``, ``.git`` and a previous build output are pure weight.
 
 So this script produces ``deploy/cloud/``: the source tree, the ui2
-workbench (plus the legacy console rollback bundle when present), and a
+workbench, and a
 **requirements list derived from the gateway's actual import graph**
 rather than a hand-maintained list that drifts the moment someone adds an
 import.
@@ -102,22 +102,12 @@ CONFIG_EXCLUDES = (
     "human_identities.json",
 )
 
-#: Built console output. Copied to a directory named ``console`` rather than
-#: ``dist`` because the publishing uploader **strips conventional build-output
-#: directories**. Measured (history; os generation deleted 2026-12-08): shipping
-#: it from the old os-generation dist path made
-#: the deployed link answer ``/`` with a 404 while every API route worked --
-#: the bundle was uploaded without its frontend. A plain name survives, and
-#: The gateway default-resolves it at ``<bundle>/console``; serve.py
-#: pins only the ui2 default entry (console retirement, config check).
-CONSOLE_DIST_SRC = REPO_ROOT / "console"
-CONSOLE_DIST_REL = Path("console")
 
 #: ui2 workbench (the only frontend authority; see FRONTEND-CANON.md).
 #: Copied beside ``src/`` so the gateway's default resolution
 #: (``<root>/ui2-workbench``, ``src/gateway/console_static.py``) finds it
-#: inside the bundle. Without it the bundle root entry can only fall back
-#: to the legacy console and ``/ui2`` never mounts -- and the portable
+#: inside the bundle. Without it the bundle root entry is API-only
+#: and ``/ui2`` never mounts -- and the portable
 #: ``start-jarvis.bat`` shipped in the same bundle already requires
 #: ``ui2-workbench\index.html``, so the bundle blocked its own launcher.
 UI2_WORKBENCH_SRC = REPO_ROOT / "ui2-workbench"
@@ -127,12 +117,10 @@ UI2_WORKBENCH_REL = Path("ui2-workbench")
 def _frontend_gate_error(
     ui2_src: Path = UI2_WORKBENCH_SRC,
 ) -> str | None:
-    """ui2 is the hard gate; the legacy console is rollback-only.
+    """ui2 is the only frontend (legacy console deleted 2026-12-24).
 
     Returns an error message when the ui2 entry page is missing, else
-    ``None``. The legacy ``console/`` tree is copied only when present
-    (see :func:`build`): after the console retirement deletion lands, a
-    ui2-complete tree must still build.
+    ``None``.
     """
     if (ui2_src / "index.html").is_file():
         return None
@@ -725,19 +713,9 @@ def build(out_dir: Path, portable: bool = False) -> int:
             print(f"      !! 缺少根文件 {name}", file=sys.stderr)
             return 1
 
-    print("[3/3] 复制前端（ui2 工作台 + 旧 console 回滚面）+ 写入口脚本")
+    print("[3/3] 复制前端（ui2 工作台）+ 写入口脚本")
     ui2_count = _copy_tree(UI2_WORKBENCH_SRC, out_dir / UI2_WORKBENCH_REL)
     print(f"      ui2      -> {ui2_count} 个文件  →  {UI2_WORKBENCH_REL}/")
-    if (CONSOLE_DIST_SRC / "index.html").is_file():
-        console_count = _copy_tree(
-            CONSOLE_DIST_SRC, out_dir / CONSOLE_DIST_REL
-        )
-        print(
-            f"      dist     -> {console_count} 个文件  →  {CONSOLE_DIST_REL}/"
-            "（回滚面）"
-        )
-    else:
-        print("      dist     -> 旧 console 缺席，只带 ui2（回滚面已退役）")
     demo = None if portable else _write_demo_account(out_dir)
     launcher_source = _LAUNCHER.replace(LLM_PLACEHOLDER, _render_llm_block(portable=portable))
     launcher_source = launcher_source.replace(JWT_PLACEHOLDER, _render_jwt_block())

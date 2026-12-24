@@ -39,14 +39,13 @@ apt 装的 makensis / osslsigncode 主机重启即丢，丢了之后旧脚本要
 * Windows 链：python / uv / powershell / ISCC 6 / git。
   makensis / osslsigncode 是 Linux 交叉路的工具，Windows 自检里不算失败。
 * node 是双引擎 sidecar 的随包运行时（钉版 24.24.0，Rakazo ^24.24），
-  也是 ``-BuildFrontendFromSource`` 的构建工具；npm 只在重建前端时需要，
-  默认口径用仓库根 console/ 正典 dist，不建前端。
+  npm 随 node 安装（旧前端重建开关已删），
+  前端 ui2-workbench 原样入包，不建前端。
 """
 from __future__ import annotations
 
 import argparse
 import json
-import platform as _platform
 import re
 import shutil
 import subprocess
@@ -174,7 +173,7 @@ TOOLCHAIN: Tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         name="node",
-        required="==24.24.0（双引擎随包运行时钉版；-BuildFrontendFromSource 时亦用此版）",
+        required="==24.24.0（双引擎随包运行时钉版）",
         platforms=("linux", "windows"),
         acquire="Node.js 官方安装包 / nvm（.nvmrc 已钉 24.24.0）",
         check="`node --version`",
@@ -182,11 +181,11 @@ TOOLCHAIN: Tuple[ToolSpec, ...] = (
              "packaging/dual-engine-manifest.json / sidecar/package.json "
              "engines / .nvmrc 同一钉版面；本机系统 Node 实测 v24.22.1、钉版 24.24.0 已另行实装于开发机 tools 目录供测试真跑，"
              "差距登记于 manifest node.local_gap，payload 构建以 official_sha256 哈希门校验暂存"
-             "node.exe 为官方本体。前端默认仍用 console/ 正典 dist 不重建。",
+             "node.exe 为官方本体。前端 ui2-workbench 原样入包不重建。",
     ),
     ToolSpec(
         name="npm",
-        required="==10.9.4（仅 -BuildFrontendFromSource 时需要）",
+        required="==10.9.4（随 node 安装）",
         platforms=("linux", "windows"),
         acquire="随 node 安装",
         check="`npm --version`",

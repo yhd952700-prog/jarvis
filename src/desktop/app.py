@@ -1017,7 +1017,7 @@ class DesktopApp:
         if not (CONSOLE_DIST / "index.html").is_file():
             tk.Label(
                 content,
-                text=f"注意：未找到控制台构建产物 {CONSOLE_DIST}，贾维斯窗口的登录页会 404（API 仍可用）。",
+                text=f"注意：未找到工作台产物 {CONSOLE_DIST}，贾维斯窗口会 404（API 仍可用）。",
                 fg="#a33a00",
                 wraplength=460,
                 justify=tk.LEFT,

@@ -2412,7 +2412,7 @@ async def lifespan(app: FastAPI):
     try:
         from ..logging_config import resolve_data_dir, resolve_log_file
         from ..observability import boot_report
-        from .console_static import resolve_console_dist
+        from .console_static import resolve_ui2_dir
 
         _data_dir = resolve_data_dir()
         _log_dir = resolve_log_file("logs/jarvis.log").parent
@@ -2454,7 +2454,7 @@ async def lifespan(app: FastAPI):
                 ).strip()
                 or "8080"
             ),
-            console_dist=resolve_console_dist(),
+            console_dist=resolve_ui2_dir(),
         )
         # 有降级组件时补 evt=startup.degraded（与 /v1/startup.degraded 同源）。
         boot_report.emit_startup_degraded()

@@ -136,16 +136,10 @@ jobs:
           print("go-engine hello verified:", result["go_version"])
           PY
 
-      # tests/test_console_single_port.py 的 console_dist fixture 在无构建产物时
-      # 直接 pytest.skip。CI 此前从不 build dist，5 个单端口/PWA 用例因此永久
-      # skip（据实测量）。在 pytest 之前真实构建 console，让它们跑起来；构建
-      # 本身失败会让本步骤红，而不是悄悄退回 skip。
-      # No console build step here: the gateway serves the tracked
-      # repo-root console/ dist (wb generation, canonical), so the
-      # single-port tests run against it with no build. The current
-      # frontend (frontend/) is built and type-checked in the
-      # frontend-gates job; the legacy dist is exercised as-is by
-      # the console-readability job.
+      # No frontend build step here: ui2-workbench/ is the tracked
+      # sole frontend (old console trees deleted
+      # 2026-12-24, Hughes ruling); single-port tests run against
+      # it with no build.
 
       # 收集完整性门只在 shard 0 跑一次（它自带全量 collect）；其余分片
       # 的收集错误会在 ci_pytest_shard.py 的全量收集阶段同样硬失败。
@@ -1661,8 +1655,8 @@ jobs:
   # src.gateway.main:app) on a LOOPBACK-ONLY port (127.0.0.1, never 0.0.0.0).
   # The audit walks BOTH surfaces in a REAL headless Chromium over CDP:
   # the ui2 workbench at the root entry (zero-account, what users see)
-  # and all 32 legacy-console pages under /console/ (zero-account direct
-  # entry via loopback local-session; model gate skipped). The ephemeral
+  # (legacy console deleted 2026-12-24; /console/ is honest 404).
+  # The ephemeral
   # demo identity seed below still verifies the auth API + identity
   # registry fail-closed chain. The job FAILS when the audit script exits
   # non-zero (contrast violation, runtime error, or coverage failure --
@@ -1676,8 +1670,8 @@ jobs:
       - uses: actions/checkout@v7
 
       # No Node build: ui2 is the sole frontend authority (built and
-      # type-checked in frontend-gates); the legacy console audit
-      # surface is the tracked console/ dist served as-is.
+      # type-checked in frontend-gates); old console deleted
+      # 2026-12-24, audit walks ui2 only.
       - name: Set up Python
         uses: actions/setup-python@v7
         with:

@@ -6,7 +6,6 @@
     python scripts\\start_jarvis.py          # 单端口（默认）
     python scripts\\start_jarvis.py --backend-only
     python scripts\\start_jarvis.py --no-browser
-    python scripts\\start_jarvis.py --vite   # vite 热更新开发模式
     python scripts\\start_jarvis.py --https  # 单端口 + 本地 HTTPS
     python scripts\\start_jarvis.py --diagnose  # 只生成诊断包 zip（服务不必在运行）
 
@@ -16,7 +15,7 @@
   * 就绪判定走与桌面壳同一套启动门（``src/desktop/startup.py``）：网关在导入
     路由之后才绑定端口，绑定前浏览器只能拿到连接失败，因此**连接失败按
     「启动中」处理**，只有 ``/v1/startup`` 的 ready/degraded 才打开浏览器。
-  * Ctrl+C 时把子进程一起带走，不留孤儿 uvicorn / vite。
+  * Ctrl+C 时把子进程一起带走，不留孤儿 uvicorn。
   * --https 会在控制台之上叠加一个本地 TLS 反向代理（scripts/ops/https_proxy.py），
     用于让手机端 PWA 处于安全上下文、从而能「安装应用 / 添加到主屏幕」。
     证书为自签，需放进 deploy/cloud/certs/ 并由手机一次性信任（见交付说明）。
@@ -42,7 +41,6 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-CONSOLE_DIR = ROOT / "console-src"
 
 #: 以 ``python scripts/start_jarvis.py`` 方式运行时，``sys.path[0]`` 是 scripts/
 #: 而不是仓库根，稍后的 ``import src.*``（启动门、日志配置）会 ModuleNotFoundError。
@@ -71,13 +69,8 @@ LOG_DIR = Path(
 #: ``-m src.gateway`` 的模块导入和 ``runtime/python.exe`` 都靠它。
 GATEWAY_CWD = ROOT
 
-#: 单端口模式下由网关服务的前端构建产物。
-#: 权威实现在 src/gateway/console_static.py；这里重复声明只是为了让启动器
-#: 能在**拉起进程之前**就给出可读的报错，而不是等健康探针超时。
-CONSOLE_DIST_ENV = "JARVIS_CONSOLE_DIST"
-DEFAULT_CONSOLE_DIST = ROOT / "console"
-#: UI/UX 2.0 工作台静态树：网关根入口默认服务它，单端口模式有它
-#: 在位即可启动；旧 console 只作回滚，不再是启动前置（退役步3）。
+#: UI/UX 2.0 工作台静态树（唯一前端，旧 console 已删）：网关根入口
+#: 服务它，单端口模式有它在位即可启动。
 UI2_WORKBENCH_DIR = ROOT / "ui2-workbench"
 
 #: 登录凭据 / 人类身份登记表：`scripts/register_human_identity.py` 的默认落点。
@@ -348,15 +341,6 @@ def _node() -> str:
     return found
 
 
-def _console_dist() -> Path | None:
-    """已构建的控制台产物目录；没有就返回 None。"""
-    raw = (os.environ.get(CONSOLE_DIST_ENV) or "").strip()
-    candidate = Path(raw).expanduser() if raw else DEFAULT_CONSOLE_DIST
-    if not (candidate / "index.html").is_file():
-        return None
-    return candidate
-
-
 def _load_dotenv() -> None:
     """把仓库根的 `.env` 载入进程环境，且不覆盖已显式导出的变量。
 
@@ -591,7 +575,7 @@ def _wait_https_ok(url: str, timeout: float, label: str) -> bool:
 def _start_https_proxy(args: argparse.Namespace, single_port: bool) -> None:
     """在控制台之上叠加本地 TLS 反向代理（受管子进程，Ctrl+C 一起带走）。"""
     https_port = args.https_port
-    backend_port = args.api_port if single_port else args.ui_port
+    backend_port = args.api_port
     cert = os.environ.get("JARVIS_TLS_CERT") or str(
         ROOT / "deploy" / "cloud" / "certs" / "jarvis-local.pem"
     )
@@ -891,13 +875,7 @@ def main() -> int:
         ),
     )
     parser.add_argument("--api-port", type=int, default=_env_api_port())
-    parser.add_argument("--ui-port", type=int, default=DEFAULT_UI_PORT)
     parser.add_argument("--backend-only", action="store_true", help="只起网关，不起控制台")
-    parser.add_argument(
-        "--vite",
-        action="store_true",
-        help="开发模式：用 vite 起控制台（热更新），默认是单端口直接服务 dist。",
-    )
     parser.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
     parser.add_argument(
         "--https",
@@ -915,9 +893,6 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
-
-    if args.backend_only and args.vite:
-        parser.error("--backend-only 与 --vite 互斥（前者不含控制台）")
 
     # 7-2 远程模式：显式 --remote-mode tailscale 时，默认的回环绑定改成
     # 0.0.0.0（与网关入口的 effective_bind_host 一致）；off 时什么都不改。
@@ -959,9 +934,8 @@ def main() -> int:
         _message, holder = busy
         return _handoff_to_running_instance(holder, no_browser=args.no_browser)
 
-    # 自用版默认单端口：网关既服务 API 又服务控制台 dist，对外只暴露一个端口，
-    # 对"双击就用"的场景最友好。vite 开发模式（--vite）需要 Node + 热更新。
-    single_port = not args.backend_only and not args.vite
+    # 自用版默认单端口：网关既服务 API 又服务 ui2 工作台，对外只暴露一个端口。
+    single_port = not args.backend_only
 
     # 启动前先确认配置端口可用。绑定 0.0.0.0 时端口占用检查用 127.0.0.1 探测即可。
     # 顺序很重要：先确认「没有第二个贾维斯在跑」，再看端口，否则会出现
@@ -972,13 +946,6 @@ def main() -> int:
         return 2
     args.api_port = api_port
     os.environ["JARVIS_API_PORT"] = str(api_port)
-    if args.vite:
-        ui_port = _resolve_port_or_explain(
-            probe_host, args.ui_port, "控制台(vite)", "--ui-port"
-        )
-        if ui_port is None:
-            return 2
-        args.ui_port = ui_port
     if args.https:
         https_port = _resolve_port_or_explain(
             probe_host, args.https_port, "HTTPS 代理", "--https-port"
@@ -994,11 +961,11 @@ def main() -> int:
     # 否则用户看到的 URL 打不开；真正监听地址仍由 args.host 决定。
     shown_host = _display_host(args.host)
     api_base = f"http://{shown_host}:{args.api_port}"
-    ui_base = api_base if single_port else f"http://{shown_host}:{args.ui_port}"
+    ui_base = api_base
     # Windows 下 urllib 无法 connect 到 0.0.0.0（WinError 10049），健康检查必须
     # 用回环地址；用户可见的地址仍由 _print_lan_urls 打 LAN IP。
     probe_api_base = f"http://{probe_host}:{args.api_port}"
-    probe_ui_base = probe_api_base if single_port else f"http://{probe_host}:{args.ui_port}"
+    probe_ui_base = probe_api_base
 
     print("[1/2] 网关（FastAPI / uvicorn）")
     # 不再把 ``--log-config`` 路径交给 uvicorn CLI：uvicorn 的 YAML 分支用
@@ -1069,54 +1036,22 @@ def main() -> int:
         return _serve_forever()
 
     if single_port:
-        dist = _console_dist()
-        ui2_present = (UI2_WORKBENCH_DIR / "index.html").is_file()
-        if dist is None and not ui2_present:
+        if not (UI2_WORKBENCH_DIR / "index.html").is_file():
             print("  [FAIL] 单端口模式需要工作台静态产物")
             print(f"         未找到 {UI2_WORKBENCH_DIR}/index.html")
-            print(
-                f"         也未找到回滚旧包 {os.environ.get(CONSOLE_DIST_ENV) or DEFAULT_CONSOLE_DIST}/index.html"
-            )
-            print("         请确认 ui2-workbench 随包齐全，或用 --vite 启动开发模式（需 Node.js）")
+            print("         请确认 ui2-workbench 随包齐全")
             _shutdown_all()
             return 1
-        print("[2/2] 控制台由网关直接服务（单端口）")
-        print(f"      源: {UI2_WORKBENCH_DIR if ui2_present else dist}")
+        print("[2/2] 工作台由网关直接服务（单端口）")
+        print(f"      源: {UI2_WORKBENCH_DIR}")
         if not _wait_http_ok(
             probe_api_base + "/",
             STARTUP_TIMEOUT_S,
-            "控制台（同端口）",
+            "工作台（同端口）",
             hint=f"日志：{_gate_log_hint()}",
         ):
             _shutdown_all()
             return 1
-    else:
-        print("[2/2] 控制台（vite 开发模式）")
-        vite_entry = CONSOLE_DIR / "node_modules" / "vite" / "bin" / "vite.js"
-        if not vite_entry.exists():
-            print(f"  [FAIL] 没找到 {vite_entry}")
-            print("         请先在 console-src 下执行 npm install")
-            print("         或用默认单端口模式（网关直接服务已构建的 dist）")
-            _shutdown_all()
-            return 1
-        _spawn(
-            [
-                _node(),
-                str(vite_entry),
-                "--host",
-                args.host,
-                "--port",
-                str(args.ui_port),
-            ],
-            CONSOLE_DIR,
-            "console",
-        )
-        if not _wait_http_ok(
-            probe_ui_base + "/", STARTUP_TIMEOUT_S, "控制台", hint=f"日志：{_gate_log_hint()}"
-        ):
-            _shutdown_all()
-            return 1
-        _wait_http_ok(f"{probe_ui_base}/v1/health", 15.0, "控制台→网关代理")
 
     if args.https:
         _start_https_proxy(args, single_port)

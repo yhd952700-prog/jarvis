@@ -1,14 +1,7 @@
 """FULLMARKS Step2-Early Wave 1 · E8 可观测收尾锁测试。
 
-钉三件事（计划 E8 验收逐字）：
-1. 健康栏取 GET /v1/system/health 七字段（源码级）且已发 dist 的
-   Workbench 分块与之一致（dist 级）；/v1/metrics 不再是健康栏数据源。
-2. 死亡报告可查：GET /v1/status 的 last_death_report 在 ok/unknown 两态
-   下均有真实形状；系统状态页源码确有"最近死亡报告"区并读 /v1/status。
-3. 后端活体：/v1/system/health 恰好七字段且为真实测量（磁盘数与
-   shutil.disk_usage 交叉核对）。
-
-dist 级断言只在重建 promote 之后成立；跑本文件前须已重建。
+后端活体：/v1/system/health 七字段真实测量 + /v1/status 死亡报告
+两态。旧 console 源码/dist 级断言已随旧树删除（2026-12-24）。
 """
 
 from __future__ import annotations
@@ -22,10 +15,6 @@ from fastapi.testclient import TestClient
 
 from src.gateway.main import get_app
 
-REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-HEALTHBAR = REPO_ROOT / "console-src" / "src" / "components" / "HealthBar.tsx"
-DIAGNOSTICS = REPO_ROOT / "console-src" / "src" / "pages" / "SystemDiagnostics.tsx"
-CONSOLE = REPO_ROOT / "console"
 
 SEVEN_FIELDS = {
     "cpu_percent",
@@ -44,52 +33,7 @@ def client():
         yield test_client
 
 
-def _workbench_chunk() -> str:
-    chunks = list((CONSOLE / "assets").glob("Workbench-*.js"))
-    assert len(chunks) == 1, f"Workbench chunk 应恰好一个，实得 {[c.name for c in chunks]}"
-    return chunks[0].read_text(encoding="utf-8")
-
-
-def _diagnostics_chunk() -> str:
-    chunks = list((CONSOLE / "assets").glob("SystemDiagnostics-*.js"))
-    assert len(chunks) == 1, f"SystemDiagnostics chunk 应恰好一个，实得 {[c.name for c in chunks]}"
-    return chunks[0].read_text(encoding="utf-8")
-
-
-# ─── 1. 健康栏源码接线 ─────────────────────────────────────────────
-
-
-class TestHealthBarSource:
-    def test_fetches_system_health_seven_fields(self):
-        src = HEALTHBAR.read_text(encoding="utf-8")
-        assert 'api("/v1/system/health")' in src
-        assert 'api("/v1/metrics")' not in src
-        for field in SEVEN_FIELDS:
-            assert field in src, field
-
-    def test_sentinel_minus_one_renders_dash(self):
-        src = HEALTHBAR.read_text(encoding="utf-8")
-        assert "v>=0" in src
-
-
-# ─── 2. 死亡报告页源码接线 ─────────────────────────────────────────
-
-
-class TestDeathReportPageSource:
-    def test_diagnostics_queries_status_and_renders_death_report(self):
-        src = DIAGNOSTICS.read_text(encoding="utf-8")
-        assert 'api("/v1/status")' in src
-        assert "last_death_report" in src
-        assert "最近死亡报告" in src
-        assert "暂无死亡报告" in src
-        assert "重新查询" in src
-
-    def test_diagnostics_also_dumps_system_health(self):
-        src = DIAGNOSTICS.read_text(encoding="utf-8")
-        assert "'/v1/system/health'" in src
-
-
-# ─── 3. 后端活体：七字段 + 死亡报告两态 ───────────────────────────
+# ─── 后端活体：七字段 + 死亡报告两态 ───────────────────────────
 
 
 class TestHealthEndpointLive:
@@ -165,23 +109,3 @@ class TestDeathReportEndpointLive:
         death = response.json()["last_death_report"]
         assert death["status"] == "unknown"
         assert death.get("reason")
-
-
-# ─── 4. 已发 dist 分块 ─────────────────────────────────────────────
-
-
-class TestShippedDistChunks:
-    def test_workbench_chunk_uses_system_health(self):
-        text = _workbench_chunk()
-        assert '"/v1/system/health"' in text
-        for fragment in ("cpu_percent", "memory_percent", "disk_used_percent", "gateway_status"):
-            assert fragment in text, fragment
-        assert '"/v1/metrics"' not in text
-        assert "wb-health-bar" in text
-
-    def test_diagnostics_chunk_wires_death_report(self):
-        text = _diagnostics_chunk()
-        assert '"/v1/status"' in text
-        assert "last_death_report" in text
-        assert "最近死亡报告" in text
-        assert "暂无死亡报告" in text

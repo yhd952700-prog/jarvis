@@ -7,7 +7,6 @@
       app/                     ← 安装到 D:\\Jarvis（回退 %LOCALAPPDATA%\\Programs\\Jarvis）的全部内容
         src/                   ← 网关 / 内核源码
         config/                ← 配置模板（已剔除任何凭据与密钥）
-        console/               ← 驾驶舱构建产物（前端 build 输出）
         ui2-workbench/         ← JARVIS 2.0 工作台（网关同源挂 /ui2）
         sidecar/               ← 双引擎 Node sidecar（零 npm 依赖，入口 src/server.ts）
         runtime-node/          ← 钉版 Node 24.24.0 运行时（node.exe + 官方 LICENSE）
@@ -41,7 +40,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -49,14 +47,9 @@ from typing import Any, Dict, Iterable, List, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = REPO_ROOT / "dist" / "payload"
-#: 注：os 世代源码产物路径常量已随 FULLMARKS P2 consoleos 线删除；
-#: 正典只走 CANONICAL_CONSOLE_DIST。
-#: 现行发布口径：仓库根 ``console/`` 就是随包发布的 wb 世代正典 dist
-#: （含主题叠加层），组装时原样复制并写入 canonical-dist 来源记录。
-CANONICAL_CONSOLE_DIST = REPO_ROOT / "console"
 #: JARVIS 2.0 工作台源目录。网关 ``mount_ui2_workbench`` 按
-#: ``<程序根>/ui2-workbench/index.html`` 挂载 /ui2；不随包复制时安装版
-#: 只有旧 console、/ui2 静默不挂载（2026-12-17 打包盘点缺陷）。
+#: ``<程序根>/ui2-workbench/index.html`` 挂载 /ui2；
+#: 不随包复制时安装版 /ui2 静默不挂载（2026-12-17 打包盘点缺陷）。
 UI2_WORKBENCH_DIR = REPO_ROOT / "ui2-workbench"
 APP_ICON_ICO = REPO_ROOT / "packaging" / "assets" / "jarvis-app.ico"
 LICENSES_DIR = REPO_ROOT / "packaging" / "licenses"
@@ -176,7 +169,7 @@ from src.common.install_manifest import (  # noqa: E402
 def _load_packaging_build_info():
     """加载同目录 build_info.py（构建一致性闸/注入/清单）。
 
-    与 console_provenance 同式按文件路径加载，避免与 src.build_info
+    按文件路径加载，避免与 src.build_info
     （运行时只读入口）同名混淆。
     """
     import importlib.util
@@ -189,10 +182,8 @@ def _load_packaging_build_info():
 
 
 from src.upgrade.console_contract import (  # noqa: E402
-    CONTRACT_RELPATH,
     FRONTEND_CONTRACT_RELPATH,
     build_stamp,
-    console_files_under,
     read_backend_contract_from_source,
     ui2_files_under,
 )
@@ -2735,16 +2726,8 @@ def write_build_info(app_dir: Path, version: str) -> Dict[str, Any]:
     return info
 
 
-def build(out_dir: Path, version: str, prune: bool = True,
-          console_dist: Path | None = None) -> int:
+def build(out_dir: Path, version: str, prune: bool = True) -> int:
     app_dir = out_dir / "app"
-    # 控制台来源：默认仓库根正典 dist；显式 --console-dist 才换源（例如
-    # 对齐完成后的源码构建产物）。来源决定来源记录口径，见下方 [3/5]。
-    console_src = (
-        Path(console_dist).expanduser().resolve()
-        if console_dist
-        else CANONICAL_CONSOLE_DIST
-    )
     # 构建一致性闸（防旧产物混入）：HEAD/工作区干净度/ui2 资产/单文件
     # md5 任一不过即停，绝不带病出包。开发构建确需脏树时显式
     # JARVIS_BUILD_ALLOW_DIRTY=1，dirty 会如实写进 build-info.json。
@@ -2810,39 +2793,7 @@ def build(out_dir: Path, version: str, prune: bool = True,
         shutil.copy2(source, app_dir / name)
         print(f"      {name} -> 1 个文件")
 
-    print("[3/5] 复制工作台与脚本（ui2 必查、旧 console present-only）")
-    # console 十查·测试/打包（patch3 分片1）：ui2 是唯一前端权威且
-    # copy_ui2_workbench 硬门在下；旧 console 只作回滚面 present-only
-    # 入包——默认来源缺席（删树批状态）不得挡 ui2-only 打包，显式
-    # --console-dist 指坏目录仍 fail-closed（操作者意图明确）。
-    console_present = (console_src / "index.html").is_file()
-    if not console_present and console_dist:
-        raise SystemExit(
-            f"驾驶舱构建产物缺失：{console_src}/index.html\n"
-            "显式 --console-dist 指向的目录无 index.html，拒绝出包。"
-        )
-    if console_present:
-        console_count = _copy_tree(console_src, app_dir / "console")
-        print(f"      console  -> {console_count} 个文件（来源 {console_src}）")
-    else:
-        print("      console  -> 缺席跳过（ui2-only 包，旧回滚面已退役）")
-    if console_present and console_src == CANONICAL_CONSOLE_DIST:
-        # 正典口径：给 payload 副本写 canonical-dist 来源记录，打包端据此
-        # 对仓库正典树逐字节验锚。跟踪树本身不写任何文件。
-        packaging_dir = str(Path(__file__).resolve().parent)
-        if packaging_dir not in sys.path:
-            sys.path.insert(0, packaging_dir)
-        import console_provenance
-
-        meta = console_provenance.write_canonical_dist_metadata(
-            app_dir / "console",
-            canonical_dir=CANONICAL_CONSOLE_DIST,
-            version=version,
-        )
-        print(
-            "      console 来源记录 -> canonical-dist，"
-            f"正典指纹 {meta['source_sha256'][:12]}…"
-        )
+    print("[3/5] 复制工作台与脚本（ui2 唯一前端，旧 console 已删）")
     ui2_count = copy_ui2_workbench(app_dir)
     print(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
     backend_contract = read_backend_contract_from_source(
@@ -2857,20 +2808,14 @@ def build(out_dir: Path, version: str, prune: bool = True,
         }
 
     console_stamp = build_stamp(
-        console_files_under(_tree_files("console")),
+        {},
         backend_contract=backend_contract, version=version,
         ui2_files=ui2_files_under(_tree_files("ui2-workbench")),
     )
     stamp_text = json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n"
     (app_dir / FRONTEND_CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
-    if console_present:
-        # 过渡镜像：旧校验器只认 console/console-contract.json，
-        # 两处逐字节一致；ui2-only 包无旧面，不写镜像（校验器
-        # ui2-only 形态已实证可验，test_upgrade_console_contract）。
-        (app_dir / CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
     print(
         f"      前端契约签章 -> api_contract={console_stamp['api_contract']}，"
-        f"console {console_stamp.get('console_files', 0)} 个文件，"
         f"ui2 {console_stamp.get('ui2_files', 0)} 个文件"
     )
     restic_info = copy_restic(app_dir)
@@ -3073,12 +3018,6 @@ def main(argv: List[str] | None = None) -> int:
         help="关闭 A1–A13 剪枝（回滚用）：保留 pythonwin/rich/tests 等全部候选文件，"
              "也不写导入守卫。等价于 JARVIS_PAYLOAD_PRUNE=0。",
     )
-    parser.add_argument(
-        "--console-dist",
-        default="",
-        help="驾驶舱产物目录（默认仓库根 console/ 正典 dist，wb 世代）；"
-             "仅在前端两代对齐完成后才应指向源码构建产物。",
-    )
     args = parser.parse_args(argv)
     os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     # 平台 fast-fail：本脚本复制构建机 Windows CPython 安装 + win32 运行时，
@@ -3099,7 +3038,6 @@ def main(argv: List[str] | None = None) -> int:
         Path(args.out).expanduser().resolve(),
         args.version or _project_version(),
         prune=not args.no_prune,
-        console_dist=Path(args.console_dist) if args.console_dist else None,
     )
 
 

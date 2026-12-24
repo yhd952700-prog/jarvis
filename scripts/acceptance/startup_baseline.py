@@ -241,8 +241,8 @@ def _base_env(data_dir: Path, port: int, args: argparse.Namespace) -> Dict[str, 
             "JARVIS_AUTH_SECRETS_FILE": str(data_dir / "config" / "auth_secrets.json"),
         }
     )
-    if args.console_dist and Path(args.console_dist).is_dir():
-        env["JARVIS_CONSOLE_DIST"] = str(args.console_dist)
+    if args.ui2_dir and Path(args.ui2_dir).is_dir():
+        env["JARVIS_UI2_DIR"] = str(args.ui2_dir)
     # 数据目录里已生成过配置时沿用；冷启动第一次没有这些文件，交给应用自举。
     app_env = data_dir / "config" / "app.env"
     if app_env.is_file():
@@ -548,7 +548,7 @@ def parse_args() -> argparse.Namespace:
                         help="等窗口的最长秒数；0 表示只判定一次")
     parser.add_argument("--poll-interval", type=float, default=60.0)
     parser.add_argument("--startup-timeout", type=float, default=180.0)
-    parser.add_argument("--console-dist", default=str(DEFAULT_SIZE_ROOT / "console"))
+    parser.add_argument("--ui2-dir", default=str(DEFAULT_SIZE_ROOT / "ui2-workbench"))
     parser.add_argument("--warm-runs", type=int, default=3)
     parser.add_argument("--force", action="store_true",
                         help="跳过窗口判定直接采集（仅供调试，产物 clean=false）")

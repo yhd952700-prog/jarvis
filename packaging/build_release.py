@@ -82,7 +82,6 @@ if str(PACKAGING_DIR) not in sys.path:
     sys.path.insert(0, str(PACKAGING_DIR))
 
 import toolchain  # noqa: E402
-import console_provenance  # noqa: E402
 import installer_signing  # noqa: E402  签名+校验步骤（E10，失败即停）
 
 #: NSI 装后核对块要求的必备文件（与 src/desktop/diagnostics.py 的
@@ -275,10 +274,8 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     """
     stage = _load_stage_payload()
     from src.upgrade.console_contract import (  # noqa: E402
-        CONTRACT_RELPATH,
         FRONTEND_CONTRACT_RELPATH,
         build_stamp,
-        console_files_under,
         read_backend_contract_from_source,
         ui2_files_under,
     )
@@ -302,10 +299,7 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
         if source.is_file():
             shutil.copy2(source, app_dir / name)
 
-    # [3/5] 控制台：正典 dist 原样复制 + 来源记录（built_at 钉到 released_at，
-    # 否则 console-build.json 原样进包会让包字节随时间漂移）+ 契约签章。
-    console_src = stage.CANONICAL_CONSOLE_DIST
-    console_count = stage._copy_tree(console_src, app_dir / "console")
+    # [3/5] 工作台：ui2 唯一前端（旧 console 已删）+ 契约签章。
     ui2_count = stage.copy_ui2_workbench(app_dir)
     _log(f"      ui2-workbench -> {ui2_count} 个文件（/ui2 同源挂载）")
     # 双引擎 sidecar 源码随探测树；钉版 Node win 运行时是 Windows-only，
@@ -313,14 +307,6 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     sidecar_info = stage.copy_sidecar(app_dir, require_node_runtime=False)
     _log(f"      sidecar -> {sidecar_info['sidecar_files']} 个文件"
          f"（Node {sidecar_info['node_pinned']} 运行时 {sidecar_info['node_runtime']}）")
-    _log(f"      console  -> {console_count} 个文件（来源 {console_src}，正典 dist）")
-    meta = console_provenance.write_canonical_dist_metadata(
-        app_dir / "console",
-        canonical_dir=stage.CANONICAL_CONSOLE_DIST,
-        version=version,
-        built_at=released_at,
-    )
-    _log(f"      console 来源记录 -> canonical-dist，正典指纹 {meta['source_sha256'][:12]}…")
     backend_contract = read_backend_contract_from_source(
         (app_dir / "src" / "gateway" / "contract.py").read_text(encoding="utf-8")
     )
@@ -332,17 +318,15 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
         }
 
     console_stamp = build_stamp(
-        console_files_under(_tree_files("console")),
+        {},
         backend_contract=backend_contract,
         version=version, built_at=released_at,
         ui2_files=ui2_files_under(_tree_files("ui2-workbench")),
     )
     stamp_text = json.dumps(console_stamp, ensure_ascii=False, indent=2) + "\n"
     (app_dir / FRONTEND_CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
-    (app_dir / CONTRACT_RELPATH).write_text(stamp_text, encoding="utf-8")
     _log(
         f"      前端契约签章 -> api_contract={console_stamp['api_contract']}，"
-        f"console 指纹 {console_stamp['console_fingerprint'][:12]}…，"
         f"ui2 指纹 {console_stamp['ui2_fingerprint'][:12]}…"
     )
     script_count = stage._copy_scripts(app_dir)

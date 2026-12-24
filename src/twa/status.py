@@ -183,14 +183,12 @@ def inspect_kit(kit_dir: Path) -> Dict[str, Any]:
 
 def twa_status() -> Dict[str, Any]:
     """汇总状态：PWA 就绪度 + 套件进度 + 人话下一步。与聊天工具同口径。"""
-    from src.gateway.console_static import resolve_console_dist, resolve_ui2_dir
+    from src.gateway.console_static import resolve_ui2_dir
 
-    # 默认入口是 ui2：PWA 底子按 ui2 实测；ui2 缺失时才回落旧 console
-    # 回滚面并如实标注来源（退役删除批移除回落，见
-    # docs/console-retirement-20261219.md）。
+    # ui2 唯一前端（旧 console 已删）：PWA 底子按 ui2 实测。
     ui2_dir = resolve_ui2_dir()
-    pwa = inspect_pwa(ui2_dir if ui2_dir is not None else resolve_console_dist())
-    pwa["source"] = "ui2" if ui2_dir is not None else "console"
+    pwa = inspect_pwa(ui2_dir)
+    pwa["source"] = "ui2" if ui2_dir is not None else "missing"
     app_root = Path(__file__).resolve().parents[2]
     kit = inspect_kit(app_root / "packaging" / "twa")
 

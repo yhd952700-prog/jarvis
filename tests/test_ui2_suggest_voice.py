@@ -33,7 +33,8 @@ def test_suggestion_no_model_is_honest_not_fake_done():
     # 等强重定向（清理版入口）：未连模型时消息只记录、明示未
     # 执行，不假装开始/完成；live 未配模型另有横幅指去连接。
     assert "消息先帮你记下了。连接一个模型后，它就能回复你、开始干活。" in SRC
-    assert 'if(info&&info.needsModelSetup)liveBanner("ok","尚未连接模型，去菜单「连接模型」添加",false)' in SRC
+    # 连接直达新口径（ci-ch）：横幅带 "models" 直达动作。
+    assert 'if(info&&info.needsModelSetup)liveBanner("ok","尚未连接模型，连接后员工才能回复和干活",false,"models")' in SRC
 
 
 def test_voice_listening_state_wave_timer_toggle():

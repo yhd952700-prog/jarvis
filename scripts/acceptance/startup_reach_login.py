@@ -52,7 +52,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VENV_PYTHON = REPO_ROOT / ".venv" / "Scripts" / "python.exe"
 LAUNCHER = REPO_ROOT / "scripts" / "launch_installed.py"
-DEV_CONSOLE_DIST = REPO_ROOT / "console"
+DEV_UI2_DIR = REPO_ROOT / "ui2-workbench"
 
 DEFAULT_OUT = Path(r"D:\_audit\startup-reach-login")
 DEFAULT_DATA = DEFAULT_OUT / "data"
@@ -219,7 +219,7 @@ def _run_once(
     *,
     run_dir: Path,
     data_dir: Path,
-    console_dist: Path,
+    ui2_dir: Path,
     port: int,
     timeout_s: float,
     playwright,
@@ -236,7 +236,7 @@ def _run_once(
     env.pop("JARVIS_STARTUP_PROFILE", None)
     env["PYTHONUNBUFFERED"] = "1"
     env["JARVIS_DATA_DIR"] = str(data_dir)
-    env["JARVIS_CONSOLE_DIST"] = str(console_dist)
+    env["JARVIS_UI2_DIR"] = str(ui2_dir)
     env["JARVIS_STARTUP_PROFILE_OUT"] = str(profile_out)
 
     cmd = [
@@ -389,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--warmups", type=int, default=1, help="不计入结果的预热轮数")
     parser.add_argument("--out", default=str(DEFAULT_OUT), help="产物根目录")
     parser.add_argument("--data-dir", default=str(DEFAULT_DATA), help="安装版数据目录（跨轮复用）")
-    parser.add_argument("--console-dist", default=str(DEV_CONSOLE_DIST), help="控制台构建产物目录（只读）")
+    parser.add_argument("--ui2-dir", default=str(DEV_UI2_DIR), help="工作台目录（只读）")
     parser.add_argument("--browser-exe", default="", help="Chromium 可执行文件；留空则自动找本机已下载的版本")
     parser.add_argument("--principal", default="startup.probe", help="种子账号名")
     parser.add_argument("--password", default="StartupProbe123!", help="种子账号口令")
@@ -404,8 +404,8 @@ def main(argv: list[str] | None = None) -> int:
     if not LAUNCHER.exists():
         print(f"[FAIL] 找不到启动器：{LAUNCHER}", file=sys.stderr)
         return 1
-    if not (Path(args.console_dist) / "index.html").exists():
-        print(f"[FAIL] 控制台产物不存在：{args.console_dist}/index.html", file=sys.stderr)
+    if not (Path(args.ui2_dir) / "index.html").exists():
+        print(f"[FAIL] 工作台产物不存在：{args.ui2_dir}/index.html", file=sys.stderr)
         return 1
 
     try:
@@ -465,7 +465,7 @@ def main(argv: list[str] | None = None) -> int:
             result = _run_once(
                 run_dir=out_root / label,
                 data_dir=data_dir,
-                console_dist=Path(args.console_dist),
+                ui2_dir=Path(args.ui2_dir),
                 port=port,
                 timeout_s=args.timeout,
                 playwright=pw,

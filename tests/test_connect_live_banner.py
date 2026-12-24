@@ -17,14 +17,16 @@ INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8")
 
 
 def test_banner_suffix_written_at_boot():
-    # 清理版等强重定向：后缀文案现行版带「菜单」二字。前提不变：
-    # 文案只在启动横幅出现一次、且只在 needsModelSetup 分支写入
-    # （已连接时横幅清空），修复的去后缀正则须与之逐字一致。
-    suffix = "尚未连接模型，去菜单「连接模型」添加"
+    # 连接直达等强重定向（ci-ch）：横幅文案改为直达口径并带
+    # "models" 直达动作（点横幅直达连接模型，不再指去菜单）。
+    # 前提不变：文案只在启动横幅出现一次、且只在
+    # needsModelSetup 分支写入（已连接时横幅清空）。
+    suffix = "尚未连接模型，连接后员工才能回复和干活"
     assert INDEX.count(suffix) == 1
     assert ('if(info&&info.needsModelSetup)liveBanner("ok","' + suffix
-            + '",false);else liveBanner("", "",false);') in INDEX
+            + '",false,"models");else liveBanner("", "",false);') in INDEX
     # 旧文案不得残留成第二处写入
+    assert "尚未连接模型，去菜单「连接模型」添加" not in INDEX
     assert "尚未连接模型，去「连接模型」添加" not in INDEX
 
 

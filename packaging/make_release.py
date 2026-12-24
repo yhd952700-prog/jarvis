@@ -29,7 +29,7 @@
 ``capability-registry.yaml`` 打进包，安装后自检会失败并回滚。安装树由
 ``packaging/stage_payload.py`` 生成；控制台来源二选一：现行发布口径为仓库根
 ``console/`` 正典 dist 原样入包（stage_payload 写 canonical-dist 来源记录），
-或由 ``packaging/build_console.py`` 按 apps 源码构建并写入来源记录
+（旧 console 构建/来源记录面已随旧树删除）
 （source-build 口径）。两种口径都在本工具里验锚，不一致拒绝出包。
 """
 
@@ -68,7 +68,7 @@ PACKAGE_ROOTS = ("src", "pyproject.toml", "requirements.txt", "oss-registry.yaml
 #: ``packaging/stage_payload.py`` 组装出的 ``payload/app`` 一致：
 #: 根级模块（``error_types.py``）、``config/``、启动脚本都在里面，
 #: 否则干净机器 apply 后自检会以 ModuleNotFoundError 失败。
-APP_TREE_DIRS = ("src", "config", "scripts", "console", "ui2-workbench",
+APP_TREE_DIRS = ("src", "config", "scripts", "ui2-workbench",
                  "sidecar", "go-engine", "runtime-node", "runtime-restic", "runtime-agent-desktop", "packaging", "compliance", "assets")
 APP_TREE_ROOT_FILES = (
     "capability-registry.yaml",
@@ -180,7 +180,6 @@ from src.upgrade.console_contract import (  # noqa: E402
 _PACKAGING_DIR = Path(__file__).resolve().parent
 if str(_PACKAGING_DIR) not in sys.path:
     sys.path.insert(0, str(_PACKAGING_DIR))
-import console_provenance  # noqa: E402
 import toolchain  # noqa: E402  工具链钉死表（packaging/toolchain.py）
 
 PROTECTED_PATHS = (
@@ -589,93 +588,6 @@ def _run_cli_check(root: Path, out_dir: Path) -> Tuple[int, str]:
     return completed.returncode, (completed.stdout or "") + (completed.stderr or "")
 
 
-def _verify_console_provenance(entries, version: str) -> None:
-    """校验包内控制台的来源记录：版本、产物指纹与来源锚三者一致才放行。
-
-    两种口径（``provenance_kind``）：缺省 ``source-build`` 锚 = apps 前端
-    源码指纹（历史口径）；``canonical-dist`` 锚 = 仓库根 ``console/`` 正典
-    dist 的文件指纹（前端两代对齐裁决后的发布口径，不从 apps 源码重建）。
-    """
-    console_bytes = {
-        rel: path.read_bytes() for rel, path in entries if rel.startswith("console/")
-    }
-    meta_rel = console_provenance.BUILD_META_RELPATH
-    if meta_rel not in console_bytes:
-        raise BuildError(
-            "升级包里的控制台缺少 console/console-build.json 构建来源记录："
-            "无法证明界面来历，升级后可能仍是旧界面。请先执行 "
-            "packaging/build_console.py --dest <安装树>/console "
-            f"--version {version}（源码构建口径），或由 stage_payload 按正典 "
-            "dist 口径组装安装树，再重新打包。"
-        )
-    try:
-        meta = json.loads(console_bytes[meta_rel].decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BuildError(f"控制台构建来源记录无法解析：{exc}") from exc
-
-    recorded_version = str(meta.get("version") or "")
-    if recorded_version != version:
-        raise BuildError(
-            f"控制台构建记录版本 {recorded_version!r} 与发布版本 {version!r} 不一致："
-            "请按当前版本重新构建控制台后再打包。"
-        )
-
-    actual_files = {
-        rel: data
-        for rel, data in console_bytes.items()
-        if rel not in (meta_rel, CONTRACT_RELPATH)
-    }
-    actual_fp = console_provenance.console_files_fingerprint(actual_files)
-    recorded_files = str(meta.get("files_sha256") or "")
-    if recorded_files != actual_fp:
-        raise BuildError(
-            "包内控制台文件在构建后被改动："
-            f"文件指纹 {actual_fp[:12]}…，构建记录 {recorded_files[:12] or '<缺失>'}…。"
-            "拒绝出包；请重新构建控制台。"
-        )
-
-    kind = str(meta.get("provenance_kind") or console_provenance.PROVENANCE_KIND_SOURCE_BUILD)
-    if kind == console_provenance.PROVENANCE_KIND_CANONICAL_DIST:
-        canonical_dir = REPO_ROOT / "console"
-        if not canonical_dir.is_dir():
-            raise BuildError(
-                f"无法校验正典控制台来源：仓库根正典 dist 不存在（{canonical_dir}）。"
-            )
-        expected_source = console_provenance.canonical_dist_fingerprint(canonical_dir)
-        recorded_source = str(meta.get("source_sha256") or "")
-        if recorded_source != expected_source:
-            raise BuildError(
-                "包内控制台与仓库正典 dist 不一致："
-                f"正典指纹 {expected_source[:12]}…，构建记录 {recorded_source[:12] or '<缺失>'}…。"
-                "正典口径下控制台必须与仓库根 console/ 逐字节一致，拒绝出包。"
-            )
-        _log(
-            f"  控制台  正典 dist 指纹 {expected_source[:12]}… 与仓库 console/ 一致，"
-            f"产物 {len(actual_files)} 个文件（{actual_fp[:12]}…）"
-        )
-        return
-
-    source_dir = REPO_ROOT / "console-src"
-    if not source_dir.is_dir():
-        raise BuildError(
-            f"无法校验控制台来源：前端源码目录不存在（{source_dir}）。"
-            "请在完整仓库内打包，或先恢复 console-src。"
-        )
-    expected_source = console_provenance.frontend_source_fingerprint(source_dir)
-    recorded_source = str(meta.get("source_sha256") or "")
-    if recorded_source != expected_source:
-        raise BuildError(
-            "包内控制台不是由当前前端源码构建的："
-            f"源码指纹 {expected_source[:12]}…，构建记录 {recorded_source[:12] or '<缺失>'}…。"
-            "升级后界面仍是旧版，拒绝出包。请重新执行 packaging/build_console.py "
-            f"--version {version}。"
-        )
-    _log(
-        f"  控制台  来源指纹 {expected_source[:12]}… 与当前源码一致，"
-        f"产物 {len(actual_files)} 个文件（{actual_fp[:12]}…）"
-    )
-
-
 def build(args: argparse.Namespace) -> int:
     app_tree = bool(getattr(args, "app_root", None))
     if not app_tree:
@@ -724,9 +636,9 @@ def build(args: argparse.Namespace) -> int:
     entries.extend(doc_entries)
     entries.sort(key=lambda item: item[0])
     _log(f"  文档    用户文档白名单 {len(doc_entries)} 个文件（内部文档不进包）")
-    # 前端面 present-only（console 退役步3/4）：ui2 为硬门（亦在
-    # REQUIRED_RELEASE_FILES），旧 console 在位才验来源记录；
-    # ui2 齐全的安装树不再因缺旧包被挡。
+    # 前端面 ui2-only（旧 console 树 2026-12-24 已删）：ui2 为硬门
+    # （亦在 REQUIRED_RELEASE_FILES）；包内出现 console/ 旧面即拒，
+    # 防旧安装树残留被重新打包分发。
     if app_tree and not any(
             rel == "ui2-workbench/index.html" for rel, _path in entries):
         raise BuildError(
@@ -735,7 +647,9 @@ def build(args: argparse.Namespace) -> int:
             "请先用 packaging/stage_payload.py 组装安装树，再重新打包。"
         )
     if any(rel.startswith("console/") for rel, _path in entries):
-        _verify_console_provenance(entries, version)
+        raise BuildError(
+            "打包输入含已删除的旧 console/ 前端面，拒绝产出："
+            "请用现行 stage_payload.py 重新组装 ui2-only 安装树。")
     total_bytes = sum(path.stat().st_size for _rel, path in entries)
     _log(f"  输入    {len(entries)} 个文件 / {total_bytes / 1024 / 1024:.1f} MB（未压缩）")
 
@@ -805,7 +719,7 @@ def build(args: argparse.Namespace) -> int:
         console_stamp_bytes = (
             json.dumps(stamp, ensure_ascii=False, indent=2) + "\n"
         ).encode("utf-8")
-        legacy_stamp = bool(console_files)
+        legacy_stamp = False
         _log(
             f"  前端    console {stamp.get('console_files', 0)} 个文件，"
             f"ui2 {stamp.get('ui2_files', 0)} 个文件，"

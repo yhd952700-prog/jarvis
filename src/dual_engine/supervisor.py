@@ -688,6 +688,10 @@ class SidecarSupervisor:
                         "dual-engine supervised-tree capture "
                         "failed; retrying")
 
+        held_sets = {
+            id(c): frozenset(
+                self._descendant_snapshot(c.proc))
+            for c in candidates if c is not None}
         capture(candidates)
         # Clean-candidate confirm (239B): 212B-238B
         # confirmed the group, signal, capture-success,
@@ -730,14 +734,85 @@ class SidecarSupervisor:
         # spawn, and its pump handles were fixed
         # before it could stand in the registry.
         # BaseException propagates.
+        # Held-candidate confirm (277B): 212B-276B
+        # confirmed the group, signal pre-pin,
+        # capture-success, descendant verdict,
+        # survivors-all-dead / fully-stopped /
+        # startup / failed-orphan registry and held
+        # (263B-266B), cleanup handoff retire /
+        # still-owed / terminal registry and held
+        # (267B/268B/270B), stop still-owed registry
+        # and held (269B), orphan handoff retire /
+        # aux registry and held (271B/272B), cleanup
+        # monitor start and orphan reaper start
+        # registry and held (273B/274B), orphan reap
+        # pass registry and held (275B), stop clean
+        # landing registry and held (276B),
+        # successor, monitor faces, blocked resume,
+        # cleanup landing confirm window,
+        # blocked-survivor pass, stop early-return,
+        # interrupted terminal twins, owner ticks,
+        # restart spawn-failure, signal-pass
+        # descendant, survivor-prune, containment
+        # clear / stand, install-fence, wait
+        # group-dead, shutdown drain, restart entry
+        # sweep, promotion, stop prune held, capture
+        # loop exit, kill-child and status orphaned
+        # clean candidates, but the 239B second
+        # registry read above judged only the
+        # candidates that read alone showed: a held
+        # candidate was excluded by the held set
+        # and the seen set alike. A dead candidate's
+        # tree cannot spawn, yet descendant capture
+        # registration runs concurrently on its own
+        # lock (cadence loop, verdict refresh,
+        # pre-signal capture), so a live setsid
+        # descendant could register in a held dead
+        # candidate's captured set after the first
+        # capture answered no tree and before the
+        # pass landed; the confirm read excluded
+        # that candidate as held, its own setsid
+        # child was never captured this pass, and
+        # once the descendant died the ppid chain
+        # was gone and the child stood owned by
+        # nobody (the 263B-276B held shape). A clean
+        # candidate confirms with a second verdict
+        # on all confirm candidates, held included,
+        # re-capturing only the confirm-only
+        # candidates and the held candidates whose
+        # captured set gained entries since the
+        # pre-capture snapshot (an unchanged held
+        # tree was just measured; the normal pass
+        # does not
+        # scan twice), with the registry / seen
+        # fences retained: a proven live late
+        # descendant's tree is captured in this same
+        # pass without touching the serving child
+        # (capture records, never kills), a failed
+        # confirm verdict is doubt and reads
+        # standing on the 176B terms until it
+        # heals, and a dead or reused-pid late entry
+        # doubts nothing, so the pass still finishes
+        # once the tree is truly dead and an
+        # innocent reused pid is never walked.
+        # BaseException propagates.
         with self._lock:
             confirm = [self._child, *self._survivors]
-        held = {
-            id(c) for c in candidates if c is not None}
-        capture(
-            c for c in confirm
-            if c is not None and id(c) not in held
-            and self._survivor_standing(c))
+        judged: set[int] = set()
+        for candidate in confirm:
+            if candidate is None \
+                    or id(candidate) in judged:
+                continue
+            judged.add(id(candidate))
+            if not self._survivor_standing(candidate):
+                continue
+            if id(candidate) in held_sets and frozenset(
+                    self._descendant_snapshot(
+                        candidate.proc)) \
+                    == held_sets[id(candidate)]:
+                continue
+            seen.discard(id(candidate))
+            capture([candidate])
 
     # -- introspection ----------------------------------------------------
 
@@ -4244,6 +4319,71 @@ class SidecarSupervisor:
             # spawn, and its pump handles were fixed
             # before it could stand in any of these
             # slots. BaseException propagates.
+            # Held-candidate confirm (276B):
+            # 212B-275B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead /
+            # fully-stopped / startup / failed-orphan
+            # registry and held, cleanup handoff
+            # retire / still-owed / terminal registry
+            # and held (267B/268B/270B), stop
+            # still-owed registry and held (269B),
+            # orphan handoff retire / aux registry
+            # and held (271B/272B), cleanup monitor
+            # start and orphan reaper start registry
+            # and held (273B/274B), orphan reap pass
+            # registry and held (275B), successor,
+            # monitor faces, blocked resume, cleanup
+            # landing confirm window, this landing's
+            # registry, capture / blocked-survivor
+            # passes, stop early-return, interrupted
+            # terminal twins, owner ticks, restart
+            # spawn-failure, signal-pass descendant,
+            # survivor-prune, containment clear /
+            # stand, install-fence, wait group-dead,
+            # shutdown drain, restart entry sweep,
+            # promotion, stop prune held, capture
+            # loop exit, kill-child and status
+            # orphaned clean candidates, but the
+            # 235B second registry read above judged
+            # only the candidates that read alone
+            # showed: a held candidate was never
+            # re-judged. The 258B final prune
+            # re-judges held survivors in the
+            # registry, yet a held child / spawning
+            # candidate stands in no prune set. A
+            # dead candidate's tree cannot spawn,
+            # yet descendant capture registration
+            # runs concurrently on its own lock
+            # (cadence loop, verdict refresh,
+            # pre-signal capture), so a live setsid
+            # descendant could register in a held
+            # child's captured set after the
+            # shutdown verdict answered dead and
+            # before the clean landing; the confirm
+            # read excluded that candidate as held,
+            # the landing cleared the child slot and
+            # registry and landed STOPPED with no
+            # cleanup reaper standing, and the live
+            # descendant stood owned by nobody (the
+            # 263B-275B held shape). A clean
+            # candidate confirms with a second
+            # verdict on the held candidates too,
+            # judging only the confirm-only
+            # descendants and new candidates that
+            # read alone shows, with the generation
+            # / STOPPING fence above re-checked: a
+            # proven live confirm-only descendant
+            # takes the FAILED survivor landing
+            # below with the cleanup reaper owning
+            # and reaping it, a failed confirm
+            # verdict is doubt and reads standing
+            # on the 176B/178B terms, and a dead or
+            # reused-pid confirm-only entry doubts
+            # nothing, so the stop still lands clean
+            # once the tree is truly dead and an
+            # innocent reused pid is never
+            # signalled. BaseException propagates.
             with self._lock:
                 if (generation != self._generation
                         or self._state
@@ -4252,14 +4392,9 @@ class SidecarSupervisor:
                 confirm = [self._child,
                            self._spawning_child,
                            *self._survivors]
-            held = {
-                id(c) for c in (child, spawning,
-                                *survivors, *retained)
-                if c is not None}
             retained = [
                 c for c in confirm
                 if c is not None
-                and id(c) not in held
                 and self._survivor_standing(c)]
         if not (shutdown_ok and spawning_ok and survivors_ok
                 and pumps_ok) \
@@ -10188,8 +10323,6 @@ class SidecarSupervisor:
                         "dual-engine cleanup handoff capture "
                         "tick failed; retrying")
             if now >= next_reap:
-                next_reap = (
-                    now + self._orphan_reap_interval_s)
                 with self._lock:
                     if (generation != self._generation
                             or self._state
@@ -10197,6 +10330,29 @@ class SidecarSupervisor:
                         return False
                     state = self._state
                     child = self._child
+                # Capture before the reap kill (ci-cg, the
+                # 148B stop-tick terms): the capture cadence
+                # above and the reap cadence drift apart
+                # once a pass outlasts its interval, so a
+                # reap could kill a held orphan whose
+                # setsid descendant spawned since the last
+                # capture tick -- or while capture was
+                # still failing transiently -- and prune
+                # it beside the live, uncaptured
+                # descendant. Capture on the reap's own
+                # tick, guarded on the 158B terms, so the
+                # descendant is recorded while its ppid
+                # chain exists and the same pass signals
+                # it with the parent.
+                next_capture = (
+                    time.monotonic()
+                    + self._capture_interval_s)
+                try:
+                    self._capture_supervised_trees()
+                except Exception:
+                    logger.exception(
+                        "dual-engine cleanup handoff capture "
+                        "tick failed; retrying")
                 try:
                     if state is SupervisorState.FAILED:
                         self._reap_blocked_survivor(child)
@@ -10206,6 +10362,15 @@ class SidecarSupervisor:
                     logger.exception(
                         "dual-engine cleanup handoff reap "
                         "tick failed; retrying")
+                # Schedule from the pass end (ci-cg, the
+                # monitor-loop twin below): a pass that
+                # outlasts the interval otherwise reads
+                # due again at once and the join below --
+                # the aux's only monitor-exit check --
+                # gets one 0.05s slice per whole pass.
+                next_reap = (
+                    time.monotonic()
+                    + self._orphan_reap_interval_s)
             monitor.join(timeout=0.05)
         with self._lock:
             return (generation == self._generation
@@ -11820,6 +11985,41 @@ class SidecarSupervisor:
             or self._survivor_standing(candidate)]
 
     def _reap_orphans(self, generation: int) -> None:
+        # Reentrancy fence (ci-cg): every cooperative tick
+        # face (manual-start owner, spawn, probe, restart
+        # owner) assumed its cadence gate made a nested
+        # tick inside this pass's kill waits a no-op --
+        # true only while one pass finished inside one
+        # reap interval. The 275B held-candidate confirm
+        # reaps a still-standing held orphan a second
+        # time in the same pass, so a held (unkillable)
+        # orphan's pass now runs two 0.25s kill waits:
+        # at a 0.5s reap interval the nested tick inside
+        # the second wait read the cadence as due and
+        # started a nested pass, whose own second wait
+        # nested again -- the start thread recursed in
+        # its verify tick and never reached the spawn,
+        # and every landing behind it (cleanup handoff,
+        # install fence, aux retry) starved with it.
+        # Multiple survivors or a shorter interval break
+        # the same assumption without the confirm. A
+        # nested pass on the same thread is therefore a
+        # no-op: the outer pass already owns the reap,
+        # capture keeps its own cadence through the kill
+        # waits, and the next cadence re-measures. A
+        # generation that moved meanwhile is the
+        # superseding actor's ownership, exactly as the
+        # outer pass's own prune fence reads it.
+        if getattr(self._spawn_stop_local,
+                   "reap_orphans_active", False):
+            return
+        self._spawn_stop_local.reap_orphans_active = True
+        try:
+            self._reap_orphans_pass(generation)
+        finally:
+            self._spawn_stop_local.reap_orphans_active = False
+
+    def _reap_orphans_pass(self, generation: int) -> None:
         """Retry the kill of survivors beside the reported child.
 
         Short wait per attempt: an unkillable orphan must not
@@ -12113,6 +12313,7 @@ class SidecarSupervisor:
         with self._lock:
             generation = self._generation
             candidates = [child, *self._survivors]
+            child_registered = child in self._survivors
         seen: set[int] = set()
 
         def reap(candidates) -> None:
@@ -12131,6 +12332,10 @@ class SidecarSupervisor:
                         "dual-engine blocked-survivor reap "
                         "failed; retrying")
 
+        held_sets = {
+            id(c): frozenset(
+                self._descendant_snapshot(c.proc))
+            for c in candidates if c is not None}
         with self._capture_through_reap_kills():
             reap(candidates)
             # Clean-candidate confirm (240B): 212B-239B
@@ -12178,31 +12383,110 @@ class SidecarSupervisor:
             # the generation fence captured with the
             # snapshot: a fence that moved meanwhile
             # is the superseding actor's ownership,
-            # never a reason to reap beside it. Held
-            # candidates cannot revive between the
-            # reads: a dead candidate's tree cannot
-            # spawn, and its pump handles were fixed
-            # before it could stand in the registry.
+            # never a reason to reap beside it.
             # BaseException propagates.
+            # Held-candidate confirm (278B):
+            # 212B-277B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead /
+            # fully-stopped / startup / failed-orphan
+            # registry and held (263B-266B), cleanup
+            # handoff retire / still-owed / terminal
+            # registry and held (267B/268B/270B),
+            # stop still-owed registry and held
+            # (269B), orphan handoff retire / aux
+            # registry and held (271B/272B), cleanup
+            # monitor start and orphan reaper start
+            # registry and held (273B/274B), orphan
+            # reap pass registry and held (275B),
+            # stop clean landing registry and held
+            # (276B), supervised-tree capture pass
+            # registry and held (277B), successor,
+            # monitor faces, blocked resume, cleanup
+            # landing confirm window, this pass's
+            # registry, stop early-return,
+            # interrupted terminal twins, owner
+            # ticks, restart spawn-failure,
+            # signal-pass descendant, survivor-prune,
+            # containment clear / stand,
+            # install-fence, wait group-dead,
+            # shutdown drain, restart entry sweep,
+            # promotion, stop prune held, capture
+            # loop exit, kill-child and status
+            # orphaned clean candidates, but the
+            # 240B second registry read above judged
+            # only the candidates that read alone
+            # showed: a held candidate was excluded
+            # by the held set and the seen set alike.
+            # A dead candidate's tree cannot spawn,
+            # yet descendant capture registration
+            # runs concurrently on its own lock
+            # (cadence loop, verdict refresh,
+            # pre-signal capture), so a live setsid
+            # descendant could register in a held
+            # dead candidate's captured set after
+            # this pass's first reap judged that
+            # candidate dead and before the pass
+            # landed; the confirm read excluded that
+            # candidate as held, the pass itself
+            # never reaped the descendant beside the
+            # serving child, and only a later
+            # cadence re-measure stood between it
+            # and an ownerless orphan (the
+            # 263B-277B held shape). A clean
+            # candidate confirms with a second
+            # standing verdict on all confirm
+            # candidates, held included, re-reaping
+            # only the confirm-only candidates and
+            # the held candidates whose captured set
+            # gained entries since the pre-reap
+            # snapshot (an unchanged held tree was
+            # just measured; the normal pass does
+            # not kill twice), with the generation
+            # fence above re-checked and the
+            # reap-excluded / serving / registry
+            # fences retained: a proven live late
+            # descendant is reaped in this same pass
+            # without touching the serving child, a
+            # failed confirm verdict is doubt and
+            # reads standing on the 176B terms, and
+            # a dead or reused-pid late entry doubts
+            # nothing, so the pass still finishes
+            # once the tree is truly dead and an
+            # innocent reused pid is never
+            # signalled. BaseException propagates.
             exclude = getattr(
                 self._spawn_stop_local,
                 "reap_exclude_child", None)
             with self._lock:
                 if generation != self._generation:
                     confirm = []
+                    serving = None
                 else:
-                    held = {
-                        id(c) for c in candidates
-                        if c is not None}
-                    confirm = [
-                        candidate
-                        for candidate in self._survivors
-                        if id(candidate) not in held
-                        and candidate is not exclude
-                        and candidate is not self._child]
-            reap([
-                candidate for candidate in confirm
-                if self._survivor_standing(candidate)])
+                    serving = self._child
+                    confirm = list(self._survivors)
+                    if child is not None \
+                            and not child_registered:
+                        confirm.append(child)
+            judged: set[int] = set()
+            for candidate in confirm:
+                if candidate is None \
+                        or id(candidate) in judged \
+                        or candidate is exclude:
+                    continue
+                judged.add(id(candidate))
+                if id(candidate) not in held_sets \
+                        and candidate is serving:
+                    continue
+                if not self._survivor_standing(candidate):
+                    continue
+                if id(candidate) in held_sets and frozenset(
+                        self._descendant_snapshot(
+                            candidate.proc)) \
+                        == held_sets[id(candidate)]:
+                    continue
+                seen.discard(id(candidate))
+                reap([candidate])
         with self._lock:
             # Blocked-reap prune twin (175B, 176B single
             # authority): doubt reads standing.
@@ -12736,9 +13020,19 @@ class SidecarSupervisor:
                 if (survivors and not blocked
                         and state is not SupervisorState.STOPPING
                         and now >= next_reap):
-                    next_reap = (
-                        now + self._orphan_reap_interval_s)
                     self._reap_orphans(generation)
+                    # Schedule from the pass end (ci-cg):
+                    # a pass that outlasts the reap
+                    # interval (275B confirm double kill
+                    # over a held orphan) read as due
+                    # again at the very next loop top, so
+                    # this reap-continue starved every
+                    # branch below it -- FAILED / STOPPED
+                    # cleanup landing, child-death respawn
+                    # -- for as long as the orphan stood.
+                    next_reap = (
+                        time.monotonic()
+                        + self._orphan_reap_interval_s)
                     continue
                 if state is SupervisorState.FAILED:
                     if not cleanup and (emergency or not blocked):

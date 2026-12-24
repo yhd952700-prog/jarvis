@@ -997,7 +997,7 @@ def _collect_service_snapshot(base_url: str | None) -> dict[str, Any]:
 
 
 def _console_dist_dir(base: Path) -> Path:
-    """驾驶舱构建产物目录：与网关 ``console_static.resolve_console_dist`` 同一顺序。"""
+    """旧 console 残留目录（present-only 诊断）：env 残留或安装树 console/，缺席如实标注。"""
     configured = (os.environ.get(_CONSOLE_DIST_ENV) or "").strip()
     if configured:
         return Path(configured).expanduser()
