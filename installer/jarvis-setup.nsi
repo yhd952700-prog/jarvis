@@ -2415,6 +2415,42 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Steinberg\Dorico 6"
     StrCpy $R0 1
   ${EndIf}
+  ; 自酿与酒窖管理软件数据根精确同拒（第二百七十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\BeerSmith3（BeerSmith 配方、设备档案、
+  ; 原料与自动备份）、$R3\BeerTools Pro
+  ; （BeerTools Pro Library.rsd 自定义原料、设备、
+  ; 库存、水质档案与风格）、$R3\brewtarget
+  ; （Brewtarget database.sqlite 配方与选项）与
+  ; $R3\winelib（WineLib 酒窖、品酒日志与数据库）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删配方、
+  ; 档案、原料、库数据与酒窖记录，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\BeerSmith3"
+  ${OrIf} ${DIR} == "$R3\BeerTools Pro"
+  ${OrIf} ${DIR} == "$R3\brewtarget"
+  ${OrIf} ${DIR} == "$R3\winelib"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 交通仿真与行人疏散软件数据根精确同拒（第二百七十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Aimsun\Aimsun Next（Aimsun Next 表格视图
+  ; 配置与日志）、$R3\PTV Vision\PTV Vissim 2026
+  ; （Vissim defaults.inpx 与 defaults.layx 默认值）、
+  ; $R3\PTV Vision\PTV Visum 2023（Visum
+  ; licenses.data 许可缓存与用户数据）与
+  ; $R3\Pathfinder（Pathfinder.props 用户偏好）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删仿真设置、
+  ; 默认值、许可缓存与偏好，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Aimsun\Aimsun Next"
+  ${OrIf} ${DIR} == "$R3\PTV Vision\PTV Vissim 2026"
+  ${OrIf} ${DIR} == "$R3\PTV Vision\PTV Visum 2023"
+  ${OrIf} ${DIR} == "$R3\Pathfinder"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

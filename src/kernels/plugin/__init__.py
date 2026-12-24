@@ -17,10 +17,11 @@ from src.kernels._base import Kernel, KernelLifecycle
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from enum import Enum
 import sys
 import threading
+import time
 from pathlib import Path
 import importlib
 import importlib.util
@@ -1133,6 +1134,9 @@ def _find_disk_plugin_class(module: Any) -> Optional[type]:
 _auto_start_state: Dict[str, Any] = {
     "status": "idle", "total": 0, "activated": 0, "failed": 0,
     "failures": [], "started_at": None, "finished_at": None,
+    # deferred：已调度但还在等空闲窗 gate（CA①，Windows 冻结修复）——
+    # pending 期间如实区分「延后中」与「马上跑」，绝不假报已激活。
+    "deferred": False,
     # discover 明细（batch t）：与激活计数分开记——发现失败的插件根本
     # 进不了激活候选集，只看 total/activated 会把它们藏起来。
     "discover": {"discovered": 0, "skipped": 0, "failed": 0, "failures": []},
@@ -1177,7 +1181,7 @@ def stop_plugin_auto_start(timeout: float = 5.0) -> bool:
     with _auto_start_lock:
         if _auto_start_state["status"] in ("pending", "running"):
             _auto_start_state.update(
-                status="stopped",
+                status="stopped", deferred=False,
                 finished_at=datetime.now(timezone.utc).isoformat())
         thread = _auto_start_thread
     if thread is None or not thread.is_alive():
@@ -1264,11 +1268,51 @@ def _record_auto_start_failure(plugin_id: Optional[str], error: str) -> None:
 
 
 def _activate_disk_plugins(
-    reg: "PluginRegistry", generation: int | None = None
+    reg: "PluginRegistry", generation: int | None = None,
+    *,
+    gate: Optional[Callable[[], bool]] = None,
+    yield_seconds: float = 0.0,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> None:
+    """逐个激活盘上插件。
+
+    ``gate``（网关后台路径传空闲窗等待，CA①）：返回 True 才开始
+    激活，False 表示关停/放弃——零激活、状态 stopped，绝不假报。
+    gate 抛错按流程失败可见（status=failed），不绕过延后直接连跑
+    （那正是 Windows L04/L06 冻结的点火方式）。``yield_seconds``
+    在插件之间让出 GIL/CPU（与预热步间让出同口径），首前末后不白等。
+    同步直调（gate/yield 皆默认）语义不变。
+    """
     if generation is None:
         generation = _next_auto_start_generation()
     _log = logging.getLogger(__name__)
+    if gate is not None:
+        try:
+            proceed = bool(gate())
+        except Exception as exc:  # noqa: BLE001 - gate 失败必须可见
+            if not _auto_start_generation_current(generation):
+                return
+            with _auto_start_lock:
+                _auto_start_state.update(
+                    status="failed", deferred=False,
+                    activated=0, failed=0,
+                    failures=[{
+                        "plugin_id": None,
+                        "error": f"插件自启空闲窗等待失败：{exc}",
+                    }],
+                    finished_at=datetime.now(timezone.utc).isoformat())
+            _log.warning("盘上插件自启空闲窗等待失败：%s", exc)
+            return
+        if not _auto_start_generation_current(generation):
+            return  # 关停/新决策已取代：不写状态、不激活
+        if not proceed:
+            with _auto_start_lock:
+                _auto_start_state.update(
+                    status="stopped", deferred=False,
+                    activated=0, failed=0, failures=[],
+                    finished_at=datetime.now(timezone.utc).isoformat())
+            _log.info("盘上插件自启在空闲窗等待中被放弃（关停）")
+            return
     try:
         candidates = [
             info for info in reg.list_plugins()
@@ -1281,6 +1325,7 @@ def _activate_disk_plugins(
         with _auto_start_lock:
             _auto_start_state.update(
                 status="failed", total=0, activated=0, failed=0,
+                deferred=False,
                 failures=[{
                     "plugin_id": None,
                     "error": f"插件自启流程异常中断：{exc}",
@@ -1294,12 +1339,18 @@ def _activate_disk_plugins(
     with _auto_start_lock:
         _auto_start_state.update(
             status="running", total=len(candidates), activated=0, failed=0,
-            failures=[],
+            failures=[], deferred=False,
             started_at=datetime.now(timezone.utc).isoformat(),
             finished_at=None)
-    for info in candidates:
+    for index, info in enumerate(candidates):
         if not _auto_start_generation_current(generation):
             return  # 新决策已取代本轮：停激活，不写 done
+        if index > 0 and yield_seconds > 0:
+            # 逐个让出：60 插件连跑导入+审计 fsync 争导入锁/GIL 是
+            # L04 窗点火者之一（CA 审计）；让出让事件循环排空积压。
+            sleep(yield_seconds)
+            if not _auto_start_generation_current(generation):
+                return
         try:
             result = reg.activate_plugin(info.plugin_id)
         except Exception as exc:  # noqa: BLE001 - 单个激活失败不中断其余
@@ -1327,7 +1378,7 @@ def _activate_disk_plugins(
         return
     with _auto_start_lock:
         _auto_start_state.update(
-            status="done",
+            status="done", deferred=False,
             finished_at=datetime.now(timezone.utc).isoformat())
     _log.info(
         "盘上插件自启完成：%d/%d 激活，%d 失败",
@@ -1335,7 +1386,57 @@ def _activate_disk_plugins(
         _auto_start_state["failed"])
 
 
-def register_builtin_plugins(auto_start_background: bool = False) -> None:
+def _schedule_plugin_auto_start(
+    reg: "PluginRegistry",
+    *,
+    gate: Optional[Callable[[], bool]] = None,
+    yield_seconds: float = 0.0,
+) -> bool:
+    """后台调度盘上插件激活；已有 pending/running 时不重复调度。
+
+    同步先标 pending（带候选总数与 deferred 标记）：线程真正跑起来
+    之前 /v1/startup 也如实显示「已调度、延后中、未激活」，而不是
+    idle 假装没这回事或 activated 假报。代次与 pending 同锁递增：
+    并发的 disabled 决策不会被本线程随后覆盖（或反之）。
+    返回是否新调度了线程。
+    """
+    try:
+        total = sum(
+            1 for info in reg.list_plugins()
+            if info.kernel_type == "plugin"
+            and info.status == PluginStatus.REGISTERED
+        )
+    except Exception:  # noqa: BLE001 - 计数失败不挡调度，线程内重算
+        total = 0
+    generation = None
+    with _auto_start_lock:
+        already = _auto_start_state["status"] in ("pending", "running")
+        if not already:
+            global _auto_start_generation
+            _auto_start_generation += 1
+            generation = _auto_start_generation
+            _auto_start_state.update(
+                status="pending", total=total, activated=0, failed=0,
+                failures=[], started_at=None, finished_at=None,
+                deferred=gate is not None)
+    if already:
+        return False
+    global _auto_start_thread
+    _auto_start_thread = threading.Thread(
+        target=_activate_disk_plugins,
+        args=(reg, generation),
+        kwargs={"gate": gate, "yield_seconds": yield_seconds},
+        name="plugin-auto-start", daemon=True,
+    )
+    _auto_start_thread.start()
+    return True
+
+
+def register_builtin_plugins(
+    auto_start_background: bool = False,
+    auto_start_gate: Optional[Callable[[], bool]] = None,
+    auto_start_yield_seconds: float = 0.0,
+) -> None:
     """Register the shipped built-in plugins with clean, loadable ids.
 
     Called once at gateway boot (right after ``install_production_rules``).
@@ -1350,7 +1451,10 @@ def register_builtin_plugins(auto_start_background: bool = False) -> None:
     ``auto_start_background=True``（网关 lifespan 用）：盘上插件发现仍同步，
     auto_start 激活移到后台线程，不阻塞端口打开/就绪；激活语义不变
     （含 HIGH 风险 intent 审计先落盘），只是不再串行堵在冷启动路径上。
-    默认 False 保持同步语义（测试与直接调用方不变）。
+    ``auto_start_gate``（CA①）：后台线程先等 gate（预热同款空闲窗）
+    才逐个激活，``auto_start_yield_seconds`` 为插件间让出——就绪窗内
+    不再连跑约 60 插件导入+审计 fsync 争导入锁/GIL（L04 点火者）。
+    默认 False 保持同步语义（测试与直接调用方不变，gate/yield 不生效）。
     """
     reg = get_plugin_registry()
 
@@ -1431,27 +1535,9 @@ def register_builtin_plugins(auto_start_background: bool = False) -> None:
         auto_start = True
     if auto_start:
         if auto_start_background:
-            generation = None
-            with _auto_start_lock:
-                already = _auto_start_state["status"] in ("pending", "running")
-                if not already:
-                    # 同步先标 pending：线程真正跑起来之前 /v1/startup
-                    # 也能如实显示"已调度、未开始"，而不是 idle 假装没这回事。
-                    # 代次与 pending 同锁递增：并发的 disabled 决策
-                    # 不会被本线程随后覆盖（或反之）。
-                    global _auto_start_generation
-                    _auto_start_generation += 1
-                    generation = _auto_start_generation
-                    _auto_start_state.update(
-                        status="pending", total=0, activated=0, failed=0,
-                        failures=[], started_at=None, finished_at=None)
-            if not already:
-                global _auto_start_thread
-                _auto_start_thread = threading.Thread(
-                    target=_activate_disk_plugins, args=(reg, generation),
-                    name="plugin-auto-start", daemon=True,
-                )
-                _auto_start_thread.start()
+            _schedule_plugin_auto_start(
+                reg, gate=auto_start_gate,
+                yield_seconds=auto_start_yield_seconds)
         else:
             _activate_disk_plugins(reg)
     else:
@@ -1464,7 +1550,8 @@ def register_builtin_plugins(auto_start_background: bool = False) -> None:
         with _auto_start_lock:
             _auto_start_state.update(
                 status="disabled", total=0, activated=0, failed=0,
-                failures=[], started_at=None, finished_at=None)
+                failures=[], started_at=None, finished_at=None,
+                deferred=False)
 
 
 # 此处曾有**导入期急切实例化**（``_global_plugin_registry = PluginRegistry()``

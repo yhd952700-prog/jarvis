@@ -264,7 +264,8 @@ async def expense_from_image(
         ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    parsed = parse_invoice_text(ocr.text)
+    # parse_invoice 是同步判定 IPC，async 端点直调会冻结事件循环（CA）。
+    parsed = await asyncio.to_thread(parse_invoice_text, ocr.text)
     # 金额不确定的标“待确认”，不编数：amount_cents 为 None 时前端必须让
     # 用户手动填金额才能点确认（ExpenseConfirm 要求 amount_cents > 0）。
     amount_missing = parsed.amount_cents is None

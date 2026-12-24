@@ -323,6 +323,25 @@ def _check_min_interval(
         )
 
 
+def _interval_chain_next(
+    now: datetime, key_prefix: str, interval: float
+) -> tuple[int, datetime, str]:
+    """下一 slot + 起点 + job_key 三次判定批处理（同步）。
+
+    async handler 必须经 asyncio.to_thread 调用本函数：判定 IPC
+    在 sidecar 未起/重启时单次可等约 25s，直调会冻结网关事件
+    循环（CA 续命者）。求值序与旧直调逐字一致。
+    """
+    slot, run_at = _next_interval_slot(now, interval)
+    return slot, run_at, interval_job_key(key_prefix, interval, slot)
+
+
+def _daily_chain(next_run_fn, job_key_fn, now: datetime):
+    """每日链 next_run + job_key 两次判定批处理（同步，to_thread 用）。"""
+    run_at = next_run_fn(now)
+    return run_at, job_key_fn(run_at)
+
+
 def heartbeat_interval_seconds() -> float:
     """``JARVIS_LOCAL_HEARTBEAT_INTERVAL`` in seconds (default 300, min 10)."""
     return env_interval_seconds("JARVIS_LOCAL_HEARTBEAT_INTERVAL", DEFAULT_HEARTBEAT_SECONDS, MIN_HEARTBEAT_SECONDS)
@@ -544,20 +563,24 @@ async def local_heartbeat(
     ``now + interval`` 派生 key，重试时刻不同即多一条链）。
     """
     interval = heartbeat_interval_seconds() if interval_seconds is None else float(interval_seconds)
-    _check_min_interval(interval, MIN_HEARTBEAT_SECONDS, suffix_s=False)
+    await asyncio.to_thread(
+        _check_min_interval, interval, MIN_HEARTBEAT_SECONDS,
+        suffix_s=False)
     scheduler.audit_event(
         "local_scheduler.heartbeat",
         "success",
         {"interval_seconds": interval, "scheduler_owner": scheduler.owner},
     )
-    next_slot, next_run_at = _next_interval_slot(scheduler.now(), interval)
+    next_slot, next_run_at, job_key = await asyncio.to_thread(
+        _interval_chain_next, scheduler.now(), HEARTBEAT_KEY_PREFIX,
+        interval)
     # 自调度入队走工作线程（Wave 4 P1(a)）：同步 enqueue 的 COMMIT 在
     # 积压库下会堵住网关事件循环。失败时异常照常上抛，由排程器重试/
     # 死信处理（job_key 幂等，重试不会重复排期），不断链。
     await scheduler.enqueue_async(
         LOCAL_HEARTBEAT_JOB,
         run_at=next_run_at,
-        job_key=heartbeat_job_key(interval, next_slot),
+        job_key=job_key,
         payload={"interval_seconds": interval, "slot": next_slot},
     )
     return {
@@ -818,11 +841,13 @@ async def daily_backup(
             "deferred",
             {"reason": str(exc), "scheduler_owner": scheduler.owner},
         )
-        next_run_at = next_daily_backup_run(scheduler.now())
+        next_run_at, job_key = await asyncio.to_thread(
+            _daily_chain, next_daily_backup_run, _daily_backup_job_key,
+            scheduler.now())
         await scheduler.enqueue_async(
             DAILY_BACKUP_JOB,
             run_at=next_run_at,
-            job_key=_daily_backup_job_key(next_run_at),
+            job_key=job_key,
             payload={},
         )
         return {"status": "deferred", "next_run_at": next_run_at.isoformat()}
@@ -834,11 +859,13 @@ async def daily_backup(
     # 下一次按排程器的时钟算（不是墙钟）：排程器的 now() 在测试里可 fake，
     # 且正在跑的作业行还是 running 状态 —— 用墙钟会在测试里算回当天
     # 03:00，与当前作业的 job_key 撞车、入队被去重掉。
-    next_run_at = next_daily_backup_run(scheduler.now())
+    next_run_at, job_key = await asyncio.to_thread(
+        _daily_chain, next_daily_backup_run, _daily_backup_job_key,
+        scheduler.now())
     await scheduler.enqueue_async(
         DAILY_BACKUP_JOB,
         run_at=next_run_at,
-        job_key=_daily_backup_job_key(next_run_at),
+        job_key=job_key,
         payload={},
     )
     return {"backup_id": meta.backup_id, "next_run_at": next_run_at.isoformat()}
@@ -867,11 +894,13 @@ async def retention_daily(
     先排下一天再清理：清理中途失败/崩溃也不丢次日链（备份是跑完再排，
     这里刻意反过来——清理失败靠排程器重试，次日链不能断）。
     """
-    next_run_at = next_daily_retention_run(scheduler.now())
+    next_run_at, job_key = await asyncio.to_thread(
+        _daily_chain, next_daily_retention_run, _retention_job_key,
+        scheduler.now())
     await scheduler.enqueue_async(
         RETENTION_JOB,
         run_at=next_run_at,
-        job_key=_retention_job_key(next_run_at),
+        job_key=job_key,
         payload={},
     )
     settings = retention_settings()
@@ -918,7 +947,8 @@ async def retention_daily(
                             capped = True
             elif isinstance(value, int) and not isinstance(value, bool):
                 flat_counts[category] = value
-        proof = issue_deletion_proof(
+        proof = await asyncio.to_thread(
+            issue_deletion_proof,
             source="retention_daily",
             actor=str(scheduler.owner or "system"),
             counts=flat_counts,
@@ -969,11 +999,13 @@ async def memory_sleep_daily(
     **_: Any,
 ) -> Dict[str, Any]:
     """每夜记忆睡眠整理，并自续排下一天 03:45（先排后跑，失败不断链）。"""
-    next_run_at = next_daily_memory_sleep_run(scheduler.now())
+    next_run_at, job_key = await asyncio.to_thread(
+        _daily_chain, next_daily_memory_sleep_run,
+        _memory_sleep_job_key, scheduler.now())
     await scheduler.enqueue_async(
         MEMORY_SLEEP_JOB,
         run_at=next_run_at,
-        job_key=_memory_sleep_job_key(next_run_at),
+        job_key=job_key,
         payload={},
     )
     try:
@@ -1014,7 +1046,9 @@ async def email_poll(
     interval = (
         email_poll_interval_seconds() if interval_seconds is None else float(interval_seconds)
     )
-    _check_min_interval(interval, MIN_EMAIL_POLL_SECONDS, suffix_s=True)
+    await asyncio.to_thread(
+        _check_min_interval, interval, MIN_EMAIL_POLL_SECONDS,
+        suffix_s=True)
     result = await asyncio.to_thread(poll_gmail_once)
     scheduler.audit_event(
         "local_scheduler.email_poll",
@@ -1026,11 +1060,13 @@ async def email_poll(
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_slot, next_run_at = _next_interval_slot(scheduler.now(), interval)
+    next_slot, next_run_at, job_key = await asyncio.to_thread(
+        _interval_chain_next, scheduler.now(), EMAIL_POLL_KEY_PREFIX,
+        interval)
     await scheduler.enqueue_async(
         EMAIL_POLL_JOB,
         run_at=next_run_at,
-        job_key=interval_job_key(EMAIL_POLL_KEY_PREFIX, interval, next_slot),
+        job_key=job_key,
         payload={"interval_seconds": interval, "slot": next_slot},
     )
     return {**result, "next_run_at": next_run_at.isoformat(), "slot": next_slot}
@@ -1059,7 +1095,9 @@ async def bot_patrol(
         bot_patrol_interval_seconds()
         if interval_seconds is None else float(interval_seconds)
     )
-    _check_min_interval(interval, MIN_BOT_PATROL_SECONDS, suffix_s=True)
+    await asyncio.to_thread(
+        _check_min_interval, interval, MIN_BOT_PATROL_SECONDS,
+        suffix_s=True)
     result = await run_patrol_once()
     scheduler.audit_event(
         "local_scheduler.bot_patrol",
@@ -1072,11 +1110,13 @@ async def bot_patrol(
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_slot, next_run_at = _next_interval_slot(scheduler.now(), interval)
+    next_slot, next_run_at, job_key = await asyncio.to_thread(
+        _interval_chain_next, scheduler.now(), BOT_PATROL_KEY_PREFIX,
+        interval)
     await scheduler.enqueue_async(
         BOT_PATROL_JOB,
         run_at=next_run_at,
-        job_key=interval_job_key(BOT_PATROL_KEY_PREFIX, interval, next_slot),
+        job_key=job_key,
         payload={"interval_seconds": interval, "slot": next_slot},
     )
     return {**result, "next_run_at": next_run_at.isoformat(), "slot": next_slot}
@@ -1173,9 +1213,9 @@ async def routine_triggers_poll(
         routine_triggers_interval_seconds()
         if interval_seconds is None else float(interval_seconds)
     )
-    _check_min_interval(
-        interval, MIN_ROUTINE_TRIGGERS_SECONDS, suffix_s=False
-    )
+    await asyncio.to_thread(
+        _check_min_interval, interval, MIN_ROUTINE_TRIGGERS_SECONDS,
+        suffix_s=False)
     store = get_routine_store()
     runner = RoutineRunner(store)
     email_result = await asyncio.to_thread(poll_email_triggers, store, runner)
@@ -1191,13 +1231,13 @@ async def routine_triggers_poll(
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_slot, next_run_at = _next_interval_slot(scheduler.now(), interval)
+    next_slot, next_run_at, job_key = await asyncio.to_thread(
+        _interval_chain_next, scheduler.now(),
+        ROUTINE_TRIGGERS_KEY_PREFIX, interval)
     await scheduler.enqueue_async(
         ROUTINE_TRIGGERS_JOB,
         run_at=next_run_at,
-        job_key=interval_job_key(
-            ROUTINE_TRIGGERS_KEY_PREFIX, interval, next_slot
-        ),
+        job_key=job_key,
         payload={"interval_seconds": interval, "slot": next_slot},
     )
     return {

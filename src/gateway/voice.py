@@ -49,6 +49,27 @@ router = APIRouter(prefix="/v1/voice", tags=["voice"])
 logger = logging.getLogger(__name__)
 
 
+def _enroll_sync(principal: str, uploads: list) -> Dict[str, Any]:
+    """decode + enroll 同步批处理（工作线程用，CA）。
+
+    声纹解码/提特征/落盘是同步重活，async 端点直调会冻结网关
+    事件循环；异常类型与旧直调一致，端点照旧映射 503/400。
+    """
+    from src.voice.voiceprint import decode_audio, enroll
+
+    clips = [
+        (decode_audio(data, name), name) for data, name in uploads
+    ]
+    return enroll(principal, clips)
+
+
+def _verify_sync(principal: str, data: bytes, filename: str) -> Dict[str, Any]:
+    """decode + verify 同步批处理（工作线程用，CA）。"""
+    from src.voice.voiceprint import decode_audio, verify
+
+    return verify(principal, decode_audio(data, filename))
+
+
 def _require_self(context: AccountContext) -> str:
     """声纹只管自己的账号：ViewAs 只读视角下，主账号也看不到子账号的声纹。
 
@@ -351,27 +372,17 @@ async def voiceprint_enroll_endpoint(
     录音只用来当场提特征，提完就丢，不存音频；存下的是加密后的声纹
     特征（只存本机、只有本人能看、不进备份）。重新注册会覆盖上一次。
     """
-    from src.voice.voiceprint import decode_audio, enroll
-
     principal = _require_self(context)
     if not files:
         raise HTTPException(status_code=400, detail="注册至少要录 1 句。")
     if len(files) > 3:
         raise HTTPException(status_code=400, detail="一次最多录 3 句，多了请分两次注册（后一次会覆盖前一次）。")
-    clips = []
-    for upload in files:
-        data = await upload.read()
-        try:
-            clips.append((decode_audio(data, upload.filename or "recording.wav"), upload.filename or "recording.wav"))
-        except EngineUnavailableError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail={"message": exc.detail, "install_hint": exc.install_hint},
-            ) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    uploads = [
+        (await upload.read(), upload.filename or "recording.wav")
+        for upload in files
+    ]
     try:
-        return enroll(principal, clips)
+        return await asyncio.to_thread(_enroll_sync, principal, uploads)
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -391,21 +402,12 @@ async def voiceprint_verify_endpoint(
     只在设置里手动点“验证一下”时用，不做登录验身；分数是余弦相似度，
     不是概率；没注册时明确说没注册，不瞎猜。
     """
-    from src.voice.voiceprint import decode_audio, verify
-
     principal = _require_self(context)
     data = await file.read()
     try:
-        samples = decode_audio(data, file.filename or "recording.wav")
-    except EngineUnavailableError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail={"message": exc.detail, "install_hint": exc.install_hint},
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    try:
-        return verify(principal, samples)
+        return await asyncio.to_thread(
+            _verify_sync, principal, data,
+            file.filename or "recording.wav")
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -501,7 +503,8 @@ async def wake_check_endpoint(file: UploadFile = File(...)) -> Dict[str, Any]:
 
     data = await file.read()
     try:
-        return check_recording(data, file.filename or "recording.wav")
+        return await asyncio.to_thread(
+            check_recording, data, file.filename or "recording.wav")
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=503,
@@ -592,7 +595,8 @@ async def voice_transcribe_segments(
         segments = result.segments
         if diarize:
             turns = await asyncio.to_thread(diarize_audio, data)
-            segments = assign_speakers(segments, turns)
+            segments = await asyncio.to_thread(
+                assign_speakers, segments, turns)
         return {
             "text": result.text,
             "language": result.language,

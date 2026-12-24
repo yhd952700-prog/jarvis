@@ -57,6 +57,7 @@ from fastapi import APIRouter, HTTPException, Request
 from .health import (
     _PROCESS_START,
     _readiness_payload_sync,
+    _run_control,
     _run_probe,
     ProbeTimeout,
 )
@@ -232,10 +233,14 @@ async def self_heal_status() -> Dict[str, Any]:
     """故障自愈看护状态：五类组件探针 + 最近事故（ops 单账本）。
 
     只读探一轮（down 且可拉起的组件按有界预算自动拉起，急停围栏），
-    结果如实呈现，绝不伪造 ok。"""
+    结果如实呈现，绝不伪造 ok。
+
+    CB3：走专用控制池单飞，不再占探针池（20s 长占曾可饿死
+    ready）；并发轮询共享同一次检查。"""
     from ..reliability.self_heal import get_watchdog
 
-    return await _run_probe(get_watchdog().check_once, timeout=20.0)
+    return await _run_control(
+        "self-heal", get_watchdog().check_once, timeout=20.0)
 
 
 @router.get("/redteam-status")
@@ -251,8 +256,9 @@ async def sidecar_restart() -> Dict[str, Any]:
     """手动重启双引擎 sidecar（急停/失败后的显式恢复路）。
 
     清急停锁定与重启预算后真 respawn 并做健康握手；失败如实 503
-    带原因，绝不报假 ok。spawn+握手在探针线程池跑（预算由
-    startup_timeout_s 派生，默认 30 秒），不堵事件循环。"""
+    带原因，绝不报假 ok。spawn+握手在专用控制池单飞跑（CB3，
+    不再占探针池饿死 ready；预算由 startup_timeout_s 派生，
+    默认 30 秒），不堵事件循环。并发点击共享同一次重启。"""
     from ..dual_engine.computer import (
         SidecarUnavailableError,
         default_restart_probe_timeout_s,
@@ -260,7 +266,8 @@ async def sidecar_restart() -> Dict[str, Any]:
     )
 
     try:
-        status = await _run_probe(
+        status = await _run_control(
+            "sidecar-restart",
             restart_default_sidecar,
             timeout=default_restart_probe_timeout_s())
     except ProbeTimeout:

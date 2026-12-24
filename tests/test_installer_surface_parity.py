@@ -20089,3 +20089,206 @@ def test_music_notation_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，乐谱制版"
         "软件数据根数据目录被绕过")
+
+
+def test_homebrewing_wine_cellar_tool_data_roots_rejected_all_faces() -> None:
+    """270C: homebrewing and wine cellar tool data roots.
+
+    %APPDATA%\\BeerSmith3 (BeerSmith recipes, profiles,
+    ingredients and auto backups), %APPDATA%\\BeerTools Pro
+    (BeerTools Pro Library.rsd custom ingredients,
+    equipment, inventory, water profiles and styles),
+    %APPDATA%\\brewtarget (Brewtarget database.sqlite
+    recipes and options) and %APPDATA%\\winelib (WineLib
+    cellar, tasting journal and database) are in no exact
+    set on any face. Chosen as program, data or backup
+    dir, recursive deletion removes recipes, profiles,
+    ingredients, library data and cellar records, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百七十批 C" in text, (
+            f"{face} 自酿与酒窖管理软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\beersmith3",
+        "c:\\users\\u\\appdata\\roaming\\beertools pro",
+        "c:\\users\\u\\appdata\\roaming\\brewtarget",
+        "c:\\users\\u\\appdata\\roaming\\winelib",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\BeerSmith3")
+    assert is_root(roaming + "\\BeerTools Pro\\")
+    assert is_root(roaming + "\\brewtarget")
+    assert is_root(roaming + "\\winelib")
+    assert not is_root(roaming + "\\BeerSmith3\\JarvisData")
+    assert not is_root(roaming + "\\brewtarget\\JarvisData")
+    assert not is_root("D:\\BeerSmith3")
+    assert not is_root("D:\\brewtarget")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "BeerSmith3"),
+        ("{userappdata}", "BeerTools Pro"),
+        ("{userappdata}", "brewtarget"),
+        ("{userappdata}", "winelib"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺自酿与酒窖管理"
+                f"软件数据根{const} {leaf}")
+        assert "自酿与酒窖管理软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "BeerSmith3"),
+        ("APPDATA", "BeerTools Pro"),
+        ("APPDATA", "brewtarget"),
+        ("APPDATA", "winelib"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺自酿与酒窖管理"
+                f"软件数据根{env} {leaf}")
+        assert "自酿与酒窖管理软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百七十批 C" in macro
+    for var, leaf in (
+            ("$R3", "BeerSmith3"),
+            ("$R3", "BeerTools Pro"),
+            ("$R3", "brewtarget"),
+            ("$R3", "winelib")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 自酿与酒窖管理软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "自酿与酒窖管理软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，自酿与酒窖管理"
+        "软件数据根数据目录被绕过")
+
+
+def test_traffic_pedestrian_simulation_data_roots_rejected_all_faces() -> None:
+    """271C: traffic and pedestrian simulation data roots.
+
+    %APPDATA%\\Aimsun\\Aimsun Next (Aimsun Next table view
+    configurations and logs), %APPDATA%\\PTV Vision\\PTV
+    Vissim 2026 (Vissim defaults.inpx and defaults.layx),
+    %APPDATA%\\PTV Vision\\PTV Visum 2023 (Visum license
+    cache and user data) and %APPDATA%\\Pathfinder
+    (Pathfinder.props user preferences) are in no exact
+    set on any face. Chosen as program, data or backup
+    dir, recursive deletion removes simulation settings,
+    defaults, license cache and preferences, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百七十一批 C" in text, (
+            f"{face} 交通仿真与行人疏散软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\aimsun\\aimsun next",
+        "c:\\users\\u\\appdata\\roaming\\ptv vision\\ptv vissim 2026",
+        "c:\\users\\u\\appdata\\roaming\\ptv vision\\ptv visum 2023",
+        "c:\\users\\u\\appdata\\roaming\\pathfinder",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\Aimsun\\Aimsun Next")
+    assert is_root(roaming + "\\PTV Vision\\PTV Vissim 2026\\")
+    assert is_root(roaming + "\\PTV Vision\\PTV Visum 2023")
+    assert is_root(roaming + "\\Pathfinder")
+    assert not is_root(roaming + "\\Aimsun\\Aimsun Next\\JarvisData")
+    assert not is_root(roaming + "\\Pathfinder\\JarvisData")
+    assert not is_root("D:\\Pathfinder")
+    assert not is_root("D:\\Aimsun Next")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Aimsun\\Aimsun Next"),
+        ("{userappdata}", "PTV Vision\\PTV Vissim 2026"),
+        ("{userappdata}", "PTV Vision\\PTV Visum 2023"),
+        ("{userappdata}", "Pathfinder"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺交通仿真与行人"
+                f"疏散软件数据根{const} {leaf}")
+        assert "交通仿真与行人疏散软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Aimsun\\Aimsun Next"),
+        ("APPDATA", "PTV Vision\\PTV Vissim 2026"),
+        ("APPDATA", "PTV Vision\\PTV Visum 2023"),
+        ("APPDATA", "Pathfinder"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺交通仿真与行人"
+                f"疏散软件数据根{env} {leaf}")
+        assert "交通仿真与行人疏散软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百七十一批 C" in macro
+    for var, leaf in (
+            ("$R3", "Aimsun\\Aimsun Next"),
+            ("$R3", "PTV Vision\\PTV Vissim 2026"),
+            ("$R3", "PTV Vision\\PTV Visum 2023"),
+            ("$R3", "Pathfinder")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 交通仿真与行人疏散软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "交通仿真与行人疏散软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，交通仿真与行人"
+        "疏散软件数据根数据目录被绕过")

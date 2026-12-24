@@ -47,21 +47,76 @@ logger = logging.getLogger(__name__)
 _PROBE_TIMEOUT_SECONDS = 2.0
 _PROBE_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="jarvis-probe")
 
+# CB3 池隔离：探针池只跑短采集（ready/metrics/status/observability）。
+# 此前三类长占也挤在 4 个探针 worker 里，shield 超时不释放线程：
+#   * 快照刷新（provider/依赖/构建信息，含判定 IPC，挂时可达数十秒）
+#   * sidecar 手动 restart（spawn+握手，实际可达约 90s）
+#   * self-heal check_once（20s 预算，可拉起组件）
+# 四个并发长占即可饿死 ready/health。现分池：刷新走专用刷新池
+# （3 worker 对应三类快照，各自单飞），restart/self-heal 走专用
+# 控制池且按类单飞（并发调用共享同一次执行，不重复 restart）。
+_REFRESH_POOL = ThreadPoolExecutor(
+    max_workers=3, thread_name_prefix="jarvis-snapshot")
+_CONTROL_POOL = ThreadPoolExecutor(
+    max_workers=2, thread_name_prefix="jarvis-control")
+_control_inflight: Dict[str, Any] = {}
+_control_inflight_lock = threading.Lock()
+
 
 class ProbeTimeout(RuntimeError):
     """探针在预算内拿不到结果：如实报忙，而不是无限等待。"""
 
 
-async def _run_probe(fn, timeout: float = _PROBE_TIMEOUT_SECONDS):
-    """在线程池里跑同步采集，带硬超时；超时立刻抛 :class:`ProbeTimeout`。
+async def _run_in_pool(pool, fn, timeout: float):
+    """在指定线程池里跑同步工作，带硬超时。
 
-    ``shield`` 保证超时不会取消正在跑的采集（线程无法被取消），下一次调用
-    仍可复用线程池；超时的那次结果被丢弃，调用方返回 503。
+    ``shield`` 保证超时不会取消正在跑的工作（线程无法被取消），
+    超时的那次结果被丢弃，调用方快速失败；池隔离保证长占只堵
+    自己那一类，不饿死探针。
     """
     loop = asyncio.get_running_loop()
-    future = loop.run_in_executor(_PROBE_POOL, fn)
+    future = loop.run_in_executor(pool, fn)
     try:
         return await asyncio.wait_for(asyncio.shield(future), timeout)
+    except asyncio.TimeoutError as exc:
+        raise ProbeTimeout(f"probe exceeded {timeout}s") from exc
+
+
+async def _run_probe(fn, timeout: float = _PROBE_TIMEOUT_SECONDS):
+    """短采集走探针池（ready/metrics/status/observability）。"""
+    return await _run_in_pool(_PROBE_POOL, fn, timeout)
+
+
+async def _run_refresh(fn, timeout: float = _PROBE_TIMEOUT_SECONDS):
+    """快照刷新走专用刷新池：长占不饿死 ready/health 探针。"""
+    return await _run_in_pool(_REFRESH_POOL, fn, timeout)
+
+
+async def _run_control(key: str, fn, timeout: float):
+    """restart/self-heal 走专用控制池 + 按类单飞（CB3）。
+
+    同类并发调用共享同一次在途执行（重复点击 restart 不重复
+    respawn、self-heal 轮询不叠轮次）；调用方各自带超时，超时
+    快速失败但在途执行继续，后来者仍加入同一次而不是再起一次。
+    异类（restart 与 self-heal）各占控制池一 worker，互不堵，
+    更不占探针池。
+    """
+    with _control_inflight_lock:
+        future = _control_inflight.get(key)
+        if future is None or future.done():
+            future = _CONTROL_POOL.submit(fn)
+            _control_inflight[key] = future
+
+            def _clear(done, _key=key):
+                with _control_inflight_lock:
+                    if _control_inflight.get(_key) is done:
+                        del _control_inflight[_key]
+
+            future.add_done_callback(_clear)
+    loop = asyncio.get_running_loop()
+    wrapped = asyncio.wrap_future(future, loop=loop)
+    try:
+        return await asyncio.wait_for(asyncio.shield(wrapped), timeout)
     except asyncio.TimeoutError as exc:
         raise ProbeTimeout(f"probe exceeded {timeout}s") from exc
 
@@ -87,14 +142,22 @@ def warm_probe_pool(count: int = 4) -> int:
     try:
         workers = max(1, int(count))
         workers = min(workers, int(getattr(_PROBE_POOL, "_max_workers", workers)))
-        gate = threading.Barrier(workers)
-        futures = [_PROBE_POOL.submit(_warm_barrier, gate) for _ in range(workers)]
-        for future in futures:
-            future.result(timeout=5.0)
+        _warm_pool(_PROBE_POOL, workers)
+        # CB3 新池同口径预建：刷新/控制首请求也不在事件循环上建线程。
+        _warm_pool(_REFRESH_POOL, _REFRESH_POOL._max_workers)
+        _warm_pool(_CONTROL_POOL, _CONTROL_POOL._max_workers)
         return len(getattr(_PROBE_POOL, "_threads", ())) or workers
     except Exception:  # pragma: no cover - 预热失败不影响服务
         logger.warning("探针线程池预热失败（不影响启动）", exc_info=True)
         return 0
+
+
+def _warm_pool(pool, workers: int) -> None:
+    """栅栏逼迫执行器真建出 workers 条线程（见 warm_probe_pool）。"""
+    gate = threading.Barrier(workers)
+    futures = [pool.submit(_warm_barrier, gate) for _ in range(workers)]
+    for future in futures:
+        future.result(timeout=5.0)
 
 
 def _warm_barrier(gate: threading.Barrier) -> None:
@@ -167,16 +230,26 @@ def _busy_response(kind: str, trace_id: str, detail: str = "") -> JSONResponse:
 _PROVIDER_SNAPSHOT_TTL = 5.0
 _provider_snapshot: Dict[str, Any] = {}
 _provider_snapshot_at: float = 0.0
+_provider_refresh_in_flight: bool = False
 _provider_snapshot_lock = threading.Lock()
 
 
 def _provider_snapshot_for_probe() -> Dict[str, Any]:
-    """返回 provider 状态快照；过期则在**当前线程**刷新（探针池线程）。"""
+    """返回 provider 状态快照；过期则在**当前线程**刷新（刷新池线程）。
+
+    单飞（CB3）：已有刷新在途时立即回旧值/未知，不重复读配置库
+    堆积刷新池队列。
+    """
     global _provider_snapshot, _provider_snapshot_at
+    global _provider_refresh_in_flight
     with _provider_snapshot_lock:
         age = time.time() - _provider_snapshot_at
         if _provider_snapshot and age <= _PROVIDER_SNAPSHOT_TTL:
             return dict(_provider_snapshot)
+        if _provider_refresh_in_flight:
+            return dict(_provider_snapshot) if _provider_snapshot else {
+                "type": "unknown", "mode": "unknown", "simulated": False}
+        _provider_refresh_in_flight = True
     try:
         from ..ai.providers import ai_provider_status
 
@@ -186,6 +259,7 @@ def _provider_snapshot_for_probe() -> Dict[str, Any]:
     with _provider_snapshot_lock:
         _provider_snapshot = dict(snapshot)
         _provider_snapshot_at = time.time()
+        _provider_refresh_in_flight = False
         return dict(_provider_snapshot)
 
 
@@ -199,9 +273,10 @@ def _provider_snapshot_for_probe() -> Dict[str, Any]:
 # IPC 一慢/一挂（sidecar 冷启动、重启、管道等待），事件循环被占住，
 # health/ui2 全部 HTTP 0、进程活 CPU 低（Windows L04/L06 实证）。
 #
-# 现在与 provider 同口径：内存快照 + 探针池有界刷新。刷新单飞
+# 现在与 provider 同口径：内存快照 + 专用刷新池有界刷新（CB3，
+# 不再占探针池）。刷新单飞
 # （single-flight）+ TTL 缓存 + 失败退避：health 高频轮询不重复打 IPC，
-# 挂死的一次刷新不重复堆积耗尽探针池。快照未知/过期时诚实标
+# 挂死的一次刷新不重复堆积、更不饿死 ready。快照未知/过期时诚实标
 # degraded/unknown 或 stale，绝不伪造 healthy，也绝不让 liveness 非 200。
 _DEPENDENCY_SNAPSHOT_TTL = 5.0
 _dependency_snapshot: Optional[Dict[str, Any]] = None
@@ -224,7 +299,7 @@ def _copy_dependency_check(
 def _dependency_snapshot_for_probe() -> tuple:
     """返回 ``(check|None, stale, age_seconds|None)``。
 
-    只许在探针池线程调用：刷新要跑 ``dependency_health_check()``
+    只许在刷新池线程调用：刷新要跑 ``dependency_health_check()``
     （5+ 次同步 sidecar IPC）。新鲜快照零 I/O 返回；已有刷新在途或
     刚失败（退避窗内）时立即返回旧值/未知，不堆积、不重试风暴。
     """
@@ -291,7 +366,7 @@ _build_info_snapshot_lock = threading.Lock()
 
 
 def _build_info_snapshot_for_probe() -> Dict[str, Any]:
-    """返回构建信息快照；只许在探针池线程调用（刷新含判定 IPC）。"""
+    """返回构建信息快照；只许在刷新池线程调用（刷新含判定 IPC）。"""
     global _build_info_snapshot, _build_info_refresh_in_flight
     global _build_info_refresh_failed_at
     with _build_info_snapshot_lock:
@@ -326,6 +401,57 @@ def _build_info_snapshot_memory() -> Dict[str, Any]:
     """纯内存读构建信息快照（刷新超时兜底）。"""
     with _build_info_snapshot_lock:
         return dict(_build_info_snapshot) if _build_info_snapshot else {}
+
+
+def _dependency_snapshot_peek() -> tuple:
+    """ready 采集用：纯内存读快照 + 过期时触发刷新池刷新（CB3）。
+
+    ready 此前在探针池线程内联刷新（5+ 次判定 IPC），刷新一挂
+    就占住探针 worker 饿死后续 ready 轮询。现在只读内存：新鲜
+    回 current、过期回 stale 明示、未知回 unknown 明示（BY 语义
+    不变），刷新在专用刷新池单飞进行，下一轮轮询即见新值。
+    """
+    with _dependency_snapshot_lock:
+        now = time.time()
+        age = (
+            round(now - _dependency_snapshot_at, 1)
+            if _dependency_snapshot_at else None
+        )
+        check = _copy_dependency_check(_dependency_snapshot)
+        stale = check is None or age is None \
+            or age > _DEPENDENCY_SNAPSHOT_TTL
+        needs_refresh = stale and not _dependency_refresh_in_flight \
+            and not (
+                _dependency_refresh_failed_at
+                and now - _dependency_refresh_failed_at
+                <= _DEPENDENCY_SNAPSHOT_TTL)
+    if needs_refresh:
+        try:
+            _REFRESH_POOL.submit(_dependency_snapshot_for_probe)
+        except RuntimeError:  # 池已关（进程收尾）：如实回旧值
+            logger.debug("依赖快照刷新触发失败（刷新池已关闭）")
+    return check, stale, age
+
+
+def _build_info_snapshot_peek() -> Dict[str, Any]:
+    """metrics 采集用：纯内存读构建信息 + 未知时触发刷新（CB3）。
+
+    与依赖快照同口径：metrics 不再在探针池内联判定 IPC，未知
+    如实回空（commit/build_time 为 None），刷新落地后下一轮可见。
+    """
+    with _build_info_snapshot_lock:
+        if _build_info_snapshot is not None:
+            return dict(_build_info_snapshot)
+        needs_refresh = not _build_info_refresh_in_flight and not (
+            _build_info_refresh_failed_at
+            and time.time() - _build_info_refresh_failed_at
+            <= _BUILD_INFO_RETRY_SECONDS)
+    if needs_refresh:
+        try:
+            _REFRESH_POOL.submit(_build_info_snapshot_for_probe)
+        except RuntimeError:
+            logger.debug("构建信息刷新触发失败（刷新池已关闭）")
+    return {}
 
 
 def _decorate_ai_provider(ai: Dict[str, Any]) -> Dict[str, Any]:
@@ -363,7 +489,7 @@ async def liveness_probe(request: Request) -> JSONResponse:
     返回 200 表示容器运行正常，可以被调度器调用。
 
     这是**纯内存路径**：不读配置库、不碰审计库、不开连接、不跑判定 IPC。
-    provider / 依赖 / 构建信息都来自探针线程池维护的内存快照（单飞有界
+    provider / 依赖 / 构建信息都来自专用刷新池维护的内存快照（单飞有界
     刷新）；事件循环线程上只有内存读。取不到快照时如实标注
     ``stale``/``unknown`` 并降级，但依然返回 200 —— "进程能响应"是它
     唯一的语义，不能因为下游慢就判死，更不能被下游挂住。
@@ -371,7 +497,8 @@ async def liveness_probe(request: Request) -> JSONResponse:
     trace_id = request.headers.get("X-Trace-ID", "unknown")
 
     try:
-        ai_provider = await _run_probe(_provider_snapshot_for_probe, timeout=0.5)
+        ai_provider = await _run_refresh(
+            _provider_snapshot_for_probe, timeout=0.5)
     except ProbeTimeout:
         with _provider_snapshot_lock:
             ai_provider = (
@@ -392,11 +519,14 @@ async def liveness_probe(request: Request) -> JSONResponse:
     # 依赖诚实（2026-12-21 审计 P0-2）：核心依赖缺失时进程仍存活
     # （HTTP 200，存活语义不变），但 status 降级为 degraded 并列明
     # 缺失组件，绝不报 ok 掩盖带病运行。dual246 后判定是同步 sidecar
-    # IPC，绝不在事件循环上跑：读内存快照，刷新在探针池单飞有界执行；
-    # 快照未知/刷新超时如实标 degraded+unknown，不伪造 healthy。
+    # IPC，绝不在事件循环上跑：读内存快照，刷新在专用刷新池单飞
+    # 有界执行（CB3，不占探针池）；快照未知/刷新超时如实标
+    # degraded+unknown，不伪造 healthy。
     try:
-        dependency_check, dependency_stale, dependency_age = await _run_probe(
-            _dependency_snapshot_for_probe, timeout=_PROBE_TIMEOUT_SECONDS)
+        dependency_check, dependency_stale, dependency_age = \
+            await _run_refresh(
+                _dependency_snapshot_for_probe,
+                timeout=_PROBE_TIMEOUT_SECONDS)
     except Exception:  # noqa: BLE001 - 探针失败不改变存活判定
         dependency_check, dependency_stale, dependency_age = \
             _dependency_snapshot_memory()
@@ -407,7 +537,7 @@ async def liveness_probe(request: Request) -> JSONResponse:
     # 构建信息同理（dual247 判定 IPC，连缓存命中也要打 IPC）：读快照，
     # 未知时 commit/build_time 为 None 如实报，不在事件循环上等 IPC。
     try:
-        build_snapshot = await _run_probe(
+        build_snapshot = await _run_refresh(
             _build_info_snapshot_for_probe, timeout=0.5)
     except Exception:  # noqa: BLE001 - 探针失败不改变存活判定
         build_snapshot = _build_info_snapshot_memory()
@@ -1995,10 +2125,11 @@ def _readiness_payload_sync(
     # 核心运行依赖完整性（2026-12-21 审计 P0-2）：缺包带病运行必须
     # 在就绪面降级列明。安全判定面（casbin/wcmatch）缺失阻断就绪；
     # 评估/检索面缺失只告警（advisories），不拉网关出轮换。与 liveness
-    # 共用同一内存快照（单飞+TTL）：本函数虽在探针池里，每次 ready
-    # 轮询都打 5+ 次判定 IPC 仍会把池占满；快照未知如实标 unknown。
+    # 共用同一内存快照（单飞+TTL）：CB3 起 ready 只读内存并触发
+    # 刷新池刷新，不再在探针池内联 5+ 次判定 IPC 饿死后续轮询；
+    # 快照未知如实标 unknown、过期标 stale（BY 语义不变）。
     dependency_check, dependency_stale, dependency_age = \
-        _dependency_snapshot_for_probe()
+        _dependency_snapshot_peek()
     if dependency_check is None:
         checks["dependencies"] = {
             "status": "degraded",
@@ -2362,8 +2493,9 @@ def _metrics_payload_sync(trace_id: str, loop_watchdog: Any = None) -> Dict[str,
     limiter = get_rate_limiter()
 
     by_status = key_stats.get("by_status") or {}
-    # 构建信息读快照（判定 IPC 不进每次 metrics 采集；未知如实 None）。
-    build_snapshot = _build_info_snapshot_for_probe()
+    # 构建信息读快照（判定 IPC 不进 metrics 采集，CB3 触发刷新池
+    # 刷新；未知如实 None）。
+    build_snapshot = _build_info_snapshot_peek()
     metrics_data = {
         "service": "jarvis-gateway",
         "version": APP_VERSION,

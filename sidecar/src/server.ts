@@ -265,6 +265,8 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchInvoiceFields } from "./invoice-fields-judgement.ts";
+import { dispatchIntelRecommendIntent } from "./intel-recommend-intent-judgement.ts";
 import { dispatchIntelEvaluatePlan } from "./intel-evaluate-plan-judgement.ts";
 import { dispatchContextBudget } from "./context-budget-judgement.ts";
 import { dispatchIntelDecision } from "./intel-decision-judgement.ts";
@@ -810,6 +812,8 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "office.invoice_fields":
+    case "intel.recommend_intent":
     case "intel.evaluate_plan":
     case "context.budget":
     case "intel.decision":
@@ -2163,6 +2167,18 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "office.invoice_fields"
+                                            ? dispatchInvoiceFields({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "intel.recommend_intent"
+                                            ? dispatchIntelRecommendIntent({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

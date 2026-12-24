@@ -98,6 +98,15 @@ _MAX_CONCURRENT_CONTROL_CALLS = 8
 # (defaults are seconds; the restart window is a minute).
 _MAX_DURATION_S = 3600.0
 
+#: ensure_running 并发等待上限（CB3）：sidecar STARTING/RESTARTING
+#: 时每个判定调用此前都睡等最长 ensure_wait_s（默认 25s），调用方
+#: 线程（anyio 40 token + 探针/排程等）串行叠加被占满，health/ui2
+#: 跟着饿死。等待者有界：超限者立即快速失败（retryable，原因明示
+#: wait queue full + 当前等待数/上限），不假报成功、不改变判定
+#: 语义；RUNNING 直返路径不占名额，sidecar 正常时零影响。16 取
+#: anyio 线程池的四成以内，给非判定请求留足线程。
+_ENSURE_WAIT_LIMIT = 16
+
 
 class SupervisorState(StrEnum):
     STOPPED = "stopped"
@@ -605,6 +614,9 @@ class SidecarSupervisor:
         # the pointer, set before every start, covers the
         # pre-entry window.
         self._live_monitors: list[threading.Thread] = []
+        # ensure_running 当前等待者数（CB3 上限 _ENSURE_WAIT_LIMIT）：
+        # 只在真正进入恢复等待时占名额，RUNNING 直返不计数。
+        self._ensure_waiters = 0
 
     @property
     def _orphan_reap_interval_s(self) -> float:
@@ -817,6 +829,41 @@ class SidecarSupervisor:
         keep a second started flag beside this)."""
         with self._lock:
             return self._ever_started
+
+    @property
+    def ensure_waiters(self) -> int:
+        """当前在 ensure_running 恢复等待中的调用方数（CB3 可观测）。"""
+        with self._lock:
+            return self._ensure_waiters
+
+    def _acquire_ensure_wait_slot(
+            self, slot: dict, state: SupervisorState) -> None:
+        """进入恢复等待前占一个等待名额；超限立即快速失败。
+
+        名额只占一次（slot 标记），ensure_running 包装层在所有
+        出口统一释放。快速失败是 retryable 的诚实拒绝：判定没有
+        执行、更没有假报成功，调用方稍后重试即可；日志与错误
+        信息都带当前等待数/上限/状态，可观测。
+        """
+        if slot.get("held"):
+            return
+        with self._lock:
+            if self._ensure_waiters < _ENSURE_WAIT_LIMIT:
+                self._ensure_waiters += 1
+                slot["held"] = True
+                return
+            waiters = self._ensure_waiters
+        logger.warning(
+            "evt=sidecar.ensure_wait_queue_full state=%s "
+            "waiters=%d limit=%d",
+            state.value, waiters, _ENSURE_WAIT_LIMIT)
+        raise SidecarError(
+            ErrorCode.SIDECAR_UNAVAILABLE,
+            "sidecar recovery wait queue full "
+            f"(state={state.value}, waiters={waiters}, "
+            f"limit={_ENSURE_WAIT_LIMIT}); retry later",
+            retryable=True,
+        )
 
     def status(self) -> dict[str, Any]:
         """Honest state snapshot for health surfaces (never spawns).
@@ -1302,6 +1349,31 @@ class SidecarSupervisor:
         wait_s: float | None = None,
         cancel_event: threading.Event | None = None,
     ) -> None:
+        """Public ensure surface: bounded recovery waiters (CB3).
+
+        The wait itself lives in _ensure_running_wait; this wrapper
+        owns the wait-slot ledger so the slot is released on every
+        exit (success, timeout, cancel, stop fence). Callers that
+        never wait (RUNNING fast path, immediate refusals, the lazy
+        first starter) never take a slot.
+        """
+        slot: dict = {}
+        try:
+            self._ensure_running_wait(
+                allow_start=allow_start, wait_s=wait_s,
+                cancel_event=cancel_event, _wait_slot=slot)
+        finally:
+            if slot.get("held"):
+                with self._lock:
+                    self._ensure_waiters = max(
+                        0, self._ensure_waiters - 1)
+
+    def _ensure_running_wait(
+        self, *, allow_start: bool = True,
+        wait_s: float | None = None,
+        cancel_event: threading.Event | None = None,
+        _wait_slot: dict,
+    ) -> None:
         """The one recovery判定 every caller shares (fail closed).
 
         RUNNING returns. STARTING/RESTARTING waits for the monitor's
@@ -1475,6 +1547,8 @@ class SidecarSupervisor:
                         "sidecar recovery timed out (state=restarting)",
                         retryable=True,
                     )
+                self._acquire_ensure_wait_slot(
+                    _wait_slot, SupervisorState.RESTARTING)
                 time.sleep(0.05)
                 continue
             if state in (SupervisorState.STARTING,
@@ -1486,6 +1560,7 @@ class SidecarSupervisor:
                         f"sidecar recovery timed out (state={state.value})",
                         retryable=True,
                     )
+                self._acquire_ensure_wait_slot(_wait_slot, state)
                 time.sleep(0.05)
                 continue
             if state is SupervisorState.FAILED:
@@ -1508,6 +1583,7 @@ class SidecarSupervisor:
                             "(state=failed, kill survivor)",
                             retryable=True,
                         )
+                    self._acquire_ensure_wait_slot(_wait_slot, state)
                     time.sleep(0.05)
                     continue
                 raise SidecarError(
@@ -10189,12 +10265,65 @@ class SidecarSupervisor:
         # terms) so a candidate registering during
         # the confirm verdict itself is not wiped
         # by the clear below; it reads not settled
-        # and the retry re-measures it. Held
-        # candidates cannot revive between the
-        # reads: a dead candidate's tree cannot
-        # spawn, and its pump handles were fixed
-        # before it could stand in any of these
-        # slots. BaseException propagates.
+        # and the retry re-measures it.
+        # BaseException propagates.
+        # Held-candidate confirm (270B):
+        # 212B-269B confirmed the group, signal
+        # pre-pin, capture-success, descendant
+        # verdict, survivors-all-dead /
+        # fully-stopped / startup / failed-orphan
+        # registry and held, cleanup and orphan
+        # handoff retire gates (cleanup held
+        # 267B), successor, monitor faces, blocked
+        # resume, cleanup landing confirm window,
+        # orphan aux, cleanup / stop still-owed
+        # registry and held (268B/269B), monitor
+        # loop-top retire, this terminal gate's
+        # registry, monitor death, spawn-abort,
+        # stop clean, cleanup monitor start,
+        # orphan reaper start, reap / capture /
+        # blocked-survivor passes, stop
+        # early-return, interrupted terminal twins,
+        # owner ticks, restart spawn-failure,
+        # signal-pass descendant, survivor-prune,
+        # containment clear / stand, install-fence,
+        # wait group-dead, shutdown drain, restart
+        # entry sweep, promotion, stop prune held,
+        # capture loop exit, kill-child and status
+        # orphaned clean candidates, but the 232B
+        # second registry read above judged only
+        # the candidates that read alone showed: a
+        # held candidate was never re-judged. A
+        # dead candidate's tree cannot spawn, yet
+        # descendant capture registration runs
+        # concurrently on its own lock (cadence
+        # loop, verdict refresh, pre-signal
+        # capture), so a live setsid descendant
+        # could register in a held candidate's
+        # captured set after this landing's first
+        # verdict answered no-standing and before
+        # the clean answer landed; the confirm
+        # read excluded that candidate as held,
+        # the landing cleared the registry and
+        # landed STOPPED, and no cleanup reaper
+        # stood over the live descendant, owned by
+        # nobody (the 263B-269B held shape). A
+        # clean candidate confirms with a second
+        # verdict on the held candidates too,
+        # judging only the confirm-only
+        # descendants and new candidates that read
+        # alone shows, with the fence above
+        # re-checked first: a proven live
+        # confirm-only descendant reads not
+        # settled until the retry stands the
+        # reaper, a failed confirm verdict is
+        # doubt and reads not settled on the 164B
+        # terms, and a dead or reused-pid
+        # confirm-only entry doubts nothing, so
+        # the landing still lands once the tree is
+        # truly dead and an innocent reused pid is
+        # never signalled. BaseException
+        # propagates.
         with self._lock:
             if (generation != self._generation
                     or self._state not in landed_states
@@ -10205,14 +10334,14 @@ class SidecarSupervisor:
                        *self._survivors]
         held = {
             id(c) for c in candidates if c is not None}
-        confirm_only = [
-            c for c in confirm
-            if c is not None and id(c) not in held]
+        confirm_candidates = [
+            c for c in confirm if c is not None]
         try:
             standing = any(
                 self._survivor_alive(candidate)
-                for candidate in confirm_only) or (
-                self._pump_threads_alive(confirm_only))
+                for candidate in confirm_candidates) or (
+                self._pump_threads_alive(
+                    confirm_candidates))
         except Exception:
             logger.exception(
                 "dual-engine cleanup handoff terminal "
@@ -10933,21 +11062,74 @@ class SidecarSupervisor:
             # moved meanwhile is the superseding
             # actor's ownership, never a reason to
             # stand this landing's handoff beside it.
-            # Held candidates cannot revive between
-            # the reads: a dead candidate's tree
-            # cannot spawn, and its pump handles were
-            # fixed before it could stand in the
-            # registry. BaseException propagates.
+            # BaseException propagates.
+            # Held-candidate confirm (271B):
+            # 212B-270B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead /
+            # fully-stopped / startup / failed-orphan
+            # registry and held, cleanup handoff
+            # retire / still-owed / terminal registry
+            # and held (267B/268B/270B), this gate's
+            # registry, successor, monitor faces,
+            # blocked resume, cleanup landing confirm
+            # window, orphan aux, stop still-owed
+            # registry and held (269B), monitor
+            # loop-top retire, monitor death,
+            # spawn-abort, stop clean, cleanup
+            # monitor start, orphan reaper start,
+            # reap / capture / blocked-survivor
+            # passes, stop early-return, interrupted
+            # terminal twins, owner ticks, restart
+            # spawn-failure, signal-pass descendant,
+            # survivor-prune, containment clear /
+            # stand, install-fence, wait group-dead,
+            # shutdown drain, restart entry sweep,
+            # promotion, stop prune held, capture
+            # loop exit, kill-child and status
+            # orphaned clean candidates, but the 221B
+            # second registry read above judged only
+            # the candidates that read alone showed:
+            # a held candidate was never re-judged.
+            # A dead candidate's tree cannot spawn,
+            # yet descendant capture registration
+            # runs concurrently on its own lock
+            # (cadence loop, verdict refresh,
+            # pre-signal capture), so a live setsid
+            # descendant could register in a held
+            # candidate's captured set after this
+            # gate's first verdict answered
+            # no-standing and before the clean answer
+            # landed; the confirm read excluded that
+            # candidate as held, the monitor-death
+            # landing returned with no orphan reaper
+            # and no handoff aux standing over it,
+            # beside the serving child this face
+            # exists to spare, owned by nobody (the
+            # 263B-270B held shape). A clean
+            # candidate confirms with a second
+            # verdict on the held candidates too,
+            # judging only the confirm-only
+            # descendants and new candidates that
+            # read alone shows, with the fence above
+            # re-checked first: a proven live
+            # confirm-only descendant reads standing
+            # until the handoff reaps it, a failed
+            # confirm verdict is doubt and reads
+            # standing on the 164B terms, and a dead
+            # or reused-pid confirm-only entry
+            # doubts nothing, so the landing still
+            # retires once the tree is truly dead
+            # and an innocent reused pid is never
+            # signalled. BaseException propagates.
             with self._lock:
                 if orphan_fenced_locked():
                     return
                 confirm = list(self._survivors)
-            held = {id(c) for c in held_candidates}
             try:
                 stands = any(
                     self._survivor_alive(candidate)
-                    for candidate in confirm
-                    if id(candidate) not in held)
+                    for candidate in confirm)
             except Exception:
                 logger.exception(
                     "dual-engine orphan survivor "

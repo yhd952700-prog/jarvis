@@ -86,6 +86,8 @@ Contract
 from __future__ import annotations
 
 from pathlib import Path
+import gzip
+import hashlib
 import json
 import logging
 import os
@@ -95,7 +97,7 @@ import time
 from typing import Optional
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.staticfiles import StaticFiles
@@ -296,20 +298,168 @@ def _mark_first_screen(request: Request) -> None:
         event.set()
 
 
-def _warm_static_in_thread() -> threading.Thread:
+def _warm_static_in_thread(
+        shell_path: Optional[Path] = None) -> threading.Thread:
     """并行预热静态首屏（挂载期开线程，不占启动主链）。
 
     mimetypes 首次查询读 Windows 注册表是 I/O，可以和后面的路由注册重叠。
     线程句柄挂在 ``app.state.console_static_warm_thread`` 上，lifespan 在
     就绪前做一次有界 join，既并行又不把"预热没完成"带进首屏。
+
+    根壳预读+预压缩（CB3）也在这里：原生窗口就绪瞬间根路径请求若现读
+    1.8MB 壳+正则注入+每请求 gzip，全压在事件循环上与 health/ready
+    轮询、托盘、免密登录同窗爆发。挂载期在预热线程把 identity/gzip
+    两份字节与 ETag 都备好，首请求起只剩内存命中。
     """
 
     def _run() -> None:
         _warm_mimetypes()
+        if shell_path is not None:
+            try:
+                _shell_entry(shell_path)
+            except Exception:  # noqa: BLE001 - 预热失败首请求再建
+                logger.warning(
+                    "根壳预读/预压缩失败（首请求时再建）", exc_info=True)
 
     thread = threading.Thread(target=_run, name="console-static-warm", daemon=True)
     thread.start()
     return thread
+
+
+# ---------------------------------------------------------------------------
+# 根壳缓存（CB3）：预读 + 预压缩 + ETag/304
+# ---------------------------------------------------------------------------
+# 此前根壳文本虽按 (mtime_ns, size) 缓存，但 HTMLResponse 每请求仍在
+# 事件循环上编码 1.8MB，外层 GZipMiddleware 再每请求现压一遍；/ui2/
+# 别名走 StaticFiles 同样每请求现压。就绪瞬间原生窗口+浏览器+托盘
+# 并发拿壳，压缩在循环上串行叠加（CA 审计点火者之一）。
+#
+# 现在：壳文件按 (mtime_ns, size) 失效，identity 与 gzip 两份字节、
+# 强 ETag 一次备好（挂载期预热线程或首次请求），之后请求只做内存
+# 命中与头判定。响应字节不变：根变体仍是旧口径（read_text 换行归一
+# + <base href="/"> 注入后 utf-8 编码），/ui2/ 变体仍是文件原字节；
+# gzip 只是同一字节的预压缩形态（mtime=0 确定性输出），带
+# Content-Encoding 时外层 GZipMiddleware 不再二次压缩。
+# ETag/304：强标签取内容 sha256；If-None-Match 命中当前标签才 304，
+# 旧/过期标签（L06 门）一律 200 全量。Cache-Control 保持 no-store。
+class _ShellEntry:
+    __slots__ = ("key", "root_body", "root_gzip", "root_etag",
+                 "raw_body", "raw_gzip", "raw_etag")
+
+    def __init__(self, key, root_body: bytes, raw_body: bytes):
+        self.key = key
+        self.root_body = root_body
+        self.root_gzip = gzip.compress(root_body, compresslevel=9, mtime=0)
+        self.root_etag = '"' + hashlib.sha256(root_body).hexdigest() + '"'
+        self.raw_body = raw_body
+        self.raw_gzip = gzip.compress(raw_body, compresslevel=9, mtime=0)
+        self.raw_etag = '"' + hashlib.sha256(raw_body).hexdigest() + '"'
+
+
+_shell_entries: dict = {}
+_shell_entries_lock = threading.Lock()
+
+
+def _shell_entry(shell_path: Path) -> _ShellEntry:
+    """取壳缓存条目；文件 (mtime_ns, size) 变了自动重建。
+
+    构建在锁内单飞：预热线程与首请求并发时只建一次。stat 是唯一
+    每请求文件系统动作（微秒级），读盘/正则/压缩只在变更时发生。
+    """
+    stat = shell_path.stat()
+    key = (stat.st_mtime_ns, stat.st_size)
+    cache_key = str(shell_path)
+    entry = _shell_entries.get(cache_key)
+    if entry is not None and entry.key == key:
+        return entry
+    with _shell_entries_lock:
+        entry = _shell_entries.get(cache_key)
+        if entry is not None and entry.key == key:
+            return entry
+        raw_body = shell_path.read_bytes()
+        # 根变体逐字复刻旧 _serve_ui2_shell：read_text 的通用换行
+        # 归一（\r\n/\r -> \n）+ base 注入 + utf-8 编码，响应字节
+        # 与改前一致；/ui2/ 变体保持 StaticFiles 的文件原字节。
+        html = raw_body.decode("utf-8").replace("\r\n", "\n").replace(
+            "\r", "\n")
+        if "<base " not in html:
+            html = re.sub(
+                r"(<head[^>]*>)",
+                r'\1<base href="/">',
+                html,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+        entry = _ShellEntry(key, html.encode("utf-8"), raw_body)
+        _shell_entries[cache_key] = entry
+        return entry
+
+
+def _accepts_gzip(accept_encoding: str) -> bool:
+    """Accept-Encoding 是否接受 gzip（显式 q=0 视为拒绝）。"""
+    for part in (accept_encoding or "").split(","):
+        token, _, params = part.strip().partition(";")
+        if token.strip().lower() != "gzip":
+            continue
+        for param in params.split(";"):
+            name, _, value = param.strip().partition("=")
+            if name.strip().lower() == "q":
+                try:
+                    return float(value) > 0
+                except ValueError:
+                    return True
+        return True
+    return False
+
+
+def _if_none_match_matches(header: str, etag: str) -> bool:
+    """If-None-Match 是否命中当前强 ETag（弱比较，RFC 9110）。
+
+    只认当前标签与 ``*``：旧/过期标签不命中，调用方回 200 全量
+    （L06 旧 ETag 门）。
+    """
+    for part in (header or "").split(","):
+        candidate = part.strip()
+        if candidate.startswith("W/"):
+            candidate = candidate[2:].strip()
+        if candidate == "*" or candidate == etag:
+            return True
+    return False
+
+
+def _shell_response(headers, shell_path: Path, *, root: bool):
+    """从预压缩缓存回壳响应：304 / gzip / identity 三路。
+
+    ``headers`` 是大小写不敏感的映射（Request.headers 或
+    starlette Headers(scope=...)）。Cache-Control 恒 no-store
+    （与改前一致），Vary: Accept-Encoding 标明变体维度。
+    """
+    entry = _shell_entry(shell_path)
+    if root:
+        body, compressed, etag = (
+            entry.root_body, entry.root_gzip, entry.root_etag)
+    else:
+        body, compressed, etag = (
+            entry.raw_body, entry.raw_gzip, entry.raw_etag)
+    base_headers = {
+        "Cache-Control": "no-store",
+        "ETag": etag,
+        "Vary": "Accept-Encoding",
+    }
+    if _if_none_match_matches(headers.get("if-none-match") or "", etag):
+        response = Response(status_code=304, headers=base_headers)
+        # 304 不带 Content-Length（RFC 9110：除非等于 200 时长度）。
+        if "content-length" in response.headers:
+            del response.headers["content-length"]
+        return response
+    if _accepts_gzip(headers.get("accept-encoding") or ""):
+        return Response(
+            content=compressed,
+            media_type="text/html",
+            headers={**base_headers, "Content-Encoding": "gzip"},
+        )
+    return Response(
+        content=body, media_type="text/html", headers=base_headers)
 
 
 #: UI/UX 2.0 工作台目录环境覆盖（安装版可指向打包内目录）。
@@ -376,6 +526,21 @@ class _Ui2StaticFiles(StaticFiles):
     """
 
     async def get_response(self, path, scope):
+        name = str(path or "").rsplit("/", 1)[-1]
+        if str(path or "") in ("index.html", "", ".") \
+                and str(scope.get("method") or "").upper() \
+                in ("GET", "HEAD"):
+            # 壳本体走预压缩缓存（CB3）：与根入口同 ETag/304 口径，
+            # 不再每请求读盘+外层现压；其余静态文件仍走 StaticFiles。
+            from starlette.datastructures import Headers
+
+            directory = getattr(self, "directory", None)
+            if directory is not None:
+                return _shell_response(
+                    Headers(scope=scope),
+                    Path(directory) / "index.html",
+                    root=False,
+                )
         response = await super().get_response(path, scope)
         name = str(path or "").rsplit("/", 1)[-1]
         if name in ("index.html", "", "."):
@@ -787,8 +952,6 @@ def mount_console(
             },
         )
 
-    _shell_cache: dict = {}
-
     def _serve_ui2_shell(request: Request):
         """根入口的 ui2 外壳：注入 ``<base href="/">`` 后返回。
 
@@ -799,29 +962,14 @@ def mount_console(
         服务端注入 base 把相对引用钉回根，不改 ``index.html`` 本体
         （``/ui2`` 别名与单文件版不受影响）。外壳一律 ``no-store``：
         升级后必须拿到新外壳，旧外壳会引用旧资产清单。
+
+        CB3：走模块级预压缩缓存（挂载期预热线程已备好 identity/
+        gzip/ETag），请求路径只剩 stat 失效检查与内存命中，不再
+        在事件循环上读盘、正则、编码、现压 1.8MB 壳。
         """
-        # 外壳约 800KB：每次根导航都读盘+正则注入是冷启动首屏的纯浪费。
-        # 按 (mtime_ns, size) 缓存注入后的文本，文件一变自动失效。
-        shell_path = ui2_resolved / "index.html"
-        stat = shell_path.stat()
-        cache_key = (stat.st_mtime_ns, stat.st_size)
-        html = _shell_cache.get(cache_key)
-        if html is None:
-            html = shell_path.read_text(encoding="utf-8")
-            if "<base " not in html:
-                html = re.sub(
-                    r"(<head[^>]*>)",
-                    r'\1<base href="/">',
-                    html,
-                    count=1,
-                    flags=re.IGNORECASE,
-                )
-            _shell_cache.clear()
-            _shell_cache[cache_key] = html
         _mark_first_screen(request)
-        return HTMLResponse(
-            content=html, headers={"Cache-Control": "no-store"}
-        )
+        return _shell_response(
+            request.headers, ui2_resolved / "index.html", root=True)
 
     async def _try_serve(static, rel: str, request: Request, cache_path: str):
         """从一个候选目录服务 ``rel``；缺失返回 ``None`` 交给下一候选。"""
@@ -1107,7 +1255,9 @@ def mount_console(
     )
     if root_candidates:
         app.state.console_fallback = console_fallback
-        app.state.console_static_warm_thread = _warm_static_in_thread()
+        app.state.console_static_warm_thread = _warm_static_in_thread(
+            (ui2_resolved / "index.html") if ui2_resolved is not None
+            else None)
         # 诊断面：实际生效的默认入口与两套目录（回落时与配置意图不同，
         # 排障时以这里为准，不靠猜环境变量）。
         logger.info(
@@ -1141,6 +1291,9 @@ def mount_ui2_workbench(app: FastAPI) -> Optional[str]:
         )
         return None
     _register_manifest_mime()
+    # CB3：/ui2/ 壳与根入口共用预压缩缓存，挂载期预热（与
+    # mount_console 的预热单飞同一条目，不重复读盘/压缩）。
+    _warm_static_in_thread(candidate / "index.html")
     app.mount(
         "/ui2",
         _Ui2StaticFiles(directory=str(candidate), html=True),

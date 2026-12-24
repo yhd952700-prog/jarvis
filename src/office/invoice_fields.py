@@ -5,11 +5,38 @@
 （TS 判定），本模块不重判、不假 OCR、不自动入账（auto_booked 恒
 False，金额/税号须人工确认）。PaddleOCR Apache-2.0/invoice2data MIT
 为 POC 候选，本轮零新依赖不引入；云 OCR 数据出境+花费 H 待批准。
+
+判定唯一权威是 TS 核心
+``sidecar/src/invoice-fields-judgement.ts``
+（双引擎 271A 真移植，判定形态 Paperclip MIT
+validators，IPC ``office.invoice_fields``）：
+标注字段接受/购销方名称截断、税号格式门、金额
+字段接受、税率接受、价税与税率一致性警告序、
+发票号码缺失警告、needs_review/auto_booked
+常量。此前 Python 判定已删，本模块只做旧序探针
+适配：探针按旧序执行并在首个潜在拒绝/探针错误
+处停探，typed facts 进 IPC（存在/真值布尔、
+格式/一致性比较布尔、探针错误源），发票文本、
+名称、税号、金额、税率与异常原文不进 IPC 本地
+回填，正则抽取、Decimal 分转换、float 解析与
+算术比较留 Python 数据面。信封为 global_legacy
+（本函数无自有 Space；生产调用方
+gateway/office_api 已做 Space 读门）。核心不可用
+上抛 fail-closed，绝不本地编造判定。
+
+怪癖保：名称匹配后 strip 为空仍留空字符串（非
+None）且不截断；名称非空且含「纳税人识别号」
+才截断、截断为空变 None；税号格式警告先于税率
+解析警告，一致性警告按价税后税率序，发票号码
+缺失警告最后；needs_review 恒 True、auto_booked
+恒 False。收窄登记：evil 真值/str 钩子留 Python
+探针按旧序执行并以捕获异常回抛，不超出探针复现。
 """
 from __future__ import annotations
 
 import re
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from . import OfficeError
 
@@ -28,6 +55,14 @@ _MONEY_PATTERNS = {
     "total_cents": r"价税合计(?:（小写）)?[:：\s]*" + _MONEY,
 }
 _TAX_ID = re.compile(r"^[0-9A-Z]{15,20}$")
+_WARNING_TEXT = {
+    "buyer_tax_id_format": "buyer_tax_id 格式可疑，请人工核对",
+    "seller_tax_id_format": "seller_tax_id 格式可疑，请人工核对",
+    "rate_parse": "税率解析可疑，请人工核对",
+    "total_mismatch": "价税合计与不含税金额+税额不一致，请人工核对",
+    "rate_mismatch": "税额与不含税金额×税率不一致，请人工核对",
+    "invoice_number_missing": "未识别到发票号码，请人工核对",
+}
 
 
 def _cents(raw: str):
@@ -41,45 +76,122 @@ def _cents(raw: str):
 
 
 def parse_invoice_fields(text) -> dict:
-    raw = str(text or "").strip()
-    if not raw:
+    from src.dual_engine.invoice_fields_judgement import (
+        GLOBAL_SPACE,
+        judge,
+    )
+
+    facts: dict[str, Any] = {
+        "phase": "parse", "stop": None, "error_source": None,
+        "raw_nonempty": False, "fields": [], "tax_ids": [],
+        "money": [], "rate": {"matched": False, "parse_ok": False},
+        "all_money_present": False, "total_mismatch": False,
+        "rate_check_applicable": False, "rate_mismatch": False,
+        "invoice_number_present": False,
+    }
+    errors: dict[str, BaseException] = {}
+    values: dict[str, Any] = {}
+    truncated: dict[str, Any] = {}
+    cents: dict[str, Any] = {}
+    rate_value = None
+    try:
+        raw = str(text or "").strip()
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        raw = ""
+        facts["stop"] = "error"
+        facts["error_source"] = "text_probe"
+        errors["text_probe"] = exc
+    if facts["stop"] is None:
+        facts["raw_nonempty"] = bool(raw)
+        if not raw:
+            facts["stop"] = "refuse_empty"
+    if facts["stop"] is None:
+        for key, pattern in _PATTERNS.items():
+            match = re.search(pattern, raw)
+            value = match.group(1).strip() if match else None
+            values[key] = value
+            contains = bool(
+                value and "纳税人识别号" in value)
+            cut = (value.split("纳税人识别号")[0].strip()
+                   if contains else None)
+            truncated[key] = cut or None
+            facts["fields"].append({
+                "matched": match is not None,
+                "value_nonempty": bool(value),
+                "contains_marker": contains,
+                "cut_nonempty": bool(cut),
+            })
+        for key in ("buyer_tax_id", "seller_tax_id"):
+            value = values[key]
+            facts["tax_ids"].append({
+                "present": bool(value),
+                "format_ok": bool(
+                    value and _TAX_ID.match(value)),
+            })
+        for key, pattern in _MONEY_PATTERNS.items():
+            match = re.search(pattern, raw)
+            cents[key] = _cents(match.group(1)) if match else None
+            facts["money"].append({
+                "matched": match is not None,
+                "cents_present": cents[key] is not None,
+            })
+        rate = re.search(r"税率[:：\s]*([\d.]+)\s*%", raw)
+        facts["rate"]["matched"] = rate is not None
+        if rate:
+            try:
+                rate_value = float(rate.group(1))
+            except ValueError:
+                rate_value = None
+            else:
+                facts["rate"]["parse_ok"] = True
+        subtotal = cents["subtotal_cents"]
+        tax = cents["tax_cents"]
+        total = cents["total_cents"]
+        facts["all_money_present"] = None not in (
+            subtotal, tax, total)
+        if facts["all_money_present"]:
+            facts["total_mismatch"] = subtotal + tax != total
+        facts["rate_check_applicable"] = (
+            subtotal is not None and tax is not None
+            and rate_value is not None)
+        if facts["rate_check_applicable"]:
+            try:
+                expected = round(subtotal * rate_value / 100)
+                facts["rate_mismatch"] = abs(expected - tax) > 1
+            except BaseException as exc:  # noqa: BLE001 - TS selects
+                facts["stop"] = "error"
+                facts["error_source"] = "rate_round_probe"
+                errors["rate_round_probe"] = exc
+        facts["invoice_number_present"] = (
+            values["invoice_number"] is not None)
+    verdict = judge("invoice_fields", GLOBAL_SPACE, facts)
+    action = verdict.get("action")
+    if action == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"invoice fields probe {source} failed "
+            "without a captured error")
+    if action == "refuse_empty":
         raise OfficeError("发票文本为空（先经 src/ocr 识别再解析）")
-    out = dict.fromkeys(list(_PATTERNS) + list(_MONEY_PATTERNS))
-    out["tax_rate_percent"] = None
-    warnings = []
-    for key, pattern in _PATTERNS.items():
-        match = re.search(pattern, raw)
-        if match:
-            out[key] = match.group(1).strip()
-    # 购销方名称行可能误吞税号行尾巴：名称含「纳税人识别号」则截断
-    for key in ("buyer_name", "seller_name"):
-        if out[key] and "纳税人识别号" in out[key]:
-            out[key] = out[key].split("纳税人识别号")[0].strip() or None
-    for key in ("buyer_tax_id", "seller_tax_id"):
-        if out[key] and not _TAX_ID.match(out[key]):
-            warnings.append(f"{key} 格式可疑，请人工核对")
-    for key, pattern in _MONEY_PATTERNS.items():
-        match = re.search(pattern, raw)
-        if match:
-            out[key] = _cents(match.group(1))
-    rate = re.search(r"税率[:：\s]*([\d.]+)\s*%", raw)
-    if rate:
-        try:
-            out["tax_rate_percent"] = float(rate.group(1))
-        except ValueError:
-            warnings.append("税率解析可疑，请人工核对")
-    subtotal, tax, total = (out["subtotal_cents"], out["tax_cents"],
-                            out["total_cents"])
-    if None not in (subtotal, tax, total) and subtotal + tax != total:
-        warnings.append("价税合计与不含税金额+税额不一致，请人工核对")
-    if (subtotal is not None and tax is not None
-            and out["tax_rate_percent"] is not None):
-        expected = round(subtotal * out["tax_rate_percent"] / 100)
-        if abs(expected - tax) > 1:
-            warnings.append("税额与不含税金额×税率不一致，请人工核对")
-    if out["invoice_number"] is None:
-        warnings.append("未识别到发票号码，请人工核对")
-    out["warnings"] = warnings
-    out["needs_review"] = True
-    out["auto_booked"] = False
+    if action != "ok":
+        raise TypeError(
+            f"invoice fields verdict unexpected: {action!r}")
+    out: dict[str, Any] = {}
+    for key, disposition in zip(_PATTERNS, verdict["fields"], strict=True):
+        if disposition == "value":
+            out[key] = values[key]
+        elif disposition == "cut":
+            out[key] = truncated[key]
+        else:
+            out[key] = None
+    for key, disposition in zip(_MONEY_PATTERNS, verdict["money"], strict=True):
+        out[key] = cents[key] if disposition == "value" else None
+    out["tax_rate_percent"] = (
+        rate_value if verdict["rate"] == "value" else None)
+    out["warnings"] = [
+        _WARNING_TEXT[code] for code in verdict["warnings"]]
+    out["needs_review"] = verdict["needs_review"]
+    out["auto_booked"] = verdict["auto_booked"]
     return out

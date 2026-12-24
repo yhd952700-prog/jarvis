@@ -2480,7 +2480,45 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "MakeMusic" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Avid\Sibelius" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "tuxguitar" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Steinberg\Dorico 6" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Steinberg\Dorico 6" }),
+  # 自酿与酒窖管理软件数据根精确同拒（第二百七十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 269C 拒乐谱制版软件数据根，但自酿与酒窖管理
+  # 软件数据根 %APPDATA%\BeerSmith3（BeerSmith
+  # 配方、设备档案、原料与自动备份）、
+  # %APPDATA%\BeerTools Pro（BeerTools Pro
+  # Library.rsd 自定义原料、设备、库存、水质档案
+  # 与风格）、%APPDATA%\brewtarget（Brewtarget
+  # database.sqlite 配方与选项）与
+  # %APPDATA%\winelib（WineLib 酒窖、品酒日志与
+  # 数据库）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删配方、
+  # 档案、原料、库数据与酒窖记录，再无恢复。
+  # 精确相等即拒；专用子目录（brewtarget\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BeerSmith3" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BeerTools Pro" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "brewtarget" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "winelib" }),
+  # 交通仿真与行人疏散软件数据根精确同拒（第二百七十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 270C 拒自酿与酒窖管理软件数据根，但交通仿真与
+  # 行人疏散软件数据根 %APPDATA%\Aimsun\Aimsun Next
+  # （Aimsun Next 表格视图配置与日志）、
+  # %APPDATA%\PTV Vision\PTV Vissim 2026（Vissim
+  # defaults.inpx 与 defaults.layx 默认值）、
+  # %APPDATA%\PTV Vision\PTV Visum 2023（Visum
+  # licenses.data 许可缓存与用户数据）与
+  # %APPDATA%\Pathfinder（Pathfinder.props 用户偏好）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删仿真设置、默认值、
+  # 许可缓存与偏好，再无恢复。
+  # 精确相等即拒；专用子目录（Pathfinder\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aimsun\Aimsun Next" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTV Vision\PTV Vissim 2026" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTV Vision\PTV Visum 2023" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pathfinder" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5008,7 +5046,45 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "MakeMusic" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Avid\Sibelius" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "tuxguitar" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Steinberg\Dorico 6" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Steinberg\Dorico 6" }),
+  # 自酿与酒窖管理软件数据根精确同拒（第二百七十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 269C 拒乐谱制版软件数据根，但自酿与酒窖管理
+  # 软件数据根 %APPDATA%\BeerSmith3（BeerSmith
+  # 配方、设备档案、原料与自动备份）、
+  # %APPDATA%\BeerTools Pro（BeerTools Pro
+  # Library.rsd 自定义原料、设备、库存、水质档案
+  # 与风格）、%APPDATA%\brewtarget（Brewtarget
+  # database.sqlite 配方与选项）与
+  # %APPDATA%\winelib（WineLib 酒窖、品酒日志与
+  # 数据库）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删配方、
+  # 档案、原料、库数据与酒窖记录，再无恢复。
+  # 精确相等即拒；专用子目录（brewtarget\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BeerSmith3" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BeerTools Pro" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "brewtarget" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "winelib" }),
+  # 交通仿真与行人疏散软件数据根精确同拒（第二百七十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 270C 拒自酿与酒窖管理软件数据根，但交通仿真与
+  # 行人疏散软件数据根 %APPDATA%\Aimsun\Aimsun Next
+  # （Aimsun Next 表格视图配置与日志）、
+  # %APPDATA%\PTV Vision\PTV Vissim 2026（Vissim
+  # defaults.inpx 与 defaults.layx 默认值）、
+  # %APPDATA%\PTV Vision\PTV Visum 2023（Visum
+  # licenses.data 许可缓存与用户数据）与
+  # %APPDATA%\Pathfinder（Pathfinder.props 用户偏好）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删仿真设置、默认值、
+  # 许可缓存与偏好，再无恢复。
+  # 精确相等即拒；专用子目录（Pathfinder\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aimsun\Aimsun Next" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTV Vision\PTV Vissim 2026" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTV Vision\PTV Visum 2023" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pathfinder" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

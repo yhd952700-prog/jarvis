@@ -223,6 +223,12 @@ def daily_summary_job_key(run_at: datetime) -> str:
     return daily_job_key(DAILY_SUMMARY_KEY_PREFIX, run_at)
 
 
+def _next_chain(now):
+    """next_run + job_key 两次判定批处理（同步，to_thread 用）。"""
+    run_at = next_daily_summary_run(now)
+    return run_at, daily_summary_job_key(run_at)
+
+
 async def execute_daily_summary(scheduler: Any, **payload: Any) -> Dict[str, Any]:
     owner = str(payload.get("owner_account_id") or "")
     record = await asyncio.to_thread(run_daily_summary, owner)
@@ -231,10 +237,11 @@ async def execute_daily_summary(scheduler: Any, **payload: Any) -> Dict[str, Any
         "success" if record.get("status") == "success" else "failure",
         {"date": record.get("date"), "scheduler_owner": scheduler.owner},
     )
-    next_run_at = next_daily_summary_run(scheduler.now())
+    next_run_at, job_key = await asyncio.to_thread(
+        _next_chain, scheduler.now())
     # 自调度入队走工作线程（Wave 4 P1(a)），不用同步 enqueue 堵事件循环。
     await scheduler.enqueue_async(DAILY_SUMMARY_JOB, run_at=next_run_at,
-                                  job_key=daily_summary_job_key(next_run_at),
+                                  job_key=job_key,
                                   payload={"owner_account_id": owner})
     return {**record, "next_run_at": next_run_at.isoformat()}
 

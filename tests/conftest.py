@@ -5319,6 +5319,48 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _invoice_fields_ts_core(monkeypatch):
+    """Invoice fields judgement sole authority is
+    the TS core (dual271 A): inject the explicit
+    resident test transport so invoice-fields tests
+    judge through
+    sidecar/src/invoice-fields-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.invoice_fields_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _intel_recommend_intent_ts_core(monkeypatch):
+    """Intel recommend-intent judgement sole
+    authority is the TS core (dual270 A): inject
+    the explicit resident test transport so
+    recommend-intent tests judge through
+    sidecar/src/intel-recommend-intent-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.intel_recommend_intent_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _intel_evaluate_plan_ts_core(monkeypatch):
     """Intel evaluate-plan judgement sole authority
     is the TS core (dual269 A): inject the explicit

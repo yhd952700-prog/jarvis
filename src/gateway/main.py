@@ -13,6 +13,7 @@ import logging
 import os
 import sys
 import threading
+import uuid as _uuid
 from _thread import start_new_thread as _start_new_thread
 from contextlib import asynccontextmanager
 
@@ -64,6 +65,12 @@ from .warmup_schedule import (  # noqa: E402
     wait_for_thread as _wait_for_bg_thread,
 )
 from ..version import APP_VERSION  # noqa: E402
+# resource_steward 顶层导入（CA③）：模块本身零副作用、只依赖标准库，
+# logging 中间件每请求直调 holder，不再在事件循环上内联 import 等
+# 导入锁（后台插件/预热导入同链时冻结全循环，L06 实证）。
+from ..ai.resource_steward import (  # noqa: E402
+    note_owner_activity as _note_owner_activity,
+)
 # 注意：``..observability.tracing``（OpenTelemetry SDK，实测约 0.3s）**不在**
 # 顶层导入 —— 追踪只服务可观测性，不属于"登录/对话/模型配置"的就绪条件。
 # 它在 lifespan 末尾随后台预热一起初始化，失败会告警并出现在 /v1/startup。
@@ -114,6 +121,55 @@ def _ensure_http_metrics() -> None:
 
 logger = logging.getLogger(__name__)
 _startup_mark("main 顶层依赖导入完成（fastapi / security / prometheus metrics）")
+
+# api_usage holder（CA③）：observability 包根较重，不顶层导入；
+# lifespan 启动段预载 enqueue/flush 函数引用进 holder，logging
+# 中间件每请求只读 holder 入队（有界队列单写者，SQLite 写不在
+# 事件循环），绝不内联 import 等导入锁。holder 为 None = 预载
+# 失败/未跑 lifespan，中间件跳过计数（启动段已响亮告警）。
+_api_usage_enqueue = None
+_api_usage_flush = None
+
+
+def _preload_api_usage() -> bool:
+    """lifespan 预载 api_usage 并启动观察时钟+单写者线程。"""
+    global _api_usage_enqueue, _api_usage_flush
+    from ..observability.api_usage import (
+        enqueue_api_usage,
+        flush_api_usage,
+        start_observation,
+    )
+
+    _api_usage_enqueue = enqueue_api_usage
+    _api_usage_flush = flush_api_usage
+    return start_observation()
+
+
+# 后台重活空闲窗参数单源（预热 H片F）：插件激活/指标评估延后
+# （CA①）与对话链预热共用同一组 env 与默认值，绝不另造第二套。
+def _warmup_grace_seconds() -> float:
+    return env_clamped_float("JARVIS_WARMUP_GRACE_S", 10.0, 0.0,
+                             logger=logger)
+
+
+def _warmup_idle_delay_seconds() -> float:
+    return env_clamped_float("JARVIS_WARMUP_IDLE_DELAY_S", 120.0, 0.0,
+                             logger=logger)
+
+
+def _warmup_quiet_seconds() -> float:
+    return env_clamped_float("JARVIS_WARMUP_QUIET_S", 10.0, 0.0,
+                             logger=logger)
+
+
+def _warmup_max_defer_seconds() -> float:
+    return env_clamped_float("JARVIS_WARMUP_MAX_DEFER_S", 600.0, 0.0,
+                             logger=logger)
+
+
+def _warmup_deferral_enabled() -> bool:
+    return _warmup_grace_seconds() > 0 and _warmup_idle_delay_seconds() > 0
+
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _CONFIG_DIR = _PROJECT_ROOT / "config"
@@ -1637,12 +1693,61 @@ async def lifespan(app: FastAPI):
     # 零登记面流量时观察窗也如实走动（惰性建库曾致时钟永不启动，
     # 2026-12-20 分片 A 审计）。fail-open，失败只告警不阻断启动。
     try:
-        from ..observability.api_usage import start_observation
-
-        if not start_observation():
+        # holder 预载（CA③）：中间件只读 holder 入队，不内联 import。
+        if not _preload_api_usage():
             logger.warning("api usage observation clock failed to start")
     except Exception:  # noqa: BLE001 - 观察绝不阻断启动
         logger.warning("api usage observation start failed", exc_info=True)
+
+    # 后台重活空闲窗 gate（CA①）：插件激活与指标评估此前就绪前即起，
+    # 与首屏/登录//ui2/ 同窗争导入锁/GIL（Windows L04 点火者）。
+    # 现在与对话链预热共用同一空闲窗机制（首屏 grace + 最短推迟 +
+    # 请求静默 + 封顶放行，参数单源模块级 _warmup_*），并串行等
+    # 预热链收尾——同一时刻只有一条重导入链。关停即放弃（False）。
+    # 事件先于插件/指标线程创建，后段复用同一对象（关停置位能唤醒）。
+    if not hasattr(app.state, "first_screen_served"):
+        app.state.first_screen_served = threading.Event()
+    if not hasattr(app.state, "background_stop"):
+        app.state.background_stop = threading.Event()
+
+    def _wait_background_idle_window(stop_event, *, label: str) -> bool:
+        _lower_bg_thread_priority()
+        if not _warmup_deferral_enabled():
+            return not stop_event.is_set()
+        started = time.monotonic()
+        grace_deadline = started + _warmup_grace_seconds()
+        while not app.state.first_screen_served.is_set():
+            if stop_event.is_set():
+                return False
+            remaining = grace_deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            stop_event.wait(min(0.25, remaining))
+        if stop_event.wait(0.5):
+            return False
+        outcome = _wait_for_idle_window(
+            _get_request_activity(),
+            min_delay_seconds=_warmup_idle_delay_seconds(),
+            quiet_seconds=_warmup_quiet_seconds(),
+            max_defer_seconds=_warmup_max_defer_seconds(),
+            stop_event=stop_event,
+        )
+        logger.info(
+            "%s idle-window wait done: %s after %.1fs",
+            label, outcome, time.monotonic() - started,
+        )
+        if outcome == "stopped" or stop_event.is_set():
+            return False
+        warm_thread = getattr(app.state, "chat_warmup_thread", None)
+        if warm_thread is not None:
+            # 串行化：等预热重导入链收尾再跑本链；超时放行（低优先级
+            # + 让出兜底），预热卡死不能把插件/指标无限饿死。
+            _wait_for_bg_thread(
+                warm_thread,
+                stop_event=stop_event,
+                timeout_seconds=180.0 + _warmup_idle_delay_seconds(),
+            )
+        return not stop_event.is_set()
 
     # Initialize security managers
     from ..security.api_keys import get_api_key_manager as _get_key_mgr
@@ -2188,7 +2293,17 @@ async def lifespan(app: FastAPI):
         # realfix2-A：发现同步、激活后台。60 个盘上插件同步激活实测占
         # 冷启动 47.5s（240 次审计 fsync commit 串行堵在端口打开前）；
         # 后台激活语义不变，就绪不再等它，状态见 plugin_auto_start_status。
-        register_builtin_plugins(auto_start_background=True)
+        # CA①：后台线程不再就绪前即起连跑——先等预热同款空闲窗
+        # （gate），再逐个激活、插件间让出（默认 0.3s，与预热步间
+        # 让出同口径）；延后期间 status=pending+deferred 如实暴露。
+        register_builtin_plugins(
+            auto_start_background=True,
+            auto_start_gate=lambda: _wait_background_idle_window(
+                app.state.background_stop, label="plugin auto-start"),
+            auto_start_yield_seconds=env_clamped_float(
+                "JARVIS_PLUGIN_AUTO_START_YIELD_S", 0.3, 0.0,
+                logger=logger),
+        )
         logger.info("Built-in plugins registered (Apps surface enabled)")
     except Exception as _plugin_exc:  # noqa: BLE001 - loud, never crash boot
         logger.error(
@@ -2210,6 +2325,16 @@ async def lifespan(app: FastAPI):
         app.state.metrics_evaluator_stop = _metrics_stop
 
         def _metrics_evaluator() -> None:
+            # CA①：指标评估与插件激活同窗延后——先等预热同款空闲窗
+            # 再导入 prometheus/首轮评估，不与首屏/登录争导入锁/GIL；
+            # 延后期间 system-health 规则未评估（日志如实），封顶
+            # 放行保证最终启动，关停即放弃。
+            if not _wait_background_idle_window(
+                    _metrics_stop, label="metrics evaluator"):
+                logger.info(
+                    "metrics evaluator skipped: gateway shut down "
+                    "during idle-window wait")
+                return
             # 导入放在线程体内：prometheus_client 约为 0.5–1.1s，不能占用
             # 就绪前的 lifespan 时间；线程晚几百毫秒启动不影响 15s 评估节奏。
             try:
@@ -2246,7 +2371,8 @@ async def lifespan(app: FastAPI):
         _metrics_thread.start()
         app.state.metrics_evaluator_thread = _metrics_thread
         logger.info(
-            "Metrics evaluator loop started (15s interval; enabled system-health rules)"
+            "Metrics evaluator scheduled (idle-window deferred; "
+            "then 15s interval, enabled system-health rules)"
         )
     except Exception as _eval_start_exc:  # noqa: BLE001 - loud, never crash boot
         logger.error(
@@ -2487,10 +2613,7 @@ async def lifespan(app: FastAPI):
     # ``set()`` ``app.state.first_screen_served``，本线程等它，最多等
     # ``JARVIS_WARMUP_GRACE_S`` 秒（默认 10s，没有浏览器打开时兜底）。
     # 设为 0 恢复"就绪后立刻预热"的旧行为（用于 A/B）。
-    def _warmup_grace_seconds() -> float:
-        return env_clamped_float("JARVIS_WARMUP_GRACE_S", 10.0, 0.0,
-                                 logger=logger)
-
+    # 参数单源在模块级 _warmup_*（与插件/指标延后共用，CA①）。
     # H片F：首屏发出去还不够——E片串行化+步间让出后 L06 仍饿约
     # 2.3 分钟（run 50901734834），单条重导入链的步内长导入本身就
     # 够冻结事件循环。预热启动整体推迟到首屏后空闲窗：至少等
@@ -2498,21 +2621,6 @@ async def lifespan(app: FastAPI):
     # 与重导入抢 GIL/导入锁）且最近 JARVIS_WARMUP_QUIET_S（默认
     # 10s）无真实请求；持续有请求时 JARVIS_WARMUP_MAX_DEFER_S
     # （默认 600s）封顶放行。IDLE_DELAY=0 或 GRACE=0 恢复旧行为。
-    def _warmup_idle_delay_seconds() -> float:
-        return env_clamped_float("JARVIS_WARMUP_IDLE_DELAY_S", 120.0, 0.0,
-                                 logger=logger)
-
-    def _warmup_quiet_seconds() -> float:
-        return env_clamped_float("JARVIS_WARMUP_QUIET_S", 10.0, 0.0,
-                                 logger=logger)
-
-    def _warmup_max_defer_seconds() -> float:
-        return env_clamped_float("JARVIS_WARMUP_MAX_DEFER_S", 600.0, 0.0,
-                                 logger=logger)
-
-    def _warmup_deferral_enabled() -> bool:
-        return _warmup_grace_seconds() > 0 and _warmup_idle_delay_seconds() > 0
-
     def _start_local_scheduler() -> None:
         """在网关事件循环里托管本地排程器，并把失败如实上报。
 
@@ -2683,10 +2791,15 @@ async def lifespan(app: FastAPI):
     # 事件循环（旧代码就在这里抛出 no running event loop），所以把循环显式
     # 交给 HostedLocalScheduler.start(loop=...)。
     scheduler_loop = asyncio.get_running_loop()
-    app.state.first_screen_served = threading.Event()
-    # S3-5: 后台守护线程（例程 tick / 对话链预热）的关停信号，lifespan
-    # 关停段置位；置位后线程必须停手，不得再首触任何存储单例建库。
-    app.state.background_stop = threading.Event()
+    # first_screen_served / background_stop 已在插件/指标 gate 前
+    # 创建（CA①），此处复用同一对象：换新对象会让 gate 等的旧事件
+    # 永不置位、关停唤不醒延后线程。S3-5：background_stop 是后台
+    # 守护线程（例程 tick / 对话链预热）的关停信号，lifespan 关停段
+    # 置位；置位后线程必须停手，不得再首触任何存储单例建库。
+    if not hasattr(app.state, "first_screen_served"):
+        app.state.first_screen_served = threading.Event()
+    if not hasattr(app.state, "background_stop"):
+        app.state.background_stop = threading.Event()
     # 启动超时基准（含延后启动的宽限窗口）。线程若卡在导入/build 而不抛异常，
     # /v1/ready 会用这个截止时间把"启动中"转成"启动超时"。
     app.state.scheduler_start_timeout_s = _scheduler_start_timeout_seconds()
@@ -2993,6 +3106,16 @@ async def lifespan(app: FastAPI):
             _metrics_thread.join(timeout=5.0)
     except Exception:  # noqa: BLE001 - shutdown must never raise
         pass
+
+    # api_usage 关机 flush（CA③）：已入队记录全部落盘再走，
+    # 超时如实告警（pending 在 snapshot 暴露），不拖死关停。
+    try:
+        if _api_usage_flush is not None and not _api_usage_flush(timeout=5.0):
+            logger.warning(
+                "api usage flush timed out on shutdown; "
+                "pending writes may be lost")
+    except Exception:  # noqa: BLE001 - shutdown must never raise
+        logger.warning("api usage flush failed", exc_info=True)
 
     # 关闭本机证明通道；已发放但未消费的令牌随进程一起失效。
     try:
@@ -3398,14 +3521,11 @@ def get_app() -> FastAPI:
         trace_id = request.headers.get("X-Trace-ID", "")
         if trace_id:
             try:
-                import uuid
-
-                trace_id = str(uuid.UUID(trace_id))
+                trace_id = str(_uuid.UUID(trace_id))
             except (ValueError, AttributeError, TypeError):
                 trace_id = ""
         if not trace_id:
-            import uuid
-            trace_id = str(uuid.uuid4())
+            trace_id = str(_uuid.uuid4())
 
         # 必须落在 request.state：全局异常处理器（main.py 的
         # global_exception_handler）靠它把 500 响应和日志行串起来。此前它只
@@ -3417,11 +3537,10 @@ def get_app() -> FastAPI:
 
         # S3-1 资源让路：网关收到真实请求即机主活跃信号（近似口径，
         # 见 src/ai/resource_steward 的近似性标注）。触点只写内存时间
-        # 戳，开销可忽略；管家不可用时静默跳过，绝不影响请求本身。
+        # 戳（活动文件 touch 已节流），开销可忽略；顶层导入 holder
+        # 直调，绝不在事件循环上内联 import 等导入锁（CA③）。
         try:
-            from ..ai.resource_steward import note_owner_activity
-
-            note_owner_activity()
+            _note_owner_activity()
         except Exception:  # noqa: BLE001 - steward must never break requests
             pass
 
@@ -3467,16 +3586,19 @@ def get_app() -> FastAPI:
 
         # B-19/B-01/13/14/17 运行时调用观察：只记登记面路由模板计数
         # （不记原始路径/载荷/凭证），为观察后分批删积累零调用证据。
-        # 与上方 record_http_request 同点喂入，失败绝不影响请求。
-        try:
-            from ..observability.api_usage import record_api_usage
-
-            record_api_usage(
-                request.method, request.scope, response.status_code,
-                request.headers,
-            )
-        except Exception as exc:  # pragma: no cover - never fail a request
-            logger.warning(f"api usage observation failed: {exc}")
+        # CA③：holder 预载 + 有界队列单写者——事件循环上零内联
+        # import（等导入锁冻结全循环，L06 实证）、零 SQLite 写；
+        # holder 为 None（预载失败，启动段已告警）跳过，失败绝不
+        # 影响请求，丢弃由 store dropped 计数如实暴露。
+        _enqueue = _api_usage_enqueue
+        if _enqueue is not None:
+            try:
+                _enqueue(
+                    request.method, request.scope, response.status_code,
+                    request.headers,
+                )
+            except Exception as exc:  # pragma: no cover
+                logger.warning(f"api usage observation failed: {exc}")
 
         logger.info(
             f"{request.method} {request.url.path} "

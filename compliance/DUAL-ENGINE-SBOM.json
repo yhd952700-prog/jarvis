@@ -3426,6 +3426,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/office/invoice_fields.py Python judgement deleted (labelled-field acceptance with buyer/seller name truncation at a swallowed tax-id label, tax-id format gates, money-field acceptance, tax-rate acceptance, subtotal+tax vs total and tax-rate consistency warnings in legacy order, missing invoice-number warning, needs_review/auto_booked constants moved to TS sole authority; adapter probes in old order and extracts typed facts only (presence/truthiness booleans, format/consistency comparison booleans, probe error stages), invoice text, names, tax ids, amounts, rates and exception text never cross IPC and are refilled locally, regex extraction, Decimal cents conversion, float parsing and arithmetic comparison probes stay Python probe work, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-invoice-fields-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS invoice fields judgement preserved (labelled-field acceptance with buyer/seller name truncation, tax-id format gates, money/tax-rate acceptance, consistency warnings in legacy order, needs_review always true, auto_booked always false, old probe order; regex extraction, Decimal cents conversion, float parsing and arithmetic comparison probes stay Python probe work).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/invoice-fields-judgement.ts (IPC office.invoice_fields; Python adapter src/dual_engine/invoice_fields_judgement.py + src/office/invoice_fields.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-invoice-fields-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/intelligence/recommend_intent.py Python judgement deleted (rule_recommend reason selection, ranking order and cold-start flags (model_used always False), intent_gate keyword intent selection with high-risk/approval flags (permission_granted always False), emotion_triage priority bands and queue order (auto_replied always False, owner profiling refused), multimodal_manifest modality/engine-status acceptance, understood flags and completeness (fabricated always False) moved to TS sole authority; adapter probes in old order and extracts typed facts only (outcome enums, numeric values, comparison/truthiness booleans, probe error stages, codepoints, indices), space/item/message text, tags, refs and exception text never cross IPC and are refilled locally, _common coercions, lower-casing, arithmetic and equality comparison probes stay Python probe work, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-intel-recommend-intent-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS intel recommend-intent judgement preserved (rule_recommend reason selection, ranking order and cold-start flags (model_used always False), intent_gate keyword intent selection with high-risk/approval flags (permission_granted always False), emotion_triage priority bands and queue order (auto_replied always False, owner profiling refused), multimodal_manifest modality/engine-status acceptance, understood flags and completeness (fabricated always False), old probe order; _common coercions, lower-casing, arithmetic and equality comparison probes stay Python probe work).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/intel-recommend-intent-judgement.ts (IPC intel.recommend_intent; Python adapter src/dual_engine/intel_recommend_intent_judgement.py + src/intelligence/recommend_intent.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-intel-recommend-intent-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/intelligence/evaluate_plan.py Python judgement deleted (eval_verdict deterministic-check verdict and failed-check selection (judge score signal only), plan_validate sensitive-step/unknown-dependency/resource-over-cap/dependency-cycle problems in legacy order, topological order and valid flag (executed always False), clarification_policy action selection, conflict_scan sorted conflict groups and newest-source suggestion (auto_resolved always False) moved to TS sole authority; adapter probes in old order and extracts typed facts only (outcome enums, numeric values, comparison/truthiness booleans, probe error stages, codepoints, indices), space/check/step/record text, resource names and exception text never cross IPC and are refilled locally, _common coercions, repr/grouping, arithmetic and equality/ordering comparison probes stay Python probe work, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

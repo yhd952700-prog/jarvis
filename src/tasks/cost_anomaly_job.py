@@ -249,16 +249,23 @@ def _scan_and_pause(rows):
     return scan_and_pause(rows, actor="cost_anomaly_daily")
 
 
+def _cost_chain(now):
+    """slot + plan + job_key 三次判定批处理（同步，to_thread 用）。"""
+    slot, run_at = _next_slot(now)
+    plan = _judge("plan", {})
+    return slot, run_at, plan, _job_key(slot)
+
+
 async def cost_anomaly_daily(
     scheduler: LocalScheduler, **_: Any
 ) -> Dict[str, Any]:
     """跑一次成本异常扫描并自续排下一日（先排后跑，不断链）。"""
-    slot, run_at = _next_slot(scheduler.now())
-    plan = _judge("plan", {})
+    slot, run_at, plan, job_key = await asyncio.to_thread(
+        _cost_chain, scheduler.now())
     await scheduler.enqueue_async(
         plan["job"],
         run_at=run_at,
-        job_key=_job_key(slot),
+        job_key=job_key,
         payload={},
         priority=plan["priority"],
     )
@@ -311,7 +318,7 @@ async def cost_anomaly_daily(
     if ok:
         next_run_at, ok = probe(
             "isoformat", lambda: run_at.isoformat())
-    verdict = _judge("summary", params)
+    verdict = await asyncio.to_thread(_judge, "summary", params)
     _raise_verdict(verdict, sources)
     summary = {
         "tier": tier,

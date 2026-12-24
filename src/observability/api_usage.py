@@ -40,6 +40,7 @@ DB 不存在、起点无值、计数 0 行属「观察从未启动」，不是�
 """
 from __future__ import annotations
 
+import queue
 import sqlite3
 import threading
 import time
@@ -159,9 +160,19 @@ def _status_class(status_code: Any) -> str:
 
 
 class ApiUsageStore:
-    """登记面调用计数库（单写者：Python 网关）。"""
+    """登记面调用计数库（单写者：Python 网关）。
 
-    def __init__(self, db_path: Optional[str] = None) -> None:
+    写路径两条、同一把锁串行、每条记录恰好一次 INSERT（不双写）：
+    ``record`` 同步直写（直接调用方/测试语义不变）；``enqueue``
+    有界队列 + 单写者线程（网关 logging 中间件用，CA③）——事件
+    循环上只做路由模板分类与 put_nowait，SQLite INSERT+commit 与
+    头解析全在写者线程，慢盘/锁等待不再冻结全循环。队列满或写
+    失败计入 dropped 如实暴露（gate 随之无效），绝不静默丢；
+    ``flush`` 供关机与 snapshot 读前排空（read-your-writes）。
+    """
+
+    def __init__(self, db_path: Optional[str] = None,
+                 queue_maxsize: int = 1024) -> None:
         if db_path is None:
             from ..common.data_paths import resolve_store_path
 
@@ -175,6 +186,15 @@ class ApiUsageStore:
         self._lock = threading.Lock()
         self._conn: Optional[sqlite3.Connection] = None
         self._dropped = 0
+        self._dropped_lock = threading.Lock()
+        self._queue: "queue.Queue[Any]" = queue.Queue(
+            maxsize=max(1, int(queue_maxsize)))
+        self._writer_thread: Optional[threading.Thread] = None
+        self._writer_lock = threading.Lock()
+
+    def _note_dropped(self) -> None:
+        with self._dropped_lock:
+            self._dropped += 1
 
     def _connect(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -223,25 +243,27 @@ class ApiUsageStore:
 
         网关 lifespan 启动时调用，使零登记面流量时观察窗也如实走动；
         此前惰性建库（首个登记面请求/管理员读才建）致时钟永不启动。
+        同时预起单写者线程：首个登记面请求不在事件循环上现场建线程。
         fail-open：建库失败返回 False 并计 dropped，绝不阻断启动。
         """
         try:
             with self._lock:
                 self._connect()
-            return True
+            ok = True
         except Exception:
-            self._dropped += 1
-            return False
-
-    def record(self, method: Any, scope: Any, status_code: Any,
-               headers: Any = None) -> bool:
-        """记一次登记面调用；非登记面返回 False 且零写入。永不抛错。"""
+            self._note_dropped()
+            ok = False
         try:
-            route = (scope or {}).get("route")
-            template = getattr(route, "path", None)
-            info = classify_template(template)
-            if info is None:
-                return False
+            self._ensure_writer()
+        except Exception:
+            self._note_dropped()
+            ok = False
+        return ok
+
+    def _write_one(self, item: Any) -> bool:
+        """单条落盘（写者线程与同步 record 共用，同一把锁恰好一次）。"""
+        method, template, status_code, headers, info = item
+        try:
             now = time.time()
             with self._lock:
                 conn = self._connect()
@@ -256,8 +278,92 @@ class ApiUsageStore:
                 conn.commit()
             return True
         except Exception:
-            self._dropped += 1
+            self._note_dropped()
             return False
+
+    @staticmethod
+    def _classify(method: Any, scope: Any, status_code: Any,
+                  headers: Any) -> Optional[tuple]:
+        route = (scope or {}).get("route")
+        template = getattr(route, "path", None)
+        info = classify_template(template)
+        if info is None:
+            return None
+        # 头快照成对列表：写者线程晚些解析时不依赖请求对象存活，
+        # 原文仍只进 caller_class 粗分类、绝不落盘。
+        if headers is None:
+            snapshot_headers: Any = []
+        elif hasattr(headers, "items"):
+            snapshot_headers = list(headers.items())
+        else:
+            snapshot_headers = headers
+        return (method, template, status_code, snapshot_headers, info)
+
+    def record(self, method: Any, scope: Any, status_code: Any,
+               headers: Any = None) -> bool:
+        """同步记一次登记面调用；非登记面返回 False 且零写入。永不抛错。"""
+        try:
+            item = self._classify(method, scope, status_code, headers)
+        except Exception:
+            self._note_dropped()
+            return False
+        if item is None:
+            return False
+        return self._write_one(item)
+
+    def enqueue(self, method: Any, scope: Any, status_code: Any,
+                headers: Any = None) -> bool:
+        """异步记一次：只分类 + put_nowait，永不阻塞调用方（事件循环）。
+
+        非登记面返回 False 零入队；队列满返回 False 并计 dropped
+        （如实暴露、gate 随之无效），绝不静默丢、绝不等队列腾空。
+        """
+        try:
+            item = self._classify(method, scope, status_code, headers)
+            if item is None:
+                return False
+            self._ensure_writer()
+            self._queue.put_nowait(item)
+            return True
+        except queue.Full:
+            self._note_dropped()
+            return False
+        except Exception:
+            self._note_dropped()
+            return False
+
+    def _ensure_writer(self) -> None:
+        thread = self._writer_thread
+        if thread is not None and thread.is_alive():
+            return
+        with self._writer_lock:
+            thread = self._writer_thread
+            if thread is not None and thread.is_alive():
+                return
+            thread = threading.Thread(
+                target=self._writer_loop, name="api-usage-writer",
+                daemon=True)
+            thread.start()
+            self._writer_thread = thread
+
+    def _writer_loop(self) -> None:
+        while True:
+            item = self._queue.get()
+            try:
+                self._write_one(item)
+            except Exception:  # noqa: BLE001 - 写者绝不能死
+                self._note_dropped()
+            finally:
+                self._queue.task_done()
+
+    def flush(self, timeout: Optional[float] = None) -> bool:
+        """等队列排空（关机/snapshot 读前）；超时返回 False 如实。"""
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self._queue.unfinished_tasks:
+            if deadline is not None and time.monotonic() >= deadline:
+                return False
+            time.sleep(0.005)
+        return True
 
     def snapshot(
         self,
@@ -269,7 +375,10 @@ class ApiUsageStore:
         账本损坏 fail-closed（B28）：不抛错给管理员面、不把不可读
         读成零——observation_ledger_error 在位、零调用清单清空、
         每面 observation_gate 无效，删除门不得据此推进。
+        读前有界排空异步队列（read-your-writes）；排不空时
+        pending_writes 如实暴露未落盘条数，不把滞后读成零调用。
         """
+        self.flush(timeout=2.0)
         ledger_error: Optional[str] = None
         rows: List[Any] = []
         started: Optional[float] = None
@@ -376,6 +485,7 @@ class ApiUsageStore:
             "observation_days": (
                 round((now - started) / 86400.0, 3) if started else 0.0),
             "dropped_writes": self._dropped,
+            "pending_writes": self._queue.unfinished_tasks,
             "observation_ledger_error": ledger_error,
             "observation_persisted": (
                 ledger_error is None and Path(self.db_path).is_file()),
@@ -413,8 +523,20 @@ def get_store() -> ApiUsageStore:
 
 def record_api_usage(method: Any, scope: Any, status_code: Any,
                      headers: Any = None) -> bool:
-    """网关 logging_middleware 唯一喂入口（与 record_http_request 同点）。"""
+    """同步喂入口（直接调用方/测试）；中间件改走 enqueue_api_usage。"""
     return get_store().record(method, scope, status_code, headers)
+
+
+def enqueue_api_usage(method: Any, scope: Any, status_code: Any,
+                      headers: Any = None) -> bool:
+    """网关 logging_middleware 唯一喂入口（CA③）：有界队列单写者，
+    事件循环上零 SQLite、零内联 import（holder 预载本函数）。"""
+    return get_store().enqueue(method, scope, status_code, headers)
+
+
+def flush_api_usage(timeout: Optional[float] = 5.0) -> bool:
+    """关机排空：等已入队记录全部落盘，超时如实返回 False。"""
+    return get_store().flush(timeout=timeout)
 
 
 def start_observation() -> bool:

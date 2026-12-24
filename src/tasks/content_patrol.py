@@ -1077,6 +1077,12 @@ def content_patrol_job_key(run_at: datetime) -> str:
     return daily_job_key(CONTENT_PATROL_KEY_PREFIX, run_at)
 
 
+def _next_chain(now):
+    """next_run + job_key 两次判定批处理（同步，to_thread 用）。"""
+    run_at = next_content_patrol_run(now)
+    return run_at, content_patrol_job_key(run_at)
+
+
 async def execute_content_patrol(scheduler: Any, **payload: Any) -> Dict[str, Any]:
     """排程器处理器：跑一次巡检链路，跑完按日自续排下一天。"""
     record = await asyncio.to_thread(run_content_patrol)
@@ -1094,12 +1100,13 @@ async def execute_content_patrol(scheduler: Any, **payload: Any) -> Dict[str, An
             "scheduler_owner": scheduler.owner,
         },
     )
-    next_run_at = next_content_patrol_run(scheduler.now())
+    next_run_at, job_key = await asyncio.to_thread(
+        _next_chain, scheduler.now())
     # 自调度入队走工作线程（Wave 4 P1(a)），不用同步 enqueue 堵事件循环。
     await scheduler.enqueue_async(
         CONTENT_PATROL_JOB,
         run_at=next_run_at,
-        job_key=content_patrol_job_key(next_run_at),
+        job_key=job_key,
         payload={},
     )
     return {**record, "next_run_at": next_run_at.isoformat()}

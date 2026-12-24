@@ -57,6 +57,11 @@ ACTIVITY_FILE_ENV = "JARVIS_OWNER_ACTIVITY_FILE"
 _lock = threading.Lock()
 _last_owner_activity: Optional[float] = None
 _activity_file: Optional[Path] = None
+# 活动文件 touch 节流：note_owner_activity 被网关中间件每请求调用，
+# 文件系统操作不进请求热路径（CA③ 同类）；活跃窗 120s，30s 一触
+# 足够保鲜。内存时间戳仍每请求更新，不节流。
+_ACTIVITY_TOUCH_INTERVAL_SEC = 30.0
+_last_activity_touch: float = 0.0
 _cache: Optional[dict] = None
 _cache_at: float = 0.0
 _level: str = "normal"
@@ -66,12 +71,19 @@ _pending_count: int = 0
 
 def note_owner_activity() -> None:
     """记录一次机主活跃（触点）。永不抛异常。"""
-    global _last_owner_activity
+    global _last_owner_activity, _last_activity_touch
     try:
         now = time.time()
         with _lock:
             _last_owner_activity = now
             path = _activity_file
+            if path is not None and (
+                now - _last_activity_touch
+                < _ACTIVITY_TOUCH_INTERVAL_SEC
+            ):
+                path = None  # 节流窗内：内存戳已更新，不重复 touch
+            elif path is not None:
+                _last_activity_touch = now
         if path is not None:
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,9 +96,10 @@ def note_owner_activity() -> None:
 
 def set_activity_file(path) -> None:
     """指定机主活动文件（None 为取消）。也可用环境变量预先指定。"""
-    global _activity_file
+    global _activity_file, _last_activity_touch
     with _lock:
         _activity_file = Path(path) if path else None
+        _last_activity_touch = 0.0  # 新路径首触不被旧节流挡住
 
 
 def _activity_file_path() -> Optional[Path]:

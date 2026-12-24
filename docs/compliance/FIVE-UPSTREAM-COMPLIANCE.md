@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `50bb99114d66c88ecb867dc1941b7f76`, 192724 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c587e0b2ea93217e5f5c6ddf7f19111b`, 193965 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,29 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/invoice-fields-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC office.invoice_fields
+  under the global_legacy envelope (payload space_id/
+  invoice_fields_space_id cross-space claim
+  refused); JARVIS invoice-fields-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- sidecar/src/intel-recommend-intent-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC intel.recommend_intent
+  under the real Space envelope (global_legacy only for an
+  invalid Space claim; payload space_id/
+  intel_recommend_intent_space_id cross-space claim
+  refused); JARVIS intel-recommend-intent-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/intel-evaluate-plan-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5490,7 +5513,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b8bca73b0b263e31e27a8000e16e522f`, 486058 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `11aae774bc7ad0423d5afa40eaae3653`, 490096 bytes, verbatim)
 
 ````json
 {
@@ -10561,6 +10584,52 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated invoice fields verdict)",
+      "jarvis_path": "src/dual_engine/invoice_fields_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/invoice_fields_judgement.py",
+        "sidecar/src/invoice-fields-judgement.ts",
+        "src/office/invoice_fields.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 271st batch A (2026-12-24): labelled-field acceptance with buyer/seller name truncation at a swallowed tax-id label, tax-id format gates, money-field acceptance, tax-rate acceptance, subtotal+tax vs total and tax-rate consistency warnings in legacy order, missing invoice-number warning, needs_review always true and auto_booked always false moved to TS sole authority (IPC office.invoice_fields, global_legacy envelope); Python judgement deleted, adapter probes in old order with typed facts only, invoice text, names, tax ids, amounts, rates and exception text never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/invoice-fields-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/office/invoice_fields.py"
+      ],
+      "wiring_status": "wired default on: invoice fields judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated intel recommend-intent verdict)",
+      "jarvis_path": "src/dual_engine/intel_recommend_intent_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_recommend_intent_judgement.py",
+        "sidecar/src/intel-recommend-intent-judgement.ts",
+        "src/intelligence/recommend_intent.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 270th batch A (2026-12-24): rule_recommend reason selection, ranking order and cold-start flags (model_used always False), intent_gate keyword intent selection with high-risk/approval flags (permission_granted always False), emotion_triage priority bands and queue order (auto_replied always False, owner profiling refused), multimodal_manifest modality/engine-status acceptance, understood flags and completeness (fabricated always False) moved to TS sole authority sidecar/src/intel-recommend-intent-judgement.ts (IPC intel.recommend_intent, real Space envelope with global_legacy for invalid claims); Python judgement in src/intelligence/recommend_intent.py deleted, adapter probes in old order and extracts typed facts only (outcome enums, numeric values, comparison/truthiness booleans, probe error stages, codepoints, indices), space/item/message text, tags, refs and exception text never cross IPC and are refilled locally, _common coercions, lower-casing, arithmetic and equality comparison probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-recommend-intent-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intelligence/recommend_intent.py"
+      ],
+      "wiring_status": "wired default on: intel recommend-intent judgement"
     },
     {
       "dependencies_introduced": [],

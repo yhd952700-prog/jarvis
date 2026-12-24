@@ -127,12 +127,11 @@ def recovery_interval_seconds() -> int:
 # correlation id 由调用方传（本地链用 uuid），审计事件名逐字稳定。
 
 
-async def run_recovery_scan(
+def _run_recovery_scan_sync(
     older_than_seconds: float = 0.0,
     journal_path: Optional[str] = None,
     task_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Scan the execution journal for crashed, unfinished executions."""
     task_id = task_id or uuid.uuid4().hex
     journal = get_execution_journal(journal_path)
     try:
@@ -173,6 +172,24 @@ async def run_recovery_scan(
         task_id,
     )
     return payload
+
+
+async def run_recovery_scan(
+    older_than_seconds: float = 0.0,
+    journal_path: Optional[str] = None,
+    task_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Scan the execution journal for crashed, unfinished executions.
+
+    journal 同步扫描 + 审计在工作线程跑（CA：async handler 内
+    同步重活/判定不得占网关事件循环）；语义/异常不变。
+    """
+    return await asyncio.to_thread(
+        _run_recovery_scan_sync,
+        older_than_seconds=older_than_seconds,
+        journal_path=journal_path,
+        task_id=task_id,
+    )
 
 
 async def run_audit_reconciliation(
@@ -524,13 +541,26 @@ def _derive_next_daily(kind, now, target_date):
     return base
 
 
+def _recovery_chain(now, interval, slot):
+    """next_slot + 起点两次判定批处理（同步，to_thread 用）。"""
+    next_slot = _derive_next_slot(now, interval, slot)
+    return next_slot, recovery_slot_start(next_slot, interval)
+
+
+def _daily_chain(kind, now, target_date, job_key_fn):
+    """每日 next_run + job_key 两次判定批处理（同步，to_thread 用）。"""
+    run_at = _derive_next_daily(kind, now, target_date)
+    return run_at, job_key_fn(run_at)
+
+
 async def _enqueue_recovery_slot(
     scheduler: "LocalScheduler", slot: int, interval: int, run_at: datetime
 ) -> int:
+    job_key = await asyncio.to_thread(recovery_job_key, slot)
     return await scheduler.enqueue_async(
         RECOVERY_SCAN_JOB,
         run_at=run_at,
-        job_key=recovery_job_key(slot),
+        job_key=job_key,
         payload={"interval_seconds": interval, "slot": slot},
         reentrant=True,
         space_id=None,
@@ -557,9 +587,8 @@ async def recovery_scan_local(
         raise ValueError(
             f"interval_seconds must be >= {MIN_RECOVERY_INTERVAL_SECONDS}"
         )
-    now = scheduler.now()
-    next_slot = _derive_next_slot(now, interval, slot)
-    next_run_at = recovery_slot_start(next_slot, interval)
+    next_slot, next_run_at = await asyncio.to_thread(
+        _recovery_chain, scheduler.now(), interval, slot)
     await _enqueue_recovery_slot(scheduler, next_slot, interval, next_run_at)
     result = await run_recovery_scan(older_than_seconds=0.0)
     return {**result, "next_run_at": next_run_at.isoformat()}
@@ -578,12 +607,13 @@ async def audit_reconciliation_local(
     死亡至重启 seed（soak 2026-12-17 实证）。旧行 payload 无
     target_date 时退回 now 派生（原行为）。
     """
-    next_run_at = _derive_next_daily(
-        "audit", scheduler.now(), target_date)
+    next_run_at, job_key = await asyncio.to_thread(
+        _daily_chain, "audit", scheduler.now(), target_date,
+        audit_reconciliation_job_key)
     await scheduler.enqueue_async(
         AUDIT_RECONCILIATION_JOB,
         run_at=next_run_at,
-        job_key=audit_reconciliation_job_key(next_run_at),
+        job_key=job_key,
         payload={"target_date": next_run_at.date().isoformat()},
         reentrant=True,
         space_id=None,
@@ -603,12 +633,13 @@ async def redteam_selfcheck_local(
     修复任务进单一账本。安检自身 error 如实抛给排程器重试/死信，
     不冒充通过。
     """
-    next_run_at = _derive_next_daily(
-        "redteam", scheduler.now(), target_date)
+    next_run_at, job_key = await asyncio.to_thread(
+        _daily_chain, "redteam", scheduler.now(), target_date,
+        redteam_selfcheck_job_key)
     await scheduler.enqueue_async(
         REDTEAM_SELFCHECK_JOB,
         run_at=next_run_at,
-        job_key=redteam_selfcheck_job_key(next_run_at),
+        job_key=job_key,
         payload={"target_date": next_run_at.date().isoformat()},
         reentrant=True,
         space_id=None,

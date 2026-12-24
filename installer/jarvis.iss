@@ -4382,6 +4382,49 @@ begin
       '\\tuxguitar') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\Steinberg\Dorico 6') or
+    { 自酿与酒窖管理软件数据根精确同拒（第二百七十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\BeerSmith3（BeerSmith 配方、设备
+      档案、原料与自动备份）、
+      %APPDATA%\BeerTools Pro（BeerTools Pro
+      Library.rsd 自定义原料、设备、库存、水质
+      档案与风格）、%APPDATA%\brewtarget
+      （Brewtarget database.sqlite 配方与选项）与
+      %APPDATA%\winelib（WineLib 酒窖、品酒日志
+      与数据库）本身三面零覆盖——卸载递归删连带
+      删配方、档案、原料、库数据与酒窖记录，
+      再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\BeerSmith3') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\BeerTools Pro') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\brewtarget') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\winelib') or
+    { 交通仿真与行人疏散软件数据根精确同拒（第二百七十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Aimsun\Aimsun Next（Aimsun Next
+      表格视图配置与日志）、
+      %APPDATA%\PTV Vision\PTV Vissim 2026
+      （Vissim defaults.inpx 与 defaults.layx
+      默认值）、%APPDATA%\PTV Vision\PTV Visum 2023
+      （Visum licenses.data 许可缓存与用户数据）与
+      %APPDATA%\Pathfinder（Pathfinder.props
+      用户偏好）本身三面零覆盖——卸载递归删连带删
+      仿真设置、默认值、许可缓存与偏好，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Aimsun\Aimsun Next') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\PTV Vision\PTV Vissim 2026') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\PTV Vision\PTV Visum 2023') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Pathfinder') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6964,6 +7007,49 @@ begin
       '\\tuxguitar') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\Steinberg\Dorico 6') or
+    { 自酿与酒窖管理软件数据根精确同拒（第二百七十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\BeerSmith3（BeerSmith 配方、设备
+      档案、原料与自动备份）、
+      %APPDATA%\BeerTools Pro（BeerTools Pro
+      Library.rsd 自定义原料、设备、库存、水质
+      档案与风格）、%APPDATA%\brewtarget
+      （Brewtarget database.sqlite 配方与选项）与
+      %APPDATA%\winelib（WineLib 酒窖、品酒日志
+      与数据库）本身三面零覆盖——卸载递归删连带
+      删配方、档案、原料、库数据与酒窖记录，
+      再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\BeerSmith3') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\BeerTools Pro') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\brewtarget') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\winelib') or
+    { 交通仿真与行人疏散软件数据根精确同拒（第二百七十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Aimsun\Aimsun Next（Aimsun Next
+      表格视图配置与日志）、
+      %APPDATA%\PTV Vision\PTV Vissim 2026
+      （Vissim defaults.inpx 与 defaults.layx
+      默认值）、%APPDATA%\PTV Vision\PTV Visum 2023
+      （Visum licenses.data 许可缓存与用户数据）与
+      %APPDATA%\Pathfinder（Pathfinder.props
+      用户偏好）本身三面零覆盖——卸载递归删连带删
+      仿真设置、默认值、许可缓存与偏好，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Aimsun\Aimsun Next') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\PTV Vision\PTV Vissim 2026') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\PTV Vision\PTV Visum 2023') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Pathfinder') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

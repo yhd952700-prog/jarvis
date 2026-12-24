@@ -82,6 +82,8 @@ on:
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
       - "src/security/phishing.py"
+      - "src/office/invoice_fields.py"
+      - "src/intelligence/recommend_intent.py"
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
@@ -424,6 +426,8 @@ on:
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
       - "src/security/phishing.py"
+      - "src/office/invoice_fields.py"
+      - "src/intelligence/recommend_intent.py"
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
@@ -980,6 +984,8 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_invoice_fields.py \
+            tests/test_dual_engine_intel_recommend_intent.py \
             tests/test_dual_engine_intel_evaluate_plan.py \
             tests/test_dual_engine_context_budget.py \
             tests/test_dual_engine_intel_decision.py \

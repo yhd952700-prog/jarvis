@@ -334,6 +334,17 @@ async def _default_restarter(pump: Any) -> None:
 # --------------------------------------------------------------------------- #
 
 
+async def _call_maybe_async(fn, *args, **kwargs):
+    """同步扫描（内含判定 IPC/落盘）走工作线程，async 注入照常 await。
+
+    顺序与旧直调一致：逐个 await，不并发改状态；只是等待期间
+    不占网关事件循环（CA 续命者）。
+    """
+    if asyncio.iscoroutinefunction(fn):
+        return await fn(*args, **kwargs)
+    return await asyncio.to_thread(fn, *args, **kwargs)
+
+
 async def run_patrol_once(
     *,
     pumps: Optional[Dict[str, Any]] = None,
@@ -429,7 +440,8 @@ async def run_patrol_once(
             status = pump.status()
             bot_state = bots_state.setdefault(str(bot_id), {})
             space_id = getattr(pump, "space_id", None)
-            verdict = assess_pump(
+            verdict = await asyncio.to_thread(
+                assess_pump,
                 status,
                 queue_status,
                 estop_active=estop_active,
@@ -463,7 +475,8 @@ async def run_patrol_once(
 
             # ── 护栏判定（TS 核心） ──
             probation = probation_lookup(str(bot_id))
-            guard = _restart_guard(
+            guard = await asyncio.to_thread(
+                _restart_guard,
                 probation=probation,
                 bot_state=bot_state,
                 now=ts,
@@ -539,7 +552,9 @@ async def run_patrol_once(
     for goal in (goals if goals is not None else _collect_goals()):
         entry = {"goal_id": str(goal.get("goal_id") or goal.get("id") or "")}
         try:
-            verdict = assess_goal(goal, now=ts, stall_seconds=goal_stall_seconds, client=client)
+            verdict = await asyncio.to_thread(
+                assess_goal, goal, now=ts,
+                stall_seconds=goal_stall_seconds, client=client)
             entry.update(verdict)
             if verdict["verdict"] in ("overdue", "stalled"):
                 entry["action"] = "notified"
@@ -565,9 +580,8 @@ async def run_patrol_once(
     try:
         if radar_scan is None:
             from src.ai.opportunity_radar import scan_once as radar_scan
-        radar_out = radar_scan(goal_report=goal_report)
-        if asyncio.iscoroutine(radar_out):
-            radar_out = await radar_out
+        radar_out = await _call_maybe_async(
+            radar_scan, goal_report=goal_report)
         for key in radar_report:
             radar_report[key] = int(radar_out.get(key) or 0)
     except Exception:  # noqa: BLE001 - 雷达失败不拖垮巡检
@@ -583,9 +597,7 @@ async def run_patrol_once(
     try:
         if rss_poll is None:
             from src.ai.rss_monitor import poll_due as rss_poll
-        rss_out = rss_poll(now=now)
-        if asyncio.iscoroutine(rss_out):
-            rss_out = await rss_out
+        rss_out = await _call_maybe_async(rss_poll, now=now)
         for key in rss_report:
             rss_report[key] = int(rss_out.get(key) or 0)
     except Exception:  # noqa: BLE001 - RSS 拉取失败不拖垮巡检
@@ -601,9 +613,7 @@ async def run_patrol_once(
         if external_poll is None:
             from src.ai.external_requests import (
                 poll_followups as external_poll)
-        ext_out = external_poll(now=now)
-        if asyncio.iscoroutine(ext_out):
-            ext_out = await ext_out
+        ext_out = await _call_maybe_async(external_poll, now=now)
         for key in ext_report:
             ext_report[key] = int(ext_out.get(key) or 0)
     except Exception:  # noqa: BLE001 - 跟进提醒失败不拖垮巡检
@@ -620,9 +630,7 @@ async def run_patrol_once(
         if contract_poll is None:
             from src.ai.contract_expiry import (
                 poll_expiries as contract_poll)
-        ctr_out = contract_poll()
-        if asyncio.iscoroutine(ctr_out):
-            ctr_out = await ctr_out
+        ctr_out = await _call_maybe_async(contract_poll)
         for key in contract_report:
             contract_report[key] = int(ctr_out.get(key) or 0)
     except Exception:  # noqa: BLE001 - 到期提醒失败不拖垮巡检
