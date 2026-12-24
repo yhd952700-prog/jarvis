@@ -651,6 +651,13 @@ foreach ($path in @('/', '/ui2/')) {
         $problems += "$path 旧 ETag 请求 HTTP $($stale.status)（尝试 $script:LastHttpAttempts 次），未拿到真实响应不算验过"
     }
 }
+if ($problems.Count -gt 0) {
+    # 失败证据进 note（注解可达）：网关还活着吗、health 还答吗。
+    $hp = Invoke-Http -Url "$($script:Base)/v1/health" -TimeoutSec 10
+    $procs = @(Get-Process python,pythonw -ErrorAction SilentlyContinue)
+    $cpu = ($procs | ForEach-Object { "pid=$($_.Id),cpu=$([math]::Round($_.CPU,1))" }) -join ' '
+    $problems += "health HTTP $($hp.status)；python 进程 $($procs.Count) 个 $cpu"
+}
 if ($problems.Count -eq 0) {
     Add-Result 'L06-stale-html-cache' 'PASS' '/ 与 /ui2/ 均 no-store，旧 ETag 不换 304'
 } else {
