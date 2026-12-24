@@ -5319,6 +5319,69 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _iso_time_ts_core(monkeypatch):
+    """ISO-time judgement sole authority
+    is the TS core (dual251 A): inject the explicit
+    resident test transport so ISO-time
+    tests judge through
+    sidecar/src/iso-time-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.iso_time_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _artifacts_cli_ts_core(monkeypatch):
+    """Artifacts-CLI judgement sole authority
+    is the TS core (dual250 A): inject the explicit
+    resident test transport so artifacts-CLI
+    tests judge through
+    sidecar/src/artifacts-cli-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.artifacts_cli_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _search_tokens_ts_core(monkeypatch):
+    """Search-token judgement sole authority
+    is the TS core (dual249 A): inject the explicit
+    resident test transport so search-token
+    tests judge through
+    sidecar/src/search-tokens-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.search_tokens_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _correction_ts_core(monkeypatch):
     """Correction judgement sole authority
     is the TS core (dual248 A): inject the explicit

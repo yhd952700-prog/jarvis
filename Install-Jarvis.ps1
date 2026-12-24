@@ -1657,6 +1657,47 @@ function Assert-SafeInstallDir([string]$Path) {
   # 家装资产、库、模板与设置，再无恢复。精确相等
   # 即拒；专用子目录（Sweet Home 3D\JarvisData、
   # IMSI Design\JarvisData）与普通同名目录照常放行。
+  # 刻字裁切机软件数据根精确同拒（第二百四十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 248C 拒家装设计软件数据根，但刻字裁切机软件数据根
+  # %APPDATA%\com.aspexsoftware.Silhouette_Studio
+  # （Silhouette Studio 偏好/自定义材料设置）、
+  # %ProgramData%\com.aspexsoftware.
+  # Silhouette_Studio.8（本地设计库）、%APPDATA%\
+  # SignCut（SignCut Pro 1 裁切机设置）与 %APPDATA%\
+  # SignCut 2（SignCut Pro 2 裁切机设置）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删设计库、自定义材料、偏好与裁切
+  # 机设置，再无恢复。精确相等即拒；专用子目录
+  # （SignCut\JarvisData）与普通同名目录照常放行。
+  # 积木建模软件数据根精确同拒（第二百五十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 249C 拒刻字裁切机软件数据根，但积木建模软件数据根
+  # %LOCALAPPDATA%\Stud.io（BrickLink Studio 自定义
+  # 零件/装饰/调色板）、%LOCALAPPDATA%\Stud.io Backup
+  # （Studio 自定义零件与调色板备份）、%APPDATA%\LDCad
+  # （LDCad 配置/零件箱/脚本）与 %LOCALAPPDATA%\
+  # LPub3D Software\LPub3D（LPub3D 配置/零件库/渲染
+  # 设置）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删自定义零件、装饰、
+  # 调色板、配置、脚本、零件库与渲染设置，再无恢复。
+  # 精确相等即拒；专用子目录（Stud.io\JarvisData）与
+  # 普通同名目录照常放行。
+  # 剧本与长篇写作软件数据根精确同拒（第二百五十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 250C 拒积木建模软件数据根，但剧本与长篇写作软件
+  # 数据根 %APPDATA%\Final Draft（Final Draft 数据/
+  # 语言文件/剧本备份）、%APPDATA%\Fade In（Fade In
+  # 词典/模板/自动保存备份/快捷键映射）、
+  # %LOCALAPPDATA%\LiteratureAndLatte\Scrivener
+  # （Scrivener 项目模板/布局/编译设置/剧本格式/个人
+  # 词表/主题/自动备份）与 %LOCALAPPDATA%\Movie
+  # Magic Screenwriter（Movie Magic Screenwriter 设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删剧本备份、模板、布局、编译
+  # 与剧本格式设置、词典、词表、主题与设置，再无恢复。
+  # 精确相等即拒；专用子目录（Final Draft\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2105,7 +2146,19 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "eTeks\Sweet Home 3D" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Chief Architect Inc" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "IMSI Design" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "IMSI Design" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "IMSI Design" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "com.aspexsoftware.Silhouette_Studio" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "com.aspexsoftware.Silhouette_Studio.8" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SignCut" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SignCut 2" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Stud.io" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Stud.io Backup" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LDCad" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LPub3D Software\LPub3D" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Final Draft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Fade In" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LiteratureAndLatte\Scrivener" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movie Magic Screenwriter" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3810,6 +3863,47 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 家装资产、库、模板与设置，再无恢复。精确相等
   # 即拒；专用子目录（Sweet Home 3D\JarvisData、
   # IMSI Design\JarvisData）与普通同名目录照常放行。
+  # 刻字裁切机软件数据根精确同拒（第二百四十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 248C 拒家装设计软件数据根，但刻字裁切机软件数据根
+  # %APPDATA%\com.aspexsoftware.Silhouette_Studio
+  # （Silhouette Studio 偏好/自定义材料设置）、
+  # %ProgramData%\com.aspexsoftware.
+  # Silhouette_Studio.8（本地设计库）、%APPDATA%\
+  # SignCut（SignCut Pro 1 裁切机设置）与 %APPDATA%\
+  # SignCut 2（SignCut Pro 2 裁切机设置）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删设计库、自定义材料、偏好与裁切
+  # 机设置，再无恢复。精确相等即拒；专用子目录
+  # （SignCut\JarvisData）与普通同名目录照常放行。
+  # 积木建模软件数据根精确同拒（第二百五十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 249C 拒刻字裁切机软件数据根，但积木建模软件数据根
+  # %LOCALAPPDATA%\Stud.io（BrickLink Studio 自定义
+  # 零件/装饰/调色板）、%LOCALAPPDATA%\Stud.io Backup
+  # （Studio 自定义零件与调色板备份）、%APPDATA%\LDCad
+  # （LDCad 配置/零件箱/脚本）与 %LOCALAPPDATA%\
+  # LPub3D Software\LPub3D（LPub3D 配置/零件库/渲染
+  # 设置）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删自定义零件、装饰、
+  # 调色板、配置、脚本、零件库与渲染设置，再无恢复。
+  # 精确相等即拒；专用子目录（Stud.io\JarvisData）与
+  # 普通同名目录照常放行。
+  # 剧本与长篇写作软件数据根精确同拒（第二百五十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 250C 拒积木建模软件数据根，但剧本与长篇写作软件
+  # 数据根 %APPDATA%\Final Draft（Final Draft 数据/
+  # 语言文件/剧本备份）、%APPDATA%\Fade In（Fade In
+  # 词典/模板/自动保存备份/快捷键映射）、
+  # %LOCALAPPDATA%\LiteratureAndLatte\Scrivener
+  # （Scrivener 项目模板/布局/编译设置/剧本格式/个人
+  # 词表/主题/自动备份）与 %LOCALAPPDATA%\Movie
+  # Magic Screenwriter（Movie Magic Screenwriter 设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删剧本备份、模板、布局、编译
+  # 与剧本格式设置、词典、词表、主题与设置，再无恢复。
+  # 精确相等即拒；专用子目录（Final Draft\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4258,7 +4352,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "eTeks\Sweet Home 3D" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Chief Architect Inc" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "IMSI Design" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "IMSI Design" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "IMSI Design" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "com.aspexsoftware.Silhouette_Studio" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "com.aspexsoftware.Silhouette_Studio.8" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SignCut" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SignCut 2" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Stud.io" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Stud.io Backup" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LDCad" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LPub3D Software\LPub3D" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Final Draft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Fade In" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LiteratureAndLatte\Scrivener" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Movie Magic Screenwriter" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

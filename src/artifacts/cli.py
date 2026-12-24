@@ -11,6 +11,15 @@
 全局参数写在子命令之前：``python -m src.artifacts --db ... usage``。
 默认值与执行链保持一致（``default_index_path()`` / ``workspace_root()`` /
 ``JARVIS_WORKSPACE_ROOT`` 下的 journal），因此日常使用不需要显式传。
+
+判定唯一权威（双引擎 250A）：字节大小 dash 回落、工作区存在门、
+by-key 查/输出选择、file/usage/cleanup 输出分支、行字段形状、
+main 缺库/开库错误/命令分发/处理结果选择归 TS 核心
+``sidecar/src/artifacts-cli-judgement.ts``（IPC ``artifacts.cli``，
+global_legacy 信封）；Python 旧判定已删，本模块只按旧序探针
+（argparse、索引/报表调用、文件存在、真值/计数）提取 typed
+facts，路径/id/行文本/异常原文/展示串不进 IPC、本地回填。
+核心不可用 fail-closed，绝不本地猜分支。
 """
 
 from __future__ import annotations
@@ -26,6 +35,7 @@ from typing import Any, Dict, List, Optional
 from src.ai.workspace import resolve_in_workspace, workspace_root
 from src.common.byte_format import ByteFormatError, format_byte_size
 from src.common.text_table import render_text_table
+from src.dual_engine import artifacts_cli_judgement as _contract
 from src.dual_engine.computer import SidecarUnavailableError
 
 from .index import ArtifactIndex, default_index_path
@@ -38,20 +48,39 @@ from .report import (
 )
 
 
+def _judge(**params: Any) -> dict[str, Any]:
+    return _contract.judge("cli", _contract.GLOBAL_SPACE, params)
+
+
 # --------------------------------------------------------------------------- #
 # 排版
 # --------------------------------------------------------------------------- #
 def _fmt_bytes(value: Optional[int]) -> str:
     # 字节大小唯一权威 src.common.byte_format（rich）；坏值回既有 "-"
-    if value is None:
+    # dash/value/raise 选择归 TS 核心；格式化探针按旧序先行。
+    is_none = value is None
+    outcome = None
+    rendered = None
+    captured: BaseException | None = None
+    if not is_none:
+        try:
+            rendered = format_byte_size(
+                value, decimals=1, integer_bytes=True)
+            outcome = "ok"
+        except ByteFormatError:
+            outcome = "byte_error"
+        except BaseException as exc:  # noqa: BLE001 - TS 裁定后原样重抛
+            outcome = "other"
+            captured = exc
+    verdict = _judge(phase="fmt_bytes", is_none=is_none, outcome=outcome)
+    if verdict.get("action") == "dash":
         return "-"
-    try:
-        return format_byte_size(value, decimals=1, integer_bytes=True)
-    except ByteFormatError:
-        return "-"
+    if verdict.get("action") == "raise" and captured is not None:
+        raise captured
+    return rendered
 
 
-def _emit_json(payload: Dict[str, Any]) -> None:
+def _emit_json(payload: dict[str, Any]) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
 
 
@@ -132,7 +161,18 @@ def _resolve_workspace(args: argparse.Namespace) -> str:
     """返回真实存在的绝对工作区根；不存在就抛 ``ValueError`` 交给上层提示。"""
     raw = args.workspace or workspace_root()
     real = os.path.realpath(os.path.abspath(raw))
-    if not os.path.isdir(real):
+    captured: BaseException | None = None
+    is_dir = False
+    try:
+        is_dir = bool(os.path.isdir(real))
+    except BaseException as exc:  # noqa: BLE001 - TS 裁定后原样重抛
+        captured = exc
+    verdict = _judge(
+        phase="resolve_workspace", is_dir=is_dir,
+        error_source="is_dir" if captured is not None else None)
+    if verdict.get("action") == "raise" and captured is not None:
+        raise captured
+    if verdict.get("action") == "raise_workspace":
         raise ValueError(
             f"工作区不存在：{real}（用 --workspace 指定一个已存在的目录，"
             "或设置 JARVIS_WORKSPACE_ROOT）"
@@ -143,41 +183,60 @@ def _resolve_workspace(args: argparse.Namespace) -> str:
 # --------------------------------------------------------------------------- #
 # 各子命令
 # --------------------------------------------------------------------------- #
-def _state_row(state: FileState) -> List[str]:
-    return [
-        state.path,
-        str(state.record.version),
-        _fmt_bytes(state.size),
-        state.record.recorded_at,
-        status_label(state.status),
-        state.record.task_name or "-",
-    ]
+def _row(kind: str, values: dict[str, Any]) -> list[str]:
+    fields = _judge(phase="row_fields", kind=kind).get("fields") or []
+    return [values[field] for field in fields]
 
 
-def _history_row(state: FileState) -> List[str]:
-    return [
-        state.path,
-        str(state.record.version),
-        _fmt_bytes(state.size),
-        state.record.recorded_at,
-        status_label(state.status),
-        state.record.execution_id or "-",
-        state.record.task_name or "-",
-    ]
+def _state_row(state: FileState) -> list[str]:
+    return _row("state", {
+        "path": state.path,
+        "version": str(state.record.version),
+        "size": _fmt_bytes(state.size),
+        "recorded_at": state.record.recorded_at,
+        "status": status_label(state.status),
+        "task": state.record.task_name or "-",
+    })
+
+
+def _history_row(state: FileState) -> list[str]:
+    return _row("history", {
+        "path": state.path,
+        "version": str(state.record.version),
+        "size": _fmt_bytes(state.size),
+        "recorded_at": state.record.recorded_at,
+        "status": status_label(state.status),
+        "execution": state.record.execution_id or "-",
+        "task": state.record.task_name or "-",
+    })
+
+
+_BY_KEY_TEXT = {
+    "execution_empty": "执行 {key} 没有产物记录。",
+    "execution_title": "执行 {key}：{count} 个产物",
+    "goal_empty": "目标 {key} 没有产物记录。",
+    "goal_title": "目标 {key}：{count} 个产物",
+}
 
 
 def _cmd_by_key(index: ArtifactIndex, args: argparse.Namespace, *,
-                command: str, key_attr: str, lookup: str,
-                empty_text: str, title_text: str) -> int:
-    """execution/goal 唯一判定（backend-five25）：按 key 查记录、
-    JSON/文本两路输出，此前两子命令逐字复制。"""
+                kind: str) -> int:
+    """execution/goal 判定归 TS 核心；探针按旧序：key、lookup、states。"""
+    spec = _judge(phase="by_key_kind", kind=kind)
+    command = spec["command"]
+    key_attr = spec["key_attr"]
     key = getattr(args, key_attr)
-    records = getattr(index, lookup)(
-        key, latest_only=not args.all_versions
+    lookup = _judge(
+        phase="by_key_lookup", all_versions=bool(args.all_versions))
+    records = getattr(index, spec["lookup"])(
+        key, latest_only=lookup["latest_only"]
     )
     states = states_for_records(index, records)
-
-    if args.as_json:
+    verdict = _judge(
+        phase="by_key_output", as_json=bool(args.as_json),
+        count=len(states))
+    action = verdict.get("action")
+    if action == "json":
         _emit_json(
             {
                 "command": command,
@@ -187,11 +246,11 @@ def _cmd_by_key(index: ArtifactIndex, args: argparse.Namespace, *,
             }
         )
         return 0
-
-    if not states:
-        print(empty_text.format(key=key))
+    if action == "empty":
+        print(_BY_KEY_TEXT[spec["empty_id"]].format(key=key))
         return 0
-    print(title_text.format(key=key, count=len(states)))
+    print(_BY_KEY_TEXT[spec["title_id"]].format(
+        key=key, count=len(states)))
     print(
         render_text_table(
             ["路径", "版本", "大小", "写入时间", "状态", "任务"],
@@ -202,21 +261,11 @@ def _cmd_by_key(index: ArtifactIndex, args: argparse.Namespace, *,
 
 
 def _cmd_execution(index: ArtifactIndex, args: argparse.Namespace) -> int:
-    return _cmd_by_key(
-        index, args, command="execution", key_attr="execution_id",
-        lookup="artifacts_for_execution",
-        empty_text="执行 {key} 没有产物记录。",
-        title_text="执行 {key}：{count} 个产物",
-    )
+    return _cmd_by_key(index, args, kind="execution")
 
 
 def _cmd_goal(index: ArtifactIndex, args: argparse.Namespace) -> int:
-    return _cmd_by_key(
-        index, args, command="goal", key_attr="goal_id",
-        lookup="artifacts_for_goal",
-        empty_text="目标 {key} 没有产物记录。",
-        title_text="目标 {key}：{count} 个产物",
-    )
+    return _cmd_by_key(index, args, kind="goal")
 
 
 def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
@@ -229,8 +278,13 @@ def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
     rel = os.path.relpath(abs_path, ws).replace(os.sep, "/")
     exists = os.path.exists(abs_path)
     latest_state = states[0] if states else None
+    verdict = _judge(
+        phase="file_output", as_json=bool(args.as_json),
+        count=len(states), history=None,
+        executions_count=len(executions))
+    action = verdict.get("action")
 
-    if args.as_json:
+    if action == "json":
         _emit_json(
             {
                 "command": "file",
@@ -245,7 +299,7 @@ def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
         )
         return 0
 
-    if not states:
+    if action == "empty":
         print(
             f"文件 {rel}：索引中没有写入记录；磁盘上"
             f"{'存在' if exists else '不存在'}。"
@@ -257,29 +311,32 @@ def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
         f"文件 {rel}：当前{status_label(latest.status)}，"
         f"共 {len(states)} 条写入记录。"
     )
+    history_verdict = _judge(
+        phase="file_history", history=bool(args.history),
+        count=len(states))
     print(
         render_text_table(
             ["路径", "版本", "大小", "写入时间", "状态", "执行", "任务"],
-            [_history_row(state) for state in states[:1]] if not args.history else
-            [_history_row(state) for state in states],
+            [_history_row(state)
+             for state in states[:history_verdict["history_count"]]],
         )
     )
 
-    if executions:
+    if verdict.get("executions_branch"):
         print()
         print("写过这个文件的执行：")
         print(
             render_text_table(
                 ["执行", "目标", "首次写入", "最近写入", "最高版本", "任务"],
                 [
-                    [
-                        item["execution_id"] or "-",
-                        item["goal_id"] or "-",
-                        item["first_seen"] or "-",
-                        item["last_seen"] or "-",
-                        str(item["max_version"]),
-                        "、".join(item["task_names"]) or "-",
-                    ]
+                    _row("execution", {
+                        "execution_id": item["execution_id"] or "-",
+                        "goal_id": item["goal_id"] or "-",
+                        "first_seen": item["first_seen"] or "-",
+                        "last_seen": item["last_seen"] or "-",
+                        "max_version": str(item["max_version"]),
+                        "task_names": "、".join(item["task_names"]) or "-",
+                    })
                     for item in executions
                 ],
             )
@@ -293,8 +350,13 @@ def _cmd_file(index: ArtifactIndex, args: argparse.Namespace) -> int:
 def _cmd_usage(index: ArtifactIndex, args: argparse.Namespace) -> int:
     ws = _resolve_workspace(args)
     summary = usage(index, ws, top=args.top)
+    verdict = _judge(
+        phase="usage_output", as_json=bool(args.as_json),
+        directories_count=len(summary.directories),
+        largest_count=len(summary.largest))
+    action = verdict.get("action")
 
-    if args.as_json:
+    if action == "json":
         payload = {"command": "usage", "top": args.top}
         payload.update(summary.as_dict())
         _emit_json(payload)
@@ -309,7 +371,7 @@ def _cmd_usage(index: ArtifactIndex, args: argparse.Namespace) -> int:
         f"{summary.missing_records} 个路径已不在盘上"
     )
 
-    if not summary.directories:
+    if action == "no_directories":
         print("索引里还没有落在盘上的产物。")
         return 0
 
@@ -319,26 +381,30 @@ def _cmd_usage(index: ArtifactIndex, args: argparse.Namespace) -> int:
         render_text_table(
             ["目录", "文件数", "大小"],
             [
-                [entry.directory, str(entry.files), _fmt_bytes(entry.bytes)]
+                _row("directory", {
+                    "directory": entry.directory,
+                    "files": str(entry.files),
+                    "bytes": _fmt_bytes(entry.bytes),
+                })
                 for entry in summary.directories
             ],
         )
     )
 
-    if summary.largest:
+    if action == "directories_largest":
         print()
         print(f"最大的 {len(summary.largest)} 个产物：")
         print(
             render_text_table(
                 ["路径", "大小", "版本", "写入时间", "状态"],
                 [
-                    [
-                        state.path,
-                        _fmt_bytes(state.size),
-                        str(state.record.version),
-                        state.record.recorded_at,
-                        status_label(state.status),
-                    ]
+                    _row("largest", {
+                        "path": state.path,
+                        "size": _fmt_bytes(state.size),
+                        "version": str(state.record.version),
+                        "recorded_at": state.record.recorded_at,
+                        "status": status_label(state.status),
+                    })
                     for state in summary.largest
                 ],
             )
@@ -364,7 +430,12 @@ def _cmd_cleanup(index: ArtifactIndex, args: argparse.Namespace) -> int:
         if journal is not None:
             journal.close()
 
-    if args.as_json:
+    verdict = _judge(
+        phase="cleanup_output", as_json=bool(args.as_json),
+        count=len(suggestions), journal_present=journal is not None)
+    action = verdict.get("action")
+
+    if action == "json":
         _emit_json(
             {
                 "command": "cleanup",
@@ -377,14 +448,14 @@ def _cmd_cleanup(index: ArtifactIndex, args: argparse.Namespace) -> int:
         )
         return 0
 
-    if not suggestions:
-        if journal is None:
+    if action == "empty":
+        if verdict.get("journal_note"):
             print("（未找到执行 journal，因此跳过「失败执行留下的产物」判定）")
         print("没有发现可清理项。")
         return 0
 
     print(f"清理建议（工作区：{ws}）")
-    if journal is None:
+    if verdict.get("journal_note"):
         print("（未找到执行 journal，因此跳过「失败执行留下的产物」判定）")
     print()
     for item in suggestions:
@@ -405,8 +476,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
 
     db_path = args.db or default_index_path()
-    if not os.path.exists(db_path):
-        if args.as_json:
+    captured: BaseException | None = None
+    exists = False
+    try:
+        exists = bool(os.path.exists(db_path))
+    except BaseException as exc:  # noqa: BLE001 - TS 裁定后原样重抛
+        captured = exc
+    verdict = _judge(
+        phase="main_db", exists=exists,
+        error_source="exists" if captured is not None else None)
+    if verdict.get("action") == "raise" and captured is not None:
+        raise captured
+    if verdict.get("action") == "missing":
+        missing = _judge(
+            phase="main_missing", as_json=bool(args.as_json))
+        if missing.get("action") == "missing_json":
             _emit_json(
                 {
                     "command": args.command,
@@ -422,30 +506,62 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         return 0
 
+    captured = None
+    index = None
+    outcome = "ok"
     try:
         index = ArtifactIndex(db_path)
     except sqlite3.DatabaseError as exc:
-        print(f"索引库无法打开：{db_path}（{exc}）", file=sys.stderr)
+        outcome = "database_error"
+        captured = exc
+    except BaseException as exc:  # noqa: BLE001 - TS 裁定后原样重抛
+        outcome = "other"
+        captured = exc
+    verdict = _judge(phase="main_open", outcome=outcome)
+    if verdict.get("action") == "return_one":
+        print(f"索引库无法打开：{db_path}（{captured}）", file=sys.stderr)
         return 1
+    if verdict.get("action") == "raise" and captured is not None:
+        raise captured
 
     try:
-        if args.command == "execution":
-            return _cmd_execution(index, args)
-        if args.command == "file":
-            return _cmd_file(index, args)
-        if args.command == "goal":
-            return _cmd_goal(index, args)
-        if args.command == "usage":
-            return _cmd_usage(index, args)
-        if args.command == "cleanup":
-            return _cmd_cleanup(index, args)
-    except (ValueError, sqlite3.DatabaseError, SidecarUnavailableError) as exc:
-        print(f"错误：{exc}", file=sys.stderr)
-        return 2
+        dispatch = _judge(
+            phase="main_dispatch",
+            eq_execution=args.command == "execution",
+            eq_file=args.command == "file",
+            eq_goal=args.command == "goal",
+            eq_usage=args.command == "usage",
+            eq_cleanup=args.command == "cleanup")
+        handler = dispatch.get("handler")
+        if dispatch.get("action") == "return_two":
+            return 2
+        handlers = {
+            "execution": _cmd_execution,
+            "file": _cmd_file,
+            "goal": _cmd_goal,
+            "usage": _cmd_usage,
+            "cleanup": _cmd_cleanup,
+        }
+        result = None
+        captured = None
+        try:
+            result = handlers[handler](index, args)
+        except BaseException as exc:  # noqa: BLE001 - TS 裁定后原样重抛
+            captured = exc
+        outcome_verdict = _judge(
+            phase="main_outcome", has_exc=captured is not None,
+            is_value=isinstance(captured, ValueError),
+            is_database=isinstance(captured, sqlite3.DatabaseError),
+            is_sidecar=isinstance(captured, SidecarUnavailableError))
+        if outcome_verdict.get("action") == "return_two":
+            print(f"错误：{captured}", file=sys.stderr)
+            return 2
+        if outcome_verdict.get("action") == "raise" \
+                and captured is not None:
+            raise captured
+        return result
     finally:
         index.close()
-
-    return 2
 
 
 if __name__ == "__main__":

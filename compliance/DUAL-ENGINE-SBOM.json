@@ -3712,6 +3712,50 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/common/iso_time.py Python judgement deleted (ISO-time verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, timestamp text/parsed datetime/epoch/exception text never cross IPC, dateutil isoparse stays Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-iso-time-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS ISO-time judgement preserved (parse gate, order-key oldest collapse and naive-as-UTC stamp, or-none empty/ValueError collapse and optional UTC stamp, old short-circuit order; dateutil isoparse stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/iso-time-judgement.ts (IPC iso.time; Python adapter src/dual_engine/iso_time_judgement.py + src/common/iso_time.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-iso-time-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/artifacts/cli.py Python judgement deleted (artifacts-CLI verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, paths/ids/row text/exception text/display strings never cross IPC, argparse/SQLite index/report aggregation/table rendering/printing stays Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-artifacts-cli-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS artifacts-CLI judgement preserved (byte-size dash fallback, workspace gate, by-key lookup/output selection, file/usage/cleanup output branches, row field shapes, main missing-db/open-error/dispatch/handler-outcome selection, old short-circuit order; argparse/SQLite index/report aggregation/table rendering/printing stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/artifacts-cli-judgement.ts (IPC artifacts.cli; Python adapter src/dual_engine/artifacts_cli_judgement.py + src/artifacts/cli.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-artifacts-cli-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/common/search_tokens.py Python judgement deleted (search-token verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, text/tokens/exception text/reprs/display strings never cross IPC, NFC normalization/lowercasing/regex character classification stays Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-search-tokens-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS search-token judgement preserved (token-run boundaries for no-space-script bigram runs vs word runs, run expansion to overlapping bigrams, query limit gate/dedupe/limit stop, old short-circuit order; NFC normalization/lowercasing/regex character classification stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/search-tokens-judgement.ts (IPC search.tokens; Python adapter src/dual_engine/search_tokens_judgement.py + src/common/search_tokens.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-search-tokens-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},{
     "delete_old": "src/intelligence/correction.py Python judgement deleted (correction verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, Space/action/failure-class/experience text/exception text/reprs/display strings never cross IPC, ledger storage/id counter stays Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

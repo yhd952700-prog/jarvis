@@ -2063,6 +2063,55 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R7\IMSI Design"
     StrCpy $R0 1
   ${EndIf}
+  ; 刻字裁切机软件数据根精确同拒（第二百四十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\com.aspexsoftware.Silhouette_Studio（偏好/
+  ; 自定义材料设置）、$R7\com.aspexsoftware.
+  ; Silhouette_Studio.8（本地设计库）、$R3\SignCut
+  ; （Pro 1 裁切机设置）与 $R3\SignCut 2（Pro 2
+  ; 裁切机设置）本身三面零覆盖——卸载 RMDir /r 连带
+  ; 删设计库、自定义材料、偏好与裁切机设置，再无
+  ; 恢复。精确相等即拒；专用子目录照常放行。环境根
+  ; 空串不误拒。
+  ${If} ${DIR} == "$R3\com.aspexsoftware.Silhouette_Studio"
+  ${OrIf} ${DIR} == "$R7\com.aspexsoftware.Silhouette_Studio.8"
+  ${OrIf} ${DIR} == "$R3\SignCut"
+  ${OrIf} ${DIR} == "$R3\SignCut 2"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 积木建模软件数据根精确同拒（第二百五十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\Stud.io（自定义零件/装饰/调色板）、
+  ; $R4\Stud.io Backup（自定义零件与调色板备份）、
+  ; $R3\LDCad（配置/零件箱/脚本）与
+  ; $R4\LPub3D Software\LPub3D（配置/零件库/渲染
+  ; 设置）本身三面零覆盖——卸载 RMDir /r 连带删自
+  ; 定义零件、装饰、调色板、配置、脚本、零件库与
+  ; 渲染设置，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\Stud.io"
+  ${OrIf} ${DIR} == "$R4\Stud.io Backup"
+  ${OrIf} ${DIR} == "$R3\LDCad"
+  ${OrIf} ${DIR} == "$R4\LPub3D Software\LPub3D"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 剧本与长篇写作软件数据根精确同拒（第二百五十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Final Draft（数据/语言文件/剧本备份）、
+  ; $R3\Fade In（词典/模板/自动保存备份/快捷键
+  ; 映射）、$R4\LiteratureAndLatte\Scrivener
+  ; （项目模板/布局/编译设置/剧本格式/个人词表/主题/
+  ; 自动备份）与 $R4\Movie Magic Screenwriter
+  ; （设置）本身三面零覆盖——卸载 RMDir /r 连带删剧
+  ; 本备份、模板、布局、编译与剧本格式设置、词典、
+  ; 词表、主题与设置，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Final Draft"
+  ${OrIf} ${DIR} == "$R3\Fade In"
+  ${OrIf} ${DIR} == "$R4\LiteratureAndLatte\Scrivener"
+  ${OrIf} ${DIR} == "$R4\Movie Magic Screenwriter"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

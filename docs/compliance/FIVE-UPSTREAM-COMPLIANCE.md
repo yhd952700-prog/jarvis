@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0a532ff1f5b672e715ef7080d34c7720`, 180420 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `f0548ea626d7c16879f184bf38223be4`, 182233 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,45 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/iso-time-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC iso.time
+  under the global_legacy envelope (legacy API carries no
+  Space claim; payload
+  space_id/iso_time_space_id cross-space claim
+  refused); JARVIS iso-time-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/artifacts-cli-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC artifacts.cli
+  under the global_legacy envelope (legacy API carries no
+  Space claim; payload
+  space_id/artifacts_cli_space_id cross-space claim
+  refused); JARVIS artifacts-cli-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/search-tokens-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC search.tokens
+  under the global_legacy envelope (legacy API carries no
+  Space claim; payload
+  space_id/search_tokens_space_id cross-space claim
+  refused); JARVIS search-tokens-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/correction-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5248,7 +5287,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `90d77d1e63d47d3ad409434ecbccb6f0`, 441575 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `df13ec551a62581f92b73d4103803238`, 447549 bytes, verbatim)
 
 ````json
 {
@@ -10319,6 +10358,75 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated ISO-time verdict)",
+          "jarvis_path": "src/dual_engine/iso_time_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/iso_time_judgement.py",
+                "sidecar/src/iso-time-judgement.ts",
+                "src/common/iso_time.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 251st batch A (2026-12-23): ISO-time verdicts (parse gate, order-key oldest collapse and naive-as-UTC stamp, or-none empty/ValueError collapse and optional UTC stamp) moved to TS sole authority sidecar/src/iso-time-judgement.ts (IPC iso.time, global_legacy envelope, legacy API carries no Space claim); Python judgement in src/common/iso_time.py deleted, adapter probes in old order and extracts typed facts only (booleans, probe error kind/source), timestamp text/parsed datetime/epoch/exception text never cross IPC and are refilled locally, dateutil isoparse stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/iso-time-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/iso_time.py"
+          ],
+          "wiring_status": "wired default on: ISO-time judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated artifacts-CLI verdict)",
+          "jarvis_path": "src/dual_engine/artifacts_cli_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/artifacts_cli_judgement.py",
+                "sidecar/src/artifacts-cli-judgement.ts",
+                "src/artifacts/cli.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 250th batch A (2026-12-23): artifacts-CLI verdicts (byte-size dash fallback, workspace gate, by-key lookup/output selection, file/usage/cleanup output branches, row field shapes, main missing-db/open-error/dispatch/handler-outcome selection) moved to TS sole authority sidecar/src/artifacts-cli-judgement.ts (IPC artifacts.cli, global_legacy envelope, legacy API carries no Space claim); Python judgement in src/artifacts/cli.py deleted, adapter probes in old order and extracts typed facts only (truthiness/equality booleans, counts, probe error sources), paths/ids/row text/exception text/display strings never cross IPC and are refilled locally, argparse/SQLite index/report aggregation/table rendering/printing stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/artifacts-cli-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/artifacts/cli.py"
+          ],
+          "wiring_status": "wired default on: artifacts-CLI judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated search-token verdict)",
+          "jarvis_path": "src/dual_engine/search_tokens_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/search_tokens_judgement.py",
+                "sidecar/src/search-tokens-judgement.ts",
+                "src/common/search_tokens.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 249th batch A (2026-12-23): search-token verdicts (token-run boundaries for no-space-script bigram runs vs word runs, run expansion to overlapping bigrams, query limit gate/dedupe/limit stop) moved to TS sole authority sidecar/src/search-tokens-judgement.ts (IPC search.tokens, global_legacy envelope, legacy API carries no Space claim); Python judgement in src/common/search_tokens.py deleted, adapter probes in old order and extracts typed facts only (per-character script/category class codes, truthiness/equality booleans, counts, probe error sources), text/tokens/exception text/reprs/display strings never cross IPC and are refilled locally, NFC normalization/lowercasing/regex character classification stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/search-tokens-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/search_tokens.py"
+          ],
+          "wiring_status": "wired default on: search-token judgement"
     },
     {
           "dependencies_introduced": [],

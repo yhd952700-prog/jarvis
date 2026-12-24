@@ -1,4 +1,4 @@
-"""ISO8601 时间解析唯一权威（python-dateutil，全球扩展第十二批分片 A）。
+"""ISO8601 时间解析唯一权威（python-dateutil 探针 + TS 判定）。
 
 旧面是 src 内 24 处手写 ``replace("Z", "+00:00")`` +
 ``datetime.fromisoformat``（19 个文件各写一份）。实测旧面两类缺陷：
@@ -9,11 +9,18 @@
 - ``replace`` 是全串替换而非后缀限定，口径靠每处手写自觉，
   24 份拷贝无单一判定点。
 
-本模块是全仓唯一的「ISO8601 字符串 -> datetime」出口，判定写死：
+判定（parse 门、order-key 最旧塌缩与 naive 按 UTC、or-none
+空/ValueError 塌缩与可选 UTC 盖章）唯一权威在 TS 核
+``sidecar/src/iso-time-judgement.ts``（dual251 A，IPC ``iso.time``，
+global_legacy 信封）；本模块只留薄适配：按旧序探针（isinstance、
+strip 空、dateutil ``isoparse`` 尝试、tzinfo、truthiness/str()
+强制），typed facts 进 IPC，时间戳原文/解析结果/epoch/异常原文
+不进 IPC、本地回填，核心不可用 fail-closed。解析本身仍归
+dateutil（已直接声明 >=2.9.0,<3.0.0、锁 2.9.0.post0、BSD-3-Clause）。
 
-1. 去首尾空白后走 ``dateutil.parser.isoparse``（python-dateutil
-   已直接声明 >=2.9.0,<3.0.0、锁 2.9.0.post0、BSD-3-Clause，
-   此前 src 零 import、只作 croniter/calendar 链传递依赖）。
+契约不变：
+
+1. 去首尾空白后走 ``dateutil.parser.isoparse``。
 2. naive 输入仍返回 naive——无时区按 UTC 还是本地归调用方既有
    逻辑，本出口不擅自盖时区。
 3. 非法输入 fail-closed 抛 ValueError（dateutil ParserError 本就是
@@ -27,10 +34,22 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from dateutil.parser import isoparse
+
+from src.dual_engine.iso_time_judgement import judge
+
+
+def _probe_parse(text: str):
+    """isoparse 探针：返回 (parsed, error_kind, exception)。"""
+    try:
+        return isoparse(text), "none", None
+    except ValueError as exc:
+        return None, "value", exc
+    except Exception as exc:  # noqa: BLE001 - 判定归 TS，原文本地回填
+        return None, "other", exc
 
 
 def parse_iso_datetime(value: str) -> datetime:
@@ -39,14 +58,37 @@ def parse_iso_datetime(value: str) -> datetime:
     非字符串抛 TypeError（与旧 ``datetime.fromisoformat`` 一致）；
     需要空值/None 语义的调用方先自行判空。
     """
-    if not isinstance(value, str):
+    facts: dict[str, Any] = {"phase": "parse", "is_str": isinstance(value, str)}
+    parsed = None
+    parse_exc = None
+    strip_exc = None
+    if facts["is_str"]:
+        try:
+            text = value.strip()
+        except Exception as exc:  # noqa: BLE001 - 子类 hook 探针
+            strip_exc = exc
+            facts["error_source"] = "strip"
+        else:
+            facts["stripped_empty"] = not text
+            if text:
+                parsed, kind, parse_exc = _probe_parse(text)
+                facts["parse_error_kind"] = kind
+                facts["has_tz"] = bool(
+                    parsed is not None and parsed.tzinfo is not None
+                )
+    verdict = judge("iso_time_judgement", facts)
+    action = verdict.get("action")
+    if action == "raise":
+        raise strip_exc  # type: ignore[misc]
+    if action == "error_type":
         raise TypeError(
             f"parse_iso_datetime() argument must be str, not {type(value).__name__}"
         )
-    text = value.strip()
-    if not text:
+    if action == "error_empty":
         raise ValueError("ISO datetime string is empty")
-    return isoparse(text)
+    if action == "raise_parse":
+        raise parse_exc  # type: ignore[misc]
+    return parsed  # type: ignore[return-value]
 
 
 def iso_order_key(value: Any) -> tuple[int, float]:
@@ -59,15 +101,69 @@ def iso_order_key(value: Any) -> tuple[int, float]:
     ``(0, 0.0)`` 最旧，fail-closed 绝不覆盖可解析的本地版本。
     两边同为最旧时键相等，调用方按同刻冲突/identical 既有口径走。
     """
-    if not isinstance(value, str) or not value.strip():
+    facts: dict[str, Any] = {
+        "phase": "order_key",
+        "is_str": isinstance(value, str),
+    }
+    parsed = None
+    parse_exc = None
+    strip_exc = None
+    if facts["is_str"]:
+        try:
+            text = value.strip()
+        except Exception as exc:  # noqa: BLE001 - 子类 hook 探针
+            strip_exc = exc
+            facts["error_source"] = "strip"
+        else:
+            facts["stripped_empty"] = not text
+            if text:
+                parsed, kind, parse_exc = _probe_parse(text)
+                facts["parse_error_kind"] = kind
+                facts["has_tz"] = bool(
+                    parsed is not None and parsed.tzinfo is not None
+                )
+    verdict = judge("iso_time_judgement", facts)
+    action = verdict.get("action")
+    if action == "raise":
+        raise strip_exc  # type: ignore[misc]
+    if action == "oldest":
         return (0, 0.0)
+    if action == "raise_parse":
+        raise parse_exc  # type: ignore[misc]
+    if verdict.get("stamp_utc"):
+        parsed = parsed.replace(tzinfo=UTC)  # type: ignore[union-attr]
+    return (1, parsed.timestamp())  # type: ignore[union-attr]
+
+
+def _or_none(value: Any, *, want_utc: bool) -> datetime | None:
+    facts: dict[str, Any] = {"phase": "or_none", "want_utc": want_utc}
+    parsed = None
+    parse_exc = None
+    probe_exc = None
     try:
-        parsed = parse_iso_datetime(value)
-    except ValueError:
-        return (0, 0.0)
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return (1, parsed.timestamp())
+        text = str(value or "").strip()
+    except Exception as exc:  # noqa: BLE001 - truthiness/str() 探针
+        probe_exc = exc
+        facts["error_source"] = "coerce"
+    else:
+        facts["coerced_empty"] = not text
+        if text:
+            parsed, kind, parse_exc = _probe_parse(text)
+            facts["parse_error_kind"] = kind
+            facts["has_tz"] = bool(
+                parsed is not None and parsed.tzinfo is not None
+            )
+    verdict = judge("iso_time_judgement", facts)
+    action = verdict.get("action")
+    if action == "raise":
+        raise probe_exc  # type: ignore[misc]
+    if action == "none":
+        return None
+    if action == "raise_parse":
+        raise parse_exc  # type: ignore[misc]
+    if verdict.get("stamp_utc"):
+        parsed = parsed.replace(tzinfo=UTC)  # type: ignore[union-attr]
+    return parsed
 
 
 def parse_iso_or_none(value: Any) -> datetime | None:
@@ -77,13 +173,7 @@ def parse_iso_or_none(value: Any) -> datetime | None:
     一份；kernels.execution journal 的 fromisoformat 版刻意分离
     （自产 isoformat 往返面）。
     """
-    text = str(value or "").strip()
-    if not text:
-        return None
-    try:
-        return parse_iso_datetime(text)
-    except ValueError:
-        return None
+    return _or_none(value, want_utc=False)
 
 
 def parse_iso_utc_or_none(value: Any) -> datetime | None:
@@ -93,7 +183,4 @@ def parse_iso_utc_or_none(value: Any) -> datetime | None:
     一份 _parse_time：naive 输入按 UTC 盖时区（与 parse_iso_or_none
     保留 naive 的口径不同，刻意分开两个出口）。
     """
-    parsed = parse_iso_or_none(value)
-    if parsed is not None and parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed
+    return _or_none(value, want_utc=True)

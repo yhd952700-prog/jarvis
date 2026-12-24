@@ -3962,6 +3962,66 @@ begin
       '\IMSI Design') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\IMSI Design') or
+    { 刻字裁切机软件数据根精确同拒（第二百四十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\com.aspexsoftware.Silhouette_Studio
+      （偏好/自定义材料设置）、%ProgramData%\
+      com.aspexsoftware.Silhouette_Studio.8（本地
+      设计库）、%APPDATA%\SignCut（Pro 1 裁切机
+      设置）与 %APPDATA%\SignCut 2（Pro 2 裁切机
+      设置）本身三面零覆盖——卸载递归删连带删设计
+      库、自定义材料、偏好与裁切机设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\com.aspexsoftware.Silhouette_Studio') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\com.aspexsoftware.Silhouette_Studio.8') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SignCut') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SignCut 2') or
+    { 积木建模软件数据根精确同拒（第二百五十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Stud.io（自定义零件/装饰/
+      调色板）、%LOCALAPPDATA%\Stud.io Backup
+      （自定义零件与调色板备份）、%APPDATA%\LDCad
+      （配置/零件箱/脚本）与 %LOCALAPPDATA%\
+      LPub3D Software\LPub3D（配置/零件库/渲染
+      设置）本身三面零覆盖——卸载递归删连带删自
+      定义零件、装饰、调色板、配置、脚本、零件库
+      与渲染设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Stud.io') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Stud.io Backup') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LDCad') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LPub3D Software\LPub3D') or
+    { 剧本与长篇写作软件数据根精确同拒（第二百五十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Final Draft（数据/语言文件/剧本
+      备份）、%APPDATA%\Fade In（词典/模板/自动
+      保存备份/快捷键映射）、%LOCALAPPDATA%\
+      LiteratureAndLatte\Scrivener（项目模板/布局/
+      编译设置/剧本格式/个人词表/主题/自动备份）与
+      %LOCALAPPDATA%\Movie Magic Screenwriter
+      （设置）本身三面零覆盖——卸载递归删连带删剧本
+      备份、模板、布局、编译与剧本格式设置、词典、
+      词表、主题与设置，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Final Draft') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Fade In') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LiteratureAndLatte\Scrivener') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Movie Magic Screenwriter') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6124,6 +6184,66 @@ begin
       '\IMSI Design') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\IMSI Design') or
+    { 刻字裁切机软件数据根精确同拒（第二百四十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\com.aspexsoftware.Silhouette_Studio
+      （偏好/自定义材料设置）、%ProgramData%\
+      com.aspexsoftware.Silhouette_Studio.8（本地
+      设计库）、%APPDATA%\SignCut（Pro 1 裁切机
+      设置）与 %APPDATA%\SignCut 2（Pro 2 裁切机
+      设置）本身三面零覆盖——卸载递归删连带删设计
+      库、自定义材料、偏好与裁切机设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\com.aspexsoftware.Silhouette_Studio') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\com.aspexsoftware.Silhouette_Studio.8') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SignCut') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SignCut 2') or
+    { 积木建模软件数据根精确同拒（第二百五十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Stud.io（自定义零件/装饰/
+      调色板）、%LOCALAPPDATA%\Stud.io Backup
+      （自定义零件与调色板备份）、%APPDATA%\LDCad
+      （配置/零件箱/脚本）与 %LOCALAPPDATA%\
+      LPub3D Software\LPub3D（配置/零件库/渲染
+      设置）本身三面零覆盖——卸载递归删连带删自
+      定义零件、装饰、调色板、配置、脚本、零件库
+      与渲染设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Stud.io') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Stud.io Backup') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LDCad') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LPub3D Software\LPub3D') or
+    { 剧本与长篇写作软件数据根精确同拒（第二百五十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Final Draft（数据/语言文件/剧本
+      备份）、%APPDATA%\Fade In（词典/模板/自动
+      保存备份/快捷键映射）、%LOCALAPPDATA%\
+      LiteratureAndLatte\Scrivener（项目模板/布局/
+      编译设置/剧本格式/个人词表/主题/自动备份）与
+      %LOCALAPPDATA%\Movie Magic Screenwriter
+      （设置）本身三面零覆盖——卸载递归删连带删剧本
+      备份、模板、布局、编译与剧本格式设置、词典、
+      词表、主题与设置，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Final Draft') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Fade In') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LiteratureAndLatte\Scrivener') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Movie Magic Screenwriter') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

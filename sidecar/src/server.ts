@@ -264,6 +264,9 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchIsoTime } from "./iso-time-judgement.ts";
+import { dispatchArtifactsCli } from "./artifacts-cli-judgement.ts";
+import { dispatchSearchTokens } from "./search-tokens-judgement.ts";
 import { dispatchCorrection } from "./correction-judgement.ts";
 import { dispatchBuildInfo } from "./build-info-judgement.ts";
 import { dispatchDependencyProbe } from "./dependency-probe-judgement.ts";
@@ -788,6 +791,9 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "iso.time":
+    case "artifacts.cli":
+    case "search.tokens":
     case "intel.correction":
     case "build.info":
     case "dependency.probe":
@@ -2115,6 +2121,24 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "iso.time"
+                                            ? dispatchIsoTime({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "artifacts.cli"
+                                            ? dispatchArtifactsCli({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "search.tokens"
+                                            ? dispatchSearchTokens({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

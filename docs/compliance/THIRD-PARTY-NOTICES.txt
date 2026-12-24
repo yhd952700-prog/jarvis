@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 275 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 278 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -4131,6 +4131,48 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   自 Python gateway/skill_library.py 移入本核
   （Python 适配 src/dual_engine/skill_library_judgement.py，
   仅 typed facts 进 IPC，技能名/说明/作者/分类/能力/路径/id 不进，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine iso-time judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/iso-time-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  ISO 时间判定（parse 门/order-key 最旧塌缩与 naive 按 UTC/
+  or-none 空与 ValueError 塌缩及可选 UTC 盖章）
+  自 Python common/iso_time.py 移入本核
+  （Python 适配 src/dual_engine/iso_time_judgement.py，
+  仅 typed facts 进 IPC，时间戳原文/解析结果/epoch/异常原文不进，
+  dateutil isoparse 留 Python 探针，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine artifacts-cli judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/artifacts-cli-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  产物 CLI 判定（字节大小 dash 回落/工作区门/by-key 查与输出选择/
+  file/usage/cleanup 输出分支/行字段形状/main 分发与结果选择）
+  自 Python artifacts/cli.py 移入本核
+  （Python 适配 src/dual_engine/artifacts_cli_judgement.py，
+  仅 typed facts 进 IPC，路径/id/行文本/异常原文不进，
+  argparse/SQLite 索引/报表聚合/表格渲染/打印留 Python 探针，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine search-tokens judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/search-tokens-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  检索分词判定（无空格脚本 bigram run 与词 run 边界/
+  run 展开重叠 bigram/查询上限门与去重截断）
+  自 Python common/search_tokens.py 移入本核
+  （Python 适配 src/dual_engine/search_tokens_judgement.py，
+  仅 typed facts 进 IPC，文本/token/异常原文不进，
+  NFC 归一/小写/regex 逐字分类留 Python 探针，
   核心不可用 fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

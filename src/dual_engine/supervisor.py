@@ -6810,23 +6810,71 @@ class SidecarSupervisor:
                     "dual-engine descendant snapshot "
                     "failed; group signal only")
                 snapshot = ()
-            for pid, starttime in snapshot:
-                # Per-descendant guard (187B): one
-                # transient identity read must not skip
-                # the remaining captured descendants; an
-                # unverified pid is never signalled.
-                try:
-                    parsed = cls._proc_stat(pid)
-                except Exception:
-                    logger.exception(
-                        "dual-engine descendant identity "
-                        "verdict failed; skipping")
-                    continue
-                if parsed is None or parsed[3] != starttime \
-                        or parsed[0] in ("Z", "X", "x"):
-                    continue
-                with contextlib.suppress(OSError):
-                    os.kill(pid, sig)
+            def signal_entries(entries) -> None:
+                for pid, starttime in entries:
+                    # Per-descendant guard (187B): one
+                    # transient identity read must not
+                    # skip the remaining captured
+                    # descendants; an unverified pid is
+                    # never signalled.
+                    try:
+                        parsed = cls._proc_stat(pid)
+                    except Exception:
+                        logger.exception(
+                            "dual-engine descendant "
+                            "identity verdict failed; "
+                            "skipping")
+                        continue
+                    if parsed is None \
+                            or parsed[3] != starttime \
+                            or parsed[0] in ("Z", "X", "x"):
+                        continue
+                    with contextlib.suppress(OSError):
+                        os.kill(pid, sig)
+
+            signal_entries(snapshot)
+            # Signal-pass confirm (249B): 212B-248B
+            # confirmed the clean candidates around
+            # this pass, but the pass itself still
+            # took the snapshot above as the whole
+            # signal set. Capture runs concurrently
+            # (cadence loop, verdict refresh,
+            # pre-signal face), so a live setsid
+            # descendant could register in the
+            # captured set after that snapshot and
+            # before the pass ended; this pass never
+            # signalled it and only the standing wait
+            # verdict plus a later reap retry owned
+            # it. Confirm with a second snapshot read
+            # and signal only the entries that read
+            # alone shows, on the same identity terms
+            # as the held set -- a serving sibling is
+            # never in this proc's captured set and a
+            # reused pid fails the starttime check, so
+            # neither is signalled; a failed first
+            # snapshot heals here instead of leaving
+            # the whole captured set unsignalled. A
+            # failed confirm snapshot or entry is
+            # doubt: skip only that entry, never
+            # raise over the sweep and never read
+            # clean -- the standing verdict reports
+            # not-killed and the reap retry owns it.
+            # A dead confirm-only entry doubts
+            # nothing, so no pass wedges once the
+            # tree is truly dead. BaseException
+            # propagates.
+            try:
+                confirm = cls._descendant_snapshot(proc)
+            except Exception:
+                logger.exception(
+                    "dual-engine descendant confirm "
+                    "snapshot failed; standing verdict "
+                    "owns the sweep")
+                confirm = ()
+            held = set(snapshot)
+            signal_entries(
+                entry for entry in confirm
+                if entry not in held)
             return
         try:
             proc.send_signal(sig)
@@ -7132,11 +7180,68 @@ class SidecarSupervisor:
                     and child not in self._survivors:
                 self._survivors.append(child)
 
-    def _clear_containment_survivor(self, child: _Child) -> None:
+    def _clear_containment_survivor(
+            self, child: _Child) -> bool:
+        """Drop a contained survivor; False keeps it standing.
+
+        Clean-candidate confirm (251B): 212B-250B
+        confirmed the group, signal pre-pin,
+        capture-success, descendant verdict,
+        survivors-all-dead, fully-stopped, startup,
+        failed-orphan, cleanup and orphan handoff
+        synchronous retire gates, successor, monitor
+        FAILED orphan, monitor cleanup+STOPPED,
+        monitor FAILED cleanup landing, blocked
+        resume, cleanup landing confirm window,
+        orphan aux, cleanup still-owed, stop
+        still-owed, monitor loop-top retire, cleanup
+        handoff terminal landing, monitor death
+        landing, spawn-abort landing, stop clean
+        landing, cleanup monitor start, orphan
+        reaper start, orphan reap pass, supervised-
+        tree capture pass, blocked-survivor reap
+        pass, stop early-return, interrupted-stop
+        terminal, interrupted-install terminal, stop
+        reap tick, manual-start owner tick, probe-
+        health reap tick, restart owner tick, restart
+        spawn-failure survivor, signal-pass
+        descendant and survivor-prune clean
+        candidates, but this clear -- the one removal
+        every clean verify / spawn / restart-fence
+        containment ends with -- still dropped the
+        survivor unconditionally on the caller's
+        single contained verdict. Descendant capture
+        registration runs concurrently on its own
+        lock (cadence loop, verdict refresh), so a
+        live setsid descendant could register in the
+        captured set after that verdict answered
+        dead and before the clear landed; the
+        survivor then left the registry and the
+        descendant stood alive owned by nobody,
+        verify passing / spawn abort landing clean
+        beside it. A clean (measured-dead) candidate
+        confirms with a second standing read before
+        it is dropped, and a clear that cannot
+        confirm reports not-cleared so every caller
+        takes its original survivor path (verify
+        not-contained, spawn / restart-fence survivor
+        promotion into the FAILED + cleanup reaper
+        landing) without touching the serving child
+        (the clear never signals, and the serving
+        slot never enters the clear set); a failed
+        confirm verdict is doubt and keeps it
+        standing on the 176B terms, and a dead or
+        reused-pid confirm-only entry doubts
+        nothing, so no clear wedges once the tree is
+        truly dead. BaseException propagates."""
+        if (self._survivor_standing(child)
+                or self._survivor_standing(child)):
+            return False
         with self._lock:
             self._survivors = [
                 candidate for candidate in self._survivors
                 if candidate is not child]
+        return True
 
     def _contain_verify_proc(
             self, proc: subprocess.Popen,
@@ -7193,8 +7298,8 @@ class SidecarSupervisor:
         finally:
             self._spawn_stop_local.reap_exclude_child = (
                 previous_exclude)
-        if contained:
-            self._clear_containment_survivor(child)
+        if contained \
+                and self._clear_containment_survivor(child):
             return True
         with self._lock:
             # Survivor-aware promotion (108B): a standing
@@ -8187,12 +8292,14 @@ class SidecarSupervisor:
                     previous_tick)
                 self._spawn_stop_local.reap_exclude_child = (
                     previous_exclude)
-            if pumps_ok:
+            if pumps_ok \
+                    and self._clear_containment_survivor(
+                        child):
                 # Pumps EOF-exit once the pipes close (95B):
                 # join boundedly so the FAILED landing that
                 # follows does not race a still-exiting pump
                 # in is_fully_stopped.
-                self._clear_containment_survivor(child)
+                pass
             else:
                 # Spawn failed and a survivor stands -- the
                 # child survived the kill, or it died while
@@ -10337,9 +10444,55 @@ class SidecarSupervisor:
         Doubt keeps the survivor standing (175B prune,
         176B single authority for the reap / blocked-reap /
         cleanup prunes)."""
+        # Clean-candidate confirm (250B): 212B-249B
+        # confirmed the group, signal pre-pin,
+        # capture-success, descendant verdict,
+        # survivors-all-dead, fully-stopped, startup,
+        # failed-orphan, cleanup and orphan handoff
+        # synchronous retire gates, successor, monitor
+        # FAILED orphan, monitor cleanup+STOPPED,
+        # monitor FAILED cleanup landing, blocked
+        # resume, cleanup landing confirm window,
+        # orphan aux, cleanup still-owed, stop
+        # still-owed, monitor loop-top retire, cleanup
+        # handoff terminal landing, monitor death
+        # landing, spawn-abort landing, stop clean
+        # landing, cleanup monitor start, orphan
+        # reaper start, orphan reap pass, supervised-
+        # tree capture pass, blocked-survivor reap
+        # pass, stop early-return, interrupted-stop
+        # terminal, interrupted-install terminal, stop
+        # reap tick, manual-start owner tick, probe-
+        # health reap tick, restart owner tick,
+        # restart spawn-failure survivor and signal-
+        # pass descendant clean candidates, but this
+        # prune itself -- the one destructive registry
+        # removal every reap pass ends with -- still
+        # dropped a survivor on a single standing
+        # verdict. Descendant capture registration
+        # runs concurrently on its own lock (cadence
+        # loop, verdict refresh), so a live setsid
+        # descendant could register in the captured
+        # set after that verdict answered dead and
+        # before the prune landed; the survivor then
+        # left the registry and the descendant stood
+        # alive owned by nobody. A clean (measured-
+        # dead) candidate confirms with a second
+        # standing read before it is dropped: a proven
+        # live confirm-only descendant keeps the
+        # survivor registered for the reap cadence
+        # without touching the serving child (the
+        # prune never signals, and the serving slot
+        # never enters the prune set), a failed
+        # confirm verdict is doubt and keeps it
+        # standing on the 176B terms, and a dead or
+        # reused-pid confirm-only entry doubts
+        # nothing, so no prune wedges once the tree
+        # is truly dead. BaseException propagates.
         self._survivors = [
             candidate for candidate in self._survivors
-            if self._survivor_standing(candidate)]
+            if self._survivor_standing(candidate)
+            or self._survivor_standing(candidate)]
 
     def _reap_orphans(self, generation: int) -> None:
         """Retry the kill of survivors beside the reported child.
@@ -12891,10 +13044,11 @@ class SidecarSupervisor:
                 # (97B): a group-clean kill whose pipes an
                 # uncaptured descendant still holds is a
                 # survivor block, not a clean abort.
-                if fence_kill(child)[1]:
+                if fence_kill(child)[1] \
+                        and self._clear_containment_survivor(
+                            child):
                     # Clean kill: the 135B standing entry has
                     # nothing left to own.
-                    self._clear_containment_survivor(child)
                     with self._lock, contextlib.suppress(ValueError):
                         self._restart_times.remove(attempt_at)
                     attempt = max(0, attempt - 1)
@@ -12956,7 +13110,9 @@ class SidecarSupervisor:
                 # survivor stays tracked/reported and the next
                 # stop/restart retries its kill.
                 killed, pumps_ok = fence_kill(child)
-                if not pumps_ok:
+                if not pumps_ok \
+                        or not self._clear_containment_survivor(
+                            child):
                     # Kill survivor, or pumps blocked on a
                     # pipe-holding descendant (98B): tracked
                     # either way, never dropped beside the
@@ -12973,11 +13129,12 @@ class SidecarSupervisor:
                             f"pid={child.proc.pid} pipes still "
                             "held after kill (pump threads "
                             "alive); manual restart required"
+                            if not pumps_ok else
+                            f"stale sidecar child "
+                            f"pid={child.proc.pid} descendant "
+                            "still standing after kill; manual "
+                            "restart required"
                         )[:300]
-                else:
-                    # Clean kill: the 135B standing entry has
-                    # nothing left to own.
-                    self._clear_containment_survivor(child)
                 return False
             # Owner before notify (131B): this install
             # notified RUNNING on the monitor thread itself,
