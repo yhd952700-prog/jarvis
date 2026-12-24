@@ -373,7 +373,17 @@ jobs:
                         "-StartupTimeoutSec", "360", "-CleanupData")
           }
           powershell -ExecutionPolicy Bypass -File scripts\acceptance\install_lifecycle_e2e.ps1 @lcArgs
-          if ($LASTEXITCODE -ne 0) { throw "Install lifecycle E2E failed (exit $LASTEXITCODE)" }
+          if ($LASTEXITCODE -ne 0) {
+            # Surface FAIL rows as annotations: artifact/log blob download is
+            # not always reachable, annotations are.
+            if (Test-Path "$env:RUNNER_TEMP\lifecycle-report.json") {
+              $rep = Get-Content "$env:RUNNER_TEMP\lifecycle-report.json" -Raw | ConvertFrom-Json
+              foreach ($r in @($rep.results)) {
+                if ($r.status -ne 'PASS') { Write-Host "::error::lifecycle $($r.id) $($r.status): $($r.note)" }
+              }
+            }
+            throw "Install lifecycle E2E failed (exit $LASTEXITCODE)"
+          }
 
       - name: Upload lifecycle report
         if: always()

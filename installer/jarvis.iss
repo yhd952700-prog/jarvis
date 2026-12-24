@@ -4243,6 +4243,47 @@ begin
       '\\Balsamiq\Balsamiq Wireframes') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\\Justinmind') or
+    { 服装制版与3D试衣工具数据根精确同拒（第二百六十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\CLO（CLO/Marvelous
+      Designer 应用数据）、%LOCALAPPDATA%\
+      Browzwear\VStitcher（VStitcher 插件
+      与日志）、%APPDATA%\Seamly2DTeam
+      （Seamly2D 设置 ini）与 %LOCALAPPDATA%\
+      Seamly2D（Seamly2D 运行日志）本身
+      三面零覆盖——卸载递归删连带删应用数据、
+      插件、日志与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\CLO') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Browzwear\VStitcher') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Seamly2DTeam') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Seamly2D') or
+    { 航海导航软件数据根精确同拒（第二百六十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %ProgramData%\opencpn（OpenCPN 配置、
+      航点/航线/航迹与日志）、%LOCALAPPDATA%\
+      Rose Point Navigation Systems（Coastal
+      Explorer 数据文件夹）、%ProgramData%\
+      TimeZero（TimeZero 偏好与记录数据）与
+      %ProgramData%\Expedition（Expedition
+      日志/归档/配置与 marks 数据库）本身
+      三面零覆盖——卸载递归删连带删配置、航点、
+      航线、航迹、偏好、日志与数据库，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\opencpn') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Rose Point Navigation Systems') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\TimeZero') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\Expedition') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6686,6 +6727,47 @@ begin
       '\\Balsamiq\Balsamiq Wireframes') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\\Justinmind') or
+    { 服装制版与3D试衣工具数据根精确同拒（第二百六十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\CLO（CLO/Marvelous
+      Designer 应用数据）、%LOCALAPPDATA%\
+      Browzwear\VStitcher（VStitcher 插件
+      与日志）、%APPDATA%\Seamly2DTeam
+      （Seamly2D 设置 ini）与 %LOCALAPPDATA%\
+      Seamly2D（Seamly2D 运行日志）本身
+      三面零覆盖——卸载递归删连带删应用数据、
+      插件、日志与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\CLO') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Browzwear\VStitcher') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Seamly2DTeam') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Seamly2D') or
+    { 航海导航软件数据根精确同拒（第二百六十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %ProgramData%\opencpn（OpenCPN 配置、
+      航点/航线/航迹与日志）、%LOCALAPPDATA%\
+      Rose Point Navigation Systems（Coastal
+      Explorer 数据文件夹）、%ProgramData%\
+      TimeZero（TimeZero 偏好与记录数据）与
+      %ProgramData%\Expedition（Expedition
+      日志/归档/配置与 marks 数据库）本身
+      三面零覆盖——卸载递归删连带删配置、航点、
+      航线、航迹、偏好、日志与数据库，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\opencpn') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Rose Point Navigation Systems') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\TimeZero') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\Expedition') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

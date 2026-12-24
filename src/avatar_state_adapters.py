@@ -70,25 +70,123 @@ CUSTOM_AVATAR_ID = "custom"
 _AVATAR_ID_RE = re.compile(r"^jarvis-family-(\d{2})$")
 
 
+def _avatar_id_judge(params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import avatar_id_judgement as contract
+
+    return contract.judge("avatar_id_judgement", params)
+
+
+def _staged_bool(op, key, probe, stage):
+    """Run one old-order probe; return (verdict action, probe exc)."""
+    facts: dict[str, Any] = {"op": op}
+    probe_exc = None
+    try:
+        facts[key] = bool(probe())
+    except BaseException as exc:  # noqa: BLE001 - old-order probe
+        facts["outcome"] = "error"
+        facts["error_stage"] = stage
+        probe_exc = exc
+    verdict = _avatar_id_judge(facts)
+    return verdict.get("action"), probe_exc
+
+
 def validate_avatar_id(value: Any) -> str:
     """校验并规范化 avatar_id，返回可落库的字符串。
 
     允许：空串/None（未绑定）、jarvis-family-01..14、"custom"。
     拒绝：jarvis-family-00（Jarvis 本体不可选）与其它一切值，
     抛 ValueError（中文原因，API 层转 422）。
+
+    判定唯一权威是 TS 核心
+    ``sidecar/src/avatar-id-judgement.ts``（IPC
+    ``avatar_id.validate``，global_legacy 信封，
+    dual-engine 263A）；本函数只按旧序分阶段探针
+    （is None、isinstance str、strip、与 ""/"custom"/
+    "jarvis-family-00" 等值及真值、正则 match 及真值、
+    白名单 in），typed facts（outcome 枚举、等值/真值
+    布尔、探针错误源）进 IPC，avatar_id 原文/清洗值/
+    异常原文不进 IPC、本地回填，核心不可用 fail-closed
+    抛错绝不编造放行。Python 旧判定已删。与
+    registry.fields 版（store validate_avatar_id、
+    allow_chief 门、str 强制转换）语义不同不合并。
     """
-    if value is None:
+    facts: dict[str, Any] = {"op": "input"}
+    probe_exc = None
+    try:
+        facts["is_none"] = value is None
+        if not facts["is_none"]:
+            facts["is_str"] = isinstance(value, str)
+    except BaseException as exc:  # noqa: BLE001 - old-order probe
+        facts["outcome"] = "error"
+        facts["error_stage"] = "isinstance"
+        probe_exc = exc
+    action = _avatar_id_judge(facts).get("action")
+    if action == "return_empty":
         return ""
-    if not isinstance(value, str):
+    if action == "raise_not_string":
         raise ValueError("avatar_id 必须是字符串")
-    clean = value.strip()
-    if clean == "" or clean == CUSTOM_AVATAR_ID:
+    if action == "raise_probe" and probe_exc is not None:
+        raise probe_exc
+    if action != "probe_strip":
+        raise RuntimeError("头像 id 判定核心返回无效结果")
+    clean = None
+    empty_facts: dict[str, Any] = {"op": "empty"}
+    probe_exc = None
+    try:
+        clean = value.strip()
+    except BaseException as exc:  # noqa: BLE001 - old-order probe
+        empty_facts["outcome"] = "error"
+        empty_facts["error_stage"] = "strip"
+        probe_exc = exc
+    else:
+        try:
+            empty_facts["is_empty"] = bool(clean == "")
+        except BaseException as exc:  # noqa: BLE001 - probe
+            empty_facts["outcome"] = "error"
+            empty_facts["error_stage"] = "empty_eq_bool"
+            probe_exc = exc
+    action = _avatar_id_judge(empty_facts).get("action")
+    if action == "return_clean":
         return clean
-    if clean == JARVIS_MASTER_AVATAR_ID:
+    if action == "raise_probe" and probe_exc is not None:
+        raise probe_exc
+    if action != "probe_custom":
+        raise RuntimeError("头像 id 判定核心返回无效结果")
+    action, probe_exc = _staged_bool(
+        "custom", "is_custom", lambda: clean == CUSTOM_AVATAR_ID,
+        "custom_eq_bool")
+    if action == "return_clean":
+        return clean
+    if action == "raise_probe" and probe_exc is not None:
+        raise probe_exc
+    if action != "probe_master":
+        raise RuntimeError("头像 id 判定核心返回无效结果")
+    action, probe_exc = _staged_bool(
+        "master", "is_master",
+        lambda: clean == JARVIS_MASTER_AVATAR_ID, "master_eq_bool")
+    if action == "raise_master":
         raise ValueError("jarvis-family-00 是 Jarvis 本体，不能选作员工头像")
-    match = _AVATAR_ID_RE.match(clean)
-    if match and clean in VALID_AVATAR_IDS:
-        return clean
+    if action == "raise_probe" and probe_exc is not None:
+        raise probe_exc
+    if action != "probe_match":
+        raise RuntimeError("头像 id 判定核心返回无效结果")
+    action, probe_exc = _staged_bool(
+        "match", "has_match", lambda: _AVATAR_ID_RE.match(clean),
+        "match_bool")
+    if action == "raise_probe" and probe_exc is not None:
+        raise probe_exc
+    if action == "probe_member":
+        action, probe_exc = _staged_bool(
+            "member", "is_member",
+            lambda: clean in VALID_AVATAR_IDS, "member")
+        if action == "return_clean":
+            return clean
+        if action == "raise_probe" and probe_exc is not None:
+            raise probe_exc
+        if action != "raise_invalid":
+            raise RuntimeError("头像 id 判定核心返回无效结果")
+    elif action != "raise_invalid":
+        raise RuntimeError("头像 id 判定核心返回无效结果")
     raise ValueError(
         "avatar_id 只认 jarvis-family-01..14、custom 或空（未绑定），"
         "收到的是：%s" % clean

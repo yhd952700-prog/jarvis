@@ -459,6 +459,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "computer.status": _op_method(1),
     "skill.library": _op_method(1),
     "data.market_intel": _op_method(1),
+    "cost_routing.grade": _op_method(1),
+    "avatar_id.validate": _op_method(1),
     "desktop.no_window_flags": _op_method(1),
     "listeners.remove": _op_method(1),
     "alerts.sinks": _op_method(1),

@@ -1852,6 +1852,34 @@ function Assert-SafeInstallDir([string]$Path) {
   # 自动保存备份、项目备份与工作区配置，再无恢复。
   # 精确相等即拒；专用子目录（Figma\JarvisData）
   # 与普通同名目录照常放行。
+  # 服装制版与3D试衣工具数据根精确同拒（第二百六十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 262C 拒 UI 原型设计工具数据根，但服装制版与
+  # 3D试衣工具数据根 %LOCALAPPDATA%\CLO（CLO/
+  # Marvelous Designer 应用数据）、
+  # %LOCALAPPDATA%\Browzwear\VStitcher
+  # （VStitcher 插件与日志）、%APPDATA%\
+  # Seamly2DTeam（Seamly2D 设置 ini）与
+  # %LOCALAPPDATA%\Seamly2D（Seamly2D 运行
+  # 日志）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删应用
+  # 数据、插件、日志与设置，再无恢复。
+  # 精确相等即拒；专用子目录（CLO\JarvisData）
+  # 与普通同名目录照常放行。
+  # 航海导航软件数据根精确同拒（第二百六十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 263C 拒服装制版与3D试衣工具数据根，但航海
+  # 导航软件数据根 %ProgramData%\opencpn（OpenCPN
+  # 配置、航点/航线/航迹与日志）、%LOCALAPPDATA%\
+  # Rose Point Navigation Systems（Coastal Explorer
+  # 数据文件夹）、%ProgramData%\TimeZero（TimeZero
+  # 偏好与记录数据）与 %ProgramData%\Expedition
+  # （Expedition 日志/归档/配置与 marks 数据库）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删配置、航点、
+  # 航线、航迹、偏好、日志与数据库，再无恢复。
+  # 精确相等即拒；专用子目录（opencpn\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2356,7 +2384,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Figma" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Axure" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Balsamiq\Balsamiq Wireframes" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Justinmind" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Justinmind" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CLO" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Browzwear\VStitcher" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Seamly2DTeam" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Seamly2D" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "opencpn" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Rose Point Navigation Systems" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "TimeZero" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Expedition" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -4256,6 +4292,34 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 自动保存备份、项目备份与工作区配置，再无恢复。
   # 精确相等即拒；专用子目录（Figma\JarvisData）
   # 与普通同名目录照常放行。
+  # 服装制版与3D试衣工具数据根精确同拒（第二百六十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 262C 拒 UI 原型设计工具数据根，但服装制版与
+  # 3D试衣工具数据根 %LOCALAPPDATA%\CLO（CLO/
+  # Marvelous Designer 应用数据）、
+  # %LOCALAPPDATA%\Browzwear\VStitcher
+  # （VStitcher 插件与日志）、%APPDATA%\
+  # Seamly2DTeam（Seamly2D 设置 ini）与
+  # %LOCALAPPDATA%\Seamly2D（Seamly2D 运行
+  # 日志）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删应用
+  # 数据、插件、日志与设置，再无恢复。
+  # 精确相等即拒；专用子目录（CLO\JarvisData）
+  # 与普通同名目录照常放行。
+  # 航海导航软件数据根精确同拒（第二百六十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 263C 拒服装制版与3D试衣工具数据根，但航海
+  # 导航软件数据根 %ProgramData%\opencpn（OpenCPN
+  # 配置、航点/航线/航迹与日志）、%LOCALAPPDATA%\
+  # Rose Point Navigation Systems（Coastal Explorer
+  # 数据文件夹）、%ProgramData%\TimeZero（TimeZero
+  # 偏好与记录数据）与 %ProgramData%\Expedition
+  # （Expedition 日志/归档/配置与 marks 数据库）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删配置、航点、
+  # 航线、航迹、偏好、日志与数据库，再无恢复。
+  # 精确相等即拒；专用子目录（opencpn\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4760,7 +4824,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Figma" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Axure" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Balsamiq\Balsamiq Wireframes" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Justinmind" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Justinmind" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CLO" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Browzwear\VStitcher" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Seamly2DTeam" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Seamly2D" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "opencpn" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Rose Point Navigation Systems" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "TimeZero" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Expedition" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

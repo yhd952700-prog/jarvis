@@ -5319,6 +5319,48 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _cost_routing_ts_core(monkeypatch):
+    """Cost-routing grade judgement sole authority
+    is the TS core (dual264 A): inject the explicit
+    resident test transport so cost-routing
+    tests judge through
+    sidecar/src/cost-routing-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.cost_routing_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _avatar_id_ts_core(monkeypatch):
+    """Avatar-id judgement sole authority
+    is the TS core (dual263 A): inject the explicit
+    resident test transport so avatar-id
+    tests judge through
+    sidecar/src/avatar-id-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.avatar_id_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _no_window_flags_ts_core(monkeypatch):
     """No-window-flags judgement sole authority
     is the TS core (dual262 A): inject the explicit

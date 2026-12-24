@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `cb7e4d9925be3ed402b7d964f48d6dbe`, 188554 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `da86a3642a7ff033beb5f0a32b75e99d`, 189695 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,28 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/cost-routing-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC cost_routing.grade
+  under the global_legacy envelope (payload
+  space_id/cost_routing_space_id cross-space claim
+  refused); JARVIS cost-routing-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- sidecar/src/avatar-id-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC avatar_id.validate
+  under the global_legacy envelope (payload
+  space_id/avatar_id_space_id cross-space claim
+  refused); JARVIS avatar-id-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/no-window-flags-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5410,7 +5432,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2aaa85e16d20d4fb6cc7b40bbd29b2da`, 470299 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3e6cc3c8480b0121ae35ddf892fa2742`, 474812 bytes, verbatim)
 
 ````json
 {
@@ -10481,6 +10503,52 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated cost-routing verdict)",
+              "jarvis_path": "src/dual_engine/cost_routing_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/cost_routing_judgement.py",
+                        "sidecar/src/cost-routing-judgement.ts",
+                        "src/ai/cost_routing.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 264th batch A (2026-12-24): cost-routing grade verdicts (looks_light normalises str(message or '').strip().lower(), empty False, greeting within 12 chars True, else light-intent keyword; grade_turn pinned for explicit model, hard for member-task/previous-tools/over-4000 tokens with G3 before G4, estimates only when context_tokens is None, light only at <=800 tokens with looks_light, hard otherwise) moved to TS sole authority sidecar/src/cost-routing-judgement.ts (IPC cost_routing.grade, global_legacy envelope); Python judgement in src/ai/cost_routing.py deleted, adapter probes in old order and extracts typed facts only (outcome enums, truthiness/comparison booleans and probe error stages), message text, cleaned text and exception text never cross IPC and are refilled locally, flag truthiness/context is-None/token estimate/threshold comparisons/string probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/cost-routing-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/ai/cost_routing.py"
+              ],
+              "wiring_status": "wired default on: cost-routing judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated avatar-id verdict)",
+              "jarvis_path": "src/dual_engine/avatar_id_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/avatar_id_judgement.py",
+                        "sidecar/src/avatar-id-judgement.ts",
+                        "src/avatar_state_adapters.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 263rd batch A (2026-12-24): avatar-id verdicts (None returns empty, non-str raises ValueError, strip first, empty/custom/jarvis-family-01..14 return the cleaned value, jarvis-family-00 rejected as the Jarvis master, everything else rejected with the cleaned value in the message, is_valid_avatar_id swallows only ValueError) moved to TS sole authority sidecar/src/avatar-id-judgement.ts (IPC avatar_id.validate, global_legacy envelope); Python judgement in src/avatar_state_adapters.py deleted, adapter probes in old order and extracts typed facts only (outcome enums, equality/truthiness booleans and probe error stages), avatar_id value, cleaned value and exception text never cross IPC and are refilled locally, is-None/isinstance/strip/equality/regex-match/membership probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/avatar-id-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/avatar_state_adapters.py"
+              ],
+              "wiring_status": "wired default on: avatar-id judgement"
     },
     {
               "dependencies_introduced": [],
