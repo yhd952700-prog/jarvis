@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `e6af5b9e62cfe47c26fa76144e0749d0`, 195206 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `fdf9e4b3830ff762d7e2964fb1f91613`, 196370 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,28 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/kernels-lifecycle-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC ops.kernels_lifecycle
+  under the global_legacy envelope (payload space_id/
+  kernels_lifecycle_space_id cross-space claim
+  refused); JARVIS kernels-lifecycle-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- sidecar/src/alerts-list-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC ops.alerts_list
+  under the global_legacy envelope (payload space_id/
+  alerts_list_space_id cross-space claim
+  refused); JARVIS alerts-list-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/owner-summary-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5536,7 +5558,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `ed59637f4cd8c098f23c6f0147f0d58c`, 493655 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `44401b037538532fd1b45000ada5a3b0`, 497039 bytes, verbatim)
 
 ````json
 {
@@ -10607,6 +10629,52 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed before any action, call raises, no fabricated kernels lifecycle verdict)",
+      "jarvis_path": "src/dual_engine/kernels_lifecycle_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/kernels_lifecycle_judgement.py",
+        "sidecar/src/kernels-lifecycle-judgement.ts",
+        "src/gateway/kernels.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 275th batch A (2026-12-24): kernels pause/resume drive verdicts (unknown 404, factory-only 409, no instance 409 with per-action reason selection, illegal state transition 409, success done-key selection) moved to TS sole authority (IPC ops.kernels_lifecycle, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes the kernel registry in old phased order with typed facts only, kernel name, reason text, lifecycle value and exception text never cross IPC, core unavailable fails closed before any action. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/kernels-lifecycle-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/kernels.py"
+      ],
+      "wiring_status": "wired default on: kernels lifecycle judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated alerts list verdict)",
+      "jarvis_path": "src/dual_engine/alerts_list_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/alerts_list_judgement.py",
+        "sidecar/src/alerts-list-judgement.ts",
+        "src/gateway/observability.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 274th batch A (2026-12-24): alerts list verdicts (recent-50 fired_at descending stable selection with falsy fired_at as zero, alert/firing counts, status label and user message; rules count, per-rule enabled status label, severity label selection with unknown/empty fallback and user-message suffix) moved to TS sole authority (IPC ops.alerts_list, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes the AlertStore and rule attributes in old order with typed facts only, alert/rule content, names, descriptions and exception text never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/alerts-list-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/observability.py"
+      ],
+      "wiring_status": "wired default on: alerts list judgement"
     },
     {
       "dependencies_introduced": [],

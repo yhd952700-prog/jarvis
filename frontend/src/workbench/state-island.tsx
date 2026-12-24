@@ -134,8 +134,10 @@ export function useOnlineStatus(): boolean {
 export interface LiveBannerBridge {
   /** The host's single reconnect channel (liveBoot). */
   onRetry(): void;
+  /** Direct route to the Connect Models page (no-model banner). */
+  onGoModels(): void;
 }
-interface BannerSnap { cls: string; text: string; retry: boolean; }
+interface BannerSnap { cls: string; text: string; retry: boolean; action?: string; }
 
 /** Offline banner + host connection banner, one surface: renders
  * into the existing #liveBanner element keeping its morphology
@@ -174,6 +176,10 @@ export function LiveBannerView({ snap, bridge, hostEl }: {
         <button type="button" onClick={() => bridge.onRetry()}>
           重试连接</button>
       )}
+      {shown.action === "models" && (
+        <button type="button" onClick={() => bridge.onGoModels()}>
+          去连接模型</button>
+      )}
     </>
   );
 }
@@ -190,12 +196,12 @@ export function mountLiveBanner(id: string, bridge: LiveBannerBridge) {
   }
   const r = root;
   return {
-    render(cls: string, text: string, retry: boolean) {
+    render(cls: string, text: string, retry: boolean, action?: string) {
       // flushSync: banner + online/offline listeners are live before
       // the host continues (same pattern as islands.tsx renderInto).
       flushSync(() => {
         r.render(
-          <LiveBannerView snap={{ cls, text, retry }} bridge={bridge}
+          <LiveBannerView snap={{ cls, text, retry, action }} bridge={bridge}
             hostEl={el} />);
       });
     },

@@ -139,8 +139,11 @@ def test_host_properties_exactly_equal_exported_keys():
     # workflowSaveGraphDefinition (C) = 380 merged real count (+listEvidence +capability opsRss/inquiry/external) (+2 backend-five25 claim keys on integration 57d9bc01).
     # Host consumer surface includes external host-settings.js.
     # 接口338 D-I 簇 + B28 迁移后实测 921 (fe30 B28 片C 同登记)。
-    assert len(keys) == 921, len(keys)
-    assert len(set(keys)) == 921
+    # ci-cf-b 登记 +2 = 923: ownerSummary + listWorkflowApprovals
+    # (主人汇总五数接线, 宿主真调用, 路径各唯一; 同签名组
+    # 审计两键均为单例, 不入下方登记组; 零引用仍 15)。
+    assert len(keys) == 923, len(keys)
+    assert len(set(keys)) == 923
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))

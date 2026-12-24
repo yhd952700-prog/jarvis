@@ -20506,3 +20506,208 @@ def test_surveying_geodesy_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，测绘与大地测量"
         "数据处理软件数据根数据目录被绕过")
+
+
+def test_display_color_calibration_data_roots_rejected_all_faces() -> None:
+    """274C: display colour calibration / ICC profiling roots.
+
+    %APPDATA%\\DisplayCAL (configuration ini, storage and
+    logs), %LOCALAPPDATA%\\Datacolor (Spyder software
+    Common settings data), %LOCALAPPDATA%\\Calibrite\\
+    calibrite PROFILER (profiles and presets) and
+    %PROGRAMDATA%\\X-Rite\\i1Profiler (ColorSpaceRGB
+    workflows and measurement reference files) are in no
+    exact set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes calibration
+    settings, ICC profiles, presets and measurement
+    workflows, with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary same-name dirs
+    stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百七十四批 C" in text, (
+            f"{face} 显示器色彩校准与ICC特性文件软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\displaycal",
+        "c:\\users\\u\\appdata\\local\\datacolor",
+        "c:\\users\\u\\appdata\\local\\calibrite\\"
+        "calibrite profiler",
+        "c:\\programdata\\x-rite\\i1profiler",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\DisplayCAL")
+    assert is_root(local + "\\Datacolor\\")
+    assert is_root(local + "\\Calibrite\\calibrite PROFILER")
+    assert is_root("C:\\ProgramData\\X-Rite\\i1Profiler")
+    assert not is_root(roaming + "\\DisplayCAL\\JarvisData")
+    assert not is_root(local + "\\Datacolor\\JarvisData")
+    assert not is_root("D:\\DisplayCAL")
+    assert not is_root("D:\\X-Rite\\i1Profiler")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "DisplayCAL"),
+        ("{localappdata}", "Datacolor"),
+        ("{localappdata}", "Calibrite\\calibrite PROFILER"),
+        ("{commonappdata}", "X-Rite\\i1Profiler"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺显示器色彩校准与ICC"
+                f"特性文件软件数据根{const} {leaf}")
+        assert "显示器色彩校准与ICC特性文件软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "DisplayCAL"),
+        ("LOCALAPPDATA", "Datacolor"),
+        ("LOCALAPPDATA", "Calibrite\\calibrite PROFILER"),
+        ("ProgramData", "X-Rite\\i1Profiler"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺显示器色彩校准与ICC"
+                f"特性文件软件数据根{env} {leaf}")
+        assert "显示器色彩校准与ICC特性文件软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百七十四批 C" in macro
+    for var, leaf in (
+            ("$R3", "DisplayCAL"),
+            ("$R4", "Datacolor"),
+            ("$R4", "Calibrite\\calibrite PROFILER"),
+            ("$R7", "X-Rite\\i1Profiler")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 显示器色彩校准与ICC特性文件软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "显示器色彩校准与ICC特性文件软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，显示器色彩校准与ICC"
+        "特性文件软件数据根数据目录被绕过")
+
+
+
+def test_text_expansion_snippet_data_roots_rejected_all_faces() -> None:
+    """275C: text expansion / snippet manager roots.
+
+    %APPDATA%\\PhraseExpress (phrases.pexdb snippet library
+    and config.xml), %APPDATA%\\espanso (config and match
+    YAML), %APPDATA%\\Beeftext (comboList.json snippet
+    library) and %PROGRAMDATA%\\PhraseExpress (all-users
+    default config.xml) are in no exact set on any face.
+    Chosen as program, data or backup dir, recursive
+    deletion removes snippet libraries, triggers and
+    expansion settings, with no recovery. Reject exactly
+    on all faces; dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百七十五批 C" in text, (
+            f"{face} 文本扩展与片段管理软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\phraseexpress",
+        "c:\\users\\u\\appdata\\roaming\\espanso",
+        "c:\\users\\u\\appdata\\roaming\\beeftext",
+        "c:\\programdata\\phraseexpress",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\PhraseExpress")
+    assert is_root(roaming + "\\espanso\\")
+    assert is_root(roaming + "\\Beeftext")
+    assert is_root("C:\\ProgramData\\PhraseExpress")
+    assert not is_root(roaming + "\\espanso\\JarvisData")
+    assert not is_root(roaming + "\\PhraseExpress\\JarvisData")
+    assert not is_root("D:\\espanso")
+    assert not is_root("D:\\PhraseExpress")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "PhraseExpress"),
+        ("{userappdata}", "espanso"),
+        ("{userappdata}", "Beeftext"),
+        ("{commonappdata}", "PhraseExpress"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺文本扩展与片段管理"
+                f"软件数据根{const} {leaf}")
+        assert "文本扩展与片段管理软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "PhraseExpress"),
+        ("APPDATA", "espanso"),
+        ("APPDATA", "Beeftext"),
+        ("ProgramData", "PhraseExpress"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺文本扩展与片段管理"
+                f"软件数据根{env} {leaf}")
+        assert "文本扩展与片段管理软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百七十五批 C" in macro
+    for var, leaf in (
+            ("$R3", "PhraseExpress"),
+            ("$R3", "espanso"),
+            ("$R3", "Beeftext"),
+            ("$R7", "PhraseExpress")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 文本扩展与片段管理软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "文本扩展与片段管理软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，文本扩展与片段管理"
+        "软件数据根数据目录被绕过")

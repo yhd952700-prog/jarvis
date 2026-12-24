@@ -4468,6 +4468,43 @@ begin
       '\\MicroSurvey\MSCAD') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\Blue Marble Geographics\Geographic Calculator x64') or
+    { 显示器色彩校准与ICC特性文件软件数据根精确同拒（第二百七十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\DisplayCAL（配置、storage 与 logs）、
+      %LOCALAPPDATA%\Datacolor（Spyder Common 设置）、
+      %LOCALAPPDATA%\Calibrite\calibrite PROFILER
+      （profiles 与 presets）与 %PROGRAMDATA%\X-Rite\
+      i1Profiler（ColorSpaceRGB 工作流与测量参考）
+      本身三面零覆盖——卸载递归删连带删校准设置、
+      ICC 特性文件、预设与测量工作流，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\DisplayCAL') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Datacolor') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Calibrite\calibrite PROFILER') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\X-Rite\i1Profiler') or
+    { 文本扩展与片段管理软件数据根精确同拒（第二百七十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\PhraseExpress（phrases.pexdb 片段库与
+      config.xml）、%APPDATA%\espanso（config 与 match
+      YAML）、%APPDATA%\Beeftext（comboList.json 片段库）
+      与 %PROGRAMDATA%\PhraseExpress（全用户默认
+      config.xml）本身三面零覆盖——卸载递归删连带删片段
+      库、触发词与扩展设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\PhraseExpress') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\espanso') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Beeftext') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\PhraseExpress') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7136,6 +7173,43 @@ begin
       '\\MicroSurvey\MSCAD') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\Blue Marble Geographics\Geographic Calculator x64') or
+    { 显示器色彩校准与ICC特性文件软件数据根精确同拒（第二百七十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\DisplayCAL（配置、storage 与 logs）、
+      %LOCALAPPDATA%\Datacolor（Spyder Common 设置）、
+      %LOCALAPPDATA%\Calibrite\calibrite PROFILER
+      （profiles 与 presets）与 %PROGRAMDATA%\X-Rite\
+      i1Profiler（ColorSpaceRGB 工作流与测量参考）
+      本身三面零覆盖——卸载递归删连带删校准设置、
+      ICC 特性文件、预设与测量工作流，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\DisplayCAL') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Datacolor') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Calibrite\calibrite PROFILER') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\X-Rite\i1Profiler') or
+    { 文本扩展与片段管理软件数据根精确同拒（第二百七十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\PhraseExpress（phrases.pexdb 片段库与
+      config.xml）、%APPDATA%\espanso（config 与 match
+      YAML）、%APPDATA%\Beeftext（comboList.json 片段库）
+      与 %PROGRAMDATA%\PhraseExpress（全用户默认
+      config.xml）本身三面零覆盖——卸载递归删连带删片段
+      库、触发词与扩展设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\PhraseExpress') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\espanso') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Beeftext') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\\PhraseExpress') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

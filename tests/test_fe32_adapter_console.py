@@ -87,7 +87,10 @@ def _keys() -> list[str]:
 
 def test_adapter_380_zero_call_including_host_settings():
     keys = _keys()
-    assert len(keys) == 921 and len(set(keys)) == 921  # 接口338/B28 后实测 (fe30 登记)
+    # 接口338/B28 后实测 921 (fe30 登记)；ci-cf-b +2 = 923
+    # (ownerSummary/listWorkflowApprovals 主人汇总接线, 宿主
+    # 真调用, 零引用登记仍 15; fe30 模块头全登记)。
+    assert len(keys) == 923 and len(set(keys)) == 923
     author = (HTML[:HTML.index("/*__JARVIS_ISLANDS_START__*/")]
               + HTML[HTML.index("/*__JARVIS_ISLANDS_END__*/"):])
     host = author + (ROOT / "ui2-workbench" / "assets"

@@ -3426,6 +3426,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/gateway/kernels.py Python judgement deleted (pause/resume drive: unknown 404, factory-only 409, no instance 409 with per-action reason selection, illegal transition 409, success done-key selection); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-kernels-lifecycle-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS kernels lifecycle judgement preserved (phased old-order probes, entry.reason probed twice, accessor never called for unknown/factory-only, action only after proceed verdict, kernel name/reason/lifecycle/exception text local; registry probes, action call and HTTP shaping stay Python probe/data-plane work).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/kernels-lifecycle-judgement.ts (IPC ops.kernels_lifecycle; Python adapter src/dual_engine/kernels_lifecycle_judgement.py + src/gateway/kernels.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-kernels-lifecycle-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/gateway/observability.py Python judgement deleted (alerts recent-50 fired_at descending selection, alert/firing counts, status label and user message; rules count, per-rule enabled status label, severity label selection and user-message suffix); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-alerts-list-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS alerts list judgement preserved (recent-50 stable descending selection with falsy fired_at as zero, counts, status/user-message templates, per-rule enabled/severity label selection in old probe order; store queries, attribute probes, decorate_alert and label text stay Python probe/data-plane work).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/alerts-list-judgement.ts (IPC ops.alerts_list; Python adapter src/dual_engine/alerts_list_judgement.py + src/gateway/observability.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-alerts-list-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/gateway/owner_summary.py Python judgement deleted (five-count key/source order, completed-window arithmetic, per-source success/failure verdict with null-not-zero, overall availability verdict); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

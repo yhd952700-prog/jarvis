@@ -150,8 +150,15 @@ def test_adapter_keys_unique_and_zero_call_none():
     # (host-modular settings chunk), as fe30/fe32 measure it.
     # 接口338 D-I 簇 + B28 connect-apps 迁移后实测 921 键无重复
     # (fe30 B28 片C 同步登记; ci-i 382 已漂移)。
-    assert len(keys) == 921, len(keys)
-    assert len(set(keys)) == 921
+    # ci-cf-b 登记 +2 = 923: ownerSummary (GET /v1/owner-summary
+    # 主人汇总五数) + listWorkflowApprovals (GET /v1/approvals
+    # ?status=pending&limit=100 流程审批待批, 与五数待审批同
+    # 查询同 Space 门; 非 /api/v2/approval-requests 的
+    # listApprovalRequests, 非技能草稿 listSkillDraftApprovals)。
+    # 两键均宿主真调用 (汇总条 load / 待审批列表 loadAppr),
+    # 零引用登记仍 15 不变。
+    assert len(keys) == 923, len(keys)
+    assert len(set(keys)) == 923
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys

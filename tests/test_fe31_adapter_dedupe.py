@@ -127,8 +127,10 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
         r"(?m)(?:^  |\}\s{2,})(?:async\s+)?function\s+"
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
     # 接口338 D-I 簇 + B28 迁移后实测 640 定义无重名 (ci-an)。
-    assert len(defs) == 640, len(defs)
-    assert len({name for _, name, _ in defs}) == 640
+    # ci-cf-b +2 = 642（ownerSummary/listWorkflowApprovals 均
+    # 已导出且宿主真调用，非内部死定义；内部定义仍 79）。
+    assert len(defs) == 642, len(defs)
+    assert len({name for _, name, _ in defs}) == 642
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)

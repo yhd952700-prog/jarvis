@@ -417,6 +417,8 @@ export const METHOD_SCHEMAS: Record<
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
   "security.phishing": opMethod(1),
+  "ops.kernels_lifecycle": opMethod(1),
+  "ops.alerts_list": opMethod(1),
   "ops.owner_summary": opMethod(1),
   "data.competitor_watch": opMethod(1),
   "office.invoice_fields": opMethod(1),

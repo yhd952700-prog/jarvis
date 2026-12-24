@@ -10269,9 +10269,24 @@ class SidecarSupervisor:
                 return True
             candidates = [self._child, self._spawning_child,
                           *self._survivors]
-        if any(self._survivor_alive(candidate)
-               for candidate in candidates) or (
-                self._pump_threads_alive(candidates)):
+        try:
+            standing = any(
+                self._survivor_alive(candidate)
+                for candidate in candidates) or (
+                self._pump_threads_alive(candidates))
+        except Exception:
+            # A failed first verdict is doubt on the
+            # same 164B terms as a failed confirm
+            # verdict below: read not settled so the
+            # resilient aux retry re-measures, never
+            # bubble out of the synchronous stand and
+            # never land clean over an unmeasured
+            # candidate. BaseException propagates.
+            logger.exception(
+                "dual-engine cleanup handoff terminal "
+                "verdict failed; retrying")
+            return False
+        if standing:
             return False
         # Clean-candidate confirm (232B): 212B-231B
         # confirmed the group, signal, capture,
@@ -10893,11 +10908,67 @@ class SidecarSupervisor:
             # fence that moved meanwhile is the
             # superseding actor's ownership, never a
             # reason to stand this reaper beside it.
-            # Held candidates cannot revive between the
-            # reads: a dead candidate's tree cannot
-            # spawn, and its pump handles were fixed
-            # before it could stand in the registry.
             # BaseException propagates.
+            # Held-candidate confirm (274B):
+            # 212B-273B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead /
+            # fully-stopped / startup / failed-orphan
+            # registry and held, cleanup handoff
+            # retire / still-owed / terminal registry
+            # and held (267B/268B/270B), stop
+            # still-owed registry and held (269B),
+            # orphan handoff retire / aux registry
+            # and held (271B/272B), cleanup monitor
+            # start registry and held (273B),
+            # successor, monitor faces, blocked
+            # resume, cleanup landing confirm window,
+            # this gate's registry, reap / capture /
+            # blocked-survivor passes, stop
+            # early-return, interrupted terminal
+            # twins, owner ticks, restart
+            # spawn-failure, signal-pass descendant,
+            # survivor-prune, containment clear /
+            # stand, install-fence, wait group-dead,
+            # shutdown drain, restart entry sweep,
+            # promotion, stop prune held, capture
+            # loop exit, kill-child and status
+            # orphaned clean candidates, but the
+            # 237B second registry read above judged
+            # only the candidates that read alone
+            # showed: a held candidate was never
+            # re-judged. A dead candidate's tree
+            # cannot spawn, yet descendant capture
+            # registration runs concurrently on its
+            # own lock (cadence loop, verdict
+            # refresh, pre-signal capture), so a
+            # live setsid descendant could register
+            # in a held candidate's captured set
+            # after this gate's first verdict
+            # answered no-standing and before the
+            # clean answer landed; the confirm read
+            # excluded that candidate as held, the
+            # gate returned False and no orphan
+            # reaper stood over the live descendant
+            # beside the serving child, owned by
+            # nobody (the 263B-273B held shape). A
+            # clean candidate confirms with a second
+            # verdict on the held candidates too,
+            # judging only the confirm-only
+            # descendants and new candidates that
+            # read alone shows, with the fence above
+            # re-checked first: a proven live
+            # confirm-only descendant stands the
+            # orphan reaper below, which reaps it
+            # without touching the serving child, a
+            # failed confirm verdict is doubt and
+            # reads standing on the 176B terms, and
+            # a dead or reused-pid confirm-only
+            # entry doubts nothing, so the gate
+            # still stands down once the tree is
+            # truly dead and an innocent reused pid
+            # is never signalled. BaseException
+            # propagates.
             with self._lock:
                 if (generation != self._generation
                         or self._emergency_stopped
@@ -10905,11 +10976,9 @@ class SidecarSupervisor:
                             and self._monitor.is_alive())):
                     return False
                 confirm = list(self._survivors)
-            held = {id(c) for c in survivors}
             if not any(
                     self._survivor_standing(candidate)
-                    for candidate in confirm
-                    if id(candidate) not in held):
+                    for candidate in confirm):
                 return False
         # Registration and start share the cleanup try
         # (113B cleanup-monitor twin): a Ctrl-C between the
@@ -11836,15 +11905,75 @@ class SidecarSupervisor:
             # spawn, and its pump handles were fixed
             # before it could stand in the registry.
             # BaseException propagates.
+            # Held-candidate confirm (275B):
+            # 212B-274B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead /
+            # fully-stopped / startup / failed-orphan
+            # registry and held, cleanup handoff
+            # retire / still-owed / terminal registry
+            # and held (267B/268B/270B), stop
+            # still-owed registry and held (269B),
+            # orphan handoff retire / aux registry
+            # and held (271B/272B), cleanup monitor
+            # start and orphan reaper start registry
+            # and held (273B/274B), successor,
+            # monitor faces, blocked resume, cleanup
+            # landing confirm window, this pass's
+            # registry, capture / blocked-survivor
+            # passes, stop early-return, interrupted
+            # terminal twins, owner ticks, restart
+            # spawn-failure, signal-pass descendant,
+            # survivor-prune, containment clear /
+            # stand, install-fence, wait group-dead,
+            # shutdown drain, restart entry sweep,
+            # promotion, stop prune held, capture
+            # loop exit, kill-child and status
+            # orphaned clean candidates, but the
+            # 238B second registry read above judged
+            # only the candidates that read alone
+            # showed: a held candidate was never
+            # re-judged. A dead candidate's tree
+            # cannot spawn, yet descendant capture
+            # registration runs concurrently on its
+            # own lock (cadence loop, verdict
+            # refresh, pre-signal capture), so a
+            # live setsid descendant could register
+            # in a held candidate's captured set
+            # after this pass's first reap judged
+            # that candidate dead and before the
+            # clean pass landed; the confirm read
+            # excluded that candidate as held, the
+            # pass finished clean -- prune and
+            # last-error clear included -- and the
+            # live descendant beside the serving
+            # child was reaped by nobody in that
+            # pass (the 263B-274B held shape). A
+            # clean candidate confirms with a second
+            # verdict on the held candidates too,
+            # judging only the confirm-only
+            # descendants and new candidates that
+            # read alone shows, with the generation
+            # fence above re-checked and the
+            # reap-excluded / reported-child
+            # exclusions kept: a proven live
+            # confirm-only descendant is reaped in
+            # this same pass without touching the
+            # serving child, a failed confirm
+            # verdict is doubt and reads standing
+            # on the 176B terms, and a dead or
+            # reused-pid confirm-only entry doubts
+            # nothing, so the pass still finishes
+            # once the tree is truly dead and an
+            # innocent reused pid is never
+            # signalled. BaseException propagates.
             with self._lock:
                 if generation != self._generation:
                     return
-                held = {id(c) for c in survivors}
                 confirm = [
                     candidate
                     for candidate in self._survivors
-                    if id(candidate) not in held
-                    and candidate is not exclude
+                    if candidate is not exclude
                     and candidate is not self._child]
             reap([
                 candidate for candidate in confirm
@@ -13188,6 +13317,23 @@ class SidecarSupervisor:
                     continue
                 if not self._generation_current(generation):
                     return
+                with self._lock:
+                    cleanup_now = self._cleanup_survivor_only
+                if cleanup_now:
+                    # A cleanup conversion (123B
+                    # started-then-interrupted install)
+                    # can land after this loop's snapshot
+                    # but before the FAILED truth: the
+                    # converted monitor is reap-only and
+                    # must never treat the interrupted
+                    # install's child death as a crash
+                    # to respawn into RUNNING beside the
+                    # manual-restart landing. Re-read at
+                    # the loop top, where the FAILED /
+                    # STOPPED cleanup branches own the
+                    # reap once the landing lands.
+                    self._stop_event.wait(0.05)
+                    continue
                 logger.warning(
                     "dual-engine sidecar exited unexpectedly pid=%s code=%s",
                     child.proc.pid,

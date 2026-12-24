@@ -7,7 +7,21 @@ connected/sessionInfo 已内联化）、640 顶层定义无重名、宿主
 调用 901、零宿主引用登记 15 键（intel/security/tech 适配器
 先行未接宿主）、字面子集对 19（全后缀分化）、归一化同体 0
 （含内联体，强归一亦 0）、委托边仍 12、重复路径字面 census
-174 条（旧 connection-center 字面零命中）。内联函数体自本片
+174 条（旧 connection-center 字面零命中）。
+ci-cf-b 登记（2026-12-24，基线 8646c34a5，CI run 51634179115
+shard6）：主人汇总五数接线 +2 顶层简写键 ownerSummary
+（GET /v1/owner-summary 五数只读聚合，宿主汇总条 load 真
+调用）+ listWorkflowApprovals（GET /v1/approvals?status=
+pending&limit=100 流程审批待批列表，与五数 pending_approvals
+同查询同 Space 门，宿主 loadAppr 真调用；与
+listApprovalRequests 的 /api/v2/approval-requests、技能草稿
+listSkillDraftApprovals 的 /v1/approvals-center 均不同通道）。
+923 键（563 顶层简写 + 356 内联 + 4 值键）、642 顶层定义
+无重名、exported 919、宿主调用 903、零宿主引用仍 15。
+逐项核实新键不重复不死：两路径字面各出现 1 次（重复字面
+census 仍 174）、字面子集对仍 19 且不涉及新键、归一化同体
+仍 0、委托边仍 12（新键函数体只调内部 request，无
+exported->exported 边）、同签名组两键均单例。内联函数体自本片
 起纳入子集/同体/委托审计（此前只切顶层定义，356 条内联通道
 不在审计内）；adapter 对象内中文注释曾使键解析崩溃，解析器
 已跳注释。以下 fe30 基线叙述为历史登记，不作现行计数。
@@ -160,8 +174,10 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
         r"([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*\{", segment)]
     # B28 片C 全量重登记（ui2-workbench 同步后实测）：640 顶层
     # 定义无重名（ci-i 登记 438 已漂移，接口338 等批次新增）。
-    assert len(defs) == 640, len(defs)
-    assert len({name for _, name, _ in defs}) == 640
+    # ci-cf-b +2 = 642（ownerSummary/listWorkflowApprovals，
+    # 见模块头登记）。
+    assert len(defs) == 642, len(defs)
+    assert len({name for _, name, _ in defs}) == 642
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -172,7 +188,8 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
 
 def _inline_bodies(author: str) -> dict[str, tuple[str, str]]:
     """Inline `name: function (...) {...}` entries in the adapter
-    object (B28 片C: 356 of 921 keys; fe30 originally only sliced
+    object (B28 片C: 356 of 921 keys, ci-cf-b 356 of 923;
+    fe30 originally only sliced
     top-level definitions, so inline channels escaped the subset /
     identical-body / delegation audits). Values are sliced on
     depth-1 commas with string/comment awareness."""
@@ -292,8 +309,10 @@ def test_value_keys_exactly_six_and_counts_held():
     # B28 片C 全量重登记（2026-12-23，ui2-workbench 同步
     # ui2-clean 后实测；ci-i 登记 382 已漂移）：921 键无重复
     # （561 顶层函数简写 + 356 内联 function + 4 值键）。
+    # ci-cf-b +2 = 923（563 简写，ownerSummary/
+    # listWorkflowApprovals 主人汇总接线，见模块头登记）。
     # Host consumer surface includes external host-settings.js.
-    assert len(keys) == 921 and len(set(keys)) == 921
+    assert len(keys) == 923 and len(set(keys)) == 923
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -313,10 +332,11 @@ def test_value_keys_exactly_six_and_counts_held():
         "techUploadLedgerCreate"}
     calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host_all))
     calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host_all))
-    assert calls <= set(keys) and len(calls) == 901  # B28 片C 实测
+    # B28 片C 实测 901；ci-cf-b +2 新键均宿主真调用 = 903。
+    assert calls <= set(keys) and len(calls) == 903
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 917  # 921 keys - 4 value keys (B28 片C)
+    assert len(exported) == 919  # 923 keys - 4 value keys (ci-cf-b)
     # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "gatewayReconnect", "live", "modeReason"]

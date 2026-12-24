@@ -265,6 +265,8 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchKernelsLifecycle } from "./kernels-lifecycle-judgement.ts";
+import { dispatchAlertsList } from "./alerts-list-judgement.ts";
 import { dispatchOwnerSummary } from "./owner-summary-judgement.ts";
 import { dispatchCompetitorWatch } from "./competitor-watch-judgement.ts";
 import { dispatchInvoiceFields } from "./invoice-fields-judgement.ts";
@@ -814,6 +816,8 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "ops.kernels_lifecycle":
+    case "ops.alerts_list":
     case "ops.owner_summary":
     case "data.competitor_watch":
     case "office.invoice_fields":
@@ -2171,6 +2175,18 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.kernels_lifecycle"
+                                            ? dispatchKernelsLifecycle({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.alerts_list"
+                                            ? dispatchAlertsList({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

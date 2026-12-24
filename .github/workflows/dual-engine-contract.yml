@@ -82,6 +82,8 @@ on:
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
       - "src/security/phishing.py"
+      - "src/gateway/kernels.py"
+      - "src/gateway/observability.py"
       - "src/gateway/owner_summary.py"
       - "src/data_ops/competitor_watch.py"
       - "src/office/invoice_fields.py"
@@ -428,6 +430,8 @@ on:
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
       - "src/security/phishing.py"
+      - "src/gateway/kernels.py"
+      - "src/gateway/observability.py"
       - "src/gateway/owner_summary.py"
       - "src/data_ops/competitor_watch.py"
       - "src/office/invoice_fields.py"
@@ -738,6 +742,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go-engine/go.mod
+          cache-dependency-path: go-engine/go.mod
 
       - name: Build Go engine (native, for hash-path tests)
         run: |
@@ -988,6 +993,8 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_kernels_lifecycle.py \
+            tests/test_dual_engine_alerts_list.py \
             tests/test_dual_engine_owner_summary.py \
             tests/test_dual_engine_competitor_watch.py \
             tests/test_dual_engine_invoice_fields.py \

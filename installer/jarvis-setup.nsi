@@ -2489,6 +2489,39 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Blue Marble Geographics\Geographic Calculator x64"
     StrCpy $R0 1
   ${EndIf}
+  ; 显示器色彩校准与ICC特性文件软件数据根精确同拒（第二百七十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\DisplayCAL（配置、storage 与 logs）、
+  ; $R4\Datacolor（Spyder Common 设置）、
+  ; $R4\Calibrite\calibrite PROFILER
+  ; （profiles 与 presets）与 $R7\X-Rite\i1Profiler
+  ; （ColorSpaceRGB 工作流与测量参考）本身三面零覆盖
+  ; ——卸载 RMDir /r 连带删校准设置、ICC 特性文件、
+  ; 预设与测量工作流，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\DisplayCAL"
+  ${OrIf} ${DIR} == "$R4\Datacolor"
+  ${OrIf} ${DIR} == "$R4\Calibrite\calibrite PROFILER"
+  ${OrIf} ${DIR} == "$R7\X-Rite\i1Profiler"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 文本扩展与片段管理软件数据根精确同拒（第二百七十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\PhraseExpress（phrases.pexdb 片段库与
+  ; config.xml）、$R3\espanso（config 与 match YAML）、
+  ; $R3\Beeftext（comboList.json 片段库）与
+  ; $R7\PhraseExpress（全用户默认 config.xml）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删片段库、触发词与扩展
+  ; 设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\PhraseExpress"
+  ${OrIf} ${DIR} == "$R3\espanso"
+  ${OrIf} ${DIR} == "$R3\Beeftext"
+  ${OrIf} ${DIR} == "$R7\PhraseExpress"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

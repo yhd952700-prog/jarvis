@@ -5319,6 +5319,48 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _kernels_lifecycle_ts_core(monkeypatch):
+    """Kernels lifecycle judgement sole authority
+    is the TS core (dual275 A): inject the explicit
+    resident test transport so kernels-lifecycle
+    tests judge through
+    sidecar/src/kernels-lifecycle-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.kernels_lifecycle_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _alerts_list_ts_core(monkeypatch):
+    """Alerts list judgement sole authority is
+    the TS core (dual274 A): inject the explicit
+    resident test transport so alerts-list
+    tests judge through
+    sidecar/src/alerts-list-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.alerts_list_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _owner_summary_ts_core(monkeypatch):
     """Owner summary judgement sole authority is
     the TS core (dual273 A): inject the explicit

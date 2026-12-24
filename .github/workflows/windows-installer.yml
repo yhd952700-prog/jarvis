@@ -125,6 +125,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go-engine/go.mod
+          cache-dependency-path: go-engine/go.mod
 
       - name: Build and smoke Go engine (win-amd64)
         shell: pwsh

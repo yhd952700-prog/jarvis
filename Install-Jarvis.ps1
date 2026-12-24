@@ -2556,7 +2556,42 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Trimble\Trimble Business Center" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Carlson Software" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "MicroSurvey\MSCAD" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blue Marble Geographics\Geographic Calculator x64" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blue Marble Geographics\Geographic Calculator x64" }),
+  # 显示器色彩校准与ICC特性文件软件数据根精确同拒（第二百七十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 273C 拒测绘与大地测量数据处理软件数据根，但显示器
+  # 色彩校准与ICC特性文件软件数据根
+  # %APPDATA%\DisplayCAL（配置、storage 与 logs）、
+  # %LOCALAPPDATA%\Datacolor（Spyder Common 设置）、
+  # %LOCALAPPDATA%\Calibrite\calibrite PROFILER
+  # （profiles 与 presets）与 %PROGRAMDATA%\X-Rite\
+  # i1Profiler（ColorSpaceRGB 工作流与测量参考）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删校准设置、ICC 特性文件、预设与
+  # 测量工作流，再无恢复。
+  # 精确相等即拒；专用子目录（DisplayCAL\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DisplayCAL" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Datacolor" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Calibrite\calibrite PROFILER" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "X-Rite\i1Profiler" }),
+  # 文本扩展与片段管理软件数据根精确同拒（第二百七十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 274C 拒显示器色彩校准与ICC特性文件软件数据根，但文本
+  # 扩展与片段管理软件数据根
+  # %APPDATA%\PhraseExpress（phrases.pexdb 片段库与
+  # config.xml）、%APPDATA%\espanso（config 与 match
+  # YAML）、%APPDATA%\Beeftext（comboList.json 片段库）
+  # 与 %PROGRAMDATA%\PhraseExpress（全用户默认
+  # config.xml）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删片段库、触发词与扩展
+  # 设置，再无恢复。
+  # 精确相等即拒；专用子目录（espanso\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PhraseExpress" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "espanso" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Beeftext" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "PhraseExpress" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5160,7 +5195,42 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Trimble\Trimble Business Center" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Carlson Software" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "MicroSurvey\MSCAD" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blue Marble Geographics\Geographic Calculator x64" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blue Marble Geographics\Geographic Calculator x64" }),
+  # 显示器色彩校准与ICC特性文件软件数据根精确同拒（第二百七十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 273C 拒测绘与大地测量数据处理软件数据根，但显示器
+  # 色彩校准与ICC特性文件软件数据根
+  # %APPDATA%\DisplayCAL（配置、storage 与 logs）、
+  # %LOCALAPPDATA%\Datacolor（Spyder Common 设置）、
+  # %LOCALAPPDATA%\Calibrite\calibrite PROFILER
+  # （profiles 与 presets）与 %PROGRAMDATA%\X-Rite\
+  # i1Profiler（ColorSpaceRGB 工作流与测量参考）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删校准设置、ICC 特性文件、预设与
+  # 测量工作流，再无恢复。
+  # 精确相等即拒；专用子目录（DisplayCAL\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DisplayCAL" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Datacolor" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Calibrite\calibrite PROFILER" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "X-Rite\i1Profiler" }),
+  # 文本扩展与片段管理软件数据根精确同拒（第二百七十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 274C 拒显示器色彩校准与ICC特性文件软件数据根，但文本
+  # 扩展与片段管理软件数据根
+  # %APPDATA%\PhraseExpress（phrases.pexdb 片段库与
+  # config.xml）、%APPDATA%\espanso（config 与 match
+  # YAML）、%APPDATA%\Beeftext（comboList.json 片段库）
+  # 与 %PROGRAMDATA%\PhraseExpress（全用户默认
+  # config.xml）本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删片段库、触发词与扩展
+  # 设置，再无恢复。
+  # 精确相等即拒；专用子目录（espanso\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PhraseExpress" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "espanso" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Beeftext" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "PhraseExpress" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

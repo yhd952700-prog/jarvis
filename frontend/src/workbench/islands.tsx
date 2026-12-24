@@ -25,7 +25,7 @@ export interface IslandEmployee {
 }
 export interface IslandMessage {
   from: string; text: string; time?: string; kind?: string; decided?: string;
-  dir?: string;
+  dir?: string; reactions?: string[];
   // Structured citation sources when the backend/state provides
   // them; rendered by the rich-text chunk under a 来源 list with
   // the same fail-closed URL gate as Markdown links.
@@ -56,6 +56,8 @@ interface Bridge {
   onDecidePermissionApproval(requestId: string, ok: boolean): void;
   onSuggestion(text: string): void;
   onLoadOlder(): void;
+  onMsgAction(index: number, action: string, arg?: string): void;
+  onGoModels(): void;
 }
 declare global { interface Window { JarvisIslands?: unknown } }
 
@@ -123,6 +125,8 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
               has the centre button, no duplicate). */}
           <button type="button" className="btn-p roster-empty-create"
             onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
+          <button type="button" className="roster-empty-create roster-empty-models"
+            onClick={() => bridge.onGoModels()}>去连接模型</button>
         </div>
       );
     if (snap.query)
@@ -186,6 +190,43 @@ function MessageBody({ text, sources }: { text: string; sources?: RichSource[] }
   return <RichTextMount text={text} sources={sources} />;
 }
 
+
+// Message hover actions (Grok/Muse pattern Hughes asked for):
+// reply-quote, copy, save, emoji reaction. Island only emits the
+// intent; host owns composer/clipboard/download/reaction state.
+function MsgActions({ index, bridge }: { index: number; bridge: Bridge }) {
+  const [react, setReact] = useState(false);
+  const act = (a: string, arg?: string) => { setReact(false); bridge.onMsgAction(index, a, arg); };
+  return (
+    <div className={"msg-acts" + (react ? " open" : "")}>
+      <button type="button" title="回复" aria-label="回复这条消息" onClick={() => act("reply")}>↩</button>
+      <button type="button" title="复制" aria-label="复制这条消息" onClick={() => act("copy")}>⧉</button>
+      <button type="button" title="保存" aria-label="保存这条消息" onClick={() => act("save")}>⭳</button>
+      <button type="button" title="表情" aria-label="给这条消息加表情" aria-expanded={react}
+        onClick={() => setReact(!react)}>☺</button>
+      {react && (
+        <span className="msg-react-pick">
+          {["👍", "❤️", "😂", "🎉"].map((em) => (
+            <button type="button" key={em} aria-label={"表情 " + em}
+              onClick={() => act("react", em)}>{em}</button>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+function MsgReactions({ m, index, bridge }: { m: IslandMessage; index: number; bridge: Bridge }) {
+  if (!m.reactions?.length) return null;
+  return (
+    <div className="msg-reacts">
+      {m.reactions.map((em) => (
+        <button type="button" key={em} title="点按取消" aria-label={"取消表情 " + em}
+          onClick={() => bridge.onMsgAction(index, "react", em)}>{em}</button>
+      ))}
+    </div>
+  );
+}
+
 // Chat transcript rows render through the sole virtual-rows
 // authority (virtual-list.tsx, TanStack Virtual MIT, dynamic
 // measurement for variable-height bubbles): thousands of messages
@@ -209,7 +250,8 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         <p className="empty-welcome-p">第一位员工将成为 CEO，管理所有空间负责人，向你汇报。</p>
         <ol className="empty-steps" aria-label="三步开始">
           <li><b>1</b>创建 CEO</li>
-          <li><b>2</b>连接模型</li>
+          <li><button type="button" className="empty-step-link"
+            onClick={() => bridge.onGoModels()}><b>2</b>连接模型</button></li>
           <li><b>3</b>派第一个任务</li>
         </ol>
         <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
@@ -279,6 +321,10 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
                 </div>
               ) : m.decided ? (
                 <div className="kind-decided">{m.decided}</div>
+              ) : m.kind === "notice" ? (
+                <div className="acts">
+                  <button className="ok" onClick={() => bridge.onGoModels()}>去连接模型</button>
+                </div>
               ) : null}
               <time>{m.time ?? ""}</time>
             </div>
@@ -289,7 +335,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         const tail = !(next && !next.kind && next.from === m.from);
         const time = tail ? <time>{m.time ?? ""}</time> : null;
         if (m.from === "me")
-          return <div className={"msg me" + (cont ? " cont" : "")} key={i}><div><div className="bub" dir={m.dir}>{m.text}</div>{time}</div></div>;
+          return <div className={"msg me" + (cont ? " cont" : "")} key={i}><MsgActions index={i} bridge={bridge} /><div><div className="bub" dir={m.dir}>{m.text}</div><MsgReactions m={m} index={i} bridge={bridge} />{time}</div></div>;
         return (
           <div className={"msg" + (cont ? " cont" : "")}>
             {cont ? <div className="mav-sp" /> : (
@@ -297,9 +343,11 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
                 {e && <img loading="lazy" decoding="async" src={e.avatarSrc} alt={e.avatarAlt} />}
               </div>
             )}
+            <MsgActions index={i} bridge={bridge} />
             <div>
               {!cont && <div className="who"><b>{e?.name ?? "AI 员工"}</b>{e ? " · " + e.role : ""}</div>}
               <div className="bub md" dir={m.dir}><MessageBody text={m.text} sources={m.sources} /></div>
+              <MsgReactions m={m} index={i} bridge={bridge} />
               {time}
             </div>
           </div>

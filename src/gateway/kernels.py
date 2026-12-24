@@ -63,56 +63,89 @@ def post_kernels_shutdown(_: str = Depends(require_admin_principal)) -> Dict[str
     return shutdown_all()
 
 
+#: No-instance reason text stays local (never crosses
+#: IPC); the TS core selects the code per action.
+_NO_INSTANCE_REASONS = (
+    "该模块已登记但尚未启用。请先在运维页完成初始化后再试。",
+    "该模块已登记但尚未启用，无法恢复。请先在运维页完成初始化后再试。",
+)
+
+
 def _drive_kernel_lifecycle(
-    name: str, action: str, done_key: str, no_instance_reason: str
+    name: str, action: str
 ) -> Dict[str, Any]:
-    """pause/resume 唯一判定（backend-five25）：未知 404、factory-only/
-    无实例 409、非法转换 409+原文，此前两端点逐字复制。"""
+    """pause/resume 唯一判定在 TS 核心
+    ``kernels-lifecycle-judgement.ts``（dual275 A）：
+    未知 404、factory-only/无实例 409、非法转换
+    409+原文、成功 done_key 选取均由 TS 判定，
+    Python 旧判定已删除；本函数只按旧序分段探针
+    （get_entry → entry.reason 两次访问分别探针 →
+    accessor → 动作调用 → lifecycle 本地回填），
+    内核名、reason 原文、异常原文不进 IPC，核心
+    不可用在动作前 fail-closed，绝不伪造成功。"""
+    from src.dual_engine import (
+        kernels_lifecycle_judgement as contract,
+    )
+
+    def _judge(phase: str, **facts: Any) -> dict[str, Any]:
+        return contract.judge(
+            "drive", contract.GLOBAL_SPACE,
+            {"phase": phase, "action": action, **facts})
+
     entry = get_entry(name)
-    if entry is None:
+    verdict = _judge("entry", entry_present=entry is not None)
+    if verdict["outcome"] == "unknown_kernel":
         raise HTTPException(
-            status_code=404,
-            detail={"error": "unknown_kernel", "name": name},
+            status_code=int(verdict["status_code"]),
+            detail={"error": verdict["error"], "name": name},
         )
-    if entry.reason:
-        # factory-only：没有进程级规范单例可驱动；如实说明，不伪造成功。
+    verdict = _judge(
+        "reason", reason_present=bool(entry.reason))
+    if verdict["outcome"] == "factory_only":
         raise HTTPException(
-            status_code=409,
+            status_code=int(verdict["status_code"]),
             detail={
-                "error": "factory_only_no_canonical_instance",
+                "error": verdict["error"],
                 "name": name,
                 "reason": entry.reason,
             },
         )
     inst = entry.accessor()  # 不创建
-    if inst is None:
+    verdict = _judge(
+        "instance", instance_present=inst is not None)
+    if verdict["outcome"] == "no_instance":
         raise HTTPException(
-            status_code=409,
+            status_code=int(verdict["status_code"]),
             detail={
-                "error": "no_instance_present",
+                "error": verdict["error"],
                 "name": name,
-                "reason": no_instance_reason,
+                "reason": _NO_INSTANCE_REASONS[
+                    int(verdict["reason_code"])],
             },
         )
     try:
         getattr(inst, action)()
     except KernelStateError as exc:
         current = getattr(inst, "lifecycle", None)
+        verdict = _judge("outcome", kind="illegal")
         raise HTTPException(
-            status_code=409,
+            status_code=int(verdict["status_code"]),
             detail={
-                "error": "illegal_state_transition",
+                "error": verdict["error"],
                 "name": name,
-                # 枚举必须先取 .value：应用的 HTTPException 处理器直接 json.dumps，
-                # 原始 Enum 会让 409 变成 TypeError/500。
+                # 枚举必须先取 .value：应用的 HTTPException
+                # 处理器直接 json.dumps，原始 Enum 会让
+                # 409 变成 TypeError/500。
                 "current": getattr(current, "value", current),
                 "detail": str(exc),
             },
         )
+    lifecycle_value = getattr(inst, "lifecycle", None).value
+    verdict = _judge("outcome", kind="success")
     return {
         "name": name,
-        "lifecycle": getattr(inst, "lifecycle", None).value,
-        done_key: True,
+        "lifecycle": lifecycle_value,
+        verdict["done_key"]: True,
     }
 
 
@@ -128,10 +161,7 @@ def post_kernels_pause(
     - 实例尚不存在（惰性单例未被使用）-> 409 + 原因。
     - 非法状态转换（如已 PAUSED 再 pause）-> 409 + 内核的 KernelStateError 原文。
     """
-    return _drive_kernel_lifecycle(
-        name, "pause", "paused",
-        "该模块已登记但尚未启用。请先在运维页完成初始化后再试。",
-    )
+    return _drive_kernel_lifecycle(name, "pause")
 
 
 @kernels_router.post("/kernels/{name}/resume")
@@ -143,7 +173,4 @@ def post_kernels_resume(
     失败语义与 pause 对称（未知 -> 404；factory-only / 无实例 -> 409；非法转换
     -> 409 + KernelStateError 原文）。
     """
-    return _drive_kernel_lifecycle(
-        name, "resume", "resumed",
-        "该模块已登记但尚未启用，无法恢复。请先在运维页完成初始化后再试。",
-    )
+    return _drive_kernel_lifecycle(name, "resume")

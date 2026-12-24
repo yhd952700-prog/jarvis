@@ -40,7 +40,6 @@ from .health import ProbeTimeout, _run_probe, _busy_response
 from .display import (
     decorate_alert,
     decorate_finding,
-    severity_label,
     status_label,
     subsystem_label,
     subsystem_user_message,
@@ -224,29 +223,80 @@ async def production_preflight(request: Request) -> JSONResponse:
     return JSONResponse(content=body, status_code=status.HTTP_200_OK)
 
 
+def _fired_fact(alert: Any, *, comparable: bool) -> dict[str, Any]:
+    """旧序探针：fired_at 真值门 + 数值事实提取。
+
+    假值 fired_at 按旧口径作零；非数值/NaN 排序键在多条时
+    收窄拒绝（真实 Alert.fired_at 是 float 时间戳），单条
+    不需要比较时不拒绝。
+    """
+    key = alert.fired_at or 0
+    if isinstance(key, bool):
+        return {"fired_kind": "bool", "fired_value": "1"}
+    if isinstance(key, int):
+        if key == 0:
+            return {"fired_kind": "zero", "fired_value": None}
+        return {"fired_kind": "int", "fired_value": str(key)}
+    if isinstance(key, float):
+        if key != key:  # NaN
+            if comparable:
+                raise TypeError(
+                    "alerts fired_at sort key is not numeric: float")
+            return {"fired_kind": "zero", "fired_value": None}
+        return {"fired_kind": "float", "fired_value": repr(key)}
+    if comparable:
+        raise TypeError(
+            "alerts fired_at sort key is not numeric: "
+            f"{type(key).__name__}")
+    return {"fired_kind": "zero", "fired_value": None}
+
+
+def _severity_code(value: Any) -> int:
+    """severity 标签键索引探针（标签文案本地回填）。"""
+    from .display import SEVERITY_LABELS
+
+    raw = str(value or "").strip().lower()
+    keys = tuple(SEVERITY_LABELS)
+    return keys.index(raw) if raw in keys else -1
+
+
 @router.get("/alerts", dependencies=[Depends(require_admin_principal)])
 def list_alerts() -> Dict[str, Any]:
     """列出告警（只读）。返回 firing 告警与最近告警；库为空时 count=0，不是错误。
 
     这是把"只写不读"的告警存储变成操作员可见的第一步：执行失败告警（真实路径）
     此前只落日志/JSON，没有任何 API 或 UI 能读取。本端点如实返回当前库里的内容。
+
+    判定唯一权威在 TS 核心 ``alerts-list-judgement.ts``
+    （dual274 A）：最近 50 条选取、计数、状态标签与用户
+    文案均由 TS 判定，Python 旧判定已删除；本函数只按
+    旧序探针 AlertStore 并提取 typed facts，告警内容不进
+    IPC，核心不可用 fail-closed 抛错不编造。
     """
+    from src.dual_engine import alerts_list_judgement as contract
+
     store = AlertStore()
     all_alerts = store.list_alerts()
     firing = store.list_firing()
-    # 最近 50 条，按 fired_at 倒序。
-    recent = sorted(all_alerts, key=lambda a: a.fired_at or 0, reverse=True)[:50]
-    alerts = [decorate_alert(a.to_dict()) for a in recent]
+    comparable = len(all_alerts) > 1
+    rows = [
+        _fired_fact(alert, comparable=comparable)
+        for alert in all_alerts
+    ]
+    verdict = contract.judge(
+        "list", contract.GLOBAL_SPACE,
+        {"phase": "alerts", "firing_count": str(len(firing)),
+         "rows": rows})
+    alerts = [
+        decorate_alert(all_alerts[index].to_dict())
+        for index in verdict["recent_indices"]
+    ]
     return {
-        "count": len(all_alerts),
-        "firing_count": len(firing),
+        "count": int(verdict["count"]),
+        "firing_count": int(verdict["firing_count"]),
         "alerts": alerts,
-        "status_label": "正在告警" if firing else "正常",
-        "user_message": (
-            f"当前有 {len(all_alerts)} 条告警记录，其中 {len(firing)} 条正在触发"
-            if all_alerts
-            else "当前没有告警"
-        ),
+        "status_label": verdict["status_label"],
+        "user_message": verdict["user_message"],
     }
 
 
@@ -258,30 +308,67 @@ def list_alert_rules() -> Dict[str, Any]:
     enabled=True —— 真正的指标发射器（MetricCollector）已接线，网关 lifespan
     里的 15s 守护线程会把真实快照喂给 AlertManager.evaluate_all，真实越界才会
     产生真实告警。本端点如实返回规则状态，不美化。
+
+    判定唯一权威在 TS 核心 ``alerts-list-judgement.ts``
+    （dual274 A）：count、逐规则状态标签、severity 标签
+    选取与用户文案后缀均由 TS 判定；本函数只按旧序逐字段
+    探针规则属性并提取 typed facts，规则内容不进 IPC，
+    核心不可用 fail-closed。
     """
+    from src.dual_engine import alerts_list_judgement as contract
+
+    from .display import SEVERITY_LABELS
+
     store = AlertStore()
     rules = store.list_rules()
-    return {
-        "count": len(rules),
-        "rules": [
-            {
-                "id": r.id,
-                "name": r.name,
-                "enabled": r.enabled,
-                "severity": r.severity.name if hasattr(r.severity, "name") else str(r.severity),
-                "alert_type": r.alert_type.value if hasattr(r.alert_type, "value") else str(r.alert_type),
-                "metric_name": r.metric_name,
-                "description": r.description,
-                "display_name": r.name,
-                "severity_label": severity_label(
-                    r.severity.name if hasattr(r.severity, "name") else r.severity),
-                "status_label": "已启用" if r.enabled else "未启用",
-                "user_message": f"{r.name}（{severity_label(getattr(r.severity, 'name', r.severity))}）"
-                                + ("已启用" if r.enabled else "未启用"),
-            }
-            for r in rules
-        ],
-    }
+    probed = []
+    facts = []
+    for r in rules:
+        entry: dict[str, Any] = {}
+        entry["id"] = r.id
+        entry["name"] = r.name
+        entry["enabled"] = r.enabled
+        entry["severity"] = (
+            r.severity.name if hasattr(r.severity, "name")
+            else str(r.severity))
+        entry["alert_type"] = (
+            r.alert_type.value if hasattr(r.alert_type, "value")
+            else str(r.alert_type))
+        entry["metric_name"] = r.metric_name
+        entry["description"] = r.description
+        entry["display_name"] = r.name
+        severity_arg = (
+            r.severity.name if hasattr(r.severity, "name")
+            else r.severity)
+        enabled_status = bool(r.enabled)
+        message_name = r.name
+        severity_message_arg = getattr(
+            r.severity, "name", r.severity)
+        enabled_message = bool(r.enabled)
+        probed.append((entry, message_name))
+        facts.append({
+            "enabled_status": enabled_status,
+            "enabled_message": enabled_message,
+            "severity_code": _severity_code(severity_arg),
+            "severity_message_code": _severity_code(
+                severity_message_arg),
+        })
+    verdict = contract.judge(
+        "list", contract.GLOBAL_SPACE,
+        {"phase": "rules", "rows": facts})
+    label_texts = tuple(SEVERITY_LABELS.values())
+    out_rules = []
+    for (entry, message_name), row in zip(probed, verdict["rows"], strict=False):
+        label = label_texts[row["severity_label_code"]]
+        message_label = label_texts[
+            row["severity_message_label_code"]]
+        entry["severity_label"] = label
+        entry["status_label"] = row["status_label"]
+        entry["user_message"] = (
+            f"{message_name}（{message_label}）"
+            + row["user_message_suffix"])
+        out_rules.append(entry)
+    return {"count": int(verdict["count"]), "rules": out_rules}
 
 
 @router.get("/observability/api-usage", dependencies=[Depends(require_admin_principal)])
