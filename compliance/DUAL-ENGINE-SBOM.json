@@ -3712,6 +3712,20 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/intelligence/correction.py Python judgement deleted (correction verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, Space/action/failure-class/experience text/exception text/reprs/display strings never cross IPC, ledger storage/id counter stays Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-correction-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS correction judgement preserved (retry-gate sensitive-action/attempt-cap/repeated-failure verdict priority, postmortem completeness and single-changed-variable gate, experience-ledger conflict detection and Space filtering, old short-circuit order; ledger storage/id counter stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/correction-judgement.ts (IPC intel.correction; Python adapter src/dual_engine/correction_judgement.py + src/intelligence/correction.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-correction-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},{
     "delete_old": "src/build_info.py Python judgement deleted (build-info verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, paths/version/commit/branch text/exception text/reprs/display strings never cross IPC, file/environment/git subprocess execution stays Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

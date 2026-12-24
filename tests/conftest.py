@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _correction_ts_core(monkeypatch):
+    """Correction judgement sole authority
+    is the TS core (dual248 A): inject the explicit
+    resident test transport so correction
+    tests judge through
+    sidecar/src/correction-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.correction_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _build_info_ts_core(monkeypatch):
     """Build-info judgement sole authority
     is the TS core (dual247 A): inject the explicit

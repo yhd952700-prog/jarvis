@@ -2048,6 +2048,21 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\EMBIRD64"
     StrCpy $R0 1
   ${EndIf}
+  ; 家装设计软件数据根精确同拒（第二百四十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\eTeks\Sweet Home 3D（偏好/导入家具/纹理/
+  ; 插件/恢复）、$R3\Chief Architect Inc（程序
+  ; 偏好）、$R3\IMSI Design（FloorPlan 用户数据/
+  ; 设置）与 $R7\IMSI Design（共享 FloorPlan 数据）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删家装资产、
+  ; 库、模板与设置，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\eTeks\Sweet Home 3D"
+  ${OrIf} ${DIR} == "$R3\Chief Architect Inc"
+  ${OrIf} ${DIR} == "$R3\IMSI Design"
+  ${OrIf} ${DIR} == "$R7\IMSI Design"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

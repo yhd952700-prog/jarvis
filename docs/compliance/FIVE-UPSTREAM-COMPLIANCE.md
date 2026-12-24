@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a3c1bc2ad8f0dfc51ec96042bae95953`, 179805 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0a532ff1f5b672e715ef7080d34c7720`, 180420 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,19 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/correction-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC intel.correction
+  under the caller real Space envelope (invalid Space claim
+  under global_legacy; payload
+  space_id/correction_space_id cross-space claim
+  refused); JARVIS correction-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/build-info-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5235,7 +5248,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `d138403a0cc4b29b1c22f5b059b39b9e`, 439509 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `90d77d1e63d47d3ad409434ecbccb6f0`, 441575 bytes, verbatim)
 
 ````json
 {
@@ -10306,6 +10319,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated correction verdict)",
+          "jarvis_path": "src/dual_engine/correction_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/correction_judgement.py",
+                "sidecar/src/correction-judgement.ts",
+                "src/intelligence/correction.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 248th batch A (2026-12-23): correction verdicts (retry-gate sensitive-action/attempt-cap/repeated-failure verdict priority, postmortem completeness and single-changed-variable gate, experience-ledger conflict detection and Space filtering) moved to TS sole authority sidecar/src/correction-judgement.ts (IPC intel.correction, real Space envelope, invalid Space claim under global_legacy); Python judgement in src/intelligence/correction.py deleted, adapter probes in old order and extracts typed facts only (truthiness/equality booleans, counts/class indices, probe error sources), Space/action/failure-class/experience text/exception text/reprs/display strings never cross IPC and are refilled locally, ledger storage/id counter stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/correction-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/intelligence/correction.py"
+          ],
+          "wiring_status": "wired default on: correction judgement"
     },
     {
           "dependencies_introduced": [],

@@ -3943,6 +3943,25 @@ begin
       '\BERNINA\BERNINA Embroidery') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\EMBIRD64') or
+    { 家装设计软件数据根精确同拒（第二百四十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\eTeks\Sweet Home 3D（偏好/导入
+      家具/纹理/插件/恢复）、%APPDATA%\Chief
+      Architect Inc（程序偏好）、%APPDATA%\IMSI
+      Design（FloorPlan 用户数据/设置）与
+      %ProgramData%\IMSI Design（共享 FloorPlan
+      数据）本身三面零覆盖——卸载递归删连带删家装
+      资产、库、模板与设置，再无恢复。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\eTeks\Sweet Home 3D') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Chief Architect Inc') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IMSI Design') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\IMSI Design') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6086,6 +6105,25 @@ begin
       '\BERNINA\BERNINA Embroidery') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\EMBIRD64') or
+    { 家装设计软件数据根精确同拒（第二百四十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\eTeks\Sweet Home 3D（偏好/导入
+      家具/纹理/插件/恢复）、%APPDATA%\Chief
+      Architect Inc（程序偏好）、%APPDATA%\IMSI
+      Design（FloorPlan 用户数据/设置）与
+      %ProgramData%\IMSI Design（共享 FloorPlan
+      数据）本身三面零覆盖——卸载递归删连带删家装
+      资产、库、模板与设置，再无恢复。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\eTeks\Sweet Home 3D') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Chief Architect Inc') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IMSI Design') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\IMSI Design') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

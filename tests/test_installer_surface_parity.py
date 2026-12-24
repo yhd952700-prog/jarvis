@@ -17757,3 +17757,106 @@ def test_embroidery_digitizing_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，刺绣制版软件"
         "数据根数据目录被绕过")
+
+
+def test_home_design_tool_data_roots_rejected_all_faces() -> None:
+    """248C: home design tool data roots.
+
+    %APPDATA%\\eTeks\\Sweet Home 3D (preferences, imported
+    furniture, textures, plug-ins and recovery), %APPDATA%\\
+    Chief Architect Inc (program preferences), %APPDATA%\\
+    IMSI Design (FloorPlan user data and settings) and
+    %ProgramData%\\IMSI Design (shared FloorPlan data) are
+    in no exact set on any face. Chosen as program, data
+    or backup dir, recursive deletion removes home design
+    assets, libraries, templates and settings, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百四十八批 C" in text, (
+            f"{face} 家装设计软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\eteks\\sweet home 3d",
+        "c:\\users\\u\\appdata\\roaming\\chief architect inc",
+        "c:\\users\\u\\appdata\\roaming\\imsi design",
+        "c:\\programdata\\imsi design",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\eTeks\\Sweet Home 3D")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\Chief Architect Inc\\")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\IMSI Design")
+    assert is_root("C:\\ProgramData\\IMSI Design")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\eTeks\\"
+        "Sweet Home 3D\\JarvisData")
+    assert not is_root("C:\\ProgramData\\IMSI Design\\JarvisData")
+    assert not is_root("D:\\Sweet Home 3D")
+    assert not is_root("D:\\IMSI Design")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "eTeks\\Sweet Home 3D"),
+        ("{userappdata}", "Chief Architect Inc"),
+        ("{userappdata}", "IMSI Design"),
+        ("{commonappdata}", "IMSI Design"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺家装设计软件"
+                f"数据根{const} {leaf}")
+        assert "家装设计软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "eTeks\\Sweet Home 3D"),
+        ("APPDATA", "Chief Architect Inc"),
+        ("APPDATA", "IMSI Design"),
+        ("ProgramData", "IMSI Design"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺家装设计软件"
+                f"数据根{env} {leaf}")
+        assert "家装设计软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百四十八批 C" in macro
+    for var, leaf in (
+            ("$R3", "eTeks\\Sweet Home 3D"),
+            ("$R3", "Chief Architect Inc"),
+            ("$R3", "IMSI Design"),
+            ("$R7", "IMSI Design")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 家装设计软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "家装设计软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，家装设计软件"
+        "数据根数据目录被绕过")

@@ -12684,6 +12684,9 @@ class SidecarSupervisor:
                         self._child
                         if self._child is not None
                         and self._child is not dead else None)
+                    held_candidates = [
+                        self._child, self._spawning_child,
+                        *self._survivors]
                 # Group-aware, not poll-only (83B, 81B truth):
                 # a failed respawn whose own process died while
                 # its captured setsid grandchild survived the
@@ -12712,6 +12715,106 @@ class SidecarSupervisor:
                          or self._pump_threads_alive((candidate,))))
                 survivor_pid = (
                     candidate.proc.pid if survivor else None)
+                if not survivor:
+                    # Clean-candidate confirm (248B):
+                    # 212B-247B confirmed the group,
+                    # signal, capture-success,
+                    # descendant, survivors-all-dead,
+                    # fully-stopped, startup,
+                    # failed-orphan, cleanup and orphan
+                    # handoff synchronous retire gates,
+                    # successor, monitor FAILED orphan,
+                    # monitor cleanup+STOPPED, monitor
+                    # FAILED cleanup landing, blocked
+                    # resume, cleanup landing confirm
+                    # window, orphan aux, cleanup
+                    # still-owed, stop still-owed,
+                    # monitor loop-top retire, cleanup
+                    # handoff terminal landing, monitor
+                    # death landing, spawn-abort
+                    # landing, stop clean landing,
+                    # cleanup monitor start, orphan
+                    # reaper start, orphan reap pass,
+                    # supervised-tree capture pass,
+                    # blocked-survivor reap pass, stop
+                    # early-return, interrupted-stop
+                    # terminal, interrupted-install
+                    # terminal, stop reap tick,
+                    # manual-start owner tick,
+                    # probe-health reap tick and
+                    # restart owner tick clean
+                    # candidates, but this restart
+                    # spawn-failure survivor verdict
+                    # (the 218B startup verdict's
+                    # monitor twin) still took one
+                    # _child-slot snapshot as the whole
+                    # candidate set: a failed respawn
+                    # with no live reported child read
+                    # no survivor and the attempt loop
+                    # respawned (or refunded a spawn
+                    # abort) on that snapshot alone.
+                    # Registration runs concurrently
+                    # (containment survivor appends
+                    # beside the crashed child), so a
+                    # live survivor could register in
+                    # _survivors / _spawning_child
+                    # after that snapshot and before
+                    # the clean answer landed; no
+                    # survivor-blocked FAILED landing
+                    # owned it and the next respawn
+                    # ran beside the live orphan. A
+                    # clean candidate confirms with a
+                    # second registry read and judges
+                    # only the candidates that read
+                    # alone shows, on the same terms
+                    # as the first: a proven live new
+                    # candidate lands the blocked
+                    # FAILED truth below for the
+                    # successor reap without touching
+                    # a serving child promoted into
+                    # the reported slot (it never
+                    # enters the confirm set), a
+                    # failed confirm verdict is doubt
+                    # and reads standing on the 176B
+                    # terms, and a dead new candidate
+                    # doubts nothing, so the attempt
+                    # loop still finishes once the
+                    # tree is truly dead. Held
+                    # candidates keep their owner-tick
+                    # reap semantics and cannot revive
+                    # between the reads. The confirm
+                    # read re-checks the fence: a
+                    # generation / STOPPING fence that
+                    # moved meanwhile is the
+                    # superseding actor's ownership,
+                    # never a reason to land blocked
+                    # beside it. BaseException
+                    # propagates.
+                    with self._lock:
+                        if (generation
+                                != self._generation
+                                or self._state
+                                is SupervisorState
+                                .STOPPING):
+                            confirm = []
+                        else:
+                            confirm = [
+                                c for c in (
+                                    self._spawning_child,
+                                    *self._survivors)
+                                if c is not None
+                                and c is not dead
+                                and c is not self._child]
+                    held = {
+                        id(c) for c in held_candidates
+                        if c is not None}
+                    for c in confirm:
+                        if id(c) in held:
+                            continue
+                        if self._survivor_standing(c):
+                            survivor = True
+                            survivor_pid = c.proc.pid
+                            break
                 logger.warning(
                     "dual-engine sidecar restart attempt %s failed: %s",
                     attempt,

@@ -1645,6 +1645,18 @@ function Assert-SafeInstallDir([string]$Path) {
   # 刺绣资产、模板、字体与设置，再无恢复。精确相等
   # 即拒；专用子目录（Hatch Embroidery\JarvisData、
   # EMBIRD64\JarvisData）与普通同名目录照常放行。
+  # 家装设计软件数据根精确同拒（第二百四十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 247C 拒刺绣制版软件数据根，但家装设计软件数据根
+  # %APPDATA%\eTeks\Sweet Home 3D（偏好/导入家具/
+  # 纹理/插件/恢复）、%APPDATA%\Chief Architect Inc
+  # （程序偏好）、%APPDATA%\IMSI Design（FloorPlan
+  # 用户数据/设置）与 %ProgramData%\IMSI Design
+  # （共享 FloorPlan 数据）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 家装资产、库、模板与设置，再无恢复。精确相等
+  # 即拒；专用子目录（Sweet Home 3D\JarvisData、
+  # IMSI Design\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2089,7 +2101,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Wilcom\Hatch Embroidery" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Wilcom\EmbroideryStudio" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "BERNINA\BERNINA Embroidery" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EMBIRD64" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EMBIRD64" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "eTeks\Sweet Home 3D" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Chief Architect Inc" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IMSI Design" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "IMSI Design" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3782,6 +3798,18 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 刺绣资产、模板、字体与设置，再无恢复。精确相等
   # 即拒；专用子目录（Hatch Embroidery\JarvisData、
   # EMBIRD64\JarvisData）与普通同名目录照常放行。
+  # 家装设计软件数据根精确同拒（第二百四十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 247C 拒刺绣制版软件数据根，但家装设计软件数据根
+  # %APPDATA%\eTeks\Sweet Home 3D（偏好/导入家具/
+  # 纹理/插件/恢复）、%APPDATA%\Chief Architect Inc
+  # （程序偏好）、%APPDATA%\IMSI Design（FloorPlan
+  # 用户数据/设置）与 %ProgramData%\IMSI Design
+  # （共享 FloorPlan 数据）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 家装资产、库、模板与设置，再无恢复。精确相等
+  # 即拒；专用子目录（Sweet Home 3D\JarvisData、
+  # IMSI Design\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4226,7 +4254,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Wilcom\Hatch Embroidery" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Wilcom\EmbroideryStudio" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "BERNINA\BERNINA Embroidery" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EMBIRD64" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EMBIRD64" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "eTeks\Sweet Home 3D" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Chief Architect Inc" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IMSI Design" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "IMSI Design" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
