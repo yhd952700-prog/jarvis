@@ -3903,6 +3903,46 @@ begin
       '\koodo-reader') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Kobo\Kobo Desktop Edition') or
+    { 食谱管理软件数据根精确同拒（第二百四十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Paprika Recipe Manager 3（食谱
+      数据库/照片/餐单/购物清单）、
+      %LOCALAPPDATA%\DVO\Cook'n（食谱数据库工作区/
+      食谱集/设置）、%LOCALAPPDATA%\Radium Technologies\
+      Living Cookbook（食谱数据库/食材/设置）与
+      %ProgramData%\MasterCook 20（MC World 数据/
+      食谱集/收藏状态）本身三面零覆盖——卸载递归删
+      连带删食谱、数据库、餐单与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Paprika Recipe Manager 3') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\DVO\Cook''n') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Radium Technologies\Living Cookbook') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\MasterCook 20') or
+    { 刺绣制版软件数据根精确同拒（第二百四十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %ProgramData%\Wilcom\Hatch Embroidery（自定义
+      字体/资产/版本状态）、%ProgramData%\Wilcom\
+      EmbroideryStudio（设计模板/自定义资产）、
+      %ProgramData%\BERNINA\BERNINA Embroidery（边框/
+      字体/纹样/印章/模板/默认设置）与
+      %APPDATA%\EMBIRD64（用户数据/插件/设置）本身
+      三面零覆盖——卸载递归删连带删刺绣资产、模板、
+      字体与设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Wilcom\Hatch Embroidery') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Wilcom\EmbroideryStudio') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\BERNINA\BERNINA Embroidery') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EMBIRD64') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6006,6 +6046,46 @@ begin
       '\koodo-reader') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\Kobo\Kobo Desktop Edition') or
+    { 食谱管理软件数据根精确同拒（第二百四十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Paprika Recipe Manager 3（食谱
+      数据库/照片/餐单/购物清单）、
+      %LOCALAPPDATA%\DVO\Cook'n（食谱数据库工作区/
+      食谱集/设置）、%LOCALAPPDATA%\Radium Technologies\
+      Living Cookbook（食谱数据库/食材/设置）与
+      %ProgramData%\MasterCook 20（MC World 数据/
+      食谱集/收藏状态）本身三面零覆盖——卸载递归删
+      连带删食谱、数据库、餐单与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Paprika Recipe Manager 3') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\DVO\Cook''n') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Radium Technologies\Living Cookbook') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\MasterCook 20') or
+    { 刺绣制版软件数据根精确同拒（第二百四十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %ProgramData%\Wilcom\Hatch Embroidery（自定义
+      字体/资产/版本状态）、%ProgramData%\Wilcom\
+      EmbroideryStudio（设计模板/自定义资产）、
+      %ProgramData%\BERNINA\BERNINA Embroidery（边框/
+      字体/纹样/印章/模板/默认设置）与
+      %APPDATA%\EMBIRD64（用户数据/插件/设置）本身
+      三面零覆盖——卸载递归删连带删刺绣资产、模板、
+      字体与设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Wilcom\Hatch Embroidery') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Wilcom\EmbroideryStudio') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\BERNINA\BERNINA Embroidery') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EMBIRD64') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

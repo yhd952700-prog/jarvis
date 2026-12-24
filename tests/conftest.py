@@ -5319,6 +5319,48 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _build_info_ts_core(monkeypatch):
+    """Build-info judgement sole authority
+    is the TS core (dual247 A): inject the explicit
+    resident test transport so build-info
+    tests judge through
+    sidecar/src/build-info-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.build_info_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _dependency_probe_ts_core(monkeypatch):
+    """Dependency-probe judgement sole authority
+    is the TS core (dual246 A): inject the explicit
+    resident test transport so dependency-probe
+    tests judge through
+    sidecar/src/dependency-probe-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.dependency_probe_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _sqlite_no_mmap_ts_core(monkeypatch):
     """Sqlite-no-mmap judgement sole authority
     is the TS core (dual245 A): inject the explicit

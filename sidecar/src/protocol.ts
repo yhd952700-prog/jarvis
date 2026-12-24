@@ -416,6 +416,8 @@ export const METHOD_SCHEMAS: Record<
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
+  "build.info": opMethod(1),
+  "dependency.probe": opMethod(1),
   "sqlite.no_mmap": opMethod(1),
   "process.pid_probe": opMethod(1),
   "system.metrics": opMethod(1),

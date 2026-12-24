@@ -612,8 +612,12 @@ def scan_gitleaks(root: Path, target: Path | None = None) -> dict:
     scan_dir = target or root
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "gitleaks.json"
+        # ci-bh: baseline fingerprints are repo-relative paths; an
+        # absolute --source makes every File absolute and the baseline
+        # never matches (89 phantom findings in CI). Scan "." with
+        # cwd=root for the repo scan; temp self-test keeps its dir.
         cmd = [exe, "detect", "--no-git", "--redact",
-               "--source", str(scan_dir),
+               "--source", "." if target is None else str(scan_dir),
                "--report-format", "json", "--report-path", str(report)]
         config = root / ".gitleaks.toml"
         if target is None and config.exists():

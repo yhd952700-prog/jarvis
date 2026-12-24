@@ -3712,6 +3712,35 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/build_info.py Python judgement deleted (build-info verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, paths/version/commit/branch text/exception text/reprs/display strings never cross IPC, file/environment/git subprocess execution stays Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-build-info-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS build-info judgement preserved (file > environment > git > unknown source priority, build-info.json field extraction with commit/build_time presence gate, environment strip-or-None presence gate, git HEAD branch parsing, git log two-part/40-hex validation, cache/refresh gate, version_mismatch verdict, build_info_line unknown fallbacks, old short-circuit order; file/environment/git subprocess execution stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/build-info-judgement.ts (IPC build.info; Python adapter src/dual_engine/build_info_judgement.py + src/build_info.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-build-info-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},{
+    "delete_old": "src/common/dependency_probe.py Python judgement deleted (dependency-probe verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, module/package/capability text/exception text/reprs/display strings never cross IPC, find_spec execution stays Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-dependency-probe-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS dependency-probe judgement preserved (find_spec present/missing per probed dependency, ImportError/ValueError swallowing to missing while anything else propagates, missing list in probed order, healthy/degraded health verdict, blocks_readiness any-blocking short-circuit, old short-circuit order; find_spec execution stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/dependency-probe-judgement.ts (IPC dependency.probe; Python adapter src/dual_engine/dependency_probe_judgement.py + src/common/dependency_probe.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-dependency-probe-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/common/sqlite_no_mmap.py Python judgement deleted (no-mmap verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, mode text/exception text/reprs/path/pragma arguments never cross IPC, sqlite3 execution stays Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

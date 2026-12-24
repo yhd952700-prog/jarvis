@@ -1339,20 +1339,20 @@ jobs:
           tmp="$(mktemp -d)"
           sha="a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718"
           cat > "$tmp/FREEZE-RECORD.json" <<JSON
-          {"installer": {"version": "0.1.2", "filename": "LiuHao-Setup-0.1.2.exe", "sha256": "$sha", "size": 29567136}}
+          {"installer": {"version": "0.1.2", "filename": "Jarvis-Setup-0.1.2.exe", "sha256": "$sha", "size": 29567136}}
           JSON
           cat > "$tmp/good.html" <<HTML
           <!doctype html><html><body>
-          <a href="LiuHao-Setup-0.1.2.exe">下载 0.1.2</a>
-          <span data-copy="LiuHao-Setup-0.1.2.exe">0.1.2</span>
+          <a href="Jarvis-Setup-0.1.2.exe">下载 0.1.2</a>
+          <span data-copy="Jarvis-Setup-0.1.2.exe">0.1.2</span>
           <span data-copy="$sha">sha256</span>
           <span>29,567,136 字节</span><span>29567136</span>
           </body></html>
           HTML
           cat > "$tmp/stale.html" <<HTML
           <!doctype html><html><body>
-          <a href="LiuHao-Setup-0.1.1.exe">下载 0.1.1</a>
-          <span data-copy="LiuHao-Setup-0.1.1.exe">0.1.1</span>
+          <a href="Jarvis-Setup-0.1.1.exe">下载 0.1.1</a>
+          <span data-copy="Jarvis-Setup-0.1.1.exe">0.1.1</span>
           <span data-copy="$sha">sha256</span>
           <span>29,567,136 字节</span><span>29567136</span>
           </body></html>

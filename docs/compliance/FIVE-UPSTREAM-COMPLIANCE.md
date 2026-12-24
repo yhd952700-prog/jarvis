@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9e4138d879580eee9d46a0196a38803f`, 178657 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a3c1bc2ad8f0dfc51ec96042bae95953`, 179805 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,30 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/build-info-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC build.info
+  under the global_legacy envelope
+  (payload space_id/build_info_space_id cross-space claim
+  refused); JARVIS build-info-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/dependency-probe-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC dependency.probe
+  under the global_legacy envelope
+  (payload space_id/dependency_probe_space_id cross-space claim
+  refused); JARVIS dependency-probe-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/sqlite-no-mmap-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5211,7 +5235,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `09d14f5e2883c4cbcf953f633ff9e0af`, 435299 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `d138403a0cc4b29b1c22f5b059b39b9e`, 439509 bytes, verbatim)
 
 ````json
 {
@@ -10282,6 +10306,52 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated build-info verdict)",
+          "jarvis_path": "src/dual_engine/build_info_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/build_info_judgement.py",
+                "sidecar/src/build-info-judgement.ts",
+                "src/build_info.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 247th batch A (2026-12-23): build-info verdicts (file > environment > git > unknown source priority, build-info.json field extraction with commit/build_time presence gate, environment strip-or-None presence gate, git HEAD branch parsing, git log two-part/40-hex validation, cache/refresh gate, version_mismatch verdict, build_info_line unknown fallbacks) moved to TS sole authority sidecar/src/build-info-judgement.ts (IPC build.info, global_legacy envelope); Python judgement in src/build_info.py deleted, adapter probes in old order and extracts typed facts only (truthiness/equality/exception-class booleans, probe error sources), paths/version/commit/branch text/exception text/reprs/display strings never cross IPC and are refilled locally, file/environment/git subprocess execution stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/build-info-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/build_info.py"
+          ],
+          "wiring_status": "wired default on: build-info judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated dependency-probe verdict)",
+          "jarvis_path": "src/dual_engine/dependency_probe_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/dependency_probe_judgement.py",
+                "sidecar/src/dependency-probe-judgement.ts",
+                "src/common/dependency_probe.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 246th batch A (2026-12-23): dependency-probe verdicts (find_spec present/missing per probed dependency, ImportError/ValueError swallowing to missing while anything else propagates, missing list in probed order, healthy/degraded health verdict, blocks_readiness any-blocking short-circuit) moved to TS sole authority sidecar/src/dependency-probe-judgement.ts (IPC dependency.probe, global_legacy envelope); Python judgement in src/common/dependency_probe.py deleted, adapter probes in old order and extracts typed facts only (spec-is-None/exception-class/truthiness booleans, entry index, probe error sources), module/package/capability text/exception text/reprs/display strings never cross IPC and are refilled locally, find_spec execution stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/dependency-probe-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/dependency_probe.py"
+          ],
+          "wiring_status": "wired default on: dependency-probe judgement"
     },
     {
           "dependencies_introduced": [],

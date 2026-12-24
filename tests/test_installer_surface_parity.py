@@ -17552,3 +17552,208 @@ def test_ebook_reader_editor_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，电子书阅读与编辑工具"
         "数据根数据目录被绕过")
+
+
+def test_recipe_manager_tool_data_roots_rejected_all_faces() -> None:
+    """246C: recipe manager tool data roots.
+
+    %LOCALAPPDATA%\\Paprika Recipe Manager 3 (recipe
+    database, photos, meal plans and grocery lists),
+    %LOCALAPPDATA%\\DVO\\Cook'n (recipe database workspace,
+    cookbooks and settings), %LOCALAPPDATA%\\Radium
+    Technologies\\Living Cookbook (recipe database,
+    ingredients and settings) and %ProgramData%\\MasterCook
+    20 (MC World data, cookbooks and collections state) are
+    in no exact set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes recipes,
+    databases, meal plans and settings, with no recovery.
+    Reject exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百四十六批 C" in text, (
+            f"{face} 食谱管理软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\paprika recipe manager 3",
+        "c:\\users\\u\\appdata\\local\\dvo\\cook'n",
+        "c:\\users\\u\\appdata\\local\\radium technologies\\"
+        "living cookbook",
+        "c:\\programdata\\mastercook 20",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(local + "\\Paprika Recipe Manager 3")
+    assert is_root(local + "\\DVO\\Cook'n\\")
+    assert is_root(local + "\\Radium Technologies\\Living Cookbook")
+    assert is_root("C:\\ProgramData\\MasterCook 20")
+    assert not is_root(local + "\\Paprika Recipe Manager 3\\JarvisData")
+    assert not is_root(local + "\\DVO\\Cook'n\\JarvisData")
+    assert not is_root("D:\\Paprika Recipe Manager 3")
+    assert not is_root("D:\\MasterCook 20")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "Paprika Recipe Manager 3"),
+        ("{localappdata}", "DVO\\Cook''n"),
+        ("{localappdata}", "Radium Technologies\\Living Cookbook"),
+        ("{commonappdata}", "MasterCook 20"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺食谱管理软件"
+                f"数据根{const} {leaf}")
+        assert "食谱管理软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("LOCALAPPDATA", "Paprika Recipe Manager 3"),
+        ("LOCALAPPDATA", "DVO\\Cook'n"),
+        ("LOCALAPPDATA", "Radium Technologies\\Living Cookbook"),
+        ("ProgramData", "MasterCook 20"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺食谱管理软件"
+                f"数据根{env} {leaf}")
+        assert "食谱管理软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百四十六批 C" in macro
+    for var, leaf in (
+            ("$R4", "Paprika Recipe Manager 3"),
+            ("$R4", "DVO\\Cook'n"),
+            ("$R4", "Radium Technologies\\Living Cookbook"),
+            ("$R7", "MasterCook 20")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 食谱管理软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "食谱管理软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，食谱管理软件"
+        "数据根数据目录被绕过")
+
+
+def test_embroidery_digitizing_tool_data_roots_rejected_all_faces() -> None:
+    """247C: embroidery digitizing tool data roots.
+
+    %ProgramData%\\Wilcom\\Hatch Embroidery (custom fonts,
+    assets and version state), %ProgramData%\\Wilcom\\
+    EmbroideryStudio (design templates and custom assets),
+    %ProgramData%\\BERNINA\\BERNINA Embroidery (borders,
+    fonts, motifs, stamps, templates and defaults) and
+    %APPDATA%\\EMBIRD64 (user data, plug-ins and settings)
+    are in no exact set on any face. Chosen as program, data
+    or backup dir, recursive deletion removes embroidery
+    assets, templates, fonts and settings, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百四十七批 C" in text, (
+            f"{face} 刺绣制版软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\programdata\\wilcom\\hatch embroidery",
+        "c:\\programdata\\wilcom\\embroiderystudio",
+        "c:\\programdata\\bernina\\bernina embroidery",
+        "c:\\users\\u\\appdata\\roaming\\embird64",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root("C:\\ProgramData\\Wilcom\\Hatch Embroidery")
+    assert is_root("C:\\ProgramData\\Wilcom\\EmbroideryStudio\\")
+    assert is_root("C:\\ProgramData\\BERNINA\\BERNINA Embroidery")
+    assert is_root("C:\\Users\\u\\AppData\\Roaming\\EMBIRD64")
+    assert not is_root(
+        "C:\\ProgramData\\Wilcom\\Hatch Embroidery\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\EMBIRD64\\JarvisData")
+    assert not is_root("D:\\Hatch Embroidery")
+    assert not is_root("D:\\EMBIRD64")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{commonappdata}", "Wilcom\\Hatch Embroidery"),
+        ("{commonappdata}", "Wilcom\\EmbroideryStudio"),
+        ("{commonappdata}", "BERNINA\\BERNINA Embroidery"),
+        ("{userappdata}", "EMBIRD64"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺刺绣制版软件"
+                f"数据根{const} {leaf}")
+        assert "刺绣制版软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("ProgramData", "Wilcom\\Hatch Embroidery"),
+        ("ProgramData", "Wilcom\\EmbroideryStudio"),
+        ("ProgramData", "BERNINA\\BERNINA Embroidery"),
+        ("APPDATA", "EMBIRD64"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺刺绣制版软件"
+                f"数据根{env} {leaf}")
+        assert "刺绣制版软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百四十七批 C" in macro
+    for var, leaf in (
+            ("$R7", "Wilcom\\Hatch Embroidery"),
+            ("$R7", "Wilcom\\EmbroideryStudio"),
+            ("$R7", "BERNINA\\BERNINA Embroidery"),
+            ("$R3", "EMBIRD64")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 刺绣制版软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "刺绣制版软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，刺绣制版软件"
+        "数据根数据目录被绕过")

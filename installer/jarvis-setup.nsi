@@ -2016,6 +2016,38 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\Kobo\Kobo Desktop Edition"
     StrCpy $R0 1
   ${EndIf}
+  ; 食谱管理软件数据根精确同拒（第二百四十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\Paprika Recipe Manager 3（食谱数据库/照片/
+  ; 餐单/购物清单）、$R4\DVO\Cook'n（食谱数据库
+  ; 工作区/食谱集/设置）、$R4\Radium Technologies\
+  ; Living Cookbook（食谱数据库/食材/设置）与
+  ; $R7\MasterCook 20（MC World 数据/食谱集/收藏
+  ; 状态）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 食谱、数据库、餐单与设置，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\Paprika Recipe Manager 3"
+  ${OrIf} ${DIR} == "$R4\DVO\Cook'n"
+  ${OrIf} ${DIR} == "$R4\Radium Technologies\Living Cookbook"
+  ${OrIf} ${DIR} == "$R7\MasterCook 20"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 刺绣制版软件数据根精确同拒（第二百四十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R7\Wilcom\Hatch Embroidery（自定义字体/资产/
+  ; 版本状态）、$R7\Wilcom\EmbroideryStudio（设计
+  ; 模板/自定义资产）、$R7\BERNINA\BERNINA Embroidery
+  ; （边框/字体/纹样/印章/模板/默认设置）与
+  ; $R3\EMBIRD64（用户数据/插件/设置）本身三面零
+  ; 覆盖——卸载 RMDir /r 连带删刺绣资产、模板、字体
+  ; 与设置，再无恢复。精确相等即拒；专用子目录照常
+  ; 放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R7\Wilcom\Hatch Embroidery"
+  ${OrIf} ${DIR} == "$R7\Wilcom\EmbroideryStudio"
+  ${OrIf} ${DIR} == "$R7\BERNINA\BERNINA Embroidery"
+  ${OrIf} ${DIR} == "$R3\EMBIRD64"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

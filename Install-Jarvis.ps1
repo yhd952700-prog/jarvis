@@ -1618,6 +1618,33 @@ function Assert-SafeInstallDir([string]$Path) {
   # 偏好、出版物、书库数据、笔记与设置，再无恢复。
   # 精确相等即拒；专用子目录（sigil\JarvisData、
   # koodo-reader\JarvisData）与普通同名目录照常放行。
+  # 食谱管理软件数据根精确同拒（第二百四十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 245C 拒电子书阅读与编辑工具数据根，但食谱管理软件
+  # 数据根
+  # %LOCALAPPDATA%\Paprika Recipe Manager 3（食谱数据库/
+  # 照片/餐单/购物清单）、%LOCALAPPDATA%\DVO\Cook'n
+  # （食谱数据库工作区/食谱集/设置）、
+  # %LOCALAPPDATA%\Radium Technologies\Living Cookbook
+  # （食谱数据库/食材/设置）与 %ProgramData%\MasterCook 20
+  # （MC World 数据/食谱集/收藏状态）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删食谱、数据库、餐单与设置，再无恢复。精确
+  # 相等即拒；专用子目录（Paprika Recipe Manager 3\
+  # JarvisData、Cook'n\JarvisData）与普通同名目录照常放行。
+  # 刺绣制版软件数据根精确同拒（第二百四十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 246C 拒食谱管理软件数据根，但刺绣制版软件数据根
+  # %ProgramData%\Wilcom\Hatch Embroidery（自定义字体/
+  # 资产/版本状态）、%ProgramData%\Wilcom\
+  # EmbroideryStudio（设计模板/自定义资产）、
+  # %ProgramData%\BERNINA\BERNINA Embroidery（边框/
+  # 字体/纹样/印章/模板/默认设置）与 %APPDATA%\EMBIRD64
+  # （用户数据/插件/设置）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 刺绣资产、模板、字体与设置，再无恢复。精确相等
+  # 即拒；专用子目录（Hatch Embroidery\JarvisData、
+  # EMBIRD64\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2054,7 +2081,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "sigil-ebook\sigil" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "EDRLab.ThoriumReader" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "koodo-reader" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Kobo\Kobo Desktop Edition" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Kobo\Kobo Desktop Edition" },
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Paprika Recipe Manager 3" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DVO\Cook'n" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Radium Technologies\Living Cookbook" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "MasterCook 20" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Wilcom\Hatch Embroidery" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Wilcom\EmbroideryStudio" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "BERNINA\BERNINA Embroidery" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EMBIRD64" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3720,6 +3755,33 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 偏好、出版物、书库数据、笔记与设置，再无恢复。
   # 精确相等即拒；专用子目录（sigil\JarvisData、
   # koodo-reader\JarvisData）与普通同名目录照常放行。
+  # 食谱管理软件数据根精确同拒（第二百四十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 245C 拒电子书阅读与编辑工具数据根，但食谱管理软件
+  # 数据根
+  # %LOCALAPPDATA%\Paprika Recipe Manager 3（食谱数据库/
+  # 照片/餐单/购物清单）、%LOCALAPPDATA%\DVO\Cook'n
+  # （食谱数据库工作区/食谱集/设置）、
+  # %LOCALAPPDATA%\Radium Technologies\Living Cookbook
+  # （食谱数据库/食材/设置）与 %ProgramData%\MasterCook 20
+  # （MC World 数据/食谱集/收藏状态）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删食谱、数据库、餐单与设置，再无恢复。精确
+  # 相等即拒；专用子目录（Paprika Recipe Manager 3\
+  # JarvisData、Cook'n\JarvisData）与普通同名目录照常放行。
+  # 刺绣制版软件数据根精确同拒（第二百四十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 246C 拒食谱管理软件数据根，但刺绣制版软件数据根
+  # %ProgramData%\Wilcom\Hatch Embroidery（自定义字体/
+  # 资产/版本状态）、%ProgramData%\Wilcom\
+  # EmbroideryStudio（设计模板/自定义资产）、
+  # %ProgramData%\BERNINA\BERNINA Embroidery（边框/
+  # 字体/纹样/印章/模板/默认设置）与 %APPDATA%\EMBIRD64
+  # （用户数据/插件/设置）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 刺绣资产、模板、字体与设置，再无恢复。精确相等
+  # 即拒；专用子目录（Hatch Embroidery\JarvisData、
+  # EMBIRD64\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4156,7 +4218,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "sigil-ebook\sigil" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "EDRLab.ThoriumReader" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "koodo-reader" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Kobo\Kobo Desktop Edition" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Kobo\Kobo Desktop Edition" },
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Paprika Recipe Manager 3" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DVO\Cook'n" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Radium Technologies\Living Cookbook" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "MasterCook 20" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Wilcom\Hatch Embroidery" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Wilcom\EmbroideryStudio" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "BERNINA\BERNINA Embroidery" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EMBIRD64" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
