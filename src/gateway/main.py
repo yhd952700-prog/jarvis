@@ -4153,6 +4153,14 @@ def get_app() -> FastAPI:
         _build_inbox_router(_workflow_viewer),
         dependencies=[Depends(_require_human)],
     )
+    # 主人汇总条五数只读聚合（/v1/owner-summary）：待审批/失败/
+    # 在跑/昨夜完成/未读，复用审批/台账/通知唯一权威，不新建数据。
+    from .owner_summary import build_router as _build_owner_summary_router
+
+    app.include_router(
+        _build_owner_summary_router(_workflow_viewer),
+        dependencies=[Depends(_require_human)],
+    )
     # CAP-02 外部请求分诊（/v1/inbox/triage*）：分类/草稿/审批发送闭环。
     from .inbox_triage import build_router as _build_triage_router
 

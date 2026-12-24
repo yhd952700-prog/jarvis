@@ -4425,6 +4425,27 @@ begin
       '\\PTV Vision\PTV Visum 2023') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\Pathfinder') or
+    { 摄影测量与实景三维重建软件数据根精确同拒（第二百七十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Agisoft\Metashape Pro
+      （Metashape Pro 用户脚本与设置）、
+      %LOCALAPPDATA%\pix4d（PIX4Dmapper 用户数据
+      与许可状态）、%APPDATA%\DJI Terra（DJI
+      Terra 重建缓存与日志）与
+      %LOCALAPPDATA%\Autodesk\Autodesk ReCap
+      （ReCap 用户数据、缓存与导入临时文件）本身
+      三面零覆盖——卸载递归删连带删脚本、设置、
+      许可状态、缓存与日志，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Agisoft\Metashape Pro') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\pix4d') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\DJI Terra') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Autodesk\Autodesk ReCap') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7050,6 +7071,27 @@ begin
       '\\PTV Vision\PTV Visum 2023') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\\Pathfinder') or
+    { 摄影测量与实景三维重建软件数据根精确同拒（第二百七十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Agisoft\Metashape Pro
+      （Metashape Pro 用户脚本与设置）、
+      %LOCALAPPDATA%\pix4d（PIX4Dmapper 用户数据
+      与许可状态）、%APPDATA%\DJI Terra（DJI
+      Terra 重建缓存与日志）与
+      %LOCALAPPDATA%\Autodesk\Autodesk ReCap
+      （ReCap 用户数据、缓存与导入临时文件）本身
+      三面零覆盖——卸载递归删连带删脚本、设置、
+      许可状态、缓存与日志，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Agisoft\Metashape Pro') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\pix4d') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\DJI Terra') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Autodesk\Autodesk ReCap') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

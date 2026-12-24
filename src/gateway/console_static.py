@@ -396,7 +396,7 @@ def _shell_entry(shell_path: Path) -> _ShellEntry:
 
 
 def _accepts_gzip(accept_encoding: str) -> bool:
-    """Accept-Encoding 是否接受 gzip（显式 q=0 视为拒绝）。"""
+    """Accept-Encoding 是否接受 gzip（q=0 或 q 解析不出均视为不接受）。"""
     for part in (accept_encoding or "").split(","):
         token, _, params = part.strip().partition(";")
         if token.strip().lower() != "gzip":
@@ -407,7 +407,9 @@ def _accepts_gzip(accept_encoding: str) -> bool:
                 try:
                     return float(value) > 0
                 except ValueError:
-                    return True
+                    # q 解析不出不能假定接受 gzip：回 identity 恒可解码，
+                    # 假定接受会把压缩壳发给可能解不了的客户端。
+                    return False
         return True
     return False
 

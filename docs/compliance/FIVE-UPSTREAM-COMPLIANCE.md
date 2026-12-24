@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c587e0b2ea93217e5f5c6ddf7f19111b`, 193965 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `63fae53367e80020ada8519b7257bcab`, 194628 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/competitor-watch-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC data.competitor_watch
+  under the real Space envelope (global_legacy only for an
+  invalid Space claim or the Space-free URL gate; payload
+  space_id/competitor_watch_space_id cross-space claim
+  refused); JARVIS competitor-watch-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/invoice-fields-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5513,7 +5525,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `11aae774bc7ad0423d5afa40eaae3653`, 490096 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `48112c3f8a035ed20cbfdaed1dde20b5`, 491986 bytes, verbatim)
 
 ````json
 {
@@ -10584,6 +10596,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated competitor watch verdict)",
+      "jarvis_path": "src/dual_engine/competitor_watch_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/competitor_watch_judgement.py",
+        "sidecar/src/competitor-watch-judgement.ts",
+        "src/data_ops/competitor_watch.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 272nd batch A (2026-12-24): competitor watch verdicts (Space gate, watch-name gate with silent 120-char take, watch-URL gates in legacy order public-https/no-credentials/no-localhost-or-.local/no-non-global-IP/no-e-commerce-suffix, per-Space cap, cross-Space-neutral find, snapshot size cap, first/changed with added/removed selection capped at 50 and stored lines capped at 2000, own-Space list selection with has_snapshot) moved to TS sole authority (IPC data.competitor_watch, real Space envelope, global_legacy only for invalid Space claim or the Space-free URL gate); Python judgement deleted, adapter probes in old order with typed facts only, space, name, URL, snapshot text, lines, hashes and exception text never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/competitor-watch-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/data_ops/competitor_watch.py"
+      ],
+      "wiring_status": "wired default on: competitor watch judgement"
     },
     {
       "dependencies_introduced": [],

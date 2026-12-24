@@ -342,7 +342,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "and no longer pinned by deployment (console retirement, "
             "config check, patch3 shard 1)"
         ),
-        "refs": ("src/gateway/console_static.py:362",),  # ci-am 重指读行
+        "refs": ("src/gateway/console_static.py:468",),  # ci-cd-a 重指读行
     },
     {
         "var": "JARVIS_WORKSPACE_ROOT",

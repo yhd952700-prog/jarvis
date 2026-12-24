@@ -189,8 +189,17 @@ def test_about_prefers_stamped_build_info(tmp_path):
 
 def test_health_and_about_wiring_present():
     health = (REPO / "src" / "gateway" / "health.py").read_text(encoding="utf-8")
-    assert health.count('"commit": _build_info().get("commit")') == 2
-    assert health.count('"build_time": _build_info().get("build_time")') == 2
+    # BY 快照口径：health 与 metrics 两处 commit/build_time 读构建信息
+    # 快照，不再在请求路径直调 _build_info()（判定 IPC 不进事件循环）。
+    assert health.count('"commit": build_snapshot.get("commit")') == 2
+    assert health.count('"build_time": build_snapshot.get("build_time")') == 2
+    # 快照来源链必须真接构建信息：刷新采样 _build_info() 并存入快照，
+    # 两处 build_snapshot 分别来自刷新/内存读与 peek 读。
+    assert health.count("info = _build_info()") == 1
+    assert health.count("_build_info_snapshot = dict(info)") == 1
+    assert "_build_info_snapshot_for_probe" in health
+    assert "build_snapshot = _build_info_snapshot_memory()" in health
+    assert "build_snapshot = _build_info_snapshot_peek()" in health
     main = (REPO / "src" / "gateway" / "main.py").read_text(encoding="utf-8")
     assert "Jarvis build: %s" in main
     stage = (REPO / "packaging" / "stage_payload.py").read_text(encoding="utf-8")

@@ -2451,6 +2451,24 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Pathfinder"
     StrCpy $R0 1
   ${EndIf}
+  ; 摄影测量与实景三维重建软件数据根精确同拒（第二百七十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\Agisoft\Metashape Pro（Metashape Pro
+  ; 用户脚本与设置）、$R4\pix4d（PIX4Dmapper
+  ; 用户数据与许可状态）、$R3\DJI Terra（DJI
+  ; Terra 重建缓存与日志）与
+  ; $R4\Autodesk\Autodesk ReCap（ReCap 用户
+  ; 数据、缓存与导入临时文件）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删脚本、设置、许可状态、
+  ; 缓存与日志，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R4\Agisoft\Metashape Pro"
+  ${OrIf} ${DIR} == "$R4\pix4d"
+  ${OrIf} ${DIR} == "$R3\DJI Terra"
+  ${OrIf} ${DIR} == "$R4\Autodesk\Autodesk ReCap"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

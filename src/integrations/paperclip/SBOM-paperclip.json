@@ -5069,6 +5069,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated competitor watch verdict)",
+      "jarvis_path": "src/dual_engine/competitor_watch_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/competitor_watch_judgement.py",
+        "sidecar/src/competitor-watch-judgement.ts",
+        "src/data_ops/competitor_watch.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 272nd batch A (2026-12-24): competitor watch verdicts (Space gate, watch-name gate with silent 120-char take, watch-URL gates in legacy order public-https/no-credentials/no-localhost-or-.local/no-non-global-IP/no-e-commerce-suffix, per-Space cap, cross-Space-neutral find, snapshot size cap, first/changed with added/removed selection capped at 50 and stored lines capped at 2000, own-Space list selection with has_snapshot) moved to TS sole authority (IPC data.competitor_watch, real Space envelope, global_legacy only for invalid Space claim or the Space-free URL gate); Python judgement deleted, adapter probes in old order with typed facts only, space, name, URL, snapshot text, lines, hashes and exception text never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/competitor-watch-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/data_ops/competitor_watch.py"
+      ],
+      "wiring_status": "wired default on: competitor watch judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated invoice fields verdict)",
       "jarvis_path": "src/dual_engine/invoice_fields_judgement.py",
       "jarvis_paths": [

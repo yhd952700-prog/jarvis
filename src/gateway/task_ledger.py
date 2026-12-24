@@ -1341,6 +1341,8 @@ class TaskLedger(SqliteTxMixin):
         deferred: Optional[bool] = None,
         priority: Optional[str] = None,
         source: Optional[str] = None,
+        completed_since: Optional[float] = None,
+        completed_until: Optional[float] = None,
         limit: int = 20,
         offset: int = 0,
         sort_by: str = "created_at",
@@ -1400,6 +1402,14 @@ class TaskLedger(SqliteTxMixin):
                                   f"未知优先级：{priority}；可选 {', '.join(PRIORITIES)}")
             where.append("priority = ?")
             params.append(_prio)
+        if completed_since is not None:
+            # 主人汇总「昨夜完成」窗：只认真实 completed_at，
+            # NULL 行不进（不拿 created_at 冒充完成时间）。
+            where.append("completed_at IS NOT NULL AND completed_at >= ?")
+            params.append(float(completed_since))
+        if completed_until is not None:
+            where.append("completed_at IS NOT NULL AND completed_at <= ?")
+            params.append(float(completed_until))
         if owners is not None:
             owners = list(dict.fromkeys(owners))
             if not owners:

@@ -49202,6 +49202,52 @@ paths:
       summary: List Owner Entries
       tags:
       - owner-entries
+  /v1/owner-summary:
+    get:
+      operationId: get_owner_summary_v1_owner_summary_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Get Owner Summary V1 Owner Summary Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Owner Summary
+      tags:
+      - owner-summary
   /v1/owner/audit:
     get:
       description: 'Owner 查审计：整棵子树的事件（复用 ``gateway/audit.py`` 的只读查询）。
@@ -60747,7 +60793,12 @@ paths:
 
         只读探一轮（down 且可拉起的组件按有界预算自动拉起，急停围栏），
 
-        结果如实呈现，绝不伪造 ok。'
+        结果如实呈现，绝不伪造 ok。
+
+
+        CB3：走专用控制池单飞，不再占探针池（20s 长占曾可饿死
+
+        ready）；并发轮询共享同一次检查。'
       operationId: self_heal_status_v1_system_self_heal_get
       parameters:
       - in: header
@@ -60846,9 +60897,11 @@ paths:
 
         清急停锁定与重启预算后真 respawn 并做健康握手；失败如实 503
 
-        带原因，绝不报假 ok。spawn+握手在探针线程池跑（预算由
+        带原因，绝不报假 ok。spawn+握手在专用控制池单飞跑（CB3，
 
-        startup_timeout_s 派生，默认 30 秒），不堵事件循环。'
+        不再占探针池饿死 ready；预算由 startup_timeout_s 派生，
+
+        默认 30 秒），不堵事件循环。并发点击共享同一次重启。'
       operationId: sidecar_restart_v1_system_sidecar_restart_post
       parameters:
       - in: header

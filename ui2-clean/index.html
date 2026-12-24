@@ -110,6 +110,40 @@ body.comp-off .comp{display:none}
 .search{display:flex;align-items:center;gap:var(--sp-2);margin:var(--sp-3) var(--sp-4);background:var(--paper);border-radius:var(--rd-12);padding:var(--sp-2) var(--sp-3)}
 .search svg{width:16px;height:16px;color:var(--ink3)}.search input{border:0;background:none;outline:0;flex:1;font-size:var(--fs-15)}
 .roster{flex:1;overflow-y:auto;padding:var(--sp-1) var(--sp-2)}
+/* 主人汇总条（2026-12-24）：左栏/手机首页五数，桌面手机同源
+   GET /v1/owner-summary；0 也显示，读不到显 — 不装 0。 */
+.owner-summary{flex:none;padding:var(--sp-2) var(--sp-2) var(--sp-1)}
+.owner-summary .os-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--sp-1)}
+.owner-summary .os-cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--spx-2);padding:var(--sp-2) var(--spx-1);border-radius:var(--rd-12);border:1px solid transparent;color:var(--ink3);min-height:var(--spx-56);transition:background-color var(--dur-fast) var(--ease-out)}
+.owner-summary .os-cell:hover{background:var(--surface-hover)}
+.owner-summary .os-cell:focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
+.owner-summary .os-num{font-size:var(--fs-17);font-weight:750;line-height:var(--lh-tight);font-variant-numeric:tabular-nums;color:var(--ink3)}
+.owner-summary .os-lb{font-size:var(--fs-10);line-height:var(--lh-tight);white-space:nowrap}
+.owner-summary .os-cell.hot .os-num{color:var(--ink)}
+.owner-summary .os-cell[data-owner-metric="pending_approvals"].hot{background:var(--kind-approval-bg);border-color:var(--line)}
+.owner-summary .os-cell[data-owner-metric="pending_approvals"].hot .os-num{color:var(--kind-approval)}
+.owner-summary .os-cell[data-owner-metric="failed_tasks"].hot{background:var(--kind-error-bg);border-color:var(--line)}
+.owner-summary .os-cell[data-owner-metric="failed_tasks"].hot .os-num{color:var(--kind-error)}
+.owner-summary .os-cell[data-owner-metric="running_tasks"].hot{background:var(--surface-chip)}
+.owner-summary .os-cell[data-owner-metric="running_tasks"].hot .os-num{color:var(--kind-info)}
+.owner-summary .os-cell[data-owner-metric="completed_last_24h"].hot{background:var(--kind-result-bg)}
+.owner-summary .os-cell[data-owner-metric="completed_last_24h"].hot .os-num{color:var(--kind-done)}
+.owner-summary .os-cell[data-owner-metric="unread_notifications"].hot{background:var(--surface-selected)}
+.owner-summary .os-cell[data-owner-metric="unread_notifications"].hot .os-num{color:var(--amber)}
+.owner-summary .os-note{font-size:var(--fs-11);color:var(--amber);text-align:center;padding-top:var(--sp-1);line-height:var(--lh-snug)}
+body.mobile .owner-summary{padding:var(--sp-1) var(--sp-3) var(--sp-2)}
+body.mobile .owner-summary .os-lb{font-size:var(--fs-11)}
+/* 待审批列表面（主人汇总直达）：复用通知面板壳，宽一档放动作说明 */
+.jc-appr{width:min(420px,calc(100vw - 28px))}
+.jc-appr .appr-row{border-top:1px solid var(--line);padding:var(--sp-2) 0}
+.jc-appr .appr-t{font-weight:700;font-size:var(--fs-14);line-height:var(--lh-snug)}
+.jc-appr .appr-d{font-size:var(--fs-13);color:var(--ink2);line-height:var(--lh-normal);margin-top:var(--spx-2);overflow-wrap:anywhere}
+.jc-appr .appr-m{font-size:var(--fs-12);color:var(--ink3);line-height:var(--lh-normal);margin-top:var(--spx-2)}
+.jc-appr .appr-acts{display:flex;gap:var(--sp-2);margin-top:var(--sp-2)}
+.jc-appr .appr-empty{font-size:var(--fs-13);color:var(--ink2);padding:var(--sp-3) 0;line-height:var(--lh-normal)}
+body.mobile .jc-appr{width:min(360px,calc(100vw - 28px))}
+body.mobile .jc-appr button{min-height:44px}
+@media(min-width:641px) and (max-width:900px){.owner-summary .os-grid{grid-template-columns:repeat(3,1fr)}}
 .sec{font-size:var(--fs-11);letter-spacing:.12em;color:var(--ink3);padding:var(--sp-2) var(--sp-2) var(--sp-1);font-weight:650}
 /* V-3 左侧密度:头像40/行名14/预览12/行高52,状态文案顶替预览行不新增行 */
 .bot{display:flex;gap:var(--sp-3);align-items:center;width:100%;text-align:left;padding:var(--sp-1) var(--sp-2);border-radius:var(--rd-12);transition:background-color var(--dur-fast) var(--ease-out)}
@@ -1232,7 +1266,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 <div id="liveBanner" role="status"></div>
 <div class="app">
   <aside class="side" id="side" aria-label="员工列表">
-    <div class="side-head"><button type="button" class="space-sel" id="spaceSel" aria-label="选择空间" aria-haspopup="menu">全部空间 ▾</button><span id="jcSearchBtn"></span><input id="q" type="hidden" value=""><button type="button" class="iconbtn" id="rosterCollapseBtn" aria-label="收起员工列表" title="收起员工列表"><svg class="panel-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><rect x="3" y="4" width="6" height="16" rx="3" fill="currentColor" stroke="none"/></svg></button><button class="create-plus" id="createPlusBtn" aria-label="创建 Bot" title="创建 Bot">＋</button></div>    <div class="roster" id="roster"></div>
+    <div class="side-head"><button type="button" class="space-sel" id="spaceSel" aria-label="选择空间" aria-haspopup="menu">全部空间 ▾</button><span id="jcSearchBtn"></span><input id="q" type="hidden" value=""><button type="button" class="iconbtn" id="rosterCollapseBtn" aria-label="收起员工列表" title="收起员工列表"><svg class="panel-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><rect x="3" y="4" width="6" height="16" rx="3" fill="currentColor" stroke="none"/></svg></button><button class="create-plus" id="createPlusBtn" aria-label="创建 Bot" title="创建 Bot">＋</button></div>
+    <div class="owner-summary" id="ownerSummaryDesk" role="region" aria-label="主人汇总"></div>
+    <div class="roster" id="roster"></div>
     <div class="side-foot"><button class="side-brand" id="menuBtn" aria-label="打开工作台菜单" aria-haspopup="menu" aria-expanded="false"><img data-egg alt="贾维斯"><span class="foot-lb">菜单</span></button><span id="notifyBellDesk"></span><button class="apps-grid" id="appsGridBtn" aria-label="连接应用、工具与技能" title="连接应用、工具与技能"><span class="foot-lb">应用</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg></button></div>
   </aside>
 
@@ -1270,6 +1306,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 <div class="phone" id="phone">
   <section class="ph-view on" id="ph-chat">
     <div class="ph-head" id="phHead"></div>
+    <div class="owner-summary" id="ownerSummaryPh" role="region" aria-label="主人汇总"></div>
     <div class="ph-list" id="phList"></div>
     <div class="side-foot ph-foot" id="phFoot"></div>
   </section>
@@ -1293,7 +1330,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 
 <div id="jcChatPanelMount"></div>
 <div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div><div class="notify-stack" id="notifyStack" aria-live="polite"></div><div class="jc-npanel" id="jcNPanel" role="dialog" aria-label="通知中心"></div><div class="jc-gs" id="jcGs"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div><div class="notify-stack" id="notifyStack" aria-live="polite"></div><div class="jc-npanel" id="jcNPanel" role="dialog" aria-label="通知中心"></div><div class="jc-npanel jc-appr" id="jcApprPanel" role="dialog" aria-label="待审批"></div><div class="jc-gs" id="jcGs"></div>
 
 <script>
 /* JarvisClean 地基（清理版基线重做·第一模块，2026-12-18）
@@ -4555,6 +4592,13 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function opsRelease(id){return request("/v1/ops/bots/"+encodeURIComponent(id)+"/release",{method:"POST",body:{}})}
 
   /* ⑱ 通知/推送/语音:通知四类+ack/删;推送总开关owner;语音没装503人话 */
+  /* 主人汇总五数只读聚合：待审批/失败/在跑/昨夜完成/未读，
+     口径与唯一权威在后端 owner_summary，界面不另算。 */
+  function ownerSummary(){return request("/v1/owner-summary")}
+  /* 流程审批待批列表：与 owner-summary 待审批数同口径同 Space 门
+     （聊天权限卡/技能草稿是别的口径，不拿来顶替）。 */
+  function listWorkflowApprovals(){
+    return request("/v1/approvals?status=pending&limit=100")}
   function listNotifications(onlyUnacked){return request("/v1/a2a/notifications"+(onlyUnacked?"?only_unacked=true":""))}
   function ackNotification(id){return request("/v1/a2a/notifications/"+encodeURIComponent(id)+"/ack",{method:"POST",body:{}})}
   function ackAllNotifications(){return request("/v1/a2a/notifications/ack-all",{method:"POST",body:{}})}
@@ -6765,6 +6809,8 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     screenStreamFrame: screenStreamFrame,
     createPairingCode: createPairingCode, listPairedDevices: listPairedDevices,
     claimPairingCode: claimPairingCode, revokePairedDevice: revokePairedDevice,
+    ownerSummary: ownerSummary,
+    listWorkflowApprovals: listWorkflowApprovals,
     listNotifications: listNotifications, ackNotification: ackNotification,
     ackAllNotifications: ackAllNotifications, deleteNotification: deleteNotification,
     pushStatus: pushStatus, pushSetEnabled: pushSetEnabled, pushVapidKey: pushVapidKey,
@@ -13608,12 +13654,23 @@ JarvisClean.on(document,"change",function(ev){
 var api={open:load,render:render};
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("work",api);
 api.openRoutines=function(){st.tab="routines";load()};
+/* 直达工作页：show/phShow 的 "work" 按 Hughes 定版回聊天，
+   进任务页必须用 "work-tasks"（右区全部任务同口径）。 */
+function goWorkPage(){
+ if(document.body.classList.contains("mobile")){if(window.phShow)phShow("work-tasks")}
+ else if(window.show)show("work-tasks");}
 api.openTab=function(tab){if(["tasks","calendar","routines","memory","knowledge","files"].indexOf(tab)<0)return false;
- if(document.body.classList.contains("mobile")){if(window.phShow)phShow("work")}
- else if(window.show)show("work");
- st.tab=tab;st.q="";load();return true};window.openRoutinesPage=function(){
- if(document.body.classList.contains("mobile")){if(window.phShow)phShow("work")}
- else if(window.show)show("work");
+ goWorkPage();
+ st.tab=tab;st.q="";load();return true};
+/* 主人汇总直达：任务页签 + 状态筛选（failed/running/completed） */
+api.openTasks=function(status){
+ /* 五数是本人可见范围全量：直达清空间过滤，列表与计数同口径 */
+ if(window._spaceFilter){window._spaceFilter="";
+  if(window.fillSpaceSels)try{fillSpaceSels()}catch(e){}}
+ goWorkPage();
+ st.tab="tasks";st.q="";st.taskStatus=status||"";st.detail=null;load();return true};
+window.openRoutinesPage=function(){
+ goWorkPage();
  st.tab="routines";load()};
 window.JarvisWork=api;
 })();
@@ -14081,6 +14138,180 @@ var _nl=window.jcLiveUpdates&&jcLiveUpdates();
 if(_nl)_nl.subscribeRefresh(["approval.","task.","workflow.","notification."],
  function(){return load(true)},"ambient");
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("notify",{load:load,open:openPanel,mount:mount});
+})();
+</script>
+
+<script>
+/* 主人汇总条（2026-12-24，主人视角四场景修复②）：早上打开一屏
+   五数——待审批/失败/在跑/昨夜完成/未读。数据唯一来源
+   GET /v1/owner-summary（后端复用各域唯一权威，界面不另算、
+   不拿通知/任务列表拼数）。桌面左栏与手机首页同源同快照；
+   两挂载点都渲染（格内无 id，另一端由布局隐藏），缩放切换
+   不丢数。诚实态：未连接显 — + 明示不是真数据（绝不显 0
+   冒充没事）；单数 null（后端读不到）显 —；0 是真 0 照常显。
+   每格 1 点直达：待审批→流程审批待批列表（与计数同口径，
+   行内批准/拒绝）、失败/在跑/昨夜完成→工作任务页对应状态
+   筛选（昨夜完成列表为已完成全量最近在前，非 24h 精确窗）、
+   未读→通知中心。刷新走 live 事件 ambient 单通道，不另开轮询。 */
+(function(){
+"use strict";
+var METRICS=[
+ ["pending_approvals","待审批"],
+ ["failed_tasks","失败"],
+ ["running_tasks","在跑"],
+ ["completed_last_24h","昨夜完成"],
+ ["unread_notifications","未读"]];
+var snap=null,note="正在读取…",loading=false;
+function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
+function el(tag,cls,text){var n=document.createElement(tag);
+ if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
+function render(){
+ ["ownerSummaryDesk","ownerSummaryPh"].forEach(function(id){
+  var root=document.getElementById(id);if(!root)return;
+  var grid=el("div","os-grid");
+  METRICS.forEach(function(m){
+   var key=m[0],label=m[1];
+   var v=snap&&snap.counts?snap.counts[key]:null;
+   var known=typeof v==="number"&&isFinite(v);
+   var b=el("button","os-cell"+(known&&v>0?" hot":""));
+   b.type="button";b.setAttribute("data-owner-metric",key);
+   var def=snap&&snap.definitions?snap.definitions[key]:"";
+   b.title=def||label;
+   b.setAttribute("aria-label",label+" "+(known?String(v):"读不到")+
+    (def?"。"+def:""));
+   b.appendChild(el("span","os-num",
+    known?(v>99?"99+":String(v)):"—"));
+   b.appendChild(el("span","os-lb",label));
+   grid.appendChild(b)});
+  root.replaceChildren(grid);
+  if(note)root.appendChild(el("div","os-note",note));
+ });
+}
+function load(){
+ if(!live()){snap=null;note="未连接后端，数字不是真数据";render();
+  return Promise.resolve()}
+ if(loading)return Promise.resolve();
+ loading=true;
+ return JarvisAdapter.ownerSummary().then(function(d){
+  snap=d||null;
+  note=snap&&snap.available===false?"部分数字读不到":"";
+  render();
+ }).catch(function(e){
+  snap=null;
+  note="主人汇总读取失败："+(window.JarvisAdapter?
+   JarvisAdapter.errorText(e):String(e));
+  render();
+ }).then(function(){loading=false});
+}
+/* 待审批列表面：GET /v1/approvals?status=pending 与五数
+   pending_approvals 同查询同 Space 门；批准/拒绝复用现成
+   approveApprovalCard/rejectApprovalCard，处置后刷新列表+五数。 */
+var apprOpen=false,apprBusy="";
+function apprPanel(){return document.getElementById("jcApprPanel")}
+function renderAppr(items,msg){
+ var p=apprPanel();if(!p)return;
+ var hd=el("div","hd");hd.appendChild(el("h3","","待审批"));
+ hd.appendChild(el("span","sp"));
+ var x=el("button","","关闭");x.type="button";
+ x.setAttribute("data-appr-close","");hd.appendChild(x);
+ var nodes=[hd];
+ if(msg)nodes.push(el("div","appr-empty",msg));
+ (items||[]).forEach(function(a){
+  var id=String(a.approval_id||a.id||"");
+  var row=el("div","appr-row");
+  row.appendChild(el("div","appr-t",
+   a.title||a.action_text||"审批请求"));
+  var desc=[a.action_text,a.reason,a.risk_note]
+   .filter(function(s){return s&&s!==a.title}).join(" · ");
+  if(desc)row.appendChild(el("div","appr-d",desc));
+  var meta=[];
+  if(a.run&&a.run.name)meta.push(a.run.name);
+  if(a.reversibility&&a.reversibility.label)
+   meta.push(a.reversibility.label+
+    (a.reversibility.remedy?"："+a.reversibility.remedy:""));
+  if(typeof a.remaining_seconds==="number")
+   meta.push("还剩约 "+Math.max(1,Math.round(a.remaining_seconds/60))+" 分钟过期");
+  if(meta.length)row.appendChild(el("div","appr-m",meta.join(" · ")));
+  var acts=el("div","appr-acts");
+  [["approve","批准","primary"],["reject","拒绝",""]].forEach(function(d){
+   var b=el("button",d[2],apprBusy===id?"处理中…":d[1]);
+   b.type="button";b.disabled=!!apprBusy;
+   b.setAttribute("data-appr-decide",d[0]);
+   b.setAttribute("data-appr-id",id);acts.appendChild(b)});
+  row.appendChild(acts);nodes.push(row)});
+ p.replaceChildren.apply(p,nodes);
+}
+function loadAppr(){
+ if(!live()){renderAppr([],"未连接后端，待审批读不到，不显示假数据。");
+  return Promise.resolve()}
+ renderAppr([],"正在读取…");
+ return JarvisAdapter.listWorkflowApprovals().then(function(d){
+  var items=(d&&d.approvals)||[];
+  renderAppr(items,items.length?"":"没有待审批，全部处理完了。");
+ }).catch(function(e){
+  renderAppr([],"待审批读取失败："+JarvisAdapter.errorText(e));
+ });
+}
+function openAppr(){
+ var p=apprPanel();if(!p)return;
+ apprOpen=true;p.classList.add("on");
+ if(window.jcClosePops)jcClosePops("notify");
+ loadAppr();
+}
+function closeAppr(){apprOpen=false;
+ var p=apprPanel();if(p)p.classList.remove("on")}
+function decideAppr(id,ok){
+ if(!id||apprBusy)return;
+ apprBusy=id;loadApprKeep();
+ var fn=ok?JarvisAdapter.approveApprovalCard:
+  JarvisAdapter.rejectApprovalCard;
+ fn({approvalId:id}).then(function(){
+  apprBusy="";
+  if(window.toast)toast(ok?"已批准（后端已记录）":"已拒绝（后端已记录）");
+  load();return loadAppr();
+ }).catch(function(e){
+  apprBusy="";
+  if(window.toast)toast("审批决定失败："+JarvisAdapter.errorText(e));
+  return loadAppr();
+ });
+}
+function loadApprKeep(){/* 处置中只禁用按钮，不重拉列表闪烁 */
+ var p=apprPanel();if(!p)return;
+ p.querySelectorAll("[data-appr-decide]").forEach(function(b){
+  b.disabled=true;
+  if(b.getAttribute("data-appr-id")===apprBusy)b.textContent="处理中…"});}
+function go(key){
+ if(key==="pending_approvals"){openAppr();return}
+ if(key==="unread_notifications"){
+  if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)
+   JarvisClean.notify.open(true);
+  else if(window.jcOpenNotify)jcOpenNotify();
+  return}
+ var status={failed_tasks:"failed",running_tasks:"running",
+  completed_last_24h:"completed"}[key];
+ if(status&&window.JarvisWork&&JarvisWork.openTasks)
+  JarvisWork.openTasks(status);
+}
+JarvisClean.on(document,"click",function(ev){
+ var t=ev.target;
+ if(t&&t.closest){
+  var dec=t.closest("[data-appr-decide]");
+  if(dec){decideAppr(dec.getAttribute("data-appr-id"),
+   dec.getAttribute("data-appr-decide")==="approve");return}
+  if(t.closest("[data-appr-close]")){closeAppr();return}
+  var b=t.closest("[data-owner-metric]");
+  if(b){go(b.getAttribute("data-owner-metric"));return}
+  var p=apprPanel();
+  if(apprOpen&&p&&!p.contains(t))closeAppr();
+ }
+});
+render();load();
+var _lu=window.jcLiveUpdates&&jcLiveUpdates();
+if(_lu)_lu.subscribeRefresh(
+ ["approval.","task.","workflow.","notification."],
+ function(){return load()},"ambient");
+if(window.JarvisClean&&JarvisClean.register)
+ JarvisClean.register("ownerSummary",{load:load,render:render});
 })();
 </script>
 

@@ -2518,7 +2518,25 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aimsun\Aimsun Next" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTV Vision\PTV Vissim 2026" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTV Vision\PTV Visum 2023" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pathfinder" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pathfinder" }),
+  # 摄影测量与实景三维重建软件数据根精确同拒（第二百七十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 271C 拒交通仿真与行人疏散软件数据根，但摄影测量与
+  # 实景三维重建软件数据根
+  # %LOCALAPPDATA%\Agisoft\Metashape Pro（Metashape
+  # Pro 用户脚本与设置）、%LOCALAPPDATA%\pix4d
+  # （PIX4Dmapper 用户数据与许可状态）、
+  # %APPDATA%\DJI Terra（DJI Terra 重建缓存与日志）与
+  # %LOCALAPPDATA%\Autodesk\Autodesk ReCap（ReCap
+  # 用户数据、缓存与导入临时文件）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删脚本、设置、许可状态、缓存与日志，再无恢复。
+  # 精确相等即拒；专用子目录（DJI Terra\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Agisoft\Metashape Pro" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "pix4d" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Terra" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\Autodesk ReCap" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5084,7 +5102,25 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aimsun\Aimsun Next" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTV Vision\PTV Vissim 2026" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTV Vision\PTV Visum 2023" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pathfinder" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pathfinder" }),
+  # 摄影测量与实景三维重建软件数据根精确同拒（第二百七十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 271C 拒交通仿真与行人疏散软件数据根，但摄影测量与
+  # 实景三维重建软件数据根
+  # %LOCALAPPDATA%\Agisoft\Metashape Pro（Metashape
+  # Pro 用户脚本与设置）、%LOCALAPPDATA%\pix4d
+  # （PIX4Dmapper 用户数据与许可状态）、
+  # %APPDATA%\DJI Terra（DJI Terra 重建缓存与日志）与
+  # %LOCALAPPDATA%\Autodesk\Autodesk ReCap（ReCap
+  # 用户数据、缓存与导入临时文件）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删脚本、设置、许可状态、缓存与日志，再无恢复。
+  # 精确相等即拒；专用子目录（DJI Terra\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Agisoft\Metashape Pro" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "pix4d" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Terra" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\Autodesk ReCap" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

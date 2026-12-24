@@ -11004,21 +11004,75 @@ class SidecarSupervisor:
             # that moved meanwhile is the superseding
             # actor's ownership, never a reason to
             # keep this handoff standing beside it.
-            # Held candidates cannot revive between
-            # the reads: a dead candidate's tree
-            # cannot spawn, and its pump handles were
-            # fixed before it could stand in the
-            # registry. BaseException propagates.
+            # BaseException propagates.
+            # Held-candidate confirm (272B):
+            # 212B-271B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead /
+            # fully-stopped / startup / failed-orphan
+            # registry and held, cleanup handoff
+            # retire / still-owed / terminal registry
+            # and held (267B/268B/270B), orphan
+            # handoff retire registry and held
+            # (271B), successor, monitor faces,
+            # blocked resume, cleanup landing confirm
+            # window, this aux gate's registry, stop
+            # still-owed registry and held (269B),
+            # monitor loop-top retire, monitor death,
+            # spawn-abort, stop clean, cleanup
+            # monitor start, orphan reaper start,
+            # reap / capture / blocked-survivor
+            # passes, stop early-return, interrupted
+            # terminal twins, owner ticks, restart
+            # spawn-failure, signal-pass descendant,
+            # survivor-prune, containment clear /
+            # stand, install-fence, wait group-dead,
+            # shutdown drain, restart entry sweep,
+            # promotion, stop prune held, capture
+            # loop exit, kill-child and status
+            # orphaned clean candidates, but the 228B
+            # second registry read above judged only
+            # the candidates that read alone showed:
+            # a held candidate was never re-judged.
+            # A dead candidate's tree cannot spawn,
+            # yet descendant capture registration
+            # runs concurrently on its own lock
+            # (cadence loop, verdict refresh,
+            # pre-signal capture), so a live setsid
+            # descendant could register in a held
+            # candidate's captured set after this
+            # gate's first verdict answered
+            # no-standing and before the clean answer
+            # landed; the confirm read excluded that
+            # candidate as held, the aux retired (or
+            # the still-owed retry stood down) with
+            # no orphan reaper and no handoff aux
+            # standing over it, beside the serving
+            # child this face exists to spare, owned
+            # by nobody (the 263B-271B held shape).
+            # A clean candidate confirms with a
+            # second verdict on the held candidates
+            # too, judging only the confirm-only
+            # descendants and new candidates that
+            # read alone shows, with the fence above
+            # re-checked first: a proven live
+            # confirm-only descendant reads standing
+            # until the handoff reaps it, a failed
+            # confirm verdict is doubt and reads
+            # standing on the 164B terms, and a dead
+            # or reused-pid confirm-only entry
+            # doubts nothing, so the aux still
+            # retires once the tree is truly dead
+            # and an innocent reused pid is never
+            # signalled. BaseException propagates.
             with self._lock:
                 if orphan_fenced_locked():
                     return None
                 confirm = list(self._survivors)
-            held = {id(c) for c in held_candidates}
             try:  # nosemgrep: jarvis-swallow-exception-return-success
                 return any(
                     self._survivor_alive(candidate)
-                    for candidate in confirm
-                    if id(candidate) not in held)
+                    for candidate in confirm)
             except Exception:
                 logger.exception(
                     "dual-engine orphan survivor "
