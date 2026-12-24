@@ -4139,6 +4139,67 @@ begin
       '\SDRplay') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\UniTrunker') or
+    { 像素画与精灵图编辑工具数据根精确同拒（第二百五十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Aseprite（aseprite.ini 偏好、自定义
+      画笔、快捷键与 sessions 恢复备份）、
+      %LOCALAPPDATA%\Piskel（User Data 本地数据与
+      缓存）、%APPDATA%\PyxelEdit（local store
+      settings 快捷键与日志）与 %APPDATA%\
+      Pixelorama（config.ini 设置、logs 与 layouts）
+      本身三面零覆盖——卸载递归删连带删偏好、画笔、
+      快捷键、恢复备份、设置与布局，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Aseprite') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Piskel') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PyxelEdit') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Pixelorama') or
+    { 扫描与OCR工具数据根精确同拒（第二百五十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\ABBYY（FineReader 设置与用户
+      词典）、%APPDATA%\NAPS2（profiles.xml/
+      config.xml 扫描配置档与 OCR 组件）、
+      %APPDATA%\LaserSoft Imaging（SilverFast
+      偏好与 NegaFix 配置档）与 %APPDATA%\
+      ScanSoft\OmniPage18（OmniPage 分区/增强
+      模板、训练文件、用户词典与工作流）本身
+      三面零覆盖——卸载递归删连带删设置、配置档、
+      模板、词典与工作流，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ABBYY') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NAPS2') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LaserSoft Imaging') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ScanSoft\OmniPage18') or
+    { 桌面壁纸与桌面小部件工具数据根精确同拒（第二百六十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Rainmeter（Rainmeter.ini 设置、
+      布局与插件）、%LOCALAPPDATA%\Lively
+      Wallpaper（壁纸与设置）、%LOCALAPPDATA%\
+      DisplayFusion（壁纸历史、日志与生成壁纸
+      文件）与 %APPDATA%\Stardock\Fences（布局
+      快照、备份与排障日志）本身三面零覆盖——卸载
+      递归删连带删设置、布局、壁纸、历史、快照与
+      备份，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Rainmeter') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Lively Wallpaper') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\DisplayFusion') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Stardock\Fences') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6478,6 +6539,67 @@ begin
       '\SDRplay') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\UniTrunker') or
+    { 像素画与精灵图编辑工具数据根精确同拒（第二百五十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Aseprite（aseprite.ini 偏好、自定义
+      画笔、快捷键与 sessions 恢复备份）、
+      %LOCALAPPDATA%\Piskel（User Data 本地数据与
+      缓存）、%APPDATA%\PyxelEdit（local store
+      settings 快捷键与日志）与 %APPDATA%\
+      Pixelorama（config.ini 设置、logs 与 layouts）
+      本身三面零覆盖——卸载递归删连带删偏好、画笔、
+      快捷键、恢复备份、设置与布局，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Aseprite') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Piskel') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PyxelEdit') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Pixelorama') or
+    { 扫描与OCR工具数据根精确同拒（第二百五十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\ABBYY（FineReader 设置与用户
+      词典）、%APPDATA%\NAPS2（profiles.xml/
+      config.xml 扫描配置档与 OCR 组件）、
+      %APPDATA%\LaserSoft Imaging（SilverFast
+      偏好与 NegaFix 配置档）与 %APPDATA%\
+      ScanSoft\OmniPage18（OmniPage 分区/增强
+      模板、训练文件、用户词典与工作流）本身
+      三面零覆盖——卸载递归删连带删设置、配置档、
+      模板、词典与工作流，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ABBYY') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NAPS2') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LaserSoft Imaging') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ScanSoft\OmniPage18') or
+    { 桌面壁纸与桌面小部件工具数据根精确同拒（第二百六十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Rainmeter（Rainmeter.ini 设置、
+      布局与插件）、%LOCALAPPDATA%\Lively
+      Wallpaper（壁纸与设置）、%LOCALAPPDATA%\
+      DisplayFusion（壁纸历史、日志与生成壁纸
+      文件）与 %APPDATA%\Stardock\Fences（布局
+      快照、备份与排障日志）本身三面零覆盖——卸载
+      递归删连带删设置、布局、壁纸、历史、快照与
+      备份，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Rainmeter') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Lively Wallpaper') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\DisplayFusion') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Stardock\Fences') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

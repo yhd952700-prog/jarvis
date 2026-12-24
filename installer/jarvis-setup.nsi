@@ -2209,6 +2209,58 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\UniTrunker"
     StrCpy $R0 1
   ${EndIf}
+  ; 像素画与精灵图编辑工具数据根精确同拒（第二百五十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Aseprite（aseprite.ini 偏好、自定义画笔、
+  ; 快捷键与 sessions 恢复备份）、$R4\Piskel
+  ; （User Data 本地数据与缓存）、$R3\PyxelEdit
+  ; （local store settings 快捷键与日志）与
+  ; $R3\Pixelorama（config.ini 设置、logs 与
+  ; layouts）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 偏好、画笔、快捷键、恢复备份、设置与布局，
+  ; 再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Aseprite"
+  ${OrIf} ${DIR} == "$R4\Piskel"
+  ${OrIf} ${DIR} == "$R3\PyxelEdit"
+  ${OrIf} ${DIR} == "$R3\Pixelorama"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 扫描与OCR工具数据根精确同拒（第二百五十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\ABBYY（FineReader 设置与用户词典）、
+  ; $R3\NAPS2（profiles.xml/config.xml 扫描
+  ; 配置档与 OCR 组件）、$R3\LaserSoft Imaging
+  ; （SilverFast 偏好与 NegaFix 配置档）与
+  ; $R3\ScanSoft\OmniPage18（OmniPage 分区/
+  ; 增强模板、训练文件、用户词典与工作流）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删设置、
+  ; 配置档、模板、词典与工作流，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\ABBYY"
+  ${OrIf} ${DIR} == "$R3\NAPS2"
+  ${OrIf} ${DIR} == "$R3\LaserSoft Imaging"
+  ${OrIf} ${DIR} == "$R3\ScanSoft\OmniPage18"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 桌面壁纸与桌面小部件工具数据根精确同拒（第二百六十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Rainmeter（Rainmeter.ini 设置、布局与
+  ; 插件）、$R4\Lively Wallpaper（壁纸与设置）、
+  ; $R4\DisplayFusion（壁纸历史、日志与生成壁纸
+  ; 文件）与 $R3\Stardock\Fences（布局快照、
+  ; 备份与排障日志）本身三面零覆盖——卸载
+  ; RMDir /r 连带删设置、布局、壁纸、历史、快照
+  ; 与备份，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Rainmeter"
+  ${OrIf} ${DIR} == "$R4\Lively Wallpaper"
+  ${OrIf} ${DIR} == "$R4\DisplayFusion"
+  ${OrIf} ${DIR} == "$R3\Stardock\Fences"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

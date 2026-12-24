@@ -1779,6 +1779,49 @@ function Assert-SafeInstallDir([string]$Path) {
   # 定义、配置、设置与电台系统数据，再无恢复。
   # 精确相等即拒；专用子目录（SDRplay\JarvisData）
   # 与普通同名目录照常放行。
+  # 像素画与精灵图编辑工具数据根精确同拒（第二百五十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 257C 拒软件定义无线电接收与解码工具数据根，但像素画
+  # 与精灵图编辑工具数据根 %APPDATA%\Aseprite
+  # （aseprite.ini 偏好、自定义画笔、快捷键与 sessions
+  # 恢复备份）、%LOCALAPPDATA%\Piskel（User Data 本地
+  # 数据与缓存）、%APPDATA%\PyxelEdit（local store
+  # settings 快捷键与日志）与 %APPDATA%\Pixelorama
+  # （config.ini 设置、logs 与 layouts）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删偏好、画笔、快捷键、恢复备份、设置与布局，
+  # 再无恢复。
+  # 精确相等即拒；专用子目录（Aseprite\JarvisData）
+  # 与普通同名目录照常放行。
+  # 扫描与OCR工具数据根精确同拒（第二百五十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 258C 拒像素画与精灵图编辑工具数据根，但扫描与
+  # OCR工具数据根 %APPDATA%\ABBYY（FineReader
+  # 设置与用户词典）、%APPDATA%\NAPS2
+  # （profiles.xml/config.xml 扫描配置档与 OCR
+  # 组件）、%APPDATA%\LaserSoft Imaging
+  # （SilverFast 偏好与 NegaFix 配置档）与
+  # %APPDATA%\ScanSoft\OmniPage18（OmniPage
+  # 分区/增强模板、训练文件、用户词典与工作流）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删设置、配置档、
+  # 模板、词典与工作流，再无恢复。
+  # 精确相等即拒；专用子目录（ABBYY\JarvisData）
+  # 与普通同名目录照常放行。
+  # 桌面壁纸与桌面小部件工具数据根精确同拒（第二百六十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 259C 拒扫描与OCR工具数据根，但桌面壁纸与桌面
+  # 小部件工具数据根 %APPDATA%\Rainmeter
+  # （Rainmeter.ini 设置、布局与插件）、
+  # %LOCALAPPDATA%\Lively Wallpaper（壁纸与
+  # 设置）、%LOCALAPPDATA%\DisplayFusion
+  # （壁纸历史、日志与生成壁纸文件）与 %APPDATA%\
+  # Stardock\Fences（布局快照、备份与排障日志）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删设置、布局、
+  # 壁纸、历史、快照与备份，再无恢复。
+  # 精确相等即拒；专用子目录（Rainmeter\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2263,7 +2306,19 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SDR-RADIO.com (V3)" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "f4exb\SDRangel" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SDRplay" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "UniTrunker" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "UniTrunker" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aseprite" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Piskel" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PyxelEdit" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pixelorama" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ABBYY" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NAPS2" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LaserSoft Imaging" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ScanSoft\OmniPage18" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Rainmeter" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Lively Wallpaper" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DisplayFusion" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Stardock\Fences" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -4090,6 +4145,49 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 定义、配置、设置与电台系统数据，再无恢复。
   # 精确相等即拒；专用子目录（SDRplay\JarvisData）
   # 与普通同名目录照常放行。
+  # 像素画与精灵图编辑工具数据根精确同拒（第二百五十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 257C 拒软件定义无线电接收与解码工具数据根，但像素画
+  # 与精灵图编辑工具数据根 %APPDATA%\Aseprite
+  # （aseprite.ini 偏好、自定义画笔、快捷键与 sessions
+  # 恢复备份）、%LOCALAPPDATA%\Piskel（User Data 本地
+  # 数据与缓存）、%APPDATA%\PyxelEdit（local store
+  # settings 快捷键与日志）与 %APPDATA%\Pixelorama
+  # （config.ini 设置、logs 与 layouts）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删偏好、画笔、快捷键、恢复备份、设置与布局，
+  # 再无恢复。
+  # 精确相等即拒；专用子目录（Aseprite\JarvisData）
+  # 与普通同名目录照常放行。
+  # 扫描与OCR工具数据根精确同拒（第二百五十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 258C 拒像素画与精灵图编辑工具数据根，但扫描与
+  # OCR工具数据根 %APPDATA%\ABBYY（FineReader
+  # 设置与用户词典）、%APPDATA%\NAPS2
+  # （profiles.xml/config.xml 扫描配置档与 OCR
+  # 组件）、%APPDATA%\LaserSoft Imaging
+  # （SilverFast 偏好与 NegaFix 配置档）与
+  # %APPDATA%\ScanSoft\OmniPage18（OmniPage
+  # 分区/增强模板、训练文件、用户词典与工作流）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删设置、配置档、
+  # 模板、词典与工作流，再无恢复。
+  # 精确相等即拒；专用子目录（ABBYY\JarvisData）
+  # 与普通同名目录照常放行。
+  # 桌面壁纸与桌面小部件工具数据根精确同拒（第二百六十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 259C 拒扫描与OCR工具数据根，但桌面壁纸与桌面
+  # 小部件工具数据根 %APPDATA%\Rainmeter
+  # （Rainmeter.ini 设置、布局与插件）、
+  # %LOCALAPPDATA%\Lively Wallpaper（壁纸与
+  # 设置）、%LOCALAPPDATA%\DisplayFusion
+  # （壁纸历史、日志与生成壁纸文件）与 %APPDATA%\
+  # Stardock\Fences（布局快照、备份与排障日志）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删设置、布局、
+  # 壁纸、历史、快照与备份，再无恢复。
+  # 精确相等即拒；专用子目录（Rainmeter\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4574,7 +4672,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SDR-RADIO.com (V3)" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "f4exb\SDRangel" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SDRplay" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "UniTrunker" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "UniTrunker" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Aseprite" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Piskel" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PyxelEdit" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pixelorama" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ABBYY" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NAPS2" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LaserSoft Imaging" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ScanSoft\OmniPage18" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Rainmeter" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Lively Wallpaper" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DisplayFusion" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Stardock\Fences" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -5319,6 +5319,69 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _alert_sinks_ts_core(monkeypatch):
+    """Alert-sinks judgement sole authority
+    is the TS core (dual260 A): inject the explicit
+    resident test transport so alert-sinks
+    tests judge through
+    sidecar/src/alert-sinks-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.alert_sinks_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _stop_log_ts_core(monkeypatch):
+    """Stop-log judgement sole authority
+    is the TS core (dual259 A): inject the explicit
+    resident test transport so stop-log
+    tests judge through
+    sidecar/src/stop-log-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.stop_log_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _window_icon_ts_core(monkeypatch):
+    """Window-icon judgement sole authority
+    is the TS core (dual258 A): inject the explicit
+    resident test transport so window-icon
+    tests judge through
+    sidecar/src/window-icon-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.window_icon_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _tray_icons_ts_core(monkeypatch):
     """Tray-icons judgement sole authority
     is the TS core (dual257 A): inject the explicit

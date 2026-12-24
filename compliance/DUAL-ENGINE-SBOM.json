@@ -3712,6 +3712,51 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/observability/alerts/sinks.py Python judgement deleted (alert-sinks verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, alert content, channel URLs, sink objects and exception text never cross IPC, ConsoleLogSink/configured_channels/AppriseSink/iteration/send/logger probes stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-alert-sinks-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS alert-sinks judgement preserved (console always present, Apprise only when configured channels truthy, dispatch builds only when no sinks given, per-sink Exception logged and swallowed while BaseException propagates, base send NotImplementedError, old short-circuit order; ConsoleLogSink/configured_channels/AppriseSink/iteration/send/logger probes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/alert-sinks-judgement.ts (IPC alerts.sinks; Python adapter src/dual_engine/alert_sinks_judgement.py + src/observability/alerts/sinks.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-alert-sinks-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/desktop/stop_log.py Python judgement deleted (stop-log verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, source/pid/moment/stamp text, log paths, log line text and exception text never cross IPC, int/time/localtime/strftime/source/flag/Path parent/mkdir/open/write probes stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-stop-log-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS stop-log judgement preserved (source empty fallback, caller_pid None fallback else int coercion, at/time moment, graceful/forced tri-state, append describe-then-stamp OSError False, old short-circuit order; int/time/localtime/strftime/source/flag/Path parent/mkdir/open/write probes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/stop-log-judgement.ts (IPC gateway.stop_log; Python adapter src/dual_engine/stop_log_judgement.py + src/desktop/stop_log.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-stop-log-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/desktop/window_icon.py Python judgement deleted (window-icon verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, paths/icon bytes/base64 text/exception text never cross IPC, app_root/cwd/Path/is_file/read_bytes/base64/iconbitmap/PhotoImage/iconphoto probes stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-window-icon-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS window-icon judgement preserved (ICO root/fallback order, PNG candidate search, data-URI missing/OSError empty verdict, apply iconbitmap short-circuit, old short-circuit order; app_root/cwd/Path/is_file/read_bytes/base64/iconbitmap/PhotoImage/iconphoto probes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/window-icon-judgement.ts (IPC window.icon; Python adapter src/dual_engine/window_icon_judgement.py + src/desktop/window_icon.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-window-icon-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/desktop/tray_icons.py Python judgement deleted (tray-icons verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, paths/state text/environment values/exception text never cross IPC, environ/Path/is_file/mkdir/write_state_icon probes stay Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

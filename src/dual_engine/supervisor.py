@@ -4071,16 +4071,97 @@ class SidecarSupervisor:
             # current (48B; 20B recovery-clear twin, stop face).
             self.cold_start_ms = None
             self._node_version = None
-            # This prune stays bare on purpose (178B):
-            # the retained gate above already read doubt
-            # as standing, so a verdict failure starting
-            # only here must not land STOPPED over an
-            # unmeasured survivor -- it falls into the
+            # This prune's first read stays bare on
+            # purpose (178B): the retained gate above
+            # already read doubt as standing, so a
+            # verdict failure starting only here must
+            # not land STOPPED over an unmeasured
+            # survivor -- it falls into the
             # interrupted-stop handler, which lands
             # FAILED with the cleanup reaper owning it.
-            self._survivors = [
-                c for c in self._survivors
-                if self._survivor_alive(c)]
+            # Clean-candidate confirm (258B): 212B-257B
+            # confirmed the group, signal pre-pin,
+            # capture-success, descendant verdict,
+            # survivors-all-dead, fully-stopped,
+            # startup, failed-orphan, cleanup and
+            # orphan handoff retire gates, successor,
+            # monitor FAILED orphan, monitor
+            # cleanup+STOPPED, monitor FAILED cleanup
+            # landing, blocked resume, cleanup landing
+            # confirm window, orphan aux, cleanup
+            # still-owed, stop still-owed, monitor
+            # loop-top retire, cleanup handoff
+            # terminal landing, monitor death landing,
+            # spawn-abort landing, stop clean landing,
+            # cleanup monitor start, orphan reaper
+            # start, orphan reap pass, supervised-tree
+            # capture pass, blocked-survivor reap pass,
+            # stop early-return, interrupted-stop
+            # terminal, interrupted-install terminal,
+            # stop reap tick, manual-start owner tick,
+            # probe-health reap tick, restart owner
+            # tick, restart spawn-failure survivor,
+            # signal-pass descendant, survivor-prune,
+            # containment-clear, install-fence,
+            # containment-stand, wait group-dead,
+            # shutdown drain graceful, restart entry
+            # sweep and promotion clean candidates, but
+            # this final prune still dropped a held
+            # survivor on that single bare read: the
+            # 235B confirm judges only confirm-only
+            # candidates, yet descendant capture
+            # registration runs concurrently on its own
+            # lock (250B), so a live setsid descendant
+            # could register in a held survivor's
+            # captured set after the prune read
+            # answered dead and before STOPPED landed,
+            # leaving it alive owned by nobody with no
+            # cleanup reaper standing. A clean
+            # (measured-dead) prune candidate confirms
+            # with a second alive read before it is
+            # dropped: a proven live confirm-only
+            # descendant diverts below to the FAILED
+            # landing with the cleanup reaper owning
+            # and reaping it, a failed confirm verdict
+            # is doubt and takes the same landing on
+            # the 176B/178B terms, and a dead or
+            # reused-pid confirm-only entry doubts
+            # nothing, so the stop still lands clean
+            # once the tree is truly dead and an
+            # innocent reused pid is never signalled.
+            # BaseException propagates with the
+            # registry untouched.
+            prune_retained = []
+            for candidate in self._survivors:
+                if self._survivor_alive(candidate):
+                    prune_retained.append(candidate)
+                    continue
+                try:
+                    confirmed = self._survivor_alive(
+                        candidate)
+                except Exception:
+                    confirmed = True
+                if confirmed:
+                    prune_retained.append(candidate)
+            self._survivors = prune_retained
+            if prune_retained:
+                self._child = prune_retained[0]
+                self._survivors = prune_retained[1:]
+                self._last_error = (
+                    "sidecar child pid="
+                    f"{prune_retained[0].proc.pid} did "
+                    "not die after kill; manual restart "
+                    "required")[:300]
+        if prune_retained:
+            # Confirm-only live descendant / confirm
+            # doubt: honest FAILED with the cleanup
+            # reaper owning it, exactly as the survivor
+            # landing above, never STOPPED over it.
+            self._land_failed_with_cleanup(
+                generation,
+                preserve_failed=was_failed and preserve_failed,
+                pre_notify=notify_stopping)
+            return
         # A plain stop must not erase FAILED: stopped-after-failed-
         # first-start used to report needs_manual_restart=False and
         # let ensure silently retry, contradicting FAILED's
@@ -6467,10 +6548,78 @@ class SidecarSupervisor:
                 # cadence; the 119B exit below still lands
                 # once the verdict heals and the group /
                 # captured tree are all dead.
+                # Clean-candidate confirm (260B):
+                # 212B-259B confirmed the group, signal
+                # pre-pin, capture-success, descendant
+                # verdict, survivors-all-dead,
+                # fully-stopped, startup, failed-orphan,
+                # cleanup and orphan handoff retire
+                # gates, successor, monitor FAILED
+                # orphan, monitor cleanup+STOPPED,
+                # monitor FAILED cleanup landing,
+                # blocked resume, cleanup landing
+                # confirm window, orphan aux, cleanup
+                # still-owed, stop still-owed, monitor
+                # loop-top retire, cleanup handoff
+                # terminal, monitor death, spawn-abort,
+                # stop clean, cleanup monitor start,
+                # orphan reaper start, orphan reap
+                # pass, supervised-tree capture pass,
+                # blocked-survivor reap pass, stop
+                # early-return, interrupted-stop
+                # terminal, interrupted-install
+                # terminal, stop reap tick, manual-start
+                # owner tick, probe-health reap tick,
+                # restart owner tick, restart
+                # spawn-failure survivor, signal-pass
+                # descendant, survivor-prune,
+                # containment-clear, install-fence,
+                # containment-stand, wait group-dead,
+                # shutdown drain graceful and sweep,
+                # restart entry sweep, promotion and
+                # stop prune held clean candidates, but
+                # this until-stopped loop's exit gate
+                # still took one group-alive read as
+                # the whole candidate set (183B guarded
+                # only a failed verdict): a first clean
+                # read retired the loop at once.
+                # Descendant capture registration runs
+                # concurrently on its own lock
+                # (supervised-tree pass, verdict
+                # refresh, pre-signal capture), so a
+                # live setsid descendant could register
+                # in the captured set after that read
+                # answered clean and before the loop
+                # retired; nobody then captured that
+                # descendant's own subtree while its
+                # ppid chain existed. A clean candidate
+                # confirms with a second alive read
+                # before the loop retires (the
+                # 251B-259B double read): a proven live
+                # confirm-only descendant keeps the
+                # loop capturing (capture records,
+                # never kills, so a serving sibling is
+                # never touched), a failed confirm
+                # verdict is doubt and reads standing
+                # on the 183B terms below (the loop
+                # re-measures healed, so it never
+                # wedges), and a dead or reused-pid
+                # confirm-only entry doubts nothing, so
+                # a truly dead tree still retires the
+                # loop and an innocent reused pid is
+                # never signalled. The stop fence is
+                # re-checked before the confirm: a
+                # caller that already stopped the loop
+                # owns the sweep behind it.
+                # BaseException propagates.
                 try:
                     root_dead = proc.poll() is not None and (
                         not until_stopped
                         or not cls._process_group_alive(proc))
+                    if root_dead and until_stopped \
+                            and not stop.is_set():
+                        root_dead = not (
+                            cls._process_group_alive(proc))
                 except Exception:
                     logger.exception(
                         "dual-engine descendant capture "
@@ -8612,9 +8761,9 @@ class SidecarSupervisor:
                     # re-raises untouched below.
                     reported = self._child
                     if not (self._survivor_standing(
-                                reported)
+                            reported)
                             or self._survivor_standing(
-                                reported)) \
+                            reported)) \
                             and self._child is reported:
                         self._child = child
                         self._survivors = [
@@ -9105,10 +9254,87 @@ class SidecarSupervisor:
                 if remaining <= 0:
                     break
                 time.sleep(min(0.02, remaining))
-            if not self._process_group_standing(proc):
+            # Clean-candidate confirm (259B):
+            # 212B-258B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead,
+            # fully-stopped, startup, failed-orphan,
+            # cleanup and orphan handoff retire
+            # gates, successor, monitor FAILED
+            # orphan, monitor cleanup+STOPPED,
+            # monitor FAILED cleanup landing,
+            # blocked resume, cleanup landing
+            # confirm window, orphan aux, cleanup
+            # still-owed, stop still-owed, monitor
+            # loop-top retire, cleanup handoff
+            # terminal, monitor death, spawn-abort,
+            # stop clean, cleanup monitor start,
+            # orphan reaper start, orphan reap pass,
+            # supervised-tree capture pass,
+            # blocked-survivor reap pass, stop
+            # early-return, interrupted-stop
+            # terminal, interrupted-install
+            # terminal, stop reap tick, manual-start
+            # owner tick, probe-health reap tick,
+            # restart owner tick, restart
+            # spawn-failure survivor, signal-pass
+            # descendant, survivor-prune,
+            # containment-clear, install-fence,
+            # containment-stand, wait group-dead,
+            # this drain's graceful exit (255B),
+            # restart entry sweep, promotion and
+            # stop prune held clean candidates, but
+            # this sweep exit still took one
+            # standing read as the whole candidate
+            # set: a segment whose sweep killed the
+            # captured descendant returned
+            # shutdown-clean on that single read,
+            # and the terminal return below did the
+            # same. Descendant capture registration
+            # runs concurrently on its own lock (the
+            # until-stopped capture loop the
+            # shutdown itself stands), so a live
+            # setsid descendant could register in
+            # the captured set after that read
+            # answered clean and before the drain
+            # landed; the stop clean landing
+            # confirm (235B) judges only candidates
+            # its registry read alone shows, and
+            # this child is a held candidate there,
+            # so its captured set is never
+            # re-judged -- the stop landed STOPPED,
+            # cleared the child and stood no cleanup
+            # reaper over the live descendant. A
+            # clean candidate confirms with a second
+            # standing read before it returns clean
+            # (the 251B-258B double read): a proven
+            # live confirm-only descendant continues
+            # the bounded sweep, which signals the
+            # identity-verified captured set, a
+            # failed confirm verdict is doubt and
+            # reads standing on the 185B terms (the
+            # sweep / terminal verdict re-measures
+            # healed, so no drain wedges), and a
+            # dead or reused-pid confirm-only entry
+            # doubts nothing, so a truly dead tree
+            # still returns clean and an innocent
+            # reused pid is never signalled. The
+            # emergency fence is re-checked before
+            # the next segment lands: a latch that
+            # landed with the confirm-only
+            # registration escalates to the force
+            # kill instead of the next graceful
+            # segment. BaseException propagates.
+            if not self._process_group_standing(proc) \
+                    and not self._process_group_standing(
+                        proc):
                 return True
+            if sig != _SIGKILL \
+                    and self._estop_escalation_requested():
+                return self._kill_child(child)
         logger.error("sidecar pid=%s did not die after kill", proc.pid)
-        return not self._process_group_standing(proc)
+        return not self._process_group_standing(proc) \
+            and not self._process_group_standing(proc)
 
     def _kill_child(self, child: _Child,
                     wait_s: float = 5.0) -> bool:

@@ -264,6 +264,9 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchAlertSinks } from "./alert-sinks-judgement.ts";
+import { dispatchStopLog } from "./stop-log-judgement.ts";
+import { dispatchWindowIcon } from "./window-icon-judgement.ts";
 import { dispatchTrayIcons } from "./tray-icons-judgement.ts";
 import { dispatchUpgradeVersion } from "./upgrade-version-judgement.ts";
 import { dispatchHtmlText } from "./html-text-judgement.ts";
@@ -797,6 +800,9 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "alerts.sinks":
+    case "gateway.stop_log":
+    case "window.icon":
     case "tray.icons":
     case "upgrade.version":
     case "html.text":
@@ -2133,6 +2139,24 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "alerts.sinks"
+                                            ? dispatchAlertSinks({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "gateway.stop_log"
+                                            ? dispatchStopLog({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "window.icon"
+                                            ? dispatchWindowIcon({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

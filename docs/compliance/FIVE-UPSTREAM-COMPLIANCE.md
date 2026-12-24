@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `65003cc481de4f263ebff36967cffe8e`, 185691 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `b127361d9df4d4fd1b29854d39f0dcab`, 187383 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,39 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/alert-sinks-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC alerts.sinks
+  under the global_legacy envelope (payload
+  space_id/alert_sinks_space_id cross-space claim
+  refused); JARVIS alert-sinks-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- sidecar/src/stop-log-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC gateway.stop_log
+  under the global_legacy envelope (payload
+  space_id/stop_log_space_id cross-space claim
+  refused); JARVIS stop-log-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- sidecar/src/window-icon-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC window.icon
+  under the global_legacy envelope (payload
+  space_id/window_icon_space_id cross-space claim
+  refused); JARVIS window-icon-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/tray-icons-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5355,7 +5388,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `30bd2c0cc5484eadab7451082886f5bd`, 459677 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `66e7b737c63082cb11b275abe4f5c96e`, 466096 bytes, verbatim)
 
 ````json
 {
@@ -10426,6 +10459,75 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated alert-sinks verdict)",
+              "jarvis_path": "src/dual_engine/alert_sinks_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/alert_sinks_judgement.py",
+                        "sidecar/src/alert-sinks-judgement.ts",
+                        "src/observability/alerts/sinks.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 260th batch A (2026-12-24): alert-sinks verdicts (console always present, Apprise only when configured channels truthy, dispatch builds only when no sinks given, per-sink Exception logged and swallowed while BaseException propagates, base send NotImplementedError, console send logs severity/name/message) moved to TS sole authority sidecar/src/alert-sinks-judgement.ts (IPC alerts.sinks, global_legacy envelope); Python judgement in src/observability/alerts/sinks.py deleted, adapter probes in old order and extracts typed facts only (truthiness booleans, outcome enums and probe error stages), alert content, channel URLs, sink objects and exception text never cross IPC and are refilled locally, ConsoleLogSink/configured_channels/AppriseSink/iteration/send/logger probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/alert-sinks-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/observability/alerts/sinks.py"
+              ],
+              "wiring_status": "wired default on: alert-sinks judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated stop-log verdict)",
+              "jarvis_path": "src/dual_engine/stop_log_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/stop_log_judgement.py",
+                        "sidecar/src/stop-log-judgement.ts",
+                        "src/desktop/stop_log.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 259th batch A (2026-12-24): stop-log verdicts (source empty fallback, caller_pid None fallback else int coercion, at/time moment, graceful/forced tri-state, append describe-then-stamp with mkdir/open/write success True and OSError False) moved to TS sole authority sidecar/src/stop-log-judgement.ts (IPC gateway.stop_log, global_legacy envelope); Python judgement in src/desktop/stop_log.py deleted, adapter probes in old order and extracts typed facts only (presence booleans and outcome enums), source/pid/moment/stamp text, log paths, log line text and exception text never cross IPC and are refilled locally, int/time/localtime/strftime/source/flag/Path parent/mkdir/open/write probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/stop-log-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/desktop/stop_log.py"
+              ],
+              "wiring_status": "wired default on: stop-log judgement"
+    },
+    {
+              "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated window-icon verdict)",
+              "jarvis_path": "src/dual_engine/window_icon_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/window_icon_judgement.py",
+                        "sidecar/src/window-icon-judgement.ts",
+                        "src/desktop/window_icon.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 258th batch A (2026-12-24): window-icon verdicts (ICO root/fallback order, PNG candidate search, data-URI missing/OSError empty verdict, apply iconbitmap short-circuit with Exception fallback to PNG iconphoto) moved to TS sole authority sidecar/src/window-icon-judgement.ts (IPC window.icon, global_legacy envelope); Python judgement in src/desktop/window_icon.py deleted, adapter probes in old order and extracts typed facts only (candidate hit, presence and outcome booleans/enums), paths/icon bytes/base64 text/exception text never cross IPC and are refilled locally, app_root/cwd/Path/is_file/read_bytes/base64/iconbitmap/PhotoImage/iconphoto probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/window-icon-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/desktop/window_icon.py"
+              ],
+              "wiring_status": "wired default on: window-icon judgement"
     },
     {
               "dependencies_introduced": [],
