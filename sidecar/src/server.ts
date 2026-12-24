@@ -264,6 +264,7 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchDatedArchive } from "./dated-archive-judgement.ts";
 import { dispatchTextDecode } from "./text-decode-judgement.ts";
 import { dispatchLifeCare } from "./life-care-judgement.ts";
 import { dispatchVoiceTurns } from "./voice-turns-judgement.ts";
@@ -777,6 +778,7 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "archive.dated":
     case "text.decode":
     case "life.care":
     case "voice.turns":
@@ -2093,6 +2095,12 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "archive.dated"
+                                            ? dispatchDatedArchive({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -1507,6 +1507,21 @@ function Assert-SafeInstallDir([string]$Path) {
   # 数据库、后处理器与机器配置，再无恢复。精确
   # 相等即拒；专用子目录（LightBurn\JarvisData、
   # Vectric\JarvisData）与普通同名目录照常放行。
+  # 无人机地面站与飞控配置工具数据根精确同拒（第二百三十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 237C 拒激光雕刻与CNC加工工具数据根，但无人机
+  # 地面站与飞控配置工具数据根
+  # %APPDATA%\org.qgroundcontrol（QGroundControl.ini
+  # 设置）、%PROGRAMDATA%\Mission Planner（跨用户
+  # 地图/高程缓存与参数缓存）、
+  # %LOCALAPPDATA%\betaflight-configurator（NW.js
+  # User Data 配置）与 %APPDATA%\DJI Assistant 2
+  # （升级日志）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删地面站
+  # 设置、缓存与日志，再无恢复。精确相等即拒；专用
+  # 子目录（org.qgroundcontrol\JarvisData、
+  # Mission Planner\JarvisData）与普通同名目录
+  # 照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1911,7 +1926,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LightBurn" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "xTool Creative Space" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Vectric" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "gSender" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "gSender" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "org.qgroundcontrol" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Mission Planner" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "betaflight-configurator" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Assistant 2" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3466,6 +3485,21 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 数据库、后处理器与机器配置，再无恢复。精确
   # 相等即拒；专用子目录（LightBurn\JarvisData、
   # Vectric\JarvisData）与普通同名目录照常放行。
+  # 无人机地面站与飞控配置工具数据根精确同拒（第二百三十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 237C 拒激光雕刻与CNC加工工具数据根，但无人机
+  # 地面站与飞控配置工具数据根
+  # %APPDATA%\org.qgroundcontrol（QGroundControl.ini
+  # 设置）、%PROGRAMDATA%\Mission Planner（跨用户
+  # 地图/高程缓存与参数缓存）、
+  # %LOCALAPPDATA%\betaflight-configurator（NW.js
+  # User Data 配置）与 %APPDATA%\DJI Assistant 2
+  # （升级日志）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删地面站
+  # 设置、缓存与日志，再无恢复。精确相等即拒；专用
+  # 子目录（org.qgroundcontrol\JarvisData、
+  # Mission Planner\JarvisData）与普通同名目录
+  # 照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -3870,7 +3904,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LightBurn" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "xTool Creative Space" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Vectric" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "gSender" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "gSender" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "org.qgroundcontrol" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Mission Planner" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "betaflight-configurator" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Assistant 2" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

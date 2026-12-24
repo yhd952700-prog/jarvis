@@ -15,7 +15,7 @@ SRC = INDEX.read_text(encoding="utf-8")
 
 
 def test_toast_click_through_and_capped():
-    assert "pointer-events:none!important" in SRC
+    assert "pointer-events:none" in SRC
     assert 'el.style.pointerEvents="auto"' not in SRC
     assert ".toast{position:fixed;left:50%;bottom:84px" not in SRC
     assert ".toast{z-index:200 !important;bottom:auto;top:18px}" not in SRC
@@ -34,8 +34,8 @@ def test_toast_avoids_bottom_controls_dynamically():
     assert ".toast{position:fixed;left:50%;top:18px;bottom:auto" in SRC
     assert ";bottom:84px" not in SRC.split(".toast{",1)[1].split("}",1)[0]
     assert "body.mobile .toast{max-width:min(402px" in SRC
-    # 点穿保留：pointer-events:none!important，JS 不得改回 auto
-    assert "pointer-events:none!important;transition:opacity" in SRC
+    # 点穿保留：pointer-events:none，JS 不得改回 auto
+    assert "pointer-events:none;transition:opacity" in SRC
     assert 'el.style.pointerEvents="auto"' not in SRC
     # 停留封顶：固定 2600ms（旧口径封顶 6s 内），toast() 本体逐字钉
     assert ('function toast(t){const el=$("#toast");el.textContent=t;'

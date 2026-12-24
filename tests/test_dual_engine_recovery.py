@@ -31117,3 +31117,222 @@ def test_orphan_reaper_start_confirms_registry(monkeypatch):
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_orphan_reap_pass_confirms_registry(monkeypatch):
+    # 238B: 212B-237B confirmed the group, signal,
+    # capture, descendant, survivors-all-dead,
+    # fully-stopped, startup, failed-orphan, cleanup
+    # and orphan handoff synchronous retire gates,
+    # successor, monitor FAILED orphan, monitor
+    # cleanup+STOPPED, monitor FAILED cleanup
+    # landing, blocked resume, cleanup landing
+    # confirm window, orphan aux, cleanup
+    # still-owed, stop still-owed, monitor loop-top
+    # retire, cleanup handoff terminal landing,
+    # monitor death landing, spawn-abort landing,
+    # stop clean landing, cleanup monitor start and
+    # orphan reaper start clean candidates, but the
+    # orphan reap pass in _reap_orphans still took
+    # one registry snapshot as the whole kill
+    # candidate set and finished its clean pass --
+    # prune and last-error clear included -- on
+    # that snapshot alone. Registration runs
+    # concurrently (containment survivor appends),
+    # so a live orphan could register after that
+    # snapshot and before the pass landed; the pass
+    # itself neither judged nor killed it beside
+    # the serving child and only a later cadence
+    # re-measure stood between it and an ownerless
+    # orphan. A clean candidate confirms with a
+    # second registry read and judges only the
+    # candidates that read alone shows, on the same
+    # terms as the first: a proven live new
+    # candidate is reaped in this same pass without
+    # touching the serving child, a failed confirm
+    # verdict is doubt and reads standing on the
+    # 176B terms, and a dead new candidate doubts
+    # nothing, so the pass still finishes once the
+    # tree is truly dead. The confirm read
+    # re-checks the generation fence: a fence that
+    # moved meanwhile is the superseding actor's
+    # ownership, never a reason to reap beside it.
+    # Held candidates cannot revive between the
+    # reads: a dead candidate's tree cannot spawn,
+    # and its pump handles were fixed before it
+    # could stand in the registry. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    verdict_failures: dict[int, list] = {}
+    registrations: list = []
+
+    def flaky_alive(cls, proc):
+        if registrations and proc is dead_child.proc:
+            # The first verdict runs after the pass's
+            # snapshot: registering here models a
+            # concurrent containment append landing
+            # in the snapshot-to-answer window.
+            sup, child, bump = registrations.pop()
+            with sup._lock:
+                sup._survivors.append(child)
+                if bump:
+                    sup._generation += 1
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    dead_child = _Child(proc=dead_proc(), token="")
+
+    def make_sup():
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.05,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        serving = spawn()
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RUNNING
+            sup._child = _Child(proc=serving, token="")
+            sup._survivors = [dead_child]
+            sup._last_error = "orphan did not die"
+        return sup, serving
+
+    try:
+        # Concurrent-registration face: a live
+        # orphan appends after the snapshot. This
+        # pass must reap it, not finish clean over
+        # it, and the serving child must stay
+        # untouched.
+        orphan = spawn()
+        orphan_child = _Child(proc=orphan, token="")
+        sup, serving = make_sup()
+        registrations.append((sup, orphan_child, False))
+        sup._reap_orphans(0)
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), (
+            "orphan reap pass finished clean over "
+            "an orphan registered after its snapshot")
+        assert serving.poll() is None, (
+            "orphan reap pass touched the serving "
+            "child")
+        # Healed clean face: nothing registers; the
+        # pass still finishes and clears the stale
+        # error instead of wedging on the extra
+        # read.
+        sup, serving = make_sup()
+        sup._reap_orphans(0)
+        assert sup._survivors == []
+        assert sup._last_error is None
+        assert serving.poll() is None
+        # Dead-new-candidate face: a concurrent
+        # registration of only an already-dead
+        # orphan doubts nothing and is pruned.
+        dead_new = _Child(proc=dead_proc(), token="")
+        sup, serving = make_sup()
+        registrations.append((sup, dead_new, False))
+        sup._reap_orphans(0)
+        assert sup._survivors == [], (
+            "orphan reap pass wedged over a dead "
+            "confirm-only candidate")
+        assert serving.poll() is None
+        # Confirm-failure face: a confirm-only live
+        # candidate whose verdict fails is doubt on
+        # the 176B terms; this pass reaps it once
+        # the verdict heals inside the kill.
+        third = spawn()
+        third_child = _Child(proc=third, token="")
+        verdict_failures[third.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        sup, serving = make_sup()
+        registrations.append((sup, third_child, False))
+        sup._reap_orphans(0)
+        assert wait_until(
+            lambda: third.poll() is not None,
+            timeout_s=10.0), (
+            "orphan reap pass finished clean over "
+            "a failed confirm-only verdict")
+        assert serving.poll() is None, (
+            "orphan reap pass touched the serving "
+            "child")
+        verdict_failures.clear()
+        # Fence-moved face: the generation fence
+        # moves with the registration; the
+        # superseding actor owns the orphan and
+        # this pass must not reap beside it.
+        fourth = spawn()
+        fourth_child = _Child(proc=fourth, token="")
+        sup, serving = make_sup()
+        registrations.append((sup, fourth_child, True))
+        sup._reap_orphans(0)
+        assert fourth.poll() is None, (
+            "orphan reap pass reaped beside a moved "
+            "generation fence")
+        assert serving.poll() is None
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow.
+        fifth = spawn()
+        fifth_child = _Child(proc=fifth, token="")
+        verdict_failures[fifth.pid] = [
+            KeyboardInterrupt(
+                "injected confirm interruption"), 1]
+        sup, serving = make_sup()
+        registrations.append((sup, fifth_child, False))
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup._reap_orphans(0)
+        finally:
+            verdict_failures.clear()
+        assert fifth.poll() is None, (
+            "orphan reap pass reaped over a confirm "
+            "interruption")
+        assert serving.poll() is None
+    finally:
+        verdict_failures.clear()
+        registrations.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

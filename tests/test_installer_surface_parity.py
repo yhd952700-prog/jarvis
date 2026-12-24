@@ -16735,3 +16735,106 @@ def test_laser_cnc_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，激光雕刻与CNC加工"
         "工具数据根数据目录被绕过")
+
+
+def test_drone_ground_station_tool_data_roots_rejected_all_faces() -> None:
+    """238C: drone ground station and flight-controller tool data roots.
+
+    %APPDATA%\\org.qgroundcontrol (QGroundControl.ini
+    settings), %PROGRAMDATA%\\Mission Planner (cross-user
+    map/elevation caches and parameter cache),
+    %LOCALAPPDATA%\\betaflight-configurator (NW.js User
+    Data config) and %APPDATA%\\DJI Assistant 2 (upgrade
+    logs) are in no exact set on any face. Chosen as
+    program, data or backup dir, recursive deletion
+    removes ground-station settings, caches and logs,
+    with no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name dirs stay
+    allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百三十八批 C" in text, (
+            f"{face} 无人机地面站与飞控配置工具数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\org.qgroundcontrol",
+        "c:\\programdata\\mission planner",
+        "c:\\users\\u\\appdata\\local\\betaflight-configurator",
+        "c:\\users\\u\\appdata\\roaming\\dji assistant 2",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    program_data = "C:\\ProgramData"
+    assert is_root(roaming + "\\org.qgroundcontrol")
+    assert is_root(program_data + "\\Mission Planner\\")
+    assert is_root(local + "\\betaflight-configurator")
+    assert is_root(roaming + "\\DJI Assistant 2")
+    assert not is_root(roaming + "\\org.qgroundcontrol\\JarvisData")
+    assert not is_root(program_data + "\\Mission Planner\\JarvisData")
+    assert not is_root("D:\\org.qgroundcontrol")
+    assert not is_root("D:\\Mission Planner")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "org.qgroundcontrol"),
+        ("{commonappdata}", "Mission Planner"),
+        ("{localappdata}", "betaflight-configurator"),
+        ("{userappdata}", "DJI Assistant 2"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺无人机地面站与飞控"
+                f"配置工具数据根 {const} {leaf}")
+        assert "无人机地面站与飞控配置工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "org.qgroundcontrol"),
+        ("ProgramData", "Mission Planner"),
+        ("LOCALAPPDATA", "betaflight-configurator"),
+        ("APPDATA", "DJI Assistant 2"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺无人机地面站与飞控"
+                f"配置工具数据根 {env} {leaf}")
+        assert "无人机地面站与飞控配置工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百三十八批 C" in macro
+    for var, leaf in (
+            ("$R3", "org.qgroundcontrol"),
+            ("$R7", "Mission Planner"),
+            ("$R4", "betaflight-configurator"),
+            ("$R3", "DJI Assistant 2")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 无人机地面站与飞控配置工具数据根宏缺 "
+            f"{var} {leaf}")
+    assert "无人机地面站与飞控配置工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，无人机地面站与飞控"
+        "配置工具数据根数据目录被绕过")

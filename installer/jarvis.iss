@@ -3754,6 +3754,25 @@ begin
       '\Vectric') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\gSender') or
+    { 无人机地面站与飞控配置工具数据根精确同拒（第二百三十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\org.qgroundcontrol（QGroundControl.ini
+      设置）、%PROGRAMDATA%\Mission Planner（跨用户
+      地图/高程缓存与参数缓存）、
+      %LOCALAPPDATA%\betaflight-configurator（NW.js
+      User Data 配置）与 %APPDATA%\DJI Assistant 2
+      （升级日志）本身三面零覆盖——卸载递归删连带删
+      地面站设置、缓存与日志，再无恢复。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\org.qgroundcontrol') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Mission Planner') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\betaflight-configurator') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DJI Assistant 2') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5708,6 +5727,25 @@ begin
       '\Vectric') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\gSender') or
+    { 无人机地面站与飞控配置工具数据根精确同拒（第二百三十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\org.qgroundcontrol（QGroundControl.ini
+      设置）、%PROGRAMDATA%\Mission Planner（跨用户
+      地图/高程缓存与参数缓存）、
+      %LOCALAPPDATA%\betaflight-configurator（NW.js
+      User Data 配置）与 %APPDATA%\DJI Assistant 2
+      （升级日志）本身三面零覆盖——卸载递归删连带删
+      地面站设置、缓存与日志，再无恢复。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\org.qgroundcontrol') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Mission Planner') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\betaflight-configurator') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DJI Assistant 2') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

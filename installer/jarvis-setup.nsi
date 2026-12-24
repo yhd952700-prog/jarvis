@@ -1895,6 +1895,21 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\gSender"
     StrCpy $R0 1
   ${EndIf}
+  ; 无人机地面站与飞控配置工具数据根精确同拒（第二百三十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\org.qgroundcontrol（QGroundControl.ini
+  ; 设置）、$R7\Mission Planner（跨用户地图/高程
+  ; 缓存与参数缓存）、$R4\betaflight-configurator
+  ; （NW.js User Data 配置）与 $R3\DJI Assistant 2
+  ; （升级日志）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删地面站设置、缓存与日志，再无恢复。精确
+  ; 相等即拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\org.qgroundcontrol"
+  ${OrIf} ${DIR} == "$R7\Mission Planner"
+  ${OrIf} ${DIR} == "$R4\betaflight-configurator"
+  ${OrIf} ${DIR} == "$R3\DJI Assistant 2"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -9897,8 +9897,8 @@ class SidecarSupervisor:
             survivors = [
                 candidate for candidate in self._survivors
                 if candidate is not exclude]
-        with self._capture_through_reap_kills():
-            for survivor in survivors:
+        def reap(candidates) -> None:
+            for survivor in candidates:
                 # Reap tick twin of the capture guard
                 # (160B): a transient kill failure killed
                 # the owning monitor / wait segment and
@@ -9913,6 +9913,70 @@ class SidecarSupervisor:
                     logger.exception(
                         "dual-engine orphan reap failed; "
                         "retrying")
+
+        with self._capture_through_reap_kills():
+            reap(survivors)
+            # Clean-candidate confirm (238B): 212B-237B
+            # confirmed the group, signal, capture,
+            # descendant, survivors-all-dead,
+            # fully-stopped, startup, failed-orphan,
+            # cleanup and orphan handoff synchronous
+            # retire gates, successor, monitor FAILED
+            # orphan, monitor cleanup+STOPPED, monitor
+            # FAILED cleanup landing, blocked resume,
+            # cleanup landing confirm window, orphan
+            # aux, cleanup still-owed, stop still-owed,
+            # monitor loop-top retire, cleanup handoff
+            # terminal landing, monitor death landing,
+            # spawn-abort landing, stop clean landing,
+            # cleanup monitor start and orphan reaper
+            # start clean candidates, but this reap
+            # pass still took one registry snapshot as
+            # the whole kill candidate set and finished
+            # its clean pass -- prune and last-error
+            # clear included -- on that snapshot alone.
+            # Registration runs concurrently
+            # (containment survivor appends), so a live
+            # orphan could register after that snapshot
+            # and before the pass landed; the pass
+            # itself neither judged nor killed it
+            # beside the serving child and only a later
+            # cadence re-measure stood between it and
+            # an ownerless orphan. A clean candidate
+            # confirms with a second registry read and
+            # judges only the candidates that read
+            # alone shows, on the same terms as the
+            # first: a proven live new candidate is
+            # reaped in this same pass without touching
+            # the serving child (the reported child and
+            # the reap-excluded containment target
+            # never enter the confirm set), a failed
+            # confirm verdict is doubt and reads
+            # standing on the 176B terms, and a dead
+            # new candidate doubts nothing, so the
+            # pass still finishes once the tree is
+            # truly dead. The confirm read re-checks
+            # the generation fence: a fence that moved
+            # meanwhile is the superseding actor's
+            # ownership, never a reason to reap beside
+            # it. Held candidates cannot revive between
+            # the reads: a dead candidate's tree cannot
+            # spawn, and its pump handles were fixed
+            # before it could stand in the registry.
+            # BaseException propagates.
+            with self._lock:
+                if generation != self._generation:
+                    return
+                held = {id(c) for c in survivors}
+                confirm = [
+                    candidate
+                    for candidate in self._survivors
+                    if id(candidate) not in held
+                    and candidate is not exclude
+                    and candidate is not self._child]
+            reap([
+                candidate for candidate in confirm
+                if self._survivor_standing(candidate)])
         with self._lock:
             if generation != self._generation:
                 return

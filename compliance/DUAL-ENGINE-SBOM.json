@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/tasks/dated_archive.py Python judgement deleted (dated archive verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, dates/report text/run records/paths never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-dated-archive-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS dated-archive judgement preserved (root/default_dir precedence and missing-root refusal, existence gates, file filtering, blank/malformed JSON line skipping, legacy rows[-limit:] tail slice; file IO and JSON codec work stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/dated-archive-judgement.ts (IPC archive.dated; Python adapter src/dual_engine/dated_archive_judgement.py + src/tasks/dated_archive.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-dated-archive-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/common/text_decode.py Python judgement deleted (text decode verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, raw bytes/decoded text/detected encoding name never cross IPC, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -416,6 +416,7 @@ export const METHOD_SCHEMAS: Record<
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
+  "archive.dated": opMethod(1),
   "text.decode": opMethod(1),
   "life.care": opMethod(1),
   "voice.turns": opMethod(1),
