@@ -34,7 +34,7 @@
 
 ### 1.2 为什么会有两个目录
 
-- 安装器默认首选 `D:\LiuHaoData`，D 盘不可写/不可用时回退 `%LOCALAPPDATA%\LiuHao\data`（[liuhao.iss](../installer/liuhao.iss) 的数据目录解析段）。
+- 安装器默认首选 `D:\LiuHaoData`，D 盘不可写/不可用时回退 `%LOCALAPPDATA%\LiuHao\data`（[liuhao.iss](../installer/jarvis.iss) 的数据目录解析段）。
 - 本机 `D:\LiuHaoData` 的文件时间戳集中在 `2026-11-07 07:57`，只有布局骨架；之后真正跑验收的数据落在了 `%LOCALAPPDATA%`（活跃目录内可见 `upgrade-state.baseline*`、`workspace\FINAL-*.md` 等测试残留）。
 - 这意味着**同一台机器上存在两套互相独立、互不兼容的密钥**：两边的 `app.env` / `integrity.key` 哈希均不同。指向哪套，哪套生效；另一套不会自动合并。
 
@@ -187,7 +187,7 @@
 - ⚠️ 凭据：`credentials` 是 `auth_secrets.json` 的**内容**（哈希+盐），不是原文件；导入后登录可用。
 - ⚠️ 成员自助导出：只导出"产物索引里有归属"的文件；**没有索引的手工文件会被静默跳过**（`_collect_files` 的 `if not owners ... continue`）。
 - ⚠️ 根导出的"工作区文件"会原样带上 `account_usage.sqlite3`、`liuhao_artifacts.db(+wal)`、`liuhao_execution.journal(+wal)` 等内部 SQLite（它们不在排除集），与结构化恢复重复，且存在把撕裂 WAL 一起搬走的风险。
-- ⚠️ "任务/设置"：任务只以"员工实体内部字段"存在，没有独立任务库；"设置"没有独立的设置对象进入包内。UI 文案 [Backup.tsx:83,120](../apps/console/console/src/pages/Backup.tsx#L83-L120) 属于过度承诺。
+- ⚠️ "任务/设置"：任务只以"员工实体内部字段"存在，没有独立任务库；"设置"没有独立的设置对象进入包内。UI 文案 [Backup.tsx:83,120](../console-src/src/pages/Backup.tsx#L7-L40) 属于过度承诺。
 - ⚠️ 导入限制：只有"本机没有任何根账号"时才能导入（[identity/__init__.py:2213-2233](../src/kernels/identity/__init__.py#L2213-L2233)）；已有账号的机器不能"覆盖恢复"，只能手工整目录回滚。
 
 ### 5.3 自动升级备份（`src/upgrade/backups.py`）
@@ -239,14 +239,14 @@
 | D2 | P1 | [account-hierarchy.md:1006-1007](account-hierarchy.md#L1006-L1007) | 只导出"Key（密文）"；`auth_secrets.json` 永不打包；升级备份"断言"不含密钥文件 | 包内含 API Key 明文（口令加密）；包内含凭据哈希记录；升级备份含 `model_config.key`/`integrity.key`/身份库，无断言 | [account_backup.py:742-752](../src/gateway/account_backup.py#L742-L752)、[backups.py:40-58](../src/upgrade/backups.py#L40-L58) |
 | D3 | P1 | [account-hierarchy.md:1007](account-hierarchy.md#L1007) | 密钥文件名 `model_config_key.bin` | 实际文件名 `data/model_config.key`；排除逻辑因此失效 | [model_config.py](../src/ai/model_config.py) 实际路径 |
 | D4 | P1 | [faq.md:86](knowledge_base/faq/faq.md#L86) / [known-gaps.md:306-312](known-gaps.md#L306-L312) | 推荐 `liuhao backup create`，称"CLI 真了" | 归档是明文 gzip；默认含全部密钥；`--encrypt` 未实现；`config/memory/knowledge` 源路径错误 | [backup_commands.py:99,135-138,213-216](../src/cli/backup_commands.py#L99-L216) |
-| D5 | P1 | [Backup.tsx:83,120](../apps/console/console/src/pages/Backup.tsx#L83-L120) / [account-hierarchy.md:586](account-hierarchy.md#L586) | "整棵树 = 成员身份、设置、Key 密文与全部成员数据" | 无独立"设置"对象；Key 是包内明文；审计/升级状态/撤销表不在包内 | §5.2 |
+| D5 | P1 | [Backup.tsx:83,120](../console-src/src/pages/Backup.tsx#L7-L40) / [account-hierarchy.md:586](account-hierarchy.md#L586) | "整棵树 = 成员身份、设置、Key 密文与全部成员数据" | 无独立"设置"对象；Key 是包内明文；审计/升级状态/撤销表不在包内 | §5.2 |
 | D6 | P2 | [END-USER-GUIDE.md:339-340](END-USER-GUIDE.md#L339-L340) | `current_url.txt` 记录"本次实际访问地址、pid" | 文件在网关绑定前写入、之后不更新；本机实测 `port=8080 pid=22708`，而 8080 的实际监听进程是 26464；`instance.json` 又写 8090/18624，三者互不一致 | 实测 §6.1 |
 | D7 | P2 | [WINDOWS-DESKTOP.md:286-291](operations/WINDOWS-DESKTOP.md#L286-L291) | 诊断包默认输出到 `<数据目录>\diagnostics\...`，默认跟随 `D:\LiuHaoData` | 实际固定为 `%LOCALAPPDATA%\LiuHao\diagnostics`；`diagnose` 用 `resolve_data_dir()/env`，**不读 `data-dir.txt`**；实测 zip 内 `data_dir` 显示的是仓库开发路径 | 实测 zip、[desktop/__init__.py:31-39](../src/desktop/__init__.py#L31-L39) |
 | D8 | P2 | [USER-GUIDE.md:59-73](USER-GUIDE.md#L59-L73) | 只列出 `app.env/auth_secrets/human_identities/integrity.key/model_config.key/registry` 等 | 还缺 `memory_store.db`、`personal_context.db`、`liuhao_jwt_revocation.db`、`knowledge_vectors.sqlite3`、`workspace/account_*.sqlite3`、`liuhao_execution.journal`、`upgrade-state`、WAL/SHM | 实测 §2 |
 | D9 | P2 | [END-USER-GUIDE.md:320,325](END-USER-GUIDE.md#L320-L325) | "程序目录里没有数据库/日志/app.env；首启后程序目录新增目录 0" | 安装目录当前确实没有，但桌面模块把 `DATA_DIR/LOG_DIR` 固定成程序目录下的 `data/logs`（[desktop/__init__.py:25-26](../src/desktop/__init__.py#L25-L26)），走托盘/桌面入口时会在程序目录建 `logs` 并写 `desktop.log`，且"数据目录"显示为 `D:\LiuHao\data`（不存在） | 代码；本机未走桌面入口，故未触发 |
-| D10 | P3 | [known-gaps.md:306-316](known-gaps.md#L306-L316) | 没有设置页入口、没有恢复流程 | 已有「备份与迁移」页与 `.lhbak` 导入（限制为全新实例） | [Backup.tsx](../apps/console/console/src/pages/Backup.tsx) |
+| D10 | P3 | [known-gaps.md:306-316](known-gaps.md#L306-L316) | 没有设置页入口、没有恢复流程 | 已有「备份与迁移」页与 `.lhbak` 导入（限制为全新实例） | [Backup.tsx](../console-src/src/pages/Backup.tsx) |
 | D11 | P3 | [account-hierarchy.md:1001](account-hierarchy.md#L1001) | 入口在"系统设置" | 实际是左侧导航独立页「备份与迁移」 | 同上 |
-| D12 | P3 | [installer/liuhao.iss](../installer/liuhao.iss) 注释 | `data-dir.txt` 为 UTF-8 带 BOM | 实测该文件无 BOM（启动器按 `utf-8-sig` 读，两种都能处理） | 实测字节头 |
+| D12 | P3 | [installer/liuhao.iss](../installer/jarvis.iss) 注释 | `data-dir.txt` 为 UTF-8 带 BOM | 实测该文件无 BOM（启动器按 `utf-8-sig` 读，两种都能处理） | 实测字节头 |
 
 ---
 

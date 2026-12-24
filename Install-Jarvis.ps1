@@ -1535,6 +1535,48 @@ function Assert-SafeInstallDir([string]$Path) {
   # 训练课、设置与缓存，再无恢复。精确相等即拒；专用
   # 子目录（Zwift\JarvisData、TrainerRoad\JarvisData）
   # 与普通同名目录照常放行。
+  # 航空飞行计划与飞行模拟辅助工具数据根精确同拒（第二百四十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 239C 拒骑行训练与运动数据分析工具数据根，但航空
+  # 飞行计划与飞行模拟辅助工具数据根
+  # %APPDATA%\ABarthel（Little Navmap 设置/数据库/
+  # 日志簿）、%APPDATA%\Navigraph Charts（window-
+  # state.json/logs）、%APPDATA%\Orbx\Volanta（logs/
+  # plugins）与 %APPDATA%\HiFi（Active Sky AS_FS
+  # 数据）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删飞行计划、
+  # 日志簿、设置、插件与天气数据，再无恢复。精确相等
+  # 即拒；专用子目录（ABarthel\JarvisData、
+  # Navigraph Charts\JarvisData）与普通同名目录照常
+  # 放行。
+  # 棋类对弈与分析工具数据根精确同拒（第二百四十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 240C 拒航空飞行计划与飞行模拟辅助工具数据根，但棋类
+  # 对弈与分析工具数据根
+  # %APPDATA%\ChessBase（Engines.UCI 引擎设置）、
+  # %APPDATA%\Sabaki（围棋 SGF 编辑器设置/引擎/日志）、
+  # %APPDATA%\Ogatak（围棋 GUI 数据）与
+  # %APPDATA%\HIARCS Chess（开局书/学习文件/自动保存
+  # 棋局）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删引擎设置、棋谱、
+  # 分析数据与开局书，再无恢复。精确相等
+  # 即拒；专用子目录（ChessBase\JarvisData、
+  # Sabaki\JarvisData）与普通同名目录照常
+  # 放行。
+  # 虚拟桌面跑团与地图制作工具数据根精确同拒（第二百四十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 241C 拒棋类对弈与分析工具数据根，但虚拟桌面跑团与
+  # 地图制作工具数据根
+  # %APPDATA%\SmiteWorks\Fantasy Grounds（战役/角色/
+  # 扩展/模块/规则集/棋子）、
+  # %LOCALAPPDATA%\FoundryVTT（世界/模块/系统/配置）、
+  # %APPDATA%\Dungeondraft（配置/素材包）与
+  # %APPDATA%\Wonderdraft（素材包/笔刷/主题）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删战役、世界、地图素材与设置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （SmiteWorks\Fantasy Grounds\JarvisData、
+  # FoundryVTT\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1947,7 +1989,19 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Zwift" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "TrainerRoad" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "goldencheetah.org" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MyWhoosh" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MyWhoosh" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ABarthel" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Navigraph Charts" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Orbx\Volanta" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "HiFi" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ChessBase" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sabaki" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ogatak" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "HIARCS Chess" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SmiteWorks\Fantasy Grounds" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FoundryVTT" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Dungeondraft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wonderdraft" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3530,6 +3584,48 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 训练课、设置与缓存，再无恢复。精确相等即拒；专用
   # 子目录（Zwift\JarvisData、TrainerRoad\JarvisData）
   # 与普通同名目录照常放行。
+  # 航空飞行计划与飞行模拟辅助工具数据根精确同拒（第二百四十批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 239C 拒骑行训练与运动数据分析工具数据根，但航空
+  # 飞行计划与飞行模拟辅助工具数据根
+  # %APPDATA%\ABarthel（Little Navmap 设置/数据库/
+  # 日志簿）、%APPDATA%\Navigraph Charts（window-
+  # state.json/logs）、%APPDATA%\Orbx\Volanta（logs/
+  # plugins）与 %APPDATA%\HiFi（Active Sky AS_FS
+  # 数据）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删飞行计划、
+  # 日志簿、设置、插件与天气数据，再无恢复。精确相等
+  # 即拒；专用子目录（ABarthel\JarvisData、
+  # Navigraph Charts\JarvisData）与普通同名目录照常
+  # 放行。
+  # 棋类对弈与分析工具数据根精确同拒（第二百四十一批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 240C 拒航空飞行计划与飞行模拟辅助工具数据根，但棋类
+  # 对弈与分析工具数据根
+  # %APPDATA%\ChessBase（Engines.UCI 引擎设置）、
+  # %APPDATA%\Sabaki（围棋 SGF 编辑器设置/引擎/日志）、
+  # %APPDATA%\Ogatak（围棋 GUI 数据）与
+  # %APPDATA%\HIARCS Chess（开局书/学习文件/自动保存
+  # 棋局）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删引擎设置、棋谱、
+  # 分析数据与开局书，再无恢复。精确相等
+  # 即拒；专用子目录（ChessBase\JarvisData、
+  # Sabaki\JarvisData）与普通同名目录照常
+  # 放行。
+  # 虚拟桌面跑团与地图制作工具数据根精确同拒（第二百四十二批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 241C 拒棋类对弈与分析工具数据根，但虚拟桌面跑团与
+  # 地图制作工具数据根
+  # %APPDATA%\SmiteWorks\Fantasy Grounds（战役/角色/
+  # 扩展/模块/规则集/棋子）、
+  # %LOCALAPPDATA%\FoundryVTT（世界/模块/系统/配置）、
+  # %APPDATA%\Dungeondraft（配置/素材包）与
+  # %APPDATA%\Wonderdraft（素材包/笔刷/主题）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删战役、世界、地图素材与设置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （SmiteWorks\Fantasy Grounds\JarvisData、
+  # FoundryVTT\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -3942,7 +4038,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Zwift" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "TrainerRoad" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "goldencheetah.org" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MyWhoosh" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MyWhoosh" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ABarthel" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Navigraph Charts" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Orbx\Volanta" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "HiFi" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ChessBase" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sabaki" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ogatak" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "HIARCS Chess" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SmiteWorks\Fantasy Grounds" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FoundryVTT" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Dungeondraft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wonderdraft" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

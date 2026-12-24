@@ -5069,6 +5069,75 @@
     },
     {
           "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated dead-letter verdict)",
+          "jarvis_path": "src/dual_engine/dead_letter_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/dead_letter_judgement.py",
+                "sidecar/src/dead-letter-judgement.ts",
+                "src/common/dead_letter.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 242nd batch A (2026-12-23): dead-letter hook registration verdicts moved to TS sole authority sidecar/src/dead-letter-judgement.ts (IPC hooks.dead_letter, global_legacy envelope); Python judgement in src/common/dead_letter.py deleted, adapter probes in old order and extracts typed facts only, hook object/table contents/exception text never cross IPC and are refilled locally, append execution stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/dead-letter-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/dead_letter.py"
+          ],
+          "wiring_status": "wired default on: dead-letter judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated percentile verdict)",
+          "jarvis_path": "src/dual_engine/percentile_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/percentile_judgement.py",
+                "sidecar/src/percentile-judgement.ts",
+                "src/common/percentile.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 241st batch A (2026-12-23): percentile verdicts moved to TS sole authority sidecar/src/percentile-judgement.ts (IPC stats.percentile, global_legacy envelope); Python judgement in src/common/percentile.py deleted, adapter probes in old order and extracts typed facts only, sample values/text/records never cross IPC and are refilled locally, numpy percentile interpolation stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/percentile-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/percentile.py"
+          ],
+          "wiring_status": "wired default on: percentile judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated batch chunking verdict)",
+          "jarvis_path": "src/dual_engine/chunking_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/chunking_judgement.py",
+                "sidecar/src/chunking-judgement.ts",
+                "src/common/chunking.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 240th batch A (2026-12-23): batch chunking verdicts moved to TS sole authority sidecar/src/chunking-judgement.ts (IPC batch.chunked, global_legacy envelope); Python judgement in src/common/chunking.py deleted, adapter probes in old order and extracts typed facts only, elements/text/records never cross IPC and are refilled locally, more-itertools chunked execution stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/chunking-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/chunking.py"
+          ],
+          "wiring_status": "wired default on: batch chunking judgement"
+    },
+    {
+          "dependencies_introduced": [],
           "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated sliding window verdict)",
           "jarvis_path": "src/dual_engine/windowing_judgement.py",
           "jarvis_paths": [

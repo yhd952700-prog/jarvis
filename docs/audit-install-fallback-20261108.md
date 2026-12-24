@@ -1,6 +1,6 @@
 # 安装器 D 盘回退路径审计（2026-11-08）
 
-> 审计对象：工作区当前版本的 [installer/liuhao.iss](../installer/liuhao.iss)、[scripts/launch_installed.py](../scripts/launch_installed.py)、[src/upgrade/manager.py](../src/upgrade/manager.py)、[scripts/first_run_gui.py](../scripts/first_run_gui.py)。
+> 审计对象：工作区当前版本的 [installer/liuhao.iss](../installer/jarvis.iss)、[scripts/launch_installed.py](../scripts/launch_installed.py)、[src/upgrade/manager.py](../src/upgrade/manager.py)、[scripts/first_run_gui.py](../scripts/first_run_gui.py)。
 > 注意：`installer/liuhao.iss`、`scripts/launch_installed.py`、`src/upgrade/manager.py` 在工作区里**有未提交改动**（HEAD 仍是旧的"静默回退 C 盘"版本）。本文审计的是**工作区当前内容**，不是 HEAD。
 > 审计方式：只读 + 临时目录探针。**未编译安装包、未执行 setup.exe、未改动 `dist/`、未提交 commit**。
 > 标注约定：**实测** = 本机 Python 探针直接观测（探针目录已删除）；**代码** = 逐行读实现可确定；**推断** = 依赖 Inno 运行时行为、本机无法在不运行 setup.exe 的前提下复现。
@@ -55,15 +55,15 @@
 
 | 行为 | 位置 | 说明 |
 |---|---|---|
-| 默认程序目录写死 D | [liuhao.iss:63](../installer/liuhao.iss#L63) | `DefaultDirName=D:\LiuHao` |
-| D 盘可用性（固定盘 + 根目录写探针） | [liuhao.iss:311-324](../installer/liuhao.iss#L311-L324) | 可移动/网络/无根目录直接判假；探针文件写后即删 |
-| 程序目录回退 | [liuhao.iss:521-540](../installer/liuhao.iss#L521-L540) | 管理员 → `{commonpf}`，否则 → `{autopf}`（= `%LOCALAPPDATA%\Programs`） |
-| 数据目录解析（D / 升级 / 手选） | [liuhao.iss:542-601](../installer/liuhao.iss#L542-L601) | 升级优先注册表 `DataDir`，其次 ANSI marker；全新安装 D 可写才用 `D:\LiuHaoData` |
-| "可写"的判定含不存在的目录 | [liuhao.iss:375-413](../installer/liuhao.iss#L375-L413) | `DirWritable` → `WritableAncestor`：目标不存在时只探测父目录 |
-| 数据目录页 + 空值拦截 | [liuhao.iss:733-741](../installer/liuhao.iss#L733-L741)、[792-838](../installer/liuhao.iss#L792-L838) | 空值、放程序目录内、保留名、超长、不可写逐项中文拦截 |
-| 安装前最终校验 | [liuhao.iss:843-955](../installer/liuhao.iss#L843-L955) | 路径/文件名/可写/长度；**空间只查 `Dir`（程序目录）**，见 941-950 |
-| marker + 注册表写入 | [liuhao.iss:977-1013](../installer/liuhao.iss#L977-L1013) | UTF-8 BOM marker；HKCU `DataDir`，若存在 HKLM 键则同步写 |
-| 卸载读取 | [liuhao.iss:1016-1032](../installer/liuhao.iss#L1016-L1032) | 注册表优先，其次 ANSI marker，最后 `%LOCALAPPDATA%\LiuHao\data` |
+| 默认程序目录写死 D | [liuhao.iss:63](../installer/jarvis.iss) | `DefaultDirName=D:\LiuHao` |
+| D 盘可用性（固定盘 + 根目录写探针） | [liuhao.iss:311-324](../installer/jarvis.iss) | 可移动/网络/无根目录直接判假；探针文件写后即删 |
+| 程序目录回退 | [liuhao.iss:521-540](../installer/jarvis.iss) | 管理员 → `{commonpf}`，否则 → `{autopf}`（= `%LOCALAPPDATA%\Programs`） |
+| 数据目录解析（D / 升级 / 手选） | [liuhao.iss:542-601](../installer/jarvis.iss) | 升级优先注册表 `DataDir`，其次 ANSI marker；全新安装 D 可写才用 `D:\LiuHaoData` |
+| "可写"的判定含不存在的目录 | [liuhao.iss:375-413](../installer/jarvis.iss) | `DirWritable` → `WritableAncestor`：目标不存在时只探测父目录 |
+| 数据目录页 + 空值拦截 | [liuhao.iss:733-741](../installer/jarvis.iss)、[792-838](../installer/jarvis.iss) | 空值、放程序目录内、保留名、超长、不可写逐项中文拦截 |
+| 安装前最终校验 | [liuhao.iss:843-955](../installer/jarvis.iss) | 路径/文件名/可写/长度；**空间只查 `Dir`（程序目录）**，见 941-950 |
+| marker + 注册表写入 | [liuhao.iss:977-1013](../installer/jarvis.iss) | UTF-8 BOM marker；HKCU `DataDir`，若存在 HKLM 键则同步写 |
+| 卸载读取 | [liuhao.iss:1016-1032](../installer/jarvis.iss) | 注册表优先，其次 ANSI marker，最后 `%LOCALAPPDATA%\LiuHao\data` |
 | 启动器 marker 解析与默认值 | [launch_installed.py:58](../scripts/launch_installed.py#L58)、[75-122](../scripts/launch_installed.py#L75-L122) | 环境变量 > marker > `%LOCALAPPDATA%\LiuHao\data` |
 | 启动器 fail-closed | [launch_installed.py:650-748](../scripts/launch_installed.py#L650-L748) | 名字/长度/建目录/写探针失败都转中文并拒绝启动 |
 | 升级管理器目录解析 | [manager.py:148-177](../src/upgrade/manager.py#L148-L177) | 安装树且无 `LIUHAO_DATA_DIR` 时 → `%LOCALAPPDATA%\LiuHao\data`，**不读 marker** |
@@ -85,7 +85,7 @@
 
 补充说明（代码/推断）：
 
-- 交互安装时 `InitializeWizard` 会把 `DirEdit` 改写成回退目录（[liuhao.iss:725-731](../installer/liuhao.iss#L725-L731)）；静默安装依赖 Inno"静默也使用向导字段值"的行为，未在本机运行 setup.exe 验证，属**推断**。若该推断不成立，场景 3/4 的无 `/DIR` 静默安装会尝试 `D:\LiuHao` 并在复制阶段失败——建议在打包冒烟里补一条"无 D 盘静默安装"实跑。
+- 交互安装时 `InitializeWizard` 会把 `DirEdit` 改写成回退目录（[liuhao.iss:725-731](../installer/jarvis.iss)）；静默安装依赖 Inno"静默也使用向导字段值"的行为，未在本机运行 setup.exe 验证，属**推断**。若该推断不成立，场景 3/4 的无 `/DIR` 静默安装会尝试 `D:\LiuHao` 并在复制阶段失败——建议在打包冒烟里补一条"无 D 盘静默安装"实跑。
 - 启动器只读 marker，不读注册表；因此 **P1-4 只有在 marker 可写时才完整**。装在 `Program Files` 的机器上，普通用户无法更新程序目录里的 marker（首启向导的 `write_data_dir_marker` 会 `OSError`），此时应给可行动提示，而不是假装成功。
 
 ---
@@ -97,7 +97,7 @@
 
 ### P1-1 升级时不要信任"不存在的旧数据目录"
 
-文件：[installer/liuhao.iss:561](../installer/liuhao.iss#L561)
+文件：[installer/liuhao.iss:561](../installer/jarvis.iss)
 
 ```pascal
 -      if PathDriveUsable(Marker) and DirWritable(Marker) then
@@ -108,7 +108,7 @@
 
 ### P1-2 数据目录所在盘也要检查剩余空间
 
-文件：[installer/liuhao.iss:216-218](../installer/liuhao.iss#L216-L218)（常量）与 [939 行之后](../installer/liuhao.iss#L939)
+文件：[installer/liuhao.iss:216-218](../installer/jarvis.iss)（常量）与 [939 行之后](../installer/jarvis.iss)
 
 ```pascal
  const
@@ -143,7 +143,7 @@
 
 ### P1-3 无 D 盘时把推荐位置**预填**进数据目录页（而不是留空）
 
-文件：[installer/liuhao.iss:594-601](../installer/liuhao.iss#L594-L601)
+文件：[installer/liuhao.iss:594-601](../installer/jarvis.iss)
 
 ```pascal
    else
@@ -166,9 +166,9 @@
 
 同步改三处文案，避免"留空/不会回退"与实现不符：
 
-1. 文件头 [liuhao.iss:8-10](../installer/liuhao.iss#L8-L10)："要求用户在这一页选择" → "把推荐位置填进这一页，由用户确认或改选"。
-2. 数据页副标题 [liuhao.iss:738](../installer/liuhao.iss#L738)：`'默认 D:\LiuHaoData。请选择一个当前 Windows 账户可写的目录…'` → `'默认 D:\LiuHaoData；D 盘不可用时推荐当前用户目录。请选择（或确认）一个当前账户可写的目录…'`。
-3. 空数据目录时的欢迎语 [liuhao.iss:751-756](../installer/liuhao.iss#L751-L756)：
+1. 文件头 [liuhao.iss:8-10](../installer/jarvis.iss)："要求用户在这一页选择" → "把推荐位置填进这一页，由用户确认或改选"。
+2. 数据页副标题 [liuhao.iss:738](../installer/jarvis.iss)：`'默认 D:\LiuHaoData。请选择一个当前 Windows 账户可写的目录…'` → `'默认 D:\LiuHaoData；D 盘不可用时推荐当前用户目录。请选择（或确认）一个当前账户可写的目录…'`。
+3. 空数据目录时的欢迎语 [liuhao.iss:751-756](../installer/jarvis.iss)：
    `'安装器不会自行回退到 C 盘：请在「数据目录」页选择一个可写目录，否则无法继续安装。'` → `'请在「数据目录」页确认这个推荐位置，或改选其他可写目录；安装器不会静默改写你的选择。'`
 
 原因：`%LOCALAPPDATA%` 是唯一"必然存在且当前用户可写、又不在 Program Files"的稳定位置；预填而不是留空，既满足"路径要能显示在界面上"，也让静默安装无需强制 `/DATA`（仍可用 `/DATA` 覆盖）。升级分支（原数据目录不可用）**保持留空**：旧数据在别处，必须让用户有意识地选，不能替他猜。
@@ -224,7 +224,7 @@ def record_data_dir_to_uninstall_key(data_dir: Path) -> bool:
          prepare_store_env(dir_value)
 ```
 
-原因：升级/卸载读 `DataDir` 的顺序是"注册表 → ANSI marker"（[liuhao.iss:350-362](../installer/liuhao.iss#L350-L362)、[1023-1031](../installer/liuhao.iss#L1023-L1031)）。只更新 marker 时，用户在首启向导里改过目录后，下一次覆盖升级会把数据指回旧目录。
+原因：升级/卸载读 `DataDir` 的顺序是"注册表 → ANSI marker"（[liuhao.iss:350-362](../installer/jarvis.iss)、[1023-1031](../installer/jarvis.iss)）。只更新 marker 时，用户在首启向导里改过目录后，下一次覆盖升级会把数据指回旧目录。
 
 限制：装在 `Program Files` 的机器上，普通用户跑首启向导时 `write_data_dir_marker` 本身就会 `OSError`，此时应停在 `_fail` 给中文提示（以管理员身份启动或改装用户目录），不能假装改目录成功；不要为了"能过"把 marker 写入失败吞掉。
 
@@ -232,7 +232,7 @@ def record_data_dir_to_uninstall_key(data_dir: Path) -> bool:
 
 ### P2-1 禁止把数据目录放进 Program Files
 
-文件：[installer/liuhao.iss:808](../installer/liuhao.iss#L808)（`NextButtonClick`，紧跟"不能在程序目录里"之后）与 [899 行之前](../installer/liuhao.iss#L899)（`PrepareToInstall`，覆盖静默 `/DATA`）
+文件：[installer/liuhao.iss:808](../installer/jarvis.iss)（`NextButtonClick`，紧跟"不能在程序目录里"之后）与 [899 行之前](../installer/jarvis.iss)（`PrepareToInstall`，覆盖静默 `/DATA`）
 
 ```pascal
    if IsSameOrChildDir(Dir, ExpandConstant('{commonpf}')) or
@@ -300,7 +300,7 @@ def record_data_dir_to_uninstall_key(data_dir: Path) -> bool:
 
 ### P2-3 数据目录落非固定盘时明确警告
 
-文件：[installer/liuhao.iss:837](../installer/liuhao.iss#L837) 之后（`DirWritable` 通过、写回 `ResolvedDataDir` 之前）
+文件：[installer/liuhao.iss:837](../installer/jarvis.iss) 之后（`DirWritable` 通过、写回 `ResolvedDataDir` 之前）
 
 ```pascal
    if GetDriveTypeW(ExtractFileDrive(Dir) + '\') <> 3 then
@@ -319,7 +319,7 @@ def record_data_dir_to_uninstall_key(data_dir: Path) -> bool:
 
 ### P2-4 程序目录不存在但注册表有旧 `DataDir` 时，不要当成全新安装
 
-文件：[installer/liuhao.iss:518-519](../installer/liuhao.iss#L518-L519)、[552](../installer/liuhao.iss#L552)
+文件：[installer/liuhao.iss:518-519](../installer/jarvis.iss)、[552](../installer/jarvis.iss)
 
 最小做法：保留 `HasPrevInstall` 的语义（决定程序目录是否沿用），但数据解析分支改为"只要 `RegisteredDataDir <> ''` 就按升级处理，并在 `PrevInstallDir = ''` 时跳过读 `PrevInstallDir\data-dir.txt`"。
 
@@ -327,7 +327,7 @@ def record_data_dir_to_uninstall_key(data_dir: Path) -> bool:
 
 ### P3 文案 / 文档（不影响逻辑）
 
-- [liuhao.iss:889-892](../installer/liuhao.iss#L889-L892)：用户手动把程序目录改到 D 后仍报"如果没有 D 盘，安装器会自动改用…"，实际不会自动改（回退只在启动时决定一次）。改成"请改选 `%LOCALAPPDATA%\Programs\LiuHao` 或以管理员身份重试"。
+- [liuhao.iss:889-892](../installer/jarvis.iss)：用户手动把程序目录改到 D 后仍报"如果没有 D 盘，安装器会自动改用…"，实际不会自动改（回退只在启动时决定一次）。改成"请改选 `%LOCALAPPDATA%\Programs\LiuHao` 或以管理员身份重试"。
 - [INSTALL-WINDOWS.md:35-38](INSTALL-WINDOWS.md#L35-L38)、[65](INSTALL-WINDOWS.md#L65)：写"D 盘不可用时数据自动回退 `%LOCALAPPDATA%\LiuHao\data`"，与当前"必须确认/手选"不一致。
 - [BEFORE-INSTALL.txt:64-66](../installer/assets/BEFORE-INSTALL.txt#L64-L66)：同上。
 - 启动器 `DataDirectoryUnavailable` 文案（[launch_installed.py:695-713](../scripts/launch_installed.py#L695-L713)）可补一句："若数据目录在 D 盘，请先解锁 BitLocker / 接回移动硬盘"。

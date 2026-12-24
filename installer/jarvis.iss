@@ -3791,6 +3791,61 @@ begin
       '\goldencheetah.org') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\MyWhoosh') or
+    { 航空飞行计划与飞行模拟辅助工具数据根精确同拒（第二百四十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\ABarthel（Little Navmap 设置/数据库/
+      日志簿）、%APPDATA%\Navigraph Charts（window-
+      state.json/logs）、%APPDATA%\Orbx\Volanta（logs/
+      plugins）与 %APPDATA%\HiFi（Active Sky AS_FS
+      数据）本身三面零覆盖——卸载递归删连带删飞行
+      计划、日志簿、设置、插件与天气数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ABarthel') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Navigraph Charts') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Orbx\Volanta') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\HiFi') or
+    { 棋类对弈与分析工具数据根精确同拒（第二百四十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\ChessBase（Engines.UCI 引擎设置）、
+      %APPDATA%\Sabaki（围棋 SGF 编辑器设置/引擎/日志）、
+      %APPDATA%\Ogatak（围棋 GUI 数据）与
+      %APPDATA%\HIARCS Chess（开局书/学习文件/自动保存
+      棋局）本身三面零覆盖——卸载递归删连带删引擎
+      设置、棋谱、分析数据与开局书，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ChessBase') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sabaki') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ogatak') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\HIARCS Chess') or
+    { 虚拟桌面跑团与地图制作工具数据根精确同拒（第二百四十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\SmiteWorks\Fantasy Grounds（战役/角色/
+      扩展/模块/规则集/棋子）、
+      %LOCALAPPDATA%\FoundryVTT（世界/模块/系统/配置）、
+      %APPDATA%\Dungeondraft（配置/素材包）与
+      %APPDATA%\Wonderdraft（素材包/笔刷/主题）本身
+      三面零覆盖——卸载递归删连带删战役、世界、地图
+      素材与设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SmiteWorks\Fantasy Grounds') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\FoundryVTT') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Dungeondraft') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Wonderdraft') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5782,6 +5837,61 @@ begin
       '\goldencheetah.org') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\MyWhoosh') or
+    { 航空飞行计划与飞行模拟辅助工具数据根精确同拒（第二百四十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\ABarthel（Little Navmap 设置/数据库/
+      日志簿）、%APPDATA%\Navigraph Charts（window-
+      state.json/logs）、%APPDATA%\Orbx\Volanta（logs/
+      plugins）与 %APPDATA%\HiFi（Active Sky AS_FS
+      数据）本身三面零覆盖——卸载递归删连带删飞行
+      计划、日志簿、设置、插件与天气数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ABarthel') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Navigraph Charts') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Orbx\Volanta') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\HiFi') or
+    { 棋类对弈与分析工具数据根精确同拒（第二百四十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\ChessBase（Engines.UCI 引擎设置）、
+      %APPDATA%\Sabaki（围棋 SGF 编辑器设置/引擎/日志）、
+      %APPDATA%\Ogatak（围棋 GUI 数据）与
+      %APPDATA%\HIARCS Chess（开局书/学习文件/自动保存
+      棋局）本身三面零覆盖——卸载递归删连带删引擎
+      设置、棋谱、分析数据与开局书，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ChessBase') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sabaki') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ogatak') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\HIARCS Chess') or
+    { 虚拟桌面跑团与地图制作工具数据根精确同拒（第二百四十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\SmiteWorks\Fantasy Grounds（战役/角色/
+      扩展/模块/规则集/棋子）、
+      %LOCALAPPDATA%\FoundryVTT（世界/模块/系统/配置）、
+      %APPDATA%\Dungeondraft（配置/素材包）与
+      %APPDATA%\Wonderdraft（素材包/笔刷/主题）本身
+      三面零覆盖——卸载递归删连带删战役、世界、地图
+      素材与设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SmiteWorks\Fantasy Grounds') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\FoundryVTT') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Dungeondraft') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Wonderdraft') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

@@ -5,7 +5,7 @@
 > 2026-11-08 补 §5.12 新 tip 凭证（`416f7109`）与 §7 新一轮冻结前置清单、§7.1 宣布 True 还差什么、§7.2 自定义 Base URL 的 SSRF 口径。
 > **历史快照提示（2026-11-08 起）**：**§0 已于 2026-11-09 更新为 0.1.1 实测**；本清单其余章节里的
 > 安装包路径、体积与「dist/installer 仍是 0.1.0」一类描述，是 2026-11-05～11-07 的时点记录。
-> 当前实际产物与校验值见 [`dist/installer/README-DELIVERY.txt`](../dist/installer/README-DELIVERY.txt)、
+> 当前实际产物与校验值见 `dist/installer/README-DELIVERY.txt`、
 > `dist/installer/SHA256SUMS.txt` 与 `dist/payload/manifest.json`，不要拿旧数字当现状。
 >
 > 判定口径：只有「本轮亲手跑出结果」才写「已完成」；只有代码/文档但没跑过

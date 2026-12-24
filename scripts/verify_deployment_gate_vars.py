@@ -130,7 +130,11 @@ ARTIFACT_SKIP_PARTS = (".venv", "node_modules", ".git", "__pycache__")
 
 # get_env 是 common.env_compat 的改名兼容封装，与 environ.get 同义；
 # 不认它会把 JARVIS_SECRET_STORE_DIR 等真实读取误报成间接读取。
-_GETTERS = frozenset({"os.environ.get", "os.getenv", "environ.get", "getenv", "get_env"})
+# env_flag 同理：common.env_parse 的开关唯一权威（未设回落 default、
+# 显式 0/false/no/off 才关），disk_pressure/memory_watchdog 经它读
+# ENABLE_ENV，不认它会把这两条真实读取误报成 allowlist-entry-read-indirectly。
+_GETTERS = frozenset({"os.environ.get", "os.getenv", "environ.get", "getenv", "get_env",
+                      "env_flag"})
 _CONDITIONAL_NODES = (ast.If, ast.While, ast.IfExp, ast.BoolOp, ast.UnaryOp, ast.Compare)
 
 
@@ -599,7 +603,8 @@ ALLOWLIST: Dict[str, str] = {
     ),
     "JARVIS_DISK_PRESSURE_ENABLED": (
         "disk-pressure watchdog switch, default ON "
-        "(src/common/disk_pressure.py:130). Unset keeps the watchdog "
+        "(src/common/disk_pressure.py:189, via env_parse.env_flag). "
+        "Unset keeps the watchdog "
         "running; only explicit 0/false/no/off disables it. Absence is "
         "the strict branch."
     ),
@@ -644,7 +649,8 @@ ALLOWLIST: Dict[str, str] = {
     ),
     "JARVIS_MEMORY_WATCHDOG": (
         "memory watchdog switch, default ON "
-        "(src/gateway/memory_watchdog.py:90). Unset keeps RSS sampling "
+        "(src/gateway/memory_watchdog.py:73, via env_parse.env_flag). "
+        "Unset keeps RSS sampling "
         "and flush/restart thresholds active; only explicit "
         "0/false/no/off disables it."
     ),
@@ -690,6 +696,189 @@ ALLOWLIST: Dict[str, str] = {
         "Qdrant server port for the mem0 memory adapter "
         "(src/knowledge/memory.py). Unset defaults to the Qdrant "
         "default port. Connection target only."
+    ),
+    "CDPATH": (
+        "host shell search path consulted by the runtime self-protection "
+        "shell walk (src/ai/runtime_self_protection.py:357). Unset (and not "
+        "mentioned in the command itself) means a relative cd target "
+        "resolves from the known cwd candidates; a set CDPATH only widens "
+        "the walk to an unknown candidate (stricter). It is an input the "
+        "analyser reads about the shell, not a deployment switch -- an "
+        "artifact must not set it."
+    ),
+    "JARVIS_ALERT_WEBHOOK_TIMEOUT": (
+        "legacy per-channel alert timeout in seconds "
+        "(src/observability/alerts/notify_channels.py:186). Unset falls "
+        "back to JARVIS_NOTIFY_TIMEOUT first and then the 5.0s default; "
+        "an unparsable value also yields 5.0s. A timing value only."
+    ),
+    "JARVIS_BUILD_BRANCH": (
+        "CI-injected build branch label (src/build_info.py:84). Unset "
+        "yields branch=None in the env-sourced build info (and the whole "
+        "env source is skipped unless commit or build time is set); "
+        "build-info.json and the git-checkout fallback are tried around "
+        "it. Display metadata only, never a control."
+    ),
+    "JARVIS_BUILD_COMMIT": (
+        "CI-injected build commit label (src/build_info.py:76). Unset "
+        "falls through to build-info.json / git-checkout HEAD, else "
+        "commit=None with source 'unknown' reported honestly. Display "
+        "metadata only, never a control."
+    ),
+    "JARVIS_BUILD_INFO_NO_GIT": (
+        "opt-out from the git-checkout build-info fallback "
+        "(src/build_info.py:118). Unset allows reading HEAD commit/time "
+        "when a .git directory exists; only '1' disables it. It changes "
+        "where version metadata comes from, not any safety control."
+    ),
+    "JARVIS_BUILD_TIME": (
+        "CI-injected build time label (src/build_info.py:77). Unset "
+        "falls through to build-info.json / git-checkout commit time, "
+        "else build_time=None reported honestly. Display metadata only."
+    ),
+    "JARVIS_BUILD_VERSION": (
+        "CI-injected build version label (src/build_info.py:81). Unset "
+        "yields version=None in the env-sourced build info (skipped "
+        "entirely unless commit or build time is set). Display metadata "
+        "only, never a control."
+    ),
+    "JARVIS_COMPUTER_LEASE_DB": (
+        "path override for the computer-lease registry sqlite "
+        "(src/computer/lease.py:726). Unset resolves through the unified "
+        "data root, else ./data/computer_leases.db, and switch defaults "
+        "in a fresh DB stay OFF. A DB location override, not a safety "
+        "switch."
+    ),
+    "JARVIS_CONSOLE_DIST": (
+        "explicit legacy-console dist directory "
+        "(src/gateway/console_static.py:254). Unset default-resolves the "
+        "tracked console/ bundle, then the installed-payload console/ "
+        "layout, requiring an index.html, else None (API-only, honest "
+        "404); an explicit bad value is refused, never overridden. ui2 "
+        "is the root-entry authority (see the JARVIS_UI2_DIR seed entry, "
+        "which already adjudicated this bundle as default-resolved and "
+        "no longer pinned by deployment)."
+    ),
+    "JARVIS_DEFAULT_ENTRY": (
+        "removed console-rollback switch, read only to observe residual "
+        "deployments (src/gateway/console_static.py:335). Unset returns "
+        "the ui2 root entry; even =console is ignored with a warning "
+        "and still returns 'ui2' (:348). Presence cannot re-enable the "
+        "rollback, so absence is not the permissive branch."
+    ),
+    "JARVIS_KEY_LIMITS_DB": (
+        "path override for the key-limits store "
+        "(src/ai/key_limits.py:105). Unset lands in the Model Hub "
+        "catalogue DB (model_hub.db key_limits table); the override "
+        "exists for test isolation. Relocating the limits table does "
+        "not disable limit evaluation."
+    ),
+    "JARVIS_KEY_LIMITS_LEGACY_DB": (
+        "explicit one-time migration source for key limits "
+        "(src/ai/key_limits.py:108, src/ai/key_limits.py:114). Unset "
+        "with an explicit JARVIS_KEY_LIMITS_DB means no legacy migration; "
+        "unset on the default path migrates the data-dir "
+        "key_limits.sqlite3 INSERT OR IGNORE. Either way limits are "
+        "enforced from the main store; it only names a migration source."
+    ),
+    "JARVIS_MEM0_QDRANT_PATH": (
+        "embedded-Qdrant directory for the optional mem0 adapter "
+        "(src/knowledge/memory.py:305). Unset uses the Qdrant server at "
+        "QDRANT_HOST/QDRANT_PORT (localhost:6333 defaults, themselves "
+        "allowlisted), and only after the required mem0 model env vars "
+        "are present -- missing ones raise fail-closed before this read. "
+        "A storage-location choice for an optional backend."
+    ),
+    "JARVIS_MODEL_CONFIG_LEGACY_DB": (
+        "explicit one-time migration source for model configs "
+        "(src/ai/model_config.py:384). Unset with an explicit "
+        "JARVIS_MODEL_CONFIG_DB means no legacy migration; unset on the "
+        "default Model Hub DB path migrates the resolved "
+        "model_registry.sqlite3. It only names a migration source; "
+        "credential material stays in the vault either way."
+    ),
+    "JARVIS_NOTIFY_TIMEOUT": (
+        "per-channel alert timeout in seconds "
+        "(src/observability/alerts/notify_channels.py:185). Unset falls "
+        "back to the legacy JARVIS_ALERT_WEBHOOK_TIMEOUT, then the 5.0s "
+        "default; an unparsable value also yields 5.0s. A timing value "
+        "only, never a safety switch."
+    ),
+    "JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED": (
+        "Bot creation-draft staging switch, default ON "
+        "(src/integrations/openmausbot/creation_draft.py:93). Unset "
+        "keeps draft staging available, but an unconfirmed draft "
+        "allocates no employee/model/permissions, secrets and "
+        "auto-approve are refused in the draft, and creation still goes "
+        "through the confirm gate; only explicit 0/false/no/off "
+        "disables staging. Absence widens no approval."
+    ),
+    "JARVIS_OS_KEYRING": (
+        "OS-keyring opt-out for the generated KEK "
+        "(src/common/os_keyring.py:44). Unset tries the OS keyring "
+        "first and only falls back to master.key (honestly labelled "
+        "degraded) when no usable backend exists; only explicit "
+        "0/off/false/no/disabled skips the keyring. The unset branch "
+        "is the strict one."
+    ),
+    "JARVIS_PAPERCLIP_ACCOUNT_HANDLE_ENABLED": (
+        "account-handle validation guard, default ON "
+        "(src/integrations/paperclip/account_handle.py:65). Unset keeps "
+        "the handle-safety guard before credential_ref construction; "
+        "only explicit 0/false/off/no rolls it back to pre-wire "
+        "behaviour. Absence is the strict branch."
+    ),
+    "JARVIS_PAPERCLIP_BUDGET_ENABLED": (
+        "budget true-action switch, default ON "
+        "(src/integrations/paperclip/budget_policy.py:79). Unset keeps "
+        "over-limit approval creation on; budget evaluation itself "
+        "always runs through the TS core and fails closed when it is "
+        "unavailable. Only explicit 0/false/off/no degrades to "
+        "soft-notice only. Absence is the strict branch."
+    ),
+    "JARVIS_PAPERCLIP_DISPATCH_ENABLED": (
+        "task dispatch anti-duplicate layer, default ON "
+        "(src/integrations/paperclip/task_dispatch.py:96). Unset keeps "
+        "atomic claim/coalescing and the approval refusal (pending or "
+        "human_hold claims never bind an execution owner); only "
+        "explicit 0/false/off/no makes wiring pass-through. Absence is "
+        "the strict branch."
+    ),
+    "JARVIS_SKILL_DRAFT_AUTO_ENABLED": (
+        "automatic skill-draft production opt-in, default OFF "
+        "(src/gateway/skill_draft_auto.py:124). Unset means completion "
+        "events produce no drafts; only 1/true/yes/on enables it, and "
+        "even then drafts never take effect without approval. The "
+        "unset branch is the strict one."
+    ),
+    "JARVIS_SKILL_DRAFT_CHAIN_ENABLED": (
+        "Hermes skill-draft validation/approval chain, default ON "
+        "(src/gateway/skill_draft_chain.py:61). Unset keeps format + "
+        "security-scan validation and the approval card before any "
+        "draft can register; only explicit 0/false/no/off returns to "
+        "the old admin direct-approve queue. Absence is the strict "
+        "branch."
+    ),
+    "OTEL_SDK_DISABLED": (
+        "standard OpenTelemetry kill switch "
+        "(src/observability/tracing.py:375). Unset does not by itself "
+        "export anything: tracing/metrics still require "
+        "OTEL_EXPORTER_OTLP_ENDPOINT, without which the endpoint is "
+        "None and nothing leaves the process; only 1/true/yes forces "
+        "the SDK off. Observability wiring, not a safety control."
+    ),
+    "OTEL_SERVICE_NAME": (
+        "OpenTelemetry service.name label "
+        "(src/observability/tracing.py:492). Unset defaults to "
+        "'jarvis-ai-os'. A telemetry label only."
+    ),
+    "SSL_CERT_FILE": (
+        "custom CA bundle for outbound model/OAuth HTTPS "
+        "(src/model_hub/oauth.py:137, src/model_hub/runtime.py:102). "
+        "Unset keeps default TLS verification (verify=True / provider "
+        "default system trust); only an existing file named here "
+        "replaces the trust roots with that CA. Absence never disables "
+        "certificate verification."
     ),
     "SystemRoot": (
         "Windows system-root hint used to locate powershell.exe for "

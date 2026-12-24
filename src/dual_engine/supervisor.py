@@ -3098,23 +3098,110 @@ class SidecarSupervisor:
             # survivor or a live monitor still standing
             # keeps the FAILED + cleanup landing below.
             with self._lock:
-                terminal = (
+                held_candidates = [
+                    self._child, self._spawning_child,
+                    *self._survivors]
+                generation = self._generation
+                terminal_candidate = (
                     self._state is SupervisorState.STOPPED
                     and (self._monitor is None
                          or not self._monitor.is_alive()
                          or self._monitor
-                         is threading.current_thread())
-                    # Doubt reads standing (176B authority,
-                    # 178B stop face): a transient verdict
-                    # failure here re-raised raw in place
-                    # of the interruption and no FAILED
-                    # truth or cleanup owner ever landed.
-                    and not self._any_survivor_standing((
-                        self._child, self._spawning_child,
-                        *self._survivors)))
-                generation = self._generation
-            if terminal:
-                raise
+                         is threading.current_thread()))
+            # Doubt reads standing (176B authority,
+            # 178B stop face): a transient verdict
+            # failure here re-raised raw in place
+            # of the interruption and no FAILED
+            # truth or cleanup owner ever landed.
+            if terminal_candidate and not (
+                    self._any_survivor_standing(
+                        held_candidates)):
+                # Clean-candidate confirm (242B):
+                # 212B-241B confirmed the group,
+                # signal, capture-success, descendant,
+                # survivors-all-dead, fully-stopped,
+                # startup, failed-orphan, cleanup and
+                # orphan handoff synchronous retire
+                # gates, successor, monitor FAILED
+                # orphan, monitor cleanup+STOPPED,
+                # monitor FAILED cleanup landing,
+                # blocked resume, cleanup landing
+                # confirm window, orphan aux, cleanup
+                # still-owed, stop still-owed, monitor
+                # loop-top retire, cleanup handoff
+                # terminal landing, monitor death
+                # landing, spawn-abort landing, stop
+                # clean landing, cleanup monitor
+                # start, orphan reaper start, orphan
+                # reap pass, supervised-tree capture
+                # pass, blocked-survivor reap pass and
+                # stop early-return clean candidates,
+                # but this interrupted-stop terminal
+                # twin still took one registry
+                # snapshot as the whole candidate
+                # set: STOPPED with no live candidate
+                # in that snapshot and no live
+                # monitor re-raised the interruption
+                # as a completed clean stop at once.
+                # Registration runs concurrently
+                # (containment survivor appends
+                # blocked on the registry lock during
+                # the verdict, landing right after
+                # it), so a live orphan could register
+                # after that snapshot and before the
+                # terminal answer landed; the
+                # re-raise then left it alive with no
+                # reap owner under the STOPPED truth,
+                # where an interruption entered after
+                # the registration takes the FAILED +
+                # cleanup landing below that reaps
+                # it. A clean candidate confirms with
+                # a second registry read and judges
+                # only the candidates that read alone
+                # shows, on the same terms as the
+                # first: a proven live new candidate
+                # takes the FAILED + cleanup landing
+                # instead of the terminal re-raise, a
+                # failed confirm verdict is doubt and
+                # reads standing on the 176B/178B
+                # terms above, and a dead new
+                # candidate doubts nothing, so the
+                # terminal re-raise still lands once
+                # the tree is truly dead. The confirm
+                # read re-checks the fence captured
+                # with the snapshot: a generation /
+                # STOPPED / live-monitor fence that
+                # moved meanwhile is the superseding
+                # actor's ownership, never a reason to
+                # land FAILED beside it. Held
+                # candidates cannot revive between
+                # the reads: a dead candidate's tree
+                # cannot spawn, and its pump handles
+                # were fixed before it could stand in
+                # any of these slots. BaseException
+                # propagates.
+                with self._lock:
+                    if (generation != self._generation
+                            or self._state
+                            is not SupervisorState.STOPPED
+                            or (self._monitor is not None
+                                and self._monitor.is_alive()
+                                and self._monitor is not (
+                                    threading
+                                    .current_thread()))):
+                        raise
+                    confirm = [
+                        self._child,
+                        self._spawning_child,
+                        *self._survivors]
+                held = {
+                    id(c) for c in held_candidates
+                    if c is not None}
+                if not self._any_survivor_standing(
+                        c for c in confirm
+                        if c is not None
+                        and id(c) not in held):
+                    raise
             with self._lock:
                 self._last_error = (
                     f"sidecar stop interrupted "
@@ -3148,13 +3235,92 @@ class SidecarSupervisor:
             # serving child kept running beside the stop
             # intent and no truth landed; standing doubt
             # proceeds into the kill sweep below instead.
+            held_candidates = [self._child,
+                               self._spawning_child,
+                               *self._survivors]
+            held_generation = self._generation
+            held_stopped = (
+                self._state is SupervisorState.STOPPED
+                and self._spawning_child is None)
             live_candidates = [
                 c for c in (self._child, *self._survivors)
                 if self._survivor_standing(c)]
-            if (self._state is SupervisorState.STOPPED
-                    and not live_candidates
-                    and self._spawning_child is None):
+            clean_candidate = (
+                held_stopped and not live_candidates)
+        if clean_candidate:
+            # Clean-candidate confirm (241B):
+            # 212B-240B confirmed the group, signal,
+            # capture-success, descendant,
+            # survivors-all-dead, fully-stopped,
+            # startup, failed-orphan, cleanup and
+            # orphan handoff synchronous retire
+            # gates, successor, monitor FAILED
+            # orphan, monitor cleanup+STOPPED,
+            # monitor FAILED cleanup landing, blocked
+            # resume, cleanup landing confirm window,
+            # orphan aux, cleanup still-owed, stop
+            # still-owed, monitor loop-top retire,
+            # cleanup handoff terminal landing,
+            # monitor death landing, spawn-abort
+            # landing, stop clean landing, cleanup
+            # monitor start, orphan reaper start,
+            # orphan reap pass, supervised-tree
+            # capture pass and blocked-survivor reap
+            # pass clean candidates, but this stop
+            # early-return gate still took one
+            # registry snapshot as the whole
+            # candidate set: STOPPED with no live
+            # candidate in that snapshot and no
+            # spawning child returned clean at once.
+            # Registration runs concurrently
+            # (containment survivor appends blocked
+            # on the registry lock during the verdict
+            # above, landing right after it), so a
+            # live orphan could register after that
+            # snapshot and before the clean answer
+            # landed; the early return then left it
+            # alive with no reap owner under the
+            # STOPPED truth, where a stop entered
+            # after the registration sweeps it. A
+            # clean candidate confirms with a second
+            # registry read and judges only the
+            # candidates that read alone shows, on
+            # the same terms as the first: a proven
+            # live new candidate takes the stop
+            # sweep below instead of the early
+            # return, a failed confirm verdict is
+            # doubt and reads standing on the
+            # 176B/178B terms above, and a dead new
+            # candidate doubts nothing, so the early
+            # return still lands once the tree is
+            # truly dead. The confirm read re-checks
+            # the fence captured with the snapshot:
+            # a generation / STOPPED fence that
+            # moved meanwhile is the superseding
+            # actor's ownership, never a reason to
+            # sweep beside it. Held candidates
+            # cannot revive between the reads: a
+            # dead candidate's tree cannot spawn,
+            # and its pump handles were fixed before
+            # it could stand in any of these slots.
+            # BaseException propagates.
+            with self._lock:
+                if (held_generation != self._generation
+                        or self._state
+                        is not SupervisorState.STOPPED):
+                    return
+                confirm = [self._child,
+                           self._spawning_child,
+                           *self._survivors]
+            held = {
+                id(c) for c in held_candidates
+                if c is not None}
+            if not self._any_survivor_standing(
+                    c for c in confirm
+                    if c is not None
+                    and id(c) not in held):
                 return
+        with self._lock:
             # Fence the current monitor/respawn before anything
             # else: whatever it spawns from here is stale.
             self._generation += 1
@@ -10105,9 +10271,11 @@ class SidecarSupervisor:
         """One reap attempt on the recovery-blocking survivor(s);
         True when every candidate process group is dead."""
         with self._lock:
+            generation = self._generation
             candidates = [child, *self._survivors]
         seen: set[int] = set()
-        with self._capture_through_reap_kills():
+
+        def reap(candidates) -> None:
             for candidate in candidates:
                 if candidate is None or id(candidate) in seen:
                     continue
@@ -10122,6 +10290,79 @@ class SidecarSupervisor:
                     logger.exception(
                         "dual-engine blocked-survivor reap "
                         "failed; retrying")
+
+        with self._capture_through_reap_kills():
+            reap(candidates)
+            # Clean-candidate confirm (240B): 212B-239B
+            # confirmed the group, signal, capture,
+            # descendant, survivors-all-dead,
+            # fully-stopped, startup, failed-orphan,
+            # cleanup and orphan handoff synchronous
+            # retire gates, successor, monitor FAILED
+            # orphan, monitor cleanup+STOPPED, monitor
+            # FAILED cleanup landing, blocked resume,
+            # cleanup landing confirm window, orphan
+            # aux, cleanup still-owed, stop still-owed,
+            # monitor loop-top retire, cleanup handoff
+            # terminal landing, monitor death landing,
+            # spawn-abort landing, stop clean landing,
+            # cleanup monitor start, orphan reaper
+            # start, orphan reap pass and supervised-
+            # tree capture pass clean candidates, but
+            # this blocked-survivor reap pass still
+            # took one registry snapshot as the whole
+            # kill candidate set and finished its pass
+            # on that snapshot alone. Registration runs
+            # concurrently (containment survivor
+            # appends), so a live orphan could register
+            # after that snapshot and before the pass
+            # landed; the pass itself neither judged
+            # nor killed it, the all-dead verdict
+            # behind it only read not-clean, and only
+            # a later cadence re-measure stood between
+            # it and an ownerless orphan beside the
+            # serving child. A clean candidate confirms
+            # with a second registry read and judges
+            # only the candidates that read alone
+            # shows, on the same terms as the first: a
+            # proven live new candidate is reaped in
+            # this same pass without touching the
+            # serving child (the reported child and
+            # the reap-excluded containment target
+            # never enter the confirm set), a failed
+            # confirm verdict is doubt and reads
+            # standing on the 176B terms, and a dead
+            # new candidate doubts nothing, so the
+            # pass still finishes once the tree is
+            # truly dead. The confirm read re-checks
+            # the generation fence captured with the
+            # snapshot: a fence that moved meanwhile
+            # is the superseding actor's ownership,
+            # never a reason to reap beside it. Held
+            # candidates cannot revive between the
+            # reads: a dead candidate's tree cannot
+            # spawn, and its pump handles were fixed
+            # before it could stand in the registry.
+            # BaseException propagates.
+            exclude = getattr(
+                self._spawn_stop_local,
+                "reap_exclude_child", None)
+            with self._lock:
+                if generation != self._generation:
+                    confirm = []
+                else:
+                    held = {
+                        id(c) for c in candidates
+                        if c is not None}
+                    confirm = [
+                        candidate
+                        for candidate in self._survivors
+                        if id(candidate) not in held
+                        and candidate is not exclude
+                        and candidate is not self._child]
+            reap([
+                candidate for candidate in confirm
+                if self._survivor_standing(candidate)])
         with self._lock:
             # Blocked-reap prune twin (175B, 176B single
             # authority): doubt reads standing.

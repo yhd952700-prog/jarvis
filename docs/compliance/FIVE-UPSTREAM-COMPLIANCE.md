@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `68c8890b3b2644b6f02d8a57cf6df6b5`, 175236 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d7bb325d966158b39eb06a702379956a`, 176935 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,42 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/dead-letter-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC hooks.dead_letter
+  under the global_legacy envelope
+  (payload space_id/dead_letter_space_id cross-space claim
+  refused); JARVIS dead-letter-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/percentile-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC stats.percentile
+  under the global_legacy envelope
+  (payload space_id/percentile_space_id cross-space claim
+  refused); JARVIS percentile-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/chunking-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC batch.chunked
+  under the global_legacy envelope
+  (payload space_id/chunking_space_id cross-space claim
+  refused); JARVIS chunking-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/windowing-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5139,7 +5175,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `9aaaf306906ec4966774e30495349699`, 424312 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `7f4bdaff2718c68803fbc8154104653a`, 429421 bytes, verbatim)
 
 ````json
 {
@@ -10210,6 +10246,75 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated dead-letter verdict)",
+          "jarvis_path": "src/dual_engine/dead_letter_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/dead_letter_judgement.py",
+                "sidecar/src/dead-letter-judgement.ts",
+                "src/common/dead_letter.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 242nd batch A (2026-12-23): dead-letter hook registration verdicts moved to TS sole authority sidecar/src/dead-letter-judgement.ts (IPC hooks.dead_letter, global_legacy envelope); Python judgement in src/common/dead_letter.py deleted, adapter probes in old order and extracts typed facts only, hook object/table contents/exception text never cross IPC and are refilled locally, append execution stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/dead-letter-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/dead_letter.py"
+          ],
+          "wiring_status": "wired default on: dead-letter judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated percentile verdict)",
+          "jarvis_path": "src/dual_engine/percentile_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/percentile_judgement.py",
+                "sidecar/src/percentile-judgement.ts",
+                "src/common/percentile.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 241st batch A (2026-12-23): percentile verdicts moved to TS sole authority sidecar/src/percentile-judgement.ts (IPC stats.percentile, global_legacy envelope); Python judgement in src/common/percentile.py deleted, adapter probes in old order and extracts typed facts only, sample values/text/records never cross IPC and are refilled locally, numpy percentile interpolation stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/percentile-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/percentile.py"
+          ],
+          "wiring_status": "wired default on: percentile judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated batch chunking verdict)",
+          "jarvis_path": "src/dual_engine/chunking_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/chunking_judgement.py",
+                "sidecar/src/chunking-judgement.ts",
+                "src/common/chunking.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 240th batch A (2026-12-23): batch chunking verdicts moved to TS sole authority sidecar/src/chunking-judgement.ts (IPC batch.chunked, global_legacy envelope); Python judgement in src/common/chunking.py deleted, adapter probes in old order and extracts typed facts only, elements/text/records never cross IPC and are refilled locally, more-itertools chunked execution stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/chunking-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/chunking.py"
+          ],
+          "wiring_status": "wired default on: batch chunking judgement"
     },
     {
           "dependencies_introduced": [],

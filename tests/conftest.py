@@ -5319,6 +5319,69 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _dead_letter_ts_core(monkeypatch):
+    """Dead-letter hook judgement sole authority
+    is the TS core (dual242 A): inject the explicit
+    resident test transport so dead-letter
+    tests judge through
+    sidecar/src/dead-letter-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.dead_letter_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _percentile_ts_core(monkeypatch):
+    """Percentile judgement sole authority
+    is the TS core (dual241 A): inject the explicit
+    resident test transport so percentile
+    tests judge through
+    sidecar/src/percentile-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.percentile_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _chunking_ts_core(monkeypatch):
+    """Batch chunking judgement sole authority
+    is the TS core (dual240 A): inject the explicit
+    resident test transport so batch chunking
+    tests judge through
+    sidecar/src/chunking-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.chunking_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _windowing_ts_core(monkeypatch):
     """Sliding window judgement sole authority
     is the TS core (dual239 A): inject the explicit

@@ -1925,6 +1925,51 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\MyWhoosh"
     StrCpy $R0 1
   ${EndIf}
+  ; 航空飞行计划与飞行模拟辅助工具数据根精确同拒（第二百四十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\ABarthel（Little Navmap 设置/数据库/日志簿）、
+  ; $R3\Navigraph Charts（window-state.json/logs）、
+  ; $R3\Orbx\Volanta（logs/plugins）与 $R3\HiFi
+  ; （Active Sky AS_FS 数据）本身三面零覆盖——卸载
+  ; RMDir /r 连带删飞行计划、日志簿、设置、插件与
+  ; 天气数据，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\ABarthel"
+  ${OrIf} ${DIR} == "$R3\Navigraph Charts"
+  ${OrIf} ${DIR} == "$R3\Orbx\Volanta"
+  ${OrIf} ${DIR} == "$R3\HiFi"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 棋类对弈与分析工具数据根精确同拒（第二百四十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\ChessBase（Engines.UCI 引擎设置）、
+  ; $R3\Sabaki（围棋 SGF 编辑器设置/引擎/日志）、
+  ; $R3\Ogatak（围棋 GUI 数据）与 $R3\HIARCS Chess
+  ; （开局书/学习文件/自动保存棋局）本身三面零覆盖——卸载
+  ; RMDir /r 连带删引擎设置、棋谱、分析数据与
+  ; 开局书，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\ChessBase"
+  ${OrIf} ${DIR} == "$R3\Sabaki"
+  ${OrIf} ${DIR} == "$R3\Ogatak"
+  ${OrIf} ${DIR} == "$R3\HIARCS Chess"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 虚拟桌面跑团与地图制作工具数据根精确同拒（第二百四十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\SmiteWorks\Fantasy Grounds（战役/角色/扩展/
+  ; 模块/规则集/棋子）、$R4\FoundryVTT（世界/模块/
+  ; 系统/配置）、$R3\Dungeondraft（配置/素材包）与
+  ; $R3\Wonderdraft（素材包/笔刷/主题）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删战役、世界、地图
+  ; 素材与设置，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\SmiteWorks\Fantasy Grounds"
+  ${OrIf} ${DIR} == "$R4\FoundryVTT"
+  ${OrIf} ${DIR} == "$R3\Dungeondraft"
+  ${OrIf} ${DIR} == "$R3\Wonderdraft"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"
