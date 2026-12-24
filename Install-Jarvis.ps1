@@ -1466,6 +1466,18 @@ function Assert-SafeInstallDir([string]$Path) {
   # 设置，再无恢复。精确相等即拒；专用子目录
   # （WSJT-X\JarvisData、GridTracker2\JarvisData）
   # 与普通同名目录照常放行。
+  # 天文摄影工具数据根精确同拒（第二百三十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 234C 拒业余无线电工具数据根，但天文摄影工具
+  # 数据根 %LOCALAPPDATA%\NINA（N.I.N.A. 配置档、
+  # 插件与日志）、%LOCALAPPDATA%\siril（Siril 配置
+  # 与标注星表）、%APPDATA%\SharpCap（拍摄配置档与
+  # 传感器分析数据）与 %LOCALAPPDATA%\PHD2（暗场
+  # 库、坏点图与日志）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 配置档、配置、星表与校准数据，再无恢复。精确
+  # 相等即拒；专用子目录（NINA\JarvisData、
+  # SharpCap\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1858,7 +1870,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "WSJT-X" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "fldigi.files" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Log4OM2" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GridTracker2" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GridTracker2" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "NINA" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "siril" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SharpCap" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "PHD2" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3372,6 +3388,18 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 设置，再无恢复。精确相等即拒；专用子目录
   # （WSJT-X\JarvisData、GridTracker2\JarvisData）
   # 与普通同名目录照常放行。
+  # 天文摄影工具数据根精确同拒（第二百三十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 234C 拒业余无线电工具数据根，但天文摄影工具
+  # 数据根 %LOCALAPPDATA%\NINA（N.I.N.A. 配置档、
+  # 插件与日志）、%LOCALAPPDATA%\siril（Siril 配置
+  # 与标注星表）、%APPDATA%\SharpCap（拍摄配置档与
+  # 传感器分析数据）与 %LOCALAPPDATA%\PHD2（暗场
+  # 库、坏点图与日志）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 配置档、配置、星表与校准数据，再无恢复。精确
+  # 相等即拒；专用子目录（NINA\JarvisData、
+  # SharpCap\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -3764,7 +3792,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "WSJT-X" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "fldigi.files" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Log4OM2" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GridTracker2" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GridTracker2" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "NINA" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "siril" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SharpCap" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "PHD2" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

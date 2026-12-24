@@ -73,15 +73,15 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -166,7 +166,7 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'readiness' job did not succeed.
       - name: CRITICAL-5 gate watchdog (readiness)
         uses: ./.github/actions/ci-gate-watchdog
@@ -175,12 +175,12 @@ jobs:
           upstream-result: ${{ needs.readiness.result }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -196,7 +196,7 @@ jobs:
         run: python scripts/independent_verification.py --emit verification_record.json
 
       - name: Upload verification record
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: independent-verification-record
           path: verification_record.json

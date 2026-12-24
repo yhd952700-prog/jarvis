@@ -6654,5 +6654,12 @@
  "📋 规划中": "📋 Planning",
  "🔧 工具运行": "🔧 Tool running",
  "🙋 等你输入": "🙋 Waiting for your input",
- "🤝 协作中": "🤝 Collaborating"
+ "🤝 协作中": "🤝 Collaborating",
+ "创建 CEO": "Create the CEO",
+ "派第一个任务": "Assign the first task",
+ "三步开始": "Three steps to start",
+ "创建第一位员工（CEO）后，组织图按汇报链自动生成。": "After you create the first employee (the CEO), the org chart is generated from the reporting chain.",
+ "创建员工后，这里显示他的电脑与成果。": "After you create an employee, their computer and deliverables appear here.",
+ "已开启，点按关闭": "On — tap to turn off",
+ "已关闭，点按开启": "Off — tap to turn on"
 }

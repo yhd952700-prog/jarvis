@@ -1847,6 +1847,21 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\GridTracker2"
     StrCpy $R0 1
   ${EndIf}
+  ; 天文摄影工具数据根精确同拒（第二百三十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\NINA（N.I.N.A. 配置档、插件与日志）、
+  ; $R4\siril（Siril 配置与标注星表）、
+  ; $R3\SharpCap（拍摄配置档与传感器分析数据）与
+  ; $R4\PHD2（暗场库、坏点图与日志）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删配置档、配置、
+  ; 星表与校准数据，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\NINA"
+  ${OrIf} ${DIR} == "$R4\siril"
+  ${OrIf} ${DIR} == "$R3\SharpCap"
+  ${OrIf} ${DIR} == "$R4\PHD2"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

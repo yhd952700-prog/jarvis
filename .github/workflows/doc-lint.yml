@@ -61,10 +61,10 @@ jobs:
   lint-audit-claims:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # need history for git diff against HEAD
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Lint HC-01 audit tamper / evidence-source / compliance claims

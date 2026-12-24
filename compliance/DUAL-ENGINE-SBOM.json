@@ -3710,6 +3710,21 @@
     "sbom_component_name": "paperclip/dual-engine-business-card-judgement",
     "type": "upstream_core_port",
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/voice/turns.py Python judgement deleted (voice turn verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, transcript text/conversation and turn ids/event states/timing keys never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-voice-turns-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS voice-turns judgement preserved (200-turn rotation cap, note/finish first-match selection, non-empty transcript overwrite gate, conversation filtering and limit clamp; clock/uuid minting and in-memory store stay Python probe/executor work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/voice-turns-judgement.ts (IPC voice.turns; Python adapter src/dual_engine/voice_turns_judgement.py + src/voice/turns.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-voice-turns-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 }
   ],
   "date": "2026-12-19",

@@ -26,10 +26,10 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -38,12 +38,12 @@ jobs:
       # 判定面全 500/503（run 50828368096）。与 dual-engine-contract
       # 同钉版。
       - name: Set up Node (pinned, dual-engine sidecar)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24.24.0"
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -73,7 +73,7 @@ jobs:
 
       - name: Archive acceptance report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: multiuser-acceptance-report
           path: |

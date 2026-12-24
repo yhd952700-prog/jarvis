@@ -196,7 +196,7 @@ export interface SettingsBridge {
 }
 
 const GROUPS: [string, string][] = [
-  ["general", "通用"], ["bot", "Bot"], ["perm", "权限"],
+  ["general", "通用"], ["bot", "员工"], ["perm", "权限"],
   ["vault", "保险库"], ["usage", "用量"],
 ];
 function Tag({ t }: { t: string }) { return <span className="set-tag">{t}</span>; }
@@ -1669,10 +1669,16 @@ function PwaFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
 
 function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const p = snap.prefs;
+  // Real switch + status badge: the badge is a state label, not a
+  // button lookalike; only the switch track is the control.
   const toggle = (key: string, on: boolean) => (
-    <FormSwitch className="set-btn" checked={on}
-      onCheckedChange={() => bridge.onTogglePref(key)}>
-      {on ? "已开启" : "已关闭"}</FormSwitch>
+    <span className="set-switch-wrap">
+      <span className={"set-state-badge" + (on ? " on" : "")}
+        aria-hidden="true">{on ? "已开启" : "已关闭"}</span>
+      <FormSwitch className="jc-switch" checked={on}
+        aria-label={on ? "已开启，点按关闭" : "已关闭，点按开启"}
+        onCheckedChange={() => bridge.onTogglePref(key)} />
+    </span>
   );
   return (
     <>

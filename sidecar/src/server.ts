@@ -264,6 +264,7 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchVoiceTurns } from "./voice-turns-judgement.ts";
 import { dispatchBusinessCard } from "./business-card-judgement.ts";
 import { dispatchSurveyAnalysis } from "./survey-analysis-judgement.ts";
 import { dispatchFeatureFlags } from "./feature-flags-judgement.ts";
@@ -774,6 +775,7 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "voice.turns":
     case "office.business_card":
     case "survey.analysis":
     case "feature.flags":
@@ -2087,6 +2089,12 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "voice.turns"
+                                            ? dispatchVoiceTurns({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

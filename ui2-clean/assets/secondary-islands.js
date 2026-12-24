@@ -2427,7 +2427,7 @@ function Hf(e) {
   for (; e === ra; ) ra = Cl[--El], Cl[El] = null, la = Cl[--El], Cl[El] = null;
   for (; e === Vr; ) Vr = Pt[--Dt], Pt[Dt] = null, Cn = Pt[--Dt], Pt[Dt] = null, kn = Pt[--Dt], Pt[Dt] = null;
 }
-var jt = null, St = null, Ee = !1, Kt = null;
+var jt = null, St = null, Ce = !1, Kt = null;
 function py(e, t) {
   var n = At(5, null, null, 0);
   n.elementType = "DELETED", n.stateNode = t, n.return = e, t = e.deletions, t === null ? (e.deletions = [n], e.flags |= 16) : t.push(n);
@@ -2449,7 +2449,7 @@ function cd(e) {
   return (e.mode & 1) !== 0 && (e.flags & 128) === 0;
 }
 function ud(e) {
-  if (Ee) {
+  if (Ce) {
     var t = St;
     if (t) {
       var n = t;
@@ -2457,11 +2457,11 @@ function ud(e) {
         if (cd(e)) throw Error(q(418));
         t = ir(n.nextSibling);
         var r = jt;
-        t && im(e, t) ? py(r, n) : (e.flags = e.flags & -4097 | 2, Ee = !1, jt = e);
+        t && im(e, t) ? py(r, n) : (e.flags = e.flags & -4097 | 2, Ce = !1, jt = e);
       }
     } else {
       if (cd(e)) throw Error(q(418));
-      e.flags = e.flags & -4097 | 2, Ee = !1, jt = e;
+      e.flags = e.flags & -4097 | 2, Ce = !1, jt = e;
     }
   }
 }
@@ -2471,7 +2471,7 @@ function sm(e) {
 }
 function Xi(e) {
   if (e !== jt) return !1;
-  if (!Ee) return sm(e), Ee = !0, !1;
+  if (!Ce) return sm(e), Ce = !0, !1;
   var t;
   if ((t = e.tag !== 3) && !(t = e.tag !== 5) && (t = e.type, t = t !== "head" && t !== "body" && !od(e.type, e.memoizedProps)), t && (t = St)) {
     if (cd(e)) throw hy(), Error(q(418));
@@ -2502,7 +2502,7 @@ function hy() {
   for (var e = St; e; ) e = ir(e.nextSibling);
 }
 function Vl() {
-  St = jt = null, Ee = !1;
+  St = jt = null, Ce = !1;
 }
 function Wf(e) {
   Kt === null ? Kt = [e] : Kt.push(e);
@@ -2638,15 +2638,15 @@ function my(e) {
       }
       e && j && N.alternate === null && t(v, j), g = i(N, g, x), E === null ? C = N : E.sibling = N, E = N, j = A;
     }
-    if (x === w.length) return n(v, j), Ee && _r(v, x), C;
+    if (x === w.length) return n(v, j), Ce && _r(v, x), C;
     if (j === null) {
       for (; x < w.length; x++) j = f(v, w[x], k), j !== null && (g = i(j, g, x), E === null ? C = j : E.sibling = j, E = j);
-      return Ee && _r(v, x), C;
+      return Ce && _r(v, x), C;
     }
     for (j = r(v, j); x < w.length; x++) A = d(j, v, x, w[x], k), A !== null && (e && A.alternate !== null && j.delete(A.key === null ? x : A.key), g = i(A, g, x), E === null ? C = A : E.sibling = A, E = A);
     return e && j.forEach(function(T) {
       return t(v, T);
-    }), Ee && _r(v, x), C;
+    }), Ce && _r(v, x), C;
   }
   function y(v, g, w, k) {
     var C = uo(w);
@@ -2664,15 +2664,15 @@ function my(e) {
     if (N.done) return n(
       v,
       j
-    ), Ee && _r(v, x), C;
+    ), Ce && _r(v, x), C;
     if (j === null) {
       for (; !N.done; x++, N = w.next()) N = f(v, N.value, k), N !== null && (g = i(N, g, x), E === null ? C = N : E.sibling = N, E = N);
-      return Ee && _r(v, x), C;
+      return Ce && _r(v, x), C;
     }
     for (j = r(v, j); !N.done; x++, N = w.next()) N = d(j, v, x, N.value, k), N !== null && (e && N.alternate !== null && j.delete(N.key === null ? x : N.key), g = i(N, g, x), E === null ? C = N : E.sibling = N, E = N);
     return e && j.forEach(function(F) {
       return t(v, F);
-    }), Ee && _r(v, x), C;
+    }), Ce && _r(v, x), C;
   }
   function S(v, g, w, k) {
     if (typeof w == "object" && w !== null && w.type === bl && w.key === null && (w = w.props.children), typeof w == "object" && w !== null) {
@@ -3215,7 +3215,7 @@ var ua = { readContext: Ft, useCallback: Qe, useContext: Qe, useEffect: Qe, useI
 }, useMutableSource: function() {
 }, useSyncExternalStore: function(e, t, n) {
   var r = Ie, l = an();
-  if (Ee) {
+  if (Ce) {
     if (n === void 0) throw Error(q(407));
     n = n();
   } else {
@@ -3232,7 +3232,7 @@ var ua = { readContext: Ft, useCallback: Qe, useContext: Qe, useEffect: Qe, useI
   ), [e]), r.flags |= 2048, ui(9, jy.bind(null, r, i, n, t), void 0, null), n;
 }, useId: function() {
   var e = an(), t = He.identifierPrefix;
-  if (Ee) {
+  if (Ce) {
     var n = Cn, r = kn;
     n = (r & ~(1 << 32 - Xt(r) - 1)).toString(32) + n, t = ":" + t + "R" + n, n = ai++, 0 < n && (t += "H" + n.toString(32)), t += ":";
   } else n = Nk++, t = ":" + t + "r" + n.toString(32) + ":";
@@ -3394,7 +3394,7 @@ function lt(e, t, n, r) {
 function ym(e, t, n, r, l) {
   n = n.render;
   var i = t.ref;
-  return Al(t, l), r = tp(e, t, n, r, i, l), n = np(), e !== null && !dt ? (t.updateQueue = e.updateQueue, t.flags &= -2053, e.lanes &= ~l, _n(e, t, l)) : (Ee && n && qf(t), t.flags |= 1, lt(e, t, r, l), t.child);
+  return Al(t, l), r = tp(e, t, n, r, i, l), n = np(), e !== null && !dt ? (t.updateQueue = e.updateQueue, t.flags &= -2053, e.lanes &= ~l, _n(e, t, l)) : (Ce && n && qf(t), t.flags |= 1, lt(e, t, r, l), t.child);
 }
 function bm(e, t, n, r, l) {
   if (e === null) {
@@ -3431,7 +3431,7 @@ function Hy(e, t) {
 }
 function md(e, t, n, r, l) {
   var i = pt(n) ? $r : nt.current;
-  return i = $l(t, i), Al(t, l), n = tp(e, t, n, r, i, l), r = np(), e !== null && !dt ? (t.updateQueue = e.updateQueue, t.flags &= -2053, e.lanes &= ~l, _n(e, t, l)) : (Ee && r && qf(t), t.flags |= 1, lt(e, t, n, l), t.child);
+  return i = $l(t, i), Al(t, l), n = tp(e, t, n, r, i, l), r = np(), e !== null && !dt ? (t.updateQueue = e.updateQueue, t.flags &= -2053, e.lanes &= ~l, _n(e, t, l)) : (Ce && r && qf(t), t.flags |= 1, lt(e, t, n, l), t.child);
 }
 function xm(e, t, n, r, l) {
   if (pt(n)) {
@@ -3544,7 +3544,7 @@ function Mk(e, t, n, r, l, i, s) {
     }
     return dp(), r = Uc(Error(q(421))), Ji(e, t, s, r);
   }
-  return l.data === "$?" ? (t.flags |= 128, t.child = e.child, t = Yk.bind(null, e), l._reactRetry = t, null) : (e = i.treeContext, St = ir(l.nextSibling), jt = t, Ee = !0, Kt = null, e !== null && (Pt[Dt++] = kn, Pt[Dt++] = Cn, Pt[Dt++] = Vr, kn = e.id, Cn = e.overflow, Vr = t), t = op(t, r.children), t.flags |= 4096, t);
+  return l.data === "$?" ? (t.flags |= 128, t.child = e.child, t = Yk.bind(null, e), l._reactRetry = t, null) : (e = i.treeContext, St = ir(l.nextSibling), jt = t, Ce = !0, Kt = null, e !== null && (Pt[Dt++] = kn, Pt[Dt++] = Cn, Pt[Dt++] = Vr, kn = e.id, Cn = e.overflow, Vr = t), t = op(t, r.children), t.flags |= 4096, t);
 }
 function Sm(e, t, n) {
   e.lanes |= t;
@@ -3710,7 +3710,7 @@ Xy = function(e, t, n, r) {
   n !== r && (t.flags |= 4);
 };
 function vo(e, t) {
-  if (!Ee) switch (e.tailMode) {
+  if (!Ce) switch (e.tailMode) {
     case "hidden":
       t = e.tail;
       for (var n = null; t !== null; ) t.alternate !== null && (n = t), t = t.sibling;
@@ -3926,7 +3926,7 @@ function Lk(e, t, n) {
       return Je(t), null;
     case 13:
       if (je(Ne), r = t.memoizedState, e === null || e.memoizedState !== null && e.memoizedState.dehydrated !== null) {
-        if (Ee && St !== null && t.mode & 1 && !(t.flags & 128)) hy(), Vl(), t.flags |= 98560, i = !1;
+        if (Ce && St !== null && t.mode & 1 && !(t.flags & 128)) hy(), Vl(), t.flags |= 98560, i = !1;
         else if (i = Xi(t), r !== null && r.dehydrated !== null) {
           if (e === null) {
             if (!i) throw Error(q(318));
@@ -3959,7 +3959,7 @@ function Lk(e, t, n) {
       }
       else {
         if (!r) if (e = aa(s), e !== null) {
-          if (t.flags |= 128, r = !0, n = e.updateQueue, n !== null && (t.updateQueue = n, t.flags |= 4), vo(i, !0), i.tail === null && i.tailMode === "hidden" && !s.alternate && !Ee) return Je(t), null;
+          if (t.flags |= 128, r = !0, n = e.updateQueue, n !== null && (t.updateQueue = n, t.flags |= 4), vo(i, !0), i.tail === null && i.tailMode === "hidden" && !s.alternate && !Ce) return Je(t), null;
         } else 2 * De() - i.renderingStartTime > Wl && n !== 1073741824 && (t.flags |= 128, r = !0, vo(i, !1), t.lanes = 4194304);
         i.isBackwards ? (s.sibling = t.child, t.child = s) : (n = i.last, n !== null ? n.sibling = s : t.child = s, i.last = s);
       }
@@ -4916,7 +4916,7 @@ function rb(e, t) {
             }
             c = Error(q(426));
           }
-        } else if (Ee && a.mode & 1) {
+        } else if (Ce && a.mode & 1) {
           var S = gm(s);
           if (S !== null) {
             !(S.flags & 65536) && (S.flags |= 256), vm(S, s, a, i, t), Wf(Hl(c, a));
@@ -5209,7 +5209,7 @@ ab = function(e, t, n) {
     if (!(e.lanes & n) && !(t.flags & 128)) return dt = !1, Fk(e, t, n);
     dt = !!(e.flags & 131072);
   }
-  else dt = !1, Ee && t.flags & 1048576 && fy(t, la, t.index);
+  else dt = !1, Ce && t.flags & 1048576 && fy(t, la, t.index);
   switch (t.lanes = 0, t.tag) {
     case 2:
       var r = t.type;
@@ -5217,7 +5217,7 @@ ab = function(e, t, n) {
       var l = $l(t, nt.current);
       Al(t, n), l = tp(null, t, r, e, l, n);
       var i = np();
-      return t.flags |= 1, typeof l == "object" && l !== null && typeof l.render == "function" && l.$$typeof === void 0 ? (t.tag = 1, t.memoizedState = null, t.updateQueue = null, pt(r) ? (i = !0, na(t)) : i = !1, t.memoizedState = l.state !== null && l.state !== void 0 ? l.state : null, Xf(t), l.updater = Ba, t.stateNode = l, l._reactInternals = t, pd(t, r, e, n), t = gd(null, t, r, !0, i, n)) : (t.tag = 0, Ee && i && qf(t), lt(null, t, l, n), t = t.child), t;
+      return t.flags |= 1, typeof l == "object" && l !== null && typeof l.render == "function" && l.$$typeof === void 0 ? (t.tag = 1, t.memoizedState = null, t.updateQueue = null, pt(r) ? (i = !0, na(t)) : i = !1, t.memoizedState = l.state !== null && l.state !== void 0 ? l.state : null, Xf(t), l.updater = Ba, t.stateNode = l, l._reactInternals = t, pd(t, r, e, n), t = gd(null, t, r, !0, i, n)) : (t.tag = 0, Ce && i && qf(t), lt(null, t, l, n), t = t.child), t;
     case 16:
       r = t.elementType;
       e: {
@@ -5257,7 +5257,7 @@ ab = function(e, t, n) {
         } else if (r !== l) {
           l = Hl(Error(q(424)), t), t = wm(e, t, r, n, l);
           break e;
-        } else for (St = ir(t.stateNode.containerInfo.firstChild), jt = t, Ee = !0, Kt = null, n = gy(t, null, r, n), t.child = n; n; ) n.flags = n.flags & -3 | 4096, n = n.sibling;
+        } else for (St = ir(t.stateNode.containerInfo.firstChild), jt = t, Ce = !0, Kt = null, n = gy(t, null, r, n), t.child = n; n; ) n.flags = n.flags & -3 | 4096, n = n.sibling;
         else {
           if (Vl(), r === l) {
             t = _n(e, t, n);
@@ -6473,7 +6473,7 @@ function mn(e) {
   }, []);
 }
 RC(mn, "useCallbackRef");
-var _C = Object.defineProperty, Ce = (e, t) => _C(e, "name", { value: t, configurable: !0 }), _d = "dismissableLayer.update", PC = "dismissableLayer.pointerDownOutside", DC = "dismissableLayer.focusOutside", Fm, Ob = h.createContext({
+var _C = Object.defineProperty, ke = (e, t) => _C(e, "name", { value: t, configurable: !0 }), _d = "dismissableLayer.update", PC = "dismissableLayer.pointerDownOutside", DC = "dismissableLayer.focusOutside", Fm, Ob = h.createContext({
   layers: /* @__PURE__ */ new Set(),
   layersWithOutsidePointerEventsDisabled: /* @__PURE__ */ new Set(),
   branches: /* @__PURE__ */ new Set(),
@@ -6491,7 +6491,7 @@ var _C = Object.defineProperty, Ce = (e, t) => _C(e, "name", { value: t, configu
   parentLayerRefs: /* @__PURE__ */ new WeakMap()
 }), Lm = h.createContext(null), xp = /* @__PURE__ */ h.forwardRef(
   // blank line to reduce diff noise
-  /* @__PURE__ */ Ce(function(t, n) {
+  /* @__PURE__ */ ke(function(t, n) {
     const {
       disableOutsidePointerEvents: r = !1,
       deferPointerDownOutside: l = !1,
@@ -6555,7 +6555,7 @@ var _C = Object.defineProperty, Ce = (e, t) => _C(e, "name", { value: t, configu
     }, [d, S, r, f, m]), h.useEffect(() => () => {
       d && (f.layers.delete(d), f.layersWithOutsidePointerEventsDisabled.delete(d), f.parentLayerRefs.delete(d), Pd());
     }, [d, f]), h.useEffect(() => {
-      const I = /* @__PURE__ */ Ce(() => v({}), "handleUpdate");
+      const I = /* @__PURE__ */ ke(() => v({}), "handleUpdate");
       return document.addEventListener(_d, I), () => document.removeEventListener(_d, I);
     }, []), /* @__PURE__ */ o.jsx(Lm.Provider, { value: y, children: /* @__PURE__ */ o.jsx(
       be.div,
@@ -6590,7 +6590,7 @@ function Mb(e, t, n) {
   for (const i of r)
     e.layers.add(i);
 }
-Ce(Mb, "addLayer");
+ke(Mb, "addLayer");
 function Fb(e, t, n) {
   var l;
   let r = t == null ? void 0 : t.current;
@@ -6601,7 +6601,7 @@ function Fb(e, t, n) {
   }
   return !1;
 }
-Ce(Fb, "isInsideAncestorLayer");
+ke(Fb, "isInsideAncestorLayer");
 function Lb(e, t, n) {
   var l, i;
   let r = (l = e.get(t)) == null ? void 0 : l.current;
@@ -6612,8 +6612,8 @@ function Lb(e, t, n) {
   }
   return !1;
 }
-Ce(Lb, "isNestedLayer");
-var zm = /* @__PURE__ */ Ce(() => {
+ke(Lb, "isNestedLayer");
+var zm = /* @__PURE__ */ ke(() => {
 }, "NOOP_CLICK_LISTENER_FOR_IOS_SAFARI_TAPS");
 function zb() {
   const e = h.useContext(Ob), [t, n] = h.useState(null);
@@ -6624,8 +6624,8 @@ function zb() {
       };
   }, [t, e.dismissableSurfaces]), n;
 }
-Ce(zb, "useDismissableLayerSurface");
-var TC = /* @__PURE__ */ Ce(() => !0, "IS_TRUE");
+ke(zb, "useDismissableLayerSurface");
+var TC = /* @__PURE__ */ ke(() => !0, "IS_TRUE");
 function $b(e, t) {
   const {
     ownerDocument: n = globalThis == null ? void 0 : globalThis.document,
@@ -6641,11 +6641,11 @@ function $b(e, t) {
     function b() {
       u.current = !1, l.current = !1, p.current.clear();
     }
-    Ce(b, "resetOutsideInteraction");
+    ke(b, "resetOutsideInteraction");
     function y() {
       return Array.from(p.current.values()).some(Boolean);
     }
-    Ce(y, "isOutsideInteractionIntercepted");
+    ke(y, "isOutsideInteractionIntercepted");
     function S(C) {
       if (!u.current)
         return;
@@ -6657,12 +6657,12 @@ function $b(e, t) {
         d.add(x);
       }
     }
-    Ce(S, "handleInteractionCapture");
+    ke(S, "handleInteractionCapture");
     function v(C) {
       u.current && p.current.set(C.type, !1);
     }
-    Ce(v, "handleInteractionBubble");
-    const g = /* @__PURE__ */ Ce((C) => {
+    ke(v, "handleInteractionBubble");
+    const g = /* @__PURE__ */ ke((C) => {
       if (C.target && !c.current) {
         let E = function() {
           n.removeEventListener("click", f.current);
@@ -6674,7 +6674,7 @@ function $b(e, t) {
             { discrete: !0 }
           );
         };
-        if (Ce(E, "handleAndDispatchPointerDownOutsideEvent"), !s(C.target)) {
+        if (ke(E, "handleAndDispatchPointerDownOutsideEvent"), !s(C.target)) {
           n.removeEventListener("click", f.current), b(), c.current = !1;
           return;
         }
@@ -6721,16 +6721,16 @@ function $b(e, t) {
     s
   ]), {
     // ensures we check React component tree (not just DOM tree)
-    onPointerDownCapture: /* @__PURE__ */ Ce(() => c.current = !0, "onPointerDownCapture")
+    onPointerDownCapture: /* @__PURE__ */ ke(() => c.current = !0, "onPointerDownCapture")
   };
 }
-Ce($b, "usePointerDownOutside");
+ke($b, "usePointerDownOutside");
 function Vb(e, t = globalThis == null ? void 0 : globalThis.document) {
   const n = mn(e), r = h.useRef(!1), l = h.useRef(null);
   return h.useEffect(() => {
     const i = t.defaultView;
     let s;
-    const a = /* @__PURE__ */ Ce((p) => {
+    const a = /* @__PURE__ */ ke((p) => {
       p.target && !r.current && p.target !== l.current && wp(DC, n, { originalEvent: p }, {
         discrete: !1
       });
@@ -6739,9 +6739,9 @@ function Vb(e, t = globalThis == null ? void 0 : globalThis.document) {
       return () => {
         t.removeEventListener("focusin", a), l.current = null;
       };
-    const c = /* @__PURE__ */ Ce(() => {
+    const c = /* @__PURE__ */ ke(() => {
       s !== void 0 && (i.clearTimeout(s), s = void 0), l.current = t.activeElement;
-    }, "handleWindowBlur"), u = /* @__PURE__ */ Ce(() => {
+    }, "handleWindowBlur"), u = /* @__PURE__ */ ke(() => {
       s !== void 0 && i.clearTimeout(s), s = i.setTimeout(() => {
         l.current = null, s = void 0;
       }, 0);
@@ -6750,21 +6750,21 @@ function Vb(e, t = globalThis == null ? void 0 : globalThis.document) {
       t.removeEventListener("focusin", a), i.removeEventListener("blur", c), i.removeEventListener("focus", u), s !== void 0 && i.clearTimeout(s), l.current = null;
     };
   }, [t, n]), {
-    onFocusCapture: /* @__PURE__ */ Ce(() => r.current = !0, "onFocusCapture"),
-    onBlurCapture: /* @__PURE__ */ Ce(() => r.current = !1, "onBlurCapture")
+    onFocusCapture: /* @__PURE__ */ ke(() => r.current = !0, "onFocusCapture"),
+    onBlurCapture: /* @__PURE__ */ ke(() => r.current = !1, "onBlurCapture")
   };
 }
-Ce(Vb, "useFocusOutside");
+ke(Vb, "useFocusOutside");
 function Pd() {
   const e = new CustomEvent(_d);
   document.dispatchEvent(e);
 }
-Ce(Pd, "dispatchUpdate");
+ke(Pd, "dispatchUpdate");
 function wp(e, t, n, { discrete: r }) {
   const l = n.originalEvent.target, i = new CustomEvent(e, { bubbles: !1, cancelable: !0, detail: n });
   t && l.addEventListener(e, t, { once: !0 }), r ? Ab(l, i) : l.dispatchEvent(i);
 }
-Ce(wp, "handleAndDispatchCustomEvent");
+ke(wp, "handleAndDispatchCustomEvent");
 var AC = Object.defineProperty, Sp = (e, t) => AC(e, "name", { value: t, configurable: !0 }), rs = 0, sn = null;
 function OC(e) {
   return Ni(), e.children;
@@ -11578,7 +11578,7 @@ function Ln({ label: e, rows: t = 3, className: n }) {
     }
   );
 }
-function ke({
+function Ee({
   title: e,
   text: t,
   actionLabel: n,
@@ -16970,24 +16970,27 @@ function Tg({ snap: e, bridge: t }) {
     return /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
       i,
       s,
-      /* @__PURE__ */ o.jsx(
-        ke,
-        {
-          variant: "page",
-          text: "创建第一位员工后，组织图自动生成。",
-          actionLabel: "＋ 创建 Bot",
-          onAction: () => t.onCreate(),
-          children: /* @__PURE__ */ o.jsxs("div", { className: "next-steps", children: [
-            "下一步：",
-            /* @__PURE__ */ o.jsx("b", { children: "1" }),
-            " 创建第一位 Bot（默认 CEO，向 Hughes 汇报）→ ",
-            /* @__PURE__ */ o.jsx("b", { children: "2" }),
-            " 再建空间负责人与成员 → ",
-            /* @__PURE__ */ o.jsx("b", { children: "3" }),
-            " 组织图按汇报链自动生成。"
-          ] })
-        }
-      )
+      /* @__PURE__ */ o.jsxs("div", { className: "org-empty-guide", "data-jc-state": "empty", children: [
+        /* @__PURE__ */ o.jsxs("div", { className: "org-empty-chain", "aria-label": "汇报链", children: [
+          /* @__PURE__ */ o.jsx("span", { children: "Hughes" }),
+          /* @__PURE__ */ o.jsx("i", { "aria-hidden": "true", children: "→" }),
+          /* @__PURE__ */ o.jsx("span", { children: "CEO" }),
+          /* @__PURE__ */ o.jsx("i", { "aria-hidden": "true", children: "→" }),
+          /* @__PURE__ */ o.jsx("span", { children: "空间负责人" }),
+          /* @__PURE__ */ o.jsx("i", { "aria-hidden": "true", children: "→" }),
+          /* @__PURE__ */ o.jsx("span", { children: "成员" })
+        ] }),
+        /* @__PURE__ */ o.jsx("p", { children: "创建第一位员工（CEO）后，组织图按汇报链自动生成。" }),
+        /* @__PURE__ */ o.jsx(
+          "button",
+          {
+            type: "button",
+            className: "btn-p",
+            onClick: () => t.onCreate(),
+            children: "＋ 创建第一位员工"
+          }
+        )
+      ] })
     ] });
   const a = P_(e.employees, e.jarvisId), c = I_(
     a,
@@ -17188,7 +17191,7 @@ function B_({ cards: e, bridge: t }) {
       },
       n.id
     )) }) : /* @__PURE__ */ o.jsx(
-      ke,
+      Ee,
       {
         variant: "page",
         title: "还没有空间",
@@ -17289,7 +17292,7 @@ function H_({ snap: e, bridge: t }) {
         l.id
       )) })
     ] }, r.dept)) : /* @__PURE__ */ o.jsx(
-      ke,
+      Ee,
       {
         className: "ls-empty",
         text: "这个空间还没有 Bot。创建员工时选这个空间，吉祥物会自动出现在舞台上。"
@@ -17563,7 +17566,7 @@ function U_({ snap: e, bridge: t }) {
       ] }),
       /* @__PURE__ */ o.jsx("p", { children: "已隔离显示，不影响其他条目；原始数据未删除。" })
     ] }) : null,
-    e.live && e.locked ? /* @__PURE__ */ o.jsx(ke, { variant: "page", title: "保险库已锁定", text: "解锁后才能查看条目列表。" }) : e.entries.length ? /* @__PURE__ */ o.jsx("div", { className: "cards", children: e.entries.map((l) => /* @__PURE__ */ o.jsxs("div", { className: "card", "data-vault-entry": l.id, children: [
+    e.live && e.locked ? /* @__PURE__ */ o.jsx(Ee, { variant: "page", title: "保险库已锁定", text: "解锁后才能查看条目列表。" }) : e.entries.length ? /* @__PURE__ */ o.jsx("div", { className: "cards", children: e.entries.map((l) => /* @__PURE__ */ o.jsxs("div", { className: "card", "data-vault-entry": l.id, children: [
       /* @__PURE__ */ o.jsxs("div", { style: {
         display: "flex",
         gap: "var(--sp-3)",
@@ -17619,7 +17622,7 @@ function U_({ snap: e, bridge: t }) {
         )
       ] })
     ] }, l.id)) }) : /* @__PURE__ */ o.jsx(
-      ke,
+      Ee,
       {
         variant: "page",
         title: "还没有条目",
@@ -18045,7 +18048,7 @@ function oS() {
 }
 const eP = [
   ["general", "通用"],
-  ["bot", "Bot"],
+  ["bot", "员工"],
   ["perm", "权限"],
   ["vault", "保险库"],
   ["usage", "用量"]
@@ -18316,7 +18319,7 @@ function nP({ snap: e, bridge: t }) {
           ]
         },
         g.id
-      )) : /* @__PURE__ */ o.jsx(ke, { text: "暂无订阅源，在上面添加第一个。" }),
+      )) : /* @__PURE__ */ o.jsx(Ee, { text: "暂无订阅源，在上面添加第一个。" }),
       /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: /* @__PURE__ */ o.jsx("b", { children: "最新条目" }) }),
       (n.rssEntries || []).length ? (n.rssEntries || []).map((g) => /* @__PURE__ */ o.jsx("div", { className: "set-row", children: /* @__PURE__ */ o.jsxs("div", { className: "tx", style: { minWidth: 0 }, children: [
         g.link ? /* @__PURE__ */ o.jsx("a", { href: g.link, target: "_blank", rel: "noreferrer", children: /* @__PURE__ */ o.jsx("b", { children: g.title }) }) : /* @__PURE__ */ o.jsx("b", { children: g.title }),
@@ -18324,7 +18327,7 @@ function nP({ snap: e, bridge: t }) {
           g.source,
           g.at ? " · " + g.at : ""
         ] })
-      ] }) }, g.id)) : /* @__PURE__ */ o.jsx(ke, { text: "暂无条目，添加订阅源后点「立即拉取」。" })
+      ] }) }, g.id)) : /* @__PURE__ */ o.jsx(Ee, { text: "暂无条目，添加订阅源后点「立即拉取」。" })
     ] })
   ] });
 }
@@ -18502,7 +18505,7 @@ function rP({ snap: e, bridge: t }) {
           ]
         },
         p.id
-      )) : /* @__PURE__ */ o.jsx(ke, { text: "暂无待分诊的外部请求。" })
+      )) : /* @__PURE__ */ o.jsx(Ee, { text: "暂无待分诊的外部请求。" })
     ] })
   ] });
 }
@@ -18981,7 +18984,7 @@ function oP({ snap: e, bridge: t }) {
             n.items.length,
             " 条；认领后清单会自动刷新。"
           ] })
-        ] }) : /* @__PURE__ */ o.jsx(ke, { text: "暂无待认领记忆。" }),
+        ] }) : /* @__PURE__ */ o.jsx(Ee, { text: "暂无待认领记忆。" }),
         /* @__PURE__ */ o.jsx("p", { style: { marginTop: "var(--sp-2)" }, children: /* @__PURE__ */ o.jsx("button", { className: "chip", onClick: () => t.onLegacy("load", "", "", ""), children: "刷新清单" }) })
       ] }) : /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: "原型模式未连接后端，连接后在这里查看和认领未归属记忆。" }) })
     }
@@ -19064,7 +19067,7 @@ function iP({ snap: e, bridge: t }) {
             },
             a
           );
-        }) }) : /* @__PURE__ */ o.jsx(ke, { text: "暂无待认领目标/员工。" }),
+        }) }) : /* @__PURE__ */ o.jsx(Ee, { text: "暂无待认领目标/员工。" }),
         /* @__PURE__ */ o.jsx("p", { style: { marginTop: "var(--sp-2)" }, children: /* @__PURE__ */ o.jsx("button", { className: "chip", onClick: () => t.onExportClaim("load", "", "", ""), children: "刷新清单" }) })
       ] }) : /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: "原型模式未连接后端，连接后在这里查看和认领未归属目标/员工。" }) })
     }
@@ -19218,7 +19221,7 @@ function Ag({ group: e, snap: t, bridge: n }) {
     return A ? A.length ? A.map((N, T) => /* @__PURE__ */ o.jsxs("div", { className: "set-row", children: [
       /* @__PURE__ */ o.jsx("div", { className: "tx", children: /* @__PURE__ */ o.jsx("b", { children: N.label }) }),
       S(x(N, T))
-    ] }, j + T)) : /* @__PURE__ */ o.jsx(ke, { text: "（暂无）" }) : null;
+    ] }, j + T)) : /* @__PURE__ */ o.jsx(Ee, { text: "（暂无）" }) : null;
   }, k = r.text ? /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, role: "status", children: r.text }) : null, C = r.live ? null : /* @__PURE__ */ o.jsx("p", { className: "sub", children: "原型模式未连接后端：下面的操作按钮点了只会明示未连接， 不会假装成功；连接后端后全部走真接口，危险动作二次/双确认， 凭据输入不留存。" });
   if (e === "e")
     return /* @__PURE__ */ o.jsx(
@@ -19786,7 +19789,7 @@ function uP({ snap: e, bridge: t }) {
     ] }) }),
     n.claimResult && /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: n.claimResult }),
     n.claimError && /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: n.claimError }),
-    n.devices === null ? n.busy === "load" ? /* @__PURE__ */ o.jsx(Ln, { label: "正在读取已配对设备…", rows: 2 }) : /* @__PURE__ */ o.jsx(ke, { text: "已配对设备尚未读取。" }) : n.devices.length ? n.devices.map((l) => /* @__PURE__ */ o.jsxs(J.Fragment, { children: [
+    n.devices === null ? n.busy === "load" ? /* @__PURE__ */ o.jsx(Ln, { label: "正在读取已配对设备…", rows: 2 }) : /* @__PURE__ */ o.jsx(Ee, { text: "已配对设备尚未读取。" }) : n.devices.length ? n.devices.map((l) => /* @__PURE__ */ o.jsxs(J.Fragment, { children: [
       /* @__PURE__ */ o.jsxs("div", { className: "set-row", children: [
         /* @__PURE__ */ o.jsxs("div", { className: "tx", children: [
           /* @__PURE__ */ o.jsx("b", { children: l.name }),
@@ -19859,7 +19862,7 @@ function uP({ snap: e, bridge: t }) {
       ] }),
       l.bindMsg && /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: l.bindMsg }),
       l.bindError && /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: l.bindError })
-    ] }, l.id)) : /* @__PURE__ */ o.jsx(ke, { text: "暂无已配对设备。手机配对后会出现在这里，可随时撤销。" }),
+    ] }, l.id)) : /* @__PURE__ */ o.jsx(Ee, { text: "暂无已配对设备。手机配对后会出现在这里，可随时撤销。" }),
     n.error && /* @__PURE__ */ o.jsx("p", { className: "sub", style: { marginTop: "var(--sp-2)" }, children: n.error }),
     /* @__PURE__ */ o.jsx(tt, { label: "跨设备同步核对", sub: n.syncText, children: /* @__PURE__ */ o.jsx("button", { className: "chip", onClick: () => t.onPair("sync", "", ""), children: "核对同步" }) }),
     /* @__PURE__ */ o.jsx(tt, { label: "刷新设备列表", sub: "撤销后该设备令牌立即失效，手机会被挡回配对页。", children: /* @__PURE__ */ o.jsx(
@@ -19941,15 +19944,25 @@ function dP({ snap: e, bridge: t }) {
   ] }) }) : null;
 }
 function fP({ snap: e, bridge: t }) {
-  const n = e.prefs, r = (l, i) => /* @__PURE__ */ o.jsx(
-    ww,
-    {
-      className: "set-btn",
-      checked: i,
-      onCheckedChange: () => t.onTogglePref(l),
-      children: i ? "已开启" : "已关闭"
-    }
-  );
+  const n = e.prefs, r = (l, i) => /* @__PURE__ */ o.jsxs("span", { className: "set-switch-wrap", children: [
+    /* @__PURE__ */ o.jsx(
+      "span",
+      {
+        className: "set-state-badge" + (i ? " on" : ""),
+        "aria-hidden": "true",
+        children: i ? "已开启" : "已关闭"
+      }
+    ),
+    /* @__PURE__ */ o.jsx(
+      ww,
+      {
+        className: "jc-switch",
+        checked: i,
+        "aria-label": i ? "已开启，点按关闭" : "已关闭，点按开启",
+        onCheckedChange: () => t.onTogglePref(l)
+      }
+    )
+  ] });
   return /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
     /* @__PURE__ */ o.jsxs("div", { className: "card", children: [
       /* @__PURE__ */ o.jsx("div", { className: "k", children: "外观" }),
@@ -21447,7 +21460,7 @@ function lD({ bridge: e, data: t, onEdit: n }) {
             children: "删除"
           }
         )
-      ] }, D)) : r && !r.curatedError && /* @__PURE__ */ o.jsx(ke, { text: "暂无精选记忆。" }),
+      ] }, D)) : r && !r.curatedError && /* @__PURE__ */ o.jsx(Ee, { text: "暂无精选记忆。" }),
       /* @__PURE__ */ o.jsxs("label", { children: [
         "新增精选记忆",
         /* @__PURE__ */ o.jsx(
@@ -23247,7 +23260,7 @@ function VD({ d: e, bridge: t }) {
           onRetry: () => t.onDraftRetry()
         }
       ) : e.loaded ? !e.pending.length && !e.cards.length ? /* @__PURE__ */ o.jsx(
-        ke,
+        Ee,
         {
           className: "sub jc-mt2",
           text: "暂无待审草稿。员工自写的技能草稿经校验后会出现在这里，批准后员工默认可用。"
@@ -23405,7 +23418,7 @@ function BD({ snap: e, bridge: t }) {
       ] }),
       l ? l.split(`
 `).map((s, a) => /* @__PURE__ */ o.jsx("p", { role: "status", children: s }, a)) : null,
-      e.skills.length ? /* @__PURE__ */ o.jsx("div", { className: "cards", children: e.skills.map((s) => /* @__PURE__ */ o.jsx($D, { k: s, snap: e, bridge: t }, s.id)) }) : n ? /* @__PURE__ */ o.jsx(ke, { variant: "page", title: "没找到这个技能" }) : null,
+      e.skills.length ? /* @__PURE__ */ o.jsx("div", { className: "cards", children: e.skills.map((s) => /* @__PURE__ */ o.jsx($D, { k: s, snap: e, bridge: t }, s.id)) }) : n ? /* @__PURE__ */ o.jsx(Ee, { variant: "page", title: "没找到这个技能" }) : null,
       e.live && e.library.length ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
         /* @__PURE__ */ o.jsx("h3", { children: "本地技能库" }),
         /* @__PURE__ */ o.jsx("div", { className: "cards", children: e.library.map((s) => /* @__PURE__ */ o.jsxs(
@@ -23562,7 +23575,7 @@ function BD({ snap: e, bridge: t }) {
           )
         ] })
       ] }, s.name)) }) : /* @__PURE__ */ o.jsx(
-        ke,
+        Ee,
         {
           variant: "page",
           title: "还没有外部工具接口",
@@ -25216,7 +25229,7 @@ function kS({ snap: e, bridge: t }) {
 function Jg({ snap: e, bridge: t, withSoft: n }) {
   return /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
     /* @__PURE__ */ o.jsxs(
-      ke,
+      Ee,
       {
         variant: "page",
         className: "usage-empty",
@@ -25298,7 +25311,7 @@ function eT({ snap: e, bridge: t }) {
     ),
     e.live ? e.loading && !r ? /* @__PURE__ */ o.jsx(Ln, { label: "正在读取真实用量…" }) : r ? /* @__PURE__ */ o.jsxs(o.Fragment, { children: [
       !r.calls && /* @__PURE__ */ o.jsx(
-        ke,
+        Ee,
         {
           text: "这个范围暂无调用记录，下面是真实的零，不放假数字。"
         }
@@ -25682,7 +25695,7 @@ function cT({
   return /* @__PURE__ */ o.jsxs("section", { className: "bc-sec", "data-bc-zone": "results", children: [
     /* @__PURE__ */ o.jsx("h4", { children: "交付文件" }),
     e.live ? e.loading && n.length === 0 ? /* @__PURE__ */ o.jsx(Ln, { label: "正在读取成果…", rows: 2, className: "bc-note" }) : n.length === 0 ? /* @__PURE__ */ o.jsx(
-      ke,
+      Ee,
       {
         className: "bc-note",
         text: "还没有成果。任务产出的文件会沉淀在这里。"
@@ -26528,7 +26541,7 @@ function wT({ snap: e, bridge: t }) {
           columns: jT(e, t)
         }
       ) }) : /* @__PURE__ */ o.jsx(
-        ke,
+        Ee,
         {
           variant: "page",
           title: e.statusFilter ? "暂无此状态的任务" : "暂无任务"
@@ -26869,7 +26882,7 @@ function IT({ snap: e, bridge: t }) {
       ] })
     ] }),
     e.live ? e.loading ? /* @__PURE__ */ o.jsx(Ln, { label: "正在读取结论证据…", rows: 3 }) : e.noSpace ? /* @__PURE__ */ o.jsx(
-      ke,
+      Ee,
       {
         title: "未选择 Space",
         text: "证据账本按 Space 隔离，先选择当前 Space 再看结论证据；未选时不发请求、不显示假证据。",
@@ -26877,7 +26890,7 @@ function IT({ snap: e, bridge: t }) {
         onAction: t.onRefresh
       }
     ) : e.notWired ? /* @__PURE__ */ o.jsx(
-      ke,
+      Ee,
       {
         title: "证据链未接通或无权读取",
         text: "后端没有证据账本接口，或当前 Space 不是成员无权读取（404）。这不是查不到，结论先按未核实看待。",
@@ -26903,7 +26916,7 @@ function IT({ snap: e, bridge: t }) {
         }
       )
     ] }) : /* @__PURE__ */ o.jsx(
-      ke,
+      Ee,
       {
         title: "查不到证据记录",
         text: e.notFoundReason || "这个任务还没有结论证据：可能还没做深度研究，或研究没找到可靠来源。没有来源的结论不要当已核实使用。",
@@ -26911,7 +26924,7 @@ function IT({ snap: e, bridge: t }) {
         onAction: t.onRefresh
       }
     ) : /* @__PURE__ */ o.jsx(
-      ke,
+      Ee,
       {
         title: "未连接后端",
         text: "连接后端后，这里显示每条结论的来源链接、原文摘录与可信分档；现在不显示假证据。"

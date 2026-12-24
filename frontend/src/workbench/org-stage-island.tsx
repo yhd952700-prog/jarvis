@@ -172,10 +172,19 @@ function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge 
   ) : null;
   if (!snap.employees.length)
     return (<>{root}{formation}
-      <EmptyState variant="page" text="创建第一位员工后，组织图自动生成。"
-        actionLabel="＋ 创建 Bot" onAction={() => bridge.onCreate()}>
-        <div className="next-steps">下一步：<b>1</b> 创建第一位 Bot（默认 CEO，向 Hughes 汇报）→ <b>2</b> 再建空间负责人与成员 → <b>3</b> 组织图按汇报链自动生成。</div>
-      </EmptyState></>);
+      {/* Guide card instead of a blank canvas: the chain that will
+          appear, one line, one action. No fake nodes. */}
+      <div className="org-empty-guide" data-jc-state="empty">
+        <div className="org-empty-chain" aria-label="汇报链">
+          <span>Hughes</span><i aria-hidden="true">→</i>
+          <span>CEO</span><i aria-hidden="true">→</i>
+          <span>空间负责人</span><i aria-hidden="true">→</i>
+          <span>成员</span>
+        </div>
+        <p>创建第一位员工（CEO）后，组织图按汇报链自动生成。</p>
+        <button type="button" className="btn-p"
+          onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
+      </div></>);
   const tree = buildOrgTree(snap.employees, snap.jarvisId);
   const layout = layoutOrganization(
     tree, { width: snap.availWidth, height: 720 }, ORG_GEOMETRY);

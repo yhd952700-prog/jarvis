@@ -416,6 +416,7 @@ export const METHOD_SCHEMAS: Record<
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
+  "voice.turns": opMethod(1),
   "office.business_card": opMethod(1),
   "survey.analysis": opMethod(1),
   "feature.flags": opMethod(1),

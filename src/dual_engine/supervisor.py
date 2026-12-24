@@ -3462,6 +3462,72 @@ class SidecarSupervisor:
             retained = [
                 c for c in self._survivors
                 if self._survivor_standing(c)]
+        if (shutdown_ok and spawning_ok and survivors_ok
+                and pumps_ok and not retained):
+            # Clean-candidate confirm (235B): 212B-234B
+            # confirmed the group, signal, capture,
+            # descendant, survivors-all-dead,
+            # fully-stopped, startup, failed-orphan,
+            # cleanup and orphan handoff retire gates,
+            # successor, monitor FAILED orphan, monitor
+            # cleanup+STOPPED, monitor FAILED cleanup
+            # landing, blocked resume, cleanup landing
+            # confirm window, orphan aux, cleanup
+            # still-owed, stop still-owed, monitor
+            # loop-top retire, cleanup handoff terminal
+            # landing, monitor death landing and
+            # spawn-abort landing clean candidates, but
+            # this stop clean landing still took the
+            # retained snapshot above as the whole
+            # candidate set. Registration runs
+            # concurrently (containment survivor
+            # appends, a promotion into the _child
+            # slot, a held spawning survivor appended
+            # by a handoff aux), so a live survivor
+            # could register after that snapshot and
+            # before the clean answer landed; the
+            # landing lock below then cleared _child,
+            # pruned the registry and landed STOPPED
+            # (or the preserved FAILED truth) with no
+            # cleanup reaper standing over it -- a
+            # _child-slot promotion was wiped from
+            # every registry outright. A clean
+            # candidate confirms with a second registry
+            # read and judges only the candidates that
+            # read alone shows, on the same terms as
+            # the first: a proven live new candidate
+            # takes the survivor landing below, a
+            # failed confirm verdict is doubt and reads
+            # standing on the 176B/178B terms above,
+            # and a dead new candidate doubts nothing,
+            # so the stop still lands clean once the
+            # tree is truly dead. The confirm read
+            # re-checks the fence: a generation /
+            # STOPPING fence that moved meanwhile is
+            # the superseding actor's ownership, never
+            # a reason to land this stop's truth beside
+            # it. Held candidates cannot revive between
+            # the reads: a dead candidate's tree cannot
+            # spawn, and its pump handles were fixed
+            # before it could stand in any of these
+            # slots. BaseException propagates.
+            with self._lock:
+                if (generation != self._generation
+                        or self._state
+                        is not SupervisorState.STOPPING):
+                    return
+                confirm = [self._child,
+                           self._spawning_child,
+                           *self._survivors]
+            held = {
+                id(c) for c in (child, spawning,
+                                *survivors, *retained)
+                if c is not None}
+            retained = [
+                c for c in confirm
+                if c is not None
+                and id(c) not in held
+                and self._survivor_standing(c)]
         if not (shutdown_ok and spawning_ok and survivors_ok
                 and pumps_ok) \
                 or retained:

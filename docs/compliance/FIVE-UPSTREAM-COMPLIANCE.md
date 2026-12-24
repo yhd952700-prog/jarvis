@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `609b783f2592034d5453526e9aaff97e`, 172344 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `83d5e06bc28e7ad7919073f1dc53e3b5`, 172928 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/voice-turns-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC voice.turns
+  under the global_legacy envelope, no Space claimed
+  (payload space_id/voice_turns_space_id cross-space claim
+  refused); JARVIS voice-turns-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/business-card-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5078,7 +5090,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8cf163be7978e6a4c1adf3a57993f931`, 415684 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `aca952403193a36a4afe7adfa384fb88`, 417420 bytes, verbatim)
 
 ````json
 {
@@ -10149,6 +10161,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated voice turns verdict)",
+          "jarvis_path": "src/dual_engine/voice_turns_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/voice_turns_judgement.py",
+                "sidecar/src/voice-turns-judgement.ts",
+                "src/voice/turns.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 235th batch A (2026-12-23): voice turn verdicts moved to TS sole authority sidecar/src/voice-turns-judgement.ts (IPC voice.turns, global_legacy envelope); Python judgement in src/voice/turns.py deleted, adapter probes in old order and extracts typed facts only, transcript text/conversation and turn ids/event states/timing keys never cross IPC and are refilled locally, clock/uuid minting and in-memory store stay Python probe/executor work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/voice-turns-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/voice/turns.py"
+          ],
+          "wiring_status": "wired default on: voice turns judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

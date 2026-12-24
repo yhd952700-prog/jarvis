@@ -104,10 +104,10 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
   return (
     <div className="jc-create" ref={boxRef} role="dialog"
       aria-modal="true" tabIndex={-1}
-      aria-label={first ? "创建第一位 Bot" : "创建一位 AI 员工"}>
+      aria-label={first ? "创建第一位员工" : "创建一位 AI 员工"}>
       <button type="button" className="modal-close" aria-label="关闭"
         onClick={() => bridge.onClose()}>×</button>
-      <h3>{first ? "创建第一位 Bot" : "创建一位 AI 员工"}</h3>
+      <h3>{first ? "创建第一位员工" : "创建一位 AI 员工"}</h3>
       {identitySeg}
       <p className="field-hint" role="status">{IDENTITY_HINT[adv.identity]}</p>
       <FormField label="名字" htmlFor="fName">

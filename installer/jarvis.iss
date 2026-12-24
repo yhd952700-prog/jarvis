@@ -3694,6 +3694,25 @@ begin
       '\Log4OM2') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\GridTracker2') or
+    { 天文摄影工具数据根精确同拒（第二百三十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\NINA（N.I.N.A. 配置档、插件
+      与日志）、%LOCALAPPDATA%\siril（Siril 配置与
+      标注星表）、%APPDATA%\SharpCap（拍摄配置档
+      与传感器分析数据）与 %LOCALAPPDATA%\PHD2
+      （暗场库、坏点图与日志）本身三面零覆盖——
+      卸载递归删连带删配置档、配置、星表与校准
+      数据，再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\NINA') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\siril') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SharpCap') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\PHD2') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5588,6 +5607,25 @@ begin
       '\Log4OM2') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\GridTracker2') or
+    { 天文摄影工具数据根精确同拒（第二百三十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\NINA（N.I.N.A. 配置档、插件
+      与日志）、%LOCALAPPDATA%\siril（Siril 配置与
+      标注星表）、%APPDATA%\SharpCap（拍摄配置档
+      与传感器分析数据）与 %LOCALAPPDATA%\PHD2
+      （暗场库、坏点图与日志）本身三面零覆盖——
+      卸载递归删连带删配置档、配置、星表与校准
+      数据，再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\NINA') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\siril') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SharpCap') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\PHD2') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

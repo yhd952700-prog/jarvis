@@ -5066,6 +5066,29 @@
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated voice turns verdict)",
+          "jarvis_path": "src/dual_engine/voice_turns_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/voice_turns_judgement.py",
+                "sidecar/src/voice-turns-judgement.ts",
+                "src/voice/turns.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 235th batch A (2026-12-23): voice turn verdicts moved to TS sole authority sidecar/src/voice-turns-judgement.ts (IPC voice.turns, global_legacy envelope); Python judgement in src/voice/turns.py deleted, adapter probes in old order and extracts typed facts only, transcript text/conversation and turn ids/event states/timing keys never cross IPC and are refilled locally, clock/uuid minting and in-memory store stay Python probe/executor work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/voice-turns-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/voice/turns.py"
+          ],
+          "wiring_status": "wired default on: voice turns judgement"
     }
   ],
   "note": "Per-module SBOM registration (source of truth for the ported-upstream components). Merged into the root CycloneDX SBOM docs/compliance/sbom-cyclonedx.json by scripts/generate_sbom.py (ported-components step reads this file); do not hand-edit the generated root inventory.",

@@ -146,6 +146,7 @@ on:
       - "src/ai/orchestration.py"
       - "src/gateway/skill_library.py"
       - "src/data_ops/market_intel.py"
+      - "src/voice/turns.py"
       - "src/office/business_card.py"
       - "src/data_ops/survey_analysis.py"
       - "src/common/feature_flags.py"
@@ -454,6 +455,7 @@ on:
       - "src/ai/orchestration.py"
       - "src/gateway/skill_library.py"
       - "src/data_ops/market_intel.py"
+      - "src/voice/turns.py"
       - "src/office/business_card.py"
       - "src/data_ops/survey_analysis.py"
       - "src/common/feature_flags.py"
@@ -637,11 +639,11 @@ jobs:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # 钉版与 manifest/.nvmrc 同一值；parity 测试核五处钉版面一致，
       # 这里再实测运行时恰为钉版（setup-node 装错版即红）。
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "24.24.0"
 
@@ -659,7 +661,7 @@ jobs:
       # 无二进制时哈希类测试（installer hash check）在 CI 全灭；
       # 按 go.mod 编译本机二进制到 go-engine/bin/ 并跑 go test，
       # pytest 哈希路径真跑引擎不 skip。
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go-engine/go.mod
 
@@ -671,12 +673,12 @@ jobs:
           go test ./...
           go build -trimpath -o bin/jarvis-go-engine .
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Install uv (pinned, same as ci.yml)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -911,6 +913,7 @@ jobs:
             tests/test_dual_engine_computer_status.py \
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
+            tests/test_dual_engine_voice_turns.py \
             tests/test_dual_engine_business_card.py \
             tests/test_dual_engine_survey_analysis.py \
             tests/test_dual_engine_feature_flags.py \

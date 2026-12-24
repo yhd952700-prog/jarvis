@@ -4,7 +4,7 @@
 // adapter/store bridge — islands only render structured snapshots and emit
 // intents. No HTML-string channel: avatars, empty states, approvals and
 // suggestions all arrive as data and render as React nodes.
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { RichTextMount, type RichSource } from "./rich-text-mount";
@@ -59,6 +59,21 @@ interface Bridge {
 }
 declare global { interface Window { JarvisIslands?: unknown } }
 
+// Brand anchor for the empty state: reuse the shell's own mascot
+// image (the [data-egg] source the host already injected) instead
+// of shipping a second copy. Renders nothing until the host image
+// is present, so it never shows a broken-image placeholder.
+function BrandAnchor({ className }: { className: string }) {
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    const img = document.querySelector<HTMLImageElement>(
+      ".side-brand img, .mp-h img");
+    if (img?.src) setSrc(img.src);
+  }, []);
+  if (!src) return null;
+  return <img className={className} src={src} alt="贾维斯" />;
+}
+
 function Avatar({ employee, picked }: { employee: IslandEmployee; picked?: boolean }) {
   return (
     <span className="av">
@@ -90,8 +105,18 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
     if (!snap.total && !snap.query)
       return (
         <div className="roster-empty-note">
+          <BrandAnchor className="roster-empty-brand" />
           <b>还没有员工</b>
           <p>创建第一位员工后，他会出现在这里。</p>
+          {/* Honest structure preview (no fake employees): the
+              reporting chain the roster will follow. Desktop only;
+              mobile already carries the welcome text above. */}
+          <div className="roster-empty-guide" aria-label="汇报链">
+            <span>你</span><i aria-hidden="true">↓</i>
+            <span>CEO</span><i aria-hidden="true">↓</i>
+            <span>空间负责人</span><i aria-hidden="true">↓</i>
+            <span>成员</span>
+          </div>
           {/* Mobile list view hides the centre empty-create panel, so
               the roster note carries the big create button there
               (CSS shows it only under body.mobile; desktop already
@@ -179,9 +204,14 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
   if (snap.emptyCreate)
     return (
       <div className="empty-create">
+        <BrandAnchor className="empty-brand" />
         <h2 className="empty-welcome-t">欢迎来到贾维斯</h2>
         <p className="empty-welcome-p">第一位员工将成为 CEO，管理所有空间负责人，向你汇报。</p>
-        <p className="empty-welcome-p">三步开始：创建 CEO → 连接模型 → 派第一个任务。左边员工，中间对话，右边电脑与成果。</p>
+        <ol className="empty-steps" aria-label="三步开始">
+          <li><b>1</b>创建 CEO</li>
+          <li><b>2</b>连接模型</li>
+          <li><b>3</b>派第一个任务</li>
+        </ol>
         <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
       </div>
     );

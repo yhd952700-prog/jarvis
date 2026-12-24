@@ -80,15 +80,15 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -114,7 +114,7 @@ jobs:
       # 到 go-engine/bin/ 并真跑 hello 验协议，pytest 哈希路径真跑
       # 引擎不 skip、不回落第二实现。go vet/go test 由 Dual
       # workflow 拥有，此处不重复 12 份。
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go-engine/go.mod
 
@@ -216,7 +216,7 @@ jobs:
 
       - name: Archive Artifacts
         if: matrix.shard == 0
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ci-artifacts
           path: .
@@ -237,10 +237,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -259,15 +259,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -303,7 +303,7 @@ jobs:
       security-events: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         uses: ./.github/actions/ci-gate-watchdog
@@ -318,7 +318,7 @@ jobs:
             aquasec/trivy:0.42.0 fs --format sarif --output trivy-results.sarif --exit-code 0 .
 
       - name: Upload SARIF Results
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-results.sarif
           category: trivy
@@ -338,7 +338,7 @@ jobs:
         run: python -m bandit -r src/ --severity-level high -f json -o bandit-results.json
 
       - name: Upload Bandit Results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bandit-results
           path: bandit-results.json
@@ -349,12 +349,12 @@ jobs:
       # 实测基线（本机 .venv，mcp 1.29.1 环境）：直接依赖 0 条 CVE；全部命中都来自
       # venv 自带的旧 pip(25.0.1)，故这里先升级 pip 再审计，以去除无关噪音。
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -379,7 +379,7 @@ jobs:
             | tee pip-audit-results.txt
 
       - name: Upload pip-audit Results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pip-audit-results
           path: pip-audit-results.txt
@@ -401,7 +401,7 @@ jobs:
             --report-format json --report-path gitleaks-results.json
 
       - name: Upload Gitleaks Results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gitleaks-results
           path: gitleaks-results.json
@@ -412,7 +412,7 @@ jobs:
         run: python scripts/security_gate.py --hard --self-test-fake-secret
 
       - name: Upload Security Gate Report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: security-gate-report
           path: security-gate-report/
@@ -432,7 +432,7 @@ jobs:
     if: always()
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'security' job did not succeed.
       - name: CRITICAL-5 gate watchdog (security)
         uses: ./.github/actions/ci-gate-watchdog
@@ -441,7 +441,7 @@ jobs:
           upstream-result: ${{ needs.security.result }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -449,7 +449,7 @@ jobs:
       # src/adapters/observability 已删除，检查对象是权威 src/observability
       # （自研 OTel + Prometheus），Langfuse 仅为候选登记（oss-registry）。
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -495,7 +495,7 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         uses: ./.github/actions/ci-gate-watchdog
@@ -505,7 +505,7 @@ jobs:
 
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -523,7 +523,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/jarvis-ws" "$RUNNER_TEMP/jarvis-audit"
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -1090,7 +1090,7 @@ jobs:
     # This is the only portable way to pin runner-scoped paths job-wide.
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         uses: ./.github/actions/ci-gate-watchdog
@@ -1100,7 +1100,7 @@ jobs:
 
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -1113,7 +1113,7 @@ jobs:
           echo "JARVIS_ALERTS_STORE_PATH=$RUNNER_TEMP/jarvis-alerts.json" >> "$GITHUB_ENV"
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -1377,7 +1377,7 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         uses: ./.github/actions/ci-gate-watchdog
@@ -1387,12 +1387,12 @@ jobs:
 
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -1433,11 +1433,11 @@ jobs:
         # bandit 不在 uv.lock：钉版隔离运行（与 security 门禁同版）。
         run: uv tool run --from "bandit==1.9.4" bandit -r src/ -f json -o bandit-results.json || true
 
-      # ⚠️ artifact 名必须与 security job 的不同：upload-artifact@v4 不允许同一
+      # ⚠️ artifact 名必须与 security job 的不同：upload-artifact@v7 不允许同一
       # workflow run 内出现两个同名 artifact，两个 job 并发上传同名会 409 冲突，
       # 谁失败取决于竞态 —— 属真实的 CI 抖动源。故此 job 用 -lint 后缀。
       - name: Upload Bandit Results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: bandit-results-lint
           path: bandit-results.json
@@ -1466,7 +1466,7 @@ jobs:
     timeout-minutes: 60
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'build' job did not succeed.
       - name: CRITICAL-5 gate watchdog (build)
         uses: ./.github/actions/ci-gate-watchdog
@@ -1475,12 +1475,12 @@ jobs:
           upstream-result: ${{ needs.build.result }}
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -1512,7 +1512,7 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'integration' job did not succeed.
       - name: CRITICAL-5 gate watchdog (integration)
         uses: ./.github/actions/ci-gate-watchdog
@@ -1520,12 +1520,12 @@ jobs:
           upstream-name: integration
           upstream-result: ${{ needs.integration.result }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -1545,15 +1545,15 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -1614,10 +1614,10 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -1649,7 +1649,7 @@ jobs:
 
       - name: Upload Semgrep SARIF
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: semgrep-results
           path: semgrep-results.sarif
@@ -1672,18 +1672,18 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # No Node build: ui2 is the sole frontend authority (built and
       # type-checked in frontend-gates); the legacy console audit
       # surface is the tracked console/ dist served as-is.
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 
@@ -1774,7 +1774,7 @@ jobs:
 
       - name: Upload audit screenshots on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: console-readability-screenshots
           path: /tmp/audit-out
@@ -1791,9 +1791,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
@@ -1805,11 +1805,11 @@ jobs:
           npm run build:islands
           npm run typecheck
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
       - name: Install Python deps (locked, Playwright via deploy-closure)
@@ -1823,7 +1823,7 @@ jobs:
         run: python scripts/frontend_gates.py visual --shots-dir /tmp/frontend-gate-shots
       - name: Upload gate screenshots on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-gate-screenshots
           path: /tmp/frontend-gate-shots
@@ -1869,7 +1869,7 @@ jobs:
       DATABASE_URL: postgresql+psycopg://jarvis_ci:jarvis-ci-ephemeral@localhost:5432/jarvis_ci
       METRICS_PERSIST: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if any required upstream did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         uses: ./.github/actions/ci-gate-watchdog
@@ -1906,14 +1906,14 @@ jobs:
       - name: Set up Python
         # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
         if: ${{ !cancelled() }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Install uv (pinned)
         # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
         if: ${{ !cancelled() }}
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.13"
 

@@ -30500,3 +30500,212 @@ def test_spawn_abort_landing_confirms_registry(monkeypatch):
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_stop_clean_landing_confirms_registry(monkeypatch):
+    # 235B: 212B-234B confirmed the group, signal,
+    # capture, descendant, survivors-all-dead,
+    # fully-stopped, startup, failed-orphan, cleanup
+    # and orphan handoff synchronous retire gates,
+    # successor, monitor FAILED orphan, monitor
+    # cleanup+STOPPED, monitor FAILED cleanup
+    # landing, blocked resume, cleanup landing
+    # confirm window, orphan aux, cleanup
+    # still-owed, stop still-owed, monitor loop-top
+    # retire, cleanup handoff terminal landing,
+    # monitor death landing and spawn-abort landing
+    # clean candidates, but the stop clean landing
+    # in _stop_locked_inner still took the retained
+    # registry snapshot as the whole candidate set.
+    # Registration runs concurrently (containment
+    # survivor appends, a promotion into the _child
+    # slot, a held spawning survivor appended by a
+    # handoff aux), so a live survivor could
+    # register after that snapshot and before the
+    # clean answer landed; the landing lock then
+    # cleared _child, pruned the registry and landed
+    # STOPPED (or the preserved FAILED truth) with
+    # no cleanup reaper standing over it -- a
+    # _child-slot promotion was wiped from every
+    # registry outright. A clean candidate confirms
+    # with a second registry read and judges only
+    # the candidates that read alone shows, on the
+    # same terms as the first: a proven live new
+    # candidate takes the survivor landing (FAILED
+    # + cleanup reaper, which reaps it), a failed
+    # confirm verdict is doubt and reads standing
+    # on the 176B/178B terms, and a dead new
+    # candidate doubts nothing, so the stop still
+    # lands STOPPED once the tree is truly dead.
+    # The confirm read re-checks the fence: a
+    # generation / STOPPING fence that moved
+    # meanwhile is the superseding actor's
+    # ownership, never a reason to land this stop's
+    # truth beside it. Held candidates cannot
+    # revive between the reads: a dead candidate's
+    # tree cannot spawn, and its pump handles were
+    # fixed before it could stand in any of these
+    # slots. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    verdict_failures: dict[int, list] = {}
+
+    def flaky_alive(cls, proc):
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    dead_child = _Child(proc=dead_proc(), token="")
+
+    def make_sup():
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.05,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RUNNING
+            sup._child = dead_child
+            sup._survivors = [dead_child]
+        return sup
+
+    def promote_on_pump_join(sup, child):
+        # The pump join is the last wait before the
+        # retained snapshot: registering on its
+        # return models a concurrent containment
+        # promotion into the _child slot in the
+        # retained-to-landing window (the retained
+        # read judges _survivors only).
+        real_join = sup._join_pump_threads
+        script = [child]
+
+        def join(children, timeout_s=1.0, tick=None):
+            result = real_join(
+                children, timeout_s=timeout_s, tick=tick)
+            if script:
+                promoted, script[:] = script[0], []
+                with sup._lock:
+                    sup._child = promoted
+            return result
+
+        sup._join_pump_threads = join
+
+    try:
+        # Concurrent-registration face: a live
+        # survivor promotes into the _child slot
+        # after the retained snapshot. The landing
+        # must take the survivor face and the
+        # cleanup reaper must reap it, not land
+        # STOPPED over it wiped and ownerless.
+        orphan = spawn()
+        orphan_child = _Child(proc=orphan, token="")
+        sup = make_sup()
+        promote_on_pump_join(sup, orphan_child)
+        sup._stop_locked_inner()
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), (
+            "stop clean landing left a live survivor "
+            "registered after its retained snapshot "
+            "with no reaper")
+        # Healed clean face: nothing registers;
+        # STOPPED lands instead of wedging on the
+        # extra read.
+        sup = make_sup()
+        sup._stop_locked_inner()
+        assert sup.state is SupervisorState.STOPPED
+        # Dead-new-candidate face: a concurrent
+        # registration of only an already-dead
+        # survivor doubts nothing.
+        dead_new = _Child(proc=dead_proc(), token="")
+        sup = make_sup()
+        promote_on_pump_join(sup, dead_new)
+        sup._stop_locked_inner()
+        assert sup.state is SupervisorState.STOPPED, (
+            "stop clean landing wedged over a dead "
+            "confirm-only candidate")
+        # Confirm-failure face: a confirm-only
+        # live candidate whose verdict fails is
+        # doubt on the 176B/178B terms; the
+        # cleanup reaper stands and reaps it once
+        # the verdict heals.
+        third = spawn()
+        third_child = _Child(proc=third, token="")
+        verdict_failures[third.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        sup = make_sup()
+        promote_on_pump_join(sup, third_child)
+        sup._stop_locked_inner()
+        assert wait_until(
+            lambda: third.poll() is not None,
+            timeout_s=10.0), (
+            "stop clean landing read clean over a "
+            "failed confirm-only verdict")
+        verdict_failures.clear()
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow.
+        fourth = spawn()
+        fourth_child = _Child(proc=fourth, token="")
+        verdict_failures[fourth.pid] = [
+            KeyboardInterrupt(
+                "injected confirm interruption"), 1]
+        sup = make_sup()
+        promote_on_pump_join(sup, fourth_child)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup._stop_locked_inner()
+        finally:
+            verdict_failures.clear()
+        assert fourth.poll() is None, (
+            "stop clean landing reaped over a "
+            "confirm interruption")
+        assert sup.state is not SupervisorState.STOPPED, (
+            "stop clean landing landed STOPPED "
+            "over a confirm interruption")
+    finally:
+        verdict_failures.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
