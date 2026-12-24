@@ -3865,6 +3865,24 @@ begin
       '\Thunderstore Mod Manager') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\CurseForge') or
+    { 漫画阅读与管理工具数据根精确同拒（第二百四十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\YACReader（书库设置/阅读数据）、
+      %APPDATA%\cYo\ComicRack（书库数据库/脚本/设置）、
+      %APPDATA%\cYo\ComicRack Community Edition
+      （书库数据库/脚本/设置）与 %APPDATA%\OpenComic
+      （书库/书签/设置）本身三面零覆盖——卸载递归删
+      连带删书库数据、脚本、书签与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\YACReader') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\cYo\ComicRack') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\cYo\ComicRack Community Edition') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\OpenComic') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5930,6 +5948,24 @@ begin
       '\Thunderstore Mod Manager') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\CurseForge') or
+    { 漫画阅读与管理工具数据根精确同拒（第二百四十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\YACReader（书库设置/阅读数据）、
+      %APPDATA%\cYo\ComicRack（书库数据库/脚本/设置）、
+      %APPDATA%\cYo\ComicRack Community Edition
+      （书库数据库/脚本/设置）与 %APPDATA%\OpenComic
+      （书库/书签/设置）本身三面零覆盖——卸载递归删
+      连带删书库数据、脚本、书签与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\YACReader') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\cYo\ComicRack') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\cYo\ComicRack Community Edition') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\OpenComic') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

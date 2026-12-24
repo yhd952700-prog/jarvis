@@ -3512,29 +3512,106 @@ class SidecarSupervisor:
                 standing = [
                     candidate for candidate in self._survivors
                     if candidate is not target]
-            for candidate in standing:
-                # Stop reap tick twin of the capture guard
-                # (174B): 160B guarded _reap_orphans per
-                # survivor, but this hand-rolled loop still
-                # propagated a transient kill / verdict
-                # failure raw out of whichever stop wait
-                # ran the tick -- aborting the stop
-                # mid-drain into the interrupted-stop
-                # FAILED landing (and restart()'s
-                # stop-first with it) for a failure the
-                # next tick or the direct survivor sweep
-                # behind it heals. Guard per candidate;
-                # the prune below keeps a still-live
-                # survivor standing.
-                try:
-                    if self._process_group_alive(
-                            candidate.proc):
-                        self._kill_child(
-                            candidate, wait_s=0.25)
-                except Exception:
-                    logger.exception(
-                        "dual-engine stop orphan reap "
-                        "failed; retrying")
+            def reap(candidates) -> None:
+                for candidate in candidates:
+                    # Stop reap tick twin of the capture
+                    # guard (174B): 160B guarded
+                    # _reap_orphans per survivor, but
+                    # this hand-rolled loop still
+                    # propagated a transient kill /
+                    # verdict failure raw out of
+                    # whichever stop wait ran the tick
+                    # -- aborting the stop mid-drain
+                    # into the interrupted-stop FAILED
+                    # landing (and restart()'s
+                    # stop-first with it) for a failure
+                    # the next tick or the direct
+                    # survivor sweep behind it heals.
+                    # Guard per candidate; the prune
+                    # below keeps a still-live survivor
+                    # standing.
+                    try:
+                        if self._process_group_alive(
+                                candidate.proc):
+                            self._kill_child(
+                                candidate, wait_s=0.25)
+                    except Exception:
+                        logger.exception(
+                            "dual-engine stop orphan reap "
+                            "failed; retrying")
+
+            reap(standing)
+            # Clean-candidate confirm (244B): 212B-243B
+            # confirmed the group, signal,
+            # capture-success, descendant,
+            # survivors-all-dead, fully-stopped,
+            # startup, failed-orphan, cleanup and
+            # orphan handoff synchronous retire gates,
+            # successor, monitor FAILED orphan, monitor
+            # cleanup+STOPPED, monitor FAILED cleanup
+            # landing, blocked resume, cleanup landing
+            # confirm window, orphan aux, cleanup
+            # still-owed, stop still-owed, monitor
+            # loop-top retire, cleanup handoff
+            # terminal landing, monitor death landing,
+            # spawn-abort landing, stop clean landing,
+            # cleanup monitor start, orphan reaper
+            # start, orphan reap pass, supervised-tree
+            # capture pass, blocked-survivor reap pass,
+            # stop early-return, interrupted-stop
+            # terminal and interrupted-install
+            # terminal clean candidates, but this stop
+            # reap tick still took one registry
+            # snapshot as the whole kill candidate set
+            # and finished its pass -- prune included
+            # -- on that snapshot alone. Registration
+            # runs concurrently (containment survivor
+            # appends, a survivor the fenced monitor
+            # appends during this stop), so a live
+            # orphan could register after that
+            # snapshot and before the pass landed; the
+            # tick itself neither judged nor killed it
+            # under the explicit stop, and only the
+            # next reap cadence (up to the capped 5s
+            # interval) or the stop's final retained
+            # gate stood between it and an ownerless
+            # orphan for the whole drain /
+            # drain window. A clean candidate
+            # confirms with a second registry read and
+            # judges only the candidates that read
+            # alone shows, on the same terms as the
+            # first: a proven live new candidate is
+            # reaped in this same pass without
+            # touching the drain target or the
+            # reported child slot, a failed confirm
+            # verdict is doubt and reads standing on
+            # the 176B terms, and a dead new candidate
+            # doubts nothing, so the pass still
+            # finishes once the tree is truly dead.
+            # The confirm read re-checks the fence:
+            # a generation / STOPPING fence that moved
+            # meanwhile is the superseding actor's
+            # ownership, never a reason to reap beside
+            # it. Held candidates cannot revive
+            # between the reads: a dead candidate's
+            # tree cannot spawn, and its pump handles
+            # were fixed before it could stand in the
+            # registry. BaseException propagates.
+            with self._lock:
+                if (generation != self._generation
+                        or self._state
+                        is not SupervisorState.STOPPING):
+                    return
+                held = {id(c) for c in standing}
+                confirm = [
+                    candidate
+                    for candidate in self._survivors
+                    if id(candidate) not in held
+                    and candidate is not target
+                    and candidate is not self._child]
+            reap([
+                candidate for candidate in confirm
+                if self._survivor_standing(candidate)])
             with self._lock:
                 if generation == self._generation:
                     # A transient verdict failure must not

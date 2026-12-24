@@ -5069,6 +5069,29 @@
     },
     {
           "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated pid-probe verdict)",
+          "jarvis_path": "src/dual_engine/pid_probe_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/pid_probe_judgement.py",
+                "sidecar/src/pid-probe-judgement.ts",
+                "src/common/pid_probe.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 244th batch A (2026-12-23): process-liveness verdicts (non-positive gate, self gate, platform branch, Windows 87/259 interpretation, POSIX ProcessLookupError/OSError interpretation, probe failure counts as alive) moved to TS sole authority sidecar/src/pid-probe-judgement.ts (IPC process.pid_probe, global_legacy envelope); Python judgement in src/common/pid_probe.py deleted, adapter probes in old order and extracts typed facts only (exact-int decimal text, comparison outcome booleans, probe error sources), exception text/reprs never cross IPC and are refilled locally, ctypes Win32 calls and os.kill stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/pid-probe-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/pid_probe.py"
+          ],
+          "wiring_status": "wired default on: pid-probe judgement"
+    },
+    {
+          "dependencies_introduced": [],
           "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated system-metrics verdict)",
           "jarvis_path": "src/dual_engine/system_metrics_judgement.py",
           "jarvis_paths": [

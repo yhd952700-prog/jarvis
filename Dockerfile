@@ -147,7 +147,7 @@ COPY --chown=app:app capability-registry.yaml ./capability-registry.yaml
 
 # UI/UX 2.0 工作台（唯一前端权威）：静态树直接随镜像，根入口与
 # /ui2 同源服务，无 Node 构建阶段。
-COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-runtime --chown=app:app /usr/local/bin/node /usr/local/bin/node
 COPY --chown=app:app sidecar/ ./sidecar/
 COPY --chown=app:app ui2-workbench/ ./ui2-workbench/
 

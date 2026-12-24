@@ -1591,6 +1591,19 @@ function Assert-SafeInstallDir([string]$Path) {
   # 再无恢复。精确相等即拒；专用子目录
   # （Vortex\JarvisData、CurseForge\JarvisData）与
   # 普通同名目录照常放行。
+  # 漫画阅读与管理工具数据根精确同拒（第二百四十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 243C 拒游戏模组管理器工具数据根，但漫画阅读与
+  # 管理工具数据根
+  # %LOCALAPPDATA%\YACReader（书库设置/阅读数据）、
+  # %APPDATA%\cYo\ComicRack（书库数据库/脚本/设置）、
+  # %APPDATA%\cYo\ComicRack Community Edition
+  # （书库数据库/脚本/设置）与 %APPDATA%\OpenComic
+  # （书库/书签/设置）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删书库
+  # 数据、脚本、书签与设置，再无恢复。精确相等即拒；
+  # 专用子目录（YACReader\JarvisData、
+  # OpenComic\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2019,7 +2032,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Vortex" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "r2modmanPlus-local" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Thunderstore Mod Manager" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CurseForge" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CurseForge" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "YACReader" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "cYo\ComicRack" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "cYo\ComicRack Community Edition" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OpenComic" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3658,6 +3675,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 再无恢复。精确相等即拒；专用子目录
   # （Vortex\JarvisData、CurseForge\JarvisData）与
   # 普通同名目录照常放行。
+  # 漫画阅读与管理工具数据根精确同拒（第二百四十四批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 243C 拒游戏模组管理器工具数据根，但漫画阅读与
+  # 管理工具数据根
+  # %LOCALAPPDATA%\YACReader（书库设置/阅读数据）、
+  # %APPDATA%\cYo\ComicRack（书库数据库/脚本/设置）、
+  # %APPDATA%\cYo\ComicRack Community Edition
+  # （书库数据库/脚本/设置）与 %APPDATA%\OpenComic
+  # （书库/书签/设置）本身三面零覆盖——选作程序/数据/
+  # 备份目录，文件散落整树，卸载递归删连带删书库
+  # 数据、脚本、书签与设置，再无恢复。精确相等即拒；
+  # 专用子目录（YACReader\JarvisData、
+  # OpenComic\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4086,7 +4116,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Vortex" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "r2modmanPlus-local" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Thunderstore Mod Manager" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CurseForge" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CurseForge" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "YACReader" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "cYo\ComicRack" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "cYo\ComicRack Community Edition" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OpenComic" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -416,6 +416,7 @@ export const METHOD_SCHEMAS: Record<
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
+  "process.pid_probe": opMethod(1),
   "system.metrics": opMethod(1),
   "hooks.dead_letter": opMethod(1),
   "stats.percentile": opMethod(1),

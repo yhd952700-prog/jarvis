@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/common/pid_probe.py Python judgement deleted (process-liveness verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, exception text/reprs never cross IPC, ctypes Win32 calls and os.kill stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-pid-probe-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS pid-probe judgement preserved (non-positive gate, self gate, platform branch, Windows ERROR_INVALID_PARAMETER 87 / STILL_ACTIVE 259 interpretation, POSIX ProcessLookupError/OSError interpretation, probe failure counts as alive, old short-circuit order; ctypes Win32 calls and os.kill stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/pid-probe-judgement.ts (IPC process.pid_probe; Python adapter src/dual_engine/pid_probe_judgement.py + src/common/pid_probe.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-pid-probe-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/common/system_metrics.py Python judgement deleted (host/process system-metrics verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, exception text/reprs never cross IPC, psutil sampling stays Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",
