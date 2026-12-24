@@ -3695,6 +3695,21 @@
     "sbom_component_name": "paperclip/dual-engine-survey-analysis-judgement",
     "type": "upstream_core_port",
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
+    "delete_old": "src/office/business_card.py Python judgement deleted (business card verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, card text/names/phones/emails/websites/addresses/vCard values never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-business-card-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS business-card judgement preserved (label assignment/overwrite, email/phone dedup and phone shape gates, first website, org/title/name selection, warnings, vCard row selection, vCard parse key mapping and FN gate; regex extraction/escaping stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/business-card-judgement.ts (IPC office.business_card; Python adapter src/dual_engine/business_card_judgement.py + src/office/business_card.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-business-card-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 }
   ],
   "date": "2026-12-19",

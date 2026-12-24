@@ -284,7 +284,6 @@ def analyze(*, space_id: str, questions: list[dict[str, Any]],
     }
 
 
-
 def _stage_analysis(questions, responses, exact_min, min_sample,
                     result_keys, raw_types, choice_uniques,
                     choice_second, text_samples):

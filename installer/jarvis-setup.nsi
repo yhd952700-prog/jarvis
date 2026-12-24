@@ -1831,6 +1831,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R7\UMS"
     StrCpy $R0 1
   ${EndIf}
+  ; 业余无线电工具数据根精确同拒（第二百三十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\WSJT-X（WSJT-X 日志与可写文件）、
+  ; $PROFILE\fldigi.files（fldigi 配置、宏与日志）、
+  ; $R3\Log4OM2（Log4OM 配置与数据结构）与
+  ; $R3\GridTracker2（GridTracker2 设置、备份日志
+  ; 与呼号数据库）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删电台日志、配置、宏与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。环境根空串
+  ; 不误拒。
+  ${If} ${DIR} == "$R4\WSJT-X"
+  ${OrIf} ${DIR} == "$PROFILE\fldigi.files"
+  ${OrIf} ${DIR} == "$R3\Log4OM2"
+  ${OrIf} ${DIR} == "$R3\GridTracker2"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -2178,6 +2178,61 @@ class SidecarSupervisor:
                 (c for c in candidates
                  if c is not None
                  and self._survivor_standing(c)), None)
+            if survivor is None:
+                # Clean-candidate confirm (234B):
+                # 212B-233B confirmed the group, signal,
+                # capture, descendant, survivors-all-dead,
+                # fully-stopped, startup, failed-orphan,
+                # cleanup and orphan handoff retire
+                # gates, successor, monitor FAILED
+                # orphan, monitor cleanup+STOPPED,
+                # monitor FAILED cleanup landing,
+                # blocked resume, cleanup landing
+                # confirm window, orphan aux, cleanup
+                # still-owed, stop still-owed, monitor
+                # loop-top retire, cleanup handoff
+                # terminal landing and monitor death
+                # landing clean candidates, but this
+                # spawn-abort landing still took one
+                # registry snapshot as the whole
+                # candidate set. Registration runs
+                # concurrently (containment survivor
+                # appends), so a live survivor could
+                # register after that snapshot and
+                # before the clean answer landed; this
+                # face then landed STOPPED under the
+                # latch (or latch-stopped on the
+                # global-only face) with no cleanup
+                # reaper standing over it. A clean
+                # candidate confirms with a second
+                # registry read and judges only the
+                # candidates that read alone shows, on
+                # the same terms as the first: a proven
+                # live new candidate takes the survivor
+                # landing below, a failed confirm
+                # verdict is doubt and reads standing
+                # on the 176B/177B terms above, and a
+                # dead new candidate doubts nothing, so
+                # the abort still lands STOPPED once
+                # the tree is truly dead. Held
+                # candidates cannot revive between the
+                # reads: a dead candidate's tree cannot
+                # spawn, and its pump handles were
+                # fixed before it could stand in any
+                # of these slots. BaseException
+                # propagates.
+                with self._lock:
+                    confirm = [self._child,
+                               self._spawning_child,
+                               *self._survivors]
+                held = {
+                    id(c) for c in candidates
+                    if c is not None}
+                survivor = next(
+                    (c for c in confirm
+                     if c is not None
+                     and id(c) not in held
+                     and self._survivor_standing(c)), None)
             if survivor is not None:
                 with self._lock:
                     self._child = survivor
@@ -2223,6 +2278,39 @@ class SidecarSupervisor:
                 (c for c in candidates
                  if c is not None
                  and self._survivor_standing(c)), None)
+            if survivor is None:
+                # Clean-candidate confirm (234B
+                # plain-stop twin): the estop face
+                # above confirms its clean candidate
+                # with a second registry read, but
+                # this face still took one registry
+                # snapshot as the whole candidate
+                # set, so a live survivor registering
+                # in the snapshot-to-landing window
+                # was missed and STOPPED landed with
+                # no cleanup reaper standing over it.
+                # Judge only the candidates the
+                # second read alone shows, on the
+                # same terms: proven live takes the
+                # survivor landing below, a failed
+                # confirm verdict is doubt and reads
+                # standing (176B/177B), a dead new
+                # candidate doubts nothing. Held
+                # candidates cannot revive between
+                # the reads. BaseException
+                # propagates.
+                with self._lock:
+                    confirm = [self._child,
+                               self._spawning_child,
+                               *self._survivors]
+                held = {
+                    id(c) for c in candidates
+                    if c is not None}
+                survivor = next(
+                    (c for c in confirm
+                     if c is not None
+                     and id(c) not in held
+                     and self._survivor_standing(c)), None)
             if survivor is not None:
                 with self._lock:
                     self._child = survivor
@@ -11192,6 +11280,7 @@ class SidecarSupervisor:
                             SupervisorState.FAILED)
             if not isinstance(exc, Exception):
                 raise
+
     def _probe_health(self, child: _Child, generation: int) -> bool:
         """Watchdog probe; True when the wedged child was killed.
 

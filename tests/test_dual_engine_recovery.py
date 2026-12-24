@@ -30254,3 +30254,249 @@ def test_monitor_death_landing_confirms_registry(monkeypatch):
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+
+def test_spawn_abort_landing_confirms_registry(monkeypatch):
+    # 234B: 212B-233B confirmed the group, signal,
+    # capture, descendant, survivors-all-dead,
+    # fully-stopped, startup, failed-orphan, cleanup
+    # and orphan handoff synchronous retire gates,
+    # successor, monitor FAILED orphan, monitor
+    # cleanup+STOPPED, monitor FAILED cleanup
+    # landing, blocked resume, cleanup landing
+    # confirm window, orphan aux, cleanup
+    # still-owed, stop still-owed, monitor loop-top
+    # retire, cleanup handoff terminal landing and
+    # monitor death landing clean candidates, but
+    # the spawn-abort landings in _start_locked_inner
+    # (_SpawnAbortedByEstop / _SpawnAbortedByStop)
+    # still took one registry snapshot as the whole
+    # candidate set. Registration runs concurrently
+    # (containment survivor appends), so a live
+    # survivor could register after that snapshot
+    # and before the clean answer landed; the estop
+    # face then landed STOPPED under the latch and
+    # the plain-stop face landed STOPPED, both with
+    # no cleanup reaper standing over it. A clean
+    # candidate confirms with a second registry
+    # read and judges only the candidates that read
+    # alone shows, on the same terms as the first:
+    # a proven live new candidate takes the
+    # survivor landing (FAILED + cleanup reaper,
+    # which reaps it), a failed confirm verdict is
+    # doubt and reads standing on the 176B/177B
+    # terms, and a dead new candidate doubts
+    # nothing, so the abort still lands STOPPED
+    # once the tree is truly dead. Held candidates
+    # cannot revive between the reads: a dead
+    # candidate's tree cannot spawn, and its pump
+    # handles were fixed before it could stand in
+    # any of these slots. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import (
+        _Child,
+        _SpawnAbortedByEstop,
+        _SpawnAbortedByStop,
+    )
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    verdict_failures: dict[int, list] = {}
+    # The held dead candidate's first abort-landing
+    # verdict carries the scripted registration,
+    # modelling a concurrent containment append in
+    # the snapshot-to-landing window.
+    hook: dict = {"pid": None, "count": 0, "script": None}
+
+    def flaky_alive(cls, proc):
+        if proc.pid == hook["pid"]:
+            hook["count"] += 1
+            if hook["count"] == 1 and hook["script"]:
+                script, hook["script"] = hook["script"], None
+                script()
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    dead_child = _Child(proc=dead_proc(), token="")
+
+    def make_sup(abort, *, latched=False):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.05,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+
+        def verify():
+            raise abort
+
+        sup._verify_node = verify
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.STOPPED
+            sup._child = dead_child
+            sup._survivors = [dead_child]
+            sup._emergency_stopped = latched
+            generation = sup._generation
+        hook["pid"] = dead_child.proc.pid
+        hook["count"] = 0
+        hook["script"] = None
+        return sup, generation
+
+    def lander(sup, child):
+        def land():
+            with sup._lock:
+                if child not in sup._survivors:
+                    sup._survivors.append(child)
+        return land
+
+    def abort_stop():
+        return _SpawnAbortedByStop(
+            ErrorCode.SIDECAR_UNAVAILABLE,
+            "sidecar_stopped: stop requested during "
+            "startup; manual restart required",
+            retryable=True)
+
+    def abort_estop():
+        return _SpawnAbortedByEstop(
+            ErrorCode.SIDECAR_UNAVAILABLE,
+            "sidecar_emergency_stopped: restart required",
+            retryable=True)
+
+    try:
+        # Concurrent-registration plain-stop face:
+        # a live survivor registers in the abort
+        # snapshot-to-landing window. The landing
+        # must take the survivor face and the
+        # cleanup reaper must reap it, not land
+        # STOPPED over it ownerless.
+        orphan = spawn()
+        orphan_child = _Child(proc=orphan, token="")
+        sup, generation = make_sup(abort_stop())
+        hook["script"] = lander(sup, orphan_child)
+        with pytest.raises(_SpawnAbortedByStop):
+            sup._start_locked_inner(generation)
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), (
+            "spawn-abort plain-stop landing left a "
+            "live survivor registered after its "
+            "registry snapshot with no reaper")
+        # Concurrent-registration estop face: the
+        # latched twin must not land STOPPED over
+        # the same window either.
+        second = spawn()
+        second_child = _Child(proc=second, token="")
+        sup, generation = make_sup(
+            abort_estop(), latched=True)
+        hook["script"] = lander(sup, second_child)
+        with pytest.raises(_SpawnAbortedByEstop):
+            sup._start_locked_inner(generation)
+        assert wait_until(
+            lambda: second.poll() is not None,
+            timeout_s=10.0), (
+            "spawn-abort estop landing left a live "
+            "survivor registered after its registry "
+            "snapshot with no reaper")
+        # Healed clean face: nothing registers;
+        # STOPPED lands instead of wedging on the
+        # extra read.
+        sup, generation = make_sup(abort_stop())
+        with pytest.raises(_SpawnAbortedByStop):
+            sup._start_locked_inner(generation)
+        assert sup.state is SupervisorState.STOPPED
+        # Dead-new-candidate face: a concurrent
+        # registration of only an already-dead
+        # survivor doubts nothing.
+        dead_new = _Child(proc=dead_proc(), token="")
+        sup, generation = make_sup(abort_stop())
+        hook["script"] = lander(sup, dead_new)
+        with pytest.raises(_SpawnAbortedByStop):
+            sup._start_locked_inner(generation)
+        assert sup.state is SupervisorState.STOPPED, (
+            "spawn-abort landing wedged over a dead "
+            "confirm-only candidate")
+        # Confirm-failure face: a confirm-only
+        # live candidate whose verdict fails is
+        # doubt on the 176B/177B terms; the
+        # cleanup reaper stands and reaps it once
+        # the verdict heals.
+        third = spawn()
+        third_child = _Child(proc=third, token="")
+        verdict_failures[third.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        sup, generation = make_sup(abort_stop())
+        hook["script"] = lander(sup, third_child)
+        with pytest.raises(_SpawnAbortedByStop):
+            sup._start_locked_inner(generation)
+        assert wait_until(
+            lambda: third.poll() is not None,
+            timeout_s=10.0), (
+            "spawn-abort landing read clean over a "
+            "failed confirm-only verdict")
+        verdict_failures.clear()
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow.
+        fourth = spawn()
+        fourth_child = _Child(proc=fourth, token="")
+        verdict_failures[fourth.pid] = [
+            KeyboardInterrupt(
+                "injected confirm interruption"), 1]
+        sup, generation = make_sup(abort_stop())
+        hook["script"] = lander(sup, fourth_child)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup._start_locked_inner(generation)
+        finally:
+            verdict_failures.clear()
+        assert fourth.poll() is None, (
+            "spawn-abort landing reaped over a "
+            "confirm interruption")
+        assert sup.state is not SupervisorState.STOPPED, (
+            "spawn-abort landing landed STOPPED "
+            "over a confirm interruption")
+    finally:
+        hook["script"] = None
+        verdict_failures.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

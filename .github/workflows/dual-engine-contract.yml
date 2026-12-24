@@ -146,6 +146,7 @@ on:
       - "src/ai/orchestration.py"
       - "src/gateway/skill_library.py"
       - "src/data_ops/market_intel.py"
+      - "src/office/business_card.py"
       - "src/data_ops/survey_analysis.py"
       - "src/common/feature_flags.py"
       - "src/common/text_table.py"
@@ -453,6 +454,7 @@ on:
       - "src/ai/orchestration.py"
       - "src/gateway/skill_library.py"
       - "src/data_ops/market_intel.py"
+      - "src/office/business_card.py"
       - "src/data_ops/survey_analysis.py"
       - "src/common/feature_flags.py"
       - "src/common/text_table.py"
@@ -909,6 +911,7 @@ jobs:
             tests/test_dual_engine_computer_status.py \
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
+            tests/test_dual_engine_business_card.py \
             tests/test_dual_engine_survey_analysis.py \
             tests/test_dual_engine_feature_flags.py \
             tests/test_dual_engine_text_table.py \

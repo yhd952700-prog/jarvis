@@ -3675,6 +3675,25 @@ begin
       '\Jellyfin\Server') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\UMS') or
+    { 业余无线电工具数据根精确同拒（第二百三十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\WSJT-X（WSJT-X 日志与可写
+      文件）、%USERPROFILE%\fldigi.files（fldigi
+      配置、宏与日志）、%APPDATA%\Log4OM2
+      （Log4OM 配置与数据结构）与 %APPDATA%\
+      GridTracker2（GridTracker2 设置、备份日志与
+      呼号数据库）本身三面零覆盖——卸载递归删连带
+      删电台日志、配置、宏与设置，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\WSJT-X') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\fldigi.files') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Log4OM2') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GridTracker2') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5550,6 +5569,25 @@ begin
       '\Jellyfin\Server') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\UMS') or
+    { 业余无线电工具数据根精确同拒（第二百三十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\WSJT-X（WSJT-X 日志与可写
+      文件）、%USERPROFILE%\fldigi.files（fldigi
+      配置、宏与日志）、%APPDATA%\Log4OM2
+      （Log4OM 配置与数据结构）与 %APPDATA%\
+      GridTracker2（GridTracker2 设置、备份日志与
+      呼号数据库）本身三面零覆盖——卸载递归删连带
+      删电台日志、配置、宏与设置，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\WSJT-X') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\fldigi.files') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Log4OM2') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GridTracker2') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
