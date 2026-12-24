@@ -264,6 +264,7 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchSqliteNoMmap } from "./sqlite-no-mmap-judgement.ts";
 import { dispatchPidProbe } from "./pid-probe-judgement.ts";
 import { dispatchSystemMetrics } from "./system-metrics-judgement.ts";
 import { dispatchDeadLetter } from "./dead-letter-judgement.ts";
@@ -784,6 +785,7 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "sqlite.no_mmap":
     case "process.pid_probe":
     case "system.metrics":
     case "hooks.dead_letter":
@@ -2107,6 +2109,12 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "sqlite.no_mmap"
+                                            ? dispatchSqliteNoMmap({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

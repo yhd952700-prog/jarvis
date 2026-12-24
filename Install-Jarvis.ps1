@@ -1604,6 +1604,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 数据、脚本、书签与设置，再无恢复。精确相等即拒；
   # 专用子目录（YACReader\JarvisData、
   # OpenComic\JarvisData）与普通同名目录照常放行。
+  # 电子书阅读与编辑工具数据根精确同拒（第二百四十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 244C 拒漫画阅读与管理工具数据根，但电子书阅读与
+  # 编辑工具数据根
+  # %LOCALAPPDATA%\sigil-ebook\sigil（偏好/词典/模板/
+  # 工作区）、%APPDATA%\EDRLab.ThoriumReader（导入
+  # 出版物/书库数据库/书签/批注）、%APPDATA%\koodo-reader
+  # （书库图书/封面/配置数据库/笔记/进度）与
+  # %LOCALAPPDATA%\Kobo\Kobo Desktop Edition（同步
+  # kepub 图书/Kobo.sqlite）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 偏好、出版物、书库数据、笔记与设置，再无恢复。
+  # 精确相等即拒；专用子目录（sigil\JarvisData、
+  # koodo-reader\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2036,7 +2050,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "YACReader" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "cYo\ComicRack" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "cYo\ComicRack Community Edition" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OpenComic" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OpenComic" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "sigil-ebook\sigil" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EDRLab.ThoriumReader" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "koodo-reader" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Kobo\Kobo Desktop Edition" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3688,6 +3706,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 数据、脚本、书签与设置，再无恢复。精确相等即拒；
   # 专用子目录（YACReader\JarvisData、
   # OpenComic\JarvisData）与普通同名目录照常放行。
+  # 电子书阅读与编辑工具数据根精确同拒（第二百四十五批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 244C 拒漫画阅读与管理工具数据根，但电子书阅读与
+  # 编辑工具数据根
+  # %LOCALAPPDATA%\sigil-ebook\sigil（偏好/词典/模板/
+  # 工作区）、%APPDATA%\EDRLab.ThoriumReader（导入
+  # 出版物/书库数据库/书签/批注）、%APPDATA%\koodo-reader
+  # （书库图书/封面/配置数据库/笔记/进度）与
+  # %LOCALAPPDATA%\Kobo\Kobo Desktop Edition（同步
+  # kepub 图书/Kobo.sqlite）本身三面零覆盖——选作程序/
+  # 数据/备份目录，文件散落整树，卸载递归删连带删
+  # 偏好、出版物、书库数据、笔记与设置，再无恢复。
+  # 精确相等即拒；专用子目录（sigil\JarvisData、
+  # koodo-reader\JarvisData）与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4120,7 +4152,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "YACReader" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "cYo\ComicRack" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "cYo\ComicRack Community Edition" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OpenComic" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "OpenComic" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "sigil-ebook\sigil" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EDRLab.ThoriumReader" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "koodo-reader" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Kobo\Kobo Desktop Edition" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

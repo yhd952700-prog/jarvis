@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _sqlite_no_mmap_ts_core(monkeypatch):
+    """Sqlite-no-mmap judgement sole authority
+    is the TS core (dual245 A): inject the explicit
+    resident test transport so sqlite-no-mmap
+    tests judge through
+    sidecar/src/sqlite-no-mmap-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.sqlite_no_mmap_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _pid_probe_ts_core(monkeypatch):
     """Pid-probe judgement sole authority
     is the TS core (dual244 A): inject the explicit

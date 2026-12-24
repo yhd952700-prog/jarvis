@@ -3512,6 +3512,7 @@ class SidecarSupervisor:
                 standing = [
                     candidate for candidate in self._survivors
                     if candidate is not target]
+
             def reap(candidates) -> None:
                 for candidate in candidates:
                     # Stop reap tick twin of the capture
@@ -10020,11 +10021,76 @@ class SidecarSupervisor:
                 + self._orphan_reap_interval_s)
             with self._lock:
                 if (generation != self._generation
-                        or not self._survivors
                         or self._state
                         is SupervisorState.STOPPING):
                     return
-            self._reap_orphans(generation)
+                held = list(self._survivors)
+            if held:
+                self._reap_orphans(generation)
+                return
+            # Clean-candidate confirm (245B): 212B-244B
+            # confirmed the group, signal,
+            # capture-success, descendant,
+            # survivors-all-dead, fully-stopped,
+            # startup, failed-orphan, cleanup and
+            # orphan handoff synchronous retire gates,
+            # successor, monitor FAILED orphan, monitor
+            # cleanup+STOPPED, monitor FAILED cleanup
+            # landing, blocked resume, cleanup landing
+            # confirm window, orphan aux, cleanup
+            # still-owed, stop still-owed, monitor
+            # loop-top retire, cleanup handoff
+            # terminal landing, monitor death landing,
+            # spawn-abort landing, stop clean landing,
+            # cleanup monitor start, orphan reaper
+            # start, orphan reap pass, supervised-tree
+            # capture pass, blocked-survivor reap pass,
+            # stop early-return, interrupted-stop
+            # terminal, interrupted-install terminal
+            # and stop reap tick clean candidates, but
+            # this manual-start owner tick still gated
+            # its reap pass on one registry snapshot:
+            # an empty _survivors read finished the
+            # tick -- next reap a full capped cadence
+            # later -- on that snapshot alone.
+            # Registration runs concurrently
+            # (containment survivor appends during the
+            # start segment), so a live orphan could
+            # register after that snapshot and before
+            # the tick landed; the tick itself neither
+            # judged nor killed it, and only the next
+            # reap cadence (up to the capped 5s
+            # interval) or the monitor installed
+            # behind the start stood between it and an
+            # ownerless orphan for the whole verify /
+            # spawn window. A clean candidate confirms
+            # with a second registry read and judges
+            # only the candidates that read alone
+            # shows, on the same terms as the first: a
+            # proven live new candidate is reaped in
+            # this same tick without touching the
+            # serving child (the reported child slot
+            # never enters the confirm set), a failed
+            # confirm verdict is doubt and reads
+            # standing on the 176B terms, and a dead
+            # new candidate doubts nothing, so the
+            # tick still finishes once the tree is
+            # truly dead. The confirm read re-checks
+            # the fence: a generation / STOPPING fence
+            # that moved meanwhile is the superseding
+            # actor's ownership, never a reason to
+            # reap beside it. BaseException propagates.
+            with self._lock:
+                if (generation != self._generation
+                        or self._state
+                        is SupervisorState.STOPPING):
+                    return
+                confirm = [
+                    candidate
+                    for candidate in self._survivors
+                    if candidate is not self._child]
+            if self._any_survivor_standing(confirm):
+                self._reap_orphans(generation)
 
         def owner_tick() -> None:
             # Serialized (151B): the STARTING-notify aux

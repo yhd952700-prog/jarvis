@@ -29,29 +29,130 @@ Two measured subtleties, both inherited from ``src/workflow/store.py``:
     this itself), so no committed data is lost; stale ``-wal``/``-shm``
     files may remain on disk and are harmless -- they are never opened
     again once the header says DELETE.
+
+Dual-engine 245A moved the judgement bundle to the TS sole authority
+``sidecar/src/sqlite-no-mmap-judgement.ts`` (IPC ``sqlite.no_mmap``,
+global_legacy envelope, Paperclip MIT validator judgement form,
+upstream not copied, enterprise/ee untouched): journal-mode readback
+normalisation and sqlite-error swallowing, delete/memory acceptance,
+the bounded OperationalError switch retry, the post-switch
+RuntimeError gate, the pragma sequence and the connect-failure close
+gate, in old short-circuit order. The former Python judgement was
+deleted; this module is a thin adapter probing staged in the old
+order (journal_probe/journal_row/initial/switch_attempt/final/
+connect/apply_outcome) and extracting typed facts only
+(equality/truthiness/exception-class booleans, switch attempt count,
+probe error sources). Mode text, exception text/reprs, the database
+path and pragma arguments never cross IPC and are refilled locally;
+sqlite3 execution stays Python probe work. Core unavailable fails
+closed -- no no-mmap verdict is fabricated locally.
 """
 
 from __future__ import annotations
 
 import sqlite3
 import time
+from typing import Any
 
 __all__ = ["apply_no_mmap", "connect_no_mmap", "journal_mode"]
 
 _DEFAULT_BUSY_TIMEOUT_MS = 10_000
-_SWITCH_ATTEMPTS = 20
-_SWITCH_RETRY_DELAY_SEC = 0.1
+
+
+def _judge(params: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.sqlite_no_mmap_judgement import (
+        GLOBAL_SPACE,
+        judge,
+    )
+
+    verdict = judge("sqlite_no_mmap", GLOBAL_SPACE, params)
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"sqlite_no_mmap probe {source} failed "
+            "without a captured error")
+    return verdict
+
+
+def _unexpected(phase: str, verdict: dict[str, Any]) -> TypeError:
+    return TypeError(
+        f"sqlite_no_mmap {phase} verdict unexpected: "
+        f"{verdict.get('action')!r}")
 
 
 def journal_mode(conn: sqlite3.Connection) -> str:
     """Return the connection's current journal mode, lower-cased."""
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {
+        "phase": "journal_probe",
+        "is_sqlite_error": False,
+        "error_source": None,
+    }
+    row: Any = None
     try:
         row = conn.execute("PRAGMA journal_mode").fetchone()
-    except sqlite3.Error:
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["probe"] = exc
+        params["is_sqlite_error"] = isinstance(exc, sqlite3.Error)
+        params["error_source"] = "probe"
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "empty":
         return ""
-    if not row:
+    if action != "continue":
+        raise _unexpected("journal_probe", verdict)
+
+    errors = {}
+    params = {
+        "phase": "journal_row",
+        "row_truthy": False,
+        "error_source": None,
+    }
+    lowered: Any = None
+    try:
+        params["row_truthy"] = bool(row)
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["bool_probe"] = exc
+        params["error_source"] = "bool_probe"
+    else:
+        if params["row_truthy"]:
+            try:
+                lowered = str(row[0]).lower()
+            except BaseException as exc:  # noqa: BLE001
+                errors["value_probe"] = exc
+                params["error_source"] = "value_probe"
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "empty":
         return ""
-    return str(row[0]).lower()
+    if action == "value":
+        return lowered
+    raise _unexpected("journal_row", verdict)
+
+
+def _membership_facts(
+    phase: str, mode: Any,
+) -> tuple[dict[str, Any], dict[str, BaseException]]:
+    """Legacy ``mode in ("delete", "memory")`` equality probes,
+    in tuple order with the same short-circuit."""
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {
+        "phase": phase,
+        "eq_delete": False,
+        "eq_memory": False,
+        "error_source": None,
+    }
+    try:
+        params["eq_delete"] = bool("delete" == mode)  # noqa: SIM300 - legacy tuple membership eq direction
+        if not params["eq_delete"]:
+            params["eq_memory"] = bool("memory" == mode)  # noqa: SIM300 - legacy tuple membership eq direction
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["probe"] = exc
+        params["error_source"] = "probe"
+    return params, errors
 
 
 def apply_no_mmap(
@@ -71,27 +172,61 @@ def apply_no_mmap(
     nothing to mmap -- switching it to DELETE is a no-op that SQLite
     reports back as ``memory`` anyway.
     """
-    if journal_mode(conn) not in ("delete", "memory"):
-        last_exc: Exception | None = None
-        for _attempt in range(_SWITCH_ATTEMPTS):
+    params, errors = _membership_facts("initial", journal_mode(conn))
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "switch":
+        attempt = 0
+        while True:
+            errors = {}
+            params = {
+                "phase": "switch_attempt",
+                "attempt": attempt,
+                "is_operational": False,
+                "error_source": None,
+            }
             try:
                 conn.execute("PRAGMA journal_mode=DELETE")
-                last_exc = None
+            except BaseException as exc:  # noqa: BLE001 - TS
+                errors["probe"] = exc
+                params["is_operational"] = isinstance(
+                    exc, sqlite3.OperationalError)
+                params["error_source"] = "probe"
+            verdict = _judge(params, errors)
+            action = verdict.get("action")
+            if action == "done":
                 break
-            except sqlite3.OperationalError as exc:
-                last_exc = exc
-                time.sleep(_SWITCH_RETRY_DELAY_SEC)
-        if last_exc is not None:
-            raise last_exc
+            if action == "retry":
+                time.sleep(verdict["delay_ms"] / 1000)
+                attempt += 1
+                continue
+            if action == "exhausted":
+                time.sleep(verdict["delay_ms"] / 1000)
+                raise errors[str(verdict["source"])]
+            raise _unexpected("switch_attempt", verdict)
+    elif action != "continue":
+        raise _unexpected("initial", verdict)
+
     mode = journal_mode(conn)
-    if mode not in ("delete", "memory"):
+    params, errors = _membership_facts("final", mode)
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "raise_runtime":
         raise RuntimeError(
             f"could not move SQLite store off WAL: journal_mode={mode!r} "
             "(want 'delete'; WAL mmaps -shm and dies SIGBUS under quota)"
         )
-    conn.execute("PRAGMA mmap_size=0")
-    conn.execute(f"PRAGMA synchronous={synchronous}")
-    conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+    if action != "pragmas":
+        raise _unexpected("final", verdict)
+    for pragma in verdict["pragmas"]:
+        if pragma == "mmap_size":
+            conn.execute("PRAGMA mmap_size=0")
+        elif pragma == "synchronous":
+            conn.execute(f"PRAGMA synchronous={synchronous}")
+        elif pragma == "busy_timeout":
+            conn.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+        else:
+            raise _unexpected("final", {"action": pragma})
     return mode
 
 
@@ -102,13 +237,44 @@ def connect_no_mmap(
     check_same_thread: bool = True,
     busy_timeout_ms: int = _DEFAULT_BUSY_TIMEOUT_MS,
     synchronous: str = "NORMAL",
-    **connect_kwargs,
+    **connect_kwargs: Any,
 ) -> sqlite3.Connection:
     """Open ``path`` with the no-mmap shape applied. See ``apply_no_mmap``."""
-    conn = sqlite3.connect(path, timeout=timeout, check_same_thread=check_same_thread, **connect_kwargs)
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {
+        "phase": "connect",
+        "error_source": None,
+    }
+    conn: Any = None
     try:
-        apply_no_mmap(conn, busy_timeout_ms=busy_timeout_ms, synchronous=synchronous)
-    except Exception:
+        conn = sqlite3.connect(
+            path, timeout=timeout,
+            check_same_thread=check_same_thread, **connect_kwargs)
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["probe"] = exc
+        params["error_source"] = "probe"
+    verdict = _judge(params, errors)
+    if verdict.get("action") != "continue":
+        raise _unexpected("connect", verdict)
+
+    errors = {}
+    params = {
+        "phase": "apply_outcome",
+        "is_exception": False,
+        "error_source": None,
+    }
+    try:
+        apply_no_mmap(conn, busy_timeout_ms=busy_timeout_ms,
+                      synchronous=synchronous)
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["probe"] = exc
+        params["is_exception"] = isinstance(exc, Exception)
+        params["error_source"] = "probe"
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "return":
+        return conn
+    if action == "close_raise":
         conn.close()
-        raise
-    return conn
+        raise errors[str(verdict["source"])]
+    raise _unexpected("apply_outcome", verdict)

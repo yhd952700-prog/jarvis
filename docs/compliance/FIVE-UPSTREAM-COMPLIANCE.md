@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0f041812db2058099d79d1884540a3a4`, 178079 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9e4138d879580eee9d46a0196a38803f`, 178657 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/sqlite-no-mmap-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC sqlite.no_mmap
+  under the global_legacy envelope
+  (payload space_id/sqlite_no_mmap_space_id cross-space claim
+  refused); JARVIS sqlite-no-mmap-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/pid-probe-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5199,7 +5211,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5dca2c57bd368ef6b0bce4da55a917af`, 433258 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `09d14f5e2883c4cbcf953f633ff9e0af`, 435299 bytes, verbatim)
 
 ````json
 {
@@ -10270,6 +10282,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated sqlite-no-mmap verdict)",
+          "jarvis_path": "src/dual_engine/sqlite_no_mmap_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/sqlite_no_mmap_judgement.py",
+                "sidecar/src/sqlite-no-mmap-judgement.ts",
+                "src/common/sqlite_no_mmap.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 245th batch A (2026-12-23): no-mmap verdicts (journal-mode readback normalisation and sqlite-error swallowing, delete/memory acceptance, bounded OperationalError switch retry, post-switch RuntimeError gate, pragma sequence, connect-failure close gate) moved to TS sole authority sidecar/src/sqlite-no-mmap-judgement.ts (IPC sqlite.no_mmap, global_legacy envelope); Python judgement in src/common/sqlite_no_mmap.py deleted, adapter probes in old order and extracts typed facts only (equality/truthiness/exception-class booleans, switch attempt count, probe error sources), mode text/exception text/reprs/path/pragma arguments never cross IPC and are refilled locally, sqlite3 execution stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/sqlite-no-mmap-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/sqlite_no_mmap.py"
+          ],
+          "wiring_status": "wired default on: sqlite-no-mmap judgement"
     },
     {
           "dependencies_introduced": [],

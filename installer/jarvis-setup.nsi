@@ -2000,6 +2000,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\OpenComic"
     StrCpy $R0 1
   ${EndIf}
+  ; 电子书阅读与编辑工具数据根精确同拒（第二百四十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\sigil-ebook\sigil（偏好/词典/模板/工作区）、
+  ; $R3\EDRLab.ThoriumReader（导入出版物/书库数据库/
+  ; 书签/批注）、$R3\koodo-reader（书库图书/封面/配置
+  ; 数据库/笔记/进度）与 $R4\Kobo\Kobo Desktop Edition
+  ; （同步 kepub 图书/Kobo.sqlite）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删偏好、出版物、书库数据、笔记
+  ; 与设置，再无恢复。精确相等即拒；专用子目录照常
+  ; 放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\sigil-ebook\sigil"
+  ${OrIf} ${DIR} == "$R3\EDRLab.ThoriumReader"
+  ${OrIf} ${DIR} == "$R3\koodo-reader"
+  ${OrIf} ${DIR} == "$R4\Kobo\Kobo Desktop Edition"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

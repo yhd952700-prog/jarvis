@@ -3883,6 +3883,26 @@ begin
       '\cYo\ComicRack Community Edition') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\OpenComic') or
+    { 电子书阅读与编辑工具数据根精确同拒（第二百四十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\sigil-ebook\sigil（偏好/词典/模板/
+      工作区）、%APPDATA%\EDRLab.ThoriumReader（导入
+      出版物/书库数据库/书签/批注）、
+      %APPDATA%\koodo-reader（书库图书/封面/配置数据库/
+      笔记/进度）与 %LOCALAPPDATA%\Kobo\Kobo Desktop
+      Edition（同步 kepub 图书/Kobo.sqlite）本身三面
+      零覆盖——卸载递归删连带删偏好、出版物、书库
+      数据、笔记与设置，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\sigil-ebook\sigil') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EDRLab.ThoriumReader') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\koodo-reader') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Kobo\Kobo Desktop Edition') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5966,6 +5986,26 @@ begin
       '\cYo\ComicRack Community Edition') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\OpenComic') or
+    { 电子书阅读与编辑工具数据根精确同拒（第二百四十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\sigil-ebook\sigil（偏好/词典/模板/
+      工作区）、%APPDATA%\EDRLab.ThoriumReader（导入
+      出版物/书库数据库/书签/批注）、
+      %APPDATA%\koodo-reader（书库图书/封面/配置数据库/
+      笔记/进度）与 %LOCALAPPDATA%\Kobo\Kobo Desktop
+      Edition（同步 kepub 图书/Kobo.sqlite）本身三面
+      零覆盖——卸载递归删连带删偏好、出版物、书库
+      数据、笔记与设置，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\sigil-ebook\sigil') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EDRLab.ThoriumReader') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\koodo-reader') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Kobo\Kobo Desktop Edition') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

@@ -32893,3 +32893,275 @@ def test_stop_reap_tick_confirms_registry(monkeypatch):
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_manual_start_owner_tick_confirms_registry(
+        monkeypatch):
+    # 245B: 212B-244B confirmed the group, signal,
+    # capture-success, descendant, survivors-all-dead,
+    # fully-stopped, startup, failed-orphan, cleanup
+    # and orphan handoff synchronous retire gates,
+    # successor, monitor FAILED orphan, monitor
+    # cleanup+STOPPED, monitor FAILED cleanup landing,
+    # blocked resume, cleanup landing confirm window,
+    # orphan aux, cleanup still-owed, stop still-owed,
+    # monitor loop-top retire, cleanup handoff
+    # terminal landing, monitor death landing,
+    # spawn-abort landing, stop clean landing,
+    # cleanup monitor start, orphan reaper start,
+    # orphan reap pass, supervised-tree capture pass,
+    # blocked-survivor reap pass, stop early-return,
+    # interrupted-stop terminal, interrupted-install
+    # terminal and stop reap tick clean candidates,
+    # but the manual-start owner tick (150B) still
+    # gated its reap pass on one registry snapshot:
+    # an empty _survivors read finished the tick --
+    # next reap a full capped cadence later -- on
+    # that snapshot alone. Registration runs
+    # concurrently (containment survivor appends
+    # during the start segment), so a live orphan
+    # could register after that snapshot and before
+    # the tick landed; the tick itself neither
+    # judged nor killed it, and only the next reap
+    # cadence (up to the capped 5s interval) or the
+    # monitor installed behind the start stood
+    # between it and an ownerless orphan for the
+    # whole verify / spawn window. A clean candidate
+    # confirms with a second registry read and
+    # judges only the candidates that read alone
+    # shows, on the same terms as the first: a
+    # proven live new candidate is reaped in this
+    # same tick without touching the serving child,
+    # a failed confirm verdict is doubt and reads
+    # standing on the 176B terms, and a dead new
+    # candidate doubts nothing, so the tick still
+    # finishes once the tree is truly dead. The
+    # confirm read re-checks the fence: a generation
+    # / STOPPING fence that moved meanwhile is the
+    # superseding actor's ownership, never a reason
+    # to reap beside it. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    verdict_failures: dict[int, list] = {}
+
+    def flaky_alive(cls, proc):
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    class SnapshotLock:
+        """RLock that lands a scripted registration
+        the moment the tick's gate snapshot releases
+        (231B precedent): the gate read is release 1
+        on this tick -- capture is stubbed and the
+        context entry takes no lock."""
+
+        def __init__(self, script):
+            self._real = threading.RLock()
+            self._releases = 0
+            self._script = script
+
+        def __enter__(self):
+            self._real.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self._real.release()
+            self._releases += 1
+            if self._releases == 1 and self._script:
+                script, self._script = self._script, None
+                script()
+            return False
+
+    def make_sup():
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=5.0,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        serving = spawn()
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.STARTING
+            sup._child = _Child(proc=serving, token="")
+            sup._survivors = []
+            sup._monitor = None
+            generation = sup._generation
+        sup._capture_supervised_trees = lambda: None
+        sup._lock = SnapshotLock(None)  # type: ignore[assignment]
+        return sup, serving, generation
+
+    def lander(sup, child, fence=False, promote=False):
+        def land():
+            with sup._lock:
+                if child not in sup._survivors:
+                    sup._survivors.append(child)
+                if promote:
+                    sup._child = child
+                if fence:
+                    sup._generation += 1
+        return land
+
+    def run_tick(sup, generation):
+        with sup._manual_start_owner_tick(generation):
+            tick = sup._spawn_stop_local.manual_start_owner_tick
+            tick()
+
+    try:
+        # Concurrent-registration face: a live
+        # orphan appends the moment the gate
+        # snapshot releases. This tick must reap it,
+        # not leave it to the next 5s cadence or the
+        # monitor behind the start; the serving
+        # child is never reaped by the tick.
+        orphan = spawn()
+        orphan_child = _Child(proc=orphan, token="")
+        sup, serving, generation = make_sup()
+        sup._lock._script = lander(sup, orphan_child)
+        run_tick(sup, generation)
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=2.0), (
+            "manual-start owner tick left a live "
+            "orphan registered after its gate "
+            "snapshot unreaped for the start window")
+        assert serving.poll() is None, (
+            "manual-start owner tick reaped the "
+            "serving child")
+        # Healed clean face: nothing registers; the
+        # tick still finishes instead of wedging on
+        # the extra read.
+        sup, serving, generation = make_sup()
+        run_tick(sup, generation)
+        assert serving.poll() is None
+        # Dead-new-candidate face: a concurrent
+        # registration of only an already-dead
+        # orphan doubts nothing.
+        dead_new = _Child(proc=dead_proc(), token="")
+        sup, serving, generation = make_sup()
+        sup._lock._script = lander(sup, dead_new)
+        run_tick(sup, generation)
+        assert serving.poll() is None, (
+            "manual-start owner tick wedged over a "
+            "dead confirm-only candidate")
+        # Confirm-failure face: a confirm-only live
+        # candidate whose verdict fails is doubt on
+        # the 176B terms; this same tick reaps it
+        # once the verdict heals.
+        third = spawn()
+        third_child = _Child(proc=third, token="")
+        verdict_failures[third.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        sup, serving, generation = make_sup()
+        sup._lock._script = lander(sup, third_child)
+        run_tick(sup, generation)
+        assert wait_until(
+            lambda: third.poll() is not None,
+            timeout_s=2.0), (
+            "manual-start owner tick read clean over "
+            "a failed confirm-only verdict")
+        assert serving.poll() is None
+        verdict_failures.clear()
+        # Fence-moved face: the generation fence
+        # moves with the registration; the
+        # superseding actor owns the orphan and
+        # this tick must not reap beside it.
+        fourth = spawn()
+        fourth_child = _Child(proc=fourth, token="")
+        sup, serving, generation = make_sup()
+        sup._lock._script = lander(
+            sup, fourth_child, fence=True)
+        run_tick(sup, generation)
+        assert serving.poll() is None
+        assert fourth.poll() is None, (
+            "manual-start owner tick reaped beside a "
+            "moved generation fence")
+        # Serving face: a confirm-only candidate
+        # promoted into the reported child slot is
+        # never reaped by this tick.
+        promoted = spawn()
+        promoted_child = _Child(proc=promoted, token="")
+        sup, serving, generation = make_sup()
+        sup._lock._script = lander(
+            sup, promoted_child, promote=True)
+        run_tick(sup, generation)
+        assert serving.poll() is None
+        assert promoted.poll() is None, (
+            "manual-start owner tick reaped the "
+            "reported child")
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow.
+        sixth = spawn()
+        sixth_child = _Child(proc=sixth, token="")
+        verdict_failures[sixth.pid] = [
+            _ConfirmKill(
+                "injected confirm interruption"), 1]
+        sup, serving, generation = make_sup()
+        sup._lock._script = lander(sup, sixth_child)
+        with pytest.raises(_ConfirmKill):
+            run_tick(sup, generation)
+        verdict_failures.clear()
+        assert serving.poll() is None
+        assert sixth.poll() is None, (
+            "manual-start owner tick reaped over a "
+            "confirm interruption")
+    finally:
+        verdict_failures.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            # Assertions are done and every proc is
+            # dead above; clear the hand-built
+            # registries so stop() does not sit out
+            # a drain over a corpse per face.
+            with contextlib.suppress(Exception), sup._lock:
+                sup._child = None
+                sup._survivors = []
+                sup._monitor = None
+                sup._state = SupervisorState.STOPPED
+            with contextlib.suppress(Exception):
+                sup.stop()
