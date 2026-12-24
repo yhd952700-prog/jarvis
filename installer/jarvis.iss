@@ -4304,6 +4304,26 @@ begin
       '\\SayMore') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\\SIL\Bloom') or
+    { 圣经研读工具数据根精确同拒（第二百六十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Logos（Logos 程序、Data
+      资源库与索引）、%LOCALAPPDATA%\Verbum
+      （Verbum 程序、Data 资源库与索引）、
+      %LOCALAPPDATA%\Accordance（Accordance
+      Preferences 偏好与设置）与 %APPDATA%\The Word
+      （theWord 用户模块与 config 配置）本身三面
+      零覆盖——卸载递归删连带删资源库、偏好与
+      用户模块，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Logos') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Verbum') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Accordance') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\The Word') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6808,6 +6828,26 @@ begin
       '\\SayMore') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\\SIL\Bloom') or
+    { 圣经研读工具数据根精确同拒（第二百六十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Logos（Logos 程序、Data
+      资源库与索引）、%LOCALAPPDATA%\Verbum
+      （Verbum 程序、Data 资源库与索引）、
+      %LOCALAPPDATA%\Accordance（Accordance
+      Preferences 偏好与设置）与 %APPDATA%\The Word
+      （theWord 用户模块与 config 配置）本身三面
+      零覆盖——卸载递归删连带删资源库、偏好与
+      用户模块，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Logos') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Verbum') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\\Accordance') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\The Word') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

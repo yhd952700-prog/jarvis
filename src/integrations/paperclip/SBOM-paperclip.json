@@ -5068,6 +5068,29 @@
           "wiring_status": "wired default on: business card judgement"
     },
     {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated intel-decision verdict)",
+      "jarvis_path": "src/dual_engine/intel_decision_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_decision_judgement.py",
+        "sidecar/src/intel-decision-judgement.ts",
+        "src/intelligence/decision.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 266th batch A (2026-12-24): intel-decision verdicts (forecast_decision_gate sample/confidence/basis reasons and sensitive-action flag, score_options explicit-weight MCDA scoring and ranking, risk_signals threshold direction and sample probability notes, opportunity_cards dedupe outcome/staleness/relevance order, approval_required always True, executed/contacted_anyone always False) moved to TS sole authority sidecar/src/intel-decision-judgement.ts (IPC intel.decision, real Space envelope with global_legacy for invalid claims); Python judgement in src/intelligence/decision.py deleted, adapter probes in old order and extracts typed facts only (outcome enums, numeric values, comparison/truthiness booleans, probe error stages, codepoints, indices), space/action/option id/criterion/signal name/title/source text and exception text never cross IPC and are refilled locally, _common coercion/datetime parsing and arithmetic/equality and ordering comparison probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-decision-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intelligence/decision.py"
+      ],
+      "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
               "dependencies_introduced": [],
               "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated life-trips verdict)",
               "jarvis_path": "src/dual_engine/life_trips_judgement.py",

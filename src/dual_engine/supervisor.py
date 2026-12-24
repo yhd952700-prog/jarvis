@@ -11678,20 +11678,77 @@ class SidecarSupervisor:
         # state / emergency fence that moved meanwhile
         # is the superseding actor's ownership, never
         # a reason to keep this monitor reaping
-        # beside it. Held candidates cannot revive
-        # between the reads: a dead candidate's tree
-        # cannot spawn, and its pump handles were
-        # fixed before it could stand in the
-        # registry. BaseException propagates.
+        # beside it. BaseException propagates.
+        # Held-candidate confirm (266B): 212B-265B
+        # confirmed the group, signal pre-pin,
+        # capture-success, descendant verdict,
+        # survivors-all-dead registry and held,
+        # fully-stopped registry and held, startup
+        # registry and held, this verdict's
+        # registry, cleanup and orphan handoff
+        # retire gates, successor, monitor FAILED
+        # orphan, monitor cleanup+STOPPED, monitor
+        # FAILED cleanup landing, blocked resume,
+        # cleanup landing confirm window, orphan
+        # aux, cleanup still-owed, stop still-owed,
+        # monitor loop-top retire, cleanup handoff
+        # terminal, monitor death, spawn-abort,
+        # stop clean, cleanup monitor start, orphan
+        # reaper start, orphan reap pass,
+        # supervised-tree capture pass,
+        # blocked-survivor reap pass, stop
+        # early-return, interrupted-stop terminal,
+        # interrupted-install terminal, stop reap
+        # tick, manual-start owner tick,
+        # probe-health reap tick, restart owner
+        # tick, restart spawn-failure survivor,
+        # signal-pass descendant, survivor-prune,
+        # containment-clear, install-fence,
+        # containment-stand, wait group-dead,
+        # shutdown drain graceful and sweep,
+        # restart entry sweep, promotion, stop
+        # prune held, capture loop exit, kill-child
+        # and status orphaned clean candidates, but
+        # the 219B second registry read above
+        # judged only the candidates that read
+        # alone showed: a held candidate was never
+        # re-judged. A dead candidate's tree cannot
+        # spawn, yet descendant capture
+        # registration runs concurrently on its own
+        # lock (cadence loop, verdict refresh,
+        # pre-signal capture), so a live setsid
+        # descendant could register in a held dead
+        # candidate's captured set after the first
+        # verdict answered no-standing and before
+        # the monitor's clean answer landed; the
+        # confirm read excluded that candidate as
+        # held and this verdict read no-standing
+        # beside the live descendant, so both
+        # monitor call sites returned over the
+        # budget-exhausted FAILED truth and the
+        # descendant stood owned by nobody (the
+        # 263B/264B/265B held shape). A clean
+        # candidate confirms with a second verdict
+        # on the held candidates too, judging only
+        # the confirm-only descendants and new
+        # candidates that read alone shows, with
+        # the fence above re-checked first: a
+        # proven live confirm-only descendant reads
+        # standing, a failed confirm verdict is
+        # doubt and reads standing on the 176B
+        # terms, and a dead or reused-pid
+        # confirm-only entry doubts nothing, so the
+        # monitor still retires once the tree is
+        # truly dead and an innocent reused pid is
+        # never signalled. BaseException
+        # propagates.
         with self._lock:
             if generation != self._generation \
                     or self._state is not SupervisorState.FAILED \
                     or self._emergency_stopped:
                 return False
             confirm = list(self._survivors)
-        held = {id(c) for c in survivors}
-        return self._any_survivor_standing(
-            c for c in confirm if id(c) not in held)
+        return self._any_survivor_standing(confirm)
 
     def _land_failed_monitor_owned(self, generation: int) -> None:
         """Land FAILED from the monitor, owner before notify (129B).

@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _intel_decision_ts_core(monkeypatch):
+    """Intel decision judgement sole authority
+    is the TS core (dual266 A): inject the explicit
+    resident test transport so intel-decision
+    tests judge through
+    sidecar/src/intel-decision-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.intel_decision_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _life_trips_ts_core(monkeypatch):
     """Life trips judgement sole authority
     is the TS core (dual265 A): inject the explicit

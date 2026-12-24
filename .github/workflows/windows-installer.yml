@@ -382,12 +382,15 @@ jobs:
                 if ($r.status -ne 'PASS') { Write-Host "::error::lifecycle $($r.id) $($r.status): $($r.note)" }
               }
             }
-            $logDir = "$env:RUNNER_TEMP\jarvis-lifecycle\JarvisData\logs"
-            if (Test-Path $logDir) {
-              foreach ($f in Get-ChildItem $logDir -Filter '*.log' -File -ErrorAction SilentlyContinue) {
-                $tail = (Get-Content $f.FullName -Tail 25 -Encoding UTF8 -ErrorAction SilentlyContinue) -join '%0A'
-                if ($tail) { Write-Host "::error::bootlog $($f.Name) tail:%0A$tail" }
-              }
+            foreach ($logDir in @("$env:RUNNER_TEMP\jarvis-lifecycle\JarvisData\logs",
+                                  "$env:LOCALAPPDATA\Jarvis\data\logs",
+                                  "$env:RUNNER_TEMP\jarvis-lifecycle\Jarvis\logs")) {
+              if (Test-Path $logDir) {
+                foreach ($f in Get-ChildItem $logDir -Filter '*.log' -File -ErrorAction SilentlyContinue) {
+                  $tail = (Get-Content $f.FullName -Tail 25 -Encoding UTF8 -ErrorAction SilentlyContinue) -join '%0A'
+                  if ($tail) { Write-Host "::error::bootlog $logDir\$($f.Name) tail:%0A$tail" }
+                }
+              } else { Write-Host "::error::bootlog dir absent: $logDir" }
             }
             throw "Install lifecycle E2E failed (exit $LASTEXITCODE)"
           }

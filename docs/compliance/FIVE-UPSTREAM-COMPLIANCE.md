@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c5df9a2e96b79eef28d8faec93a54cfb`, 190292 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `cf7d016119b45ac4294e1a52e1457de8`, 190905 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/intel-decision-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC intel.decision
+  under the caller Space envelope (invalid claim
+  under global_legacy; payload
+  space_id/intel_decision_space_id cross-space claim
+  refused); JARVIS intel-decision-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/life-trips-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5444,7 +5456,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `fa28190fb2399360ff41ed2d1630bac1`, 477051 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e3256b66e22982c8eafa82450c648026`, 479270 bytes, verbatim)
 
 ````json
 {
@@ -10515,6 +10527,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated intel-decision verdict)",
+      "jarvis_path": "src/dual_engine/intel_decision_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_decision_judgement.py",
+        "sidecar/src/intel-decision-judgement.ts",
+        "src/intelligence/decision.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 266th batch A (2026-12-24): intel-decision verdicts (forecast_decision_gate sample/confidence/basis reasons and sensitive-action flag, score_options explicit-weight MCDA scoring and ranking, risk_signals threshold direction and sample probability notes, opportunity_cards dedupe outcome/staleness/relevance order, approval_required always True, executed/contacted_anyone always False) moved to TS sole authority sidecar/src/intel-decision-judgement.ts (IPC intel.decision, real Space envelope with global_legacy for invalid claims); Python judgement in src/intelligence/decision.py deleted, adapter probes in old order and extracts typed facts only (outcome enums, numeric values, comparison/truthiness booleans, probe error stages, codepoints, indices), space/action/option id/criterion/signal name/title/source text and exception text never cross IPC and are refilled locally, _common coercion/datetime parsing and arithmetic/equality and ordering comparison probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-decision-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intelligence/decision.py"
+      ],
+      "wiring_status": "wired default on: intel-decision judgement"
     },
     {
               "dependencies_introduced": [],

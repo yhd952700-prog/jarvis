@@ -1894,6 +1894,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 收藏集，再无恢复。
   # 精确相等即拒；专用子目录（Praat\JarvisData）
   # 与普通同名目录照常放行。
+  # 圣经研读工具数据根精确同拒（第二百六十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 265C 拒语言学田野调查工具数据根，但圣经研读
+  # 工具数据根 %LOCALAPPDATA%\Logos（Logos 程序、
+  # Data 资源库与索引）、%LOCALAPPDATA%\Verbum
+  # （Verbum 程序、Data 资源库与索引）、
+  # %LOCALAPPDATA%\Accordance（Accordance
+  # Preferences 偏好与设置）与 %APPDATA%\The Word
+  # （theWord 用户模块与 config 配置）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删资源库、偏好与用户
+  # 模块，再无恢复。
+  # 精确相等即拒；专用子目录（Logos\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2410,7 +2424,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Praat" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "SIL\FieldWorks" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SayMore" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SIL\Bloom" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SIL\Bloom" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Logos" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Verbum" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Accordance" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "The Word" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -4352,6 +4370,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 收藏集，再无恢复。
   # 精确相等即拒；专用子目录（Praat\JarvisData）
   # 与普通同名目录照常放行。
+  # 圣经研读工具数据根精确同拒（第二百六十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 265C 拒语言学田野调查工具数据根，但圣经研读
+  # 工具数据根 %LOCALAPPDATA%\Logos（Logos 程序、
+  # Data 资源库与索引）、%LOCALAPPDATA%\Verbum
+  # （Verbum 程序、Data 资源库与索引）、
+  # %LOCALAPPDATA%\Accordance（Accordance
+  # Preferences 偏好与设置）与 %APPDATA%\The Word
+  # （theWord 用户模块与 config 配置）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删资源库、偏好与用户
+  # 模块，再无恢复。
+  # 精确相等即拒；专用子目录（Logos\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4868,7 +4900,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Praat" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "SIL\FieldWorks" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SayMore" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SIL\Bloom" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SIL\Bloom" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Logos" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Verbum" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Accordance" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "The Word" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

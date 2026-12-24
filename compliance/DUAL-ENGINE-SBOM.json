@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/intelligence/decision.py Python judgement deleted (intel-decision verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, space/action/option id/criterion/signal name/title/source text and exception text never cross IPC, _common coercion/datetime parsing and arithmetic/equality and ordering comparison probes stay Python probe work, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-intel-decision-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS intel-decision judgement preserved (forecast_decision_gate sample/confidence/basis reasons and sensitive-action flag, score_options explicit-weight MCDA scoring and ranking, risk_signals threshold direction and sample probability notes, opportunity_cards dedupe outcome/staleness/relevance order, approval_required always True, executed/contacted_anyone always False, old probe order; _common coercion/datetime parsing and arithmetic/equality and ordering comparison probes stay Python probe work).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/intel-decision-judgement.ts (IPC intel.decision; Python adapter src/dual_engine/intel_decision_judgement.py + src/intelligence/decision.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-intel-decision-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
     "delete_old": "src/data_ops/anomaly_rules.py Python judgement deleted (anomaly-rule verdicts moved to TS sole authority; adapter probes in old order staged and extracts typed facts only, space/metric text never cross IPC, JSON cooldown ledger execution stays in Python, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

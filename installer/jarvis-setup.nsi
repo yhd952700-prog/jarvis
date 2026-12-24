@@ -2350,6 +2350,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\SIL\Bloom"
     StrCpy $R0 1
   ${EndIf}
+  ; 圣经研读工具数据根精确同拒（第二百六十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\Logos（Logos 程序、Data 资源库与索引）、
+  ; $R4\Verbum（Verbum 程序、Data 资源库与索引）、
+  ; $R4\Accordance（Accordance Preferences 偏好
+  ; 与设置）与 $R3\The Word（theWord 用户模块与
+  ; config 配置）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删资源库、偏好与用户模块，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R4\Logos"
+  ${OrIf} ${DIR} == "$R4\Verbum"
+  ${OrIf} ${DIR} == "$R4\Accordance"
+  ${OrIf} ${DIR} == "$R3\The Word"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"
