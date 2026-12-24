@@ -3426,6 +3426,35 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/gateway/events.py Python judgement deleted (signal_kind prefix kind/fallback, coalesce_signals merge/append); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-signal-coalesce-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS signal coalesce judgement preserved (old-order str/or, prefix startswith, split/strip/all and kind/space equality probes, typed facts only; event type/head/space id/seq local, verdict before return).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/signal-coalesce-judgement.ts (IPC ops.signal_coalesce; Python adapter src/dual_engine/signal_coalesce_judgement.py + src/gateway/events.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-signal-coalesce-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/kernels/_registry.py Python judgement deleted (get_entry found/missing, _read_private present/absent); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-kernels-registry-lookup-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS kernels registry lookup judgement preserved (old-order dict hash/eq and getattr probes, present fact only; name/entry/private value local, verdict before return).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/kernels-registry-lookup-judgement.ts (IPC ops.kernels_registry_lookup; Python adapter src/dual_engine/kernels_registry_lookup_judgement.py + src/kernels/_registry.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-kernels-registry-lookup-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },    {
       "delete_old": "src/kernels/_base.py Python judgement deleted (initialize/shutdown target state per action); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

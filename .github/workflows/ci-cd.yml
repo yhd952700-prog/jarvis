@@ -89,16 +89,53 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - name: Run security tests
         run: python -m pytest tests/ -v --tb=short -m security
-      - name: Run bandit
-        # bandit 不在 uv.lock：钉版隔离运行（与 ci.yml 门禁同版）。
+      # 与 ci.yml security job 同硬度（2026-12-24 对齐）：Bandit HIGH 硬门 +
+      # pip-audit 锁版集合硬门 + Gitleaks 硬门。旧写法 `-f sarif || true`
+      # 双重失效：bandit 1.9.4 无 sarif formatter（实测 exit 2），|| true 又把
+      # 失败吞成绿——该步从未真扫过。改 ci.yml 同款 JSON + artifact。
+      - name: Bandit security gate (HIGH only, blocking)
         run: |
-          uv tool run --from "bandit==1.9.4" bandit -r src/ -f sarif -o bandit-results.sarif || true
-      - name: Upload security report
-        if: hashFiles('bandit-results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4
+          uv tool run --from "bandit==1.9.4" bandit -r src/ --severity-level high -f json -o bandit-results.json
+      - name: Upload Bandit Results
+        if: always()
+        uses: actions/upload-artifact@v7
         with:
-          sarif_file: bandit-results.sarif
-          category: bandit
+          name: bandit-results
+          path: bandit-results.json
+          if-no-files-found: ignore
+      - name: Run pip-audit (dependency CVE scan, locked set)
+        run: |
+          uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/audit-requirements.txt
+          uv tool run --from "pip-audit==2.10.1" pip-audit -r /tmp/audit-requirements.txt \
+            --no-deps --disable-pip --progress-spinner off \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 \
+            --ignore-vuln CVE-2026-137940 \
+            | tee pip-audit-results.txt
+      - name: Upload pip-audit Results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pip-audit-results
+          path: pip-audit-results.txt
+          if-no-files-found: ignore
+      - name: Install Gitleaks (pinned)
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz | tar -xz gitleaks
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: Gitleaks secret scan (blocking, baseline-registered)
+        run: |
+          gitleaks detect --no-git --redact --config .gitleaks.toml \
+            --baseline-path .gitleaks-baseline.json \
+            --report-format json --report-path gitleaks-results.json
+      - name: Upload Gitleaks Results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gitleaks-results
+          path: gitleaks-results.json
+          if-no-files-found: ignore
 
   build:
     needs: [test, security]
@@ -130,11 +167,13 @@ jobs:
       - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if a required upstream did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
+        if: always()
         uses: ./.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
           upstream-result: ${{ needs.test.result }}
       - name: CRITICAL-5 gate watchdog (security)
+        if: always()
         uses: ./.github/actions/ci-gate-watchdog
         with:
           upstream-name: security
@@ -210,11 +249,13 @@ jobs:
       # 原先只有 test 一步且漏传 upstream-result（空值恒判红、本 job
       # 永不可能绿），security 更无 watchdog（红了只会静默放行）。
       - name: CRITICAL-5 gate watchdog (test)
+        if: always()
         uses: ./.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
           upstream-result: ${{ needs.test.result }}
       - name: CRITICAL-5 gate watchdog (security)
+        if: always()
         uses: ./.github/actions/ci-gate-watchdog
         with:
           upstream-name: security
@@ -298,6 +339,7 @@ jobs:
       - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'build' job did not succeed.
       - name: CRITICAL-5 gate watchdog (build)
+        if: always()
         uses: ./.github/actions/ci-gate-watchdog
         with:
           upstream-name: build
@@ -325,6 +367,7 @@ jobs:
       - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'deploy-staging' job did not succeed.
       - name: CRITICAL-5 gate watchdog (deploy-staging)
+        if: always()
         uses: ./.github/actions/ci-gate-watchdog
         with:
           upstream-name: deploy-staging

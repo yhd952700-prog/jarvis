@@ -16,6 +16,7 @@ import {
 } from "./transcript-follow";
 import { EmptyState } from "./state-island";
 import { VirtualRows } from "./virtual-list";
+import { CopyIcon, ReactIcon, ReplyIcon, SaveIcon } from "./icons";
 
 export interface IslandEmployee {
   id: string; name: string; role: string; dept: string;
@@ -224,11 +225,11 @@ function MsgActions({ index, bridge }: { index: number; bridge: Bridge }) {
   return (
     <div className={"msg-acts" + (react ? " open" : "")}>
       <span className="msg-acts-bar">
-      <button type="button" title="回复" aria-label="回复这条消息" onClick={() => act("reply")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 7 7v3"/></svg></button>
-      <button type="button" title="复制" aria-label="复制这条消息" onClick={() => act("copy")}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
-      <button type="button" title="保存" aria-label="保存这条消息" onClick={() => act("save")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m6.5 10.5 5.5 5.5 5.5-5.5"/><path d="M4 20h16"/></svg></button>
+      <button type="button" title="回复" aria-label="回复这条消息" onClick={() => act("reply")}><ReplyIcon /></button>
+      <button type="button" title="复制" aria-label="复制这条消息" onClick={() => act("copy")}><CopyIcon /></button>
+      <button type="button" title="保存" aria-label="保存这条消息" onClick={() => act("save")}><SaveIcon /></button>
       <button type="button" title="表情" aria-label="给这条消息加表情" aria-expanded={react}
-        onClick={() => { setReact(!react); setFull(false); }}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg></button>
+        onClick={() => { setReact(!react); setFull(false); }}><ReactIcon /></button>
       {react && (
         <span className="msg-react-pick">
           {["👍", "❤️", "😂", "🎉"].map((em) => (

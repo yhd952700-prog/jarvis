@@ -523,7 +523,7 @@ _AUDIT_DB_PATH_EVIDENCE = (
     "src/kernels/audit/__init__.py:616",
     "docker-compose.prod.yml:75",
     "infra/staging/docker-compose.yml:59",
-    ".github/workflows/ci.yml:450",
+    ".github/workflows/ci.yml:533",
 )
 
 

@@ -12,7 +12,10 @@ Docker / a real Ubuntu CI run, by statically scanning the workflow files:
                    (a) the job's `if:` must contain `always()` so it still
                        runs when an upstream failed (instead of being skipped);
                    (b) a watchdog step (uses .../ci-gate-watchdog) must exist
-                       for EACH upstream, asserting `needs.<up>.result == success`.
+                       for EACH upstream, asserting `needs.<up>.result == success`;
+                   (c) every watchdog step carries step-level `if: always()`
+                       (scan/test gates run checks first, watchdog last, so a
+                       red upstream yields scan evidence AND a red verdict).
                  Any `needs:` job violating (a) or (b) is reported as UNCOVERED.
                  This is a DYNAMIC scan of `.github/workflows/*.yml` -- there is
                  NO hard-coded job whitelist, so a newly added `needs:` job that
@@ -315,7 +318,22 @@ for wf in WORKFLOWS:
                             f"WIRING: {wf_rel}:{job_name} watchdog for '{upstream}' "
                             f"does not reference needs.{upstream}.result (got {result_ref!r})"
                         )
-        if always_ok and not missing:
+        # (c) every watchdog STEP must itself carry if: always() -- since
+        # 2026-12-24 scan/test gate jobs run their checks FIRST and the
+        # watchdog LAST (so a red upstream no longer skips the scans and
+        # destroys the evidence); without step-level always() a failing
+        # scan step would skip the watchdog and the CRITICAL-5 verdict
+        # would never be recorded explicitly.
+        step_always_ok = all(
+            "always()" in str(s.get("if", "")) for s in watchdog_steps
+        )
+        if watchdog_steps and not step_always_ok:
+            failures.append(
+                f"WIRING: {wf_rel}:{job_name} watchdog step(s) lack "
+                f"step-level if: always() -> a failing earlier step would "
+                f"skip the CRITICAL-5 verdict"
+            )
+        if always_ok and not missing and step_always_ok:
             covered += 1
             print(f"  OK  {wf_rel}:{job_name} -> watchdog for {upstreams}")
 

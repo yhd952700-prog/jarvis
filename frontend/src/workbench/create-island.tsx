@@ -81,17 +81,20 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       setBusy(false);
     }
   }
-  // Identity three-way selector: always visible at the top of the
-  // dialog AND inside the 身份组织 group, so wherever Hughes looks
-  // the CEO/空间负责人/成员 buttons are there to click — never
-  // text-only inside the fold (Hughes screenshot 2026-12-22).
-  const identitySeg = (
+  // Identity at the top of the dialog (beauty audit P0 2026-12-24,
+  // Hughes 2026-12-23 approved): the first Bot is CEO-only, so no
+  // selector bar — one light line says it all. Later creations get
+  // a compact segmented control (空间负责人/成员, CEO 已有 noted),
+  // visually lighter than the confirm button. Identity logic and
+  // defaults are unchanged.
+  const identitySeg = first ? (
+    <p className="jc-ceo-line" role="status">
+      第一位是 CEO，管全部空间，向你汇报。</p>
+  ) : (
     <>
-      <p className="field-hint">
-        {first ? "第一位是 CEO" : "CEO 已有，选空间负责人或成员"}</p>
+      <p className="field-hint">CEO 已有，选空间负责人或成员</p>
       <div className="jc-identity-seg" role="radiogroup" aria-label="身份">
-        {(first ? [["chief", "CEO"]] as const
-          : [["lead", "空间负责人"], ["member", "成员"]] as const).map(
+        {([["lead", "空间负责人"], ["member", "成员"]] as const).map(
           ([v, label]) => (
             <button key={v} type="button" role="radio"
               aria-checked={adv.identity === v}
@@ -99,6 +102,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
               onClick={() => setIdentity(v)}>{label}</button>
           ))}
       </div>
+      <p className="field-hint" role="status">{IDENTITY_HINT[adv.identity]}</p>
     </>
   );
   return (
@@ -107,14 +111,17 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       aria-label={first ? "创建第一位员工" : "创建一位 AI 员工"}>
       <button type="button" className="modal-close" aria-label="关闭"
         onClick={() => bridge.onClose()}>×</button>
+      <div className="jc-create-scroll">
       <h3>{first ? "创建第一位员工" : "创建一位 AI 员工"}</h3>
       {identitySeg}
-      <p className="field-hint" role="status">{IDENTITY_HINT[adv.identity]}</p>
       <FormField label="名字" htmlFor="fName">
-        <input id="fName" value={name} placeholder="例如：小秘"
-          onChange={(e) => setName(e.target.value)} />
+        <span className="jc-name-wrap">
+          <input id="fName" value={name} placeholder="例如：小秘"
+            onChange={(e) => setName(e.target.value)} />
+          <button type="button" className="jc-name-random"
+            onClick={() => setName(bridge.suggestName())}>随机名字</button>
+        </span>
       </FormField>
-      <button type="button" className="chip chip-right" onClick={() => setName(bridge.suggestName())}>随机名字</button>
       <FormField label="一句话职责" htmlFor="fDesc" error={err || undefined}>
         <input id="fDesc" value={desc} placeholder="例如：帮我处理客户询盘和报价"
           aria-invalid={err ? true : undefined}
@@ -235,9 +242,11 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
         <p className="field-hint jc-create-hint" id="jcCreateHint" role="status">
           还差{missing.join("和")}，填好就能确认创建。</p>
       )}
+      </div>
       <div className="modal-foot">
         <button type="button" className="btn-g" onClick={() => bridge.onClose()}>取消</button>
-        <button type="button" className="btn-p" disabled={!valid || busy}
+        <button type="button" className={"btn-p" + (busy ? " busy" : "")}
+          disabled={!valid || busy}
           aria-describedby={!valid ? "jcCreateHint" : undefined}
           onClick={() => void confirm()}>
           {busy ? "创建中…" : "确认创建"}

@@ -2664,7 +2664,49 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Siglos Karaoke Professional" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Doblon\Siglos Karaoke Professional" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Siglos Karaoke Player" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Karaoke Video Creator" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Karaoke Video Creator" }),
+  # 占星软件数据根精确同拒（第二百八十批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：279C 拒卡拉OK
+  # 软件数据根，但占星软件数据根
+  # %APPDATA%\Astrolabe\SolarFireX
+  # （漫游星盘档案）、
+  # %LOCALAPPDATA%\Astrolabe\SolarFireX
+  # （本地星盘档案）、
+  # %LOCALAPPDATA%\TimePassages
+  # （日志与崩溃转储）与
+  # %LOCALAPPDATA%\HorosaDesktop
+  # （桌面运行时数据）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删星盘档案、设置、日志与运行时数据，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （SolarFireX\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Astrolabe\SolarFireX" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Astrolabe\SolarFireX" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "TimePassages" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "HorosaDesktop" }),
+  # 天文馆星图软件数据根精确同拒（第二百八十一批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：280C 拒占星
+  # 软件数据根，但天文馆星图软件数据根
+  # %LOCALAPPDATA%\Simulation Curriculum\Starry Night Prefs
+  # （Starry Night 7 Sky Data 覆写与偏好）、
+  # %LOCALAPPDATA%\Simulation Curriculum\Starry Night 8 Prefs
+  # （Starry Night 8 Sky Data 覆写与偏好）、
+  # %LOCALAPPDATA%\skychart
+  # （Cartes du Ciel 配置与数据库）与
+  # %APPDATA%\Knightware\Deep-Sky Planner 9
+  # （应用数据与轨道根数）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删 Sky Data、偏好、配置、数据库与
+  # 观测数据，再无恢复。精确相等即拒；专用子目录
+  # （skychart\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Simulation Curriculum\Starry Night Prefs" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Simulation Curriculum\Starry Night 8 Prefs" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "skychart" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Knightware\Deep-Sky Planner 9" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5376,7 +5418,49 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Siglos Karaoke Professional" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Doblon\Siglos Karaoke Professional" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Siglos Karaoke Player" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Karaoke Video Creator" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Karaoke Video Creator" }),
+  # 占星软件数据根精确同拒（第二百八十批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：279C 拒卡拉OK
+  # 软件数据根，但占星软件数据根
+  # %APPDATA%\Astrolabe\SolarFireX
+  # （漫游星盘档案）、
+  # %LOCALAPPDATA%\Astrolabe\SolarFireX
+  # （本地星盘档案）、
+  # %LOCALAPPDATA%\TimePassages
+  # （日志与崩溃转储）与
+  # %LOCALAPPDATA%\HorosaDesktop
+  # （桌面运行时数据）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删星盘档案、设置、日志与运行时数据，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （SolarFireX\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Astrolabe\SolarFireX" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Astrolabe\SolarFireX" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "TimePassages" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "HorosaDesktop" }),
+  # 天文馆星图软件数据根精确同拒（第二百八十一批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：280C 拒占星
+  # 软件数据根，但天文馆星图软件数据根
+  # %LOCALAPPDATA%\Simulation Curriculum\Starry Night Prefs
+  # （Starry Night 7 Sky Data 覆写与偏好）、
+  # %LOCALAPPDATA%\Simulation Curriculum\Starry Night 8 Prefs
+  # （Starry Night 8 Sky Data 覆写与偏好）、
+  # %LOCALAPPDATA%\skychart
+  # （Cartes du Ciel 配置与数据库）与
+  # %APPDATA%\Knightware\Deep-Sky Planner 9
+  # （应用数据与轨道根数）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删 Sky Data、偏好、配置、数据库与
+  # 观测数据，再无恢复。精确相等即拒；专用子目录
+  # （skychart\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Simulation Curriculum\Starry Night Prefs" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Simulation Curriculum\Starry Night 8 Prefs" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "skychart" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Knightware\Deep-Sky Planner 9" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

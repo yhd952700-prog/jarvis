@@ -2728,6 +2728,11 @@ class SidecarSupervisor:
                 held_candidates = [
                     self._child, self._spawning_child,
                     *self._survivors]
+                held_sets = {
+                    id(c): frozenset(
+                        self._descendant_snapshot(c.proc))
+                    for c in held_candidates
+                    if c is not None}
                 held_generation = self._generation
                 held_state = self._state
                 monitor_alive = (
@@ -2821,12 +2826,87 @@ class SidecarSupervisor:
                 # to land FAILED beside it, and the
                 # RUNNING serving face above is no
                 # clean candidate and is never reaped
-                # by this landing. Held candidates
-                # cannot revive between the reads: a
-                # dead candidate's tree cannot spawn,
-                # and its pump handles were fixed
-                # before it could stand in any of
-                # these slots. BaseException
+                # by this landing.
+                # BaseException propagates.
+                # Held-candidate confirm (281B):
+                # 212B-280B confirmed the group, signal
+                # pre-pin, capture-success, descendant
+                # verdict, survivors-all-dead /
+                # fully-stopped / startup /
+                # failed-orphan registry and held
+                # (263B-266B), cleanup handoff retire /
+                # still-owed / terminal registry and
+                # held (267B/268B/270B), stop
+                # still-owed registry and held (269B),
+                # orphan handoff retire / aux registry
+                # and held (271B/272B), cleanup
+                # monitor start and orphan reaper
+                # start registry and held
+                # (273B/274B), orphan reap pass
+                # registry and held (275B), stop clean
+                # landing registry and held (276B),
+                # supervised-tree capture pass
+                # registry and held (277B),
+                # blocked-survivor reap registry and
+                # held (278B), stop early-return
+                # registry and held (279B),
+                # interrupted-stop terminal registry
+                # and held (280B), successor, monitor
+                # faces, blocked resume, cleanup
+                # landing confirm window, this gate's
+                # registry, owner ticks, restart
+                # spawn-failure, signal-pass
+                # descendant, survivor-prune,
+                # containment clear / stand,
+                # install-fence, wait group-dead,
+                # shutdown drain, restart entry sweep,
+                # promotion, stop prune held, capture
+                # loop exit, kill-child and status
+                # orphaned clean candidates, but the
+                # 243B second registry read above
+                # judged only the candidates that read
+                # alone showed: a held candidate was
+                # excluded by the held set, on the
+                # premise a dead candidate cannot
+                # revive. A dead candidate's tree
+                # cannot spawn, yet descendant capture
+                # registration runs concurrently on its
+                # own lock (cadence loop, verdict
+                # refresh, pre-signal capture), so a
+                # live setsid descendant could register
+                # in a held dead candidate's captured
+                # set after the first verdict answered
+                # no standing and before the terminal
+                # re-raise landed; the confirm read
+                # excluded that candidate as held, the
+                # interruption re-raised as an
+                # already-landed clean truth, and the
+                # descendant stood ownerless under the
+                # landed truth (the 263B-280B held
+                # shape). A clean candidate confirms
+                # with a second standing verdict on all
+                # confirm candidates, held included,
+                # judging only the confirm-only
+                # candidates and the held candidates
+                # whose captured set gained entries
+                # since the pre-verdict snapshot (an
+                # unchanged held tree was just
+                # measured; the normal terminal
+                # install does not land FAILED twice),
+                # with the generation / state /
+                # live-monitor fence above re-checked
+                # and the RUNNING serving face never a
+                # clean candidate: a proven live late
+                # descendant takes the FAILED +
+                # cleanup landing below instead of the
+                # terminal re-raise, a failed confirm
+                # verdict is doubt and reads standing
+                # on the 176B/178B terms, and a dead
+                # or reused-pid late entry doubts
+                # nothing, so the terminal re-raise
+                # still lands once the tree is truly
+                # dead and an innocent reused pid is
+                # never signalled. BaseException
                 # propagates.
                 with self._lock:
                     if (held_generation
@@ -2840,13 +2920,23 @@ class SidecarSupervisor:
                         self._child,
                         self._spawning_child,
                         *self._survivors]
-                held = {
-                    id(c) for c in held_candidates
-                    if c is not None}
-                if not self._any_survivor_standing(
-                        c for c in confirm
-                        if c is not None
-                        and id(c) not in held):
+                judged: set[int] = set()
+                standing = False
+                for candidate in confirm:
+                    if candidate is None \
+                            or id(candidate) in judged:
+                        continue
+                    judged.add(id(candidate))
+                    if id(candidate) in held_sets \
+                            and frozenset(
+                                self._descendant_snapshot(
+                                    candidate.proc)) \
+                            == held_sets[id(candidate)]:
+                        continue
+                    if self._survivor_standing(candidate):
+                        standing = True
+                        break
+                if not standing:
                     raise
             elif landed:
                 raise
@@ -3556,6 +3646,11 @@ class SidecarSupervisor:
                 held_candidates = [
                     self._child, self._spawning_child,
                     *self._survivors]
+                held_sets = {
+                    id(c): frozenset(
+                        self._descendant_snapshot(c.proc))
+                    for c in held_candidates
+                    if c is not None}
                 generation = self._generation
                 terminal_candidate = (
                     self._state is SupervisorState.STOPPED
@@ -3628,13 +3723,84 @@ class SidecarSupervisor:
                 # STOPPED / live-monitor fence that
                 # moved meanwhile is the superseding
                 # actor's ownership, never a reason to
-                # land FAILED beside it. Held
-                # candidates cannot revive between
-                # the reads: a dead candidate's tree
-                # cannot spawn, and its pump handles
-                # were fixed before it could stand in
-                # any of these slots. BaseException
-                # propagates.
+                # land FAILED beside it.
+                # BaseException propagates.
+                # Held-candidate confirm (280B):
+                # 212B-279B confirmed the group, signal
+                # pre-pin, capture-success, descendant
+                # verdict, survivors-all-dead /
+                # fully-stopped / startup /
+                # failed-orphan registry and held
+                # (263B-266B), cleanup handoff retire /
+                # still-owed / terminal registry and
+                # held (267B/268B/270B), stop
+                # still-owed registry and held (269B),
+                # orphan handoff retire / aux registry
+                # and held (271B/272B), cleanup
+                # monitor start and orphan reaper
+                # start registry and held
+                # (273B/274B), orphan reap pass
+                # registry and held (275B), stop clean
+                # landing registry and held (276B),
+                # supervised-tree capture pass
+                # registry and held (277B),
+                # blocked-survivor reap registry and
+                # held (278B), stop early-return
+                # registry and held (279B), successor,
+                # monitor faces, blocked resume,
+                # cleanup landing confirm window, this
+                # gate's registry, interrupted-install
+                # twin, owner ticks, restart
+                # spawn-failure, signal-pass
+                # descendant, survivor-prune,
+                # containment clear / stand,
+                # install-fence, wait group-dead,
+                # shutdown drain, restart entry sweep,
+                # promotion, stop prune held, capture
+                # loop exit, kill-child and status
+                # orphaned clean candidates, but the
+                # 242B second registry read above
+                # judged only the candidates that read
+                # alone showed: a held candidate was
+                # excluded by the held set, on the
+                # premise a dead candidate cannot
+                # revive. A dead candidate's tree
+                # cannot spawn, yet descendant capture
+                # registration runs concurrently on its
+                # own lock (cadence loop, verdict
+                # refresh, pre-signal capture), so a
+                # live setsid descendant could register
+                # in a held dead candidate's captured
+                # set after the first verdict answered
+                # no standing and before the terminal
+                # re-raise landed; the confirm read
+                # excluded that candidate as held, the
+                # interruption re-raised as a completed
+                # clean stop, and the descendant stood
+                # ownerless under the STOPPED truth
+                # (the 263B-279B held shape). A clean
+                # candidate confirms with a second
+                # standing verdict on all confirm
+                # candidates, held included, judging
+                # only the confirm-only candidates and
+                # the held candidates whose captured
+                # set gained entries since the
+                # pre-verdict snapshot (an unchanged
+                # held tree was just measured; the
+                # normal terminal stop does not land
+                # FAILED twice), with the generation /
+                # STOPPED / live-monitor fence above
+                # re-checked: a proven live late
+                # descendant takes the FAILED + cleanup
+                # landing below instead of the terminal
+                # re-raise, a failed confirm verdict is
+                # doubt and reads standing on the
+                # 176B/178B terms, and a dead or
+                # reused-pid late entry doubts nothing,
+                # so the terminal re-raise still lands
+                # once the tree is truly dead and an
+                # innocent reused pid is never
+                # signalled. BaseException propagates.
                 with self._lock:
                     if (generation != self._generation
                             or self._state
@@ -3649,13 +3815,23 @@ class SidecarSupervisor:
                         self._child,
                         self._spawning_child,
                         *self._survivors]
-                held = {
-                    id(c) for c in held_candidates
-                    if c is not None}
-                if not self._any_survivor_standing(
-                        c for c in confirm
-                        if c is not None
-                        and id(c) not in held):
+                judged: set[int] = set()
+                standing = False
+                for candidate in confirm:
+                    if candidate is None \
+                            or id(candidate) in judged:
+                        continue
+                    judged.add(id(candidate))
+                    if id(candidate) in held_sets \
+                            and frozenset(
+                                self._descendant_snapshot(
+                                    candidate.proc)) \
+                            == held_sets[id(candidate)]:
+                        continue
+                    if self._survivor_standing(candidate):
+                        standing = True
+                        break
+                if not standing:
                     raise
             with self._lock:
                 self._last_error = (

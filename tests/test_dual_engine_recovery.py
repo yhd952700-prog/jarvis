@@ -43010,3 +43010,742 @@ def test_stop_early_return_held_candidate_confirms_registry(
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_stop_interrupted_terminal_held_candidate_confirms(
+        monkeypatch):
+    # 280B: 212B-279B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead / fully-stopped / startup /
+    # failed-orphan registry and held (263B-266B),
+    # cleanup handoff retire / still-owed /
+    # terminal registry and held (267B/268B/270B),
+    # stop still-owed registry and held (269B),
+    # orphan handoff retire / aux registry and
+    # held (271B/272B), cleanup monitor start and
+    # orphan reaper start registry and held
+    # (273B/274B), orphan reap pass registry and
+    # held (275B), stop clean landing registry and
+    # held (276B), supervised-tree capture pass
+    # registry and held (277B), blocked-survivor
+    # reap registry and held (278B), stop
+    # early-return registry and held (279B),
+    # successor, monitor faces, blocked resume,
+    # cleanup landing confirm window, this gate's
+    # registry (242B), interrupted-install twin,
+    # owner ticks, restart spawn-failure,
+    # signal-pass descendant, survivor-prune,
+    # containment clear / stand, install-fence,
+    # wait group-dead, shutdown drain, restart
+    # entry sweep, promotion, stop prune held,
+    # capture loop exit, kill-child and status
+    # orphaned clean candidates, but the 242B
+    # interrupted-stop terminal second registry
+    # read judged only the candidates that read
+    # alone showed: a held candidate was excluded
+    # by the held set, on the premise a dead
+    # candidate cannot revive. A dead candidate's
+    # tree cannot spawn, yet descendant capture
+    # registration runs concurrently on its own
+    # lock (cadence loop, verdict refresh,
+    # pre-signal capture), so a live setsid
+    # descendant could register in a held dead
+    # candidate's captured set after the first
+    # verdict answered no standing and before the
+    # terminal re-raise landed; the confirm read
+    # excluded that candidate as held, the
+    # interruption re-raised as a completed clean
+    # stop, and the descendant stood ownerless
+    # under the STOPPED truth (the 263B-279B held
+    # shape). A clean candidate confirms with a
+    # second standing verdict on all confirm
+    # candidates, held included, judging only the
+    # confirm-only candidates and the held
+    # candidates whose captured set gained entries
+    # since the pre-verdict snapshot (an unchanged
+    # held tree was just measured), with the
+    # generation / STOPPED / live-monitor fence
+    # retained: a proven live late descendant
+    # takes the FAILED + cleanup landing instead
+    # of the terminal re-raise, a failed confirm
+    # verdict is doubt and reads standing on the
+    # 176B/178B terms until it heals, and a dead
+    # or reused-pid late entry doubts nothing, so
+    # the terminal re-raise still lands once the
+    # tree is truly dead and an innocent reused
+    # pid is never signalled. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _StopKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_survivor = SidecarSupervisor.__dict__[
+        "_survivor_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        SidecarSupervisor._pin_root_identity(proc)
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def registering_alive(cls, proc):
+        held = hook.get("held")
+        if held is not None and proc is held.proc \
+                and hook.get("late") \
+                and not hook.get("registered"):
+            # First verdict answers on the
+            # pre-registration tree; concurrent
+            # capture registration then lands in
+            # the held candidate's captured set
+            # before the confirm read.
+            result = real_alive(cls, proc)
+            hook["registered"] = True
+            with SidecarSupervisor._descendant_lock:
+                held_set = set(getattr(
+                    held.proc, "_descendants", ()))
+                held.proc._descendants = (
+                    held_set | set(hook["late"]))
+            if hook.get("bump"):
+                sup = hook["sup"]
+                with sup._lock:
+                    sup._generation += 1
+            if hook.get("arm_error") is not None:
+                hook["confirm_error"] = \
+                    hook["arm_error"]
+            return result
+        return real_alive(cls, proc)
+
+    def hooked_survivor(cls, child):
+        if child is not None \
+                and child is hook.get("held") \
+                and hook.get("confirm_error") is not None:
+            # Persistent confirm failure (254B
+            # lesson): a one-shot failure would heal
+            # inside the same landing and mask the
+            # doubt terms; count every call.
+            hook["confirm_calls"] = \
+                hook.get("confirm_calls", 0) + 1
+            raise hook["confirm_error"]
+        return real_survivor(cls, child)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(registering_alive))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_survivor_alive",
+        classmethod(hooked_survivor))
+    innocent = spawn()
+
+    def make_sup(late=(), **options):
+        held = _Child(proc=dead_proc(), token="")
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01,
+            shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.05,
+            health_probe_timeout_s=0.01))
+
+        def interrupted_inner(**_kwargs):
+            raise _StopKill(
+                "injected stop interruption")
+
+        sup._stop_locked_inner = interrupted_inner
+        sups.append(sup)
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.STOPPED
+            sup._child = _Child(
+                proc=dead_proc(), token="")
+            sup._survivors = [held]
+            sup._monitor = None
+        hook.clear()
+        hook.update(sup=sup, held=held,
+                    late=tuple(late), **options)
+        return sup, held
+
+    def run_interrupted_stop(sup):
+        with pytest.raises(
+                _StopKill,
+                match="injected stop interruption"):
+            sup._stop_locked()
+
+    try:
+        # Concurrent-registration face: a live
+        # setsid descendant registers in the held
+        # dead candidate's captured set after the
+        # first verdict; this same interrupted
+        # stop must take the FAILED + cleanup
+        # landing that reaps it instead of
+        # re-raising clean over it.
+        sup, held = make_sup()
+        late = spawn()
+        hook["late"] = (entry(late),)
+        run_interrupted_stop(sup)
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "interrupted-stop terminal left a live "
+            "descendant registered in a held "
+            "candidate after its first verdict "
+            "ownerless under STOPPED")
+        assert wait_until(
+            lambda: sup.state is SupervisorState.STOPPED,
+            timeout_s=10.0), sup.status()
+        assert innocent.poll() is None
+
+        # Clean face: nothing registers late; the
+        # terminal re-raise still lands
+        # (generation untouched, no landing), no
+        # wedge.
+        sup, held = make_sup()
+        generation = sup._generation
+        run_interrupted_stop(sup)
+        assert sup.state is SupervisorState.STOPPED
+        assert sup._generation == generation, (
+            "interrupted-stop terminal landed "
+            "FAILED over a truly clean tree")
+        assert innocent.poll() is None
+
+        # Dead / reused late-entry face: a dead
+        # entry and an innocent pid under a wrong
+        # starttime doubt nothing, never signal
+        # the innocent and do not wedge the
+        # terminal re-raise.
+        sup, held = make_sup()
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook["late"] = (dead_entry, reused)
+        generation = sup._generation
+        run_interrupted_stop(sup)
+        assert sup.state is SupervisorState.STOPPED, (
+            "interrupted-stop terminal wedged over "
+            "a dead/reused late entry")
+        assert sup._generation == generation, (
+            "interrupted-stop terminal landed "
+            "FAILED over a dead/reused late entry")
+        assert innocent.poll() is None, (
+            "interrupted-stop terminal signalled a "
+            "reused pid")
+
+        # Confirm-failure face: a confirm verdict
+        # that keeps failing is doubt on the
+        # 176B/178B terms (persistent hook,
+        # calls >= 2, so no self-healing read
+        # masks it); the terminal re-raise does
+        # not read clean over it -- the FAILED
+        # truth stands with the cleanup reaper
+        # owning the held candidate -- and once
+        # the verdict heals the reaper sweeps the
+        # late descendant and prunes the held
+        # candidate, no wedge.
+        sup, held = make_sup(arm_error=RuntimeError(
+            "injected confirm verdict failure"))
+        late = spawn()
+        hook["late"] = (entry(late),)
+        run_interrupted_stop(sup)
+        assert wait_until(
+            lambda: hook.get("confirm_calls", 0) >= 2,
+            timeout_s=10.0), (
+            "confirm failure hook did not stay "
+            "persistent across the landing")
+        assert sup.state is SupervisorState.FAILED, (
+            "interrupted-stop terminal read clean "
+            "over a failed confirm verdict")
+        hook.pop("confirm_error", None)
+        hook.pop("arm_error", None)
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup landing left the late "
+            "descendant alive once the confirm "
+            "verdict healed")
+        assert wait_until(
+            lambda: held not in list(sup._survivors),
+            timeout_s=10.0), (
+            "held candidate stayed registered after "
+            "the confirm verdict healed")
+        assert innocent.poll() is None
+
+        # Generation-fence face: the fence moves
+        # with the registration; the superseding
+        # actor owns the descendant and this
+        # landing must not land FAILED beside it.
+        # Restoring the fence lets a retry reap
+        # the same descendant, so the face is the
+        # fence, not a dead candidate.
+        sup, held = make_sup(bump=True)
+        generation = sup._generation
+        late = spawn()
+        hook["late"] = (entry(late),)
+        run_interrupted_stop(sup)
+        assert late.poll() is None, (
+            "interrupted-stop terminal reaped "
+            "beside a moved generation fence")
+        assert sup.state is SupervisorState.STOPPED
+        with sup._lock:
+            sup._generation = generation
+        hook.pop("bump", None)
+        run_interrupted_stop(sup)
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "interrupted stop left the late "
+            "descendant alive once the fence was "
+            "restored")
+        assert innocent.poll() is None
+
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow
+        # (the hook raises on every call until
+        # cleared; the first raise propagates, so
+        # one call is the whole face), the late
+        # descendant is not swept over it; once
+        # it heals a retry reaps it.
+        sup, held = make_sup(arm_error=KeyboardInterrupt(
+            "injected confirm interruption"))
+        late = spawn()
+        hook["late"] = (entry(late),)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup._stop_locked()
+        finally:
+            hook.pop("confirm_error", None)
+            hook.pop("arm_error", None)
+        assert hook.get("confirm_calls", 0) >= 1
+        assert late.poll() is None, (
+            "interrupted-stop terminal swept over "
+            "a confirm interruption")
+        assert sup.state is SupervisorState.STOPPED
+        run_interrupted_stop(sup)
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "interrupted stop left the late "
+            "descendant alive once the interruption "
+            "healed")
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            sup.__dict__.pop("_stop_locked_inner", None)
+            with contextlib.suppress(Exception):
+                sup.stop()
+
+
+def test_install_interrupted_terminal_held_confirms(
+        monkeypatch):
+    # 281B: 212B-280B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead / fully-stopped / startup /
+    # failed-orphan registry and held (263B-266B),
+    # cleanup handoff retire / still-owed /
+    # terminal registry and held (267B/268B/270B),
+    # stop still-owed registry and held (269B),
+    # orphan handoff retire / aux registry and
+    # held (271B/272B), cleanup monitor start and
+    # orphan reaper start registry and held
+    # (273B/274B), orphan reap pass registry and
+    # held (275B), stop clean landing registry and
+    # held (276B), supervised-tree capture pass
+    # registry and held (277B), blocked-survivor
+    # reap registry and held (278B), stop
+    # early-return registry and held (279B),
+    # interrupted-stop terminal registry and held
+    # (280B), successor, monitor faces, blocked
+    # resume, cleanup landing confirm window, this
+    # gate's registry (243B), owner ticks, restart
+    # spawn-failure, signal-pass descendant,
+    # survivor-prune, containment clear / stand,
+    # install-fence, wait group-dead, shutdown
+    # drain, restart entry sweep, promotion, stop
+    # prune held, capture loop exit, kill-child
+    # and status orphaned clean candidates, but
+    # the 243B interrupted-install terminal second
+    # registry read judged only the candidates
+    # that read alone showed: a held candidate was
+    # excluded by the held set, on the premise a
+    # dead candidate cannot revive. A dead
+    # candidate's tree cannot spawn, yet
+    # descendant capture registration runs
+    # concurrently on its own lock (cadence loop,
+    # verdict refresh, pre-signal capture), so a
+    # live setsid descendant could register in a
+    # held dead candidate's captured set after
+    # the first verdict answered no standing and
+    # before the terminal re-raise landed; the
+    # confirm read excluded that candidate as
+    # held, the interruption re-raised as an
+    # already-landed clean truth, and the
+    # descendant stood ownerless under the landed
+    # truth (the 263B-280B held shape). A clean
+    # candidate confirms with a second standing
+    # verdict on all confirm candidates, held
+    # included, judging only the confirm-only
+    # candidates and the held candidates whose
+    # captured set gained entries since the
+    # pre-verdict snapshot (an unchanged held
+    # tree was just measured), with the
+    # generation / state / live-monitor fence
+    # retained and the RUNNING serving face never
+    # a clean candidate: a proven live late
+    # descendant takes the FAILED + cleanup
+    # landing instead of the terminal re-raise, a
+    # failed confirm verdict is doubt and reads
+    # standing on the 176B/178B terms until it
+    # heals, and a dead or reused-pid late entry
+    # doubts nothing, so the terminal re-raise
+    # still lands once the tree is truly dead and
+    # an innocent reused pid is never signalled.
+    # BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _InstallKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_survivor = SidecarSupervisor.__dict__[
+        "_survivor_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        SidecarSupervisor._pin_root_identity(proc)
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def registering_alive(cls, proc):
+        held = hook.get("held")
+        if held is not None and proc is held.proc \
+                and hook.get("late") \
+                and not hook.get("registered"):
+            # First verdict answers on the
+            # pre-registration tree; concurrent
+            # capture registration then lands in
+            # the held candidate's captured set
+            # before the confirm read. The held
+            # candidate stands last in the first
+            # verdict's candidate list, so no later
+            # candidate re-measures it there.
+            result = real_alive(cls, proc)
+            hook["registered"] = True
+            with SidecarSupervisor._descendant_lock:
+                held_set = set(getattr(
+                    held.proc, "_descendants", ()))
+                held.proc._descendants = (
+                    held_set | set(hook["late"]))
+            if hook.get("bump"):
+                sup = hook["sup"]
+                with sup._lock:
+                    sup._generation += 1
+            if hook.get("arm_error") is not None:
+                hook["confirm_error"] = \
+                    hook["arm_error"]
+            return result
+        return real_alive(cls, proc)
+
+    def hooked_survivor(cls, child):
+        if child is not None \
+                and child is hook.get("held") \
+                and hook.get("confirm_error") is not None:
+            # Persistent confirm failure (254B
+            # lesson): a one-shot failure would heal
+            # inside the same landing and mask the
+            # doubt terms; count every call.
+            hook["confirm_calls"] = \
+                hook.get("confirm_calls", 0) + 1
+            raise hook["confirm_error"]
+        return real_survivor(cls, child)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(registering_alive))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_survivor_alive",
+        classmethod(hooked_survivor))
+    innocent = spawn()
+
+    def make_sup(late=(), **options):
+        held = _Child(proc=dead_proc(), token="")
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01,
+            shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.05,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        spawned = _Child(proc=dead_proc(), token="")
+        landed_child = _Child(
+            proc=dead_proc(), token="")
+
+        def interrupted_install(installed, generation):
+            # A terminal STOPPED truth already
+            # landed inside install and its notify
+            # raised: only dead candidates
+            # registered, the held candidate last
+            # among the survivors, no live monitor.
+            with sup._lock:
+                sup._ever_started = True
+                sup._generation = generation
+                sup._child = landed_child
+                sup._survivors = [held]
+                sup._spawning_child = None
+                sup._cleanup_survivor_only = False
+                sup._state = SupervisorState.STOPPED
+                sup._monitor = None
+            raise _InstallKill(
+                "injected install interruption")
+
+        sup._verify_node = lambda: None
+        sup._spawn_and_handshake = lambda: spawned
+        sup._install_spawned_child = interrupted_install
+        hook.clear()
+        hook.update(sup=sup, held=held,
+                    late=tuple(late), **options)
+        return sup, held
+
+    def run_interrupted_install(sup):
+        with pytest.raises(
+                _InstallKill,
+                match="injected install interruption"):
+            sup._start_locked_inner(1)
+
+    try:
+        # Concurrent-registration face: a live
+        # setsid descendant registers in the held
+        # dead candidate's captured set after the
+        # first verdict; this same interrupted
+        # install must take the FAILED + cleanup
+        # landing that reaps it instead of
+        # re-raising clean over it.
+        sup, held = make_sup()
+        late = spawn()
+        hook["late"] = (entry(late),)
+        run_interrupted_install(sup)
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "interrupted-install terminal left a "
+            "live descendant registered in a held "
+            "candidate after its first verdict "
+            "ownerless under the landed truth")
+        assert sup.state is SupervisorState.FAILED, (
+            sup.status())
+        assert innocent.poll() is None
+
+        # Clean face: nothing registers late; the
+        # terminal re-raise still lands
+        # (generation untouched, no landing), no
+        # wedge.
+        sup, held = make_sup()
+        run_interrupted_install(sup)
+        assert sup.state is SupervisorState.STOPPED
+        assert sup._generation == 1, (
+            "interrupted-install terminal landed "
+            "FAILED over a truly clean tree")
+        assert innocent.poll() is None
+
+        # Dead / reused late-entry face: a dead
+        # entry and an innocent pid under a wrong
+        # starttime doubt nothing, never signal
+        # the innocent and do not wedge the
+        # terminal re-raise.
+        sup, held = make_sup()
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook["late"] = (dead_entry, reused)
+        run_interrupted_install(sup)
+        assert sup.state is SupervisorState.STOPPED, (
+            "interrupted-install terminal wedged "
+            "over a dead/reused late entry")
+        assert sup._generation == 1, (
+            "interrupted-install terminal landed "
+            "FAILED over a dead/reused late entry")
+        assert innocent.poll() is None, (
+            "interrupted-install terminal "
+            "signalled a reused pid")
+
+        # Confirm-failure face: a confirm verdict
+        # that keeps failing is doubt on the
+        # 176B/178B terms (persistent hook,
+        # calls >= 2, so no self-healing read
+        # masks it); the terminal re-raise does
+        # not read clean over it -- the FAILED
+        # truth stands with the cleanup reaper
+        # owning the held candidate -- and once
+        # the verdict heals the reaper sweeps the
+        # late descendant and prunes the held
+        # candidate, no wedge.
+        sup, held = make_sup(arm_error=RuntimeError(
+            "injected confirm verdict failure"))
+        late = spawn()
+        hook["late"] = (entry(late),)
+        run_interrupted_install(sup)
+        assert wait_until(
+            lambda: hook.get("confirm_calls", 0) >= 2,
+            timeout_s=10.0), (
+            "confirm failure hook did not stay "
+            "persistent across the landing")
+        assert sup.state is SupervisorState.FAILED, (
+            "interrupted-install terminal read "
+            "clean over a failed confirm verdict")
+        hook.pop("confirm_error", None)
+        hook.pop("arm_error", None)
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup landing left the late "
+            "descendant alive once the confirm "
+            "verdict healed")
+        assert wait_until(
+            lambda: held not in list(sup._survivors),
+            timeout_s=10.0), (
+            "held candidate stayed registered "
+            "after the confirm verdict healed")
+        assert innocent.poll() is None
+
+        # Generation-fence face: the fence moves
+        # with the registration; the superseding
+        # actor owns the descendant and this
+        # landing must not land FAILED beside it.
+        # A retry then reaps the same descendant,
+        # so the face is the fence, not a dead
+        # candidate.
+        sup, held = make_sup(bump=True)
+        late = spawn()
+        hook["late"] = (entry(late),)
+        run_interrupted_install(sup)
+        assert late.poll() is None, (
+            "interrupted-install terminal reaped "
+            "beside a moved generation fence")
+        assert sup.state is SupervisorState.STOPPED
+        hook.pop("bump", None)
+        run_interrupted_install(sup)
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "interrupted install left the late "
+            "descendant alive once the fence was "
+            "restored")
+        assert innocent.poll() is None
+
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow
+        # (the hook raises on every call until
+        # cleared; the first raise propagates, so
+        # one call is the whole face), the late
+        # descendant is not swept over it; once
+        # it heals a retry reaps it.
+        sup, held = make_sup(arm_error=KeyboardInterrupt(
+            "injected confirm interruption"))
+        late = spawn()
+        hook["late"] = (entry(late),)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup._start_locked_inner(1)
+        finally:
+            hook.pop("confirm_error", None)
+            hook.pop("arm_error", None)
+        assert hook.get("confirm_calls", 0) >= 1
+        assert late.poll() is None, (
+            "interrupted-install terminal swept "
+            "over a confirm interruption")
+        assert sup.state is SupervisorState.STOPPED
+        run_interrupted_install(sup)
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "interrupted install left the late "
+            "descendant alive once the "
+            "interruption healed")
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            for name in ("_verify_node",
+                         "_spawn_and_handshake",
+                         "_install_spawned_child"):
+                sup.__dict__.pop(name, None)
+            with sup._lock:
+                if sup._monitor is (
+                        threading.current_thread()):
+                    sup._monitor = None
+            with contextlib.suppress(Exception):
+                sup.stop()

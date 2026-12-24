@@ -1862,8 +1862,8 @@
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 2527,
-  "EndLine": 2527,
+  "StartLine": 2593,
+  "EndLine": 2593,
   "StartColumn": 8,
   "EndColumn": 48,
   "Match": "IDEM_STORE_KEY = \"REDACTED\"",
@@ -1877,13 +1877,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "ui2-clean/index.html:generic-api-key:2527"
+  "Fingerprint": "ui2-clean/index.html:generic-api-key:2593"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 9305,
-  "EndLine": 9305,
+  "StartLine": 9421,
+  "EndLine": 9421,
   "StartColumn": 6,
   "EndColumn": 31,
   "Match": "SKEY=\"REDACTED\"",
@@ -1897,13 +1897,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "ui2-clean/index.html:generic-api-key:9305"
+  "Fingerprint": "ui2-clean/index.html:generic-api-key:9421"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 2527,
-  "EndLine": 2527,
+  "StartLine": 2593,
+  "EndLine": 2593,
   "StartColumn": 8,
   "EndColumn": 48,
   "Match": "IDEM_STORE_KEY = \"REDACTED\"",
@@ -1917,13 +1917,13 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "ui2-workbench/index.html:generic-api-key:2527"
+  "Fingerprint": "ui2-workbench/index.html:generic-api-key:2593"
  },
  {
   "RuleID": "generic-api-key",
   "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
-  "StartLine": 9305,
-  "EndLine": 9305,
+  "StartLine": 9421,
+  "EndLine": 9421,
   "StartColumn": 6,
   "EndColumn": 31,
   "Match": "SKEY=\"REDACTED\"",
@@ -1937,7 +1937,7 @@
   "Date": "",
   "Message": "",
   "Tags": [],
-  "Fingerprint": "ui2-workbench/index.html:generic-api-key:9305"
+  "Fingerprint": "ui2-workbench/index.html:generic-api-key:9421"
  },
  {
   "RuleID": "generic-api-key",

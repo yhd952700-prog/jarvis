@@ -30,6 +30,7 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -244,6 +245,16 @@ def _faster_whisper_available() -> bool:
     # 51649606731). The real import happens on first transcription,
     # where a broken install still errors honestly. Cached: package
     # presence does not change inside a process.
+    # Already-loaded first (ci-ck 2026-12-24, run 51663195170
+    # shard4): a module in sys.modules has finished importing, so
+    # it is present (None entry = import explicitly blocked). This
+    # lookup imports nothing, and avoids find_spec raising
+    # ValueError for a loaded module without __spec__, which was
+    # swallowed as False and misreported a loaded/injected engine
+    # as not installed, masking the real download error (e.g. a
+    # rate-limited model download) behind the install hint.
+    if "faster_whisper" in sys.modules:
+        return sys.modules["faster_whisper"] is not None
     global _faster_whisper_cached
     if _faster_whisper_cached is None:
         try:

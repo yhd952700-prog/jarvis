@@ -85,3 +85,31 @@ export function NavIcon({ view }: { view: string }) {
     </svg>
   );
 }
+
+// Message-toolbar glyphs (ci-ck 2026-12-24, run 51663195170 shard5):
+// moved verbatim from islands.tsx MsgActions so the toolbar keeps
+// the single icon source. Size/fill/stroke come from the host CSS
+// (.msg-acts button svg), exactly as when they were inline.
+export function ReplyIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h9a7 7 0 0 1 7 7v3" /></svg>
+  );
+}
+
+export function CopyIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+  );
+}
+
+export function SaveIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12" /><path d="m6.5 10.5 5.5 5.5 5.5-5.5" /><path d="M4 20h16" /></svg>
+  );
+}
+
+export function ReactIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" /><path d="M9 9.5h.01M15 9.5h.01" /></svg>
+  );
+}

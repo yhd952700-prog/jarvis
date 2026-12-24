@@ -271,6 +271,7 @@ feedparser-sgmllib==2.1.0
 filelock==4.3.3
     # via
     #   -c packaging/codegraph-context-extra-constraints.txt
+    #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
 frozenlist==1.8.0
     # via
@@ -302,6 +303,7 @@ googleapis-common-protos==1.76.0
 graphifyy==0.9.131
     # via
     #   -c packaging/codegraph-context-extra-constraints.txt
+    #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
 graphiti-core==1.0.1
     # via
@@ -539,7 +541,9 @@ neo4j==6.4.1
     #   -c requirements.txt
     #   graphiti-core
 networkx==3.7
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 nh3==0.3.8
     # via
     #   -c requirements.txt
@@ -874,7 +878,7 @@ pyotp==2.10.0
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
-pypdf==7.0.1
+pypdf==7.4.2
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
@@ -1150,9 +1154,13 @@ tenacity==9.1.4
     #   graphiti-core
     #   opik
 tiktoken==0.14.0
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 tomlkit==0.15.3
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 tqdm==4.70.1
     # via
     #   -c requirements.txt
@@ -1168,61 +1176,107 @@ tree-sitter==0.25.2
     #   graphifyy
     #   opik
 tree-sitter-bash==0.25.1
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-c==0.24.2
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-c-sharp==0.24.0
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-cpp==0.23.4
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-elixir==0.3.5
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-fortran==0.6.0
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-go==0.25.0
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-groovy==0.1.2
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-java==0.23.5
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-javascript==0.25.0
     # via
     #   -c requirements.txt
     #   graphifyy
     #   opik
 tree-sitter-json==0.24.8
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-julia==0.23.1
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-kotlin==1.1.0
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-lua==0.5.0
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-objc==3.0.2
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-php==0.24.1
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-powershell==0.26.4
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-python==0.25.0
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-ruby==0.23.1
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-rust==0.24.2
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-scala==0.26.15
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-swift==0.7.4
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-typescript==0.23.2
     # via
     #   -c requirements.txt
     #   graphifyy
     #   opik
 tree-sitter-verilog==1.0.3
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 tree-sitter-zig==1.1.2
-    # via graphifyy
+    # via
+    #   -c requirements.txt
+    #   graphifyy
 truststore==0.10.5
     # via
     #   -c requirements.txt

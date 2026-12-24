@@ -82,5 +82,8 @@
     "build:living3d": "vite build --config vite.living3d.config.ts"
   },
   "type": "module",
-  "version": "2.0.2"
+  "version": "2.0.2",
+  "overrides": {
+    "dompurify": "3.5.0"
+  }
 }

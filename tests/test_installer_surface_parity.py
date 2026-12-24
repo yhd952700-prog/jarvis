@@ -21143,3 +21143,221 @@ def test_karaoke_software_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，卡拉OK"
         "软件数据根数据目录被绕过")
+def test_astrology_software_data_roots_rejected_all_faces() -> None:
+    """280C: astrology software data roots.
+
+    %APPDATA%\\Astrolabe\\SolarFireX (roaming profile),
+    %LOCALAPPDATA%\\Astrolabe\\SolarFireX (local
+    profile), %LOCALAPPDATA%\\TimePassages (logs and
+    crash dumps) and %LOCALAPPDATA%\\HorosaDesktop
+    (desktop runtime data) are in no exact set on any
+    face. Chosen as program, data or backup dir,
+    recursive deletion removes chart profiles,
+    settings, logs and runtime data, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百八十批 C" in text, (
+            f"{face} 占星软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\astrolabe"
+        "\\solarfirex",
+        "c:\\users\\u\\appdata\\local\\astrolabe"
+        "\\solarfirex",
+        "c:\\users\\u\\appdata\\local\\timepassages",
+        "c:\\users\\u\\appdata\\local\\horosadesktop",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\Astrolabe\\SolarFireX")
+    assert is_root(local + "\\Astrolabe\\SolarFireX\\")
+    assert is_root(local + "\\TimePassages")
+    assert is_root(local + "\\HorosaDesktop")
+    assert not is_root(
+        roaming + "\\Astrolabe\\SolarFireX\\JarvisData")
+    assert not is_root(local + "\\TimePassages\\JarvisData")
+    assert not is_root("D:\\SolarFireX")
+    assert not is_root("D:\\TimePassages")
+    assert not is_root("D:\\Astrolabe\\SolarFireX")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Astrolabe\\SolarFireX"),
+        ("{localappdata}", "Astrolabe\\SolarFireX"),
+        ("{localappdata}", "TimePassages"),
+        ("{localappdata}", "HorosaDesktop"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺占星"
+                f"软件数据根 {const} {leaf}")
+        assert "占星软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Astrolabe\\SolarFireX"),
+        ("LOCALAPPDATA", "Astrolabe\\SolarFireX"),
+        ("LOCALAPPDATA", "TimePassages"),
+        ("LOCALAPPDATA", "HorosaDesktop"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺占星"
+                f"软件数据根 {env} {leaf}")
+        assert "占星软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百八十批 C" in macro
+    for var, leaf in (
+            ("$R3", "Astrolabe\\SolarFireX"),
+            ("$R4", "Astrolabe\\SolarFireX"),
+            ("$R4", "TimePassages"),
+            ("$R4", "HorosaDesktop")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 占星软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "占星软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，占星"
+        "软件数据根数据目录被绕过")
+def test_planetarium_star_chart_data_roots_rejected_all_faces() -> None:
+    """281C: planetarium/star-chart software data roots.
+
+    %LOCALAPPDATA%\\Simulation Curriculum\\Starry
+    Night Prefs (Starry Night 7 Sky Data overrides and
+    preferences), %LOCALAPPDATA%\\Simulation
+    Curriculum\\Starry Night 8 Prefs (Starry Night 8
+    Sky Data overrides and preferences),
+    %LOCALAPPDATA%\\skychart (Cartes du Ciel config
+    and database) and %APPDATA%\\Knightware\\Deep-Sky
+    Planner 9 (application data and orbital elements)
+    are in no exact set on any face. Chosen as
+    program, data or backup dir, recursive deletion
+    removes sky data, preferences, config, database
+    and observing data, with no recovery. Reject
+    exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百八十一批 C" in text, (
+            f"{face} 天文馆星图软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\simulation curriculum"
+        "\\starry night prefs",
+        "c:\\users\\u\\appdata\\local\\simulation curriculum"
+        "\\starry night 8 prefs",
+        "c:\\users\\u\\appdata\\local\\skychart",
+        "c:\\users\\u\\appdata\\roaming\\knightware"
+        "\\deep-sky planner 9",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(
+        local + "\\Simulation Curriculum\\Starry Night Prefs")
+    assert is_root(
+        local + "\\Simulation Curriculum\\Starry Night 8 Prefs\\")
+    assert is_root(local + "\\skychart")
+    assert is_root(roaming + "\\Knightware\\Deep-Sky Planner 9")
+    assert not is_root(
+        local + "\\Simulation Curriculum\\Starry Night Prefs"
+        "\\JarvisData")
+    assert not is_root(local + "\\skychart\\JarvisData")
+    assert not is_root("D:\\Starry Night Prefs")
+    assert not is_root("D:\\skychart")
+    assert not is_root("D:\\Knightware\\Deep-Sky Planner 9")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}",
+         "Simulation Curriculum\\Starry Night Prefs"),
+        ("{localappdata}",
+         "Simulation Curriculum\\Starry Night 8 Prefs"),
+        ("{localappdata}", "skychart"),
+        ("{userappdata}", "Knightware\\Deep-Sky Planner 9"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺天文馆星图"
+                f"软件数据根 {const} {leaf}")
+        assert "天文馆星图软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("LOCALAPPDATA",
+         "Simulation Curriculum\\Starry Night Prefs"),
+        ("LOCALAPPDATA",
+         "Simulation Curriculum\\Starry Night 8 Prefs"),
+        ("LOCALAPPDATA", "skychart"),
+        ("APPDATA", "Knightware\\Deep-Sky Planner 9"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺天文馆星图"
+                f"软件数据根 {env} {leaf}")
+        assert "天文馆星图软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百八十一批 C" in macro
+    for var, leaf in (
+            ("$R4", "Simulation Curriculum\\Starry Night Prefs"),
+            ("$R4", "Simulation Curriculum\\Starry Night 8 Prefs"),
+            ("$R4", "skychart"),
+            ("$R3", "Knightware\\Deep-Sky Planner 9")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 天文馆星图软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "天文馆星图软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，天文馆星图"
+        "软件数据根数据目录被绕过")

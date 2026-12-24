@@ -4583,6 +4583,50 @@ begin
       '\Doblon\Siglos Karaoke Player') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Doblon\Karaoke Video Creator') or
+    { 占星软件数据根精确同拒（第二百八十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Astrolabe\SolarFireX
+      （漫游星盘档案）、
+      %LOCALAPPDATA%\Astrolabe\SolarFireX
+      （本地星盘档案）、
+      %LOCALAPPDATA%\TimePassages
+      （日志与崩溃转储）与
+      %LOCALAPPDATA%\HorosaDesktop
+      （桌面运行时数据）本身三面零覆盖——
+      卸载递归删连带删星盘档案、设置、日志与
+      运行时数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Astrolabe\SolarFireX') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Astrolabe\SolarFireX') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\TimePassages') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\HorosaDesktop') or
+    { 天文馆星图软件数据根精确同拒（第二百八十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Simulation Curriculum\Starry Night Prefs
+      （Starry Night 7 Sky Data 覆写与偏好）、
+      %LOCALAPPDATA%\Simulation Curriculum\Starry Night 8 Prefs
+      （Starry Night 8 Sky Data 覆写与偏好）、
+      %LOCALAPPDATA%\skychart
+      （Cartes du Ciel 配置与数据库）与
+      %APPDATA%\Knightware\Deep-Sky Planner 9
+      （应用数据与轨道根数）本身三面零覆盖——
+      卸载递归删连带删 Sky Data、偏好、配置、
+      数据库与观测数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Simulation Curriculum\Starry Night Prefs') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Simulation Curriculum\Starry Night 8 Prefs') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\skychart') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Knightware\Deep-Sky Planner 9') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7366,6 +7410,50 @@ begin
       '\Doblon\Siglos Karaoke Player') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Doblon\Karaoke Video Creator') or
+    { 占星软件数据根精确同拒（第二百八十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Astrolabe\SolarFireX
+      （漫游星盘档案）、
+      %LOCALAPPDATA%\Astrolabe\SolarFireX
+      （本地星盘档案）、
+      %LOCALAPPDATA%\TimePassages
+      （日志与崩溃转储）与
+      %LOCALAPPDATA%\HorosaDesktop
+      （桌面运行时数据）本身三面零覆盖——
+      卸载递归删连带删星盘档案、设置、日志与
+      运行时数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Astrolabe\SolarFireX') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Astrolabe\SolarFireX') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\TimePassages') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\HorosaDesktop') or
+    { 天文馆星图软件数据根精确同拒（第二百八十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Simulation Curriculum\Starry Night Prefs
+      （Starry Night 7 Sky Data 覆写与偏好）、
+      %LOCALAPPDATA%\Simulation Curriculum\Starry Night 8 Prefs
+      （Starry Night 8 Sky Data 覆写与偏好）、
+      %LOCALAPPDATA%\skychart
+      （Cartes du Ciel 配置与数据库）与
+      %APPDATA%\Knightware\Deep-Sky Planner 9
+      （应用数据与轨道根数）本身三面零覆盖——
+      卸载递归删连带删 Sky Data、偏好、配置、
+      数据库与观测数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Simulation Curriculum\Starry Night Prefs') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Simulation Curriculum\Starry Night 8 Prefs') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\skychart') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Knightware\Deep-Sky Planner 9') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

@@ -2591,6 +2591,46 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Doblon\Karaoke Video Creator"
     StrCpy $R0 1
   ${EndIf}
+  ; 占星软件数据根精确同拒（第二百八十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Astrolabe\SolarFireX
+  ; （漫游星盘档案）、
+  ; $R4\Astrolabe\SolarFireX
+  ; （本地星盘档案）、
+  ; $R4\TimePassages
+  ; （日志与崩溃转储）与
+  ; $R4\HorosaDesktop
+  ; （桌面运行时数据）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删星盘档案、设置、日志与
+  ; 运行时数据，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Astrolabe\SolarFireX"
+  ${OrIf} ${DIR} == "$R4\Astrolabe\SolarFireX"
+  ${OrIf} ${DIR} == "$R4\TimePassages"
+  ${OrIf} ${DIR} == "$R4\HorosaDesktop"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 天文馆星图软件数据根精确同拒（第二百八十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\Simulation Curriculum\Starry Night Prefs
+  ; （Starry Night 7 Sky Data 覆写与偏好）、
+  ; $R4\Simulation Curriculum\Starry Night 8 Prefs
+  ; （Starry Night 8 Sky Data 覆写与偏好）、
+  ; $R4\skychart
+  ; （Cartes du Ciel 配置与数据库）与
+  ; $R3\Knightware\Deep-Sky Planner 9
+  ; （应用数据与轨道根数）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删 Sky Data、偏好、配置、
+  ; 数据库与观测数据，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R4\Simulation Curriculum\Starry Night Prefs"
+  ${OrIf} ${DIR} == "$R4\Simulation Curriculum\Starry Night 8 Prefs"
+  ${OrIf} ${DIR} == "$R4\skychart"
+  ${OrIf} ${DIR} == "$R3\Knightware\Deep-Sky Planner 9"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

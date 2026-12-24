@@ -265,6 +265,8 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchSignalCoalesce } from "./signal-coalesce-judgement.ts";
+import { dispatchKernelsRegistryLookup } from "./kernels-registry-lookup-judgement.ts";
 import { dispatchKernelsInitShutdown } from "./kernels-init-shutdown-judgement.ts";
 import { dispatchKernelsTransition } from "./kernels-transition-judgement.ts";
 import { dispatchKernelsDriveAll } from "./kernels-drive-all-judgement.ts";
@@ -820,6 +822,8 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "ops.signal_coalesce":
+    case "ops.kernels_registry_lookup":
     case "ops.kernels_init_shutdown":
     case "ops.kernels_transition":
     case "ops.kernels_drive_all":
@@ -2183,6 +2187,18 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.signal_coalesce"
+                                            ? dispatchSignalCoalesce({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.kernels_registry_lookup"
+                                            ? dispatchKernelsRegistryLookup({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

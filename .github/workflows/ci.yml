@@ -299,24 +299,29 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
-      - name: CRITICAL-5 gate watchdog (test)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: test
-          upstream-result: ${{ needs.test.result }}
 
-
-      - name: Run Trivy vulnerability scan
+      # Trivy 全量采集（SARIF 进 Security 面板，含 MEDIUM 以下可见性）+
+      # HIGH/CRITICAL 硬门（2026-12-24 加固）：此前只有 --exit-code 0 纯采集，
+      # 文件系统层 HIGH/CRITICAL 无人阻断。硬门基线 .trivyignore.yaml 只登记
+      # 无修复版存量（orjson 三条，与 pip-audit 登记同口径）；有修复版必须
+      # 升级真修，不许登记忽略。
+      - name: Run Trivy vulnerability scan (SARIF collection)
         run: |
           docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace \
             aquasec/trivy:0.42.0 fs --format sarif --output trivy-results.sarif --exit-code 0 .
 
       - name: Upload SARIF Results
+        if: always()
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-results.sarif
           category: trivy
+
+      - name: Trivy HIGH/CRITICAL gate (blocking)
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace \
+            aquasec/trivy:0.42.0 fs --severity HIGH,CRITICAL --exit-code 1 \
+            --ignorefile .trivyignore.yaml .
 
       # ── Bandit 真门禁（HIGH only，与 architecture-gate 同硬度）─────────────
       # 阈值取 --severity-level high：命中即失败，绝不 || true。MEDIUM/LOW 只
@@ -333,6 +338,7 @@ jobs:
         run: python -m bandit -r src/ --severity-level high -f json -o bandit-results.json
 
       - name: Upload Bandit Results
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: bandit-results
@@ -374,6 +380,7 @@ jobs:
             | tee pip-audit-results.txt
 
       - name: Upload pip-audit Results
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: pip-audit-results
@@ -396,6 +403,7 @@ jobs:
             --report-format json --report-path gitleaks-results.json
 
       - name: Upload Gitleaks Results
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: gitleaks-results
@@ -404,14 +412,26 @@ jobs:
 
       # 统一安全门报告进合并记录（硬门：三扫描任一命中/缺工具/自检未抓假钥即失败）。
       - name: Security gate summary (blocking)
+        if: always()
         run: python scripts/security_gate.py --hard --self-test-fake-secret
 
       - name: Upload Security Gate Report
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: security-gate-report
           path: security-gate-report/
           if-no-files-found: ignore
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
 
   # Observability validation job
   observability:
@@ -428,12 +448,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      # CRITICAL-5 watchdog: fail loudly if the required 'security' job did not succeed.
-      - name: CRITICAL-5 gate watchdog (security)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: security
-          upstream-result: ${{ needs.security.result }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -467,6 +481,16 @@ jobs:
           fi
           exit "$code"
 
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'security' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (security)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: security
+          upstream-result: ${{ needs.security.result }}
+
   # Guardrails: every `scripts/verify_*.py` that carries a pass/fail contract.
   # These scripts protect the Policy route C invariants (C-1..C-5), the D8 risk
   # registry, AI-layer audit delegation, and the ORM/migration + cross-session
@@ -491,13 +515,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
-      - name: CRITICAL-5 gate watchdog (test)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: test
-          upstream-result: ${{ needs.test.result }}
-
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -989,6 +1006,16 @@ jobs:
           DATABASE_URL: sqlite:///./ci_guardrail.db
         run: python scripts/verify_persistence.py
 
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+
   # ─────────────────────────────────────────────────────────────────────────
   # Guardrails, extended set: 28 more `scripts/verify_*.py` gates that were
   # written, cited as evidence in PRODUCT-READINESS.md, and yet never invoked
@@ -1086,13 +1113,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
-      - name: CRITICAL-5 gate watchdog (test)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: test
-          upstream-result: ${{ needs.test.result }}
-
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -1362,6 +1382,16 @@ jobs:
           done
           exit "$fail"
 
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+
   # Linting job
   lint:
     name: Linting
@@ -1373,13 +1403,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
-      - name: CRITICAL-5 gate watchdog (test)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: test
-          upstream-result: ${{ needs.test.result }}
-
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -1432,6 +1455,7 @@ jobs:
       # workflow run 内出现两个同名 artifact，两个 job 并发上传同名会 409 冲突，
       # 谁失败取决于竞态 —— 属真实的 CI 抖动源。故此 job 用 -lint 后缀。
       - name: Upload Bandit Results
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: bandit-results-lint
@@ -1445,6 +1469,16 @@ jobs:
           python -m py_compile scripts/ops/audit_console_readability.py scripts/ops/https_proxy.py
           uv tool run --from "flake8==7.5.0" flake8 scripts/ops/audit_console_readability.py scripts/ops/https_proxy.py \
             --max-line-length=100 --select=E,F,W --ignore=E501,W503
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
 
   # Integration Tests
   integration:
@@ -1462,12 +1496,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      # CRITICAL-5 watchdog: fail loudly if the required 'build' job did not succeed.
-      - name: CRITICAL-5 gate watchdog (build)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: build
-          upstream-result: ${{ needs.build.result }}
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -1492,6 +1520,16 @@ jobs:
             echo "No integration tests directory found - skipping"
           fi
 
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'build' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (build)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: build
+          upstream-result: ${{ needs.build.result }}
+
   # Smoke Test
   smoke:
     name: Smoke Test
@@ -1508,12 +1546,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-      # CRITICAL-5 watchdog: fail loudly if the required 'integration' job did not succeed.
-      - name: CRITICAL-5 gate watchdog (integration)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: integration
-          upstream-result: ${{ needs.integration.result }}
 
       - uses: actions/setup-python@v7
         with:
@@ -1532,6 +1564,16 @@ jobs:
       - name: Quick Health Check
         # B-05：旧 rbac/authorization/abac 引擎已删，包根不再导出 RbacManager。
         run: python -c "from src.security import VaultTransitCrypto; from src.security.rotation import KeyRotationManager, KeyType; from src.integrations.storage import StorageManager, Repository; from src.integrations.vault import VaultClient; from src.plugins.sandbox.backends import SandboxBackendManager; print('All modules load OK')"
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if the required 'integration' job did not succeed.
+      - name: CRITICAL-5 gate watchdog (integration)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: integration
+          upstream-result: ${{ needs.integration.result }}
 
   # Build Verification
   build:
@@ -1588,11 +1630,12 @@ jobs:
           fi
           exit "$code"
 
-  # Architecture gate (Semgrep) —— 本仓库**唯一会阻断**的静态检查作业。
+  # Architecture gate (Semgrep) —— 阻断式静态检查作业（与 Security Scan 并列）。
   #
-  # 为什么需要它：上面 Security Scan 里的 Trivy / Bandit / pip-audit 全都是
-  # `--exit-code 0` 或 `|| true`，意味着它们从不阻断任何一次推送 ——
-  # "声明了检查" 与 "检查拦得住" 是两件事。本作业刻意严格：任何一条命中都失败。
+  # 历史注记（2026-12-24 订正旧注释）：Security Scan 里的 Bandit HIGH /
+  # pip-audit 锁版集合 / Gitleaks / Trivy HIGH,CRITICAL 现均为硬门、命中即
+  # 阻断（基线登记见 security job 与 .trivyignore.yaml）；本作业管的是
+  # Semgrep 架构规则面，任何一条命中都失败。
   #
   # 为什么它敢严格：规则集 `.semgrep/jarvis.yml` 在当前代码树上**实测 0 命中**
   # 并由本作业持续钉住。做不到 0 命中的规则必须放进 advisory 而非这里 ——
@@ -1865,38 +1908,6 @@ jobs:
       METRICS_PERSIST: "1"
     steps:
       - uses: actions/checkout@v7
-      # CRITICAL-5 watchdog: fail loudly if any required upstream did not succeed.
-      - name: CRITICAL-5 gate watchdog (test)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: test
-          upstream-result: ${{ needs.test.result }}
-
-      - name: CRITICAL-5 gate watchdog (security)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: security
-          upstream-result: ${{ needs.security.result }}
-
-      - name: CRITICAL-5 gate watchdog (observability)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: observability
-          upstream-result: ${{ needs.observability.result }}
-
-      # Phase 3: 锁漂移同样进 P0 门——lockfile 红则整单红，不被静默 SKIP。
-      - name: CRITICAL-5 gate watchdog (lockfile)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: lockfile
-          upstream-result: ${{ needs.lockfile.result }}
-
-      # 前端常驻门红/取消同样不许静默 SKIP P0 聚合门。
-      - name: CRITICAL-5 gate watchdog (frontend-gates)
-        uses: ./.github/actions/ci-gate-watchdog
-        with:
-          upstream-name: frontend-gates
-          upstream-result: ${{ needs.frontend-gates.result }}
 
       - name: Set up Python
         # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
@@ -1955,3 +1966,51 @@ jobs:
                 f"(alembic {version[0]}, {tables} tables), "
                 f"metrics rows persisted: {count}")
           PY
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # CRITICAL-5 watchdog: fail loudly if any required upstream did not succeed.
+      - name: CRITICAL-5 gate watchdog (test)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: test
+          upstream-result: ${{ needs.test.result }}
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      - name: CRITICAL-5 gate watchdog (security)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: security
+          upstream-result: ${{ needs.security.result }}
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      - name: CRITICAL-5 gate watchdog (observability)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: observability
+          upstream-result: ${{ needs.observability.result }}
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # Phase 3: 锁漂移同样进 P0 门——lockfile 红则整单红，不被静默 SKIP。
+      - name: CRITICAL-5 gate watchdog (lockfile)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: lockfile
+          upstream-result: ${{ needs.lockfile.result }}
+
+      # CRITICAL-5 watchdog 置于 job 末步（2026-12-24 加固）：上游红时本 job
+      # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
+      # 前端常驻门红/取消同样不许静默 SKIP P0 聚合门。
+      - name: CRITICAL-5 gate watchdog (frontend-gates)
+        if: always()
+        uses: ./.github/actions/ci-gate-watchdog
+        with:
+          upstream-name: frontend-gates
+          upstream-result: ${{ needs.frontend-gates.result }}

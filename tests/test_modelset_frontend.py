@@ -58,7 +58,7 @@ def test_single_channel_no_dual_consumption():
 def test_default_fallback_and_subscription_honesty_wired():
     author = _author(INDEX) + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # ci-i host-modular
     for hook in ("__mhFallbackPk", "mhSetFallback", "fallback_model_pk",
-                 "fallbackPk", "后端未提供入口", "无可用应用 ID",
+                 "fallbackPk", "后端还没提供入口", "无可用应用 ID",  # connect-beauty 2026-12-24 人话改词，诚实语义不变
                  "modelDefaultDesc", "尚未设置全局默认"):
         assert hook in author or hook in CONNECT or hook in SETTINGS, hook
     for hook in ("设为默认", "设为备用", "清除备用", "全局备用",

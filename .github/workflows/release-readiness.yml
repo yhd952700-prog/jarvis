@@ -169,6 +169,7 @@ jobs:
       - uses: actions/checkout@v7
       # CRITICAL-5 watchdog: fail loudly if the required 'readiness' job did not succeed.
       - name: CRITICAL-5 gate watchdog (readiness)
+        if: always()
         uses: ./.github/actions/ci-gate-watchdog
         with:
           upstream-name: readiness

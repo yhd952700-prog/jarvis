@@ -65,13 +65,31 @@ class KernelEntry:
     reason: str = ""  # 仅当「无规范实例」时填写（context / execution）
 
 
+def _lookup_judge(method: str, present: bool) -> dict[str, Any]:
+    from src.dual_engine import (
+        kernels_registry_lookup_judgement as contract,
+    )
+
+    return contract.judge(
+        method, contract.GLOBAL_SPACE, {"present": present})
+
+
 def _read_private(module: Any, varname: str) -> Any:
     """读取模块级私有全局变量——「不创建地探测」的核心。
 
     直接 ``getattr`` 模块上的私有变量。该变量只有在别处真正构造过实例后才非
     ``None``；调用它本身**不会**触发任何构造逻辑，因此不会改变运行时行为。
+
+    present/absent 判定唯一权威在 TS 核心
+    ``kernels-registry-lookup-judgement.ts``
+    （dual280 A）：Python 旧判定已删除，本函数只按
+    旧序探针（getattr），typed fact（present 布尔）
+    进 IPC，私有值不进 IPC 本地回填，核心不可用
+    fail-closed，绝不伪造在位。
     """
-    return getattr(module, varname, None)
+    value = getattr(module, varname, None)
+    verdict = _lookup_judge("read_private", value is not None)
+    return value if verdict["outcome"] == "present" else None
 
 
 # 12 个惰性单例：协定的私有全局变量名（实测核实）。
@@ -209,8 +227,18 @@ _ENTRY_BY_NAME: Dict[str, KernelEntry] = {e.name: e for e in KERNEL_ENTRIES}
 
 
 def get_entry(name: str) -> Optional[KernelEntry]:
-    """按内核名取元数据；不存在返回 ``None``。"""
-    return _ENTRY_BY_NAME.get(name)
+    """按内核名取元数据；不存在返回 ``None``。
+
+    found/missing 判定唯一权威在 TS 核心
+    ``kernels-registry-lookup-judgement.ts``
+    （dual280 A）：Python 旧判定已删除，本函数只按
+    旧序探针（dict 查找的 hash/eq），typed fact
+    （present 布尔）进 IPC，内核名与条目不进 IPC
+    本地回填，核心不可用 fail-closed。
+    """
+    entry = _ENTRY_BY_NAME.get(name)
+    verdict = _lookup_judge("get_entry", entry is not None)
+    return entry if verdict["outcome"] == "found" else None
 
 
 #: Absent-instance default reason text stays local

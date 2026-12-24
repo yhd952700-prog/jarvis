@@ -236,7 +236,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "recorded here instead of inferred from a green signal. Armed at "
             "docker-compose.prod.yml:75 and "
             "infra/staging/docker-compose.yml:59. Measured 2026-10-07: "
-            ".github/workflows/ci.yml:450 also pins a temp path, but a CI-only "
+            ".github/workflows/ci.yml:533 also pins a temp path, but a CI-only "
             "setter does NOT count as deployment arming (category "
             "`seed-armed-only-in-ci`), so the two compose setters are what keep "
             "this entry green -- removing both reddens it even while the CI pin "
@@ -258,9 +258,9 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # test job's os-console build steps (2026-12-08), and to :346/:936
             # when the workflow grew again (2026-12-08), and to :376/:966
             # when it grew again (2026-12-11, E24).
-            ".github/workflows/ci.yml:516",  # guardrails pin；2026-12-24 ci-ch 重指
-            ".github/workflows/ci.yml:1107",  # guardrails-extended pin；2026-12-24 ci-ch 重指
-            ".github/workflows/ci.yml:1714",  # console-readability pin；2026-12-24 ci-ch 重指
+            ".github/workflows/ci.yml:533",  # guardrails pin；2026-12-24 security-hardening 重指
+            ".github/workflows/ci.yml:1127",  # guardrails-extended pin；2026-12-24 security-hardening 重指
+            ".github/workflows/ci.yml:1757",  # console-readability pin；2026-12-24 security-hardening 重指
         ),
     },
     {

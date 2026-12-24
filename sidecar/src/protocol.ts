@@ -417,6 +417,8 @@ export const METHOD_SCHEMAS: Record<
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
   "security.phishing": opMethod(1),
+  "ops.signal_coalesce": opMethod(1),
+  "ops.kernels_registry_lookup": opMethod(1),
   "ops.kernels_init_shutdown": opMethod(1),
   "ops.kernels_transition": opMethod(1),
   "ops.kernels_drive_all": opMethod(1),

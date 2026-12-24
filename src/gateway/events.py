@@ -362,40 +362,102 @@ async def stream_events(
 # 完全同门（Space 成员、审批仅 sovereign、归属），信号不泄漏
 # 跨 Space 存在性。前端接线归界面单一负责人线，本面先行。
 # ---------------------------------------------------------------------- #
+#: Prefix probe order only; the kind each prefix
+#: selects lives ONLY in the TS core
+#: ``signal-coalesce-judgement.ts`` (dual281 A).
 _SIGNAL_KIND_PREFIXES = (
-    ("approval.", "approvals"), ("workflow.approval.", "approvals"),
-    ("push.approval.", "approvals"), ("task.", "tasks"),
-    ("chat.", "chat"), ("message.", "chat"), ("skill.", "skills"),
-    ("memory.", "memory"), ("reminder.", "reminders"),
-    ("push.", "notifications"), ("notification.", "notifications"),
-    ("employee.", "roster"), ("bot.", "roster"), ("space.", "spaces"),
-    ("company.", "spaces"), ("model.", "models"),
-    ("preferences.", "preferences"), ("settings.", "preferences"),
+    "approval.", "workflow.approval.",
+    "push.approval.", "task.", "chat.", "message.",
+    "skill.", "memory.", "reminder.", "push.",
+    "notification.", "employee.", "bot.", "space.",
+    "company.", "model.", "preferences.", "settings.",
 )
 
 
+def _signal_judge(method: str, **facts: Any) -> dict[str, Any]:
+    from src.dual_engine import (
+        signal_coalesce_judgement as contract,
+    )
+
+    return contract.judge(
+        method, contract.GLOBAL_SPACE, facts)
+
+
 def signal_kind(event_type: str) -> str:
-    """Event type -> invalidation kind (closed map, else first segment)."""
+    """Event type -> invalidation kind.
+
+    Kind judgement sole authority is the TS core
+    ``signal-coalesce-judgement.ts`` (dual281 A):
+    prefix first-hit kind selection and the
+    first-segment fallback validity are decided
+    there; the Python old judgement is deleted.
+    This adapter only probes in the old order
+    (str/or, prefix startswith stopping at the
+    first hit, then split/strip/all for the
+    fallback head) and extracts typed facts
+    (matched prefix index, head booleans). The
+    event type and head text never enter IPC;
+    the head is refilled locally per verdict.
+    Core unavailable fails closed.
+    """
     text = str(event_type or "")
-    for prefix, kind in _SIGNAL_KIND_PREFIXES:
+    matched_index = -1
+    for index, prefix in enumerate(_SIGNAL_KIND_PREFIXES):
         if text.startswith(prefix):
-            return kind
+            matched_index = index
+            break
+    verdict = _signal_judge(
+        "kind", phase="prefix", matched_index=matched_index)
+    if verdict["outcome"] != "probe_head":
+        return str(verdict["kind"])
     head = text.split(".", 1)[0].strip()
-    return head if head and all(c.isalnum() or c in "_-" for c in head) \
-        else "events"
+    head_present = bool(head)
+    head_valid = (
+        all(c.isalnum() or c in "_-" for c in head)
+        if head_present else False)
+    verdict = _signal_judge(
+        "kind", phase="head",
+        head_present=head_present, head_valid=head_valid)
+    if verdict["outcome"] == "head":
+        return head
+    return str(verdict["kind"])
 
 
 def coalesce_signals(events) -> list:
-    """Merge consecutive same (kind, space) signals; keep latest seq."""
+    """Merge consecutive same (kind, space) signals;
+    keep latest seq.
+
+    Merge judgement sole authority is the TS core
+    ``signal-coalesce-judgement.ts`` (dual281 A);
+    the Python old judgement is deleted. This
+    adapter only probes in the old order (event
+    type, kind equality, then space equality only
+    when the kind matched) and extracts typed
+    facts (booleans). Space id and seq never
+    enter IPC; they are refilled locally per
+    verdict. Core unavailable fails closed.
+    """
     out: list = []
     for event in events:
         kind = signal_kind(event.type)
-        if out and out[-1]["kind"] == kind and \
-                out[-1]["space_id"] == event.space_id:
+        has_prev = bool(out)
+        kind_eq = (
+            bool(out[-1]["kind"] == kind) if has_prev
+            else False)
+        verdict = _signal_judge(
+            "merge", phase="kind",
+            has_prev=has_prev, kind_eq=kind_eq)
+        if verdict["outcome"] == "probe_space":
+            space_eq = bool(
+                out[-1]["space_id"] == event.space_id)
+            verdict = _signal_judge(
+                "merge", phase="space", space_eq=space_eq)
+        if verdict["outcome"] == "merge":
             out[-1]["seq"] = event.seq
             out[-1]["count"] += 1
         else:
-            out.append({"kind": kind, "space_id": event.space_id,
+            out.append({"kind": kind,
+                        "space_id": event.space_id,
                         "seq": event.seq, "count": 1})
     return out
 

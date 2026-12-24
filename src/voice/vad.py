@@ -28,13 +28,13 @@ RMS 阈值与计算只此一份（旧 session 私有 ``_rms``/``SILENCE_RMS``
 
 from __future__ import annotations
 
-import importlib.util
 import math
 import os
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 from src.common.engines import data_dir
+from src.voice.sherpa_probe import sherpa_available as _engine_present
 
 #: RMS 回落口径：低于此值算静音（float32，麦克风底噪之下）。
 #: 阈值值作 typed fact 进 TS 核心比较（monkeypatch 面保留）。
@@ -99,10 +99,6 @@ def vad_model_path() -> Path:
     if verdict["action"] == "use_env":
         return Path(stripped)
     return data_dir() / "voice" / "vad" / MODEL_FILENAME
-
-
-def _engine_present() -> bool:
-    return importlib.util.find_spec("sherpa_onnx") is not None
 
 
 def vad_status() -> Dict[str, Any]:

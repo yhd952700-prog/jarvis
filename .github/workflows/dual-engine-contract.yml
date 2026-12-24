@@ -85,6 +85,7 @@ on:
       - "src/kernels/_base.py"
       - "src/kernels/_registry.py"
       - "src/gateway/kernels.py"
+      - "src/gateway/events.py"
       - "src/gateway/observability.py"
       - "src/gateway/owner_summary.py"
       - "src/data_ops/competitor_watch.py"
@@ -435,6 +436,7 @@ on:
       - "src/kernels/_base.py"
       - "src/kernels/_registry.py"
       - "src/gateway/kernels.py"
+      - "src/gateway/events.py"
       - "src/gateway/observability.py"
       - "src/gateway/owner_summary.py"
       - "src/data_ops/competitor_watch.py"
@@ -997,6 +999,8 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_signal_coalesce.py \
+            tests/test_dual_engine_kernels_registry_lookup.py \
             tests/test_dual_engine_kernels_init_shutdown.py \
             tests/test_dual_engine_kernels_transition.py \
             tests/test_dual_engine_kernels_drive_all.py \

@@ -141,10 +141,10 @@ function ProviderCard({ p, snap, bridge }: {
         <span className="mh-badge" style={{ color: p.stateColor, borderColor: p.stateColor }}>{p.stateLabel}</span>
       </div>
       <div className="mh-meta">
-        类型 {p.type} · 协议 {p.protocol}<br />
-        接口地址 {p.baseUrl || "（默认）"} · 模型编号 {p.modelId || "（未填）"}<br />
-        能力全部开放（自动识别） · 凭证 {p.credentialPresent
-          ? (snap.live ? "已存后端（加密）" : "已提供（原型未保存）") : "未提供"}
+        供应商 {p.type} · 协议 {p.protocol}<br />
+        接口地址 {p.baseUrl || "（默认）"} · 模型 {p.modelId || "（未填）"}<br />
+        Key {p.credentialPresent
+          ? (snap.live ? "已加密保存在后端" : "已提供（还没保存）") : "还没填"}
         {snap.live && p.isGlobal && <> · <b>全局默认</b></>}
         {snap.live && p.isFallback && <> · <b>全局备用</b></>}
       </div>
@@ -152,13 +152,13 @@ function ProviderCard({ p, snap, bridge }: {
         <div className="mh-err">失败原因 {p.error.code}：{p.error.message}</div>
       )}
       {p.state === "simulated_prototype" && (
-        <div className="mh-note">未接通真实测试：原型模拟仅通过形状校验，不代表已连接。</div>
+        <div className="mh-note">还没真测过：这只是形状校验通过，不代表已连接。</div>
       )}
       {snap.live && (
         <>
           <div className="grid2">
             <div>
-              <label>改归属空间（只改标签，不触 Key）</label>
+              <label>改归属空间（谁能用，不动 Key）</label>
               <SpaceSelect label="供应商归属空间" value={spaceId} spaces={snap.spaces} onChange={setSpaceId} />
             </div>
             <div>
@@ -413,6 +413,13 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
     } catch { /* bridge toasted */ }
   }
 
+  const subStatus = (supported: boolean | null) => !snap.live
+    ? "还没连接后端，暂时不能用"
+    : supported === null
+      ? "正在读取订阅入口"
+      : supported
+        ? "官方授权 · 授权后自动回本页"
+        : "后端还没提供入口，先用 API Key";
   return (
     <>
       {snap.notice && (
@@ -427,11 +434,93 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           </div>
         </div>
       )}
-      <div className="card">
-        <b style={{ fontSize: "var(--fs-17)" }}>订阅连接</b>
+      <div className="card jc-connect-key">
+        <b style={{ fontSize: "var(--fs-17)" }}>用 API Key 连接</b>
+        <div className="jc-connect-step">
+          <label><span className="stepk">1</span>选供应商</label>
+          <FormSelect value={key.type}
+            onValueChange={(v) => { discGen.current++; setDisc(null); setKey((k) => ({ ...k, type: v, apiKey: "", keyPresent: false })); go("reset"); }} searchable aria-label="供应商">
+            {snap.providerTypes.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </FormSelect>
+        </div>
+        <div className="jc-connect-step">
+          <label><span className="stepk">2</span>粘贴 API Key</label>
+          <input aria-label="API Key" type="password" autoComplete="off" placeholder="粘贴你的 API Key，保存后不回显"
+            value={key.apiKey} onChange={(e) => setKey((k) => ({ ...k, apiKey: e.target.value }))} />
+          <div className="field-hint">Key 只发给后端加密保存，这个页面不留。</div>
+        </div>
+        <div className="jc-connect-step">
+          <label><span className="stepk">3</span>获取模型，点连接</label>
+          <div className="jc-connect-actions">
+            <button className="chip disc-btn" disabled={busy} onClick={() => void discover()}>
+              {phase === "discovering" ? "正在查询可用模型…" : "获取可用模型"}
+            </button>
+            <button className="btn-p jc-connect-go" disabled={busy} onClick={() => void add()}>
+              {phase === "submitting" ? "连接中…" : "连接"}
+            </button>
+          </div>
+        </div>
+        {disc && (
+          <div className="jc-connect-disc">
+            {disc.error
+              ? <div className="mh-err" role="alert">{disc.error}</div>
+              : disc.note
+                ? <div className="mh-note">{disc.note}</div>
+                : disc.models.map((m) => (
+                  <button key={m} type="button" className="disc-item"
+                    aria-pressed={key.modelId === m}
+                    onClick={() => setKey((k) => ({ ...k, modelId: m }))}>{m}</button>
+                ))}
+          </div>
+        )}
+        <div className="jc-connect-step">
+          <label>模型</label>
+          <input aria-label="模型" placeholder="点上方结果自动填，也可以手填，例如 gpt-…" value={key.modelId}
+            onChange={(e) => setKey((k) => ({ ...k, modelId: e.target.value }))} />
+        </div>
+        <details className="adv-group jc-connect-adv">
+          <summary>高级设置（一般不用改）</summary>
+          <div className="grid2">
+            <div>
+              <label>显示名称（可选）</label>
+              <input aria-label="显示名称" placeholder="例如：我的 OpenAI 账号" value={key.name}
+                onChange={(e) => setKey((k) => ({ ...k, name: e.target.value }))} />
+            </div>
+            <div>
+              <label>归属空间（谁能用）</label>
+              <SpaceSelect label="供应商归属空间" value={key.spaceId} spaces={snap.spaces}
+                onChange={(v) => setKey((k) => ({ ...k, spaceId: v }))} />
+              <div className="field-hint">选了空间就只有那个空间能用；不选则所有空间都能用。</div>
+            </div>
+            <div>
+              <label>接口地址（可选，不懂就留空）</label>
+              <input aria-label="接口地址" placeholder="https://api.example.com/v1" value={key.baseUrl}
+                onChange={(e) => setKey((k) => ({ ...k, baseUrl: e.target.value }))} />
+            </div>
+            <div>
+              <label>接口协议</label>
+              <FormSelect value={key.protocol} onValueChange={(v) => setKey((k) => ({ ...k, protocol: v }))} aria-label="协议">
+                <option>openai-compatible</option><option>anthropic</option>
+                <option>gemini</option><option>ollama</option>
+              </FormSelect>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div className="card jc-connect-sub">
+        <div className="jc-sub-head">
+          <b style={{ fontSize: "var(--fs-17)" }}>订阅连接</b>
+          <button className="jc-sub-other" aria-expanded={customOpen}
+            onClick={() => setCustomOpen((o) => !o)}>其他订阅</button>
+        </div>
+        <p className="jc-sub-note">{snap.live
+          ? "订阅走官方授权 · 授权后自动回本页；灰点表示后端还没提供入口，先用上方 API Key 连接。凭证只进后端加密存储。"
+          : "还没连接后端，订阅暂时不能用，先用上方 API Key 连接。"}</p>
         <div className="sub-grid">
           {snap.subs.map(({ name, supported }) => (
             <button key={name} className="sub-btn" disabled={busy}
+              aria-label={name + "：" + subStatus(supported)}
+              title={subStatus(supported)}
               onClick={() => {
                 go("oauth");
                 bridge.onSubConnect(name, {
@@ -439,60 +528,48 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
                 });
                 go("reset");
               }}>
-              <span className="jc-sub-ico">{name}</span>
-              <small>{!snap.live
-                ? "官方授权 · 连接后端后可用"
-                : supported === null
-                  ? "正在读取订阅入口…"
-                  : supported
-                    ? "官方授权 · 授权后自动回本页"
-                    : "后端未提供入口（无可用应用 ID）· 先用 API Key"}</small>
+              <span className={"jc-sub-dot" + (snap.live && supported ? " on" : "")} aria-hidden="true" />
+              <span>{name}</span>
             </button>
           ))}
         </div>
-        <p className="sub" style={{ margin: "var(--spx-10) 0 0" }}>{snap.live
-          ? "订阅走官方授权；标「后端未提供入口」的订阅暂未接通（无可用应用 ID），请改用下方 API Key。"
-          : "原型模式未连接后端，订阅授权连接后可用；先用下方 API Key 了解流程。"}</p>
         <details className="adv-group">
           <summary>订阅高级设置</summary>
           <div className="grid2">
             <div>
-              <label>订阅归属空间</label>
+              <label>订阅归属空间（谁能用）</label>
               <SpaceSelect label="订阅归属空间" value={oauthSpace} spaces={snap.spaces} onChange={setOauthSpace} />
-              <div className="safenote">发起授权时选定，之后不能改；不选则所有空间都能用</div>
+              <div className="field-hint">发起授权时选定，之后不能改；不选则所有空间都能用。</div>
             </div>
             <div>
-              <label>应用 ID（应用编号）</label>
-              <input aria-label="应用 ID（应用编号）" autoComplete="off" placeholder="供应商官方发放的应用 ID"
+              <label>应用 ID</label>
+              <input aria-label="应用 ID" autoComplete="off" placeholder="供应商官方发放的应用 ID"
                 value={oauthClient} onChange={(e) => setOauthClient(e.target.value)} />
             </div>
             <div>
-              <label>授权后返回地址（Redirect URI）</label>
-              <input aria-label="授权后返回地址（Redirect URI）" placeholder="默认回本页" value={oauthRedirect}
+              <label>授权后返回地址</label>
+              <input aria-label="授权后返回地址" placeholder="默认回本页" value={oauthRedirect}
                 onChange={(e) => setOauthRedirect(e.target.value)} />
             </div>
           </div>
         </details>
-        <div className="mh-actions">
-          <button className="chip disc-btn" onClick={() => setCustomOpen((o) => !o)}>其他订阅</button>
-        </div>
         {customOpen && (
           <div>
             <div className="grid2">
               <div><label>订阅名称</label>
                 <input aria-label="订阅名称" placeholder="例如：某供应商订阅" value={custom.name} onChange={setC("name")} /></div>
-              <div><label>授权地址（Authorization URL）</label>
-                <input aria-label="授权地址（Authorization URL）" placeholder="https://…/oauth/authorize" value={custom.authorizationUrl} onChange={setC("authorizationUrl")} /></div>
-              <div><label>Token 地址（Token URL）</label>
-                <input aria-label="Token 地址（Token URL）" placeholder="https://…/oauth/token" value={custom.tokenUrl} onChange={setC("tokenUrl")} /></div>
+              <div><label>授权地址</label>
+                <input aria-label="授权地址" placeholder="https://…/oauth/authorize" value={custom.authorizationUrl} onChange={setC("authorizationUrl")} /></div>
+              <div><label>令牌地址</label>
+                <input aria-label="令牌地址" placeholder="https://…/oauth/token" value={custom.tokenUrl} onChange={setC("tokenUrl")} /></div>
               <div><label>应用编号</label>
-                <input aria-label="应用编号" autoComplete="off" placeholder="供应商官方发放的 应用编号" value={custom.clientId} onChange={setC("clientId")} /></div>
-              <div><label>Scopes（空格分隔）</label>
-                <input aria-label="Scopes（空格分隔）" placeholder="例如：openid profile model.read" value={custom.scopes} onChange={setC("scopes")} /></div>
-              <div><label>自动识别地址（OIDC Issuer，可选）</label>
-                <input aria-label="自动识别地址（OIDC Issuer，可选）" placeholder="https://…（issuer 根地址）" value={custom.issuer} onChange={setC("issuer")} /></div>
-              <div><label>模型接口地址（接口地址，授权后发现模型用）</label>
-                <input aria-label="模型接口地址（接口地址，授权后发现模型用）" placeholder="https://api.example.com/v1" value={custom.baseUrl} onChange={setC("baseUrl")} /></div>
+                <input aria-label="应用编号" autoComplete="off" placeholder="供应商官方发放的应用编号" value={custom.clientId} onChange={setC("clientId")} /></div>
+              <div><label>授权范围（Scopes，空格分隔）</label>
+                <input aria-label="授权范围（Scopes，空格分隔）" placeholder="例如：openid profile model.read" value={custom.scopes} onChange={setC("scopes")} /></div>
+              <div><label>自动识别地址（可选）</label>
+                <input aria-label="自动识别地址（可选）" placeholder="https://…（根地址）" value={custom.issuer} onChange={setC("issuer")} /></div>
+              <div><label>模型接口地址（授权后找模型用）</label>
+                <input aria-label="模型接口地址" placeholder="https://api.example.com/v1" value={custom.baseUrl} onChange={setC("baseUrl")} /></div>
               <div><label>模型协议</label>
                 <FormSelect value={custom.protocol} onValueChange={(v) => setCustom((c) => ({ ...c, protocol: v }))} aria-label="协议">
                   <option value="openai_chat">OpenAI 兼容</option>
@@ -500,10 +577,10 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
                   <option value="gemini_generate">Gemini</option>
                 </FormSelect></div>
               <div>
-                <label>归属空间</label>
+                <label>归属空间（谁能用）</label>
                 <SpaceSelect label="供应商归属空间" value={custom.spaceId} spaces={snap.spaces}
                   onChange={(v) => setCustom((c) => ({ ...c, spaceId: v }))} />
-                <div className="safenote">选了空间就只有那个空间能用；不选则所有空间都能用</div>
+                <div className="field-hint">选了空间就只有那个空间能用；不选则所有空间都能用。</div>
               </div>
             </div>
             <div className="mh-actions">
@@ -515,87 +592,6 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
             </div>
           </div>
         )}
-        <div className="safenote">
-          {snap.live
-            ? "订阅走官方授权页，授权后自动回本页完成连接；凭证只进后端加密存储。"
-            : "未接通后端：订阅授权连接后可用，先用 API Key 连接。"}
-        </div>
-      </div>
-      <div className="card">
-        <b style={{ fontSize: "var(--fs-17)" }}>API Key 连接</b>
-        <div className="grid2">
-          <div>
-            <label>供应商类型</label>
-            <FormSelect value={key.type}
-              onValueChange={(v) => { discGen.current++; setDisc(null); setKey((k) => ({ ...k, type: v, apiKey: "", keyPresent: false })); go("reset"); }} searchable aria-label="供应商类型">
-              {snap.providerTypes.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            </FormSelect>
-          </div>
-          <div>
-            <label>显示名称</label>
-            <input aria-label="显示名称" placeholder="例如：我的 OpenAI 账号" value={key.name}
-              onChange={(e) => setKey((k) => ({ ...k, name: e.target.value }))} />
-          </div>
-        </div>
-        <details className="jc-adv">
-          <summary>接口高级设置</summary>
-          <div className="grid2">
-            <div>
-              <label>接口地址（可选）</label>
-              <input aria-label="接口地址（可选）" placeholder="https://api.example.com/v1" value={key.baseUrl}
-                onChange={(e) => setKey((k) => ({ ...k, baseUrl: e.target.value }))} />
-            </div>
-            <div>
-              <label>协议</label>
-              <FormSelect value={key.protocol} onValueChange={(v) => setKey((k) => ({ ...k, protocol: v }))} aria-label="协议">
-                <option>openai-compatible</option><option>anthropic</option>
-                <option>gemini</option><option>ollama</option>
-              </FormSelect>
-            </div>
-          </div>
-        </details>
-        <div className="grid2">
-          <div>
-            <label>API Key</label>
-            <input aria-label="API Key" type="password" autoComplete="off" placeholder="粘贴 API Key，保存后不回显"
-              value={key.apiKey} onChange={(e) => setKey((k) => ({ ...k, apiKey: e.target.value }))} />
-          </div>
-          <div>
-            <label>归属空间</label>
-            <SpaceSelect label="供应商归属空间" value={key.spaceId} spaces={snap.spaces}
-              onChange={(v) => setKey((k) => ({ ...k, spaceId: v }))} />
-            <div className="safenote">选了空间就只有那个空间能用；不选则所有空间都能用</div>
-          </div>
-        </div>
-        <div className="mh-actions">
-          <button className="chip disc-btn" disabled={busy} onClick={() => void discover()}>
-            {phase === "discovering" ? "正在查询可用模型…" : "获取可用模型"}
-          </button>
-        </div>
-        {disc && (
-          <div>
-            {disc.error
-              ? <div className="mh-err">{disc.error}</div>
-              : disc.note
-                ? <div className="mh-note">{disc.note}</div>
-                : disc.models.map((m) => (
-                  <button key={m} type="button" className="disc-item"
-                    aria-pressed={key.modelId === m}
-                    onClick={() => setKey((k) => ({ ...k, modelId: m }))}>{m}</button>
-                ))}
-          </div>
-        )}
-        <div>
-          <label>模型编号</label>
-          <div className="field-hint">点选上方发现结果自动回填；供应商不支持发现时手动填写。</div>
-          <input aria-label="模型编号" placeholder="例如：gpt-… / claude-…" value={key.modelId}
-            onChange={(e) => setKey((k) => ({ ...k, modelId: e.target.value }))} />
-        </div>
-        <div className="mh-actions">
-          <button className="chip disc-btn" disabled={busy} onClick={() => void add()}>
-            {phase === "submitting" ? "添加中…" : "添加供应商"}
-          </button>
-        </div>
       </div>
       {snap.providers.map((p) => (
         <ProviderCard key={p.id} p={p} snap={snap} bridge={bridge} />

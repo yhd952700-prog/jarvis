@@ -10,7 +10,6 @@ import json
 import re
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -76,19 +75,18 @@ def test_tokens_json_is_generated_mirror_of_ui2_root():
     assert gen.main(["--check"]) == 0
 
 
-@pytest.mark.skipif(
-    not (ROOT / "console-src").is_dir(),
-    reason="旧 console 面已退役缺席，冻结 token 旧面核对 present-only 跳过",
-)
 def test_legacy_console_tokens_frozen_unchanged():
-    css = (ROOT / "console-src" / "src" / "styles" / "tokens.css").read_text(encoding="utf-8")
-    assert _root_vars(css) == LEGACY
+    # ci-latent: console 整删后旧面 present-only，但 design site/spec
+    # 冻结核对不得随 skip 一起消失——旧面缺席只跳旧面两项。
+    if (ROOT / "console-src").is_dir():
+        css = (ROOT / "console-src" / "src" / "styles" / "tokens.css").read_text(encoding="utf-8")
+        assert _root_vars(css) == LEGACY
+        main_tsx = (ROOT / "console-src" / "src" / "main.tsx").read_text(encoding="utf-8")
+        assert "./styles/tokens.css" in main_tsx
     site = (ROOT / "design" / "site" / "index.html").read_text(encoding="utf-8")
     assert _root_vars(site) == LEGACY
     assert "TOKENS:START" not in site
     assert "TOKENS:END" not in site
-    main_tsx = (ROOT / "console-src" / "src" / "main.tsx").read_text(encoding="utf-8")
-    assert "./styles/tokens.css" in main_tsx
     spec = (ROOT / "design" / "VISUAL-SPEC.md").read_text(encoding="utf-8")
     assert "ui2-clean/index.html" in spec
     assert "唯一权威" in spec
