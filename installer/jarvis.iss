@@ -3713,6 +3713,27 @@ begin
       '\SharpCap') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\PHD2') or
+    { 标签打印工具数据根精确同拒（第二百三十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\DYMO（DYMO Connect 设置与
+      重置文件夹）、%PROGRAMDATA%\NiceLabel
+      （NiceLabel 系统文件夹与 product.config）、
+      %PROGRAMDATA%\Zebra Technologies
+      （ZebraDesigner 3 系统数据）与
+      %PROGRAMDATA%\Brady Corp（Brady Workstation
+      AddinsData、日志与 GHS 数据库）本身三面零
+      覆盖——卸载递归删连带删设置、系统配置、
+      插件数据与数据库，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\DYMO') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\NiceLabel') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Zebra Technologies') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Brady Corp') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5626,6 +5647,27 @@ begin
       '\SharpCap') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\PHD2') or
+    { 标签打印工具数据根精确同拒（第二百三十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\DYMO（DYMO Connect 设置与
+      重置文件夹）、%PROGRAMDATA%\NiceLabel
+      （NiceLabel 系统文件夹与 product.config）、
+      %PROGRAMDATA%\Zebra Technologies
+      （ZebraDesigner 3 系统数据）与
+      %PROGRAMDATA%\Brady Corp（Brady Workstation
+      AddinsData、日志与 GHS 数据库）本身三面零
+      覆盖——卸载递归删连带删设置、系统配置、
+      插件数据与数据库，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\DYMO') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\NiceLabel') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Zebra Technologies') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Brady Corp') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

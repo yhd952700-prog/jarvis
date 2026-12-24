@@ -185,10 +185,10 @@ def to_vcard(card) -> str:
         if title_present:
             escaped["title"] = _escape(card["title"])
         escaped["tel"] = [_escape(p)
-                          for p in card.get("phones") or []]
+                           for p in card.get("phones") or []]
         facts["phone_count"] = len(escaped["tel"])
         escaped["email"] = [_escape(e)
-                            for e in card.get("emails") or []]
+                             for e in card.get("emails") or []]
         facts["email_count"] = len(escaped["email"])
         website_present = bool(card.get("website"))
         facts["website_present"] = website_present

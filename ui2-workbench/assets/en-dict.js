@@ -1445,6 +1445,7 @@ const e = {
   "创建时间": "Created at",
   "创建标题": "Create title",
   "创建空间": "Create space",
+  "创建第一位员工": "Create your first employee",
   "创建第一位 Bot": "Create your first Bot",
   "创建第一位 Bot（默认 CEO，向 Hughes 汇报）→": "Create the first Bot (CEO by default, reports to Hughes) →",
   "创建第一位员工 →": "Create your first employee →",

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `83d5e06bc28e7ad7919073f1dc53e3b5`, 172928 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8e38bfb431159b59287fa3ba58b1dc89`, 173533 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,19 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/life-care-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC life.care
+  under the caller real Space envelope, invalid Space claim under
+  global_legacy
+  (payload space_id/life_care_space_id cross-space claim
+  refused); JARVIS life-care-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/voice-turns-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5090,7 +5103,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `aca952403193a36a4afe7adfa384fb88`, 417420 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f5f07c71531fc585c045311d4943ee95`, 419152 bytes, verbatim)
 
 ````json
 {
@@ -10161,6 +10174,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated life care verdict)",
+          "jarvis_path": "src/dual_engine/life_care_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/life_care_judgement.py",
+                "sidecar/src/life-care-judgement.ts",
+                "src/life/care.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 236th batch A (2026-12-23): life care verdicts moved to TS sole authority sidecar/src/life-care-judgement.ts (IPC life.care, caller real Space envelope, invalid Space claim under global_legacy); Python judgement in src/life/care.py deleted, adapter probes in old order and extracts typed facts only, names/relations/date text/space and person ids never cross IPC and are refilled locally, JSON storage stays Python executor work, nothing sent externally, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/life-care-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/life/care.py"
+          ],
+          "wiring_status": "wired default on: life care judgement"
     },
     {
           "dependencies_introduced": [],

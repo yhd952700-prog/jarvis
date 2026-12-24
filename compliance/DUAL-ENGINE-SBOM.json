@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/life/care.py Python judgement deleted (life care verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, names/relations/date text/space and person ids never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-life-care-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS life-care judgement preserved (space/date/threshold/text gates, annual recurrence with Feb 29 landing Feb 28 in non-leap years and lead window, stale-contact threshold with reminder cooldown, update existence gate and list selection; JSON storage stays Python executor work, nothing sent externally).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/life-care-judgement.ts (IPC life.care; Python adapter src/dual_engine/life_care_judgement.py + src/life/care.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-life-care-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/voice/turns.py Python judgement deleted (voice turn verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, transcript text/conversation and turn ids/event states/timing keys never cross IPC, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

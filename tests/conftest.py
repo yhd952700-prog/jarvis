@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _life_care_ts_core(monkeypatch):
+    """Life care judgement sole authority
+    is the TS core (dual236 A): inject the explicit
+    resident test transport so life care
+    tests judge through
+    sidecar/src/life-care-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.life_care_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _voice_turns_ts_core(monkeypatch):
     """Voice turns judgement sole authority
     is the TS core (dual235 A): inject the explicit

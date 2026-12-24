@@ -1862,6 +1862,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\PHD2"
     StrCpy $R0 1
   ${EndIf}
+  ; 标签打印工具数据根精确同拒（第二百三十六批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\DYMO（DYMO Connect 设置与重置文件夹）、
+  ; $R7\NiceLabel（NiceLabel 系统文件夹与
+  ; product.config）、$R7\Zebra Technologies
+  ; （ZebraDesigner 3 系统数据）与 $R7\Brady Corp
+  ; （Brady Workstation AddinsData、日志与 GHS
+  ; 数据库）本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 设置、系统配置、插件数据与数据库，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。环境根空串
+  ; 不误拒。
+  ${If} ${DIR} == "$R4\DYMO"
+  ${OrIf} ${DIR} == "$R7\NiceLabel"
+  ${OrIf} ${DIR} == "$R7\Zebra Technologies"
+  ${OrIf} ${DIR} == "$R7\Brady Corp"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

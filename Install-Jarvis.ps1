@@ -1478,6 +1478,21 @@ function Assert-SafeInstallDir([string]$Path) {
   # 配置档、配置、星表与校准数据，再无恢复。精确
   # 相等即拒；专用子目录（NINA\JarvisData、
   # SharpCap\JarvisData）与普通同名目录照常放行。
+  # 标签打印工具数据根精确同拒（第二百三十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 235C 拒天文摄影工具数据根，但标签打印工具
+  # 数据根 %LOCALAPPDATA%\DYMO（DYMO Connect 设置
+  # 与重置文件夹）、%PROGRAMDATA%\NiceLabel
+  # （NiceLabel 系统文件夹与 product.config）、
+  # %PROGRAMDATA%\Zebra Technologies
+  # （ZebraDesigner 3 系统数据）与
+  # %PROGRAMDATA%\Brady Corp（Brady Workstation
+  # AddinsData、日志与 GHS 数据库）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删设置、系统配置、插件数据与
+  # 数据库，再无恢复。精确相等即拒；专用子目录
+  # （DYMO\JarvisData、NiceLabel\JarvisData）与
+  # 普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1874,7 +1889,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "NINA" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "siril" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SharpCap" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "PHD2" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "PHD2" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DYMO" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "NiceLabel" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Zebra Technologies" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Brady Corp" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3400,6 +3419,21 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 配置档、配置、星表与校准数据，再无恢复。精确
   # 相等即拒；专用子目录（NINA\JarvisData、
   # SharpCap\JarvisData）与普通同名目录照常放行。
+  # 标签打印工具数据根精确同拒（第二百三十六批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 235C 拒天文摄影工具数据根，但标签打印工具
+  # 数据根 %LOCALAPPDATA%\DYMO（DYMO Connect 设置
+  # 与重置文件夹）、%PROGRAMDATA%\NiceLabel
+  # （NiceLabel 系统文件夹与 product.config）、
+  # %PROGRAMDATA%\Zebra Technologies
+  # （ZebraDesigner 3 系统数据）与
+  # %PROGRAMDATA%\Brady Corp（Brady Workstation
+  # AddinsData、日志与 GHS 数据库）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删设置、系统配置、插件数据与
+  # 数据库，再无恢复。精确相等即拒；专用子目录
+  # （DYMO\JarvisData、NiceLabel\JarvisData）与
+  # 普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -3796,7 +3830,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "NINA" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "siril" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SharpCap" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "PHD2" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "PHD2" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "DYMO" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "NiceLabel" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Zebra Technologies" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Brady Corp" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
