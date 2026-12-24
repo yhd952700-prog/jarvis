@@ -1,24 +1,37 @@
-"""主机/进程指标采样唯一权威（psutil，全球扩展第二十批分片B）。
+"""主机/进程指标采样唯一权威单出口（判定 TS、采样 psutil）。
 
-此前五处手写回退与 psutil 并存且口径各异：loadavg 近似 CPU（缺一维
-编造 0.0）、/proc/stat+meminfo 手写解析、/proc/self/status+getrusage
-（Windows 无 /proc 且无 resource 模块时 ImportError 逃逸；macOS
-ru_maxrss 单位为字节却按 KB 乘 1024）、sysconf/meminfo、os.times
-进程 CPU 冒充主机 CPU、getrusage 峰值冒充现值 RSS。psutil 已直接
-声明（pyproject psutil>=5.9.0、锁 7.2.2）且跨平台，本模块为唯一
-出口：五面全委托此处，手写采样已删。
+此前五处手写回退与 psutil 并存且口径各异（全球扩展第二十批
+分片B收敛为本出口，psutil 跨平台底座，手写采样已删）。双引擎
+243A 把判定束搬 TS 唯一权威
+``sidecar/src/system-metrics-judgement.ts``（IPC
+``system.metrics``，global_legacy 信封，Paperclip MIT
+validator 判定形，上游不复制，enterprise/ee 不碰）：
+interval 门（None 放行、bool/非数值拒、有限 0..60）、pid 门
+（None 放行、bool 拒、__index__ 类型门、正数）、百分比门
+（bool/非数值拒、有限非负、钳制 100）、RSS 门（bool 拒、
+__index__ 类型门、非负）、RSS/总内存百分比（bool 门、分阶
+__index__ 门、符号门、精确商后钳制）、采样失败统一不可用，
+旧序短路——被拒的 interval/pid 绝不采样，cpu 百分比在 cpu/
+内存双采样后、内存百分比前判定，rss __index__ 先于 total
+__index__ 探针。此前 Python 判定已删，本模块只做旧序分阶段
+探针薄适配：typed facts 进 IPC（种类布尔/探针错误源/数值
+编码——float repr 文本、整数十进制文本），异常原文/repr
+不进 IPC 本地回填；psutil 采样留 Python 探针。核心不可用
+fail-closed 上抛，绝不本地编造判定、绝不编造看似合理的数。
 
-fail-closed：psutil 缺失 ImportError 原样上抛（绝不回落手写）；
-psutil 读失败/非法读数（非有限、负数、非数值、bool、RSS 非整数、
-总内存非正）一律 SystemMetricsUnavailable，调用方按既有契约报
-不可用（-1.0 / None / 0），绝不编造看似合理的数。百分比钳制
-[0, 100] 保调用方契约。延迟导入保冷启动。
+fail-closed 口径不变：psutil 缺失 ImportError 原样上抛；
+采样失败/非法读数一律 SystemMetricsUnavailable，调用方按
+既有契约报不可用（-1.0 / None / 0）。百分比钳制 [0, 100]
+（-0.0 保号）。延迟导入保冷启动。
+
+生产调用方：ai/resource_steward、cli/health_commands、
+gateway/memory_watchdog、gateway/system_health、
+observability/metrics。
 """
 from __future__ import annotations
 
-import math
 import operator
-from typing import Optional, Tuple
+from typing import Any
 
 __all__ = [
     "SystemMetricsUnavailable",
@@ -33,107 +46,342 @@ class SystemMetricsUnavailable(RuntimeError):
     """指标测不到/读数非法；调用方报不可用，不编数。"""
 
 
-def _check_interval(interval: Optional[float]) -> Optional[float]:
-    if interval is None:
-        return None
-    if isinstance(interval, bool) or not isinstance(interval, (int, float)):
-        raise ValueError(f"interval must be a number or None, got {interval!r}")
-    value = float(interval)
-    if not math.isfinite(value) or not 0.0 <= value <= 60.0:
-        raise ValueError(f"interval out of range: {interval!r}")
-    return value
+def _judge(params: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.system_metrics_judgement import (
+        GLOBAL_SPACE,
+        judge,
+    )
+
+    verdict = judge("system_metrics", GLOBAL_SPACE, params)
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"system_metrics probe {source} failed "
+            "without a captured error")
+    return verdict
 
 
-def _check_pid(pid: Optional[int]) -> Optional[int]:
-    if pid is None:
+def _unexpected(phase: str, verdict: dict[str, Any]) -> TypeError:
+    return TypeError(
+        f"system_metrics {phase} verdict unexpected: "
+        f"{verdict.get('action')!r}")
+
+
+def _int_text(value: int) -> str:
+    # Exact decimal text of an __index__ result without
+    # invoking a subclass __str__/__repr__ override.
+    return int.__repr__(value)
+
+
+def _check_interval(interval: float | None) -> float | None:
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {
+        "phase": "interval",
+        "is_none": interval is None,
+        "is_bool": False,
+        "is_number": False,
+        "value_text": None,
+        "error_source": None,
+    }
+    value: Any = None
+    if interval is not None:
+        try:
+            is_bool = isinstance(interval, bool)
+            is_number = False if is_bool else isinstance(
+                interval, (int, float))
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["probe"] = exc
+            params["error_source"] = "probe"
+        else:
+            params["is_bool"] = is_bool
+            params["is_number"] = is_number
+            if not is_bool and is_number:
+                try:
+                    value = float(interval)
+                except BaseException as exc:  # noqa: BLE001
+                    errors["float_probe"] = exc
+                    params["error_source"] = "float_probe"
+                else:
+                    params["value_text"] = repr(value)
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "none":
         return None
-    if isinstance(pid, bool):
-        raise ValueError(f"pid must be a positive int or None, got {pid!r}")
-    try:
-        value = operator.index(pid)
-    except TypeError:
+    if action == "raise_interval_type":
         raise ValueError(
-            f"pid must be a positive int or None, got {pid!r}") from None
-    if value <= 0:
+            f"interval must be a number or None, got {interval!r}")
+    if action == "raise_interval_range":
+        raise ValueError(f"interval out of range: {interval!r}")
+    if action == "ok":
+        return value
+    raise _unexpected("interval", verdict)
+
+
+def _check_pid(pid: int | None) -> int | None:
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {
+        "phase": "pid",
+        "is_none": pid is None,
+        "is_bool": False,
+        "index_failed": False,
+        "value_text": None,
+        "error_source": None,
+    }
+    value: Any = None
+    if pid is not None:
+        try:
+            is_bool = isinstance(pid, bool)
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["probe"] = exc
+            params["error_source"] = "probe"
+        else:
+            params["is_bool"] = is_bool
+            if not is_bool:
+                try:
+                    value = operator.index(pid)
+                except TypeError:
+                    params["index_failed"] = True
+                except BaseException as exc:  # noqa: BLE001
+                    errors["index_probe"] = exc
+                    params["error_source"] = "index_probe"
+                else:
+                    params["value_text"] = _int_text(value)
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "none":
+        return None
+    if action == "raise_pid_type":
+        raise ValueError(
+            f"pid must be a positive int or None, got {pid!r}")
+    if action == "raise_pid_positive":
         raise ValueError(f"pid must be positive, got {pid!r}")
-    return value
+    if action == "ok":
+        return value
+    raise _unexpected("pid", verdict)
 
 
 def _percent(value: object, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise SystemMetricsUnavailable(f"{what} not numeric: {value!r}")
-    number = float(value)
-    if not math.isfinite(number) or number < 0.0:
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {
+        "phase": "percent",
+        "is_bool": False,
+        "is_number": False,
+        "value_text": None,
+        "error_source": None,
+    }
+    number: Any = None
+    try:
+        is_bool = isinstance(value, bool)
+        is_number = False if is_bool else isinstance(
+            value, (int, float))
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["probe"] = exc
+        params["error_source"] = "probe"
+    else:
+        params["is_bool"] = is_bool
+        params["is_number"] = is_number
+        if not is_bool and is_number:
+            try:
+                number = float(value)
+            except BaseException as exc:  # noqa: BLE001
+                errors["float_probe"] = exc
+                params["error_source"] = "float_probe"
+            else:
+                params["value_text"] = repr(number)
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "raise_not_numeric":
+        raise SystemMetricsUnavailable(
+            f"{what} not numeric: {value!r}")
+    if action == "raise_invalid":
         raise SystemMetricsUnavailable(f"{what} invalid: {value!r}")
-    return min(100.0, number)
+    if action == "ok":
+        return 100.0 if verdict.get("clamped") else number
+    raise _unexpected("percent", verdict)
 
 
-def cpu_percent(interval: Optional[float] = None) -> float:
+_SAMPLE_MESSAGES = {
+    "cpu_percent": "cpu_percent failed: {exc}",
+    "cpu_memory": "cpu/memory sampling failed: {exc}",
+    "rss": "rss sampling failed: {exc}",
+    "process_memory": "process memory sampling failed: {exc}",
+}
+
+
+def _sample_verdict(label: str,
+                    error: Exception | None) -> None:
+    errors: dict[str, BaseException] = {}
+    if error is not None:
+        errors["sample_probe"] = error
+    verdict = _judge(
+        {"phase": "sample", "label": label,
+         "error_source": "sample_probe" if error is not None
+         else None},
+        errors)
+    action = verdict.get("action")
+    if action == "raise_sample":
+        raise SystemMetricsUnavailable(
+            _SAMPLE_MESSAGES[label].format(exc=error)) from error
+    if action != "continue":
+        raise _unexpected("sample", verdict)
+
+
+def cpu_percent(interval: float | None = None) -> float:
     """全机 CPU 使用率 %（0–100）。interval=None 为距上次调用的均值。"""
     checked = _check_interval(interval)
     import psutil
 
+    raw: Any = None
+    error: Exception | None = None
     try:
         raw = psutil.cpu_percent(interval=checked)
     except Exception as exc:  # noqa: BLE001 - 统一不可用口径
-        raise SystemMetricsUnavailable(f"cpu_percent failed: {exc}") from exc
+        error = exc
+    _sample_verdict("cpu_percent", error)
     return _percent(raw, "cpu_percent")
 
 
-def cpu_memory_percent(interval: Optional[float] = 0.1) -> Tuple[float, float]:
+def cpu_memory_percent(interval: float | None = 0.1) -> tuple[float, float]:
     """(全机 CPU %, 全机内存 %)，各 0–100。"""
     checked = _check_interval(interval)
     import psutil
 
+    cpu_raw: Any = None
+    mem_raw: Any = None
+    error: Exception | None = None
     try:
         cpu_raw = psutil.cpu_percent(interval=checked)
         mem_raw = psutil.virtual_memory().percent
     except Exception as exc:  # noqa: BLE001 - 统一不可用口径
-        raise SystemMetricsUnavailable(
-            f"cpu/memory sampling failed: {exc}") from exc
-    return _percent(cpu_raw, "cpu_percent"), _percent(mem_raw, "memory_percent")
+        error = exc
+    _sample_verdict("cpu_memory", error)
+    return _percent(cpu_raw, "cpu_percent"), _percent(
+        mem_raw, "memory_percent")
 
 
-def process_rss_bytes(pid: Optional[int] = None) -> int:
+def process_rss_bytes(pid: int | None = None) -> int:
     """进程当前 RSS 字节（pid=None 为本进程）。"""
     checked = _check_pid(pid)
     import psutil
 
+    rss: Any = None
+    error: Exception | None = None
     try:
         rss = psutil.Process(checked).memory_info().rss
     except Exception as exc:  # noqa: BLE001 - 统一不可用口径
-        raise SystemMetricsUnavailable(f"rss sampling failed: {exc}") from exc
-    if isinstance(rss, bool):
-        raise SystemMetricsUnavailable(f"rss invalid: {rss!r}")
+        error = exc
+    _sample_verdict("rss", error)
+
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {
+        "phase": "rss",
+        "is_bool": False,
+        "index_failed": False,
+        "value_text": None,
+        "error_source": None,
+    }
+    value: Any = None
     try:
-        value = operator.index(rss)
-    except TypeError:
-        raise SystemMetricsUnavailable(f"rss not an integer: {rss!r}") from None
-    if value < 0:
+        is_bool = isinstance(rss, bool)
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["probe"] = exc
+        params["error_source"] = "probe"
+    else:
+        params["is_bool"] = is_bool
+        if not is_bool:
+            try:
+                value = operator.index(rss)
+            except TypeError:
+                params["index_failed"] = True
+            except BaseException as exc:  # noqa: BLE001
+                errors["index_probe"] = exc
+                params["error_source"] = "index_probe"
+            else:
+                params["value_text"] = _int_text(value)
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "raise_rss_invalid":
+        raise SystemMetricsUnavailable(f"rss invalid: {rss!r}")
+    if action == "raise_rss_not_integer":
+        raise SystemMetricsUnavailable(
+            f"rss not an integer: {rss!r}")
+    if action == "raise_rss_negative":
         raise SystemMetricsUnavailable(f"rss negative: {rss!r}")
-    return value
+    if action == "ok":
+        return value
+    raise _unexpected("rss", verdict)
 
 
-def process_memory_percent(pid: Optional[int] = None) -> float:
+def process_memory_percent(pid: int | None = None) -> float:
     """进程 RSS 占全机内存 %（0–100）。"""
     checked = _check_pid(pid)
     import psutil
 
+    rss: Any = None
+    total: Any = None
+    error: Exception | None = None
     try:
         rss = psutil.Process(checked).memory_info().rss
         total = psutil.virtual_memory().total
     except Exception as exc:  # noqa: BLE001 - 统一不可用口径
-        raise SystemMetricsUnavailable(
-            f"process memory sampling failed: {exc}") from exc
-    if isinstance(rss, bool) or isinstance(total, bool):
-        raise SystemMetricsUnavailable("rss/total invalid")
+        error = exc
+    _sample_verdict("process_memory", error)
+
+    errors: dict[str, BaseException] = {}
+    params: dict[str, Any] = {
+        "phase": "rss_total",
+        "rss_is_bool": False,
+        "total_is_bool": False,
+        "index_failed": False,
+        "rss_text": None,
+        "total_text": None,
+        "error_source": None,
+    }
     try:
-        rss_value = operator.index(rss)
-        total_value = operator.index(total)
-    except TypeError:
+        rss_is_bool = isinstance(rss, bool)
+        total_is_bool = False if rss_is_bool else isinstance(
+            total, bool)
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["probe"] = exc
+        params["error_source"] = "probe"
+    else:
+        params["rss_is_bool"] = rss_is_bool
+        params["total_is_bool"] = total_is_bool
+        if not rss_is_bool and not total_is_bool:
+            try:
+                rss_value = operator.index(rss)
+            except TypeError:
+                params["index_failed"] = True
+            except BaseException as exc:  # noqa: BLE001
+                errors["index_probe"] = exc
+                params["error_source"] = "index_probe"
+            else:
+                params["rss_text"] = _int_text(rss_value)
+                try:
+                    total_value = operator.index(total)
+                except TypeError:
+                    params["index_failed"] = True
+                except BaseException as exc:  # noqa: BLE001
+                    errors["index_probe"] = exc
+                    params["error_source"] = "index_probe"
+                else:
+                    params["total_text"] = _int_text(total_value)
+    verdict = _judge(params, errors)
+    action = verdict.get("action")
+    if action == "raise_pair_invalid":
+        raise SystemMetricsUnavailable("rss/total invalid")
+    if action == "raise_pair_not_integer":
         raise SystemMetricsUnavailable(
-            f"rss/total not integers: {rss!r}/{total!r}") from None
-    if rss_value < 0 or total_value <= 0:
+            f"rss/total not integers: {rss!r}/{total!r}")
+    if action == "raise_pair_sign":
         raise SystemMetricsUnavailable(
             f"rss/total invalid: {rss!r}/{total!r}")
-    return min(100.0, rss_value / total_value * 100.0)
+    if action == "raise_pair_overflow":
+        raise OverflowError(
+            "integer division result too large for a float")
+    if action == "ok":
+        return float(verdict["value_text"])
+    raise _unexpected("rss_total", verdict)

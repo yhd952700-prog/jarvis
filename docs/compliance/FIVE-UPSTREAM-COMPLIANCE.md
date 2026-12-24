@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `d7bb325d966158b39eb06a702379956a`, 176935 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c4a1375a6f1e973764f1a6d60e73e682`, 177513 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/system-metrics-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC system.metrics
+  under the global_legacy envelope
+  (payload space_id/system_metrics_space_id cross-space claim
+  refused); JARVIS system-metrics-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/dead-letter-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5175,7 +5187,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `7f4bdaff2718c68803fbc8154104653a`, 429421 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `33b5365b529d3f0a1208f052f4d90d30`, 431338 bytes, verbatim)
 
 ````json
 {
@@ -10246,6 +10258,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated system-metrics verdict)",
+          "jarvis_path": "src/dual_engine/system_metrics_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/system_metrics_judgement.py",
+                "sidecar/src/system-metrics-judgement.ts",
+                "src/common/system_metrics.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 243rd batch A (2026-12-23): host/process system-metrics verdicts (interval/pid gates, percent finite/non-negative/clamp, RSS integer/non-negative, RSS/total percent, sampling-failure unification) moved to TS sole authority sidecar/src/system-metrics-judgement.ts (IPC system.metrics, global_legacy envelope); Python judgement in src/common/system_metrics.py deleted, adapter probes in old order and extracts typed facts only (kind booleans, probe error sources, numeric encodings), exception text/reprs never cross IPC and are refilled locally, psutil sampling stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/system-metrics-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/system_metrics.py"
+          ],
+          "wiring_status": "wired default on: system-metrics judgement"
     },
     {
           "dependencies_introduced": [],

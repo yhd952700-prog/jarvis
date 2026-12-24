@@ -1970,6 +1970,21 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Wonderdraft"
     StrCpy $R0 1
   ${EndIf}
+  ; 游戏模组管理器工具数据根精确同拒（第二百四十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Vortex（模组档案/暂存/下载/配置）、
+  ; $R3\r2modmanPlus-local（各游戏 profiles/缓存/
+  ; 配置）、$R3\Thunderstore Mod Manager（DataFolder
+  ; 各游戏 profiles/缓存）与 $R3\CurseForge（agent/
+  ; logs/设置缓存）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删模组档案、profiles、缓存与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Vortex"
+  ${OrIf} ${DIR} == "$R3\r2modmanPlus-local"
+  ${OrIf} ${DIR} == "$R3\Thunderstore Mod Manager"
+  ${OrIf} ${DIR} == "$R3\CurseForge"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

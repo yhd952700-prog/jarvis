@@ -3846,6 +3846,25 @@ begin
       '\Dungeondraft') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Wonderdraft') or
+    { 游戏模组管理器工具数据根精确同拒（第二百四十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Vortex（模组档案/暂存/下载/配置）、
+      %APPDATA%\r2modmanPlus-local（各游戏 profiles/
+      缓存/配置）、%APPDATA%\Thunderstore Mod Manager
+      （DataFolder 各游戏 profiles/缓存）与
+      %APPDATA%\CurseForge（agent/logs/设置缓存）本身
+      三面零覆盖——卸载递归删连带删模组档案、
+      profiles、缓存与设置，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Vortex') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\r2modmanPlus-local') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Thunderstore Mod Manager') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\CurseForge') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5892,6 +5911,25 @@ begin
       '\Dungeondraft') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Wonderdraft') or
+    { 游戏模组管理器工具数据根精确同拒（第二百四十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Vortex（模组档案/暂存/下载/配置）、
+      %APPDATA%\r2modmanPlus-local（各游戏 profiles/
+      缓存/配置）、%APPDATA%\Thunderstore Mod Manager
+      （DataFolder 各游戏 profiles/缓存）与
+      %APPDATA%\CurseForge（agent/logs/设置缓存）本身
+      三面零覆盖——卸载递归删连带删模组档案、
+      profiles、缓存与设置，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Vortex') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\r2modmanPlus-local') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Thunderstore Mod Manager') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\CurseForge') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

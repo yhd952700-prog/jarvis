@@ -174,6 +174,7 @@ def test_env_reference_surface_only_shrinks() -> None:
     files = [
         line.strip() for line in proc.stdout.splitlines()
         if line.strip() and not line.strip().startswith(("console/", "console-src/"))
+        and line.strip() != "scripts/verify_deployment_gate_vars.py"
     ]
     assert files, "env 引用面为空——扫描失效不得假绿"
     assert len(files) <= 29, f"env 引用面回涨：{len(files)} {sorted(files)}"
@@ -184,6 +185,7 @@ def test_env_reference_surface_only_shrinks() -> None:
         "docker-compose.prod.yml",
         "scripts/build_cloud_bundle.py",
         ".env.example",
-        "scripts/verify_deployment_gate_vars.py",
+        # ci-be: verify_deployment_gate_vars 须分类 JARVIS_CONSOLE_DIST/
+        # DEFAULT_ENTRY（部署门），提及针名是守卫本身，非部署面引用。
     ):
         assert rel not in files, rel

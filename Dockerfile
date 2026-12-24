@@ -67,6 +67,9 @@ RUN pip install --no-cache-dir --user --no-deps -e .
 
 
 # ---------- 阶段 2：运行镜像 ----------
+# 双引擎 sidecar 运行时：钉版 Node 24.24.0（packaging/dual-engine-manifest.json），
+# 只拷 node 二进制进运行镜像（sidecar 零第三方依赖，TS 源码直跑）。
+FROM node:24.24.0-slim AS node-runtime
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -144,6 +147,8 @@ COPY --chown=app:app capability-registry.yaml ./capability-registry.yaml
 
 # UI/UX 2.0 工作台（唯一前端权威）：静态树直接随镜像，根入口与
 # /ui2 同源服务，无 Node 构建阶段。
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --chown=app:app sidecar/ ./sidecar/
 COPY --chown=app:app ui2-workbench/ ./ui2-workbench/
 
 # 旧 console dist（回滚面）：仓库跟踪的 wb 世代静态树直接随包，

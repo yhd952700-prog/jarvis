@@ -146,6 +146,7 @@ on:
       - "src/ai/orchestration.py"
       - "src/gateway/skill_library.py"
       - "src/data_ops/market_intel.py"
+      - "src/common/system_metrics.py"
       - "src/common/dead_letter.py"
       - "src/common/percentile.py"
       - "src/common/chunking.py"
@@ -462,6 +463,7 @@ on:
       - "src/ai/orchestration.py"
       - "src/gateway/skill_library.py"
       - "src/data_ops/market_intel.py"
+      - "src/common/system_metrics.py"
       - "src/common/dead_letter.py"
       - "src/common/percentile.py"
       - "src/common/chunking.py"
@@ -927,6 +929,7 @@ jobs:
             tests/test_dual_engine_computer_status.py \
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
+            tests/test_dual_engine_system_metrics.py \
             tests/test_dual_engine_dead_letter.py \
             tests/test_dual_engine_percentile.py \
             tests/test_dual_engine_chunking.py \

@@ -1577,6 +1577,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 恢复。精确相等即拒；专用子目录
   # （SmiteWorks\Fantasy Grounds\JarvisData、
   # FoundryVTT\JarvisData）与普通同名目录照常放行。
+  # 游戏模组管理器工具数据根精确同拒（第二百四十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 242C 拒虚拟桌面跑团与地图制作工具数据根，但游戏
+  # 模组管理器工具数据根
+  # %APPDATA%\Vortex（模组档案/暂存/下载/配置）、
+  # %APPDATA%\r2modmanPlus-local（各游戏 profiles/
+  # 缓存/配置）、%APPDATA%\Thunderstore Mod Manager
+  # （DataFolder 各游戏 profiles/缓存）与
+  # %APPDATA%\CurseForge（agent/logs/设置缓存）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删模组档案、profiles、缓存与设置，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （Vortex\JarvisData、CurseForge\JarvisData）与
+  # 普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2001,7 +2015,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SmiteWorks\Fantasy Grounds" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FoundryVTT" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Dungeondraft" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wonderdraft" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wonderdraft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Vortex" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "r2modmanPlus-local" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Thunderstore Mod Manager" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CurseForge" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3626,6 +3644,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 恢复。精确相等即拒；专用子目录
   # （SmiteWorks\Fantasy Grounds\JarvisData、
   # FoundryVTT\JarvisData）与普通同名目录照常放行。
+  # 游戏模组管理器工具数据根精确同拒（第二百四十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 242C 拒虚拟桌面跑团与地图制作工具数据根，但游戏
+  # 模组管理器工具数据根
+  # %APPDATA%\Vortex（模组档案/暂存/下载/配置）、
+  # %APPDATA%\r2modmanPlus-local（各游戏 profiles/
+  # 缓存/配置）、%APPDATA%\Thunderstore Mod Manager
+  # （DataFolder 各游戏 profiles/缓存）与
+  # %APPDATA%\CurseForge（agent/logs/设置缓存）本身
+  # 三面零覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删模组档案、profiles、缓存与设置，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （Vortex\JarvisData、CurseForge\JarvisData）与
+  # 普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4050,7 +4082,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SmiteWorks\Fantasy Grounds" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FoundryVTT" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Dungeondraft" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wonderdraft" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wonderdraft" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Vortex" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "r2modmanPlus-local" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Thunderstore Mod Manager" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CurseForge" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

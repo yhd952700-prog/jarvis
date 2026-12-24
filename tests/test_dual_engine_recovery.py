@@ -32236,3 +32236,299 @@ def test_stop_interrupted_terminal_confirms_registry(monkeypatch):
             sup.__dict__.pop("_stop_locked_inner", None)
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_install_interrupted_terminal_confirms_registry(
+        monkeypatch):
+    # 243B: 212B-242B confirmed the group, signal,
+    # capture-success, descendant, survivors-all-dead,
+    # fully-stopped, startup, failed-orphan, cleanup
+    # and orphan handoff synchronous retire gates,
+    # successor, monitor FAILED orphan, monitor
+    # cleanup+STOPPED, monitor FAILED cleanup landing,
+    # blocked resume, cleanup landing confirm window,
+    # orphan aux, cleanup still-owed, stop still-owed,
+    # monitor loop-top retire, cleanup handoff
+    # terminal landing, monitor death landing,
+    # spawn-abort landing, stop clean landing, cleanup
+    # monitor start, orphan reaper start, orphan reap
+    # pass, supervised-tree capture pass,
+    # blocked-survivor reap pass, stop early-return
+    # and interrupted-stop terminal clean candidates,
+    # but the interrupted-install terminal twin in
+    # _start_locked_inner still took one registry
+    # snapshot as the whole candidate set: STOPPED
+    # (or FAILED) with no live candidate in that
+    # snapshot and no live monitor re-raised the
+    # interruption as an already-landed clean truth
+    # at once. Registration runs concurrently
+    # (containment survivor appends blocked on the
+    # registry lock during the verdict, landing
+    # right after it), so a live orphan could
+    # register after that snapshot and before the
+    # terminal answer landed; the re-raise then left
+    # it alive with no reap owner under the landed
+    # truth, where an interruption entered after the
+    # registration takes the FAILED + cleanup landing
+    # below that reaps it. A clean candidate confirms
+    # with a second registry read and judges only the
+    # candidates that read alone shows, on the same
+    # terms as the first: a proven live new candidate
+    # takes the FAILED + cleanup landing instead of
+    # the terminal re-raise, a failed confirm verdict
+    # is doubt and reads standing on the 176B/178B
+    # terms, and a dead new candidate doubts nothing,
+    # so the terminal re-raise still lands once the
+    # tree is truly dead. The confirm read re-checks
+    # the fence captured with the snapshot: a
+    # generation / state / live-monitor fence that
+    # moved meanwhile is the superseding actor's
+    # ownership, never a reason to land FAILED beside
+    # it, and the RUNNING serving face is no clean
+    # candidate and is never reaped by this landing.
+    # Held candidates cannot revive between the
+    # reads: a dead candidate's tree cannot spawn,
+    # and its pump handles were fixed before it could
+    # stand in any of these slots. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    class _InstallKill(BaseException):
+        pass
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    verdict_failures: dict[int, list] = {}
+    registrations: list = []
+
+    def flaky_alive(cls, proc):
+        if registrations and proc is registrations[0][3]:
+            # The first verdict runs after the gate's
+            # snapshot: registering here models a
+            # concurrent containment append landing
+            # in the snapshot-to-answer window.
+            sup, child, bump, _trigger = (
+                registrations.pop())
+            with sup._lock:
+                sup._survivors.append(child)
+                if bump:
+                    sup._generation += 1
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    dead_child = _Child(proc=dead_proc(), token="")
+
+    def make_sup(serving_child=None):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.05,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        child = serving_child or dead_child
+
+        def interrupted_install(installed, generation):
+            # A terminal truth already landed inside
+            # install and its notify raised: STOPPED
+            # with only the dead candidate registered,
+            # or RUNNING serving under a live monitor.
+            with sup._lock:
+                sup._ever_started = True
+                sup._generation = generation
+                sup._child = child
+                sup._survivors = [dead_child]
+                sup._spawning_child = None
+                sup._cleanup_survivor_only = False
+                if serving_child is not None:
+                    sup._state = SupervisorState.RUNNING
+                    sup._monitor = (
+                        threading.current_thread())
+                else:
+                    sup._state = SupervisorState.STOPPED
+                    sup._monitor = None
+            raise _InstallKill(
+                "injected install interruption")
+
+        sup._verify_node = lambda: None
+        sup._spawn_and_handshake = lambda: child
+        sup._install_spawned_child = interrupted_install
+        return sup
+
+    def run_interrupted_install(sup):
+        with pytest.raises(
+                _InstallKill,
+                match="injected install interruption"):
+            sup._start_locked_inner(1)
+
+    try:
+        # Concurrent-registration face: a live
+        # orphan appends after the snapshot. The
+        # interrupted install must take the FAILED +
+        # cleanup landing that reaps it instead of
+        # re-raising as a clean terminal truth over
+        # it ownerless.
+        orphan = spawn()
+        orphan_child = _Child(proc=orphan, token="")
+        sup = make_sup()
+        registrations.append(
+            (sup, orphan_child, False, dead_child.proc))
+        run_interrupted_install(sup)
+        assert wait_until(
+            lambda: orphan.poll() is not None,
+            timeout_s=10.0), (
+            "interrupted-install terminal twin left "
+            "a live orphan registered after its "
+            "snapshot with no reaper")
+        assert sup.state is SupervisorState.FAILED, (
+            sup.status())
+        # Healed clean face: nothing registers;
+        # the terminal re-raise still lands instead
+        # of wedging on the extra read.
+        sup = make_sup()
+        run_interrupted_install(sup)
+        assert sup.state is SupervisorState.STOPPED
+        # Dead-new-candidate face: a concurrent
+        # registration of only an already-dead
+        # orphan doubts nothing.
+        dead_new = _Child(proc=dead_proc(), token="")
+        sup = make_sup()
+        registrations.append(
+            (sup, dead_new, False, dead_child.proc))
+        run_interrupted_install(sup)
+        assert sup.state is SupervisorState.STOPPED, (
+            "interrupted-install terminal twin "
+            "wedged over a dead confirm-only "
+            "candidate")
+        # Confirm-failure face: a confirm-only
+        # live candidate whose verdict fails is
+        # doubt on the 176B/178B terms; the cleanup
+        # landing reaps it once the verdict heals.
+        third = spawn()
+        third_child = _Child(proc=third, token="")
+        verdict_failures[third.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        sup = make_sup()
+        registrations.append(
+            (sup, third_child, False, dead_child.proc))
+        run_interrupted_install(sup)
+        assert wait_until(
+            lambda: third.poll() is not None,
+            timeout_s=10.0), (
+            "interrupted-install terminal twin read "
+            "clean over a failed confirm-only "
+            "verdict")
+        verdict_failures.clear()
+        # Fence-moved face: the generation fence
+        # moves with the registration; the
+        # superseding actor owns the orphan and
+        # this landing must not land FAILED beside
+        # it.
+        fourth = spawn()
+        fourth_child = _Child(proc=fourth, token="")
+        sup = make_sup()
+        registrations.append(
+            (sup, fourth_child, True, dead_child.proc))
+        run_interrupted_install(sup)
+        assert fourth.poll() is None, (
+            "interrupted-install terminal twin "
+            "reaped beside a moved generation fence")
+        assert sup.state is SupervisorState.STOPPED
+        # Serving face: RUNNING under a live
+        # monitor is no clean candidate; a
+        # concurrent registration never makes this
+        # landing reap the serving child.
+        serving = spawn()
+        serving_child = _Child(proc=serving, token="")
+        fifth = spawn()
+        fifth_child = _Child(proc=fifth, token="")
+        sup = make_sup(serving_child)
+        registrations.append(
+            (sup, fifth_child, False, serving))
+        run_interrupted_install(sup)
+        assert serving.poll() is None, (
+            "interrupted-install terminal twin "
+            "reaped the serving child")
+        assert fifth.poll() is None
+        assert sup.state is SupervisorState.RUNNING
+        with sup._lock:
+            sup._monitor = None
+            sup._state = SupervisorState.STOPPED
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow.
+        sixth = spawn()
+        sixth_child = _Child(proc=sixth, token="")
+        verdict_failures[sixth.pid] = [
+            _ConfirmKill(
+                "injected confirm interruption"), 1]
+        sup = make_sup()
+        registrations.append(
+            (sup, sixth_child, False, dead_child.proc))
+        try:
+            with pytest.raises(
+                    _ConfirmKill,
+                    match="injected confirm "
+                    "interruption"):
+                sup._start_locked_inner(1)
+        finally:
+            verdict_failures.clear()
+        assert sixth.poll() is None, (
+            "interrupted-install terminal twin "
+            "reaped over a confirm interruption")
+        assert sup.state is SupervisorState.STOPPED
+    finally:
+        verdict_failures.clear()
+        registrations.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            for name in ("_verify_node",
+                         "_spawn_and_handshake",
+                         "_install_spawned_child"):
+                sup.__dict__.pop(name, None)
+            with sup._lock:
+                if sup._monitor is (
+                        threading.current_thread()):
+                    sup._monitor = None
+            with contextlib.suppress(Exception):
+                sup.stop()

@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/common/system_metrics.py Python judgement deleted (host/process system-metrics verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, exception text/reprs never cross IPC, psutil sampling stays Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-system-metrics-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS system-metrics judgement preserved (interval/pid gates, percent clamp, RSS/total percent, sampling-failure unification, old short-circuit order; psutil sampling stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/system-metrics-judgement.ts (IPC system.metrics; Python adapter src/dual_engine/system_metrics_judgement.py + src/common/system_metrics.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-system-metrics-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/common/dead_letter.py Python judgement deleted (dead-letter hook registration verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, hook object/table contents/exception text never cross IPC, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

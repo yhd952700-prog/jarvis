@@ -17242,3 +17242,104 @@ def test_virtual_tabletop_rpg_map_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，虚拟桌面跑团与地图制作工具"
         "数据根数据目录被绕过")
+
+
+def test_game_mod_manager_tool_data_roots_rejected_all_faces() -> None:
+    """243C: game mod manager tool data roots.
+
+    %APPDATA%\\Vortex (mod archives, staging, downloads
+    and config), %APPDATA%\\r2modmanPlus-local (per-game
+    profiles, cache and config), %APPDATA%\\Thunderstore
+    Mod Manager (DataFolder per-game profiles and cache)
+    and %APPDATA%\\CurseForge (agent, logs and settings
+    cache) are in no exact set on any face. Chosen as
+    program, data or backup dir, recursive deletion
+    removes mod archives, profiles, cache and settings,
+    with no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name dirs stay
+    allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百四十三批 C" in text, (
+            f"{face} 游戏模组管理器工具数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\vortex",
+        "c:\\users\\u\\appdata\\roaming\\r2modmanplus-local",
+        "c:\\users\\u\\appdata\\roaming\\thunderstore mod manager",
+        "c:\\users\\u\\appdata\\roaming\\curseforge",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\Vortex")
+    assert is_root(roaming + "\\r2modmanPlus-local\\")
+    assert is_root(roaming + "\\Thunderstore Mod Manager")
+    assert is_root(roaming + "\\CurseForge")
+    assert not is_root(roaming + "\\Vortex\\JarvisData")
+    assert not is_root(roaming + "\\CurseForge\\JarvisData")
+    assert not is_root("D:\\Vortex")
+    assert not is_root("D:\\CurseForge")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Vortex"),
+        ("{userappdata}", "r2modmanPlus-local"),
+        ("{userappdata}", "Thunderstore Mod Manager"),
+        ("{userappdata}", "CurseForge"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺游戏模组管理器工具"
+                f"数据根{const} {leaf}")
+        assert "游戏模组管理器工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Vortex"),
+        ("APPDATA", "r2modmanPlus-local"),
+        ("APPDATA", "Thunderstore Mod Manager"),
+        ("APPDATA", "CurseForge"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺游戏模组管理器工具"
+                f"数据根{env} {leaf}")
+        assert "游戏模组管理器工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百四十三批 C" in macro
+    for var, leaf in (
+            ("$R3", "Vortex"),
+            ("$R3", "r2modmanPlus-local"),
+            ("$R3", "Thunderstore Mod Manager"),
+            ("$R3", "CurseForge")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 游戏模组管理器工具数据根宏缺 "
+            f"{var} {leaf}")
+    assert "游戏模组管理器工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，游戏模组管理器工具"
+        "数据根数据目录被绕过")
