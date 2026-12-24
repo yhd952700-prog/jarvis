@@ -4446,6 +4446,28 @@ begin
       '\\DJI Terra') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\\Autodesk\Autodesk ReCap') or
+    { 测绘与大地测量数据处理软件数据根精确同拒（第二百七十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Trimble\Trimble Business Center
+      （TBC 配置、项目模板与 User.options）、
+      %APPDATA%\Carlson Software（Carlson Survey
+      支持与用户文件）、%APPDATA%\MicroSurvey\MSCAD
+      （MicroSurvey CAD 工作区与系统设置）与
+      %APPDATA%\Blue Marble Geographics\Geographic
+      Calculator x64（单用户工作区、设置与自定义
+      大地测量数据源）本身三面零覆盖——卸载递归删
+      连带删配置、模板、符号库、工作区设置与自定义
+      坐标系数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Trimble\Trimble Business Center') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Carlson Software') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\MicroSurvey\MSCAD') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Blue Marble Geographics\Geographic Calculator x64') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7092,6 +7114,28 @@ begin
       '\\DJI Terra') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\\Autodesk\Autodesk ReCap') or
+    { 测绘与大地测量数据处理软件数据根精确同拒（第二百七十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Trimble\Trimble Business Center
+      （TBC 配置、项目模板与 User.options）、
+      %APPDATA%\Carlson Software（Carlson Survey
+      支持与用户文件）、%APPDATA%\MicroSurvey\MSCAD
+      （MicroSurvey CAD 工作区与系统设置）与
+      %APPDATA%\Blue Marble Geographics\Geographic
+      Calculator x64（单用户工作区、设置与自定义
+      大地测量数据源）本身三面零覆盖——卸载递归删
+      连带删配置、模板、符号库、工作区设置与自定义
+      坐标系数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Trimble\Trimble Business Center') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Carlson Software') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\MicroSurvey\MSCAD') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Blue Marble Geographics\Geographic Calculator x64') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

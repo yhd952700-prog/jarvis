@@ -82,6 +82,7 @@ on:
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
       - "src/security/phishing.py"
+      - "src/gateway/owner_summary.py"
       - "src/data_ops/competitor_watch.py"
       - "src/office/invoice_fields.py"
       - "src/intelligence/recommend_intent.py"
@@ -427,6 +428,7 @@ on:
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
       - "src/security/phishing.py"
+      - "src/gateway/owner_summary.py"
       - "src/data_ops/competitor_watch.py"
       - "src/office/invoice_fields.py"
       - "src/intelligence/recommend_intent.py"
@@ -986,6 +988,7 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_owner_summary.py \
             tests/test_dual_engine_competitor_watch.py \
             tests/test_dual_engine_invoice_fields.py \
             tests/test_dual_engine_intel_recommend_intent.py \

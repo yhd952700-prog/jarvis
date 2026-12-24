@@ -2536,7 +2536,27 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Agisoft\Metashape Pro" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "pix4d" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Terra" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\Autodesk ReCap" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\Autodesk ReCap" },
+  # 测绘与大地测量数据处理软件数据根精确同拒（第二百七十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 272C 拒摄影测量与实景三维重建软件数据根，但测绘与
+  # 大地测量数据处理软件数据根
+  # %APPDATA%\Trimble\Trimble Business Center（TBC
+  # 配置、项目模板与 User.options）、
+  # %APPDATA%\Carlson Software（Carlson Survey 支持与
+  # 用户文件）、%APPDATA%\MicroSurvey\MSCAD
+  # （MicroSurvey CAD 工作区与系统设置）与
+  # %APPDATA%\Blue Marble Geographics\Geographic
+  # Calculator x64（单用户工作区、设置与自定义大地
+  # 测量数据源）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删配置、模板、
+  # 符号库、工作区设置与自定义坐标系数据，再无恢复。
+  # 精确相等即拒；专用子目录（Carlson Software\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Trimble\Trimble Business Center" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Carlson Software" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MicroSurvey\MSCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blue Marble Geographics\Geographic Calculator x64" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5120,7 +5140,27 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Agisoft\Metashape Pro" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "pix4d" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Terra" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\Autodesk ReCap" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\Autodesk ReCap" },
+  # 测绘与大地测量数据处理软件数据根精确同拒（第二百七十三批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 272C 拒摄影测量与实景三维重建软件数据根，但测绘与
+  # 大地测量数据处理软件数据根
+  # %APPDATA%\Trimble\Trimble Business Center（TBC
+  # 配置、项目模板与 User.options）、
+  # %APPDATA%\Carlson Software（Carlson Survey 支持与
+  # 用户文件）、%APPDATA%\MicroSurvey\MSCAD
+  # （MicroSurvey CAD 工作区与系统设置）与
+  # %APPDATA%\Blue Marble Geographics\Geographic
+  # Calculator x64（单用户工作区、设置与自定义大地
+  # 测量数据源）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删配置、模板、
+  # 符号库、工作区设置与自定义坐标系数据，再无恢复。
+  # 精确相等即拒；专用子目录（Carlson Software\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Trimble\Trimble Business Center" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Carlson Software" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MicroSurvey\MSCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Blue Marble Geographics\Geographic Calculator x64" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

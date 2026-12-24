@@ -14,6 +14,19 @@
   （与 ``a2a.todo_counts`` 的 notifications_unacked 同口径；
   通知无 space_id 列，只有 owner，不另造 Space 口径）。
 
+判定唯一权威在 TS 核心
+``sidecar/src/owner-summary-judgement.ts``（dual273 A，
+Paperclip MIT validator 判定形，只借形不复制）：五数
+key/source 序、昨夜完成窗口（generated_at 减 86400 秒
+闭区间）、逐源成功/失败判定（读不到返回 ``null`` +
+``available=false`` + 固定重试文案，绝不装成 0）与总
+``available``（全源可用才真）均由 TS 判定，Python 旧
+判定已删除。本模块只按旧序探针五源、提取 typed facts
+（generated_at 的 kind/value、逐源 ok 布尔与十进制串
+计数）；viewer/principal/owners/visible Space ids 与
+异常原文不进 IPC、本地回填，源查询/int 强制/日志留
+Python。核心不可用 fail-closed 抛错，绝不编造汇总。
+
 口径（界面逐字展示用，响应 ``definitions`` 同步给出）：
 
 * 昨夜完成 = 最近 24 小时内完成：台账 ``status=completed`` 且
@@ -28,6 +41,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import Any, Callable, Dict, Optional
 
@@ -35,7 +49,8 @@ from fastapi import APIRouter, Depends
 
 logger = logging.getLogger(__name__)
 
-#: 昨夜完成窗口（秒）：最近 24 小时。
+#: 昨夜完成窗口（秒）：最近 24 小时。判定值在 TS 核心，
+#: 此常量仅作既有导出兼容保留。
 COMPLETED_WINDOW_SECONDS = 24 * 60 * 60
 
 _DEFINITIONS: Dict[str, str] = {
@@ -66,37 +81,59 @@ def _task_count(ledger: Any, status: str, owners, visible_space_ids,
     return int(result.get("total") or 0)
 
 
+def _generated_facts(generated_at: float) -> dict[str, Any]:
+    if math.isnan(generated_at):
+        return {"generated_kind": "nan", "generated_value": None}
+    if math.isinf(generated_at):
+        kind = "pos_inf" if generated_at > 0 else "neg_inf"
+        return {"generated_kind": kind, "generated_value": None}
+    return {"generated_kind": "finite",
+            "generated_value": generated_at}
+
+
+def _refill_float(kind: Any, value: Any) -> float:
+    if kind == "pos_inf":
+        return math.inf
+    if kind == "neg_inf":
+        return -math.inf
+    if kind == "nan":
+        return math.nan
+    return float(value)
+
+
 def owner_summary(viewer: Any = None, *, now: Optional[float] = None,
                   ledger: Any = None) -> Dict[str, Any]:
     """五数只读聚合。``viewer`` 为 GoalViewer 形状；内部调用传
     None 时沿各域既有口径不限域（HTTP 路径永远有真实 viewer，
-    鉴权在路由依赖层）。``ledger`` 仅供测试注入临时台账。"""
+    鉴权在路由依赖层）。``ledger`` 仅供测试注入临时台账。
+    判定在 TS 核心，核心不可用 fail-closed。"""
+    from src.dual_engine import owner_summary_judgement as contract
+
     from .ai_management import _as_viewer, _visible_scope
     from .approvals import _owners_for, pending_approval_count
 
     generated_at = float(now if now is not None else time.time())
-    completed_since = generated_at - COMPLETED_WINDOW_SECONDS
+    facts = _generated_facts(generated_at)
+    window = contract.judge(
+        "summary", contract.GLOBAL_SPACE,
+        {"phase": "window", **facts})
+    completed_since = _refill_float(
+        window["completed_since_kind"],
+        window["completed_since_value"])
     real = _as_viewer(viewer)
     owners = _owners_for(viewer)
-    counts: Dict[str, Optional[int]] = {}
-    sources: Dict[str, Dict[str, Any]] = {}
+    rows = []
 
-    def _record(name: str, source: str, fn: Callable[[], int]) -> None:
+    def _record(name: str, fn: Callable[[], int]) -> None:
         try:
-            counts[name] = int(fn())
-            sources[name] = {"source": source, "available": True}
+            rows.append({"ok": True, "count": str(int(fn()))})
         except Exception as exc:  # noqa: BLE001 - 读不到如实标，不装 0
             logger.warning("owner summary %s failed: %s", name, exc,
                            exc_info=True)
-            counts[name] = None
-            sources[name] = {
-                "source": source,
-                "available": False,
-                "error": "暂时读不到，请稍后重试。",
-            }
+            rows.append({"ok": False, "count": None})
 
     _record(
-        "pending_approvals", "workflow_approvals",
+        "pending_approvals",
         lambda: pending_approval_count(owners, viewer),
     )
 
@@ -115,12 +152,12 @@ def owner_summary(viewer: Any = None, *, now: Optional[float] = None,
     for name, status in (("failed_tasks", "failed"),
                          ("running_tasks", "running")):
         _record(
-            name, "task_ledger",
+            name,
             lambda status=status: _task_count(
                 _ledger(), status, owners, _visible_space_ids()),
         )
     _record(
-        "completed_last_24h", "task_ledger",
+        "completed_last_24h",
         lambda: _task_count(
             _ledger(), "completed", owners, _visible_space_ids(),
             completed_since=completed_since,
@@ -133,19 +170,36 @@ def owner_summary(viewer: Any = None, *, now: Optional[float] = None,
         principal = real.principal if real is not None else ""
         return len(list_notices(principal, only_unacked=True))
 
-    _record("unread_notifications", "notifications", _unread)
+    _record("unread_notifications", _unread)
 
+    verdict = contract.judge(
+        "summary", contract.GLOBAL_SPACE,
+        {"phase": "summary", "rows": rows, **facts})
+    counts: Dict[str, Optional[int]] = {}
+    sources: Dict[str, Dict[str, Any]] = {}
+    for row in verdict["rows"]:
+        counts[row["key"]] = (
+            None if row["count"] is None else int(row["count"]))
+        source: dict[str, Any] = {
+            "source": row["source"],
+            "available": row["available"],
+        }
+        if row["error"] is not None:
+            source["error"] = row["error"]
+        sources[row["key"]] = source
     return {
         "counts": counts,
         "definitions": dict(_DEFINITIONS),
         "window": {
-            "completed_hours": 24,
-            "completed_since": completed_since,
+            "completed_hours": verdict["completed_hours"],
+            "completed_since": _refill_float(
+                verdict["completed_since_kind"],
+                verdict["completed_since_value"]),
             "completed_until": generated_at,
         },
         "generated_at": generated_at,
         "visible_scope": _visible_scope(real),
-        "available": all(item["available"] for item in sources.values()),
+        "available": verdict["available"],
         "sources": sources,
     }
 

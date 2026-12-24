@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _owner_summary_ts_core(monkeypatch):
+    """Owner summary judgement sole authority is
+    the TS core (dual273 A): inject the explicit
+    resident test transport so owner-summary
+    tests judge through
+    sidecar/src/owner-summary-judgement.ts, never
+    a Python copy. Scoped to this core only; other
+    cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.owner_summary_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _competitor_watch_ts_core(monkeypatch):
     """Competitor watch judgement sole authority is
     the TS core (dual272 A): inject the explicit

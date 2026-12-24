@@ -2469,6 +2469,26 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\Autodesk\Autodesk ReCap"
     StrCpy $R0 1
   ${EndIf}
+  ; 测绘与大地测量数据处理软件数据根精确同拒（第二百七十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Trimble\Trimble Business Center（TBC
+  ; 配置、项目模板与 User.options）、
+  ; $R3\Carlson Software（Carlson Survey 支持与
+  ; 用户文件）、$R3\MicroSurvey\MSCAD
+  ; （MicroSurvey CAD 工作区与系统设置）与
+  ; $R3\Blue Marble Geographics\Geographic
+  ; Calculator x64（单用户工作区、设置与自定义
+  ; 大地测量数据源）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删配置、模板、符号库、工作区设置与自定义
+  ; 坐标系数据，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Trimble\Trimble Business Center"
+  ${OrIf} ${DIR} == "$R3\Carlson Software"
+  ${OrIf} ${DIR} == "$R3\MicroSurvey\MSCAD"
+  ${OrIf} ${DIR} == "$R3\Blue Marble Geographics\Geographic Calculator x64"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/gateway/owner_summary.py Python judgement deleted (five-count key/source order, completed-window arithmetic, per-source success/failure verdict with null-not-zero, overall availability verdict); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-owner-summary-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS owner summary judgement preserved (Space/name/URL gates in legacy order, per-Space cap, cross-Space-neutral find, snapshot size/first/changed/diff selection, own-Space list selection, old probe order; string coercion, urlparse, IP parsing, suffix/membership equality probes, hashing and JSON storage stay Python probe/data-plane work).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/owner-summary-judgement.ts (IPC ops.owner_summary; Python adapter src/dual_engine/owner_summary_judgement.py + src/gateway/owner_summary.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-owner-summary-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/data_ops/competitor_watch.py Python judgement deleted (Space gate, watch-name gate with silent 120-char take, watch-URL gates in legacy order, per-Space cap, cross-Space-neutral find, snapshot size cap, first/changed with added/removed selection capped at 50 and stored lines capped at 2000, own-Space list selection moved to TS sole authority; adapter probes in old order and extracts typed facts only (emptiness/comparison booleans, lengths, per-row is-dict/equality booleans, per-line membership booleans, probe error stages), space, name, URL, snapshot text, lines, hashes and exception text never cross IPC and are refilled locally, string coercion, urlparse, IP parsing, suffix/membership equality probes, hashing and JSON storage stay Python probe/data-plane work, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

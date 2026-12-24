@@ -10000,25 +10000,76 @@ class SidecarSupervisor:
             # fence: a generation / monitor fence that
             # moved meanwhile is the superseding actor's
             # ownership, never a reason to stand this
-            # reaper beside it. Held candidates cannot
-            # revive between the reads: a dead
-            # candidate's tree cannot spawn, and its
-            # pump handles were fixed before it could
-            # stand in any of these slots. BaseException
+            # reaper beside it. BaseException
             # propagates.
+            # Held-candidate confirm (273B):
+            # 212B-272B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead /
+            # fully-stopped / startup / failed-orphan
+            # registry and held, cleanup handoff
+            # retire / still-owed / terminal registry
+            # and held (267B/268B/270B), stop
+            # still-owed registry and held (269B),
+            # orphan handoff retire / aux registry
+            # and held (271B/272B), successor,
+            # monitor faces, blocked resume, cleanup
+            # landing confirm window, this gate's
+            # registry, orphan reaper start, reap /
+            # capture / blocked-survivor passes, stop
+            # early-return, interrupted terminal
+            # twins, owner ticks, restart
+            # spawn-failure, signal-pass descendant,
+            # survivor-prune, containment clear /
+            # stand, install-fence, wait group-dead,
+            # shutdown drain, restart entry sweep,
+            # promotion, stop prune held, capture
+            # loop exit, kill-child and status
+            # orphaned clean candidates, but the
+            # 236B second registry read above judged
+            # only the candidates that read alone
+            # showed: a held candidate was never
+            # re-judged. A dead candidate's tree
+            # cannot spawn, yet descendant capture
+            # registration runs concurrently on its
+            # own lock (cadence loop, verdict
+            # refresh, pre-signal capture), so a
+            # live setsid descendant could register
+            # in a held candidate's captured set
+            # after this gate's first verdict
+            # answered no-standing and before the
+            # clean answer landed; the confirm read
+            # excluded that candidate as held, the
+            # gate returned False and no cleanup
+            # reaper stood over the live descendant,
+            # owned by nobody (the 263B-272B held
+            # shape). A clean candidate confirms
+            # with a second verdict on the held
+            # candidates too, judging only the
+            # confirm-only descendants and new
+            # candidates that read alone shows, with
+            # the fence above re-checked first: a
+            # proven live confirm-only descendant
+            # stands the cleanup reaper below, which
+            # reaps it without touching a serving
+            # sibling, a failed confirm verdict is
+            # doubt and reads standing on the 176B
+            # terms, and a dead or reused-pid
+            # confirm-only entry doubts nothing, so
+            # the gate still stands down once the
+            # tree is truly dead and an innocent
+            # reused pid is never signalled.
+            # BaseException propagates.
             with self._lock:
                 if (generation != self._generation
                         or (self._monitor is not None
                             and self._monitor.is_alive())):
                     return False
                 confirm = [self._child, *self._survivors]
-            held = {
-                id(c) for c in candidates if c is not None}
             if not any(
                     self._survivor_standing(candidate)
                     for candidate in confirm
-                    if candidate is not None
-                    and id(candidate) not in held):
+                    if candidate is not None):
                 return False
         # Registration and start share the cleanup try
         # (113B): the pointer/flags landed under the lock

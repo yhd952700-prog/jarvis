@@ -5069,6 +5069,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated owner summary verdict)",
+      "jarvis_path": "src/dual_engine/owner_summary_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/owner_summary_judgement.py",
+        "sidecar/src/owner-summary-judgement.ts",
+        "src/gateway/owner_summary.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 273rd batch A (2026-12-24): owner summary verdicts (five-count key/source order, completed-window arithmetic generated_at minus 86400 seconds, per-source success/failure verdict with null count and fixed retry error never zero, overall availability verdict) moved to TS sole authority (IPC ops.owner_summary, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes the five sources in old order with typed facts only, viewer, principal, owners, visible Space ids and exception text never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/owner-summary-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/owner_summary.py"
+      ],
+      "wiring_status": "wired default on: owner summary judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated competitor watch verdict)",
       "jarvis_path": "src/dual_engine/competitor_watch_judgement.py",
       "jarvis_paths": [

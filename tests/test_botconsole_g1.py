@@ -111,7 +111,8 @@ def test_profile_moved_to_drawer():
     assert 'window.openEdit=function(id){openProfile(id,"view")};' in INDEX
     for row in ('<Row k="生日"', '<Row k="性格" v={pers} />',
                 '<Row k="状态" v={data.statusLabel} />',
-                '<Row k="空间" v={data.spaceLabel} />',
+                # CEO 归属全部空间、非 CEO 显示所属空间（批准形态）
+                '<Row k="空间" v={isChief ? "全部空间" : data.spaceLabel} />',
                 '<Row k="部门"', '<Row k="汇报对象" v={data.bossLabel} />',
                 '<Row k="模型"', '<Row k="用量" v="见设置 · 用量" />'):
         assert row in profile, row

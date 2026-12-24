@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `63fae53367e80020ada8519b7257bcab`, 194628 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `e6af5b9e62cfe47c26fa76144e0749d0`, 195206 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,17 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/owner-summary-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC ops.owner_summary
+  under the global_legacy envelope (payload space_id/
+  owner_summary_space_id cross-space claim
+  refused); JARVIS owner-summary-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/competitor-watch-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5525,7 +5536,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `48112c3f8a035ed20cbfdaed1dde20b5`, 491986 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `ed59637f4cd8c098f23c6f0147f0d58c`, 493655 bytes, verbatim)
 
 ````json
 {
@@ -10596,6 +10607,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated owner summary verdict)",
+      "jarvis_path": "src/dual_engine/owner_summary_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/owner_summary_judgement.py",
+        "sidecar/src/owner-summary-judgement.ts",
+        "src/gateway/owner_summary.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 273rd batch A (2026-12-24): owner summary verdicts (five-count key/source order, completed-window arithmetic generated_at minus 86400 seconds, per-source success/failure verdict with null count and fixed retry error never zero, overall availability verdict) moved to TS sole authority (IPC ops.owner_summary, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes the five sources in old order with typed facts only, viewer, principal, owners, visible Space ids and exception text never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/owner-summary-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/owner_summary.py"
+      ],
+      "wiring_status": "wired default on: owner summary judgement"
     },
     {
       "dependencies_introduced": [],
