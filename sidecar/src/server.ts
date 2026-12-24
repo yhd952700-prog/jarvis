@@ -264,6 +264,8 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchIntelEvaluatePlan } from "./intel-evaluate-plan-judgement.ts";
 import { dispatchContextBudget } from "./context-budget-judgement.ts";
 import { dispatchIntelDecision } from "./intel-decision-judgement.ts";
 import { dispatchLifeTrips } from "./life-trips-judgement.ts";
@@ -807,6 +809,8 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "security.phishing":
+    case "intel.evaluate_plan":
     case "context.budget":
     case "intel.decision":
     case "life.trips":
@@ -2153,6 +2157,18 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "security.phishing"
+                                            ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "intel.evaluate_plan"
+                                            ? dispatchIntelEvaluatePlan({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

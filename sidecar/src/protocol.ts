@@ -416,6 +416,8 @@ export const METHOD_SCHEMAS: Record<
   "computer.status": opMethod(1),
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
+  "security.phishing": opMethod(1),
+  "intel.evaluate_plan": opMethod(1),
   "context.budget": opMethod(1),
   "intel.decision": opMethod(1),
   "life.trips": opMethod(1),

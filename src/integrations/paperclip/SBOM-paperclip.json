@@ -5069,6 +5069,52 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated intel evaluate-plan verdict)",
+      "jarvis_path": "src/dual_engine/intel_evaluate_plan_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_evaluate_plan_judgement.py",
+        "sidecar/src/intel-evaluate-plan-judgement.ts",
+        "src/intelligence/evaluate_plan.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 269th batch A (2026-12-24): eval_verdict deterministic-check verdict and failed-check selection (judge score signal only), plan_validate sensitive-step/unknown-dependency/resource-over-cap/dependency-cycle problems in legacy order, topological order and valid flag (executed always False), clarification_policy action selection, conflict_scan sorted conflict groups and newest-source suggestion (auto_resolved always False) moved to TS sole authority sidecar/src/intel-evaluate-plan-judgement.ts (IPC intel.evaluate_plan, real Space envelope with global_legacy for invalid claims); Python judgement in src/intelligence/evaluate_plan.py deleted, adapter probes in old order and extracts typed facts only (outcome enums, numeric values, comparison/truthiness booleans, probe error stages, codepoints, indices), space/check/step/record text, resource names and exception text never cross IPC and are refilled locally, _common coercions, repr/grouping, arithmetic and equality/ordering comparison probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-evaluate-plan-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intelligence/evaluate_plan.py"
+      ],
+      "wiring_status": "wired default on: intel evaluate-plan judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated phishing verdict)",
+      "jarvis_path": "src/dual_engine/phishing_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/phishing_judgement.py",
+        "sidecar/src/phishing-judgement.ts",
+        "src/security/phishing.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 268th batch A (2026-12-24): phishing verdicts (assess_url fail-closed early blocks, userinfo/IP/punycode/shortener/plain-http/deep-subdomain scoring, brand lookalike/typosquat scoring with first-hit break, credential query parameter scoring, known-domain weak-signal cap, score cap and verdict thresholds, and assess_text empty allow, max URL score, urgency/credential language combination and sender/link domain mismatch) moved to TS sole authority sidecar/src/phishing-judgement.ts (IPC security.phishing, global_legacy envelope, no Space claimed); Python judgement in src/security/phishing.py deleted, adapter probes in old order and extracts typed facts only (outcome booleans, scheme kind, label count, per-brand official/contains booleans, brand length and minimum edit distance, sender equality booleans), URL/text/host/brand text and credential values never cross IPC and are refilled locally, urlparse/parse_qsl, ipaddress parsing, URL regex extraction, substring language matching, registrable-domain derivation, edit-distance values and equality/truthiness comparison probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/phishing-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/security/phishing.py"
+      ],
+      "wiring_status": "wired default on: phishing judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated context-budget verdict)",
       "jarvis_path": "src/dual_engine/context_budget_judgement.py",
       "jarvis_paths": [

@@ -19884,3 +19884,208 @@ def test_2d_animation_manga_painting_tool_data_roots_rejected_all_faces() -> Non
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，2D动画与漫画绘画"
         "工具数据根数据目录被绕过")
+
+
+def test_math_numerical_computing_tool_data_roots_rejected_all_faces() -> None:
+    """268C: math/numerical computing tool data roots, all faces.
+
+    %APPDATA%\\Mathematica (Wolfram user base directory:
+    preferences, initialization and application packages),
+    %APPDATA%\\MathWorks (MATLAB settings, layout and
+    command history under MathWorks\\MATLAB\\<release>),
+    %APPDATA%\\Scilab (SCIHOME preferences and history
+    under Scilab\\<version>) and %APPDATA%\\octave (GNU
+    Octave GUI settings and history) are in no exact set
+    on any face. Chosen as program, data or backup dir,
+    recursive deletion removes preferences, packages,
+    settings and history, with no recovery. Reject
+    exactly on all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百六十八批 C" in text, (
+            f"{face} 数学与数值计算软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\mathematica",
+        "c:\\users\\u\\appdata\\roaming\\mathworks",
+        "c:\\users\\u\\appdata\\roaming\\scilab",
+        "c:\\users\\u\\appdata\\roaming\\octave",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\Mathematica")
+    assert is_root(roaming + "\\MathWorks\\")
+    assert is_root(roaming + "\\Scilab")
+    assert is_root(roaming + "\\octave")
+    assert not is_root(roaming + "\\Mathematica\\JarvisData")
+    assert not is_root(roaming + "\\Scilab\\JarvisData")
+    assert not is_root("D:\\Mathematica")
+    assert not is_root("D:\\octave")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Mathematica"),
+        ("{userappdata}", "MathWorks"),
+        ("{userappdata}", "Scilab"),
+        ("{userappdata}", "octave"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺数学与数值计算"
+                f"软件数据根{const} {leaf}")
+        assert "数学与数值计算软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Mathematica"),
+        ("APPDATA", "MathWorks"),
+        ("APPDATA", "Scilab"),
+        ("APPDATA", "octave"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺数学与数值计算"
+                f"软件数据根{env} {leaf}")
+        assert "数学与数值计算软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百六十八批 C" in macro
+    for var, leaf in (
+            ("$R3", "Mathematica"),
+            ("$R3", "MathWorks"),
+            ("$R3", "Scilab"),
+            ("$R3", "octave")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 数学与数值计算软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "数学与数值计算软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，数学与数值计算"
+        "软件数据根数据目录被绕过")
+
+
+def test_music_notation_tool_data_roots_rejected_all_faces() -> None:
+    """269C: music notation tool data roots, all faces.
+
+    %APPDATA%\\MakeMusic (Finale preferences, templates
+    and configuration under MakeMusic\\Finale <version>),
+    %APPDATA%\\Avid\\Sibelius (Sibelius house styles,
+    manuscript papers, playback configurations and
+    preferences), %APPDATA%\\tuxguitar (TuxGuitar
+    configuration, history, tunings and templates) and
+    %APPDATA%\\Steinberg\\Dorico 6 (Dorico user
+    configuration) are in no exact set
+    on any face. Chosen as program, data or backup dir,
+    recursive deletion removes preferences, templates,
+    styles, configurations and history, with no recovery. Reject
+    exactly on all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百六十九批 C" in text, (
+            f"{face} 乐谱制版软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\makemusic",
+        "c:\\users\\u\\appdata\\roaming\\avid\\sibelius",
+        "c:\\users\\u\\appdata\\roaming\\tuxguitar",
+        "c:\\users\\u\\appdata\\roaming\\steinberg\\dorico 6",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\MakeMusic")
+    assert is_root(roaming + "\\Avid\\Sibelius\\")
+    assert is_root(roaming + "\\tuxguitar")
+    assert is_root(roaming + "\\Steinberg\\Dorico 6")
+    assert not is_root(roaming + "\\MakeMusic\\JarvisData")
+    assert not is_root(roaming + "\\tuxguitar\\JarvisData")
+    assert not is_root("D:\\MakeMusic")
+    assert not is_root("D:\\tuxguitar")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "MakeMusic"),
+        ("{userappdata}", "Avid\\Sibelius"),
+        ("{userappdata}", "tuxguitar"),
+        ("{userappdata}", "Steinberg\\Dorico 6"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺乐谱制版"
+                f"软件数据根{const} {leaf}")
+        assert "乐谱制版软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "MakeMusic"),
+        ("APPDATA", "Avid\\Sibelius"),
+        ("APPDATA", "tuxguitar"),
+        ("APPDATA", "Steinberg\\Dorico 6"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺乐谱制版"
+                f"软件数据根{env} {leaf}")
+        assert "乐谱制版软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百六十九批 C" in macro
+    for var, leaf in (
+            ("$R3", "MakeMusic"),
+            ("$R3", "Avid\\Sibelius"),
+            ("$R3", "tuxguitar"),
+            ("$R3", "Steinberg\\Dorico 6")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 乐谱制版软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "乐谱制版软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，乐谱制版"
+        "软件数据根数据目录被绕过")

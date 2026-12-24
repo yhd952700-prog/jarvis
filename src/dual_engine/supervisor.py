@@ -3995,12 +3995,72 @@ class SidecarSupervisor:
                 # generation / FAILED fence that moved
                 # meanwhile is the superseding actor's
                 # ownership, never a reason to keep
-                # this handoff owed beside it. Held
-                # candidates cannot revive between the
-                # reads: a dead candidate's tree cannot
-                # spawn, and its pump handles were
-                # fixed before it could stand in any of
-                # these slots. BaseException propagates.
+                # this handoff owed beside it.
+                # BaseException propagates.
+                # Held-candidate confirm (269B):
+                # 212B-268B confirmed the group, signal
+                # pre-pin, capture-success, descendant
+                # verdict, survivors-all-dead /
+                # fully-stopped / startup /
+                # failed-orphan registry and held,
+                # cleanup and orphan handoff retire
+                # gates (cleanup held 267B), successor,
+                # monitor faces, blocked resume,
+                # cleanup landing confirm window,
+                # orphan aux, cleanup still-owed
+                # registry and held (268B), this
+                # still-owed gate's registry, monitor
+                # loop-top retire, cleanup handoff
+                # terminal, monitor death, spawn-abort,
+                # stop clean, cleanup monitor start,
+                # orphan reaper start, reap / capture /
+                # blocked-survivor passes, stop
+                # early-return, interrupted terminal
+                # twins, owner ticks, restart
+                # spawn-failure, signal-pass
+                # descendant, survivor-prune,
+                # containment clear / stand,
+                # install-fence, wait group-dead,
+                # shutdown drain, restart entry sweep,
+                # promotion, stop prune held, capture
+                # loop exit, kill-child and status
+                # orphaned clean candidates, but the
+                # 230B second registry read above
+                # judged only the candidates that read
+                # alone showed: a held candidate was
+                # never re-judged. A dead candidate's
+                # tree cannot spawn, yet descendant
+                # capture registration runs
+                # concurrently on its own lock
+                # (cadence loop, verdict refresh,
+                # pre-signal capture), so a live
+                # setsid descendant could register in
+                # a held candidate's captured set
+                # after this gate's first verdict
+                # answered no-standing and before the
+                # clean answer landed; the confirm
+                # read excluded that candidate as
+                # held, the aux-start retry stood
+                # down, and no cleanup reaper and no
+                # handoff aux stood over the live
+                # descendant under the FAILED landing,
+                # owned by nobody (the 263B-268B held
+                # shape). A clean candidate confirms
+                # with a second verdict on the held
+                # candidates too, judging only the
+                # confirm-only descendants and new
+                # candidates that read alone shows,
+                # with the fence above re-checked
+                # first: a proven live confirm-only
+                # descendant keeps the handoff owed, a
+                # failed confirm verdict is doubt and
+                # reads owed on the 176B terms, and a
+                # dead or reused-pid confirm-only
+                # entry doubts nothing, so the retry
+                # still stands down once the tree is
+                # truly dead and an innocent reused
+                # pid is never signalled.
+                # BaseException propagates.
                 with self._lock:
                     if (generation != self._generation
                             or self._state
@@ -4009,13 +4069,9 @@ class SidecarSupervisor:
                     confirm = [self._child,
                                self._spawning_child,
                                *self._survivors]
-                held = {
-                    id(c) for c in candidates
-                    if c is not None}
                 return self._any_survivor_standing(
                     c for c in confirm
-                    if c is not None
-                    and id(c) not in held)
+                    if c is not None)
 
             self._start_handoff_aux_resilient(
                 "dual-engine-sidecar-stop-monitor-handoff",
@@ -10502,12 +10558,68 @@ class SidecarSupervisor:
             # generation / landed-state fence that
             # moved meanwhile is the superseding
             # actor's ownership, never a reason to keep
-            # this handoff owed beside it. Held
-            # candidates cannot revive between the
-            # reads: a dead candidate's tree cannot
-            # spawn, and its pump handles were fixed
-            # before it could stand in any of these
-            # slots. BaseException propagates.
+            # this handoff owed beside it.
+            # BaseException propagates.
+            # Held-candidate confirm (268B):
+            # 212B-267B confirmed the group, signal
+            # pre-pin, capture-success, descendant
+            # verdict, survivors-all-dead /
+            # fully-stopped / startup /
+            # failed-orphan registry and held,
+            # cleanup and orphan handoff retire
+            # gates (cleanup held 267B), successor,
+            # monitor faces, blocked resume, cleanup
+            # landing confirm window, orphan aux,
+            # this still-owed gate's registry, stop
+            # still-owed, monitor loop-top retire,
+            # cleanup handoff terminal, monitor
+            # death, spawn-abort, stop clean,
+            # cleanup monitor start, orphan reaper
+            # start, reap / capture /
+            # blocked-survivor passes, stop
+            # early-return, interrupted terminal
+            # twins, owner ticks, restart
+            # spawn-failure, signal-pass descendant,
+            # survivor-prune, containment clear /
+            # stand, install-fence, wait group-dead,
+            # shutdown drain, restart entry sweep,
+            # promotion, stop prune held, capture
+            # loop exit, kill-child and status
+            # orphaned clean candidates, but the
+            # 229B second registry read above judged
+            # only the candidates that read alone
+            # showed: a held candidate was never
+            # re-judged. A dead candidate's tree
+            # cannot spawn, yet descendant capture
+            # registration runs concurrently on its
+            # own lock (cadence loop, verdict
+            # refresh, pre-signal capture), so a
+            # live setsid descendant could register
+            # in a held candidate's captured set
+            # after this gate's first verdict
+            # answered no-standing and before the
+            # clean answer landed; the confirm read
+            # excluded that candidate as held, the
+            # aux-start retry stood down, and no
+            # cleanup reaper and no handoff aux
+            # stood over the live descendant under
+            # the FAILED landing, owned by nobody
+            # (the 263B-267B held shape). A clean
+            # candidate confirms with a second
+            # verdict on the held candidates too,
+            # judging only the confirm-only
+            # descendants and new candidates that
+            # read alone shows, with the fence
+            # above re-checked first: a proven live
+            # confirm-only descendant keeps the
+            # handoff owed, a failed confirm
+            # verdict is doubt and reads owed on
+            # the 164B terms, and a dead or
+            # reused-pid confirm-only entry doubts
+            # nothing, so the retry still stands
+            # down once the tree is truly dead and
+            # an innocent reused pid is never
+            # signalled. BaseException propagates.
             with self._lock:
                 if (generation != self._generation
                         or self._state
@@ -10516,15 +10628,11 @@ class SidecarSupervisor:
                 confirm = [self._child,
                            self._spawning_child,
                            *self._survivors]
-            held = {
-                id(c) for c in candidates
-                if c is not None}
             try:  # nosemgrep: jarvis-swallow-exception-return-success
                 return any(
                     self._survivor_alive(candidate)
                     for candidate in confirm
-                    if candidate is not None
-                    and id(candidate) not in held)
+                    if candidate is not None)
             except Exception:
                 logger.exception(
                     "dual-engine cleanup survivor "

@@ -5319,6 +5319,48 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _intel_evaluate_plan_ts_core(monkeypatch):
+    """Intel evaluate-plan judgement sole authority
+    is the TS core (dual269 A): inject the explicit
+    resident test transport so evaluate-plan
+    tests judge through
+    sidecar/src/intel-evaluate-plan-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.intel_evaluate_plan_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _phishing_ts_core(monkeypatch):
+    """Phishing judgement sole authority
+    is the TS core (dual268 A): inject the explicit
+    resident test transport so phishing
+    tests judge through
+    sidecar/src/phishing-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.phishing_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _context_budget_ts_core(monkeypatch):
     """Context budget judgement sole authority
     is the TS core (dual267 A): inject the explicit

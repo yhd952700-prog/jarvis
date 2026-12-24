@@ -3426,6 +3426,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/intelligence/evaluate_plan.py Python judgement deleted (eval_verdict deterministic-check verdict and failed-check selection (judge score signal only), plan_validate sensitive-step/unknown-dependency/resource-over-cap/dependency-cycle problems in legacy order, topological order and valid flag (executed always False), clarification_policy action selection, conflict_scan sorted conflict groups and newest-source suggestion (auto_resolved always False) moved to TS sole authority; adapter probes in old order and extracts typed facts only (outcome enums, numeric values, comparison/truthiness booleans, probe error stages, codepoints, indices), space/check/step/record text, resource names and exception text never cross IPC and are refilled locally, _common coercions, repr/grouping, arithmetic and equality/ordering comparison probes stay Python probe work, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-intel-evaluate-plan-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS intel evaluate-plan judgement preserved (eval_verdict deterministic-check verdict and failed-check selection (judge score signal only), plan_validate sensitive-step/unknown-dependency/resource-over-cap/dependency-cycle problems in legacy order, topological order and valid flag (executed always False), clarification_policy action selection, conflict_scan sorted conflict groups and newest-source suggestion (auto_resolved always False), old probe order; _common coercions, repr/grouping, arithmetic and equality/ordering comparison probes stay Python probe work).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/intel-evaluate-plan-judgement.ts (IPC intel.evaluate_plan; Python adapter src/dual_engine/intel_evaluate_plan_judgement.py + src/intelligence/evaluate_plan.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-intel-evaluate-plan-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/security/phishing.py Python judgement deleted (phishing verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, URL/text/host/brand text and credential values never cross IPC, urlparse/parse_qsl, ipaddress parsing, URL regex extraction, substring language matching, registrable-domain derivation, edit-distance values and equality/truthiness comparison probes stay Python probe work, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-phishing-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS phishing judgement preserved (assess_url fail-closed early blocks, userinfo/IP/punycode/shortener/plain-http/deep-subdomain scoring, brand lookalike/typosquat scoring with first-hit break, credential query parameter scoring, known-domain weak-signal cap, score cap and verdict thresholds, assess_text empty allow, max URL score, urgency/credential language combination and sender/link domain mismatch, old probe order; urlparse/parse_qsl, ipaddress parsing, URL regex extraction, substring language matching, registrable-domain derivation, edit-distance values and equality/truthiness comparison probes stay Python probe work).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/phishing-judgement.ts (IPC security.phishing; Python adapter src/dual_engine/phishing_judgement.py + src/security/phishing.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-phishing-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/context_budget.py Python judgement deleted (context-budget verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, system/current/history/summary text, provider/model text and exception text never cross IPC, estimate_tokens counting, env reading/parsing, sentence splitting, key-fact regex matching and equality/truthiness comparison probes stay Python probe work, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

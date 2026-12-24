@@ -38739,3 +38739,810 @@ def test_cleanup_handoff_held_candidate_confirms_registry(
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_cleanup_still_owed_held_candidate_confirms_registry(
+        monkeypatch):
+    # 268B: 212B-267B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead / fully-stopped / startup /
+    # failed-orphan registry and held, cleanup and
+    # orphan handoff retire gates (cleanup held
+    # 267B), successor, monitor faces, blocked
+    # resume, cleanup landing confirm window,
+    # orphan aux, cleanup still-owed registry,
+    # stop still-owed, monitor loop-top retire,
+    # cleanup handoff terminal, monitor death,
+    # spawn-abort, stop clean, cleanup monitor
+    # start, orphan reaper start, reap / capture /
+    # blocked-survivor passes, stop early-return,
+    # interrupted terminal twins, owner ticks,
+    # restart spawn-failure, signal-pass
+    # descendant, survivor-prune, containment
+    # clear / stand, install-fence, wait
+    # group-dead, shutdown drain, restart entry
+    # sweep, promotion, stop prune held, capture
+    # loop exit, kill-child and status orphaned
+    # clean candidates, but the cleanup handoff
+    # aux-start still-owed retry gate's 229B
+    # second registry read judged only the
+    # candidates that read alone showed: a held
+    # candidate was never re-judged, on the
+    # premise a dead candidate cannot revive. A
+    # dead candidate's tree cannot spawn, yet
+    # descendant capture registration runs
+    # concurrently on its own lock (cadence loop,
+    # verdict refresh, pre-signal capture), so a
+    # live setsid descendant could register in a
+    # held candidate's captured set after the
+    # still-owed gate's first verdict answered
+    # no-standing (the held root dying in that
+    # verdict) and before the clean answer
+    # landed; the confirm read excluded that
+    # candidate as held, the aux-start retry
+    # stood down, and no cleanup reaper and no
+    # handoff aux stood over the live descendant
+    # under the FAILED landing, owned by nobody
+    # (the 263B-267B held shape). A clean
+    # candidate confirms with a second verdict
+    # on the held candidates too, judging only
+    # the confirm-only descendants and new
+    # candidates that read alone shows, with the
+    # generation / landed-state fence re-checked
+    # first: a proven live confirm-only
+    # descendant keeps the handoff owed until
+    # the aux stands, a failed confirm verdict
+    # is doubt and reads owed on the 164B terms
+    # until it heals, and a dead or reused-pid
+    # confirm-only entry doubts nothing, so the
+    # retry still stands down once the tree is
+    # truly dead and an innocent reused pid is
+    # never signalled. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmStillOwed(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_start_aux = SidecarSupervisor.__dict__[
+        "_start_aux_thread"]
+    hook: dict = {}
+    start_aux_script: list = []
+    procs: list = []
+    sups: list = []
+    releases: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        if hook.get("root") is not proc \
+                or not hook.get("armed"):
+            return real_alive(cls, proc)
+        hook["calls"] = hook.get("calls", 0) + 1
+        if hook["calls"] >= 2 \
+                and hook.get("confirm_error") is not None:
+            # Persistent confirm failure (254B
+            # lesson): the still-owed gate re-reads
+            # on every aux-start retry cadence, so
+            # a one-shot failure would heal on the
+            # next retry and mask the doubt terms.
+            # Call 1 is the still-owed first
+            # verdict; call 2 is the confirm
+            # verdict on the held candidate.
+            raise hook["confirm_error"]
+        if hook["calls"] == 1 and hook.get("kill_root"):
+            proc.kill()
+            assert proc.wait(timeout=5) == -signal.SIGKILL
+        result = real_alive(cls, proc)
+        if hook["calls"] == 1 and not result:
+            # Concurrent capture lands just after
+            # the still-owed verdict answered
+            # no-standing, before the clean answer.
+            if hook.get("late"):
+                with SidecarSupervisor._descendant_lock:
+                    held = set(getattr(
+                        proc, "_descendants", ()))
+                    proc._descendants = held | set(
+                        hook["late"])
+            if hook.get("move_fence"):
+                sup = hook["sup"]
+                with sup._lock:
+                    sup._generation += 1
+        return result
+
+    def scripted_start_aux(self, name, target):
+        if start_aux_script:
+            step = start_aux_script.pop(0)
+            if isinstance(step, BaseException):
+                # Arm only once the aux start has
+                # failed: the next verdict on the
+                # held root is the still-owed gate's
+                # first read.
+                hook["armed"] = True
+                raise step
+        return real_start_aux(self, name, target)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_start_aux_thread",
+        scripted_start_aux)
+
+    def make_sup(root):
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        release = threading.Event()
+        releases.append(release)
+        fenced = threading.Thread(
+            target=release.wait, daemon=True)
+        fenced.start()
+        with sup._lock:
+            sup._state = SupervisorState.FAILED
+            sup._child = None
+            sup._spawning_child = None
+            sup._survivors = [_Child(proc=root, token="")]
+            sup._monitor = fenced
+        sup._capture_supervised_trees = lambda: None
+        return sup, release
+
+    def live_root():
+        root = spawn()
+        SidecarSupervisor._pin_root_identity(root)
+        return root
+
+    def handoff(sup, fail_aux=True):
+        start_aux_script.clear()
+        if fail_aux:
+            start_aux_script.append(RuntimeError(
+                "injected aux start failure"))
+        sup._stand_cleanup_reaper_or_handoff(
+            sup._generation,
+            preserve_failed=True,
+            landed_states=(SupervisorState.FAILED,))
+
+    def settle(sup):
+        return wait_until(
+            lambda: not sup._aux_threads
+            and (sup._monitor is None
+                 or not sup._monitor.is_alive()),
+            timeout_s=10.0)
+
+    try:
+        # Concurrent-registration face: the aux
+        # start fails transiently; the held root
+        # dies in the still-owed verdict while a
+        # live descendant registers in its
+        # captured set just after that verdict.
+        # The confirm verdict keeps the handoff
+        # owed, the aux stands on the next
+        # attempt, and the descendant is reaped
+        # once the fenced monitor exits; the
+        # serving sibling beside the held root is
+        # never touched.
+        root = live_root()
+        sup, release = make_sup(root)
+        late = spawn()
+        serving = spawn()
+        hook.clear()
+        hook.update(root=root, kill_root=True,
+                    late=[entry(late)])
+        handoff(sup)
+        assert sup._aux_threads, (
+            "cleanup still-owed retry stood down "
+            "over a live descendant registered in "
+            "a held candidate's captured set after "
+            "its no-standing verdict")
+        hook.clear()
+        release.set()
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup handoff left the held "
+            "candidate's late descendant ownerless")
+        assert settle(sup), (
+            "cleanup handoff did not settle")
+        assert serving.poll() is None
+
+        # Clean face: the held root dies in the
+        # still-owed verdict and nothing registers
+        # late; the retry stands down with no aux
+        # instead of wedging on the extra read.
+        root = live_root()
+        sup, release = make_sup(root)
+        hook.clear()
+        hook.update(root=root, kill_root=True)
+        handoff(sup)
+        hook.clear()
+        assert not sup._aux_threads, (
+            "cleanup still-owed retry stood an aux "
+            "over a truly dead tree")
+        release.set()
+
+        # Dead / reused confirm-only face: a dead
+        # entry and a live pid under a wrong
+        # starttime doubt nothing, the retry still
+        # stands down and the innocent reused pid
+        # is never signalled.
+        root = live_root()
+        sup, release = make_sup(root)
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        innocent = spawn()
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook.clear()
+        hook.update(root=root, kill_root=True,
+                    late=[dead_entry, reused])
+        handoff(sup)
+        hook.clear()
+        assert not sup._aux_threads, (
+            "cleanup still-owed retry stood an aux "
+            "over dead / reused confirm-only "
+            "entries")
+        assert innocent.poll() is None
+        release.set()
+
+        # Confirm-failure face: the confirm
+        # verdict fails persistently, doubt keeps
+        # the handoff owed on the 164B terms and
+        # the aux stands; healed, the standing
+        # aux settles the terminal landing instead
+        # of wedging.
+        root = live_root()
+        sup, release = make_sup(root)
+        hook.clear()
+        hook.update(
+            root=root, kill_root=True,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        handoff(sup)
+        assert sup._aux_threads, (
+            "cleanup still-owed retry stood down "
+            "over a persistent confirm failure")
+        hook.clear()
+        release.set()
+        assert settle(sup), (
+            "cleanup handoff wedged after the "
+            "confirm verdict healed")
+
+        # Interruption face: a BaseException
+        # confirm failure propagates untouched; a
+        # healed landing then retires clean.
+        root = live_root()
+        sup, release = make_sup(root)
+        hook.clear()
+        hook.update(
+            root=root, kill_root=True,
+            confirm_error=_ConfirmStillOwed(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmStillOwed):
+            handoff(sup)
+        hook.clear()
+        assert not sup._aux_threads
+        handoff(sup, fail_aux=False)
+        assert not sup._aux_threads, (
+            "cleanup handoff wedged after a healed "
+            "confirm interruption")
+        release.set()
+
+        # Moved-fence face: the fence moves
+        # between the reads, so the superseding
+        # actor owns the tree and this handoff
+        # does not stay owed beside it, even with
+        # a late live descendant registered.
+        # Restoring the fence stands the aux over
+        # the same descendant, so the face is the
+        # fence, not a dead candidate.
+        root = live_root()
+        sup, release = make_sup(root)
+        generation = sup._generation
+        late = spawn()
+        hook.clear()
+        hook.update(root=root, kill_root=True,
+                    late=[entry(late)],
+                    move_fence=True, sup=sup)
+        handoff(sup)
+        hook.clear()
+        assert not sup._aux_threads, (
+            "cleanup still-owed retry kept "
+            "standing beside the superseding actor")
+        assert late.poll() is None, (
+            "cleanup handoff reaped the "
+            "superseding actor's descendant")
+        with sup._lock:
+            sup._generation = generation
+        handoff(sup, fail_aux=False)
+        assert sup._aux_threads, (
+            "cleanup handoff read clean over the "
+            "live descendant once the fence "
+            "restored")
+        release.set()
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup handoff left the "
+            "restored-fence descendant ownerless")
+        assert settle(sup), (
+            "cleanup handoff did not settle")
+
+        # Live-root face: a standing held root
+        # still keeps the handoff owed exactly as
+        # before.
+        root = live_root()
+        sup, release = make_sup(root)
+        hook.clear()
+        hook.update(root=root)
+        handoff(sup)
+        hook.clear()
+        assert sup._aux_threads, (
+            "cleanup still-owed retry stood down "
+            "over a live held root")
+        release.set()
+        assert wait_until(
+            lambda: root.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup handoff left a live held "
+            "root ownerless")
+        assert settle(sup), (
+            "cleanup handoff did not settle")
+    finally:
+        hook.clear()
+        start_aux_script.clear()
+        for release in releases:
+            release.set()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
+
+
+def test_stop_still_owed_held_candidate_confirms_registry(
+        monkeypatch):
+    # 269B: 212B-268B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead / fully-stopped / startup /
+    # failed-orphan registry and held, cleanup and
+    # orphan handoff retire gates (cleanup held
+    # 267B), successor, monitor faces, blocked
+    # resume, cleanup landing confirm window,
+    # orphan aux, cleanup still-owed registry and
+    # held (268B), this stop still-owed gate's
+    # registry, monitor loop-top retire, cleanup
+    # handoff terminal, monitor death, spawn-abort,
+    # stop clean, cleanup monitor start, orphan
+    # reaper start, reap / capture /
+    # blocked-survivor passes, stop early-return,
+    # interrupted terminal twins, owner ticks,
+    # restart spawn-failure, signal-pass
+    # descendant, survivor-prune, containment
+    # clear / stand, install-fence, wait
+    # group-dead, shutdown drain, restart entry
+    # sweep, promotion, stop prune held, capture
+    # loop exit, kill-child and status orphaned
+    # clean candidates, but the stop monitor
+    # handoff aux-start still-owed retry gate's
+    # 230B second registry read judged only the
+    # candidates that read alone showed: a held
+    # candidate was never re-judged, on the
+    # premise a dead candidate cannot revive. A
+    # dead candidate's tree cannot spawn, yet
+    # descendant capture registration runs
+    # concurrently on its own lock (cadence loop,
+    # verdict refresh, pre-signal capture), so a
+    # live setsid descendant could register in a
+    # held candidate's captured set after the
+    # still-owed gate's first verdict answered
+    # no-standing (the held root dying in that
+    # verdict) and before the clean answer
+    # landed; the confirm read excluded that
+    # candidate as held, the aux-start retry
+    # stood down, and no cleanup reaper and no
+    # handoff aux stood over the live descendant
+    # under the FAILED landing, owned by nobody
+    # (the 263B-268B held shape). A clean
+    # candidate confirms with a second verdict
+    # on the held candidates too, judging only
+    # the confirm-only descendants and new
+    # candidates that read alone shows, with the
+    # generation / FAILED fence re-checked
+    # first: a proven live confirm-only
+    # descendant keeps the handoff owed until
+    # the aux stands, a failed confirm verdict
+    # is doubt and reads owed on the 176B terms
+    # until it heals, and a dead or reused-pid
+    # confirm-only entry doubts nothing, so the
+    # retry still stands down once the tree is
+    # truly dead and an innocent reused pid is
+    # never signalled. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmStillOwed(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_start_aux = SidecarSupervisor.__dict__[
+        "_start_aux_thread"]
+    hook: dict = {}
+    start_aux_script: list = []
+    held_pids: set[int] = set()
+    procs: list = []
+    sups: list = []
+    releases: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        if hook.get("root") is not proc \
+                or not hook.get("armed"):
+            return real_alive(cls, proc)
+        calls = hook.get("calls", 0) + 1
+        hook["calls"] = calls
+        confirm_error = hook.get("confirm_error")
+        if calls >= 2 and confirm_error is not None:
+            # Persistent confirm failure (254B
+            # lesson): the still-owed gate re-reads
+            # on every aux-start retry cadence, so
+            # a one-shot failure would heal on the
+            # next retry and mask the doubt terms.
+            # Call 1 is the still-owed first
+            # verdict; call 2 is the confirm
+            # verdict on the held candidate.
+            raise confirm_error
+        if calls == 1 and hook.get("kill_root"):
+            proc.kill()
+            assert proc.wait(timeout=5) == -signal.SIGKILL
+        result = real_alive(cls, proc)
+        if calls == 1 and not result:
+            # Concurrent capture lands just after
+            # the still-owed verdict answered
+            # no-standing, before the clean answer.
+            if hook.get("late"):
+                with SidecarSupervisor._descendant_lock:
+                    held = set(getattr(
+                        proc, "_descendants", ()))
+                    proc._descendants = held | set(
+                        hook["late"])
+            if hook.get("move_fence"):
+                sup = hook["sup"]
+                with sup._lock:
+                    sup._generation += 1
+        return result
+
+    def scripted_start_aux(self, name, target):
+        if (name
+                == "dual-engine-sidecar-stop-monitor-handoff"
+                and start_aux_script):
+            step = start_aux_script.pop(0)
+            if isinstance(step, BaseException):
+                # Arm only once the aux start has
+                # failed: the next verdict on the
+                # held root is the still-owed gate's
+                # first read, and the stop's own
+                # earlier verdicts must not consume
+                # the script.
+                hook["armed"] = True
+                raise step
+        return real_start_aux(self, name, target)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_start_aux_thread",
+        scripted_start_aux)
+
+    def make_sup(root):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.5,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        release = threading.Event()
+        releases.append(release)
+        fenced = threading.Thread(
+            target=release.wait, daemon=True)
+        fenced.start()
+        held_pids.add(root.pid)
+        real_shutdown = sup._shutdown_child
+        real_kill = sup._kill_child
+
+        def held_shutdown(child):
+            if child.proc.pid in held_pids:
+                return False
+            return real_shutdown(child)
+
+        def held_kill(child, wait_s=5.0):
+            if child.proc.pid in held_pids:
+                return False
+            return real_kill(child, wait_s=wait_s)
+
+        sup._shutdown_child = held_shutdown  # type: ignore[method-assign]
+        sup._kill_child = held_kill  # type: ignore[method-assign]
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.FAILED
+            sup._child = None
+            sup._spawning_child = None
+            sup._survivors = [_Child(proc=root, token="")]
+            sup._monitor = fenced
+        sup._capture_supervised_trees = lambda: None
+        return sup, release
+
+    def live_root():
+        root = spawn()
+        SidecarSupervisor._pin_root_identity(root)
+        return root
+
+    def stop_face(sup, fail_aux=True):
+        start_aux_script.clear()
+        if fail_aux:
+            start_aux_script.append(RuntimeError(
+                "injected aux start failure"))
+        try:
+            sup.stop()
+        finally:
+            start_aux_script.clear()
+
+    def settle(sup):
+        return wait_until(
+            lambda: not sup._aux_threads
+            and (sup._monitor is None
+                 or not sup._monitor.is_alive()),
+            timeout_s=10.0)
+
+    try:
+        # Concurrent-registration face: the aux
+        # start fails transiently; the held root
+        # dies in the still-owed verdict while a
+        # live descendant registers in its
+        # captured set just after that verdict.
+        # The confirm verdict keeps the handoff
+        # owed, the aux stands on the next
+        # attempt, and the descendant is reaped
+        # once the fenced monitor exits; the
+        # serving sibling beside the held root is
+        # never touched.
+        root = live_root()
+        sup, release = make_sup(root)
+        late = spawn()
+        serving = spawn()
+        hook.clear()
+        hook.update(root=root, kill_root=True,
+                    late=[entry(late)])
+        stop_face(sup)
+        assert sup._aux_threads, (
+            "stop still-owed retry stood down "
+            "over a live descendant registered in "
+            "a held candidate's captured set after "
+            "its no-standing verdict")
+        hook.clear()
+        held_pids.discard(root.pid)
+        release.set()
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "stop handoff left the held "
+            "candidate's late descendant ownerless")
+        assert settle(sup), (
+            "stop handoff did not settle")
+        assert serving.poll() is None
+
+        # Clean face: the held root dies in the
+        # still-owed verdict and nothing registers
+        # late; the retry stands down with no aux
+        # instead of wedging on the extra read.
+        root = live_root()
+        sup, release = make_sup(root)
+        hook.clear()
+        hook.update(root=root, kill_root=True)
+        stop_face(sup)
+        hook.clear()
+        assert not sup._aux_threads, (
+            "stop still-owed retry stood an aux "
+            "over a truly dead tree")
+        release.set()
+
+        # Dead / reused confirm-only face: a dead
+        # entry and a live pid under a wrong
+        # starttime doubt nothing, the retry still
+        # stands down and the innocent reused pid
+        # is never signalled.
+        root = live_root()
+        sup, release = make_sup(root)
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        innocent = spawn()
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook.clear()
+        hook.update(root=root, kill_root=True,
+                    late=[dead_entry, reused])
+        stop_face(sup)
+        hook.clear()
+        assert not sup._aux_threads, (
+            "stop still-owed retry stood an aux "
+            "over dead / reused confirm-only "
+            "entries")
+        assert innocent.poll() is None
+        release.set()
+
+        # Confirm-failure face: the confirm
+        # verdict fails persistently, doubt keeps
+        # the handoff owed on the 176B terms and
+        # the aux stands; healed, the standing
+        # aux settles instead of wedging.
+        root = live_root()
+        sup, release = make_sup(root)
+        hook.clear()
+        hook.update(
+            root=root, kill_root=True,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        stop_face(sup)
+        assert sup._aux_threads, (
+            "stop still-owed retry stood down "
+            "over a persistent confirm failure")
+        hook.clear()
+        held_pids.discard(root.pid)
+        release.set()
+        assert settle(sup), (
+            "stop handoff wedged after the "
+            "confirm verdict healed")
+
+        # Interruption face: a BaseException
+        # confirm failure propagates untouched; a
+        # healed stop then stands the aux and
+        # settles instead of wedging.
+        root = live_root()
+        sup, release = make_sup(root)
+        hook.clear()
+        hook.update(
+            root=root, kill_root=True,
+            confirm_error=_ConfirmStillOwed(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmStillOwed):
+            stop_face(sup)
+        hook.clear()
+        assert not sup._aux_threads
+        stop_face(sup, fail_aux=False)
+        assert sup._aux_threads, (
+            "stop handoff did not stand after a "
+            "healed confirm interruption")
+        held_pids.discard(root.pid)
+        release.set()
+        assert settle(sup), (
+            "stop handoff wedged after a healed "
+            "confirm interruption")
+
+        # Moved-fence face: the fence moves
+        # between the reads, so the superseding
+        # actor owns the tree and this handoff
+        # does not stay owed beside it, even with
+        # a late live descendant registered.
+        # Restoring the fence stands the aux over
+        # the same descendant, so the face is the
+        # fence, not a dead candidate.
+        root = live_root()
+        sup, release = make_sup(root)
+        generation = sup._generation
+        late = spawn()
+        hook.clear()
+        hook.update(root=root, kill_root=True,
+                    late=[entry(late)],
+                    move_fence=True, sup=sup)
+        stop_face(sup)
+        hook.clear()
+        assert not sup._aux_threads, (
+            "stop still-owed retry kept "
+            "standing beside the superseding actor")
+        assert late.poll() is None, (
+            "stop handoff reaped the "
+            "superseding actor's descendant")
+        with sup._lock:
+            sup._generation = generation
+        stop_face(sup, fail_aux=False)
+        assert sup._aux_threads, (
+            "stop handoff read clean over the "
+            "live descendant once the fence "
+            "restored")
+        held_pids.discard(root.pid)
+        release.set()
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "stop handoff left the restored-fence "
+            "descendant ownerless")
+        assert settle(sup), (
+            "stop handoff did not settle")
+
+        # Live-root face: a standing held root
+        # still keeps the handoff owed exactly as
+        # before.
+        root = live_root()
+        sup, release = make_sup(root)
+        hook.clear()
+        hook.update(root=root)
+        stop_face(sup)
+        hook.clear()
+        assert sup._aux_threads, (
+            "stop still-owed retry stood down "
+            "over a live held root")
+        held_pids.discard(root.pid)
+        release.set()
+        assert wait_until(
+            lambda: root.poll() is not None,
+            timeout_s=10.0), (
+            "stop handoff left a live held "
+            "root ownerless")
+        assert settle(sup), (
+            "stop handoff did not settle")
+    finally:
+        hook.clear()
+        start_aux_script.clear()
+        held_pids.clear()
+        for release in releases:
+            release.set()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

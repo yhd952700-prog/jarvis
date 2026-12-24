@@ -1921,6 +1921,33 @@ function Assert-SafeInstallDir([string]$Path) {
   # 预设与笔刷，再无恢复。
   # 精确相等即拒；专用子目录（Pencil2D\JarvisData）
   # 与普通同名目录照常放行。
+  # 数学与数值计算软件数据根精确同拒（第二百六十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 267C 拒2D动画与漫画绘画工具数据根，但数学与
+  # 数值计算软件数据根 %APPDATA%\Mathematica
+  # （Wolfram 用户基目录：偏好、初始化与应用包）、
+  # %APPDATA%\MathWorks（MATLAB 设置、布局与命令
+  # 历史）、%APPDATA%\Scilab（SCIHOME 偏好与历史）与
+  # %APPDATA%\octave（GNU Octave GUI 设置与历史）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删偏好、应用包、
+  # 设置与历史，再无恢复。
+  # 精确相等即拒；专用子目录（Scilab\JarvisData）
+  # 与普通同名目录照常放行。
+  # 乐谱制版软件数据根精确同拒（第二百六十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 268C 拒数学与数值计算软件数据根，但乐谱制版
+  # 软件数据根 %APPDATA%\MakeMusic（Finale 偏好、
+  # 模板与配置，位于 MakeMusic\Finale <version>）、
+  # %APPDATA%\Avid\Sibelius（Sibelius 谱面样式、
+  # 稿纸、播放配置与偏好）、%APPDATA%\tuxguitar
+  # （TuxGuitar 配置、历史、调弦与模板）与
+  # %APPDATA%\Steinberg\Dorico 6（Dorico 用户配置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删偏好、模板、
+  # 样式、配置与历史，再无恢复。
+  # 精确相等即拒；专用子目录（tuxguitar\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2445,7 +2472,15 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Toon Boom Animation" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "CELSYSUserData" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pencil2D" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FireAlpaca" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FireAlpaca" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Mathematica" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MathWorks" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Scilab" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "octave" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MakeMusic" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Avid\Sibelius" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "tuxguitar" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Steinberg\Dorico 6" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -4414,6 +4449,33 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 预设与笔刷，再无恢复。
   # 精确相等即拒；专用子目录（Pencil2D\JarvisData）
   # 与普通同名目录照常放行。
+  # 数学与数值计算软件数据根精确同拒（第二百六十八批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 267C 拒2D动画与漫画绘画工具数据根，但数学与
+  # 数值计算软件数据根 %APPDATA%\Mathematica
+  # （Wolfram 用户基目录：偏好、初始化与应用包）、
+  # %APPDATA%\MathWorks（MATLAB 设置、布局与命令
+  # 历史）、%APPDATA%\Scilab（SCIHOME 偏好与历史）与
+  # %APPDATA%\octave（GNU Octave GUI 设置与历史）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删偏好、应用包、
+  # 设置与历史，再无恢复。
+  # 精确相等即拒；专用子目录（Scilab\JarvisData）
+  # 与普通同名目录照常放行。
+  # 乐谱制版软件数据根精确同拒（第二百六十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 268C 拒数学与数值计算软件数据根，但乐谱制版
+  # 软件数据根 %APPDATA%\MakeMusic（Finale 偏好、
+  # 模板与配置，位于 MakeMusic\Finale <version>）、
+  # %APPDATA%\Avid\Sibelius（Sibelius 谱面样式、
+  # 稿纸、播放配置与偏好）、%APPDATA%\tuxguitar
+  # （TuxGuitar 配置、历史、调弦与模板）与
+  # %APPDATA%\Steinberg\Dorico 6（Dorico 用户配置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 文件散落整树，卸载递归删连带删偏好、模板、
+  # 样式、配置与历史，再无恢复。
+  # 精确相等即拒；专用子目录（tuxguitar\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4938,7 +5000,15 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Toon Boom Animation" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "CELSYSUserData" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Pencil2D" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FireAlpaca" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "FireAlpaca" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Mathematica" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MathWorks" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Scilab" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "octave" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MakeMusic" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Avid\Sibelius" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "tuxguitar" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Steinberg\Dorico 6" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

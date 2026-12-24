@@ -2382,6 +2382,39 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\FireAlpaca"
     StrCpy $R0 1
   ${EndIf}
+  ; 数学与数值计算软件数据根精确同拒（第二百六十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Mathematica（Wolfram 用户基目录：偏好、
+  ; 初始化与应用包）、$R3\MathWorks（MATLAB 设置、
+  ; 布局与命令历史）、$R3\Scilab（SCIHOME 偏好与
+  ; 历史）与 $R3\octave（GNU Octave GUI 设置与历史）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删偏好、
+  ; 应用包、设置与历史，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Mathematica"
+  ${OrIf} ${DIR} == "$R3\MathWorks"
+  ${OrIf} ${DIR} == "$R3\Scilab"
+  ${OrIf} ${DIR} == "$R3\octave"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 乐谱制版软件数据根精确同拒（第二百六十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\MakeMusic（Finale 偏好、模板与配置）、
+  ; $R3\Avid\Sibelius（Sibelius 谱面样式、稿纸、
+  ; 播放配置与偏好）、$R3\tuxguitar（TuxGuitar
+  ; 配置、历史、调弦与模板）与
+  ; $R3\Steinberg\Dorico 6（Dorico 用户配置）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删偏好、模板、
+  ; 样式、配置与历史，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\MakeMusic"
+  ${OrIf} ${DIR} == "$R3\Avid\Sibelius"
+  ${OrIf} ${DIR} == "$R3\tuxguitar"
+  ${OrIf} ${DIR} == "$R3\Steinberg\Dorico 6"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

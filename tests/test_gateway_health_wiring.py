@@ -587,6 +587,105 @@ class TestProbeIsolation:
         assert "ai_provider_status()" not in body, (
             "liveness 又在事件循环线程上直接读模型配置库了（D-1 的僵死入口）"
         )
+        assert "missing_dependencies()" not in body, (
+            "liveness 又在事件循环线程上同步跑依赖判定 IPC 了"
+            "（dual246 后每依赖一次 sidecar IPC，挂住即整站冻结）"
+        )
+        assert "dependency_health_check()" not in body
+        assert "_build_info()" not in body, (
+            "liveness 又在事件循环线程上同步跑构建信息判定 IPC 了"
+            "（dual247 后连缓存命中判定也是一次 IPC）"
+        )
+
+    @staticmethod
+    def _reset_dependency_snapshot(monkeypatch):
+        from src.gateway import health as health_module
+
+        monkeypatch.setattr(
+            health_module, "_dependency_snapshot", None, raising=False)
+        monkeypatch.setattr(
+            health_module, "_dependency_snapshot_at", 0.0, raising=False)
+        monkeypatch.setattr(
+            health_module, "_dependency_refresh_in_flight", False,
+            raising=False)
+        monkeypatch.setattr(
+            health_module, "_dependency_refresh_failed_at", 0.0,
+            raising=False)
+
+    def test_liveness_survives_blocking_dependency_probe(
+        self, client, monkeypatch
+    ):
+        """依赖判定 IPC 挂住时 liveness 仍有界 200 且诚实标未知。
+
+        dual246 起 missing_dependencies 每依赖一次同步 sidecar IPC；
+        在事件循环线程上调用时 IPC 一挂，health/ui2 全部 HTTP 0
+        （Windows L04/L06 实证）。刷新必须在探针池单飞有界执行：
+        首请求至多等探针预算，后续请求不重复堆积挂死刷新。
+        """
+        import threading
+        import time
+
+        from src.common import dependency_probe
+
+        self._reset_dependency_snapshot(monkeypatch)
+        release = threading.Event()
+        calls = []
+
+        def blocking_missing():
+            calls.append(1)
+            release.wait(10)
+            return []
+
+        monkeypatch.setattr(
+            dependency_probe, "missing_dependencies", blocking_missing)
+        try:
+            started = time.perf_counter()
+            response = client.get("/v1/health")
+            elapsed = time.perf_counter() - started
+            assert response.status_code == 200, response.text
+            assert elapsed < 5.0, (
+                f"/v1/health 被挂死的依赖判定拖住了 {elapsed:.2f}s")
+            body = response.json()
+            # 快照未知绝不伪造 healthy/ok：降级 + unknown 明示。
+            assert body["status"] == "degraded"
+            assert body["dependencies"]["status"] == "degraded"
+            assert body["dependencies"]["state"] == "unknown"
+
+            started = time.perf_counter()
+            again = client.get("/v1/health")
+            elapsed = time.perf_counter() - started
+            assert again.status_code == 200, again.text
+            assert elapsed < 1.0, (
+                f"单飞失效：后续 health 又等了 {elapsed:.2f}s")
+            assert len(calls) == 1, "挂死刷新被重复堆积（探针池耗尽）"
+        finally:
+            release.set()
+
+    def test_liveness_lists_missing_dependencies_from_snapshot(
+        self, client, monkeypatch
+    ):
+        """快照降级列明缺失不回退：缺包仍 degraded 并逐项列明。"""
+        from src.common import dependency_probe
+
+        self._reset_dependency_snapshot(monkeypatch)
+        monkeypatch.setattr(
+            dependency_probe,
+            "missing_dependencies",
+            lambda: [{
+                "module": "casbin",
+                "package": "pycasbin",
+                "capability": "Space 成员权限判定（缺失时成员访问全拒）",
+                "blocks_readiness": True,
+            }],
+        )
+        response = client.get("/v1/health")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["status"] == "degraded"
+        assert body["dependencies"]["status"] == "degraded"
+        assert [m["package"] for m in body["dependencies"]["missing"]] == [
+            "pycasbin"]
+        assert "pycasbin" in body["user_message"]
 
 
 class TestIdempotencyDedupeAdvisory:

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a603d4bcbfa8fd8a7e92bb6c4861b480`, 191500 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `50bb99114d66c88ecb867dc1941b7f76`, 192724 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,29 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/intel-evaluate-plan-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC intel.evaluate_plan
+  under the real Space envelope (global_legacy only for an
+  invalid Space claim; payload space_id/
+  intel_evaluate_plan_space_id cross-space claim
+  refused); JARVIS intel-evaluate-plan-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+- sidecar/src/phishing-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC security.phishing
+  under the global_legacy envelope, no Space claimed
+  (payload space_id/phishing_space_id cross-space claim
+  refused); JARVIS phishing-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/context-budget-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5467,7 +5490,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8563d9a0ecac775571d8fd663616b4d3`, 481474 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b8bca73b0b263e31e27a8000e16e522f`, 486058 bytes, verbatim)
 
 ````json
 {
@@ -10538,6 +10561,52 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated intel evaluate-plan verdict)",
+      "jarvis_path": "src/dual_engine/intel_evaluate_plan_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/intel_evaluate_plan_judgement.py",
+        "sidecar/src/intel-evaluate-plan-judgement.ts",
+        "src/intelligence/evaluate_plan.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 269th batch A (2026-12-24): eval_verdict deterministic-check verdict and failed-check selection (judge score signal only), plan_validate sensitive-step/unknown-dependency/resource-over-cap/dependency-cycle problems in legacy order, topological order and valid flag (executed always False), clarification_policy action selection, conflict_scan sorted conflict groups and newest-source suggestion (auto_resolved always False) moved to TS sole authority sidecar/src/intel-evaluate-plan-judgement.ts (IPC intel.evaluate_plan, real Space envelope with global_legacy for invalid claims); Python judgement in src/intelligence/evaluate_plan.py deleted, adapter probes in old order and extracts typed facts only (outcome enums, numeric values, comparison/truthiness booleans, probe error stages, codepoints, indices), space/check/step/record text, resource names and exception text never cross IPC and are refilled locally, _common coercions, repr/grouping, arithmetic and equality/ordering comparison probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/intel-evaluate-plan-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/intelligence/evaluate_plan.py"
+      ],
+      "wiring_status": "wired default on: intel evaluate-plan judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated phishing verdict)",
+      "jarvis_path": "src/dual_engine/phishing_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/phishing_judgement.py",
+        "sidecar/src/phishing-judgement.ts",
+        "src/security/phishing.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 268th batch A (2026-12-24): phishing verdicts (assess_url fail-closed early blocks, userinfo/IP/punycode/shortener/plain-http/deep-subdomain scoring, brand lookalike/typosquat scoring with first-hit break, credential query parameter scoring, known-domain weak-signal cap, score cap and verdict thresholds, and assess_text empty allow, max URL score, urgency/credential language combination and sender/link domain mismatch) moved to TS sole authority sidecar/src/phishing-judgement.ts (IPC security.phishing, global_legacy envelope, no Space claimed); Python judgement in src/security/phishing.py deleted, adapter probes in old order and extracts typed facts only (outcome booleans, scheme kind, label count, per-brand official/contains booleans, brand length and minimum edit distance, sender equality booleans), URL/text/host/brand text and credential values never cross IPC and are refilled locally, urlparse/parse_qsl, ipaddress parsing, URL regex extraction, substring language matching, registrable-domain derivation, edit-distance values and equality/truthiness comparison probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/phishing-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/security/phishing.py"
+      ],
+      "wiring_status": "wired default on: phishing judgement"
     },
     {
       "dependencies_introduced": [],

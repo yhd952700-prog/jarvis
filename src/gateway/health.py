@@ -189,6 +189,145 @@ def _provider_snapshot_for_probe() -> Dict[str, Any]:
         return dict(_provider_snapshot)
 
 
+# ---------------------------------------------------------------------------
+# 依赖 / 构建信息快照：绝不在事件循环上跑双引擎判定 IPC
+# ---------------------------------------------------------------------------
+# dual246/247 把 dependency_probe 与 build_info 的判定搬到 TS 唯一权威后，
+# ``missing_dependencies()`` 是每依赖一次同步 sidecar IPC（共 5 次），
+# ``build_info()`` 连缓存命中判定也是一次 IPC。liveness 此前在事件循环
+# 线程上同步调用两者（注释还自称纯内存——那是 find_spec 时代的旧事实）：
+# IPC 一慢/一挂（sidecar 冷启动、重启、管道等待），事件循环被占住，
+# health/ui2 全部 HTTP 0、进程活 CPU 低（Windows L04/L06 实证）。
+#
+# 现在与 provider 同口径：内存快照 + 探针池有界刷新。刷新单飞
+# （single-flight）+ TTL 缓存 + 失败退避：health 高频轮询不重复打 IPC，
+# 挂死的一次刷新不重复堆积耗尽探针池。快照未知/过期时诚实标
+# degraded/unknown 或 stale，绝不伪造 healthy，也绝不让 liveness 非 200。
+_DEPENDENCY_SNAPSHOT_TTL = 5.0
+_dependency_snapshot: Optional[Dict[str, Any]] = None
+_dependency_snapshot_at: float = 0.0
+_dependency_refresh_in_flight: bool = False
+_dependency_refresh_failed_at: float = 0.0
+_dependency_snapshot_lock = threading.Lock()
+
+
+def _copy_dependency_check(
+    check: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    if check is None:
+        return None
+    copied = dict(check)
+    copied["missing"] = [dict(item) for item in check.get("missing") or []]
+    return copied
+
+
+def _dependency_snapshot_for_probe() -> tuple:
+    """返回 ``(check|None, stale, age_seconds|None)``。
+
+    只许在探针池线程调用：刷新要跑 ``dependency_health_check()``
+    （5+ 次同步 sidecar IPC）。新鲜快照零 I/O 返回；已有刷新在途或
+    刚失败（退避窗内）时立即返回旧值/未知，不堆积、不重试风暴。
+    """
+    global _dependency_snapshot, _dependency_snapshot_at
+    global _dependency_refresh_in_flight, _dependency_refresh_failed_at
+    with _dependency_snapshot_lock:
+        now = time.time()
+        age = (
+            round(now - _dependency_snapshot_at, 1)
+            if _dependency_snapshot_at else None
+        )
+        if _dependency_snapshot is not None and age is not None \
+                and age <= _DEPENDENCY_SNAPSHOT_TTL:
+            return _copy_dependency_check(_dependency_snapshot), False, age
+        if _dependency_refresh_in_flight or (
+            _dependency_refresh_failed_at
+            and now - _dependency_refresh_failed_at
+            <= _DEPENDENCY_SNAPSHOT_TTL
+        ):
+            return _copy_dependency_check(_dependency_snapshot), True, age
+        _dependency_refresh_in_flight = True
+    try:
+        from ..common.dependency_probe import dependency_health_check
+
+        check = dependency_health_check()
+    except Exception as exc:  # noqa: BLE001 - 判定不可用如实标未知
+        logger.warning(
+            "evt=probe.dependency_refresh_failed cause=%s",
+            redact_log_text(f"{type(exc).__name__}: {exc}")[:200],
+        )
+        with _dependency_snapshot_lock:
+            _dependency_refresh_in_flight = False
+            _dependency_refresh_failed_at = time.time()
+            age = (
+                round(time.time() - _dependency_snapshot_at, 1)
+                if _dependency_snapshot_at else None
+            )
+            return _copy_dependency_check(_dependency_snapshot), True, age
+    with _dependency_snapshot_lock:
+        _dependency_snapshot = _copy_dependency_check(check)
+        _dependency_snapshot_at = time.time()
+        _dependency_refresh_in_flight = False
+        _dependency_refresh_failed_at = 0.0
+        return _copy_dependency_check(_dependency_snapshot), False, 0.0
+
+
+def _dependency_snapshot_memory() -> tuple:
+    """纯内存读依赖快照（刷新超时兜底）：不触发任何 I/O/IPC。"""
+    with _dependency_snapshot_lock:
+        age = (
+            round(time.time() - _dependency_snapshot_at, 1)
+            if _dependency_snapshot_at else None
+        )
+        return _copy_dependency_check(_dependency_snapshot), True, age
+
+
+# 构建信息运行期不变：成功采样一次后进程内常驻；失败 5 秒退避重试。
+# 未知时 commit/build_time 如实为 None，绝不编造。
+_BUILD_INFO_RETRY_SECONDS = 5.0
+_build_info_snapshot: Optional[Dict[str, Any]] = None
+_build_info_refresh_in_flight: bool = False
+_build_info_refresh_failed_at: float = 0.0
+_build_info_snapshot_lock = threading.Lock()
+
+
+def _build_info_snapshot_for_probe() -> Dict[str, Any]:
+    """返回构建信息快照；只许在探针池线程调用（刷新含判定 IPC）。"""
+    global _build_info_snapshot, _build_info_refresh_in_flight
+    global _build_info_refresh_failed_at
+    with _build_info_snapshot_lock:
+        if _build_info_snapshot is not None:
+            return dict(_build_info_snapshot)
+        if _build_info_refresh_in_flight or (
+            _build_info_refresh_failed_at
+            and time.time() - _build_info_refresh_failed_at
+            <= _BUILD_INFO_RETRY_SECONDS
+        ):
+            return {}
+        _build_info_refresh_in_flight = True
+    try:
+        info = _build_info()
+    except Exception as exc:  # noqa: BLE001 - 未知如实报空，不阻断探针
+        logger.warning(
+            "evt=probe.build_info_refresh_failed cause=%s",
+            redact_log_text(f"{type(exc).__name__}: {exc}")[:200],
+        )
+        with _build_info_snapshot_lock:
+            _build_info_refresh_in_flight = False
+            _build_info_refresh_failed_at = time.time()
+        return {}
+    with _build_info_snapshot_lock:
+        _build_info_snapshot = dict(info)
+        _build_info_refresh_in_flight = False
+        _build_info_refresh_failed_at = 0.0
+        return dict(_build_info_snapshot)
+
+
+def _build_info_snapshot_memory() -> Dict[str, Any]:
+    """纯内存读构建信息快照（刷新超时兜底）。"""
+    with _build_info_snapshot_lock:
+        return dict(_build_info_snapshot) if _build_info_snapshot else {}
+
+
 def _decorate_ai_provider(ai: Dict[str, Any]) -> Dict[str, Any]:
     """给 ``ai_provider`` 补人话字段；旧字段（type/mode/source）保持不变。"""
     if not isinstance(ai, dict):
@@ -223,10 +362,11 @@ async def liveness_probe(request: Request) -> JSONResponse:
 
     返回 200 表示容器运行正常，可以被调度器调用。
 
-    这是**纯内存路径**：不读配置库、不碰审计库、不开连接。provider 状态来自
-    探针线程池维护的 5 秒快照；即使宿主 CPU 满载，本端点也只会花几十微秒。
-    取不到快照时如实标注 ``stale``，但依然返回 200 —— "进程能响应"是它唯一的
-    语义，不能因为下游慢就判死。
+    这是**纯内存路径**：不读配置库、不碰审计库、不开连接、不跑判定 IPC。
+    provider / 依赖 / 构建信息都来自探针线程池维护的内存快照（单飞有界
+    刷新）；事件循环线程上只有内存读。取不到快照时如实标注
+    ``stale``/``unknown`` 并降级，但依然返回 200 —— "进程能响应"是它
+    唯一的语义，不能因为下游慢就判死，更不能被下游挂住。
     """
     trace_id = request.headers.get("X-Trace-ID", "unknown")
 
@@ -251,11 +391,26 @@ async def liveness_probe(request: Request) -> JSONResponse:
 
     # 依赖诚实（2026-12-21 审计 P0-2）：核心依赖缺失时进程仍存活
     # （HTTP 200，存活语义不变），但 status 降级为 degraded 并列明
-    # 缺失组件，绝不报 ok 掩盖带病运行。find_spec 纯内存判定，
-    # 不破坏本端点的纯内存路径。
-    from ..common.dependency_probe import missing_dependencies
+    # 缺失组件，绝不报 ok 掩盖带病运行。dual246 后判定是同步 sidecar
+    # IPC，绝不在事件循环上跑：读内存快照，刷新在探针池单飞有界执行；
+    # 快照未知/刷新超时如实标 degraded+unknown，不伪造 healthy。
+    try:
+        dependency_check, dependency_stale, dependency_age = await _run_probe(
+            _dependency_snapshot_for_probe, timeout=_PROBE_TIMEOUT_SECONDS)
+    except Exception:  # noqa: BLE001 - 探针失败不改变存活判定
+        dependency_check, dependency_stale, dependency_age = \
+            _dependency_snapshot_memory()
+    dependency_unknown = dependency_check is None
+    missing_deps = (
+        dependency_check.get("missing") or [] if dependency_check else [])
 
-    missing_deps = missing_dependencies()
+    # 构建信息同理（dual247 判定 IPC，连缓存命中也要打 IPC）：读快照，
+    # 未知时 commit/build_time 为 None 如实报，不在事件循环上等 IPC。
+    try:
+        build_snapshot = await _run_probe(
+            _build_info_snapshot_for_probe, timeout=0.5)
+    except Exception:  # noqa: BLE001 - 探针失败不改变存活判定
+        build_snapshot = _build_info_snapshot_memory()
 
     # sidecar 故障明示降级（2026-12-21 审计 P1-2）：双引擎判定核
     # 硬故障（failed/stopped/急停）时建 Bot/成员判定成片 fail-closed，
@@ -286,7 +441,11 @@ async def liveness_probe(request: Request) -> JSONResponse:
         "user_message": _sidecar.get("user_message"),
         "needs_manual_restart": bool(_sidecar.get("needs_manual_restart")),
     }
-    health_status = "degraded" if (missing_deps or sidecar_hard_down) else "ok"
+    health_status = (
+        "degraded"
+        if (missing_deps or dependency_unknown or sidecar_hard_down)
+        else "ok"
+    )
 
     return JSONResponse(
         content={
@@ -295,15 +454,24 @@ async def liveness_probe(request: Request) -> JSONResponse:
             "timestamp": time.time(),
             "trace_id": trace_id,
             "version": APP_VERSION,
-            "commit": _build_info().get("commit"),
-            "build_time": _build_info().get("build_time"),
+            "commit": build_snapshot.get("commit"),
+            "build_time": build_snapshot.get("build_time"),
             # 根入口实际形态（ui2 工作台 / console 旧驾驶舱）：桌面壳据此
             # 拒绝复用驻留的旧版网关，避免把用户送进旧登录页。
             "default_entry": getattr(request.app.state, "default_entry", None),
             "api_contract": API_CONTRACT_VERSION,
             "ai_provider": ai_provider,
             "dependencies": {
-                "status": "degraded" if missing_deps else "healthy",
+                "status": (
+                    "degraded"
+                    if (missing_deps or dependency_unknown) else "healthy"
+                ),
+                "state": (
+                    "unknown" if dependency_unknown
+                    else "stale" if dependency_stale else "current"
+                ),
+                "stale": dependency_stale,
+                "snapshot_age_seconds": dependency_age,
                 "missing": missing_deps,
             },
             "dual_engine_sidecar": sidecar_view,
@@ -313,6 +481,9 @@ async def liveness_probe(request: Request) -> JSONResponse:
                 + "、".join(item["package"] for item in missing_deps)
                 + "），对应能力已降级"
                 if missing_deps
+                else "服务正在运行，但运行依赖状态暂时未知"
+                "（判定服务未响应），对应能力可能已降级"
+                if dependency_unknown
                 else "服务正在运行，但双引擎判定服务不可用，"
                 "建员工/成员判定等能力已暂停；到设置 → 系统健康重启双引擎"
                 if sidecar_hard_down
@@ -1823,20 +1994,31 @@ def _readiness_payload_sync(
 
     # 核心运行依赖完整性（2026-12-21 审计 P0-2）：缺包带病运行必须
     # 在就绪面降级列明。安全判定面（casbin/wcmatch）缺失阻断就绪；
-    # 评估/检索面缺失只告警（advisories），不拉网关出轮换。
-    try:
-        from ..common.dependency_probe import dependency_health_check
-
-        checks["dependencies"] = dependency_health_check()
-        if checks["dependencies"].get("status") != "healthy":
-            errors.append(checks["dependencies"]["display_status"])
-    except Exception as e:  # noqa: BLE001 - 健康面不能因依赖探针中断
+    # 评估/检索面缺失只告警（advisories），不拉网关出轮换。与 liveness
+    # 共用同一内存快照（单飞+TTL）：本函数虽在探针池里，每次 ready
+    # 轮询都打 5+ 次判定 IPC 仍会把池占满；快照未知如实标 unknown。
+    dependency_check, dependency_stale, dependency_age = \
+        _dependency_snapshot_for_probe()
+    if dependency_check is None:
         checks["dependencies"] = {
             "status": "degraded",
+            "state": "unknown",
+            "stale": True,
+            "snapshot_age_seconds": dependency_age,
             "blocks_readiness": False,
             "display_status": "运行依赖状态未知",
-            "user_message": f"无法检查运行依赖：{e}",
+            "user_message": "无法检查运行依赖：判定服务未响应，稍候重试。",
+            "missing": [],
         }
+    else:
+        dependency_check["state"] = (
+            "stale" if dependency_stale else "current")
+        dependency_check["stale"] = dependency_stale
+        dependency_check["snapshot_age_seconds"] = dependency_age
+        checks["dependencies"] = dependency_check
+        if dependency_check.get("status") != "healthy":
+            errors.append(
+                dependency_check.get("display_status") or "运行依赖降级")
 
     # 逐项补"人话"字段；status 等机器字段原样保留（诊断页/旧调用方不受影响）。
     for name, check in checks.items():
@@ -2180,11 +2362,13 @@ def _metrics_payload_sync(trace_id: str, loop_watchdog: Any = None) -> Dict[str,
     limiter = get_rate_limiter()
 
     by_status = key_stats.get("by_status") or {}
+    # 构建信息读快照（判定 IPC 不进每次 metrics 采集；未知如实 None）。
+    build_snapshot = _build_info_snapshot_for_probe()
     metrics_data = {
         "service": "jarvis-gateway",
         "version": APP_VERSION,
-        "commit": _build_info().get("commit"),
-        "build_time": _build_info().get("build_time"),
+        "commit": build_snapshot.get("commit"),
+        "build_time": build_snapshot.get("build_time"),
         "timestamp": time.time(),
         "trace_id": trace_id,
         "uptime_seconds": round(time.time() - _PROCESS_START, 1),

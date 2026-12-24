@@ -4343,6 +4343,45 @@ begin
       '\\Pencil2D') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\\FireAlpaca') or
+    { 数学与数值计算软件数据根精确同拒（第二百六十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Mathematica（Wolfram 用户基目录：
+      偏好、初始化与应用包）、%APPDATA%\MathWorks
+      （MATLAB 设置、布局与命令历史）、
+      %APPDATA%\Scilab（SCIHOME 偏好与历史）与
+      %APPDATA%\octave（GNU Octave GUI 设置与历史）
+      本身三面零覆盖——卸载递归删连带删偏好、
+      应用包、设置与历史，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Mathematica') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\MathWorks') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Scilab') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\octave') or
+    { 乐谱制版软件数据根精确同拒（第二百六十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\MakeMusic（Finale 偏好、模板与
+      配置）、%APPDATA%\Avid\Sibelius（Sibelius
+      谱面样式、稿纸、播放配置与偏好）、
+      %APPDATA%\tuxguitar（TuxGuitar 配置、历史、
+      调弦与模板）与 %APPDATA%\Steinberg\Dorico 6
+      （Dorico 用户配置）本身三面零覆盖——卸载
+      递归删连带删偏好、模板、样式、配置与历史，
+      再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\MakeMusic') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Avid\Sibelius') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\tuxguitar') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Steinberg\Dorico 6') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6886,6 +6925,45 @@ begin
       '\\Pencil2D') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\\FireAlpaca') or
+    { 数学与数值计算软件数据根精确同拒（第二百六十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Mathematica（Wolfram 用户基目录：
+      偏好、初始化与应用包）、%APPDATA%\MathWorks
+      （MATLAB 设置、布局与命令历史）、
+      %APPDATA%\Scilab（SCIHOME 偏好与历史）与
+      %APPDATA%\octave（GNU Octave GUI 设置与历史）
+      本身三面零覆盖——卸载递归删连带删偏好、
+      应用包、设置与历史，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Mathematica') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\MathWorks') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Scilab') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\octave') or
+    { 乐谱制版软件数据根精确同拒（第二百六十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\MakeMusic（Finale 偏好、模板与
+      配置）、%APPDATA%\Avid\Sibelius（Sibelius
+      谱面样式、稿纸、播放配置与偏好）、
+      %APPDATA%\tuxguitar（TuxGuitar 配置、历史、
+      调弦与模板）与 %APPDATA%\Steinberg\Dorico 6
+      （Dorico 用户配置）本身三面零覆盖——卸载
+      递归删连带删偏好、模板、样式、配置与历史，
+      再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\MakeMusic') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Avid\Sibelius') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\tuxguitar') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\\Steinberg\Dorico 6') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

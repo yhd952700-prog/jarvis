@@ -81,6 +81,8 @@ on:
       - "src/common/forecast.py"
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
+      - "src/security/phishing.py"
+      - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
       - "src/life/trips.py"
@@ -421,6 +423,8 @@ on:
       - "src/common/forecast.py"
       - "src/common/descriptive_stats.py"
       - "src/artifacts/report.py"
+      - "src/security/phishing.py"
+      - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
       - "src/life/trips.py"
@@ -975,6 +979,8 @@ jobs:
             tests/test_dual_engine_computer_status.py \
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
+            tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_intel_evaluate_plan.py \
             tests/test_dual_engine_context_budget.py \
             tests/test_dual_engine_intel_decision.py \
             tests/test_dual_engine_life_trips.py \
