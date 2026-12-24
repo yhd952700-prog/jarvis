@@ -2192,6 +2192,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Kapps"
     StrCpy $R0 1
   ${EndIf}
+  ; 软件定义无线电接收与解码工具数据根精确同拒（第二百五十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\SDR-RADIO.com (V3)（SDR Console 收藏、滤波器
+  ; 定义与卫星 TLE 缓存）、$R3\f4exb\SDRangel
+  ; （SDRangel 配置与航空数据库等下载数据）、
+  ; $R3\SDRplay（SDRuno 设置 ini 与日志）与
+  ; $R3\UniTrunker（UniTrunker.xml 电台系统数据与
+  ; Configure.xml 接收机配置）本身三面零覆盖——卸载
+  ; RMDir /r 连带删收藏、滤波器定义、配置、设置与
+  ; 电台系统数据，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\SDR-RADIO.com (V3)"
+  ${OrIf} ${DIR} == "$R3\f4exb\SDRangel"
+  ${OrIf} ${DIR} == "$R3\SDRplay"
+  ${OrIf} ${DIR} == "$R3\UniTrunker"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

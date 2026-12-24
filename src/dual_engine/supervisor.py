@@ -7514,7 +7514,71 @@ class SidecarSupervisor:
             # reported child that may still live; the
             # verify survivor stays tracked beside it and
             # the reap cadence re-measures once it heals.
-            if not self._survivor_standing(self._child):
+            # Clean-candidate confirm (257B): 212B-256B
+            # confirmed the group, signal pre-pin,
+            # capture-success, descendant verdict,
+            # survivors-all-dead, fully-stopped,
+            # startup, failed-orphan, cleanup and
+            # orphan handoff synchronous retire gates,
+            # successor, monitor FAILED orphan, monitor
+            # cleanup+STOPPED, monitor FAILED cleanup
+            # landing, blocked resume, cleanup landing
+            # confirm window, orphan aux, cleanup
+            # still-owed, stop still-owed, monitor
+            # loop-top retire, cleanup handoff
+            # terminal landing, monitor death landing,
+            # spawn-abort landing, stop clean landing,
+            # cleanup monitor start, orphan reaper
+            # start, orphan reap pass, supervised-tree
+            # capture pass, blocked-survivor reap pass,
+            # stop early-return, interrupted-stop
+            # terminal, interrupted-install terminal,
+            # stop reap tick, manual-start owner tick,
+            # probe-health reap tick, restart owner
+            # tick, restart spawn-failure survivor,
+            # signal-pass descendant, survivor-prune,
+            # containment-clear, install-fence,
+            # containment-stand, wait group-dead,
+            # shutdown drain graceful and restart
+            # entry sweep clean candidates, but this
+            # promotion verdict still took one
+            # standing read as the whole candidate
+            # set: a reported child measured clean on
+            # that single read was overwritten in the
+            # _child slot by the verify survivor.
+            # Descendant capture registration runs
+            # concurrently on its own lock (cadence
+            # loop, verdict refresh), so a live
+            # setsid descendant could register in the
+            # reported child's captured set after
+            # that read answered clean and before the
+            # promotion landed; the reported child
+            # then left every registry and the
+            # descendant stood alive owned by nobody.
+            # A clean candidate confirms with a
+            # second standing read before it is
+            # promoted over (the 251B-256B double
+            # read): a proven live confirm-only
+            # descendant keeps the reported child in
+            # its slot with the verify survivor
+            # tracked beside it for the reap cadence
+            # (the promotion itself never signals), a
+            # failed confirm verdict is doubt and
+            # reads standing on the 176B terms, and a
+            # dead or reused-pid confirm-only entry
+            # doubts nothing, so promotion still
+            # lands once the tree is truly dead and
+            # an innocent reused pid is never
+            # signalled. The landing re-checks the
+            # _child identity fence: a slot that
+            # moved meanwhile is the superseding
+            # actor's ownership, never a reason to
+            # promote over it. BaseException
+            # propagates.
+            reported = self._child
+            if not (self._survivor_standing(reported)
+                    or self._survivor_standing(reported)) \
+                    and self._child is reported:
                 self._child = child
                 self._survivors = [
                     candidate for candidate in self._survivors
@@ -8519,7 +8583,39 @@ class SidecarSupervisor:
                 # that may still live, and the original
                 # error re-raises untouched below.
                 with self._lock:
-                    if not self._survivor_standing(self._child):
+                    # Clean-candidate confirm (257B
+                    # verify-promotion twin): this
+                    # spawn-failure promotion verdict
+                    # took the same single standing
+                    # read as the verify face, so a
+                    # live setsid descendant
+                    # registering in the reported
+                    # child's captured set after that
+                    # read answered clean was left
+                    # ownerless when the failed spawn
+                    # overwrote the _child slot. The
+                    # clean candidate confirms with a
+                    # second standing read on the same
+                    # terms: a proven live confirm-only
+                    # descendant or a failed confirm
+                    # verdict (doubt, 176B) keeps the
+                    # reported child in its slot with
+                    # the failed spawn tracked beside
+                    # it, a dead or reused-pid
+                    # confirm-only entry doubts
+                    # nothing, and the landing
+                    # re-checks the _child identity
+                    # fence before overwriting a slot
+                    # a superseding actor now owns.
+                    # BaseException propagates and the
+                    # original spawn error still
+                    # re-raises untouched below.
+                    reported = self._child
+                    if not (self._survivor_standing(
+                                reported)
+                            or self._survivor_standing(
+                                reported)) \
+                            and self._child is reported:
                         self._child = child
                         self._survivors = [
                             candidate

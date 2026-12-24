@@ -35888,3 +35888,316 @@ def test_restart_entry_sweep_clean_candidate_confirms_registry(
             sup._survivors = []
             sup._monitor = None
             sup._state = SupervisorState.STOPPED
+
+
+def test_promotion_clean_candidate_confirms_registry(
+        monkeypatch):
+    # 257B: 212B-256B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead, fully-stopped, startup,
+    # failed-orphan, cleanup and orphan handoff
+    # synchronous retire gates, successor, monitor
+    # FAILED orphan, monitor cleanup+STOPPED,
+    # monitor FAILED cleanup landing, blocked
+    # resume, cleanup landing confirm window,
+    # orphan aux, cleanup still-owed, stop
+    # still-owed, monitor loop-top retire, cleanup
+    # handoff terminal landing, monitor death
+    # landing, spawn-abort landing, stop clean
+    # landing, cleanup monitor start, orphan
+    # reaper start, orphan reap pass, supervised-
+    # tree capture pass, blocked-survivor reap
+    # pass, stop early-return, interrupted-stop
+    # terminal, interrupted-install terminal, stop
+    # reap tick, manual-start owner tick, probe-
+    # health reap tick, restart owner tick, restart
+    # spawn-failure survivor, signal-pass
+    # descendant, survivor-prune, containment-
+    # clear, install-fence, containment-stand,
+    # wait group-dead, shutdown drain graceful and
+    # restart entry sweep clean candidates, but
+    # the containment-survivor promotion verdict
+    # (verify containment and its spawn-failure
+    # twin, 181B) still took one standing read as
+    # the whole candidate set: a reported child
+    # measured clean on that single read was
+    # overwritten in the _child slot by the
+    # containment survivor. Descendant capture
+    # registration runs concurrently on its own
+    # lock (cadence loop, verdict refresh), so a
+    # live setsid descendant could register in
+    # the reported child's captured set after
+    # that read answered clean and before the
+    # promotion landed; the reported child then
+    # left every registry and the descendant
+    # stood alive owned by nobody. A clean
+    # candidate confirms with a second standing
+    # read before it is promoted over (the
+    # 251B-256B double read): a proven live
+    # confirm-only descendant keeps the reported
+    # child in its slot with the containment
+    # survivor tracked beside it for the reap
+    # cadence (the promotion itself never
+    # signals), a failed confirm verdict is
+    # doubt and reads standing on the 176B terms,
+    # and a dead or reused-pid confirm-only entry
+    # doubts nothing, so promotion still lands
+    # once the tree is truly dead and an innocent
+    # reused pid is never signalled. The landing
+    # re-checks the _child identity fence: a slot
+    # that moved meanwhile is the superseding
+    # actor's ownership, never a reason to
+    # promote over it. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sup = SidecarSupervisor(FAST)
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        if hook.get("root") is proc and hook.get("armed"):
+            hook["calls"] = hook.get("calls", 0) + 1
+            # The confirm failure persists past the
+            # confirm read until disarmed (the 254B
+            # CI lesson): a one-shot failure could
+            # heal inside a re-measuring caller and
+            # land clean before the assertion.
+            if hook["calls"] >= 2 \
+                    and hook.get("confirm_error") is not None:
+                raise hook["confirm_error"]
+            result = real_alive(cls, proc)
+            if hook["calls"] == 1 and hook.get("late"):
+                # Concurrent capture lands the entry
+                # just after the first verdict
+                # answered, before promotion lands.
+                with SidecarSupervisor._descendant_lock:
+                    held = set(
+                        getattr(proc, "_descendants", ()))
+                    proc._descendants = (
+                        held | set(hook["late"]))
+            if hook["calls"] == 1 and hook.get("fence"):
+                with sup._lock:
+                    sup._child = hook["fence"]
+            return result
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def contain(reported):
+        # A dead verify proc whose reader pump is
+        # still blocked reads not-contained, so the
+        # promotion verdict over `reported` runs.
+        verify = dead_proc()
+        release = threading.Event()
+        reader = threading.Thread(
+            target=release.wait, daemon=True)
+        reader.start()
+        with sup._lock:
+            sup._child = reported
+            sup._survivors = []
+            sup._monitor = None
+            sup._state = SupervisorState.FAILED
+        try:
+            assert sup._contain_verify_proc(
+                verify, reader=reader) is False
+        finally:
+            release.set()
+            reader.join(timeout=5)
+        with sup._lock:
+            return sup._child, list(sup._survivors)
+
+    try:
+        # Concurrent-registration face: the live
+        # descendant registers after the first
+        # verdict; the confirm read keeps the
+        # reported child in its slot, the verify
+        # survivor tracked beside it, and the
+        # descendant itself unsignalled.
+        root = dead_proc()
+        reported = _Child(proc=root, token="")
+        late = spawn()
+        hook.clear()
+        hook.update(root=root, armed=True, calls=0,
+                    late=[entry(late)])
+        child, survivors = contain(reported)
+        hook.clear()
+        assert child is reported, (
+            "promotion overwrote the reported child "
+            "over a live descendant registered after "
+            "its single verdict")
+        assert len(survivors) == 1
+        assert survivors[0].proc is not root
+        assert late.poll() is None
+        # Healed face: the descendant dies and a
+        # retry promotion lands over the now truly
+        # dead reported tree.
+        late.kill()
+        assert late.wait(timeout=5) == -signal.SIGKILL
+        child, survivors = contain(reported)
+        assert child is not reported
+        assert survivors == []
+
+        # Clean face: nothing registers late; the
+        # dead reported tree is promoted over.
+        root = dead_proc()
+        reported = _Child(proc=root, token="")
+        child, survivors = contain(reported)
+        assert child is not reported
+        assert survivors == []
+
+        # Dead / reused confirm-only face: a dead
+        # entry and a live pid under a wrong
+        # starttime doubt nothing and the innocent
+        # reused pid is never signalled.
+        root = dead_proc()
+        reported = _Child(proc=root, token="")
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        innocent = spawn()
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook.clear()
+        hook.update(root=root, armed=True, calls=0,
+                    late=[dead_entry, reused])
+        child, survivors = contain(reported)
+        hook.clear()
+        assert child is not reported
+        assert survivors == []
+        assert innocent.poll() is None
+
+        # Confirm-failure face: the confirm
+        # verdict fails persistently, doubt reads
+        # standing (176B) and promotion does not
+        # land; disarmed, the healed retry
+        # promotes.
+        root = dead_proc()
+        reported = _Child(proc=root, token="")
+        hook.clear()
+        hook.update(
+            root=root, armed=True, calls=0,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        child, survivors = contain(reported)
+        assert hook["calls"] >= 2, (
+            "promotion landed on its single "
+            "verdict; no confirm read ran")
+        assert child is reported
+        assert len(survivors) == 1
+        hook.clear()
+        child, survivors = contain(reported)
+        assert child is not reported
+        assert survivors == []
+
+        # Fence-moved face: the _child slot moves
+        # to a superseding serving child with the
+        # registration; promotion must not
+        # overwrite it and the verify survivor
+        # stays tracked beside it.
+        root = dead_proc()
+        reported = _Child(proc=root, token="")
+        serving = _Child(proc=spawn(), token="")
+        fenced = spawn()
+        hook.clear()
+        hook.update(root=root, armed=True, calls=0,
+                    late=[entry(fenced)], fence=serving)
+        child, survivors = contain(reported)
+        hook.clear()
+        assert child is serving, (
+            "promotion overwrote a moved _child "
+            "fence")
+        assert len(survivors) == 1
+        assert serving.proc.poll() is None
+        assert fenced.poll() is None
+
+        # Interruption face: a BaseException
+        # confirm failure propagates, no promotion
+        # lands and the verify survivor stays
+        # registered; a healed retry promotes.
+        root = dead_proc()
+        reported = _Child(proc=root, token="")
+        hook.clear()
+        hook.update(
+            root=root, armed=True, calls=0,
+            confirm_error=_ConfirmKill(
+                "injected confirm interruption"))
+        verify = dead_proc()
+        release = threading.Event()
+        reader = threading.Thread(
+            target=release.wait, daemon=True)
+        reader.start()
+        with sup._lock:
+            sup._child = reported
+            sup._survivors = []
+        try:
+            with pytest.raises(_ConfirmKill):
+                sup._contain_verify_proc(
+                    verify, reader=reader)
+        finally:
+            release.set()
+            reader.join(timeout=5)
+        hook.clear()
+        with sup._lock:
+            assert sup._child is reported
+            assert len(sup._survivors) == 1
+        child, survivors = contain(reported)
+        assert child is not reported
+        assert survivors == []
+
+        # Serving face: a live serving reported
+        # child is never promoted over and stays
+        # alive, the verify survivor beside it.
+        serving = _Child(proc=spawn(), token="")
+        child, survivors = contain(serving)
+        assert child is serving
+        assert len(survivors) == 1
+        assert serving.proc.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        with contextlib.suppress(Exception), sup._lock:
+            sup._child = None
+            sup._survivors = []
+            sup._monitor = None
+            sup._state = SupervisorState.STOPPED

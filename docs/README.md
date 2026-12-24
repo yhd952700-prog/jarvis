@@ -3,8 +3,8 @@
 > **本文件是`docs/` 树的地图**：它回答两个问题 —— **按什么顺序读**，以及
 > **每篇文档是"现状"还是"目标态/历史"**。
 >
-> **覆盖状态（2026-11-08 实测）**：活跃文档 **281** 篇（不含 `archive/` 与
-> `spec/incoming/`，也不含本索引自身），本索引**逐一列全 281 篇**。该数字由
+> **覆盖状态（2026-11-08 实测）**：活跃文档 **356** 篇（不含 `archive/` 与
+> `spec/incoming/`，也不含本索引自身），本索引**逐一列全 356 篇**。该数字由
 > [`scripts/verify_docs_index_coverage.py`](../scripts/verify_docs_index_coverage.py)
 > 在 CI 中机械校验：漏列、虚列、目录结构块与真实目录不一致，都会让CI 变红。
 >
@@ -116,7 +116,11 @@ docs/
 ├── decisions/          (1)     悬而未决决策登记
 ├── dpi-evidence/       (—)     高 DPI 缩放验收证据（报告 JSON + 截图）
 ├── evidence/           (9)     实测证据快照（可复现的基线/差量记录）
+├── evidence-0.1.2-smoke/ (—)    0.1.2 冒烟证据
 ├── governance/         (1)     控制声明裁决登记册（control-claim）
+├── knowledge/          (1)     知识权威
+├── memory/             (1)     记忆层级
+├── plugins/            (1)     插件 SDK
 ├── kernel-spec/        (15)    14 内核规范（现状 + 诚实状态头）
 ├── knowledge_base/     (45)    知识库：概念 · API · 部署 · 性能 · 安全 · 集成 · FAQ
 ├── l10k/               (1)     L10K 基准设计
@@ -158,7 +162,7 @@ docs/
 
 ---
 
-## 4. 全量清单（281 篇，逐一列出）
+## 4. 全量清单（356 篇，逐一列出）
 
 ### 4.1 根级（6）
 
@@ -595,6 +599,79 @@ docs/
 |---|---|
 | [`legal/EULA-DRAFT-pending-review.md`](legal/EULA-DRAFT-pending-review.md) | EULA 草稿（**AI 起草，未经法务确认，不得对外发布**；登记于 DELIVERY-CHECKLIST） |
 
+### 4.22 2026-12-24 补列（68）
+
+| 文件 | 说明 |
+|---|---|
+| [`ARMOR-MASCOT.md`](ARMOR-MASCOT.md) | 贾维斯 AI OS · 装甲形象资产说明（无角纯机甲版） |
+| [`B28-ADAPTER-CONTRACT-20261223.md`](B28-ADAPTER-CONTRACT-20261223.md) | B28 连接器适配器契约核销 + 前端迁账号面队列（2026-12-23，B5 分片 B） |
+| [`B28-FRONTEND-MIGRATION-20261223.md`](B28-FRONTEND-MIGRATION-20261223.md) | B28 前端迁移就绪清单 + 旧 16 路由观察（2026-12-23，B5 续轮分片 B28） |
+| [`CANDIDATE-UI-QUEUE-20261223.md`](CANDIDATE-UI-QUEUE-20261223.md) | Candidate UI Queue — 2026-12-23 |
+| [`DELIVERY-0.1.2-SMOKE.md`](DELIVERY-0.1.2-SMOKE.md) | 贾维斯 AI OS 0.1.2 · 发布冒烟交付说明（定稿） |
+| [`DUAL-ENGINE-REGISTRY.md`](DUAL-ENGINE-REGISTRY.md) | 双引擎唯一权威登记（Hughes 2026-12-19 改裁「要带双引擎」） |
+| [`FINAL-PACKAGING-CHECKLIST-20261217.md`](FINAL-PACKAGING-CHECKLIST-20261217.md) | JARVIS 2.0 最终打包清单（2026-12-17，分片4/4） |
+| [`FORMAL-PACKAGE-CHECKLIST-20261217.md`](FORMAL-PACKAGE-CHECKLIST-20261217.md) | JARVIS 正式包交付核对清单（门 4/4，2026-12-17） |
+| [`GOVERNANCE-102-SURFACE-RECOUNT-20261221.md`](GOVERNANCE-102-SURFACE-RECOUNT-20261221.md) | 102 面 A/B/C 重数登记（2026-12-21，补丁清零分片3） |
+| [`GOVERNANCE-ANTI-INJECTION.md`](GOVERNANCE-ANTI-INJECTION.md) | 治理文书一 · 防注入规则 |
+| [`GOVERNANCE-COLLISION-ARBITRATION.md`](GOVERNANCE-COLLISION-ARBITRATION.md) | 治理文书三 · 撞车仲裁规则 |
+| [`GOVERNANCE-DATA-CLASSIFICATION.md`](GOVERNANCE-DATA-CLASSIFICATION.md) | 治理文书二 · 数据分级派活规则 |
+| [`GOVERNANCE-PAUSE-ESTOP.md`](GOVERNANCE-PAUSE-ESTOP.md) | 治理文书四 · 正式暂停与总紧急停止 |
+| [`JARVIS-CHANGELOG.md`](JARVIS-CHANGELOG.md) | Jarvis 0.4.0 改动说明（分支 jarvis-0.4.0） |
+| [`RESIDENT-GATEWAY-OBSERVATION-20261223.md`](RESIDENT-GATEWAY-OBSERVATION-20261223.md) | 常驻网关观察读数 2026-12-23 |
+| [`S3-4-CACHE-ASSESSMENT.md`](S3-4-CACHE-ASSESSMENT.md) | Jarvis S3-4 模型调用缓存接线评估 |
+| [`STRATEGY-MATRIX-POLICY.md`](STRATEGY-MATRIX-POLICY.md) | Strategy Matrix Policy — V1.0 Policy Baseline |
+| [`TASK-UNIFY-PHASE2-INVENTORY-20261223.md`](TASK-UNIFY-PHASE2-INVENTORY-20261223.md) | 任务合一第二期盘点：团队双存储（2026-12-23） |
+| [`TASK-UNIFY-PLAN-20261223.md`](TASK-UNIFY-PLAN-20261223.md) | 两套任务合一方案（2026-12-23） |
+| [`UPGRADE-MIGRATION-ROLLBACK.md`](UPGRADE-MIGRATION-ROLLBACK.md) | 升级迁移与回滚规约（S3-1 立规，第三季起每期执行） |
+| [`UPGRADE-SYSTEM-MIGRATION-COMPAT.md`](UPGRADE-SYSTEM-MIGRATION-COMPAT.md) | 升级制度线B：迁移 / 备份恢复 / 兼容矩阵（2026-12-18） |
+| [`WINDOWS-SIGNING-ACCEPTANCE.md`](WINDOWS-SIGNING-ACCEPTANCE.md) | Windows 签名验收方案（内部验证版自签名） |
+| [`backend-five5-d-verify-20261219.md`](backend-five5-d-verify-20261219.md) | 后端五家融合第五批分片 A：D 核销实盘登记（2026-12-19） |
+| [`backup-restore-runbook.md`](backup-restore-runbook.md) | JARVIS 备份与恢复 Runbook（2026-12-17 演练定版） |
+| [`benchmark-batch-plan.md`](benchmark-batch-plan.md) | 四家核心落地 — 后续批次计划 |
+| [`channels-setup.md`](channels-setup.md) | 渠道接通步骤 |
+| [`channels-whatsapp-decision.md`](channels-whatsapp-decision.md) | WhatsApp 接入决策（Twilio 路） |
+| [`compliance/FIVE-UPSTREAM-COMPLIANCE.md`](compliance/FIVE-UPSTREAM-COMPLIANCE.md) | JARVIS 五家上游合规总清单（F 线移植） |
+| [`compliance/GLOBAL-EXPANSION-BATCH2-A-20261219.md`](compliance/GLOBAL-EXPANSION-BATCH2-A-20261219.md) | 全球扩展第二批分片 A 登记（2026-12-19） |
+| [`compliance/caldav-apache-2.0.md`](compliance/caldav-apache-2.0.md) | CalDAV 许可证选择记录（草稿，未写入仓库） |
+| [`compliance/data-ownership-statement.md`](compliance/data-ownership-statement.md) | E11 数据归属与用户数据保护声明 |
+| [`compliance/headroom-trim-audit-20261220.md`](compliance/headroom-trim-audit-20261220.md) | headroom 裁剪审（2026-12-20，headroom-ai==0.46.0） |
+| [`connect-apps-backend.md`](connect-apps-backend.md) | 连接应用中心后端契约（2026-12-17 后端线） |
+| [`connections-routes.md`](connections-routes.md) | 连接路线（文字版） |
+| [`console-retirement-20261219.md`](console-retirement-20261219.md) | console / console-src 退役登记（2026-12-19，第四批片D） |
+| [`dual-engine-five4-verify-20261219.md`](dual-engine-five4-verify-20261219.md) | 双引擎第三批核销：backend-five4 收敛 / Node 24.24 本机验证 / plugins 真 space_id / Windows 暂存登记 |
+| [`evidence/failure-invalidkey-2026-11-09.md`](evidence/failure-invalidkey-2026-11-09.md) | invalid_key「测试连接」失败路径复现结论（CONCLUSION） |
+| [`evidence/g10-ssrf-2026-11-09.md`](evidence/g10-ssrf-2026-11-09.md) | G-10 书面结论：自定义 Base URL 的 SSRF 风险评估 |
+| [`frontend-a3-backlog.md`](frontend-a3-backlog.md) | A3 回植清单（前端对齐 A3 阶段的施工输入） |
+| [`frontend-dom-contract.md`](frontend-dom-contract.md) | 前端 DOM 契约（wb 世代 dist ↔ 主题叠加层） |
+| [`frontend-five-comparison-20261219.md`](frontend-five-comparison-20261219.md) | 五家前端逐模块比较表（2026-12-19） |
+| [`frontend-libs-global2-20261219.md`](frontend-libs-global2-20261219.md) | 全球扩展第二批分片C：React Flow / Monaco / xterm.js 逐件裁定（2026-12-19） |
+| [`jarvis-2.0-pages35-migration.md`](jarvis-2.0-pages35-migration.md) | JARVIS 2.0 · 35页迁移核销表（pages35 推进轮） |
+| [`knowledge/AUTHORITY.md`](knowledge/AUTHORITY.md) | Knowledge / 文件 / RAG 单一权威登记 |
+| [`langgraph-checkpoint-20261217.md`](langgraph-checkpoint-20261217.md) | LangGraph checkpoint 实测（2026-12-17 分片4） |
+| [`langgraph-decision-20261217.md`](langgraph-decision-20261217.md) | LangGraph 决策 + Pydantic AI 试点（2026-12-17 分片2） |
+| [`memory/MEMORY-LAYERS.md`](memory/MEMORY-LAYERS.md) | 记忆与知识体系化（E14） |
+| [`openclaw-core-fusion-20261219.md`](openclaw-core-fusion-20261219.md) | OpenClaw 核心融合（2026-12-19） |
+| [`ops-context-discipline.md`](ops-context-discipline.md) | Context discipline for Bots (S3-4 token efficiency) |
+| [`org-fusion-mcporg-b-20261219.md`](org-fusion-mcporg-b-20261219.md) | 组织架构融合补强（mcporg B，2026-12-19） |
+| [`peer-run-audit-20261219.md`](peer-run-audit-20261219.md) | Peer-run 过滤等价物审计（第三批分片 C，2026-12-19） |
+| [`plugins/PLUGIN-SDK.md`](plugins/PLUGIN-SDK.md) | Jarvis 外部插件 SDK（开发者文档） |
+| [`portable-export-format.md`](portable-export-format.md) | 数据导出包格式（jarvis.portable-export v1） |
+| [`roadmap/IDEAS-LEDGER-618.md`](roadmap/IDEAS-LEDGER-618.md) | Jarvis 路线图 618 想法状态台账 |
+| [`roadmap/SCHEDULE-601-618.md`](roadmap/SCHEDULE-601-618.md) | 601–618 排期表（v1.1 之后） |
+| [`round2-d-group-status.md`](round2-d-group-status.md) | 第二轮完善 D 组状态说明（补测试 + 重功能评估） |
+| [`skill-package-format.md`](skill-package-format.md) | 技能包格式与生命周期（大升级第二季 V7） |
+| [`spec/SPEC-卡-手机端.md`](spec/SPEC-卡-手机端.md) | 规格卡 · 手机端（双主题，≤480px） |
+| [`spec/SPEC-卡-未来主题工作台.md`](spec/SPEC-卡-未来主题工作台.md) | 规格卡 · 未来主题工作台（桌面） |
+| [`spec/SPEC-卡-登录页.md`](spec/SPEC-卡-登录页.md) | 规格卡 · 登录页（含首次设置） |
+| [`spec/SPEC-卡-经典主题工作台.md`](spec/SPEC-卡-经典主题工作台.md) | 规格卡 · 经典主题工作台（桌面） |
+| [`spec/SPEC-卡-设置.md`](spec/SPEC-卡-设置.md) | 规格卡 · 设置（含关于） |
+| [`spec/SPEC-卡-通用内容面.md`](spec/SPEC-卡-通用内容面.md) | SPEC-卡 · 通用内容面（第二季 V4 立卡） |
+| [`spec/SPEC-总册.md`](spec/SPEC-总册.md) | 贾维斯规格总册（SPEC-总册） |
+| [`spec/规格盘点清单-底稿.md`](spec/规格盘点清单-底稿.md) | 规格盘点清单（底稿，V4 落地补齐；2026-11-18 V1.5 期间先拉） |
+| [`spec/规格盘点清单.md`](spec/规格盘点清单.md) | 规格盘点清单（正式版，第二季 V4 落地；代底稿） |
+| [`visual-baseline-20261219.md`](visual-baseline-20261219.md) | JARVIS 工作台视觉基线清单 2026-12-19 |
+| [`wechat-channels-research.md`](wechat-channels-research.md) | 微信渠道调研 |
+
 ---
 
 ## 5. 门禁：本文档的可核验性
@@ -604,7 +681,7 @@ docs/
 
 | 门禁 | 保证什么 | 抓过的真实缺陷 |
 |---|---|---|
-| [`verify_docs_index_coverage.py`](../scripts/verify_docs_index_coverage.py) | 本索引**逐一列全** 281 篇活跃文档；不虚列；目录结构块与真实目录一致 | 旧版只覆盖 **43/121（35.5%）**，且完全遗漏 `autonomous/`（含治理章程）与 `blueprint-upgrades/` |
+| [`verify_docs_index_coverage.py`](../scripts/verify_docs_index_coverage.py) | 本索引**逐一列全** 356 篇活跃文档；不虚列；目录结构块与真实目录一致 | 旧版只覆盖 **43/121（35.5%）**，且完全遗漏 `autonomous/`（含治理章程）与 `blueprint-upgrades/` |
 | [`verify_doc_links.py`](../scripts/verify_doc_links.py) | 活跃文档面的**每条相对链接都可达** | `ARCHITECTURE.md` 的"读者应该先读"入口是死链 |
 | [`verify_doc_count_claims.py`](../scripts/verify_doc_count_claims.py) | KERNEL-CANON 的**每个计数可从 HEAD 复算**，且合计与表格自洽 | KERNEL-CANON v1.0：14/14 行数全错，且合计与自身表格差 190 行 |
 | [`verify_openapi_contract.py`](../scripts/verify_openapi_contract.py) | 公布的 API 契约 **等于运行时真实契约** | `openapi.yaml` 声明 6 条全不存在，漏掉全部 58 条真实路径 |

@@ -1938,5 +1938,25 @@
   "Message": "",
   "Tags": [],
   "Fingerprint": "ui2-workbench/index.html:generic-api-key:9305"
+ },
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 1035,
+  "EndLine": 1035,
+  "StartColumn": 8,
+  "EndColumn": 85,
+  "Match": "paperclip-search-tokens-judgement', 'REDACTED'",
+  "Secret": "REDACTED",
+  "File": "packaging/dual_engine_payload.py",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 3.578213,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "Fingerprint": "packaging/dual_engine_payload.py:generic-api-key:1035"
  }
 ]

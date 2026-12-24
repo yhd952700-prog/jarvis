@@ -18738,3 +18738,113 @@ def test_sim_racing_companion_tool_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，模拟赛车伴随工具"
         "数据根数据目录被绕过")
+
+
+def test_sdr_receiver_decoder_tool_data_roots_rejected_all_faces() -> None:
+    """257C: SDR receiver and decoder tool data roots.
+
+    %APPDATA%\\SDR-RADIO.com (V3) (SDR Console favourites,
+    filter definitions and satellite TLE caches),
+    %APPDATA%\\f4exb\\SDRangel (SDRangel configuration and
+    downloaded aircraft database data), %APPDATA%\\SDRplay
+    (SDRuno settings ini and log files) and
+    %APPDATA%\\UniTrunker (UniTrunker.xml radio system data
+    and Configure.xml receiver configuration) are in no
+    exact set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes favourites,
+    filter definitions, configuration, settings and radio
+    system data, with no recovery.
+    Reject exactly on all faces; dedicated subdirs and
+    ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百五十七批 C" in text, (
+            f"{face} 软件定义无线电接收与解码工具数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\sdr-radio.com (v3)",
+        "c:\\users\\u\\appdata\\roaming\\f4exb\\sdrangel",
+        "c:\\users\\u\\appdata\\roaming\\sdrplay",
+        "c:\\users\\u\\appdata\\roaming\\unitrunker",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\SDR-RADIO.com (V3)")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\f4exb\\SDRangel\\")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\SDRplay")
+    assert is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\UniTrunker")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\SDR-RADIO.com (V3)\\"
+        "JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\AppData\\Roaming\\UniTrunker\\"
+        "JarvisData")
+    assert not is_root("D:\\SDRplay")
+    assert not is_root("D:\\UniTrunker")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "SDR-RADIO.com (V3)"),
+        ("{userappdata}", "f4exb\\SDRangel"),
+        ("{userappdata}", "SDRplay"),
+        ("{userappdata}", "UniTrunker"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺软件定义无线电接收与"
+                f"解码工具数据根{const} {leaf}")
+        assert "软件定义无线电接收与解码工具数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "SDR-RADIO.com (V3)"),
+        ("APPDATA", "f4exb\\SDRangel"),
+        ("APPDATA", "SDRplay"),
+        ("APPDATA", "UniTrunker"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺软件定义无线电接收与"
+                f"解码工具数据根{env} {leaf}")
+        assert "软件定义无线电接收与解码工具数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百五十七批 C" in macro
+    for var, leaf in (
+            ("$R3", "SDR-RADIO.com (V3)"),
+            ("$R3", "f4exb\\SDRangel"),
+            ("$R3", "SDRplay"),
+            ("$R3", "UniTrunker")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 软件定义无线电接收与解码工具数据根宏缺 "
+            f"{var} {leaf}")
+    assert "软件定义无线电接收与解码工具数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，软件定义无线电接收与"
+        "解码工具数据根数据目录被绕过")

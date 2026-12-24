@@ -5069,6 +5069,29 @@
     },
     {
               "dependencies_introduced": [],
+              "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated tray-icons verdict)",
+              "jarvis_path": "src/dual_engine/tray_icons_judgement.py",
+              "jarvis_paths": [
+                        "src/dual_engine/tray_icons_judgement.py",
+                        "sidecar/src/tray-icons-judgement.ts",
+                        "src/desktop/tray_icons.py"
+              ],
+              "license": "MIT",
+              "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+              "modifications": "Dual-engine 257th batch A (2026-12-24): tray-icons verdicts (candidate-directory priority, per-directory name order, placeholder fallback, write-only-when-absent) moved to TS sole authority sidecar/src/tray-icons-judgement.ts (IPC tray.icons, global_legacy envelope); Python judgement in src/desktop/tray_icons.py deleted, adapter probes in old order and extracts typed facts only (override presence, candidate existence and placeholder existence booleans), paths/state text/environment values/exception text never cross IPC and are refilled locally, environ/Path/is_file/mkdir/write_state_icon probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+              "notice_file": null,
+              "port_type": "TypeScript core port (sidecar/src/tray-icons-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+              "upstream_paths": [
+                        "packages/shared/src/validators"
+              ],
+              "vendored_or_third_party": [],
+              "wired_into": [
+                        "src/desktop/tray_icons.py"
+              ],
+              "wiring_status": "wired default on: tray-icons judgement"
+    },
+    {
+              "dependencies_introduced": [],
               "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated upgrade-version verdict)",
               "jarvis_path": "src/dual_engine/upgrade_version_judgement.py",
               "jarvis_paths": [

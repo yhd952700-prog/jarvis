@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _tray_icons_ts_core(monkeypatch):
+    """Tray-icons judgement sole authority
+    is the TS core (dual257 A): inject the explicit
+    resident test transport so tray-icons
+    tests judge through
+    sidecar/src/tray-icons-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.tray_icons_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _upgrade_version_ts_core(monkeypatch):
     """Upgrade-version judgement sole authority
     is the TS core (dual256 A): inject the explicit

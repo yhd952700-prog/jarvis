@@ -4119,6 +4119,26 @@ begin
       '\Racelabapps') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Kapps') or
+    { 软件定义无线电接收与解码工具数据根精确同拒（第二百五十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\SDR-RADIO.com (V3)（SDR Console 收藏、
+      滤波器定义与卫星 TLE 缓存）、%APPDATA%\f4exb\
+      SDRangel（SDRangel 配置与航空数据库等下载数据）、
+      %APPDATA%\SDRplay（SDRuno 设置 ini 与日志）与
+      %APPDATA%\UniTrunker（UniTrunker.xml 电台系统
+      数据与 Configure.xml 接收机配置）本身三面
+      零覆盖——卸载递归删连带删收藏、滤波器定义、配置、
+      设置与电台系统数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SDR-RADIO.com (V3)') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\f4exb\SDRangel') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SDRplay') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\UniTrunker') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6438,6 +6458,26 @@ begin
       '\Racelabapps') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Kapps') or
+    { 软件定义无线电接收与解码工具数据根精确同拒（第二百五十七批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\SDR-RADIO.com (V3)（SDR Console 收藏、
+      滤波器定义与卫星 TLE 缓存）、%APPDATA%\f4exb\
+      SDRangel（SDRangel 配置与航空数据库等下载数据）、
+      %APPDATA%\SDRplay（SDRuno 设置 ini 与日志）与
+      %APPDATA%\UniTrunker（UniTrunker.xml 电台系统
+      数据与 Configure.xml 接收机配置）本身三面
+      零覆盖——卸载递归删连带删收藏、滤波器定义、配置、
+      设置与电台系统数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SDR-RADIO.com (V3)') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\f4exb\SDRangel') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SDRplay') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\UniTrunker') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

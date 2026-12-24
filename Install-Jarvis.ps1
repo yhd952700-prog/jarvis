@@ -1765,6 +1765,20 @@ function Assert-SafeInstallDir([string]$Path) {
   # 偏好，再无恢复。
   # 精确相等即拒；专用子目录（SimHubWpf\JarvisData）
   # 与普通同名目录照常放行。
+  # 软件定义无线电接收与解码工具数据根精确同拒（第二百五十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 256C 拒模拟赛车伴随工具数据根，但软件定义无线电
+  # 接收与解码工具数据根 %APPDATA%\SDR-RADIO.com (V3)
+  # （SDR Console 收藏、滤波器定义与卫星 TLE 缓存）、
+  # %APPDATA%\f4exb\SDRangel（SDRangel 配置与航空
+  # 数据库等下载数据）、%APPDATA%\SDRplay（SDRuno
+  # 设置 ini 与日志）与 %APPDATA%\UniTrunker
+  # （UniTrunker.xml 电台系统数据与 Configure.xml
+  # 接收机配置）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删收藏、滤波器
+  # 定义、配置、设置与电台系统数据，再无恢复。
+  # 精确相等即拒；专用子目录（SDRplay\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -2245,7 +2259,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SimHubWpf" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Britton_IT_Ltd" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Racelabapps" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kapps" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kapps" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SDR-RADIO.com (V3)" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "f4exb\SDRangel" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SDRplay" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "UniTrunker" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -4058,6 +4076,20 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 偏好，再无恢复。
   # 精确相等即拒；专用子目录（SimHubWpf\JarvisData）
   # 与普通同名目录照常放行。
+  # 软件定义无线电接收与解码工具数据根精确同拒（第二百五十七批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 256C 拒模拟赛车伴随工具数据根，但软件定义无线电
+  # 接收与解码工具数据根 %APPDATA%\SDR-RADIO.com (V3)
+  # （SDR Console 收藏、滤波器定义与卫星 TLE 缓存）、
+  # %APPDATA%\f4exb\SDRangel（SDRangel 配置与航空
+  # 数据库等下载数据）、%APPDATA%\SDRplay（SDRuno
+  # 设置 ini 与日志）与 %APPDATA%\UniTrunker
+  # （UniTrunker.xml 电台系统数据与 Configure.xml
+  # 接收机配置）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删收藏、滤波器
+  # 定义、配置、设置与电台系统数据，再无恢复。
+  # 精确相等即拒；专用子目录（SDRplay\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -4538,7 +4570,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SimHubWpf" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Britton_IT_Ltd" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Racelabapps" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kapps" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kapps" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SDR-RADIO.com (V3)" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "f4exb\SDRangel" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SDRplay" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "UniTrunker" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
