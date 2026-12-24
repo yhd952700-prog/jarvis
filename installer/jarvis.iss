@@ -3773,6 +3773,24 @@ begin
       '\betaflight-configurator') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\DJI Assistant 2') or
+    { 骑行训练与运动数据分析工具数据根精确同拒（第二百三十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Zwift（Activities/Logs/Workouts）、
+      %APPDATA%\TrainerRoad（本地应用数据）、
+      %APPDATA%\goldencheetah.org（GoldenCheetah.ini
+      系统设置）与 %LOCALAPPDATA%\MyWhoosh（活动 FIT
+      缓存）本身三面零覆盖——卸载递归删连带删训练
+      活动、训练课、设置与缓存，再无恢复。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Zwift') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\TrainerRoad') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\goldencheetah.org') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\MyWhoosh') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -5746,6 +5764,24 @@ begin
       '\betaflight-configurator') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\DJI Assistant 2') or
+    { 骑行训练与运动数据分析工具数据根精确同拒（第二百三十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Zwift（Activities/Logs/Workouts）、
+      %APPDATA%\TrainerRoad（本地应用数据）、
+      %APPDATA%\goldencheetah.org（GoldenCheetah.ini
+      系统设置）与 %LOCALAPPDATA%\MyWhoosh（活动 FIT
+      缓存）本身三面零覆盖——卸载递归删连带删训练
+      活动、训练课、设置与缓存，再无恢复。精确相等即
+      危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Zwift') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\TrainerRoad') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\goldencheetah.org') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\MyWhoosh') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

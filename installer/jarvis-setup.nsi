@@ -1910,6 +1910,21 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\DJI Assistant 2"
     StrCpy $R0 1
   ${EndIf}
+  ; 骑行训练与运动数据分析工具数据根精确同拒（第二百三十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\Zwift（Activities/Logs/Workouts）、
+  ; $R3\TrainerRoad（本地应用数据）、
+  ; $R3\goldencheetah.org（GoldenCheetah.ini 系统
+  ; 设置）与 $R4\MyWhoosh（活动 FIT 缓存）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删训练活动、训练课、
+  ; 设置与缓存，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\Zwift"
+  ${OrIf} ${DIR} == "$R3\TrainerRoad"
+  ${OrIf} ${DIR} == "$R3\goldencheetah.org"
+  ${OrIf} ${DIR} == "$R4\MyWhoosh"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

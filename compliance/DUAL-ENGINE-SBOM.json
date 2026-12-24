@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/common/windowing.py Python judgement deleted (sliding window verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, elements/text/records never cross IPC, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-windowing-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS windowing judgement preserved (size/step positive-integer gates, input-kind and iterability gates, complete-windows-only rule; more-itertools windowed execution stays Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/windowing-judgement.ts (IPC window.sliding; Python adapter src/dual_engine/windowing_judgement.py + src/common/windowing.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-windowing-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/tasks/dated_archive.py Python judgement deleted (dated archive verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, dates/report text/run records/paths never cross IPC, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -5069,6 +5069,29 @@
     },
     {
           "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated sliding window verdict)",
+          "jarvis_path": "src/dual_engine/windowing_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/windowing_judgement.py",
+                "sidecar/src/windowing-judgement.ts",
+                "src/common/windowing.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 239th batch A (2026-12-23): sliding window verdicts moved to TS sole authority sidecar/src/windowing-judgement.ts (IPC window.sliding, global_legacy envelope); Python judgement in src/common/windowing.py deleted, adapter probes in old order and extracts typed facts only, elements/text/records never cross IPC and are refilled locally, more-itertools windowed execution stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/windowing-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/windowing.py"
+          ],
+          "wiring_status": "wired default on: sliding window judgement"
+    },
+    {
+          "dependencies_introduced": [],
           "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated dated archive verdict)",
           "jarvis_path": "src/dual_engine/dated_archive_judgement.py",
           "jarvis_paths": [

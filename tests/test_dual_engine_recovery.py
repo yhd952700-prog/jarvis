@@ -31336,3 +31336,230 @@ def test_orphan_reap_pass_confirms_registry(monkeypatch):
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_supervised_tree_capture_pass_confirms_registry(monkeypatch):
+    # 239B: 212B-238B confirmed the group, signal,
+    # capture-success, descendant, survivors-all-dead,
+    # fully-stopped, startup, failed-orphan, cleanup
+    # and orphan handoff synchronous retire gates,
+    # successor, monitor FAILED orphan, monitor
+    # cleanup+STOPPED, monitor FAILED cleanup
+    # landing, blocked resume, cleanup landing
+    # confirm window, orphan aux, cleanup
+    # still-owed, stop still-owed, monitor loop-top
+    # retire, cleanup handoff terminal landing,
+    # monitor death landing, spawn-abort landing,
+    # stop clean landing, cleanup monitor start,
+    # orphan reaper start and orphan reap pass clean
+    # candidates, but the supervised-tree capture
+    # pass in _capture_supervised_trees still took
+    # one registry snapshot as the whole capture
+    # candidate set and finished its pass on that
+    # snapshot alone. Registration runs concurrently
+    # (containment survivor appends, a child-slot
+    # promotion), so a live tree could register
+    # after that snapshot and before the pass
+    # landed; the pass itself never captured it,
+    # and a setsid descendant it spawned could lose
+    # its ppid chain before the next cadence -- or
+    # the wait segment / owner exit behind this
+    # pass -- ever re-measured it. A clean candidate
+    # confirms with a second registry read and
+    # judges only the candidates that read alone
+    # shows, on the same terms as the first: a
+    # proven live new candidate is captured in this
+    # same pass without touching the serving child
+    # (capture records, never kills), a failed
+    # confirm verdict is doubt and reads standing
+    # on the 176B terms, and a dead new candidate
+    # doubts nothing, so the pass still finishes
+    # once the tree is truly dead. Held candidates
+    # cannot revive between the reads: a dead
+    # candidate's tree cannot spawn, and its pump
+    # handles were fixed before it could stand in
+    # the registry. BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_capture = SidecarSupervisor.__dict__[
+        "_capture_descendants"].__func__
+    real_alive = SidecarSupervisor.__dict__[
+        "_survivor_alive"].__func__
+    verdict_failures: dict[int, list] = {}
+    registrations: list = []
+
+    def registering_capture(cls, proc):
+        if registrations:
+            # The first capture runs after the pass's
+            # snapshot: registering here models a
+            # concurrent containment append landing
+            # in the snapshot-to-answer window.
+            sup, child = registrations.pop()
+            with sup._lock:
+                sup._survivors.append(child)
+        return real_capture(cls, proc)
+
+    def flaky_alive(cls, child):
+        if child is not None:
+            failure = verdict_failures.get(child.proc.pid)
+            if failure is not None:
+                exc, remaining = failure
+                if remaining > 0:
+                    failure[1] = remaining - 1
+                    raise exc
+        return real_alive(cls, child)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_capture_descendants",
+        classmethod(registering_capture))
+    monkeypatch.setattr(
+        SidecarSupervisor, "_survivor_alive",
+        classmethod(flaky_alive))
+    procs: list = []
+    sups: list = []
+    grandchildren: list[int] = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def spawn_tree():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "g = subprocess.Popen("
+             "[sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(g.pid, flush=True);"
+             "time.sleep(60)"],
+            start_new_session=True,
+            stdout=subprocess.PIPE, text=True)
+        procs.append(proc)
+        grandchild = int(proc.stdout.readline())
+        grandchildren.append(grandchild)
+        return proc, grandchild
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def captured(proc, pid):
+        return pid in {
+            entry[0] for entry in
+            getattr(proc, "_descendants", ())}
+
+    def make_sup():
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.05,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        serving = spawn()
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RUNNING
+            sup._child = _Child(proc=serving, token="")
+            sup._survivors = []
+        return sup, serving
+
+    try:
+        # Concurrent-registration face: a live tree
+        # appends after the snapshot. This pass must
+        # capture its setsid descendant while the
+        # ppid chain exists, and the serving child
+        # must stay untouched.
+        orphan, grandchild = spawn_tree()
+        orphan_child = _Child(proc=orphan, token="")
+        sup, serving = make_sup()
+        registrations.append((sup, orphan_child))
+        sup._capture_supervised_trees()
+        assert captured(orphan, grandchild), (
+            "supervised-tree capture pass finished "
+            "clean over a tree registered after its "
+            "snapshot")
+        assert serving.poll() is None, (
+            "supervised-tree capture pass touched "
+            "the serving child")
+        assert orphan.poll() is None
+        # Healed clean face: nothing registers; the
+        # pass still finishes instead of wedging on
+        # the extra read.
+        sup, serving = make_sup()
+        sup._capture_supervised_trees()
+        assert serving.poll() is None
+        # Dead-new-candidate face: a concurrent
+        # registration of only an already-dead tree
+        # doubts nothing and does not wedge the pass.
+        dead_new = _Child(proc=dead_proc(), token="")
+        sup, serving = make_sup()
+        registrations.append((sup, dead_new))
+        sup._capture_supervised_trees()
+        assert serving.poll() is None, (
+            "supervised-tree capture pass wedged "
+            "over a dead confirm-only candidate")
+        # Confirm-failure face: a confirm-only live
+        # candidate whose verdict fails is doubt on
+        # the 176B terms; this pass still captures
+        # its descendant.
+        third, third_grandchild = spawn_tree()
+        third_child = _Child(proc=third, token="")
+        verdict_failures[third.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        sup, serving = make_sup()
+        registrations.append((sup, third_child))
+        sup._capture_supervised_trees()
+        assert captured(third, third_grandchild), (
+            "supervised-tree capture pass finished "
+            "clean over a failed confirm-only "
+            "verdict")
+        assert serving.poll() is None
+        verdict_failures.clear()
+        # Interruption face: a BaseException confirm
+        # failure is not doubt to swallow.
+        fourth, fourth_grandchild = spawn_tree()
+        fourth_child = _Child(proc=fourth, token="")
+        verdict_failures[fourth.pid] = [
+            KeyboardInterrupt(
+                "injected confirm interruption"), 1]
+        sup, serving = make_sup()
+        registrations.append((sup, fourth_child))
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup._capture_supervised_trees()
+        finally:
+            verdict_failures.clear()
+        assert not captured(fourth, fourth_grandchild), (
+            "supervised-tree capture pass captured "
+            "over a confirm interruption")
+        assert serving.poll() is None
+    finally:
+        verdict_failures.clear()
+        registrations.clear()
+        monkeypatch.undo()
+        for pid in grandchildren:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

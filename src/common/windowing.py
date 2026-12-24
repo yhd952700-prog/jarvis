@@ -1,31 +1,26 @@
-"""滑动窗口唯一权威单出口（委托 more-itertools ``windowed``）。
+"""滑动窗口唯一权威单出口（判定 TS、执行 more-itertools）。
 
-全球扩展第二十七批分片 B 真替换：此前三处手写 range 步进 +
-切片滑动窗口——``src.evaluation.metrics._ngrams``、
-``src.gateway.skill_draft_auto.evidence_shingles`` 字符 3-gram、
-``src.pipelines.aggregation.WindowedAggregator`` sliding 窗口
-（第二十四批分片 A chunking 登记的 sliding 维持面本批收口）。
-探针实测旧缺陷：n-gram ``n=0`` 计数空元组、``n=-1`` 混形
-元组、``n=True`` 静默按 1；sliding ``window_size=0/-2`` 造
-空窗/超尺寸错窗、``slide=0`` 经 ``or`` 静默改 1、``slide=-1``
-静默零窗——配置错误被编造成看似正常的聚合结果（fail-open）。
+全球扩展第二十七批分片 B 真替换三处手写滑动窗口；
+双引擎 239A 把判定束搬 TS 唯一权威
+``sidecar/src/windowing-judgement.ts``（IPC
+``window.sliding``，global_legacy 信封，Paperclip MIT
+validator 判定形，上游不复制，enterprise/ee 不碰）：
+窗口大小/步长正整数门（bool/float/字符串/零/负拒绝）、
+输入种类门（None/bytes/bytearray/映射拒绝、字符串按
+字符窗口）、可迭代门、只产完整窗口（尾部不足一窗不
+产出、绝不填充猜测；元素为 None 的完整窗口照常产出）、
+校验在调用点即时完成不等迭代。此前 Python 判定已删，
+本模块只做旧序分阶段探针薄适配：size→step→items→
+iter→plan，typed facts 进 IPC（种类/小于一布尔/探针
+错误源、size/step 整数串），元素原文/文本/记录不进
+IPC 本地回填；窗口生成委托 more-itertools（MIT，锁
+11.2.1）``windowed`` 流式执行留 Python 探针，生成器
+输入可流式产窗。核心不可用 fail-closed 上抛，绝不
+本地编造判定、绝不回落手写切片（回落即第二权威）；
+more-itertools 缺失直接 ``ImportError``。
 
-现滑动窗口委托 more-itertools（MIT，锁 11.2.1，pyproject 直接
-声明已在位，第二十四批分片 A 分批切片面同底座）``windowed``
-为唯一权威，本模块只做产品契约外壳：
-
-- 窗口大小与步长须正整数（bool/float/字符串/零/负一律
-  :class:`WindowingError`，且在调用点即时抛，不等迭代）。
-- 只产完整窗口：more-itertools ``windowed`` 对短输入以
-  fillvalue 填充，本出口以唯一哨兵填充并抑制不完整窗口，
-  保三面既有契约（尾部不足一窗不产出、绝不填充猜测）；
-  元素本身为 ``None`` 的完整窗口照常产出。
-- 输入须可迭代序列：字符串按字符窗口（shingle 面契约）；
-  None/bytes/bytearray/映射/非可迭代一律
-  :class:`WindowingError`（bytes 迭代得整数、映射迭代得键，
-  语义不一，fail-closed 不猜）。生成器输入可流式产窗。
-- more-itertools 延迟导入保冷启动；缺失直接 ``ImportError``，
-  绝不回落手写切片（回落即第二权威）。
+生产调用方：gateway/skill_draft_auto 字符 shingle、
+pipelines/aggregation sliding 聚合，冷路径。
 
 不入本出口的同形面（语义不同，维持登记）：aggregation
 MovingAverageAggregator（逐记录产出 + min_periods 部分窗口 +
@@ -46,9 +41,48 @@ class WindowingError(ValueError):
     """滑动窗口契约非法（fail-closed）。"""
 
 
-def _positive_int(value: Any, label: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+def _judge(params: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.windowing_judgement import (
+        GLOBAL_SPACE,
+        judge,
+    )
+
+    verdict = judge("windowing", GLOBAL_SPACE, params)
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"sliding window probe {source} failed "
+            "without a captured error")
+    return verdict
+
+
+def _positive_int(value: Any, phase: str, label: str) -> int:
+    if isinstance(value, bool):
+        kind = "bool"
+    elif isinstance(value, int):
+        kind = "int"
+    else:
+        kind = "other"
+    errors: dict[str, BaseException] = {}
+    lt_one: Any = None
+    if kind == "int":
+        try:
+            lt_one = bool(value < 1)
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors[f"{phase}_probe"] = exc
+    verdict = _judge(
+        {"phase": phase, "kind": kind, "lt_one": lt_one,
+         "error_source": f"{phase}_probe" if errors else None},
+        errors)
+    if verdict.get("action") == f"raise_{phase}":
         raise WindowingError(f"{label}须正整数：{value!r}")
+    if verdict.get("action") != "continue":
+        raise TypeError(
+            f"sliding window {phase} verdict unexpected: "
+            f"{verdict.get('action')!r}")
     return value
 
 
@@ -61,22 +95,64 @@ def sliding_windows(
     more-itertools ``windowed`` 流式产出；不足一窗的尾部
     不产出（不填充）。
     """
-    size = _positive_int(size, "窗口大小")
-    step = _positive_int(step, "窗口步长")
-    if items is None or isinstance(items, (bytes, bytearray, dict)):
-        raise WindowingError(f"窗口输入不是序列：{type(items).__name__}")
+    size = _positive_int(size, "size", "窗口大小")
+    step = _positive_int(step, "step", "窗口步长")
+    if items is None:
+        kind = "none"
+    elif isinstance(items, bytes):
+        kind = "bytes"
+    elif isinstance(items, bytearray):
+        kind = "bytearray"
+    elif isinstance(items, dict):
+        kind = "dict"
+    else:
+        kind = "other"
+    verdict = _judge({"phase": "items", "kind": kind}, {})
+    if verdict.get("action") == "raise_items":
+        raise WindowingError(
+            f"窗口输入不是序列：{type(items).__name__}")
+    if verdict.get("action") != "continue":
+        raise TypeError(
+            "sliding window items verdict unexpected: "
+            f"{verdict.get('action')!r}")
+    errors: dict[str, BaseException] = {}
+    iterator: Any = None
+    outcome = "ok"
     try:
         iterator = iter(items)
     except TypeError:
+        outcome = "type_error"
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        outcome = "error"
+        errors["iter_probe"] = exc
+    verdict = _judge(
+        {"phase": "iter", "outcome": outcome,
+         "error_source": "iter_probe" if errors else None},
+        errors)
+    if verdict.get("action") == "raise_not_iterable":
         raise WindowingError(
-            f"窗口输入不可迭代：{type(items).__name__}"
-        ) from None
+            f"窗口输入不可迭代：{type(items).__name__}")
+    if verdict.get("action") != "continue":
+        raise TypeError(
+            "sliding window iter verdict unexpected: "
+            f"{verdict.get('action')!r}")
 
     from more_itertools import windowed
 
+    verdict = _judge(
+        {"phase": "plan",
+         "size": int.__repr__(size), "step": int.__repr__(step)},
+        {})
+    if verdict.get("action") != "plan":
+        raise TypeError(
+            "sliding window plan verdict unexpected: "
+            f"{verdict.get('action')!r}")
+    complete_only = verdict.get("complete_only") is True
+
     def _complete() -> Iterator[Tuple[Any, ...]]:
         for window in windowed(iterator, size, fillvalue=_SENTINEL, step=step):
-            if any(item is _SENTINEL for item in window):
+            if complete_only and any(
+                    item is _SENTINEL for item in window):
                 continue
             yield window
 

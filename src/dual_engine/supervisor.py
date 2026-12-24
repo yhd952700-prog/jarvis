@@ -652,27 +652,80 @@ class SidecarSupervisor:
         with self._lock:
             candidates = [self._child, *self._survivors]
         seen: set[int] = set()
-        for candidate in candidates:
-            if candidate is None or id(candidate) in seen:
-                continue
-            seen.add(id(candidate))
-            # Owner tick must survive a transient scan
-            # failure (160B): 158B guarded the aux threads
-            # running this same tick, but the monitor loop
-            # and every wait segment (137B-157B) still took
-            # the Exception -- the monitor died over a
-            # healthy RUNNING child (FAILED/manual-restart,
-            # crash recovery gone) and a wait segment
-            # aborted, for a failure the next cadence tick
-            # heals. Guard per candidate so one tree's
-            # failure never skips the rest; log and rescan
-            # on cadence, fences unchanged.
-            try:
-                self._capture_descendants(candidate.proc)
-            except Exception:
-                logger.exception(
-                    "dual-engine supervised-tree capture "
-                    "failed; retrying")
+
+        def capture(trees) -> None:
+            for candidate in trees:
+                if candidate is None or id(candidate) in seen:
+                    continue
+                seen.add(id(candidate))
+                # Owner tick must survive a transient scan
+                # failure (160B): 158B guarded the aux threads
+                # running this same tick, but the monitor loop
+                # and every wait segment (137B-157B) still took
+                # the Exception -- the monitor died over a
+                # healthy RUNNING child (FAILED/manual-restart,
+                # crash recovery gone) and a wait segment
+                # aborted, for a failure the next cadence tick
+                # heals. Guard per candidate so one tree's
+                # failure never skips the rest; log and rescan
+                # on cadence, fences unchanged.
+                try:
+                    self._capture_descendants(candidate.proc)
+                except Exception:
+                    logger.exception(
+                        "dual-engine supervised-tree capture "
+                        "failed; retrying")
+
+        capture(candidates)
+        # Clean-candidate confirm (239B): 212B-238B
+        # confirmed the group, signal, capture-success,
+        # descendant, survivors-all-dead, fully-stopped,
+        # startup, failed-orphan, cleanup and orphan
+        # handoff synchronous retire gates, successor,
+        # monitor FAILED orphan, monitor
+        # cleanup+STOPPED, monitor FAILED cleanup
+        # landing, blocked resume, cleanup landing
+        # confirm window, orphan aux, cleanup
+        # still-owed, stop still-owed, monitor loop-top
+        # retire, cleanup handoff terminal landing,
+        # monitor death landing, spawn-abort landing,
+        # stop clean landing, cleanup monitor start,
+        # orphan reaper start and orphan reap pass
+        # clean candidates, but this capture pass still
+        # took one registry snapshot as the whole
+        # capture candidate set and finished its pass
+        # on that snapshot alone. Registration runs
+        # concurrently (containment survivor appends, a
+        # child-slot promotion), so a live tree could
+        # register after that snapshot and before the
+        # pass landed; the pass itself never captured
+        # it, and a setsid descendant it spawned could
+        # lose its ppid chain before the next cadence
+        # -- or the wait segment / owner exit behind
+        # this pass -- ever re-measured it. A clean
+        # candidate confirms with a second registry
+        # read and judges only the candidates that
+        # read alone shows, on the same terms as the
+        # first: a proven live new candidate is
+        # captured in this same pass without touching
+        # the serving child (capture records, never
+        # kills), a failed confirm verdict is doubt
+        # and reads standing on the 176B terms, and a
+        # dead new candidate doubts nothing, so the
+        # pass still finishes once the tree is truly
+        # dead. Held candidates cannot revive between
+        # the reads: a dead candidate's tree cannot
+        # spawn, and its pump handles were fixed
+        # before it could stand in the registry.
+        # BaseException propagates.
+        with self._lock:
+            confirm = [self._child, *self._survivors]
+        held = {
+            id(c) for c in candidates if c is not None}
+        capture(
+            c for c in confirm
+            if c is not None and id(c) not in held
+            and self._survivor_standing(c))
 
     # -- introspection ----------------------------------------------------
 
@@ -9897,6 +9950,7 @@ class SidecarSupervisor:
             survivors = [
                 candidate for candidate in self._survivors
                 if candidate is not exclude]
+
         def reap(candidates) -> None:
             for survivor in candidates:
                 # Reap tick twin of the capture guard

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a054074a55b28300713e89994883eefe`, 174673 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `68c8890b3b2644b6f02d8a57cf6df6b5`, 175236 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/windowing-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC window.sliding
+  under the global_legacy envelope
+  (payload space_id/windowing_space_id cross-space claim
+  refused); JARVIS windowing-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/dated-archive-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5127,7 +5139,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b66f27b13319ec7952354e4cd9bdde6d`, 422616 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `9aaaf306906ec4966774e30495349699`, 424312 bytes, verbatim)
 
 ````json
 {
@@ -10198,6 +10210,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated sliding window verdict)",
+          "jarvis_path": "src/dual_engine/windowing_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/windowing_judgement.py",
+                "sidecar/src/windowing-judgement.ts",
+                "src/common/windowing.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 239th batch A (2026-12-23): sliding window verdicts moved to TS sole authority sidecar/src/windowing-judgement.ts (IPC window.sliding, global_legacy envelope); Python judgement in src/common/windowing.py deleted, adapter probes in old order and extracts typed facts only, elements/text/records never cross IPC and are refilled locally, more-itertools windowed execution stays Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/windowing-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/windowing.py"
+          ],
+          "wiring_status": "wired default on: sliding window judgement"
     },
     {
           "dependencies_introduced": [],

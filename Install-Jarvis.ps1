@@ -1522,6 +1522,19 @@ function Assert-SafeInstallDir([string]$Path) {
   # 子目录（org.qgroundcontrol\JarvisData、
   # Mission Planner\JarvisData）与普通同名目录
   # 照常放行。
+  # 骑行训练与运动数据分析工具数据根精确同拒（第二百三十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 238C 拒无人机地面站与飞控配置工具数据根，但骑行
+  # 训练与运动数据分析工具数据根
+  # %LOCALAPPDATA%\Zwift（Activities/Logs/Workouts）、
+  # %APPDATA%\TrainerRoad（本地应用数据）、
+  # %APPDATA%\goldencheetah.org（GoldenCheetah.ini
+  # 系统设置）与 %LOCALAPPDATA%\MyWhoosh（活动 FIT
+  # 缓存）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删训练活动、
+  # 训练课、设置与缓存，再无恢复。精确相等即拒；专用
+  # 子目录（Zwift\JarvisData、TrainerRoad\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:USERPROFILE,
@@ -1930,7 +1943,11 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "org.qgroundcontrol" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Mission Planner" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "betaflight-configurator" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Assistant 2" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Assistant 2" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Zwift" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "TrainerRoad" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "goldencheetah.org" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MyWhoosh" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -3500,6 +3517,19 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
   # 子目录（org.qgroundcontrol\JarvisData、
   # Mission Planner\JarvisData）与普通同名目录
   # 照常放行。
+  # 骑行训练与运动数据分析工具数据根精确同拒（第二百三十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 238C 拒无人机地面站与飞控配置工具数据根，但骑行
+  # 训练与运动数据分析工具数据根
+  # %LOCALAPPDATA%\Zwift（Activities/Logs/Workouts）、
+  # %APPDATA%\TrainerRoad（本地应用数据）、
+  # %APPDATA%\goldencheetah.org（GoldenCheetah.ini
+  # 系统设置）与 %LOCALAPPDATA%\MyWhoosh（活动 FIT
+  # 缓存）本身三面零覆盖——选作程序/数据/备份
+  # 目录，文件散落整树，卸载递归删连带删训练活动、
+  # 训练课、设置与缓存，再无恢复。精确相等即拒；专用
+  # 子目录（Zwift\JarvisData、TrainerRoad\JarvisData）
+  # 与普通同名目录照常放行。
   # 环境变量缺失为空值不误拒。
   $exactRoots = @(
     $env:USERPROFILE,
@@ -3908,7 +3938,11 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "org.qgroundcontrol" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Mission Planner" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "betaflight-configurator" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Assistant 2" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DJI Assistant 2" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Zwift" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "TrainerRoad" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "goldencheetah.org" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MyWhoosh" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

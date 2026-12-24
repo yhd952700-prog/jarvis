@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _windowing_ts_core(monkeypatch):
+    """Sliding window judgement sole authority
+    is the TS core (dual239 A): inject the explicit
+    resident test transport so sliding window
+    tests judge through
+    sidecar/src/windowing-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.windowing_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _dated_archive_ts_core(monkeypatch):
     """Dated archive judgement sole authority
     is the TS core (dual238 A): inject the explicit
