@@ -3712,6 +3712,21 @@
     "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
 },
 {
+    "delete_old": "src/common/web_extract.py Python judgement deleted (web-extract verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, HTML/cleaned HTML/article text/title/author/date/version string/exception text never cross IPC, sanitize/trafilatura/lxml probes stay Python probe work, core unavailable fails closed)",
+    "license": "MIT",
+    "license_file": "src/integrations/paperclip/LICENSE.txt",
+    "name": "paperclip-web-extract-judgement",
+    "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS web-extract judgement preserved (type/empty gates, sanitize-error translation, input-too-large/trafilatura-unavailable/trafilatura-error/article-too-short fallback selection with fixed reasons, 200-char article minimum, metadata clean-to-None, status dict skeleton, old short-circuit order; sanitize/trafilatura/lxml probes stay Python probe work).",
+    "paths": [
+        "packages/shared/src/validators"
+    ],
+    "ported_into": "sidecar/src/web-extract-judgement.ts (IPC web.extract; Python adapter src/dual_engine/web_extract_judgement.py + src/common/web_extract.py)",
+    "sbom_action": "append",
+    "sbom_component_name": "paperclip/dual-engine-web-extract-judgement",
+    "type": "upstream_core_port",
+    "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+},
+{
     "delete_old": "src/integrations/center_status.py Python judgement deleted (center-status verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, center object/service id/space value/probe result/labels/lists/exception text never cross IPC, account_connected stays Python probe work, core unavailable fails closed)",
     "license": "MIT",
     "license_file": "src/integrations/paperclip/LICENSE.txt",

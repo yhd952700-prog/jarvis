@@ -4041,6 +4041,24 @@ begin
       '\Wirecast') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\ManyCam') or
+    { 屏幕录制软件数据根精确同拒（第二百五十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\TechSmith\Camtasia（Camtasia
+      授权与应用数据）、%APPDATA%\Loom（日志/设置）、
+      %APPDATA%\Blueberry（FlashBack 录制设置）与
+      %LOCALAPPDATA%\Movavi\Screen Recorder（缓存/
+      应用数据）本身三面零覆盖——卸载递归删连带删授权
+      与应用数据、日志、设置与缓存，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\TechSmith\Camtasia') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Loom') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Blueberry') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Movavi\Screen Recorder') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -6282,6 +6300,24 @@ begin
       '\Wirecast') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\ManyCam') or
+    { 屏幕录制软件数据根精确同拒（第二百五十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\TechSmith\Camtasia（Camtasia
+      授权与应用数据）、%APPDATA%\Loom（日志/设置）、
+      %APPDATA%\Blueberry（FlashBack 录制设置）与
+      %LOCALAPPDATA%\Movavi\Screen Recorder（缓存/
+      应用数据）本身三面零覆盖——卸载递归删连带删授权
+      与应用数据、日志、设置与缓存，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\TechSmith\Camtasia') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Loom') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Blueberry') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Movavi\Screen Recorder') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

@@ -264,6 +264,7 @@ import { dispatchConnectionsStatus } from "./connections-status-judgement.ts";
 import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
+import { dispatchWebExtract } from "./web-extract-judgement.ts";
 import { dispatchCenterStatus } from "./center-status-judgement.ts";
 import { dispatchIsoTime } from "./iso-time-judgement.ts";
 import { dispatchArtifactsCli } from "./artifacts-cli-judgement.ts";
@@ -792,6 +793,7 @@ async function dispatch(
     case "computer.status":
     case "skill.library":
     case "data.market_intel":
+    case "web.extract":
     case "center.status":
     case "iso.time":
     case "artifacts.cli":
@@ -2123,6 +2125,12 @@ async function dispatch(
                                               })
                                           : method === "data.market_intel"
                                             ? dispatchMarketIntel({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "web.extract"
+                                            ? dispatchWebExtract({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

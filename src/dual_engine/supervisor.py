@@ -7262,13 +7262,68 @@ class SidecarSupervisor:
         keeps it standing and the reap cadence
         re-measures it once the verdict heals; a target
         measured dead still stands nowhere.
+
+        Clean-candidate confirm (253B): 212B-252B
+        confirmed the group, signal pre-pin,
+        capture-success, descendant verdict,
+        survivors-all-dead, fully-stopped, startup,
+        failed-orphan, cleanup and orphan handoff
+        synchronous retire gates, successor, monitor
+        FAILED orphan, monitor cleanup+STOPPED,
+        monitor FAILED cleanup landing, blocked
+        resume, cleanup landing confirm window,
+        orphan aux, cleanup still-owed, stop
+        still-owed, monitor loop-top retire, cleanup
+        handoff terminal landing, monitor death
+        landing, spawn-abort landing, stop clean
+        landing, cleanup monitor start, orphan
+        reaper start, orphan reap pass, supervised-
+        tree capture pass, blocked-survivor reap
+        pass, stop early-return, interrupted-stop
+        terminal, interrupted-install terminal, stop
+        reap tick, manual-start owner tick, probe-
+        health reap tick, restart owner tick, restart
+        spawn-failure survivor, signal-pass
+        descendant, survivor-prune, containment-
+        clear and install-fence clean candidates,
+        but this stand -- the last-chance
+        registration every spawn / verify / restart
+        containment ends or begins with -- still
+        took one standing read as the whole
+        candidate set: a target measured dead stood
+        nowhere on that single read alone.
+        Descendant capture registration runs
+        concurrently on its own lock (cadence loop,
+        verdict refresh), so a live setsid
+        descendant could register in the captured
+        set after that read answered dead and
+        before the stand landed; on the spawn
+        finally face no clear confirm follows, the
+        spawning registry then clears, and the
+        descendant stood alive owned by nobody
+        under the clean landing. A clean candidate
+        confirms with a second standing read before
+        it stands nowhere (the 251B/252B double
+        read): a proven live confirm-only
+        descendant registers for the caller's kill /
+        cleanup reaper (the stand itself never
+        signals, and the serving slot never enters
+        the survivor set), a failed confirm verdict
+        is doubt and registers on the 176B terms,
+        and a dead or reused-pid confirm-only entry
+        doubts nothing, so no stand wedges once the
+        tree is truly dead. The append re-checks
+        the registry fence under the lock: a target
+        that became the serving child, or already
+        stands, is never duplicated beside it.
+        BaseException propagates.
         """
-        if not self._survivor_standing(child):
-            return
-        with self._lock:
-            if self._child is not child \
-                    and child not in self._survivors:
-                self._survivors.append(child)
+        if (self._survivor_standing(child)
+                or self._survivor_standing(child)):
+            with self._lock:
+                if self._child is not child \
+                        and child not in self._survivors:
+                    self._survivors.append(child)
 
     def _clear_containment_survivor(
             self, child: _Child) -> bool:

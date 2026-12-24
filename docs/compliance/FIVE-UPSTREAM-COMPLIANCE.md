@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `eef758c96225e0060d3bd5fe2eaeae1e`, 182862 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9fc3282c3ae9fdbb88f968571398b643`, 183427 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,17 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/web-extract-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC web.extract
+  under the global_legacy envelope (payload
+  space_id/web_extract_space_id cross-space claim
+  refused); JARVIS web-extract-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/center-status-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5300,7 +5311,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `96877fdbed69c44d1952196283aee3da`, 449548 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5ebd97636eaa1f35b0a2a5c7382fecbd`, 451572 bytes, verbatim)
 
 ````json
 {
@@ -10371,6 +10382,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+          "dependencies_introduced": [],
+          "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated web-extract verdict)",
+          "jarvis_path": "src/dual_engine/web_extract_judgement.py",
+          "jarvis_paths": [
+                "src/dual_engine/web_extract_judgement.py",
+                "sidecar/src/web-extract-judgement.ts",
+                "src/common/web_extract.py"
+          ],
+          "license": "MIT",
+          "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+          "modifications": "Dual-engine 253rd batch A (2026-12-23): web-extract verdicts (type/empty gates, sanitize-error translation, input-too-large/trafilatura-unavailable/trafilatura-error/article-too-short fallback selection with fixed reasons, 200-char article minimum, metadata clean-to-None, status dict skeleton) moved to TS sole authority sidecar/src/web-extract-judgement.ts (IPC web.extract, global_legacy envelope); Python judgement in src/common/web_extract.py deleted, adapter probes in old order and extracts typed facts only (booleans and lengths), HTML/cleaned HTML/article text/title/author/date/version string/exception text never cross IPC and are refilled locally by identity, sanitize/trafilatura/lxml probes stay Python probe work, core unavailable fails closed. Validator judgement form after Paperclip MIT packages/shared/src/validators/*, upstream not checked out or copied, no enterprise/ee paths.",
+          "notice_file": null,
+          "port_type": "TypeScript core port (sidecar/src/web-extract-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+          "upstream_paths": [
+                "packages/shared/src/validators"
+          ],
+          "vendored_or_third_party": [],
+          "wired_into": [
+                "src/common/web_extract.py"
+          ],
+          "wiring_status": "wired default on: web-extract judgement"
     },
     {
           "dependencies_introduced": [],

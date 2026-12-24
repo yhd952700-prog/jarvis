@@ -34957,3 +34957,235 @@ def test_install_fence_clean_landing_confirms_registry(
             # shutdown / join bounds six times over.
             with sup._lock:
                 sup._generation += 1
+
+
+def test_stand_containment_clean_candidate_confirms_registry(
+        monkeypatch):
+    # 253B: 212B-252B confirmed the group, signal
+    # pre-pin, capture-success, descendant verdict,
+    # survivors-all-dead, fully-stopped, startup,
+    # failed-orphan, cleanup and orphan handoff
+    # synchronous retire gates, successor, monitor
+    # FAILED orphan, monitor cleanup+STOPPED,
+    # monitor FAILED cleanup landing, blocked
+    # resume, cleanup landing confirm window,
+    # orphan aux, cleanup still-owed, stop
+    # still-owed, monitor loop-top retire, cleanup
+    # handoff terminal landing, monitor death
+    # landing, spawn-abort landing, stop clean
+    # landing, cleanup monitor start, orphan
+    # reaper start, orphan reap pass, supervised-
+    # tree capture pass, blocked-survivor reap
+    # pass, stop early-return, interrupted-stop
+    # terminal, interrupted-install terminal, stop
+    # reap tick, manual-start owner tick, probe-
+    # health reap tick, restart owner tick, restart
+    # spawn-failure survivor, signal-pass
+    # descendant, survivor-prune, containment-
+    # clear and install-fence clean candidates,
+    # but _stand_containment_survivor -- the
+    # last-chance registration every spawn /
+    # verify / restart containment ends or begins
+    # with -- still took one standing read as the
+    # whole candidate set: a target measured dead
+    # stood nowhere on that single read alone.
+    # Descendant capture registration runs
+    # concurrently on its own lock (cadence loop,
+    # verdict refresh), so a live setsid
+    # descendant could register in the captured
+    # set after that read answered dead and
+    # before the stand landed; on the spawn
+    # finally face no clear confirm follows, the
+    # spawning registry then clears, and the
+    # descendant stood alive owned by nobody
+    # under the clean landing. A clean candidate
+    # confirms with a second standing read before
+    # it stands nowhere (the 251B/252B double
+    # read): a proven live confirm-only
+    # descendant registers for the caller's kill /
+    # cleanup reaper (the stand itself never
+    # signals, and the serving slot never enters
+    # the survivor set), a failed confirm verdict
+    # is doubt and registers on the 176B terms,
+    # and a dead or reused-pid confirm-only entry
+    # doubts nothing, so no stand wedges once the
+    # tree is truly dead. The append re-checks
+    # the registry fence under the lock: a target
+    # that became the serving child, or already
+    # stands, is never duplicated beside it.
+    # BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        if hook.get("root") is proc and hook.get("armed"):
+            hook["calls"] = hook.get("calls", 0) + 1
+            if hook["calls"] == 2 \
+                    and hook.get("confirm_error") is not None:
+                raise hook["confirm_error"]
+            result = real_alive(cls, proc)
+            if hook["calls"] == 1 and hook.get("late"):
+                # Concurrent capture lands the entry
+                # just after the first verdict
+                # answered, before the stand lands.
+                with SidecarSupervisor._descendant_lock:
+                    held = set(
+                        getattr(proc, "_descendants", ()))
+                    proc._descendants = (
+                        held | set(hook["late"]))
+            return result
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+
+    def dead_child():
+        root = spawn()
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        return root, _Child(proc=root, token="")
+
+    try:
+        # Concurrent-registration face: the live
+        # descendant registers after the first
+        # verdict; the confirm read stands the
+        # survivor and the owner's kill actually
+        # kills the descendant.
+        sup = SidecarSupervisor(FAST)
+        root, child = dead_child()
+        late = spawn()
+        hook.clear()
+        hook.update(root=root, armed=True, calls=0,
+                    late=[entry(late)])
+        sup._stand_containment_survivor(child)
+        hook.clear()
+        assert child in sup._survivors, (
+            "stand landed nowhere over a live "
+            "descendant registered after its "
+            "single verdict")
+        assert sup._kill_child(child)
+        assert wait_until(lambda: late.poll() is not None), (
+            "owner kill never killed the "
+            "confirm-only descendant")
+
+        # Clean face: nothing registers late; the
+        # dead target still stands nowhere.
+        sup = SidecarSupervisor(FAST)
+        root, child = dead_child()
+        sup._stand_containment_survivor(child)
+        assert child not in sup._survivors
+
+        # Dead / reused confirm-only face: a dead
+        # entry and a live pid under a wrong
+        # starttime doubt nothing and the innocent
+        # reused pid is never signalled.
+        sup = SidecarSupervisor(FAST)
+        root, child = dead_child()
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        innocent = spawn()
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook.clear()
+        hook.update(root=root, armed=True, calls=0,
+                    late=[dead_entry, reused])
+        sup._stand_containment_survivor(child)
+        hook.clear()
+        assert child not in sup._survivors
+        assert innocent.poll() is None
+
+        # Confirm-failure face: the confirm verdict
+        # fails, doubt reads standing (176B) and
+        # registers; once healed the clear drops
+        # it, so the stand never wedges.
+        sup = SidecarSupervisor(FAST)
+        root, child = dead_child()
+        hook.clear()
+        hook.update(
+            root=root, armed=True, calls=0,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        sup._stand_containment_survivor(child)
+        hook.clear()
+        assert child in sup._survivors, (
+            "stand landed nowhere on a failed "
+            "confirm verdict")
+        assert sup._clear_containment_survivor(child)
+        assert child not in sup._survivors
+
+        # Interruption face: a BaseException
+        # confirm failure propagates and no clean
+        # stands-nowhere truth lands; a healed
+        # retry then stands nowhere cleanly.
+        sup = SidecarSupervisor(FAST)
+        root, child = dead_child()
+        hook.clear()
+        hook.update(
+            root=root, armed=True, calls=0,
+            confirm_error=_ConfirmKill(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmKill):
+            sup._stand_containment_survivor(child)
+        hook.clear()
+        assert child not in sup._survivors
+        sup._stand_containment_survivor(child)
+        assert child not in sup._survivors
+
+        # Serving / duplicate fence face: a live
+        # serving child is never stood beside
+        # itself or signalled; a live non-serving
+        # target stands exactly once.
+        sup = SidecarSupervisor(FAST)
+        serving_proc = spawn()
+        serving = _Child(proc=serving_proc, token="")
+        with sup._lock:
+            sup._child = serving
+        sup._stand_containment_survivor(serving)
+        assert serving not in sup._survivors
+        assert serving_proc.poll() is None
+        other_proc = spawn()
+        other = _Child(proc=other_proc, token="")
+        sup._stand_containment_survivor(other)
+        sup._stand_containment_survivor(other)
+        assert sup._survivors.count(other) == 1
+        assert other_proc.poll() is None
+        assert serving_proc.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)

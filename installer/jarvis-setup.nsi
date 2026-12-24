@@ -2128,6 +2128,21 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\ManyCam"
     StrCpy $R0 1
   ${EndIf}
+  ; 屏幕录制软件数据根精确同拒（第二百五十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\TechSmith\Camtasia（Camtasia 授权与应用
+  ; 数据）、$R3\Loom（日志/设置）、$R3\Blueberry
+  ; （FlashBack 录制设置）与 $R4\Movavi\Screen
+  ; Recorder（缓存/应用数据）本身三面零覆盖——卸载
+  ; RMDir /r 连带删授权与应用数据、日志、设置与
+  ; 缓存，再无恢复。精确相等即拒；专用子目录照常
+  ; 放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\TechSmith\Camtasia"
+  ${OrIf} ${DIR} == "$R3\Loom"
+  ${OrIf} ${DIR} == "$R3\Blueberry"
+  ${OrIf} ${DIR} == "$R4\Movavi\Screen Recorder"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"
