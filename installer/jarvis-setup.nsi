@@ -2571,6 +2571,26 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\JAM Software\TreeSize Free"
     StrCpy $R0 1
   ${EndIf}
+  ; 卡拉OK软件数据根精确同拒（第二百七十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Doblon\Siglos Karaoke Professional
+  ; （设置痕迹）、
+  ; $R4\Doblon\Siglos Karaoke Professional
+  ; （siglos.db 歌曲库）、
+  ; $R3\Doblon\Siglos Karaoke Player
+  ; （Visualizations 可视化插件）与
+  ; $R3\Doblon\Karaoke Video Creator
+  ; （Backgrounds 背景）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删歌曲库、设置、插件与
+  ; 背景，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Doblon\Siglos Karaoke Professional"
+  ${OrIf} ${DIR} == "$R4\Doblon\Siglos Karaoke Professional"
+  ${OrIf} ${DIR} == "$R3\Doblon\Siglos Karaoke Player"
+  ${OrIf} ${DIR} == "$R3\Doblon\Karaoke Video Creator"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

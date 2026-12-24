@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/kernels/_base.py Python judgement deleted (initialize/shutdown target state per action); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-kernels-init-shutdown-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS kernels init/shutdown judgement preserved (lifecycle never read, action fact only; state assignment stays Python probe/data-plane work, verdict before any state change).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/kernels-init-shutdown-judgement.ts (IPC ops.kernels_init_shutdown; Python adapter src/dual_engine/kernels_init_shutdown_judgement.py + src/kernels/_base.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-kernels-init-shutdown-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/kernels/_base.py Python judgement deleted (pause/resume transition legality, target state per action); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

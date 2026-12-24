@@ -142,6 +142,11 @@ def test_frontend_and_install_gate_wired():
     assert "permission_manifest" in skills
     packages = (ROOT / "src/gateway/skill_packages.py").read_text()
     assert "approval_problems" in packages
-    page = (ROOT / "console-src/src/pages/CapabilityCenter.tsx").read_text()
-    assert "permission_manifest" in page
-    assert "confirm_permissions" in page
+    # ci-cj: 旧 CapabilityCenter 已随 console 整删；ui2 等价面
+    # 是 adapter 分享包导入通道（confirm_permissions 真发送）。
+    # permission_manifest 前端展示在 ui2 无等价面，登记缺口；
+    # 后端 manifest 本体仍由上方 skills.py 断言钉住。
+    host = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    assert "importSkillSharePackage" in host
+    assert 'fd.append("confirm_permissions"' in host
+    assert '"/v1/skills/share/import"' in host

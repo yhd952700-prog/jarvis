@@ -2643,7 +2643,28 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "WizTree3" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Professional" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Free" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Free" }),
+  # 卡拉OK软件数据根精确同拒（第二百七十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 278C 拒磁盘空间分析工具软件数据根，但卡拉OK
+  # 软件数据根
+  # %APPDATA%\Doblon\Siglos Karaoke Professional
+  # （设置痕迹）、
+  # %LOCALAPPDATA%\Doblon\Siglos Karaoke Professional
+  # （siglos.db 歌曲库）、
+  # %APPDATA%\Doblon\Siglos Karaoke Player
+  # （Visualizations 可视化插件）与
+  # %APPDATA%\Doblon\Karaoke Video Creator
+  # （Backgrounds 背景）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删歌曲库、设置、插件与背景，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （Siglos Karaoke Professional\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Siglos Karaoke Professional" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Doblon\Siglos Karaoke Professional" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Siglos Karaoke Player" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Karaoke Video Creator" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5334,7 +5355,28 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "WizTree3" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Professional" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Free" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "JAM Software\TreeSize Free" }),
+  # 卡拉OK软件数据根精确同拒（第二百七十九批 C，
+  # 同 ISS 两危险根判定、NSI JarvisRejectSharedRootExact）：
+  # 278C 拒磁盘空间分析工具软件数据根，但卡拉OK
+  # 软件数据根
+  # %APPDATA%\Doblon\Siglos Karaoke Professional
+  # （设置痕迹）、
+  # %LOCALAPPDATA%\Doblon\Siglos Karaoke Professional
+  # （siglos.db 歌曲库）、
+  # %APPDATA%\Doblon\Siglos Karaoke Player
+  # （Visualizations 可视化插件）与
+  # %APPDATA%\Doblon\Karaoke Video Creator
+  # （Backgrounds 背景）本身三面零覆盖——选作
+  # 程序/数据/备份目录，文件散落整树，卸载递归删
+  # 连带删歌曲库、设置、插件与背景，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （Siglos Karaoke Professional\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Siglos Karaoke Professional" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Doblon\Siglos Karaoke Professional" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Siglos Karaoke Player" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Doblon\Karaoke Video Creator" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

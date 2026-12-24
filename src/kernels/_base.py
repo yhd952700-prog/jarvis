@@ -130,10 +130,40 @@ class Kernel:
         self.lifecycle: KernelLifecycle = KernelLifecycle.UNINITIALIZED
 
     def initialize(self) -> None:
-        self.lifecycle = KernelLifecycle.READY
+        """initialize 转换判定唯一权威在 TS 核心
+        ``kernels-init-shutdown-judgement.ts``
+        （dual279 A）：目标态选取由 TS 判定，
+        Python 旧判定已删除；本方法不读
+        lifecycle（旧无条件赋值语义），仅传
+        action typed fact，lifecycle 值不进 IPC，
+        裁定在状态变更前请求、核心不可用
+        fail-closed，绝不伪造成功。"""
+        from src.dual_engine import (
+            kernels_init_shutdown_judgement as contract,
+        )
+
+        verdict = contract.judge(
+            "transition", contract.GLOBAL_SPACE,
+            {"action": "initialize"})
+        self.lifecycle = KernelLifecycle(verdict["target_state"])
 
     def shutdown(self) -> None:
-        self.lifecycle = KernelLifecycle.STOPPED
+        """shutdown 转换判定唯一权威在 TS 核心
+        ``kernels-init-shutdown-judgement.ts``
+        （dual279 A）：目标态选取由 TS 判定，
+        Python 旧判定已删除；本方法不读
+        lifecycle（旧无条件赋值语义），仅传
+        action typed fact，lifecycle 值不进 IPC，
+        裁定在状态变更前请求、核心不可用
+        fail-closed，绝不伪造成功。"""
+        from src.dual_engine import (
+            kernels_init_shutdown_judgement as contract,
+        )
+
+        verdict = contract.judge(
+            "transition", contract.GLOBAL_SPACE,
+            {"action": "shutdown"})
+        self.lifecycle = KernelLifecycle(verdict["target_state"])
 
     def pause(self) -> None:
         """pause 转换判定唯一权威在 TS 核心

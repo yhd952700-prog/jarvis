@@ -21024,3 +21024,122 @@ def test_disk_space_analyzer_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，磁盘空间分析工具"
         "软件数据根数据目录被绕过")
+
+
+
+
+def test_karaoke_software_data_roots_rejected_all_faces() -> None:
+    """279C: karaoke software data roots.
+
+    %APPDATA%\\Doblon\\Siglos Karaoke Professional
+    (settings traces), %LOCALAPPDATA%\\Doblon\\Siglos
+    Karaoke Professional (siglos.db song database),
+    %APPDATA%\\Doblon\\Siglos Karaoke Player
+    (Visualizations plugins) and %APPDATA%\\Doblon\\
+    Karaoke Video Creator (Backgrounds) are in no
+    exact set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes the song
+    database, settings, plugins and backgrounds, with
+    no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name dirs stay
+    allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百七十九批 C" in text, (
+            f"{face} 卡拉OK软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\doblon"
+        "\\siglos karaoke professional",
+        "c:\\users\\u\\appdata\\local\\doblon"
+        "\\siglos karaoke professional",
+        "c:\\users\\u\\appdata\\roaming\\doblon"
+        "\\siglos karaoke player",
+        "c:\\users\\u\\appdata\\roaming\\doblon"
+        "\\karaoke video creator",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(
+        roaming + "\\Doblon\\Siglos Karaoke Professional")
+    assert is_root(
+        local + "\\Doblon\\Siglos Karaoke Professional\\")
+    assert is_root(
+        roaming + "\\Doblon\\Siglos Karaoke Player")
+    assert is_root(
+        roaming + "\\Doblon\\Karaoke Video Creator")
+    assert not is_root(
+        roaming + "\\Doblon\\Siglos Karaoke Professional"
+        "\\JarvisData")
+    assert not is_root(
+        local + "\\Doblon\\Siglos Karaoke Professional"
+        "\\JarvisData")
+    assert not is_root("D:\\Siglos Karaoke Professional")
+    assert not is_root("D:\\Karaoke Video Creator")
+    assert not is_root(
+        "D:\\Doblon\\Siglos Karaoke Player")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Doblon\\Siglos Karaoke Professional"),
+        ("{localappdata}", "Doblon\\Siglos Karaoke Professional"),
+        ("{userappdata}", "Doblon\\Siglos Karaoke Player"),
+        ("{userappdata}", "Doblon\\Karaoke Video Creator"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺卡拉OK"
+                f"软件数据根 {const} {leaf}")
+        assert "卡拉OK软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_roots = (
+        ("APPDATA", "Doblon\\Siglos Karaoke Professional"),
+        ("LOCALAPPDATA", "Doblon\\Siglos Karaoke Professional"),
+        ("APPDATA", "Doblon\\Siglos Karaoke Player"),
+        ("APPDATA", "Doblon\\Karaoke Video Creator"),
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for env, leaf in ps_roots:
+            assert f'Join-Path $env:{env} "{leaf}"' in pred, (
+                f"PS1 {label}危险根集缺卡拉OK"
+                f"软件数据根 {env} {leaf}")
+        assert "卡拉OK软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百七十九批 C" in macro
+    for var, leaf in (
+            ("$R3", "Doblon\\Siglos Karaoke Professional"),
+            ("$R4", "Doblon\\Siglos Karaoke Professional"),
+            ("$R3", "Doblon\\Siglos Karaoke Player"),
+            ("$R3", "Doblon\\Karaoke Video Creator")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 卡拉OK软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "卡拉OK软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，卡拉OK"
+        "软件数据根数据目录被绕过")

@@ -265,6 +265,7 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchKernelsInitShutdown } from "./kernels-init-shutdown-judgement.ts";
 import { dispatchKernelsTransition } from "./kernels-transition-judgement.ts";
 import { dispatchKernelsDriveAll } from "./kernels-drive-all-judgement.ts";
 import { dispatchKernelsSnapshot } from "./kernels-snapshot-judgement.ts";
@@ -819,6 +820,7 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "ops.kernels_init_shutdown":
     case "ops.kernels_transition":
     case "ops.kernels_drive_all":
     case "ops.kernels_snapshot":
@@ -2181,6 +2183,12 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ops.kernels_init_shutdown"
+                                            ? dispatchKernelsInitShutdown({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

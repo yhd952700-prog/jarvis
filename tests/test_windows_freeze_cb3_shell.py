@@ -28,7 +28,8 @@ def _make_shell_app(tmp_path):
         "shell-content-" * 400) + "</body></html>"
     (ui2 / "index.html").write_text(body, encoding="utf-8")
     app = FastAPI()
-    mount_console(app, dist=tmp_path / "no-console", ui2_dir=ui2)
+    # ci-cj: mount_console 现行签名只有 ui2_dir（旧 dist 已删）。
+    mount_console(app, ui2_dir=ui2)
     os.environ["JARVIS_UI2_DIR"] = str(ui2)
     try:
         mount_ui2_workbench(app)

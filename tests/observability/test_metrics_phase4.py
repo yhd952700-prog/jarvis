@@ -46,7 +46,9 @@ from src.gateway.metrics_counters import (
 )
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-HEALTHBAR = REPO_ROOT / "console-src" / "src" / "components" / "HealthBar.tsx"
+# ci-cj: 旧 HealthBar.tsx 已随 console 整删；ui2 等价面是
+# host-settings.js opsHealthView（/v1/system/health 七字段）。
+HEALTHBAR = REPO_ROOT / "ui2-clean" / "assets" / "host-settings.js"
 
 
 def _auth_headers() -> Dict[str, str]:
@@ -475,16 +477,21 @@ class TestStructuredEvents:
 class TestHealthBarDataSource:
     def test_fetches_system_health_not_metrics(self):
         src = HEALTHBAR.read_text(encoding="utf-8")
-        assert 'api("/v1/system/health")' in src
-        assert 'api("/v1/metrics")' not in src
+        # ui2 链：host-settings 调 A.systemHealth()，adapter
+        # systemHealth 真请求 /v1/system/health（非 /v1/metrics）。
+        assert "A.systemHealth()" in src
+        assert '"/v1/metrics"' not in src
+        host = (REPO_ROOT / "ui2-clean" / "index.html").read_text(
+            encoding="utf-8")
+        assert 'function systemHealth() { return request("/v1/system/health"); }' in host
 
     def test_each_slot_maps_to_a_system_health_field(self):
         src = HEALTHBAR.read_text(encoding="utf-8")
         for fragment in (
-            "h.cpu_percent",
-            "h.memory_percent",
-            "h.disk_used_percent",
-            "h.gateway_status",
+            "d.cpu_percent",
+            "d.memory_percent",
+            "d.disk_used_percent",
+            "d.gateway_status",
         ):
             assert fragment in src, fragment
 
@@ -503,15 +510,20 @@ class TestHealthBarDataSource:
 
     def test_unknown_state_is_explicit_not_faked(self):
         src = HEALTHBAR.read_text(encoding="utf-8")
-        assert "健康检查未就绪" in src
-        # 字段缺失时 pct() 回 "—"，网关未知时回 "—"，不编数字、不伪装正常。
-        assert '"—"' in src
+        # ui2 口径：读不到明示失败、未返回明示、网关未知回「未知」，
+        # 不编数字、不伪装正常（等价于旧「健康检查未就绪」+「—」）。
+        assert "读不到系统健康：" in src
+        assert "后端未返回系统健康" in src
+        assert '(d.gateway_status||"未知")' in src
+        assert '"测不到"' in src
 
     def test_unavailable_sentinel_renders_dash_not_minus_one_percent(self):
         # /v1/system/health 测不到时回 -1.0（哨兵值）：pct() 必须把它当未知，
         # 不许渲染成 -1%。
         src = HEALTHBAR.read_text(encoding="utf-8")
-        assert "v>=0" in src
+        # ui2 num(): null 或负哨兵一律回 null，pct() 渲染「测不到」。
+        assert "function num(v){return v==null||Number(v)<0?null:Number(v)}" in src
+        assert 'function pct(v){return v==null?"测不到":v+"%"}' in src
 
 
 class TestMetricsResponseModelFrozen:

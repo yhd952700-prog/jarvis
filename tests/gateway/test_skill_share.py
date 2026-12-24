@@ -184,9 +184,11 @@ def test_handwritten_marketplace_deleted_sole_authority():
 
 
 def test_frontend_skill_page_share_entry_no_new_top_level():
-    page = (ROOT / "console-src/src/pages/CapabilityCenter.tsx").read_text(
-        encoding="utf-8")
-    assert "导出分享包" in page
-    assert "导入分享包" in page
+    # ci-cj: 旧 CapabilityCenter 已随 console 整删；ui2 等价面
+    # 是 adapter 分享包双通道（导入/导出），无新顶层入口。
+    page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    assert "importSkillSharePackage" in page
+    assert "exportSkillSharePackage" in page
+    assert "先选择分享包文件" in page
     assert "/v1/skills/share/import" in page
-    assert "/export?space_id=" in page
+    assert '"/export"' in page and '"space_id"' in page

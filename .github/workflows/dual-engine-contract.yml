@@ -997,6 +997,7 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_kernels_init_shutdown.py \
             tests/test_dual_engine_kernels_transition.py \
             tests/test_dual_engine_kernels_drive_all.py \
             tests/test_dual_engine_kernels_snapshot.py \

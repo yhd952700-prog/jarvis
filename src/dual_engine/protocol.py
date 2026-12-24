@@ -460,6 +460,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "skill.library": _op_method(1),
     "data.market_intel": _op_method(1),
     "security.phishing": _op_method(1),
+    "ops.kernels_init_shutdown": _op_method(1),
     "ops.kernels_transition": _op_method(1),
     "ops.kernels_drive_all": _op_method(1),
     "ops.kernels_snapshot": _op_method(1),

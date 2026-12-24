@@ -334,13 +334,13 @@ def _last_auth(webpush_module, account):
 def test_overlay_consumes_approval_deep_link():
     from pathlib import Path
 
+    # ci-cj: 旧 overlay 深链已随 console 整删；ui2 等价面是宿主
+    # pushApplyDeepLink（URL approval 参数 -> JARVIS_APPROVAL_LINK
+    # + 切聊天面渲染），口径不变：深链真消费、不假装已处理。
     theme = (
-        Path(__file__).resolve().parents[2] / "console" / "theme" / "jarvis-theme.js"
+        Path(__file__).resolve().parents[2] / "ui2-clean" / "index.html"
     ).read_text(encoding="utf-8")
-    assert "JARVIS_APPROVAL_LINK" in theme
-    assert "openApprovalDeepLink" in theme
-    # Fix-A (R4, 87064a55) deleted old-shell addressing (findNavItem);
-    # deep link now navigates via navTo("待办审批") -> TARGET_TO_PAGE ->
-    # window.__jarvisNav("workbench"). Assertion follows Fix-A, not S3-2.
-    assert 'navTo("待办审批")' in theme
-    assert '"待办审批": "workbench"' in theme
+    assert "function pushApplyDeepLink(approvalId)" in theme
+    assert "window.JARVIS_APPROVAL_LINK=id" in theme
+    assert "function pushApplyDeepLinkFromUrl()" in theme
+    assert 'new URLSearchParams(location.search).get("ap' in theme

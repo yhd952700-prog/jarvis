@@ -15,15 +15,16 @@ from pathlib import Path
 from src.twa.status import inspect_kit, inspect_pwa, twa_status
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CONSOLE_DIR = REPO_ROOT / "console"
+# ci-cj: 旧 console PWA 面已删，改指 ui2 唯一界面产物。
+CONSOLE_DIR = REPO_ROOT / "ui2-workbench"
 KIT_DIR = REPO_ROOT / "packaging" / "twa"
 
 
 def test_repo_console_pwa_ready_for_twa():
-    """仓库 console 的 manifest + 512 any/maskable 图标必须真在位。"""
+    """仓库 ui2-workbench 的 manifest + 512 any/maskable 图标必须真在位。"""
     result = inspect_pwa(CONSOLE_DIR)
     assert result["ready"] is True, result["missing"]
-    assert "Jarvis" in result["name"]
+    assert "JARVIS" in result["name"]
     assert result["display"] == "standalone"
     assert result["icons_ok"] is True
 

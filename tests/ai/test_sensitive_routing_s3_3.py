@@ -66,3 +66,38 @@ def test_status_payload_human_no_error_code():
     for st in sr.OllamaState:
         pl=_status(st, ("m",) if st==sr.OllamaState.AVAILABLE else ()).payload()
         assert pl["label"] and pl["message"] and "code" not in str(pl).lower()
+
+def test_default_fetch_http_never_builds_ssl_context(monkeypatch):
+    # L06 freeze (2026-12-24 run 51649606731): urllib urlopen built a
+    # default HTTPS context for a plain-http loopback probe; on Windows
+    # that enumerates the cert store in native code holding the GIL and
+    # froze the whole gateway. The http path must not touch ssl at all.
+    import http.server
+    import ssl as ssl_mod
+    import threading
+
+    def _boom(*a, **k):
+        raise AssertionError("ssl context built for http probe")
+
+    monkeypatch.setattr(ssl_mod, "create_default_context", _boom)
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'{"models": [{"name": "qwen2.5:3b"}]}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        models = sr._default_fetch(f"http://127.0.0.1:{srv.server_port}")
+    finally:
+        srv.shutdown()
+    assert models == ["qwen2.5:3b"]

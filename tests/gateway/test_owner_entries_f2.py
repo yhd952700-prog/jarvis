@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from typing import Dict
 
@@ -137,42 +136,11 @@ def test_entries_include_internal_for_diagnostics(client):
 
 
 # --------------------------------------------------------------------------- #
-# overlay 同口径静态核对（面板清单不得再列 internal 条目）
-# --------------------------------------------------------------------------- #
-
-@pytest.mark.parametrize("theme", ["jarvis-theme.js", "jarvis-future-theme.js"])
-def test_overlay_panel_matches_registry_s31(theme):
-    """S3-1 定版口径：双主题 overlay 面板条目集 == 注册表机主可见集
-    （去掉 chrome 类铃铛，它不是面板条目）；overlay 不许增减。"""
-    from src.gateway.owner_entries import owner_visible_entries
-    src = (REPO / "console" / "theme" / theme).read_text(encoding="utf-8")
-    start = src.index("var DAILY")
-    panel = src[start:src.index("\n  ];", src.index("var ALL", start))]
-    overlay_labels = set(re.findall(r'label: "([^"]+)"', panel))
-    # Fix-A (R4, G6): digest 的面板显示名为别名「晨间简报」，注册表
-    # label 仍为「今日小结」——比对时以 alias 为准（label 不改名）。
-    registry_labels = {(e.get("alias") or e["label"])
-                       for e in owner_visible_entries()
-                       if e["kind"] != "chrome"}
-    assert overlay_labels == registry_labels, (
-        theme, overlay_labels ^ registry_labels)
-    # Fix-A (R4, G5/G7): 新增 首页 / 用量与成本，全部 21 → 23。
-    # 经典主题用字面「全部 · 23」；future 主题无此字面（计数仍被集合相等
-    # 钉住），改断言 segBtn("全部", "23") 在位。dist 文件绝不能改。
-    if theme == "jarvis-theme.js":
-        assert "全部 · 23" in src
-    else:
-        assert 'segBtn("全部", "23")' in src
-
-
-@pytest.mark.parametrize("theme", ["jarvis-theme.js", "jarvis-future-theme.js"])
-def test_overlay_panel_lists_no_internal_entries(theme):
-    src = (REPO / "console" / "theme" / theme).read_text(encoding="utf-8")
-    start = src.index("var DAILY")
-    all_idx = src.index("var ALL", start)
-    panel = src[start:src.index("\n  ];", all_idx)]
-    for label in INTERNAL_LABELS:
-        assert f'label: "{label}"' not in panel, (theme, label)
-    # 唯一门在面板内只出现一次（DAILY 与 ALL 互斥页签，各一门）
-    assert panel.count('label: "提醒"') == 2  # DAILY 一 + ALL 一（互斥面）
-    assert 'label: "旧版操作台"' not in panel
+# ci-cj 登记（console 整删后续）：双主题 overlay Boss 面板
+# （console/theme/jarvis-theme.js / jarvis-future-theme.js）已随
+# console 整删，ui2 唯一界面无 overlay 面板等价面（owner-entries
+# 仅 generated api-client 有路径登记，宿主未消费）。纯旧 console
+# 测 test_overlay_panel_matches_registry_s31 /
+# test_overlay_panel_lists_no_internal_entries（各双主题参数）
+# 已删；注册表本体口径（internal/merged 过滤、唯一门、HTTP
+# 鉴权）仍由上方测钉住。ui2 接 owner 面板后再恢复同口径断言。

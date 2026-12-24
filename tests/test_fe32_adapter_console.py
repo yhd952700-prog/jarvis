@@ -90,7 +90,12 @@ def test_adapter_380_zero_call_including_host_settings():
     # 接口338/B28 后实测 921 (fe30 登记)；ci-cf-b +2 = 923
     # (ownerSummary/listWorkflowApprovals 主人汇总接线, 宿主
     # 真调用, 零引用登记仍 15; fe30 模块头全登记)。
-    assert len(keys) == 923 and len(set(keys)) == 923
+    # ci-cj 登记 +1 = 924: takeoverTask (POST /v1/tasks/{id}
+    # /takeover 人工接管, 宿主 onTakeover 真调用; 与 iface338
+    # takeoverTaskF 同端点双通道——顶层为任务详情直达、F 为
+    # 任务台账管理动作, 均真调用不删; census /takeover 2->3、
+    # /v1/tasks/ 12->13 已在 fe30 登记)。零引用仍 15。
+    assert len(keys) == 924 and len(set(keys)) == 924
     author = (HTML[:HTML.index("/*__JARVIS_ISLANDS_START__*/")]
               + HTML[HTML.index("/*__JARVIS_ISLANDS_END__*/"):])
     host = author + (ROOT / "ui2-workbench" / "assets"

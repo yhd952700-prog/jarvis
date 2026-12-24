@@ -25,6 +25,13 @@ exported->exported 边）、同签名组两键均单例。内联函数体自本�
 起纳入子集/同体/委托审计（此前只切顶层定义，356 条内联通道
 不在审计内）；adapter 对象内中文注释曾使键解析崩溃，解析器
 已跳注释。以下 fe30 基线叙述为历史登记，不作现行计数。
+ci-cj 登记（2026-12-24，CI run 51649381625 shard6）：
+takeoverTask +1 顶层简写键（POST /v1/tasks/{id}/takeover
+人工接管，宿主 onTakeover 真调用；与 iface338 takeoverTaskF
+同端点双通道均真调用，登记不删）。924 键（564 简写 + 356
+内联 + 4 值键）、643 顶层定义、exported 920、宿主调用 904、
+零宿主引用仍 15、重复字面 census 仍 174 条（/takeover 2->3、
+/v1/tasks/ 12->13，其余不变）、子集对/同体/委托边不变。
 
 Baseline 862c6d6c (fe29 merge, 364 keys): full re-audit found keys
 unique (364), host property accesses exactly equal to the exported
@@ -176,8 +183,9 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     # 定义无重名（ci-i 登记 438 已漂移，接口338 等批次新增）。
     # ci-cf-b +2 = 642（ownerSummary/listWorkflowApprovals，
     # 见模块头登记）。
-    assert len(defs) == 642, len(defs)
-    assert len({name for _, name, _ in defs}) == 642
+    # ci-cj +1 = 643（takeoverTask 顶层定义，见模块头登记）。
+    assert len(defs) == 643, len(defs)
+    assert len({name for _, name, _ in defs}) == 643
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -312,7 +320,12 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci-cf-b +2 = 923（563 简写，ownerSummary/
     # listWorkflowApprovals 主人汇总接线，见模块头登记）。
     # Host consumer surface includes external host-settings.js.
-    assert len(keys) == 923 and len(set(keys)) == 923
+    # ci-cj 登记 +1 = 924: takeoverTask (POST /v1/tasks/{id}
+    # /takeover 人工接管, 宿主 onTakeover 真调用; 与 iface338
+    # takeoverTaskF 同端点双通道——顶层为任务详情直达、F 为
+    # 任务台账管理动作, 均真调用不删; census /takeover 2->3、
+    # /v1/tasks/ 12->13 已在 fe30 登记)。零引用仍 15。
+    assert len(keys) == 924 and len(set(keys)) == 924
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -332,11 +345,12 @@ def test_value_keys_exactly_six_and_counts_held():
         "techUploadLedgerCreate"}
     calls = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)\s*\(", host_all))
     calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host_all))
-    # B28 片C 实测 901；ci-cf-b +2 新键均宿主真调用 = 903。
-    assert calls <= set(keys) and len(calls) == 903
+    # B28 片C 实测 901；ci-cf-b +2 = 903；ci-cj takeoverTask
+    # 宿主 onTakeover 真调用 +1 = 904。
+    assert calls <= set(keys) and len(calls) == 904
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 919  # 923 keys - 4 value keys (ci-cf-b)
+    assert len(exported) == 920  # 924 keys - 4 value keys (ci-cj)
     # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "gatewayReconnect", "live", "modeReason"]
@@ -484,7 +498,7 @@ def test_duplicate_path_literal_census_registered():
         "/resolve": 2, "/restore": 4, "/resume": 3,
         "/revoke": 6, "/rollback": 2, "/run": 4,
         "/runs": 2, "/status": 2, "/stop": 2,
-        "/subtasks/": 2, "/takeover": 2, "/tasks/": 2,
+        "/subtasks/": 2, "/takeover": 3, "/tasks/": 2,
         "/terminal/sessions/": 3, "/test": 2, "/use-requests": 2,
         "/v1/a2a/notifications": 2, "/v1/a2a/notifications/": 2, "/v1/a2a/settings": 2,
         "/v1/accounts/delete-my-data": 2, "/v1/approvals-center/": 2, "/v1/approvals/": 4,
@@ -513,7 +527,7 @@ def test_duplicate_path_literal_census_registered():
         "/v1/routines/": 7, "/v1/scheduler/jobs/": 2, "/v1/selfmod/proposals/": 6,
         "/v1/sessions/search?q=": 2, "/v1/settings/logs": 2, "/v1/skills": 2,
         "/v1/skills/": 13, "/v1/skills/approvals/": 3, "/v1/spaces": 2,
-        "/v1/spaces/": 7, "/v1/support/tickets/": 3, "/v1/tasks/": 12,
+        "/v1/spaces/": 7, "/v1/support/tickets/": 3, "/v1/tasks/": 13,
         "/v1/teach/drafts/": 4, "/v1/teach/recordings/": 3, "/v1/team/members": 2,
         "/v1/team/members/": 3, "/v1/team/members/tasks/": 5, "/v1/team/tasks": 2,
         "/v1/team/tasks/": 3, "/v1/tech-cluster/uploads/ledger/": 2, "/v1/threads/": 2,

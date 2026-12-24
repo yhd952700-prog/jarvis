@@ -157,8 +157,13 @@ def test_adapter_keys_unique_and_zero_call_none():
     # listApprovalRequests, 非技能草稿 listSkillDraftApprovals)。
     # 两键均宿主真调用 (汇总条 load / 待审批列表 loadAppr),
     # 零引用登记仍 15 不变。
-    assert len(keys) == 923, len(keys)
-    assert len(set(keys)) == 923
+    # ci-cj 登记 +1 = 924: takeoverTask (POST /v1/tasks/{id}
+    # /takeover 人工接管, 宿主 onTakeover 真调用; 与 iface338
+    # takeoverTaskF 同端点双通道——顶层为任务详情直达、F 为
+    # 任务台账管理动作, 均真调用不删; census /takeover 2->3、
+    # /v1/tasks/ 12->13 已在 fe30 登记)。零引用仍 15。
+    assert len(keys) == 924, len(keys)
+    assert len(set(keys)) == 924
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys

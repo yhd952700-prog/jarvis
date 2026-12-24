@@ -9,12 +9,13 @@ explicit caller declaration, request/task metadata passthrough, or a Bot
 role-card declaration. Absent = non-sensitive (baseline behaviour).
 """
 from __future__ import annotations
+import http.client
 import logging
 import os
 import shutil
-import urllib.request
-import urllib.error
+import ssl
 import json
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
@@ -104,17 +105,54 @@ class OllamaStatus:
 
 
 def _default_fetch(base_url: str) -> List[str]:
-    req = urllib.request.Request(base_url.rstrip("/") + "/api/tags")
-    with urllib.request.urlopen(req, timeout=2) as resp:
-        data = json.loads(resp.read().decode("utf-8") or "{}")
+    # Never urllib.request.urlopen here: building its opener eagerly
+    # creates a default HTTPS context, which on Windows enumerates the
+    # system certificate store in native code while holding the GIL
+    # (ssl._load_windows_store_certs). That froze the whole gateway --
+    # event loop included -- for minutes on the L06 lifecycle run
+    # (2026-12-24, run 51649606731) even though Ollama is plain HTTP on
+    # loopback. http.client only builds an SSL context for https URLs.
+    parts = urlsplit(base_url.rstrip("/") + "/api/tags")
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError(f"unsupported Ollama base URL: {base_url!r}")
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    if parts.scheme == "https":
+        conn: http.client.HTTPConnection = http.client.HTTPSConnection(
+            parts.hostname, parts.port or 443, timeout=2,
+            context=ssl.create_default_context())
+    else:
+        conn = http.client.HTTPConnection(
+            parts.hostname, parts.port or 80, timeout=2)
+    try:
+        conn.request("GET", path, headers={"Accept": "application/json"})
+        resp = conn.getresponse()
+        body = resp.read()
+        if resp.status != 200:
+            raise OSError(f"Ollama probe HTTP {resp.status}")
+    finally:
+        conn.close()
+    data = json.loads(body.decode("utf-8") or "{}")
     return [str(m.get("name") or m.get("model")) for m in data.get("models", []) if isinstance(m, dict) and (m.get("name") or m.get("model"))]
+
+
+_ollama_installed_cached: Optional[bool] = None
+
+
+def _ollama_installed() -> bool:
+    # Cached: shutil.which rescans PATH on every status poll.
+    global _ollama_installed_cached
+    if _ollama_installed_cached is None:
+        _ollama_installed_cached = shutil.which("ollama") is not None
+    return _ollama_installed_cached
 
 
 def probe_ollama(*, installed: Optional[bool] = None, fetch: Optional[Callable[[str], List[str]]] = None,
                  base_url: Optional[str] = None) -> OllamaStatus:
     """Three-state (+available) probe; installed/fetch injectable for tests."""
     base = base_url or os.environ.get("OLLAMA_BASE_URL") or "http://127.0.0.1:11434"
-    is_installed = shutil.which("ollama") is not None if installed is None else installed
+    is_installed = _ollama_installed() if installed is None else installed
     try:
         models = (fetch or _default_fetch)(base)
     except Exception:

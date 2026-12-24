@@ -220,6 +220,18 @@ def test_team_task_completion_wiring_and_failure_isolation(env, monkeypatch):
     record = run_one("关flag任务")
     assert record["status"] == "done"
     assert env["skills"].list_records() == []
+    # ci-cj 竞态真修（CI shard1 assert 2 == 1）：done 可见早于
+    # 派活线程内 on_skill_draft_event 执行；若此时开 flag，
+    # 关flag任务的迟到 hook 会按新 flag 产出第二份草稿。等
+    # team-delegate 线程收尾（hook 已跑完）再开 flag，断言不变。
+    import threading
+
+    deadline = time.time() + 10
+    while time.time() < deadline and any(
+            t.name.startswith("team-delegate-") and t.is_alive()
+            for t in threading.enumerate()):
+        time.sleep(0.05)
+    assert env["skills"].list_records() == []
 
     # flag 开：任务完成自动产出草稿 + 审批卡（真 SkillStore/审批库，
     # 经环境变量指向 tmp，与 env 同库）。

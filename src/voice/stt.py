@@ -25,6 +25,7 @@ faster-whisper 可用时永远不走这条路。
 
 from __future__ import annotations
 
+import importlib.util
 import math
 import os
 import shutil
@@ -236,19 +237,40 @@ def _check_audio(data: bytes, filename: str) -> str:
 
 
 def _faster_whisper_available() -> bool:
-    try:
-        import faster_whisper  # noqa: F401
-    except Exception:
-        return False
-    return True
+    # find_spec, never a real import: faster_whisper pulls in the
+    # ctranslate2 native extension, and a first DLL load on Windows
+    # can hold the GIL for minutes (Defender/cold load), freezing the
+    # whole gateway from a mere status endpoint (2026-12-24 L06 run
+    # 51649606731). The real import happens on first transcription,
+    # where a broken install still errors honestly. Cached: package
+    # presence does not change inside a process.
+    global _faster_whisper_cached
+    if _faster_whisper_cached is None:
+        try:
+            _faster_whisper_cached = (
+                importlib.util.find_spec("faster_whisper") is not None)
+        except Exception:
+            _faster_whisper_cached = False
+    return _faster_whisper_cached
+
+
+_faster_whisper_cached: Optional[bool] = None
+_whisper_cpp_cached: Optional[str] = None
+_whisper_cpp_probed = False
 
 
 def _whisper_cpp_binary() -> Optional[str]:
-    for name in ("whisper-cli", "whisper-cpp", "main"):
-        path = shutil.which(name)
-        if path:
-            return path
-    return None
+    # Cached: shutil.which rescans every PATH entry per status hit;
+    # on Windows that is dozens of filesystem probes per poll.
+    global _whisper_cpp_cached, _whisper_cpp_probed
+    if not _whisper_cpp_probed:
+        _whisper_cpp_probed = True
+        for name in ("whisper-cli", "whisper-cpp", "main"):
+            path = shutil.which(name)
+            if path:
+                _whisper_cpp_cached = path
+                break
+    return _whisper_cpp_cached
 
 
 def stt_status() -> dict:

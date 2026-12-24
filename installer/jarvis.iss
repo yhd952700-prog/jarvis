@@ -4561,6 +4561,28 @@ begin
       '\JAM Software\TreeSize Professional') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\JAM Software\TreeSize Free') or
+    { 卡拉OK软件数据根精确同拒（第二百七十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Doblon\Siglos Karaoke Professional
+      （设置痕迹）、
+      %LOCALAPPDATA%\Doblon\Siglos Karaoke
+      Professional（siglos.db 歌曲库）、
+      %APPDATA%\Doblon\Siglos Karaoke Player
+      （Visualizations 可视化插件）与
+      %APPDATA%\Doblon\Karaoke Video Creator
+      （Backgrounds 背景）本身三面零覆盖——
+      卸载递归删连带删歌曲库、设置、插件与背景，
+      再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Doblon\Siglos Karaoke Professional') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Doblon\Siglos Karaoke Professional') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Doblon\Siglos Karaoke Player') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Doblon\Karaoke Video Creator') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7322,6 +7344,28 @@ begin
       '\JAM Software\TreeSize Professional') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\JAM Software\TreeSize Free') or
+    { 卡拉OK软件数据根精确同拒（第二百七十九批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Doblon\Siglos Karaoke Professional
+      （设置痕迹）、
+      %LOCALAPPDATA%\Doblon\Siglos Karaoke
+      Professional（siglos.db 歌曲库）、
+      %APPDATA%\Doblon\Siglos Karaoke Player
+      （Visualizations 可视化插件）与
+      %APPDATA%\Doblon\Karaoke Video Creator
+      （Backgrounds 背景）本身三面零覆盖——
+      卸载递归删连带删歌曲库、设置、插件与背景，
+      再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Doblon\Siglos Karaoke Professional') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Doblon\Siglos Karaoke Professional') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Doblon\Siglos Karaoke Player') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Doblon\Karaoke Video Creator') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

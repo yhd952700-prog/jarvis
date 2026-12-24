@@ -60,10 +60,11 @@ from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
 from src._time import utc_now_iso_aware as _now_iso
 
-try:  # numpy 是 onnxruntime 的依赖，正常都有；没有时调用方如实报错。
-    import numpy as np
-except ImportError:  # pragma: no cover - 缺 numpy 的环境
-    np = None  # type: ignore[assignment]
+# numpy 只在真正解码/提特征时懒加载（_require_numpy）：状态端点
+# （GET /v1/voice/voiceprint/status，工作台一打开就打）绝不能为了报
+# 状态先导入 numpy 原生扩展——Windows 上首次 DLL 加载持 GIL 卡住
+# （Defender 扫描/冷加载）会把整个网关连事件循环一起冻住数分钟
+# （2026-12-24 L06 run 51649606731 线程栈实证）。
 
 logger = logging.getLogger(__name__)
 
@@ -171,12 +172,14 @@ def key_path() -> str:
 
 
 def _require_numpy() -> Any:
-    if np is None:
+    try:
+        import numpy
+    except ImportError as exc:
         raise EngineUnavailableError(
             "声纹认人需要 numpy（onnxruntime 的依赖），本机没有装。",
             "pip install numpy（或重装 sherpa-onnx，它会一起装上）。",
-        )
-    return np
+        ) from exc
+    return numpy
 
 
 def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:

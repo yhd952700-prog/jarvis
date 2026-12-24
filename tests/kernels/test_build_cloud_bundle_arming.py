@@ -64,7 +64,8 @@ def test_bundle_full_build_arms_critical(tmp_path):
     the reason printed. CI builds the console before pytest runs, so a skip
     there means the build silently stopped happening -- that must be red.
     """
-    console_index = bundle.CONSOLE_DIST_SRC / "index.html"
+    # ci-cj: CONSOLE_DIST_SRC 已随 console 整删，改指 ui2 产物源。
+    console_index = bundle.UI2_WORKBENCH_SRC / "index.html"
     if not console_index.is_file():
         _skip_or_fail(
             f"console dist missing; full build requires the frontend ({console_index})")

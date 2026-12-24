@@ -283,15 +283,9 @@ def test_counts_require_login(client):
 # overlay 口径静态核对
 # --------------------------------------------------------------------------- #
 
-def test_overlay_polls_aggregate_with_summary_fallback():
-    src = (REPO / "console" / "theme" / "jarvis-theme.js").read_text(
-        encoding="utf-8"
-    )
-    start = src.index("function pollTodoCount()")
-    fn = src[start:src.index("\n  }", start)]
-    assert "/v1/a2a/notifications" in fn
-    assert "counts.total" in fn
-    assert "JARVIS_TODO.count = d.counts.total" in fn
-    # 回退路径仍在（counts 缺失时用旧 summary）
-    assert "/v1/approvals/summary" in fn
-    assert "s.pending" in fn
+# ci-cj 登记（console 整删后续）：旧 overlay pollTodoCount
+# （console/theme/jarvis-theme.js）已随 console 整删，ui2 唯一
+# 界面无角标轮询等价面（adapter 仅 listNotifications 通道，
+# counts.total 未被宿主消费）。纯旧 console 测
+# test_overlay_polls_aggregate_with_summary_fallback 已删；
+# counts 聚合后端真值仍由上方端点测钉住。ui2 接角标后再恢复。

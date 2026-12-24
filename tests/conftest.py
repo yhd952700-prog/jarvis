@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _kernels_init_shutdown_ts_core(monkeypatch):
+    """Kernels init/shutdown judgement sole authority
+    is the TS core (dual279 A): inject the explicit
+    resident test transport so kernels-init-shutdown
+    tests judge through
+    sidecar/src/kernels-init-shutdown-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.kernels_init_shutdown_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _kernels_transition_ts_core(monkeypatch):
     """Kernels transition judgement sole authority
     is the TS core (dual278 A): inject the explicit

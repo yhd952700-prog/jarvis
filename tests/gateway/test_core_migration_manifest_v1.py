@@ -70,13 +70,15 @@ def test_disclosure_user_visible_bilingual():
         assert name in zh, name
     for name in ("Task ledger", "Audit chain", "Key limits", "V1.0", "V2.0"):
         assert name in en, name
-    # 控制台披露同清单
-    backup_tsx = (ROOT / "console-src/src/pages/Backup.tsx").read_text(encoding="utf-8")
-    assert "JARVIS 核心数据迁移包（Core Data Migration Package）" in backup_tsx
-    assert "EXPORT_SCOPE_V1_EXCEPTIONS" in backup_tsx
-    assert "EXPORT_SCOPE_TABLE_OMISSIONS" in backup_tsx
-    for name in ("任务台账", "纠正规矩", "Key 限额", "account_memory_quarantine"):
-        assert name in backup_tsx, name
+    # ci-cj: 旧 Backup.tsx 披露面已随 console 整删；ui2 等价面
+    # 是迁移包导出通道（backupExportBundle -> /v1/accounts/
+    # backup/export，口令必填）。清单披露本体仍由上方后端
+    # disclosure 双语断言钉住；ui2 未逐项展示 EXPORT_SCOPE
+    # 清单，登记为界面缺口，不冒充已展示。
+    host = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    assert "function backupExportBundle(passphrase, scope)" in host
+    assert '"/v1/accounts/backup/export"' in host
+    assert "导出迁移包" in host and "迁移包口令" in host
 
 
 @pytest.mark.parametrize("legacy", [None, {}, "junk", 42, {"members": ["a"]},
@@ -113,8 +115,10 @@ def test_forbidden_claims_zero_on_product_surfaces():
     surfaces = [
         "src/gateway/account_backup.py", "src/gateway/cloud_backup.py",
         "src/gateway/data_portability.py",
-        "console-src/src/pages/Backup.tsx", "console-src/src/pages/MyData.tsx",
-        "console-src/src/pages/E6Settings.tsx", "console/theme/jarvis-i18n.js",
+        # ci-cj: 旧 console 披露面已删，禁词面改指 ui2 唯一界面
+        # 作者源+宿主（等价产品面，禁词零命中口径不变）。
+        "ui2-clean/index.html",
+        "frontend/src/workbench/settings-island.tsx",
         "docs/account-hierarchy.md", "docs/UPGRADE-MIGRATION-ROLLBACK.md",
         "docs/compliance/data-ownership-statement.md",
     ]

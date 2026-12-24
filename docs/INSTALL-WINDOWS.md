@@ -20,8 +20,8 @@
 | 卸载器「保留数据 / 删除数据」实机行为 | 🟢 静默卸载已验证：程序与快捷方式移除、数据保留；交互式“删除数据”分支已单独实测 |
 | 代码签名 | 🟡 项目自签名证书已实装并验证（导入信任后 `Get-AuthenticodeSignature` 为 `Valid`）；非公开权威 CA，未导入信任仍提示「未知发布者」，SmartScreen 仍可能因信誉不足提示 |
 
-> 前端（`console-src`）正在重写，本轮产物会过时；最终安装包需在前端稳定后
-> 重新执行一次 `packaging\build_windows_installer.ps1`。
+> 前端是仓库根 `ui2-workbench`（唯一前端，原样入包不构建）；最终安装包
+> 重新执行一次 `packaging\build_windows_installer.ps1` 即可。
 
 ## 二、用户安装步骤
 
@@ -105,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1
 
 脚本依次执行：
 
-1. `console-src`：`npm install`（首次）→ `node scripts/stage.mjs` → `packaging/build_console.py --skip-build` 写入控制台源码/产物指纹
+1. 前端：仓库根 `ui2-workbench` 唯一前端原样入包，只验在位，不构建（旧 console 树已删）
 2. `packaging/stage_payload.py`：复制源码/配置/控制台/脚本，组装离线运行时
 3. 凭据泄漏检查：payload 中出现 `auth_secrets.json`、`human_identities.json`、
    `.env`、`*.pem`、`*.key` 会直接中止
@@ -121,7 +121,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1
 
 | 参数 | 作用 |
 | --- | --- |
-| `-SkipFrontend` | 前端已构建好，跳过 npm build |
+| `-SkipFrontend` | 跳过前端在位校验（ui2-workbench 原样入包，本就不构建） |
 | `-SkipInstaller` | 只出 payload，不编译安装器 |
 | `-SkipSmoke` | 跳过冒烟（不推荐；构建报告会标注未验证） |
 | `-SkipRelease` | 跳过升级发布包（只出安装器） |
@@ -149,17 +149,17 @@ dist\installer\NOT-COMPILED.txt      无 ISCC 时生成的说明（会明确写�
 `error_types.py` / `capability-registry.yaml`，安装后自检会失败并回滚。
 
 ```powershell
-# 1) 按当前源码构建前端并写入来源指纹（已构建过可加 --skip-build）
-.venv\Scripts\python.exe packaging\build_console.py --dest dist\payload\app\console --version <版本>
-# 2) 从安装树出包（ZIP 根即安装树）
+# 前端 ui2-workbench 随 stage_payload 原样进安装树，无单独构建步；
+# 安装树不在位时先重跑 stage_payload，再从安装树出包（ZIP 根即安装树）
+.venv\Scripts\python.exe packaging\stage_payload.py --out dist\payload --version <版本>
 .venv\Scripts\python.exe packaging\make_release.py --app-root dist\payload\app
 ```
 
-- 产物包含安装树的 `src/`、`console/`、`config/`、`scripts/`、`assets/`、`docs/`
+- 产物包含安装树的 `src/`、`ui2-workbench/`、`config/`、`scripts/`、`assets/`、`docs/`
   与根级模块（`error_types.py`、`capability-registry.yaml` 等），以及包内清单
   `JARVIS_RELEASE.json`（`schema=jarvis.release-package/1`）；
-- 控制台必须带 `console/console-build.json`，且其源码指纹、产物指纹与当前
-  `console-src` 一致；旧 dist 重新盖章或构建后被改动都会拒绝出包；
+- 前端面 ui2-only：包内必须有 `ui2-workbench/index.html` 等硬门文件，
+  出现已删除的旧 `console/` 前端面会拒绝出包；
 - `sha256` 对**整包字节**计算，`size` 为字节数；算完后回读 ZIP 复核；
 - 清单版本、包根清单版本、包内 `pyproject.toml` 版本三者必须完全相等，否则构建失败；
 - **没有配置签名私钥时不写 `signature` 字段**（不会写空值或假签名）；

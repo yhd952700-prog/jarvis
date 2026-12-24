@@ -205,11 +205,18 @@ def test_req7_unwired_surfaces_not_claimed_protected(ctl):
     assert "不宣称受急停保护" in status["coverage"]["note"]
     assert "不受此闸保护" in status["message"]
     assert "全部" not in status["message"]
-    page = (ROOT / "console-src/src/pages/GovernancePage.tsx").read_text(encoding="utf-8")
-    assert "全部助手与任务都停着" not in page
-    assert "全部停下" not in page
-    assert "停止请求中" in page
-    assert "不受此闸保护" in page
+    # ci-cj: 旧 GovernancePage 已随 console 整删；ui2 唯一界面
+    # 治理面在 settings-island（作者源）+ index 宿主。等价断言：
+    # 不宣称全停、急停双确认、后端确认后才报已紧急停止。
+    page = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
+        encoding="utf-8")
+    host = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    for surface in (page, host):
+        assert "全部助手与任务都停着" not in surface
+        assert "全部停下" not in surface
+    assert "全局暂停/恢复；紧急停止双确认，解除需确认" in page
+    assert "紧急停止" in page and "解除急停" in page
+    assert "已紧急停止（后端已确认），解除前自动执行不会恢复。" in host
     gateway = (ROOT / "src/gateway/governance_control.py").read_text(encoding="utf-8")
     assert "一个入口停全部" not in gateway
 

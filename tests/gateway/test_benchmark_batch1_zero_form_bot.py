@@ -108,15 +108,14 @@ def test_apply_window_icon_sets_mascot_ico():
 
 
 def test_frontend_zero_form_and_visibility_entries():
-    workbench = (ROOT / "console-src/src/pages/Workbench.tsx").read_text(encoding="utf-8")
-    # 点按即建 + 一句话弹窗 + 详细表单折叠
-    assert "instantCreateBot" in workbench
-    assert "一句话建 Bot" in workbench
-    assert "详细设置（可选）" in workbench
-    assert "名称与角色必填" not in workbench
-    # 活动日志入口 + 侧栏常驻用量 + 空聊天起步任务
-    assert 'href="#/p/TasksAudit">活动日志</a>' in workbench
-    assert 'className="wb-rail-usage"><UsageFigure/>' in workbench
-    assert 'aria-label="起步任务"' in workbench
-    routines = (ROOT / "console-src/src/pages/Routines.tsx").read_text(encoding="utf-8")
-    assert "Intl.DateTimeFormat().resolvedOptions().timeZone" in routines
+    # ci-cj: 旧 Workbench.tsx/Routines.tsx 已随 console 整删；
+    # ui2 等价面 = create-island 作者源 + index 宿主。零表单口径
+    # 不变：只需名字+一句话职责，高级设置折叠，不强迫详细表单。
+    create = (ROOT / "frontend/src/workbench/create-island.tsx").read_text(
+        encoding="utf-8")
+    assert "一句话职责" in create
+    assert "<summary>高级设置</summary>" in create
+    assert "名称与角色必填" not in create
+    host = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    assert "活动日志" in host
+    assert "Intl.DateTimeFormat().resolvedOptions().timeZone" in host

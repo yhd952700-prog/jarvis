@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
@@ -20,7 +19,13 @@ if str(REPO_ROOT) not in sys.path:
 
 from src.desktop import native_window, tray  # noqa: E402
 
-CONSOLE_SRC = REPO_ROOT / "console-src" / "src"  # wb 代控制台源码正典（旧 os 前端已删）
+# ci-cj 登记（console 整删后续）：旧 mode.ts 身份判定（data-client/
+# DESKTOP_SHELL_UA_TOKEN 前端读 UA）与 web-only 下载门控在 ui2
+# 唯一界面均无等价实现——settings-island 明示「桌面壳/手机端
+# 隐藏未做」。纯旧 console 测 test_frontend_identity_token_
+# matches_desktop_shell / test_browser_identity_never_reports_
+# desktop 已删（对象不存在）；桌面壳 UA 本体仍由上方后端测钉住，
+# ui2 接身份判定后再恢复前端侧断言。下载入口改指 ui2 等价面。
 
 
 def test_desktop_ua_token_is_declared_and_appended() -> None:
@@ -80,44 +85,19 @@ def test_native_status_window_has_no_browser_button() -> None:
     assert "text=LABEL_OPEN_BROWSER" not in source
 
 
-def test_frontend_identity_token_matches_desktop_shell() -> None:
-    mode_ts = (CONSOLE_SRC / "lib" / "mode.ts").read_text(encoding="utf-8")
-    match = re.search(r"DESKTOP_SHELL_UA_TOKEN\s*=\s*'([^']+)'", mode_ts)
-    assert match, "前端 mode.ts 必须声明 DESKTOP_SHELL_UA_TOKEN"
-    token = match.group(1)
-    assert native_window.DESKTOP_UA_TOKEN.startswith(token)
-    assert "navigator.userAgent" in mode_ts
-    assert "dataset.client" in mode_ts
-
-
-def test_browser_identity_never_reports_desktop() -> None:
-    """浏览器即使宽度 >= 1280 也只是 web 身份，不能自称桌面端。"""
-    mode_ts = (CONSOLE_SRC / "lib" / "mode.ts").read_text(encoding="utf-8")
-    assert "export function detectClient" in mode_ts
-    assert "return w < MOBILE_MAX_WIDTH ? 'mobile' : 'web'" in mode_ts
-
-    # 无账号墙后无登录页：身份由 auth.ts 实发 detectClient() 给本机会话。
-    auth = (CONSOLE_SRC / "auth.ts").read_text(encoding="utf-8")
-    assert "client: detectClient()" in auth
-
-
 def test_download_entry_is_web_only() -> None:
-    css = (CONSOLE_SRC / "styles.css").read_text(encoding="utf-8")
-    # 按身份判定：浏览器拉宽到 >=1280（data-mode=desktop）仍要有下载入口。
-    # wb 代身份值：data-client='web'（浏览器）/ 'desktop'（桌面壳）/ 'mobile'。
-    assert "html[data-client='web']:not([data-mode='mobile']) .os-download-link" in css
-    assert "html[data-mode='web'][data-client='browser'] .os-download-link" not in css
-    # 默认隐藏：桌面壳与手机端不会渲染出入口。
-    block = css.split(".os-download-link{", 1)[1].split("}", 1)[0]
-    assert "display:none" in block
-
-    # 无账号墙后无登录页：下载入口在主屏壳（wb-shell，pages/Workbench.tsx）。
-    shell = (CONSOLE_SRC / "pages" / "Workbench.tsx").read_text(encoding="utf-8")
-    assert "DesktopDownloadLink" in shell
+    # ci-cj: ui2 等价面——下载入口在设置岛「桌面版下载」行，
+    # 数据来自 adapter desktopDownloadLink。web-only 门控未做
+    # 且界面明示（见文件头登记），断言钉住明示不冒充已门控。
+    island = (REPO_ROOT / "frontend/src/workbench/settings-island.tsx"
+              ).read_text(encoding="utf-8")
+    assert 'label="桌面版下载"' in island
+    assert "桌面壳/手机端隐藏未做" in island
+    assert "p.desktop.url" in island and "p.desktop.label" in island
 
 
 def test_download_link_points_to_release_page() -> None:
-    component = (CONSOLE_SRC / "components" / "DesktopDownloadLink.tsx").read_text(
-        encoding="utf-8"
-    )
-    assert "https://github.com/yhd952700-prog/YHD/releases" in component
+    host = (REPO_ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    assert "function desktopDownloadLink()" in host
+    assert "下载 Windows 桌面版" in host
+    assert "https://github.com/yhd952700-prog/YHD/releases/latest" in host

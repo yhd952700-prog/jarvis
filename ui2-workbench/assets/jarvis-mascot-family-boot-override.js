@@ -111,7 +111,7 @@
         #jarvis-boot.jm-boot.jm-visible .jm-progress{animation:jm-fade-in .5s ease 2.08s forwards}
         #jarvis-boot.jm-boot .jm-progress:before{content:"";display:block;width:34%;height:100%;border-radius:10px;background:linear-gradient(90deg,transparent,#e9c98a,#65c79a,transparent);animation:jm-scan 1.55s ease-in-out infinite}
         #jarvis-boot.jm-boot .jm-skip{
-          position:absolute;right:20px;bottom:18px;z-index:4;min-height:40px;padding:8px 16px;
+          position:absolute;right:20px;bottom:18px;z-index:4;min-height:44px;padding:8px 16px;
           color:rgba(246,239,221,.8);font-size:12px;letter-spacing:.06em;
           border:1px solid rgba(233,201,138,.25);border-radius:999px;background:rgba(255,255,255,.055);
           cursor:pointer;backdrop-filter:blur(12px)

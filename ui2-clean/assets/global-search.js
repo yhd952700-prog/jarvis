@@ -39,7 +39,7 @@ function collectLocal(q,items,seen){
   [["创建 Bot","新建员工",function(){if(typeof openCreate==="function")openCreate()}],
    ["派任务","给当前员工派任务",function(){if(window.jcDispatch)jcDispatch()}],
    ["成果中心","成果列表与下载",function(){if(window.JarvisWork&&JarvisWork.openTab)JarvisWork.openTab("files");else goView("work")}],
-   ["审批聚合","待批准事项",function(){if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open(true);else{goView("settings");if(typeof setGroup==="function")setGroup("perm")}}],
+   ["审批聚合","待批准事项",function(){if(window.JarvisClean&&JarvisClean.ownerSummary&&JarvisClean.ownerSummary.openApprovals)JarvisClean.ownerSummary.openApprovals();else{goView("settings");if(typeof setGroup==="function")setGroup("perm")}}],
    ["复制任务深链","复制当前工作页链接",function(){var u=location.href.split("#")[0]+"#work/tasks";if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(u).then(function(){if(window.toast)toast("任务深链已复制")},function(){if(window.toast)toast(u)});else if(window.toast)toast(u)}],
    ["用量下钻","单次调用用量",function(){goView("settings");if(typeof setGroup==="function")setGroup("usage")}],
    ["连接健康全检","逐个检查已连接应用",function(){if(!(window.JarvisAdapter&&JarvisAdapter.listAppAccounts&&JarvisAdapter.healthCheckApp)){goView("apps");return}JarvisAdapter.listAppAccounts().then(function(d){var rows=(d&&(d.accounts||d.items||d))||[];if(!Array.isArray(rows))rows=[];return Promise.all(rows.map(function(a){return JarvisAdapter.healthCheckApp(a.id).then(function(){return 1},function(){return 0})})).then(function(r){var ok=r.reduce(function(x,y){return x+y},0);if(window.toast)toast("连接健康全检完成："+ok+"/"+rows.length+" 通过")})}).catch(function(){goView("apps")})}]

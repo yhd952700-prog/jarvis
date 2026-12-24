@@ -1806,7 +1806,7 @@ const OWNER_ACTIONS: OrgAction[] = [
  {"id": "getOwnerMe", "label": "主人身份", "group": "主人与隐私"},
  {"id": "listOwnerTasks", "label": "主人全部任务", "group": "主人与隐私"},
  {"id": "listOwnerEntries", "label": "工作台条目清单", "group": "主人与隐私", "fields": [{"k": "includeInternal", "label": "含内部条目", "type": "checkbox"}]},
- {"id": "exportPortableData", "label": "一键导出全部数据 ZIP", "group": "主人与隐私", "fields": [{"k": "body.include_files", "label": "带工作区文件", "type": "checkbox", "def": "true"}], "confirm": "确认导出记忆/文件/Bot配置/台账为 ZIP 并下载？凭据命中会中止导出。"},
+ {"id": "exportPortableData", "label": "导出数据 ZIP", "group": "主人与隐私", "fields": [{"k": "body.include_files", "label": "带工作区文件", "type": "checkbox", "def": "true"}], "confirm": "确认导出记忆/文件/Bot配置/台账为 ZIP 并下载？凭据命中会中止导出。"},
  {"id": "privacyEgressWithCustom", "label": "出站清单（含自定义）", "group": "主人与隐私"},
  {"id": "privacyThirdPartyNotices", "label": "第三方通知/许可", "group": "主人与隐私"},
  {"id": "privacyTransmissionPreview", "label": "传输预览（发什么给谁）", "group": "主人与隐私", "fields": [{"k": "body.host", "label": "目标主机或完整地址"}, {"k": "body.provider", "label": "提供方"}, {"k": "body.model", "label": "模型"}, {"k": "body.message_chars", "label": "消息字数", "type": "number", "def": "0"}, {"k": "body.include_history", "label": "含历史", "type": "checkbox", "def": "true"}, {"k": "body.include_knowledge", "label": "含知识库", "type": "checkbox"}, {"k": "body.include_memory", "label": "含记忆", "type": "checkbox"}]},

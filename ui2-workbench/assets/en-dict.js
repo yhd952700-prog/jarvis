@@ -566,7 +566,7 @@ const e = {
   "一次性配对码，约": "One-time pairing code, approx.",
   "一段时间，或此前已安装过）；也可从浏览器菜单选": "for a while, or if previously installed); you can also choose from the browser menu",
   "一键安装：点分享按钮 →「添加到主屏幕」即可。": "One-tap install: tap the Share button → “Add to Home Screen”.",
-  "一键导出全部数据 ZIP": "Export all data as ZIP in one click",
+  "导出数据 ZIP": "Export data as ZIP",
   "一键接入结果（验活通过才落盘）": "One-click connection result (saved only after health check passes)",
   "一键接入（验活后落盘）": "One-click connect (saved after health check)",
   "一键确认全部未确认通知": "Confirm all unconfirmed notifications in one tap",
