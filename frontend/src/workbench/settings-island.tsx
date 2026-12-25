@@ -1009,6 +1009,11 @@ function P35Card({ group, snap, bridge }: {
             <SetRow label="主机健康" sub="CPU、内存、磁盘与网关的实际测量；测不到就显示 —">
               {viewBtn("health")}</SetRow>
             {note("health", "主机健康", "CPU、内存、磁盘与网关的真实测量")}
+            <SetRow label="恢复码"
+              sub="本机直达无账号密码登录；恢复码只在本机交接（桌面端证明，取用即焚），后端已无重新生成入口">
+              {viewBtn("recovery", "在本机取码")}</SetRow>
+            {note("recovery", "恢复码",
+              "本机恢复码交接结果")}
             <SetRow label="桌面版下载" sub="在浏览器里打开官方下载页，拿到 Windows 桌面版">
               {p.desktop && (
                 <a className="set-btn set-btn-link" href={p.desktop.url}

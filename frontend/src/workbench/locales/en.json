@@ -7590,5 +7590,20 @@
  "申请使用": "Request use",
  "申请使用保险库条目": "Request to use vault entry",
  "申请让员工使用这条凭据，批准后一次性放行": "Request employee use of this credential; one-time access after approval",
- "条目：": "Entry: "
+ "条目：": "Entry: ",
+ "这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。": "This employee has no assigned tasks yet. Tap \"All tasks\" at the top right for every task, including unassigned ones.",
+ "任务读取失败：": "Failed to load tasks: ",
+ "恢复码": "Recovery code",
+ "本机直达无账号密码登录；恢复码只在本机交接（桌面端证明，取用即焚），后端已无重新生成入口": "Local access needs no account password; the recovery code is handed over only on this machine (desktop proof, burned after use), and the backend no longer offers regeneration",
+ "在本机取码": "Get code on this machine",
+ "本机恢复码交接结果": "the local recovery-code handover result",
+ "未单独配置（贾维斯本体）": "Not separately configured (Jarvis itself)",
+ "未连接后端，权限未同步": "Backend not connected; permissions not synced",
+ "保留边界先问（贾维斯本体）": "Reserved boundaries ask first (Jarvis itself)",
+ "未连接后端，审批未同步": "Backend not connected; approvals not synced",
+ "在本机取恢复码？后端只在回环+桌面端一次性证明下发码，取用即焚、只显示这一次；已有有效恢复码时后端会拒绝重发（不会作废你手上的码）。浏览器里没有桌面证明会被后端拒绝并如实显示原因。": "Get the recovery code on this machine? The backend releases it only over loopback with a one-time desktop proof; it is burned after use and shown once. If a valid code already exists the backend refuses to reissue (your current code stays valid). In a browser without desktop proof the backend will refuse and show why.",
+ "已取消取码，未向后端请求。": "Cancelled; nothing was requested from the backend.",
+ "恢复码（只显示这一次，请立即抄下保存，60 秒后自动从页面清除）：": "Recovery code (shown once only; write it down now, it clears from the page in 60 seconds): ",
+ "（后端未返回码）": "(backend returned no code)",
+ "恢复码已从页面清除（只显示一次）。没抄下的话，已有有效码时后端不重发，请用已保存的码。": "The recovery code has been cleared from the page (shown once only). If you missed it and a valid code exists, the backend will not reissue it; use the code you saved."
 }

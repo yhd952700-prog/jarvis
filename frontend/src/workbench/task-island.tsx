@@ -1374,9 +1374,13 @@ function taskColumns(
     { accessorKey: "statusLabel", header: "状态",
       cell: ({ row }) => (
         <>
-          {row.original.statusLabel}
-          {row.original.humanHold && <> <HumanHoldTag /></>}
-          {row.original.error && <small>{row.original.error}</small>}
+          <span className="jc-task-status">
+            {row.original.statusLabel}
+            {row.original.humanHold && <> <HumanHoldTag /></>}
+          </span>
+          {row.original.error && (
+            <small className="jc-task-err">{row.original.error}</small>
+          )}
         </>
       ) },
     { accessorKey: "priorityLabel", header: "优先级",

@@ -139,6 +139,7 @@ export interface FileSnapshot {
 export interface BcTasksSnapshot {
   live: boolean;
   loading: boolean;
+  error?: string;
   verification?: VerificationSnap | null;
   // Host outcome projection (W1): label/state verbatim; the island
   // keeps no status-label table of its own.
@@ -781,9 +782,11 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
         <div className="bc-note">未连接后端，任务连接后显示。</div>
       ) : snap.loading && !snap.tasks.length ? (
         <LoadingSkeleton label="正在读取任务…" rows={2} className="bc-note" />
+      ) : snap.error && !snap.tasks.length ? (
+        <div className="bc-note">任务读取失败：{snap.error}</div>
       ) : !snap.tasks.length ? (
         <EmptyState className="bc-note"
-          text="还没有任务。派出的任务会显示在这里。" />
+          text="这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。" />
       ) : snap.tasks.slice(0, 8).map((t) => (
         <div className="bc-item" key={t.id}>
           <button type="button" className="bc-task-open"
@@ -791,7 +794,8 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
             onClick={() => bridge.onAct("bcTaskDetail", t.id)}>
             <b>{t.title}</b><span aria-hidden="true">›</span>
           </button>
-          <small data-outcome-state={t.outcomeState}>状态：{t.outcomeLabel || "状态未知"}{t.error ? " · " + t.error : ""}</small>
+          <small data-outcome-state={t.outcomeState}>状态：{t.outcomeLabel || "状态未知"}</small>
+          {t.error && <small className="bc-task-err">{t.error}</small>}
           {t.open && (
             <div className="bc-acts">
               <button onClick={() => bridge.onAct("bcStopTask", t.id)}>停止</button>
