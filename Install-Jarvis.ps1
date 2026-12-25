@@ -3202,7 +3202,28 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Plugin Alliance" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "D16 Group" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sonarworks" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "H9 Control" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "H9 Control" }),
+  # 音频插件用户预设软件数据根精确同拒
+  # （第三百零六批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：305C 拒音频
+  # 插件预设与授权软件数据根，但音频插件用户
+  # 预设软件数据根 %PUBLIC%\Documents\
+  # Soundtoys（Soundtoys 5 工厂/用户预设，
+  # Soundtoys 官方支持 A 级）、Documents\UVI
+  # （Falcon User Presets 用户预设，UVI 官方
+  # 手册 A 级）、Documents\Blue Cat Audio
+  # （各插件 Presets 用户预设与 Skins，Blue
+  # Cat Audio 官方手册 A 级）与 Documents\
+  # PSPaudioware.com（User Presets 用户预设，
+  # PSP 官方手册镜像记录 B 级）本身三面零
+  # 覆盖——选作程序/数据/备份目录，卸载递归
+  # 删连带删用户预设与皮肤，再无恢复。精确
+  # 相等即拒；专用子目录（UVI\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:PUBLIC) { Join-Path (Join-Path $env:PUBLIC "Documents") "Soundtoys" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "UVI" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Blue Cat Audio" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "PSPaudioware.com" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6452,7 +6473,28 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Plugin Alliance" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "D16 Group" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sonarworks" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "H9 Control" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "H9 Control" }),
+  # 音频插件用户预设软件数据根精确同拒
+  # （第三百零六批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：305C 拒音频
+  # 插件预设与授权软件数据根，但音频插件用户
+  # 预设软件数据根 %PUBLIC%\Documents\
+  # Soundtoys（Soundtoys 5 工厂/用户预设，
+  # Soundtoys 官方支持 A 级）、Documents\UVI
+  # （Falcon User Presets 用户预设，UVI 官方
+  # 手册 A 级）、Documents\Blue Cat Audio
+  # （各插件 Presets 用户预设与 Skins，Blue
+  # Cat Audio 官方手册 A 级）与 Documents\
+  # PSPaudioware.com（User Presets 用户预设，
+  # PSP 官方手册镜像记录 B 级）本身三面零
+  # 覆盖——选作程序/数据/备份目录，卸载递归
+  # 删连带删用户预设与皮肤，再无恢复。精确
+  # 相等即拒；专用子目录（UVI\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:PUBLIC) { Join-Path (Join-Path $env:PUBLIC "Documents") "Soundtoys" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "UVI" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Blue Cat Audio" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "PSPaudioware.com" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

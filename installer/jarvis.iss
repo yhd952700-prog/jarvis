@@ -5161,6 +5161,29 @@ begin
       '\Sonarworks') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\H9 Control') or
+    { 音频插件用户预设软件数据根精确同拒
+      （第三百零六批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %PUBLIC%\Documents\Soundtoys
+      （Soundtoys 5 工厂/用户预设，Soundtoys
+      官方支持 A 级）、Documents\UVI
+      （Falcon User Presets 用户预设，UVI
+      官方手册 A 级）、Documents\Blue Cat
+      Audio（各插件 Presets 用户预设与
+      Skins，Blue Cat Audio 官方手册 A 级）
+      与 Documents\PSPaudioware.com（User
+      Presets 用户预设，PSP 官方手册镜像
+      记录 B 级）本身三面零覆盖——卸载递归
+      删连带删用户预设与皮肤，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%PUBLIC}') +
+      '\Documents\Soundtoys') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\UVI') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Blue Cat Audio') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\PSPaudioware.com') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8522,6 +8545,29 @@ begin
       '\Sonarworks') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\H9 Control') or
+    { 音频插件用户预设软件数据根精确同拒
+      （第三百零六批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %PUBLIC%\Documents\Soundtoys
+      （Soundtoys 5 工厂/用户预设，Soundtoys
+      官方支持 A 级）、Documents\UVI
+      （Falcon User Presets 用户预设，UVI
+      官方手册 A 级）、Documents\Blue Cat
+      Audio（各插件 Presets 用户预设与
+      Skins，Blue Cat Audio 官方手册 A 级）
+      与 Documents\PSPaudioware.com（User
+      Presets 用户预设，PSP 官方手册镜像
+      记录 B 级）本身三面零覆盖——卸载递归
+      删连带删用户预设与皮肤，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%PUBLIC}') +
+      '\Documents\Soundtoys') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\UVI') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Blue Cat Audio') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\PSPaudioware.com') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

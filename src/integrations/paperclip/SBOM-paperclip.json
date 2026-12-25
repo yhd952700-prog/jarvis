@@ -5069,6 +5069,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated contract review verdict)",
+      "jarvis_path": "src/dual_engine/contract_review_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/contract_review_judgement.py",
+        "sidecar/src/contract-review-judgement.ts",
+        "src/ai/contract_review.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 306th batch A (2026-12-25): contract review verdicts (too-short text gate, twelve-category CUAD-subset checklist first-matching-needle selection, evidence window offsets, high-risk grading, not-found categories with high-risk count, title truncation length) moved to the TS core; Python probes typed facts only (stripped-text length, per-needle hit offsets with needle lengths, title length), contract text/title text/evidence excerpts never cross IPC and are refilled locally; sha256/needle search stay Python; core unavailable fails closed (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/contract-review-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/contract_review.py"
+      ],
+      "wiring_status": "wired default on: contract review judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated support draft verdict)",
       "jarvis_path": "src/dual_engine/support_draft_judgement.py",
       "jarvis_paths": [

@@ -1173,6 +1173,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/ai/contract_review.py Python contract review judgement deleted (contract review verdicts (too-short text gate, twelve-category CUAD-subset checklist first-matching-needle selection, evidence window offsets, high-risk grading, not-found categories with high-risk count, title truncation length)); Python probes only (stripped-text length, per-needle hit offsets with needle lengths, title length), contract text/title text/evidence excerpts never cross IPC, sha256/needle search stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-contract-review-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS contract review judgement preserved (length/offset probes, contract/title/excerpt text refilled locally). Checklist category names follow the CUAD subset (CC-BY-4.0, The Atticus Project) credited in the Python module.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/contract-review-judgement.ts (IPC contract.review; Python adapter src/dual_engine/contract_review_judgement.py + src/ai/contract_review.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-contract-review-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/support_draft.py Python support draft judgement deleted (support draft verdicts (Space-required gate, customer-message non-empty gate, model-vs-template draft mode with empty-model gate, truncation lengths with tier/status, ledger corruption classification, list row inclusion, approve/reject/send transition gates and send gate in old order (sender before Space))); Python probes only (stripped-text lengths, presence booleans, status codes, row match booleans, ledger shape codes), space/channel/customer/message/draft text/draft id/status text never cross IPC, file IO/uuid/model/sender callables stay Python.",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -24029,3 +24029,114 @@ def test_audio_plugin_preset_license_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，音频插件预设与授权"
         "软件数据根数据目录被绕过")
+
+
+def test_audio_plugin_user_preset_data_roots_rejected() -> None:
+    """306C: audio plugin user preset data roots.
+
+    %PUBLIC%\\Documents\\Soundtoys (Soundtoys 5
+    factory/user presets; official Soundtoys
+    support, grade A), Documents\\UVI (Falcon
+    User Presets; official UVI manual, grade A),
+    Documents\\Blue Cat Audio (per-plugin
+    Presets user presets and Skins; official
+    Blue Cat Audio manual, grade A) and
+    Documents\\PSPaudioware.com (User Presets;
+    PSP manual mirror record, grade B) are in
+    no exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes user presets and skins, with no
+    recovery. Reject exactly on all faces;
+    dedicated subdirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百零六批 C" in text, (
+            f"{face} 音频插件用户预设软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\public\\documents\\soundtoys",
+        "c:\\users\\u\\documents\\uvi",
+        "c:\\users\\u\\documents\\blue cat audio",
+        "c:\\users\\u\\documents\\pspaudioware.com",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    public_docs = "C:\\Users\\Public\\Documents"
+    docs = "C:\\Users\\u\\Documents"
+    assert is_root(public_docs + "\\Soundtoys")
+    assert is_root(docs + "\\UVI\\")
+    assert is_root(docs + "\\Blue Cat Audio")
+    assert is_root(docs + "\\PSPaudioware.com")
+    assert not is_root(public_docs + "\\Soundtoys\\JarvisData")
+    assert not is_root(docs + "\\UVI\\JarvisData")
+    assert not is_root(docs + "\\Blue Cat Audio\\JarvisData")
+    assert not is_root(docs + "\\PSPaudioware.com\\JarvisData")
+    assert not is_root("D:\\Soundtoys")
+    assert not is_root("D:\\UVI")
+    assert not is_root("D:\\Blue Cat Audio")
+    assert not is_root("D:\\PSPaudioware.com")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%PUBLIC}", "Documents\\Soundtoys"),
+        ("{userdocs}", "UVI"),
+        ("{userdocs}", "Blue Cat Audio"),
+        ("{userdocs}", "PSPaudioware.com"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺音频插件用户预设"
+                f"软件数据根 {const} {leaf}")
+        assert "音频插件用户预设软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path (Join-Path $env:PUBLIC "Documents") "Soundtoys"',
+        'Join-Path (Join-Path $env:USERPROFILE "Documents") "UVI"',
+        'Join-Path (Join-Path $env:USERPROFILE "Documents")'
+        ' "Blue Cat Audio"',
+        'Join-Path (Join-Path $env:USERPROFILE "Documents")'
+        ' "PSPaudioware.com"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺音频插件用户预设"
+                f"软件数据根 {needle}")
+        assert "音频插件用户预设软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第三百零六批 C" in macro
+    for var, leaf in (
+            ("$R8", "Documents\\Soundtoys"),
+            ("$DOCUMENTS", "UVI"),
+            ("$DOCUMENTS", "Blue Cat Audio"),
+            ("$DOCUMENTS", "PSPaudioware.com")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 音频插件用户预设软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "音频插件用户预设软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，音频插件用户预设"
+        "软件数据根数据目录被绕过")

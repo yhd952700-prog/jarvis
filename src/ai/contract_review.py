@@ -5,14 +5,25 @@
 无证据不标结论，复用 evidence_chain 口径）。Docling 结构解析为
 E POC 待外部运行批准，本期纯文本。LexNLP AGPL 拒绝、ContractNLI
 许可冲突 H。输出为审查辅助、非法律意见，高风险提示律师复核。
+
+判定唯一权威是 TS core
+sidecar/src/contract-review-judgement.ts（IPC
+contract.review，dual-engine 306批A）：文本过短门、12 类清单
+逐类首命中针选取、证据窗偏移、高风险分档、未命中类与高风险
+计数、标题截断长，旧序不变。本模块只按旧序探针 typed facts
+（strip 后长度、逐针命中偏移与针长、标题长度）并本地回填
+合同原文摘录与 sha256，合同/标题原文不进 IPC，核心不可用
+fail-closed。
 """
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 DISCLAIMER = "审查辅助，非法律意见；高风险条款请专业律师复核。"
-# CUAD 类别子集（CC-BY-4.0, The Atticus Project）-> 中英命中词
+# CUAD 类别子集（CC-BY-4.0, The Atticus Project）-> 中英命中词。
+# 针表是 Python 探针表（原文搜索不进 IPC）；类别序/高风险分档/
+# 首命中选取判定在 TS core。
 CHECKLIST = {
     "Governing Law": ("governing law", "适用法律", "管辖法律"),
     "Termination For Convenience": ("terminate for convenience",
@@ -30,43 +41,54 @@ CHECKLIST = {
     "Warranty Duration": ("warranty period", "质保期", "保修期"),
     "Arbitration": ("arbitration", "仲裁"),
 }
-HIGH_RISK = {"Uncapped Liability", "Non-Compete", "Exclusivity",
-             "Termination For Convenience", "IP Ownership Assignment"}
 
 
 class ContractError(ValueError):
     pass
 
 
+def _judge(phase: str, params: dict) -> dict:
+    from src.dual_engine import contract_review_judgement as contract
+
+    return contract.judge(
+        "contract_review", contract.GLOBAL_SPACE,
+        {"phase": phase, **params})
+
+
 def review_contract(*, text: str, title: str = "") -> Dict[str, Any]:
     body = str(text or "")
-    if len(body.strip()) < 20:
+    gate = _judge("gate", {"stripped_len": len(body.strip())})
+    if gate.get("action") == "raise_short":
         raise ContractError("合同文本过短，无法审查")
     digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
     lower = body.lower()
-    findings: List[Dict[str, Any]] = []
-    for category, needles in CHECKLIST.items():
-        for needle in needles:
-            idx = lower.find(needle.lower())
-            if idx < 0:
-                continue
-            start = max(0, idx - 60)
-            excerpt = body[start:idx + len(needle) + 60].replace("\n", " ")
-            findings.append({
-                "category": category,
-                "risk": "high" if category in HIGH_RISK else "review",
-                "evidence": {"excerpt": excerpt, "offset": idx,
-                             "document_sha256": digest},
-            })
-            break
-    found = {f["category"] for f in findings}
-    missing = [c for c in CHECKLIST if c not in found]
-    return {"title": str(title or "")[:120],
+    categories = []
+    for needles in CHECKLIST.values():
+        categories.append({
+            "hits": [lower.find(needle.lower()) for needle in needles],
+            "needle_lens": [len(needle) for needle in needles],
+        })
+    title_text = str(title or "")
+    verdict = _judge("review", {
+        "title_len": len(title_text),
+        "categories": categories,
+    })
+    findings = []
+    for finding in verdict["findings"]:
+        excerpt = body[finding["excerpt_start"]:finding["excerpt_end"]] \
+            .replace("\n", " ")
+        findings.append({
+            "category": finding["category"],
+            "risk": finding["risk"],
+            "evidence": {"excerpt": excerpt,
+                         "offset": finding["offset"],
+                         "document_sha256": digest},
+        })
+    return {"title": title_text[:verdict["title_len"]],
             "document_sha256": digest,
             "checklist_source": "CUAD subset (CC-BY-4.0, Atticus Project)",
             "engine": "rule-checklist-v1",
             "findings": findings,
-            "not_found_categories": missing,
-            "high_risk_count": sum(1 for f in findings
-                                   if f["risk"] == "high"),
+            "not_found_categories": verdict["not_found_categories"],
+            "high_risk_count": verdict["high_risk_count"],
             "disclaimer": DISCLAIMER}

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `33df854f54018556ea4cabac35dcf845`, 214116 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8bc2bb493a1fbd62005b4d7383172c76`, 214699 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5052,6 +5052,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/contract-review-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC contract.review
+  under the global_legacy envelope (payload space_id/
+  contract_review_space_id cross-space claim
+  refused); JARVIS contract-review-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/simultaneous-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5912,7 +5924,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8d64a7905523060c460442c4d3aea7ef`, 543367 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2cf32143dbcd715c791499415b230223`, 545032 bytes, verbatim)
 
 ````json
 {
@@ -10983,6 +10995,29 @@ SOFTWARE.
         "src/office/business_card.py"
       ],
       "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated contract review verdict)",
+      "jarvis_path": "src/dual_engine/contract_review_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/contract_review_judgement.py",
+        "sidecar/src/contract-review-judgement.ts",
+        "src/ai/contract_review.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 306th batch A (2026-12-25): contract review verdicts (too-short text gate, twelve-category CUAD-subset checklist first-matching-needle selection, evidence window offsets, high-risk grading, not-found categories with high-risk count, title truncation length) moved to the TS core; Python probes typed facts only (stripped-text length, per-needle hit offsets with needle lengths, title length), contract text/title text/evidence excerpts never cross IPC and are refilled locally; sha256/needle search stay Python; core unavailable fails closed (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/contract-review-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/contract_review.py"
+      ],
+      "wiring_status": "wired default on: contract review judgement"
     },
     {
       "dependencies_introduced": [],

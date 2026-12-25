@@ -3094,6 +3094,27 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\H9 Control"
     StrCpy $R0 1
   ${EndIf}
+  ; 音频插件用户预设软件数据根精确同拒
+  ; （第三百零六批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R8\Documents\Soundtoys（Soundtoys 5
+  ; 工厂/用户预设，Soundtoys 官方支持
+  ; A 级）、$DOCUMENTS\UVI（Falcon User
+  ; Presets 用户预设，UVI 官方手册 A 级）、
+  ; $DOCUMENTS\Blue Cat Audio（各插件
+  ; Presets 用户预设与 Skins，Blue Cat
+  ; Audio 官方手册 A 级）与 $DOCUMENTS\
+  ; PSPaudioware.com（User Presets 用户
+  ; 预设，PSP 官方手册镜像记录 B 级）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删用户
+  ; 预设与皮肤，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R8\Documents\Soundtoys"
+  ${OrIf} ${DIR} == "$DOCUMENTS\UVI"
+  ${OrIf} ${DIR} == "$DOCUMENTS\Blue Cat Audio"
+  ${OrIf} ${DIR} == "$DOCUMENTS\PSPaudioware.com"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"
