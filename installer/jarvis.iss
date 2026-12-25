@@ -4880,6 +4880,55 @@ begin
       '\CD-adapco') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\MSC\MSC_Apex') or
+    { 结构工程分析设计软件数据根精确同拒
+      （第二百九十四批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Computers and Structures
+      （ETABS/SAP2000 各版用户设置子目录，CSI
+      官方 ReadMe A 级）、
+      %LOCALAPPDATA%\Bentley\Engineering
+      （STAAD.Pro 各版 Default 界面定制/最近
+      文件/截面映射，Bentley 官方 KB A 级）、
+      %LOCALAPPDATA%\Dlubal（RFEM 6/RSTAB 9
+      工作目录与 configs，Dlubal 官方 KB A 级）
+      与 %LOCALAPPDATA%\SCIA（SCIAEngineer 各版
+      User.config 热键/布局，SCIA 官方 FAQ
+      A 级）本身三面零覆盖——卸载递归删连带
+      删设置、定制与配置，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Computers and Structures') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Bentley\Engineering') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Dlubal') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\SCIA') or
+    { 机械CAD设计软件数据根精确同拒
+      （第二百九十五批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\SOLIDWORKS（SOLIDWORKS 各版
+      子目录日志与应用数据，SOLIDWORKS 官方站
+      A 级）、%APPDATA%\PTC（Creo Parametric
+      ProENGINEER\Wildfire\.wf\.Settings 界面
+      定制与 mapkeys，PTC 官方 Help A 级）、
+      %APPDATA%\DassaultSystemes（CATIA/
+      3DEXPERIENCE CATSettings 用户偏好与定制，
+      Dassault 官方社区 A 级）与
+      %APPDATA%\Bricsys（BricsCAD 各版
+      RoamableRootFolder 定制/绘图样式/支持
+      文件，Bricsys 官方 Help A 级）本身三面
+      零覆盖——卸载递归删连带删设置、定制与
+      支持文件，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SOLIDWORKS') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PTC') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DassaultSystemes') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bricsys') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7960,6 +8009,55 @@ begin
       '\CD-adapco') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\MSC\MSC_Apex') or
+    { 结构工程分析设计软件数据根精确同拒
+      （第二百九十四批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\Computers and Structures
+      （ETABS/SAP2000 各版用户设置子目录，CSI
+      官方 ReadMe A 级）、
+      %LOCALAPPDATA%\Bentley\Engineering
+      （STAAD.Pro 各版 Default 界面定制/最近
+      文件/截面映射，Bentley 官方 KB A 级）、
+      %LOCALAPPDATA%\Dlubal（RFEM 6/RSTAB 9
+      工作目录与 configs，Dlubal 官方 KB A 级）
+      与 %LOCALAPPDATA%\SCIA（SCIAEngineer 各版
+      User.config 热键/布局，SCIA 官方 FAQ
+      A 级）本身三面零覆盖——卸载递归删连带
+      删设置、定制与配置，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Computers and Structures') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Bentley\Engineering') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Dlubal') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\SCIA') or
+    { 机械CAD设计软件数据根精确同拒
+      （第二百九十五批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\SOLIDWORKS（SOLIDWORKS 各版
+      子目录日志与应用数据，SOLIDWORKS 官方站
+      A 级）、%APPDATA%\PTC（Creo Parametric
+      ProENGINEER\Wildfire\.wf\.Settings 界面
+      定制与 mapkeys，PTC 官方 Help A 级）、
+      %APPDATA%\DassaultSystemes（CATIA/
+      3DEXPERIENCE CATSettings 用户偏好与定制，
+      Dassault 官方社区 A 级）与
+      %APPDATA%\Bricsys（BricsCAD 各版
+      RoamableRootFolder 定制/绘图样式/支持
+      文件，Bricsys 官方 Help A 级）本身三面
+      零覆盖——卸载递归删连带删设置、定制与
+      支持文件，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SOLIDWORKS') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PTC') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DassaultSystemes') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bricsys') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

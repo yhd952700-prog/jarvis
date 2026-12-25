@@ -2441,11 +2441,12 @@ def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, in
 @router.get("/notifications")
 def get_notifications(request: Request, only_unacked: bool = Query(False),
                       context=Depends(_principal)) -> Dict[str, Any]:
-    return {"notifications": list_notices(
-                context.principal, only_unacked=only_unacked,
-                is_root=bool(context.is_root)),
-            "counts": todo_counts(context, request),
-            "note": "只推三类：做完了 / 卡住了 / 要他拍板；过程流水不推。"}
+    return {
+        "notifications": list_notices(
+            context.principal, only_unacked=only_unacked,
+            is_root=bool(context.is_root)),
+        "counts": todo_counts(context, request),
+        "note": "只推三类：做完了 / 卡住了 / 要他拍板；过程流水不推。"}
 
 
 @router.post("/notifications")

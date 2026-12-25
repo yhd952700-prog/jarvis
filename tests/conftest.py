@@ -5319,6 +5319,52 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _life_health_remind_ts_core(monkeypatch):
+    """Life health remind judgement sole authority
+    is the TS core (dual295 A): inject the
+    explicit resident test transport so health
+    remind tests judge through
+    sidecar/src/life-health-remind-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own injection
+    points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.life_health_remind_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _supplier_compare_ts_core(monkeypatch):
+    """Supplier compare judgement sole authority
+    is the TS core (dual294 A): inject the
+    explicit resident test transport so supplier
+    compare tests judge through
+    sidecar/src/supplier-compare-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own injection
+    points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.supplier_compare_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _intel_report_ts_core(monkeypatch):
     """Intel report judgement sole authority
     is the TS core (dual293 A): inject the

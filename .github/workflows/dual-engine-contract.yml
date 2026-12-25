@@ -86,6 +86,8 @@ on:
       - "src/kernels/_registry.py"
       - "src/gateway/kernels.py"
       - "src/gateway/events.py"
+      - "src/life/health_remind.py"
+      - "src/ai/supplier_compare.py"
       - "src/intel/report.py"
       - "src/model_gateway/model_registry.py"
       - "src/ai/distill.py"
@@ -448,6 +450,8 @@ on:
       - "src/kernels/_registry.py"
       - "src/gateway/kernels.py"
       - "src/gateway/events.py"
+      - "src/life/health_remind.py"
+      - "src/ai/supplier_compare.py"
       - "src/intel/report.py"
       - "src/model_gateway/model_registry.py"
       - "src/ai/distill.py"
@@ -1021,6 +1025,8 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_life_health_remind.py \
+            tests/test_dual_engine_supplier_compare.py \
             tests/test_dual_engine_intel_report.py \
             tests/test_dual_engine_model_registry.py \
             tests/test_dual_engine_ai_distill_retrieval.py \

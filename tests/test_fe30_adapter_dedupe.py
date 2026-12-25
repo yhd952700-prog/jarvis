@@ -184,8 +184,10 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-cf-b +2 = 642（ownerSummary/listWorkflowApprovals，
     # 见模块头登记）。
     # ci-cj +1 = 643（takeoverTask 顶层定义，见模块头登记）。
-    assert len(defs) == 643, len(defs)
-    assert len({name for _, name, _ in defs}) == 643
+    # ci-cx +46 = 689 (first16/security6/stock16 顶层定义,
+    # 见 test_value_keys 登记; 无重名)。
+    assert len(defs) == 689, len(defs)
+    assert len({name for _, name, _ in defs}) == 689
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -325,7 +327,13 @@ def test_value_keys_exactly_six_and_counts_held():
     # takeoverTaskF 同端点双通道——顶层为任务详情直达、F 为
     # 任务台账管理动作, 均真调用不删; census /takeover 2->3、
     # /v1/tasks/ 12->13 已在 fe30 登记)。零引用仍 15。
-    assert len(keys) == 924 and len(set(keys)) == 924
+    # ci-cx 登记 (2026-12-24, CI run 51760232528 shard6):
+    # first16/security6/stock16 等批次宿主真接 +42 键 = 966
+    # (CI 基线 35776590 实测 951, 其后 security6/stock16 再 +15;
+    # first16 重复导出 listSupportTickets/closeSupportTicket
+    # 两键已删重, 单导出保留)。零引用仍 15, 无新增零引用。
+    # 966 = 606 函数简写 + 356 内联 function + 4 值键。
+    assert len(keys) == 966 and len(set(keys)) == 966
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -347,10 +355,11 @@ def test_value_keys_exactly_six_and_counts_held():
     calls |= set(re.findall(r"\bJarvisAdapter\.([A-Za-z_$][\w$]*)\s*\(", host_all))
     # B28 片C 实测 901；ci-cf-b +2 = 903；ci-cj takeoverTask
     # 宿主 onTakeover 真调用 +1 = 904。
-    assert calls <= set(keys) and len(calls) == 904
+    # ci-cx 宿主真调用 904 -> 946 (+42 新键均真调用)。
+    assert calls <= set(keys) and len(calls) == 946
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 920  # 924 keys - 4 value keys (ci-cj)
+    assert len(exported) == 962  # 966 keys - 4 value keys (ci-cx)
     # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "gatewayReconnect", "live", "modeReason"]
@@ -387,7 +396,12 @@ def test_literal_subset_pairs_only_registered_three():
     # (/avatar, /curated-memory, /members, /tasks, ...).
     # B28 片C 全量重登记：含内联函数体后实测 19 对（原登记 3 对，
     # 内联通道此前不在审计内）。
+    # ci-cx +2: bizListQuotes/listExternalRequestsI 的
+    # GET /v1/external-requests 字面集是 bizFollowup
+    # (POST .../followup, f16Post 介导) 的真子集, 后缀+
+    # 方法差异化, 非重复通道。共 21 对。
     assert pairs == [
+        ("bizListQuotes", "bizFollowup"),
         ("deleteEmployee", "deleteBotAvatar"),
         ("deleteEmployee", "deleteBotMemory"),
         ("deleteEmployee", "removeCuratedMemory"),
@@ -404,6 +418,7 @@ def test_literal_subset_pairs_only_registered_three():
         ("getTask", "listTaskStepsF"),
         ("getTeamMemberTask", "getTeamMemberTaskArtifact"),
         ("getTeamTask", "listTeamTaskEvents"),
+        ("listExternalRequestsI", "bizFollowup"),
         ("revokePairedDevice", "unbindDeviceEmployee"),
         ("updateCatalogModel", "setCatalogLimits"),
         ("updateEmployee", "patchCuratedMemory"),
@@ -479,37 +494,50 @@ def test_duplicate_path_literal_census_registered():
     # B28 片C 全量重登记（2026-12-23 同步后实测 174 条重复
     # 字面；片A 报 ui2-clean 173、旧登记约 65 均已漂移）。
     # 旧 connection-center 字面零命中。
+    # ci-cx 登记 174 -> 189 条: first16/security6/stock16
+    # 新通道字面 (/v1/biz 前缀 20、contracts/social-drafts/
+    # playlists/tracks/sessions/hardware-keys 等 GET 列表 vs
+    # POST 创建同路径、/v1/support/tickets GET 列表 vs POST
+    # 建单、external-requests price/followup 双通道、
+    # code-graph/status 与 chaos-drill/last 顶层+I 内联双
+    # 通道均宿主真调用, takeover 先例登记不删; /cancel、
+    # / 与 external-requests 计数随新通道增长)。逐条差异化
+    # 已核, 无同方法同路径别名新增 (fe29 同签名组登记)。
     assert census == {
-        "/": 13, "/ack": 3, "/api/v2/agents/": 10,
+        "/": 14, "/ack": 3, "/api/v2/agents/": 10,
         "/api/v2/model-hub/auto-pick/settings": 2, "/api/v2/model-hub/catalog": 2, "/api/v2/model-hub/catalog/": 7,
         "/api/v2/model-hub/global-default": 2, "/api/v2/model-hub/providers": 2, "/api/v2/model-hub/providers/": 9,
         "/api/v2/permissions/global-default": 2, "/api/v2/permissions/policies": 2, "/api/v2/permissions/policies/": 2,
         "/apply": 2, "/approval-policy": 2, "/approvals": 2,
         "/approve": 9, "/archive": 4, "/avatar": 3,
-        "/budget": 3, "/cancel": 5, "/close": 3,
+        "/budget": 3, "/cancel": 6, "/close": 3,
         "/complete": 2, "/confirm": 3, "/connect-api-key": 2,
-        "/copy": 2, "/correction-rules": 2, "/curated-memory": 4,
-        "/disable": 6, "/employee-bindings/": 2, "/enable": 6,
-        "/events": 2, "/execute": 3, "/export": 4,
+        "/contracts": 2, "/copy": 2, "/correction-rules": 2,
+        "/curated-memory": 4, "/disable": 6, "/employee-bindings/": 2,
+        "/enable": 6, "/events": 2, "/execute": 3,
+        "/export": 4, "/followup": 2, "/hardware-keys": 2,
         "/lead": 2, "/members": 5, "/members/": 4,
         "/memory": 2, "/model": 4, "/model-binding": 2,
         "/models": 2, "/oauth/start": 2, "/pause": 3,
-        "/permission-profile": 2, "/records": 2, "/reject": 8,
+        "/permission-profile": 2, "/playlists": 2, "/playlists/": 2,
+        "/price": 2, "/records": 2, "/reject": 8,
         "/resolve": 2, "/restore": 4, "/resume": 3,
         "/revoke": 6, "/rollback": 2, "/run": 4,
-        "/runs": 2, "/status": 2, "/stop": 2,
+        "/runs": 2, "/sessions": 2, "/social-drafts": 2,
+        "/social-drafts/": 2, "/status": 2, "/stop": 2,
         "/subtasks/": 2, "/takeover": 3, "/tasks/": 2,
-        "/terminal/sessions/": 3, "/test": 2, "/use-requests": 2,
-        "/v1/a2a/notifications": 2, "/v1/a2a/notifications/": 2, "/v1/a2a/settings": 2,
-        "/v1/accounts/delete-my-data": 2, "/v1/approvals-center/": 2, "/v1/approvals/": 4,
-        "/v1/briefing/broadcast/": 2, "/v1/calendar/events": 2, "/v1/channels/": 5,
-        "/v1/chat/history?session_id=": 3, "/v1/chat/sessions/": 5, "/v1/companies": 2,
+        "/terminal/sessions/": 3, "/test": 2, "/tracks": 2,
+        "/use-requests": 2, "/v1/a2a/notifications": 2, "/v1/a2a/notifications/": 2,
+        "/v1/a2a/settings": 2, "/v1/accounts/delete-my-data": 2, "/v1/approvals-center/": 2,
+        "/v1/approvals/": 4, "/v1/biz": 20, "/v1/briefing/broadcast/": 2,
+        "/v1/calendar/events": 2, "/v1/channels/": 5, "/v1/chat/history?session_id=": 3,
+        "/v1/chat/sessions/": 5, "/v1/code-graph/status": 2, "/v1/companies": 2,
         "/v1/companies/": 7, "/v1/company-spaces/": 8, "/v1/connect-apps/accounts": 5,
         "/v1/connect-apps/accounts/": 16, "/v1/connect-apps/catalog": 2, "/v1/connect-apps/exceptions/": 2,
         "/v1/connections/gmail/drafts/": 2, "/v1/cross-device/devices/": 3, "/v1/desktop-control/bots/": 3,
         "/v1/desktop-control/sessions/": 5, "/v1/employees/": 18, "/v1/employees/correction-rules/global": 2,
         "/v1/evidence/runs": 2, "/v1/external-plugins": 2, "/v1/external-plugins/": 5,
-        "/v1/external-requests": 2, "/v1/external-requests/": 4, "/v1/files": 2,
+        "/v1/external-requests": 4, "/v1/external-requests/": 5, "/v1/files": 2,
         "/v1/files/trash/": 2, "/v1/files/upload": 2, "/v1/gate-approvals/": 3,
         "/v1/goals": 2, "/v1/goals/": 3, "/v1/kernels/": 2,
         "/v1/knowledge/documents/": 2, "/v1/knowledge/enterprise/categories": 2, "/v1/knowledge/enterprise/categories/": 2,
@@ -517,17 +545,18 @@ def test_duplicate_path_literal_census_registered():
         "/v1/knowledge/ingest/jobs/": 2, "/v1/ledger/expenses": 2, "/v1/mcp/servers": 2,
         "/v1/mcp/servers/": 6, "/v1/meetings/": 3, "/v1/memory/custody": 2,
         "/v1/memory/entries": 2, "/v1/memory/entries/": 2, "/v1/network/research": 2,
-        "/v1/ops/bots/": 3, "/v1/org/assignments/": 2, "/v1/org/nodes/": 7,
-        "/v1/org/templates": 2, "/v1/org/templates/": 9, "/v1/org/versions/": 2,
-        "/v1/owner/host-command/allowlist": 2, "/v1/owner/net-guard/allowlist": 3, "/v1/plans": 2,
-        "/v1/plans/": 9, "/v1/policy/authority-mode": 2, "/v1/policy/host-command-confirmation": 2,
-        "/v1/profile": 3, "/v1/profile/pending/": 2, "/v1/projects": 2,
-        "/v1/projects/": 4, "/v1/push/subscriptions": 2, "/v1/reminders": 2,
-        "/v1/reminders/": 2, "/v1/reminders/deliveries/": 2, "/v1/routines": 2,
-        "/v1/routines/": 7, "/v1/scheduler/jobs/": 2, "/v1/selfmod/proposals/": 6,
-        "/v1/sessions/search?q=": 2, "/v1/settings/logs": 2, "/v1/skills": 2,
-        "/v1/skills/": 13, "/v1/skills/approvals/": 3, "/v1/spaces": 2,
-        "/v1/spaces/": 7, "/v1/support/tickets/": 3, "/v1/tasks/": 13,
+        "/v1/ops/bots/": 3, "/v1/ops/chaos-drill/last": 2, "/v1/org/assignments/": 2,
+        "/v1/org/nodes/": 7, "/v1/org/templates": 2, "/v1/org/templates/": 9,
+        "/v1/org/versions/": 2, "/v1/owner/host-command/allowlist": 2, "/v1/owner/net-guard/allowlist": 3,
+        "/v1/plans": 2, "/v1/plans/": 9, "/v1/policy/authority-mode": 2,
+        "/v1/policy/host-command-confirmation": 2, "/v1/profile": 3, "/v1/profile/pending/": 2,
+        "/v1/projects": 2, "/v1/projects/": 4, "/v1/push/subscriptions": 2,
+        "/v1/reminders": 2, "/v1/reminders/": 2, "/v1/reminders/deliveries/": 2,
+        "/v1/routines": 2, "/v1/routines/": 7, "/v1/scheduler/jobs/": 2,
+        "/v1/security": 2, "/v1/selfmod/proposals/": 6, "/v1/sessions/search?q=": 2,
+        "/v1/settings/logs": 2, "/v1/skills": 2, "/v1/skills/": 13,
+        "/v1/skills/approvals/": 3, "/v1/spaces": 2, "/v1/spaces/": 7,
+        "/v1/support/tickets": 2, "/v1/support/tickets/": 3, "/v1/tasks/": 13,
         "/v1/teach/drafts/": 4, "/v1/teach/recordings/": 3, "/v1/team/members": 2,
         "/v1/team/members/": 3, "/v1/team/members/tasks/": 5, "/v1/team/tasks": 2,
         "/v1/team/tasks/": 3, "/v1/tech-cluster/uploads/ledger/": 2, "/v1/threads/": 2,

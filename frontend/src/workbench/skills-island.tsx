@@ -11,6 +11,7 @@
 // owner-only, demo mode labelled local. No HTML-string channel, no
 // component-local style.
 import React, { useRef, useState } from "react";
+import { COPY } from "./copy";
 import { useFocusTrap } from "./a11y";
 import { FormSelect, FormSwitch } from "./form-island";
 import { createRoot } from "react-dom/client";
@@ -91,6 +92,7 @@ export type SkillsModal =
   | { kind: "mcp-delete"; name: string };
 export interface SkillsBridge {
   onTab(tab: string): void; onSearch(q: string): void;
+  onGoApps?: () => void;
   onSkillDetail(name: string): void; onToolDetail(name: string): void;
   onSkillAdd(): void; onSkillEnable(id: string): void;
   onSkillDisable(id: string): void; onSkillTest(id: string): void;
@@ -312,16 +314,18 @@ function SkillsPage({ snap, bridge }:
   const [q, setQ] = useState(snap.q);
   const [libStats, setLibStats] = useState("");
   return (<>
-    {snap.tab !== "skills" ? (
-      <div className="jc-card-acts jc-mb">
-        {[["tools", "聊天工具"], ["mcp", "外部工具接口"]].map((t) => (
-          <button key={t[0]}
-            className={"chip" + (snap.tab === t[0] ? " on" : "")}
-            aria-pressed={snap.tab === t[0]}
-            onClick={() => bridge.onTab(t[0])}>{t[1]}</button>
-        ))}
-      </div>
-    ) : null}
+    <div className="jc-card-acts jc-mb" role="tablist" aria-label="能力中心">
+      <button type="button" role="tab" aria-selected={false}
+        className="chip" onClick={() => bridge.onGoApps?.()}>连接应用</button>
+      {[["skills", "技能"], ["tools", "聊天工具"],
+        ["mcp", "外部工具接口"]].map((t) => (
+        <button key={t[0]} type="button" role="tab"
+          aria-selected={snap.tab === t[0]}
+          className={"chip" + (snap.tab === t[0] ? " on" : "")}
+          aria-pressed={snap.tab === t[0]}
+          onClick={() => bridge.onTab(t[0])}>{t[1]}</button>
+      ))}
+    </div>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
     {snap.tab === "skills" && snap.drafts
       ? <Drafts d={snap.drafts} bridge={bridge} /> : null}
@@ -510,7 +514,7 @@ function SkillsPage({ snap, bridge }:
         <p className="sub jc-card-sub">{snap.live
           ? "外部插件与 MCP 管理入口暂未接通。"
           : "还没连接后端：外部插件与 MCP 状态连接后在这里显示，不显示假数据。"}</p>
-        <span className="chip">未连接</span>
+        <span className="chip">{COPY.unconnected}</span>
       </div>
     )}
     {snap.live && bridge.onGAction ? (
@@ -523,7 +527,7 @@ function SkillsPage({ snap, bridge }:
         <p className="sub jc-card-sub">{snap.live
           ? "技能库管理入口暂未接通。"
           : "还没连接后端：技能库状态连接后在这里显示，不显示假数据。"}</p>
-        <span className="chip">未连接</span>
+        <span className="chip">{COPY.unconnected}</span>
       </div>
     )}
   </>);

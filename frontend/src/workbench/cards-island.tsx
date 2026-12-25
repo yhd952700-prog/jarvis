@@ -779,7 +779,7 @@ function OwnQuickCard({ snap, bridge }: { snap: OwnQuickSnapshot; bridge: CardBr
     <div className="set-card">
       <div className="set-line jc-wrap">
         <div>
-          <b>后端保险库条目</b>
+          <b>保险库条目</b>
           <span>新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）</span>
         </div>
         <div className="set-ctl set-ctl-grid">

@@ -8,7 +8,7 @@
 
 | ID | Kind | From→To | Destructive | Reversible | Summary |
 |---|---|---|---|---|---|
-| alembic-001-007 | schema | 0.1.0→1.0.0 | False | True | Alembic chain 001..007 (app tables, workflow steps, runtime baseline, task due date); upgrade head only |
+| alembic-001-008 | schema | 0.1.0→1.0.0 | False | True | Alembic chain 001..008 (app tables, workflow steps, runtime baseline, task due date, usage space columns); upgrade head only |
 | data-schema-marker-v2 | schema | 0.1.0→0.1.2 | False | False | data-schema.json marker v2; older code refuses newer data unless --allow-data-downgrade is explicit |
 | credential-dpapi-wrap | credential | 0.1.1→0.1.2 | True | False | integrity.key / model_config.key / app.env secrets wrapped (JARVIS-DPAPI-1:); legacy plaintext read would silently fail |
 | audit-hmac-chain | schema | 0.1.1→0.1.2 | False | False | audit chain alg hmac-sha256; old verifier fails loudly |
@@ -30,7 +30,7 @@
 | plugin | plugin discovery + surface (t2/t3) | partial | 1.0.0 | discovery/surface wired; third-party plugin compat window not yet frozen for 2.0 | src/gateway/plugin_migration.py |
 | connector | Connect Apps centre (96 apps) | partial | 2.0.0 | three-level permission fail-closed; real OAuth per-app verification pending Hughes credentials | docs (Connect Apps centre, 2026-12-17) |
 | provider | Model Hub provider adapters | partial | 2.0.0 | extensible adapter, dynamic model discovery; DeepSeek live verified, Claude/GPT/Gemini keys pending Hughes | JOURNAL-deepseek-live-20261217.md |
-| db | SQLite + alembic 001-007, data-schema v2 | verified | 0.1.2 | upgrade head + backup/verify/restore drill; downgrade refused without explicit flag | alembic/versions, src/upgrade/dataversion.py |
+| db | SQLite + alembic 001-008, data-schema v2 | verified | 0.1.2 | upgrade head + backup/verify/restore drill; downgrade refused without explicit flag | alembic/versions, src/upgrade/dataversion.py |
 | api | OpenAPI surface + deprecation register | partial | 1.0.0 | 196 candidates observed, none deleted; removal only via registered MAJOR migration | API-DEPRECATION-REGISTER.md, openapi.yaml |
 | config | program/data separation, app.env | partial | 0.1.2 | secrets wrapped from 0.1.2; data dir outside installer-overwritten tree | src/upgrade/compat.py |
 | credential | DPAPI-wrapped keys, vault_ref | partial | 0.1.2 | machine-bound wrap; vault gated by Hughes approval bound to item+Space; legacy downgrade path in compat.py | src/upgrade/keyformat.py |

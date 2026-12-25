@@ -162,8 +162,13 @@ def test_adapter_keys_unique_and_zero_call_none():
     # takeoverTaskF 同端点双通道——顶层为任务详情直达、F 为
     # 任务台账管理动作, 均真调用不删; census /takeover 2->3、
     # /v1/tasks/ 12->13 已在 fe30 登记)。零引用仍 15。
-    assert len(keys) == 924, len(keys)
-    assert len(set(keys)) == 924
+    # ci-cx 登记 (2026-12-24, CI run 51760232528 shard6):
+    # first16/security6/stock16 等批次宿主真接 +42 键 = 966
+    # (CI 基线 35776590 实测 951, 其后 security6/stock16 再 +15;
+    # first16 重复导出 listSupportTickets/closeSupportTicket
+    # 两键已删重, 单导出保留)。零引用仍 15, 无新增零引用。
+    assert len(keys) == 966, len(keys)
+    assert len(set(keys)) == 966
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys

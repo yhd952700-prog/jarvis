@@ -7473,13 +7473,75 @@ class SidecarSupervisor:
                 # caller that already stopped the loop
                 # owns the sweep behind it.
                 # BaseException propagates.
+                # Held-candidate confirm (294B): the
+                # 260B confirm still judged the loop
+                # root alone -- first read and confirm
+                # read back to back -- without ever
+                # judging the held registry candidates
+                # around it, so a live setsid
+                # descendant registering in the root's
+                # captured set while a held candidate
+                # was being judged by the surrounding
+                # landing landed after the exit confirm
+                # had answered clean and before the
+                # loop retired; nobody then captured
+                # that descendant's own subtree while
+                # its ppid chain existed (the
+                # 263B-293B held shape). Audit of the
+                # same ring: kill-child (261B) is a
+                # separate surface with its own
+                # candidates, not this loop. The exit
+                # gate therefore takes the first
+                # verdict on the root and every held
+                # registry candidate before confirming
+                # any clean one, and the confirm
+                # re-judges every clean held candidate
+                # with the root last, on the same
+                # terms: a proven live late descendant
+                # keeps the loop capturing (capture
+                # records, never kills, so a serving
+                # sibling is never touched), standing
+                # held candidates stay registered in
+                # registry order for their own reap /
+                # prune and never wedge the loop or
+                # get signalled here, a failed held
+                # confirm verdict is doubt on the 176B
+                # terms and likewise never wedges, and
+                # a dead or reused-pid late entry
+                # doubts nothing, so a truly dead tree
+                # still retires the loop and an
+                # innocent reused pid is never
+                # signalled. The stop fence is
+                # re-checked after the held confirm: a
+                # caller that already stopped the loop
+                # owns the sweep behind it. A
+                # BaseException propagates with the
+                # registry untouched.
                 try:
                     root_dead = proc.poll() is not None and (
                         not until_stopped
                         or not cls._process_group_alive(proc))
                     if root_dead and until_stopped \
                             and not stop.is_set():
-                        root_dead = not (
+                        with self._lock:
+                            registry = [self._child,
+                                        *self._survivors]
+                        held: list[_Child] = []
+                        seen: set[int] = set()
+                        for candidate in registry:
+                            if candidate is None \
+                                    or candidate.proc is proc \
+                                    or id(candidate) in seen:
+                                continue
+                            seen.add(id(candidate))
+                            held.append(candidate)
+                        clean = [
+                            candidate for candidate in held
+                            if not self._survivor_standing(
+                                candidate)]
+                        for candidate in clean:
+                            self._survivor_standing(candidate)
+                        root_dead = stop.is_set() or not (
                             cls._process_group_alive(proc))
                 except Exception:
                     logger.exception(
@@ -10451,6 +10513,78 @@ class SidecarSupervisor:
                 proc.stdin.close()
         except OSError:
             pass
+
+        def kill_standing() -> bool:
+            # Held-candidate confirm (295B): the
+            # 261B confirm below still judged the
+            # kill target alone -- first read and
+            # confirm read back to back at the
+            # sweep gate and again at the terminal
+            # verdict -- without ever judging the
+            # held registry candidates around it,
+            # so a live setsid descendant
+            # registering in the target's captured
+            # set while a held candidate was being
+            # judged by the surrounding landing
+            # landed after the kill confirm had
+            # answered clean and before the kill
+            # landed; the sweep was skipped (or
+            # the terminal verdict reported
+            # killed), nobody signalled that
+            # descendant in this pass and the
+            # caller could clear the child beside
+            # it (the 263B-294B held shape). Audit
+            # of the same ring: status orphaned
+            # list (262B) is a separate surface
+            # with its own candidates, not this
+            # kill. The kill therefore takes the
+            # first verdict on the target and
+            # every held registry candidate before
+            # confirming any clean one, and the
+            # confirm re-judges every clean held
+            # candidate with the target last, on
+            # the same terms at the sweep gate and
+            # the terminal verdict: a proven live
+            # late descendant enters the SIGKILL
+            # sweep and is killed in this same
+            # pass (identity-verified captured
+            # set only, so a serving sibling is
+            # never touched), standing held
+            # candidates stay registered in
+            # registry order for their own reap /
+            # prune and never wedge the kill or
+            # get signalled here, a failed held
+            # confirm verdict is doubt on the
+            # 176B terms and likewise never
+            # wedges, and a dead or reused-pid
+            # late entry doubts nothing, so a
+            # truly dead tree still reports killed
+            # and an innocent reused pid is never
+            # signalled. A BaseException
+            # propagates with the registry
+            # untouched.
+            if self._process_group_standing(proc):
+                return True
+            with self._lock:
+                registry = [self._child,
+                            *self._survivors]
+            held: list[_Child] = []
+            seen: set[int] = set()
+            for candidate in registry:
+                if candidate is None \
+                        or candidate is child \
+                        or id(candidate) in seen:
+                    continue
+                seen.add(id(candidate))
+                held.append(candidate)
+            clean = [
+                candidate for candidate in held
+                if not self._survivor_standing(
+                    candidate)]
+            for candidate in clean:
+                self._survivor_standing(candidate)
+            return self._process_group_standing(proc)
+
         # Clean-candidate confirm (261B): 212B-260B
         # confirmed the group, signal pre-pin,
         # capture-success, descendant verdict,
@@ -10509,8 +10643,7 @@ class SidecarSupervisor:
         # reports killed and an innocent reused pid
         # is never signalled. BaseException
         # propagates.
-        if (self._process_group_standing(proc)
-                or self._process_group_standing(proc)):
+        if kill_standing():
             # Whole group, not just the child: grandchildren the
             # sidecar spawned must not survive the kill as orphans.
             self._signal_process_group(proc, _SIGKILL)
@@ -10521,8 +10654,7 @@ class SidecarSupervisor:
                         "shutdown_reap_tick", None)):
                 logger.error(
                     "sidecar pid=%s did not die after kill", proc.pid)
-        return not self._process_group_standing(proc) \
-            and not self._process_group_standing(proc)
+        return not kill_standing()
 
     # -- survivor reaping / bounded health (29B) ----------------------
 

@@ -67,12 +67,13 @@ class MigrationEntry:
 
 
 #: Registered migrations that exist in the tree today (evidence-based:
-#: alembic/versions 001-007, dataversion DATA_SCHEMA_VERSION=2,
+#: alembic/versions 001-008, dataversion DATA_SCHEMA_VERSION=2,
 #: compat COMPONENT_MIN_BUILD=0.1.2, keyformat DPAPI wrap, audit HMAC).
 REGISTRY: tuple[MigrationEntry, ...] = (
-    MigrationEntry("alembic-001-007", MigrationKind.SCHEMA, "0.1.0", "1.0.0",
-                   "Alembic chain 001..007 (app tables, workflow steps, "
-                   "runtime baseline, task due date); upgrade head only"),
+    MigrationEntry("alembic-001-008", MigrationKind.SCHEMA, "0.1.0", "1.0.0",
+                   "Alembic chain 001..008 (app tables, workflow steps, "
+                   "runtime baseline, task due date, usage space "
+                   "columns); upgrade head only"),
     MigrationEntry("data-schema-marker-v2", MigrationKind.SCHEMA, "0.1.0", "0.1.2",
                    "data-schema.json marker v2; older code refuses newer data "
                    "unless --allow-data-downgrade is explicit",

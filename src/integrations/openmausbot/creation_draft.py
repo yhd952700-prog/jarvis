@@ -43,6 +43,7 @@ back. Avatar mascot family 01-14 only. Flag default ON.
 from __future__ import annotations
 
 import copy
+import math
 import os
 import threading
 import uuid
@@ -56,6 +57,8 @@ ADVANCED_KEYS = frozenset({
     "department", "parent_agent_id", "provider_model_id",
     "backup_model_id", "skill_ids", "permission_profile_id",
     "approval_policy_id", "collaboration_role", "memory_scope", "position",
+    "monthly_usage_limit", "collaboration_mode", "plugins_enabled",
+    "mcp_enabled",
 })
 _PROFILE_KEYS = frozenset({"name", "duty", "avatar_id"}) | ADVANCED_KEYS
 _CONSENT_KEYS = frozenset({"acknowledgeLocalAuto", "acknowledgePeerScope"})
@@ -162,9 +165,23 @@ def _validate_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError(f"name must be at most {NAME_MAX_CHARS} characters")
     if "avatar_id" in cleaned:
         cleaned["avatar_id"] = normalize_avatar_id(cleaned["avatar_id"])
-    for key in ADVANCED_KEYS - {"skill_ids"}:
+    for key in ADVANCED_KEYS - {"skill_ids", "monthly_usage_limit",
+                                "plugins_enabled", "mcp_enabled"}:
         if key in cleaned and cleaned[key] is not None and not isinstance(cleaned[key], str):
             raise ValueError(f"{key} must be a string reference")
+    if cleaned.get("monthly_usage_limit") is not None:
+        v = cleaned["monthly_usage_limit"]
+        if (isinstance(v, bool) or not isinstance(v, (int, float))
+                or not math.isfinite(v) or v < 0):
+            raise ValueError("monthly_usage_limit must be a number >= 0")
+    for key in ("plugins_enabled", "mcp_enabled"):
+        if key in cleaned and cleaned[key] is not None \
+                and not isinstance(cleaned[key], bool):
+            raise ValueError(f"{key} must be a boolean")
+    if cleaned.get("collaboration_mode") not in (
+            None, "", "same_space", "selected", "none"):
+        raise ValueError(
+            "collaboration_mode must be same_space, selected or none")
     if cleaned.get("collaboration_role") not in (None, "", "chief", "lead", "member"):
         raise ValueError("collaboration_role must be chief, lead or member")
     if cleaned.get("memory_scope") not in (None, "", "private", "department", "global"):

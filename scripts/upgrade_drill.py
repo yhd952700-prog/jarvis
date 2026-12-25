@@ -18,7 +18,7 @@ Repeatable, parameterised drill:
      (file manifest hashes, revision, integrity, sentinel rows).
 
 Old-form provenance: the 0.6.0 release tree (YHD-release2) ships the same
-alembic chain 001..007 as this tree, so "old form" here means the same chain
+alembic chain 001..008 as this tree, so "old form" here means the same chain
 stopped at the previous revision -- i.e. exactly the state a 0.6.0 user who
 has not yet received the newest revision is in. Sentinel values use the
 DRILL- prefix so they can never be confused with real user data.

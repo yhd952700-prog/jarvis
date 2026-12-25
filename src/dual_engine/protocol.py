@@ -460,6 +460,8 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "skill.library": _op_method(1),
     "data.market_intel": _op_method(1),
     "security.phishing": _op_method(1),
+    "health.remind": _op_method(1),
+    "supplier.compare": _op_method(1),
     "intel.report": _op_method(1),
     "model.registry": _op_method(1),
     "ai.distill_retrieval": _op_method(1),

@@ -3426,6 +3426,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/life/health_remind.py Python judgement deleted (space gate, kind whitelist, HH:MM time shape with dedupe/sort, weekday dedupe/sort/range, label gate with truncation limit, day gate with weekday computation, due selection with time ordering, ack existence/dedupe, list/delete Space selection with counts); Python probes only (str/strip, int conversion, equality/truthiness booleans, time shape components, date components), space/label/id and day/time text never cross IPC, JSON IO/lock/uuid stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-life-health-remind-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS life health remind judgement preserved (equality/truthiness/time-shape/date-component probes, space/label/id and day/time text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/life-health-remind-judgement.ts (IPC health.remind; Python adapter src/dual_engine/life_health_remind_judgement.py + src/life/health_remind.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-life-health-remind-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/supplier_compare.py Python judgement deleted (Space/label gates, Decimal amount validation and positivity, moq/lead floors, currency fallback/truncation, supplier truncation, same Space+SKU+supplier overwrite selection, list filtering and sku/supplier ordering, compare qty gate, landed/total quantisation ROUND_HALF_UP, moq eligibility, eligible-first landed/lead ranking and best selection); Python probes only (str/strip, int conversion, equality tokens, ordering ranks, dict access), Space/sku/supplier text never cross IPC, amount decimal text is a numeric fact, file IO/lock/clocks/uuid stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-supplier-compare-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS intel report judgement preserved (truthiness/status-equality/dict/equality-token probes, repo url/name/url/report text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/supplier-compare-judgement.ts (IPC supplier.compare; Python adapter src/dual_engine/supplier_compare_judgement.py + src/ai/supplier_compare.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-supplier-compare-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/intel/report.py Python judgement deleted (candidate status counts and label/fallback selection, licence allowed display, advisory ecosystem/package and queried-empty branches, version-change fallback chains, capability-gap relevance filtering and four-state labels, adoptable/rejected partitioning, unfetched three-source de-duplication order, provenance history branches, empty-section branches and report stamp truncation; file writing/clocks retained in Python); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

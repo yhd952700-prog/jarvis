@@ -64,6 +64,29 @@ class HardwareKeyRegistry:
         rec["revoked"] = True
         return True
 
+    def snapshot(self) -> list[dict[str, Any]]:
+        """可落盘快照（只含公钥指纹台账，无私钥材料）。"""
+        return [dict(v) for v in self._keys.values()]
+
+    @classmethod
+    def restore(cls, rows: Any) -> "HardwareKeyRegistry":
+        reg = cls()
+        if isinstance(rows, list):
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                sp, cid = row.get("space_id"), row.get("credential_id")
+                fp = str(row.get("public_key_fingerprint") or "")
+                if not sp or not cid or "PRIVATE KEY" in fp \
+                        or len(fp) < 32:
+                    continue
+                reg._keys[(str(sp), str(cid))] = {
+                    "space_id": str(sp), "credential_id": str(cid),
+                    "public_key_fingerprint": fp,
+                    "label": str(row.get("label") or ""),
+                    "revoked": row.get("revoked") is True}
+        return reg
+
 
 # ---------------------------------------------------------------- 零信任
 def zero_trust_check(ctx: Any, *, max_token_age_seconds: int = 900) -> dict[str, Any]:
@@ -256,3 +279,48 @@ class SessionRegistry:
                 rec["revoked"] = True
                 n += 1
         return n
+
+    def summary(self, space_id: str) -> list[dict[str, Any]]:
+        """本 Space 会话元数据（绝不回会话 ID 或其哈希）。"""
+        return [{"subject": r["subject"],
+                 "created_at": r["created_at"],
+                 "last_seen_at": r["last_seen_at"],
+                 "revoked": r["revoked"]}
+                for r in self._sessions.values()
+                if r["space_id"] == space_id]
+
+    def snapshot(self) -> dict[str, Any]:
+        """可落盘快照：键为会话 ID 的 sha256 哈希，无明文会话 ID。"""
+        return {"idle_timeout_seconds": self._idle,
+                "absolute_timeout_seconds": self._absolute,
+                "sessions": {h: dict(r)
+                             for h, r in self._sessions.items()}}
+
+    @classmethod
+    def restore(cls, snap: Any) -> "SessionRegistry":
+        if not isinstance(snap, dict):
+            return cls()
+        idle = snap.get("idle_timeout_seconds")
+        absolute = snap.get("absolute_timeout_seconds")
+        reg = cls(
+            idle_timeout_seconds=idle if isinstance(idle, int)
+            and 60 <= idle <= 3600 else 1800,
+            absolute_timeout_seconds=absolute if isinstance(absolute, int)
+            and 3600 <= absolute <= 86400 else 43200)
+        rows = snap.get("sessions")
+        if isinstance(rows, dict):
+            for h, r in rows.items():
+                if not isinstance(r, dict) or not r.get("space_id") \
+                        or not r.get("subject"):
+                    continue
+                if not isinstance(r.get("created_at"), (int, float)) \
+                        or not isinstance(r.get("last_seen_at"),
+                                          (int, float)):
+                    continue
+                reg._sessions[str(h)] = {
+                    "space_id": str(r["space_id"]),
+                    "subject": str(r["subject"]),
+                    "created_at": float(r["created_at"]),
+                    "last_seen_at": float(r["last_seen_at"]),
+                    "revoked": r.get("revoked") is True}
+        return reg

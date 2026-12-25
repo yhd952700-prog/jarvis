@@ -79,6 +79,98 @@ openapi 契约无 `/music` `/live` `/mixing` `/compose`
 最小权限审计在安全 5 与安全 20 重复，随安全簇已验）；唯一项
 分档随 A/B 落地后协调员终核，本节只写在途口径。
 
+## 安全簇 6 项接通本轮口径（2026-12-24，C 片登记）
+
+首批 16 已落地合并（integration `0a84f95dd`，网关 + 界面 12、
+未建 4 诚实登记）。唯一 102 项中最后 6 项库级 / 判定面通过、
+网关未接通，本轮 A 片接 `/v1/security/*` 网关面、B 片接界面
+入口、C 片登记对账；A/B 在途，只标本轮口径，分档随三片合并后
+协调员终核生效，不提前标完成：
+
+- 判定面过、状态面本轮接通 3：会话注册表
+  `/v1/security/sessions*`（只存 sha256 哈希
+  `stored=sha256_hash_only`，`session_id` 仅创建时返回一次、
+  列表不回显，Space 隔离）；签名验证 HMAC
+  `/v1/security/hmac/sign|verify`（密钥只从保险库按名取
+  `key_source=vault`、`key_echoed=false`，不接受请求传密钥，
+  对称 HMAC 非数字签名证书）；防篡改审计链
+  `/v1/security/audit-chain*`（候选链面，
+  `runtime_audit_trail=false`、`offsite_copy=false`，
+  不冒充运行时审计权威与外部存证，敏感字段 422 不回显）。
+- 库级过、网关本轮接通 3：硬件钥匙账本
+  `/v1/security/hardware-keys*`（只存公钥指纹，
+  `webauthn_ceremony=false`、`private_key_stored=false`，
+  私钥材料 422 不回显，不冒充真 WebAuthn 仪式）；隐私计算
+  预算 `/v1/security/privacy-budget*`（拉普拉斯计数，
+  `formal_guarantee=false` 不冒充形式化保证，小格抑制、
+  预算超支 fail-closed、原始计数不回显）；分级限流
+  `/v1/security/rate-limit/*`（网关进程内令牌桶，
+  `scope=gateway_process`、`distributed=false`、
+  `resets_on_restart=true`，非全局 / 分布式限流）。
+  状态持久化：会话哈希 / 硬件钥匙台账 / 隐私预算 / 审计链落
+  数据目录 JSON（`persistence=data_dir_json`），限流进程内
+  重启清零如实标注；全部 Owner 专属，401/403/404/422 负例
+  与契约一致。
+- 接通后 overview `not_exposed` 不再含 6 项标识
+  （`hardware_key_registry` / `session_registry` /
+  `privacy_budget_dp` / `tiered_rate_limiter` /
+  `hmac_verify_needs_vault_key` / `audit_chain_append`），
+  由守卫锁定，登记与实盘不一致即红。
+- 未建 4 诚实登记不变（短视频 CAP-10 暂缓 / 直播待 Hughes
+  需求 + 账号 / 作曲权重许可未清 / 混音 pedalboard GPL 拒绝），
+  触发条件见上节，不排界面、不建假入口。
+
+计数对账（唯一 102 项）：网关 E2E 76 -> 82、库级未接
+6 -> 0、存量权威 16、未建 4，82 + 0 + 16 + 4 = 102，余 0；
+登记 104 = 102 唯一 + 2 重叠（脱敏 / 最小权限审计）不变。
+守卫：`tests/test_candidate_security6_register_guard.py` 断言
+6 项 `/v1/security/*` 路由存在、overview `not_exposed` 不再含
+6 项、未建 4 无假路由、本节计数口径在位；三片合并后须全过，
+任一项下线 / 改名先更新登记表与守卫再改路由。
+主登记表 `JARVIS-2.0-OPEN-SOURCE-REGISTER.md`（主目录权威）
+同步本轮节，本文件为仓库内镜像，两处同口径。
+
+## 存量权威 16 深 live + 界面入口核查本轮口径（2026-12-24，C 片登记）
+
+基线 integration `762c855d6`（安全簇 6 接通合并后）。唯一 102
+分档现状：网关 82、库级未接 0、存量权威 16、未建 4。存量 16
+此前只做在位核实（技术簇 overview 登记 + 路径实盘，服务器监控
+另 health/metrics 真调用），未深度 live。本轮三片并行：A 深 live
+真调用 16 项（隔离网关/权威路径真执行、负例、真缺陷修后端）、
+B 界面入口核查 + 缺入口补（定版/令牌/双端实拍，未连接诚实）、
+C 登记对账 + 守卫。A/B 在途，本节只标本轮轮次与在途口径，
+不预先冒充已验细节、不提前标完成；逐项结论与分档随 A/B 落地
+后协调员终核生效，终核前存量 16 分档不变。
+
+存量 16 名单与构成（retained 登记 13 + 另 3）：
+
+- 技术簇 overview retained 登记 13：性能调优 / 灾备演练 /
+  离线同步 / 插件沙箱 / 链路追踪 / 混沌测试 / 数据迁移 /
+  消息队列 / 全文搜索 / 向量搜索 / 断点恢复 / 热更新 / 国际化
+  （唯一权威登记在 `src/gateway/tech_cluster_api.py` RETAINED，
+  不在本面重造入口；retained 另含 tus_transport / tech_ops
+  两项已接通面登记，不在存量 16 计数内）。
+- 另 3：代码审查 / 自动测试 / 服务器监控（health/metrics 面，
+  metrics 专用令牌 fail-closed 口径不变）。
+
+计数对账（唯一 102 项）不变：82 + 0 + 16 + 4 = 102，余 0；
+登记 104 = 102 唯一 + 2 重叠（脱敏 / 最小权限审计）不变。
+本轮不改分档：深 live 与界面入口核查的结论只在协调员终核后
+写入登记，任一项结论变化先更新登记表与守卫再改口径。
+
+未建 4 诚实登记不变（短视频 CAP-10 暂缓 / 直播待 Hughes
+需求 + 账号 / 作曲权重许可未清 / 混音 pedalboard GPL 拒绝），
+触发条件见首批 16 节逐项，不排界面、不建假入口，本轮不动。
+
+守卫：`tests/test_candidate_stock16_register_guard.py` 断言
+计数式不漂移、retained 13 逐项登记且 authority 非空、retained
+多出项恰好 tus_transport/tech_ops、服务器监控面 `/v1/metrics`
+在 openapi 契约中、未建 4 无假路由且触发条件登记在位、本节
+16 项名单与在途口径在位；任一项下线/改名/分档变化，先更新
+登记表与守卫再改代码。主登记表
+`JARVIS-2.0-OPEN-SOURCE-REGISTER.md`（主目录权威）同步本轮节，
+本文件为仓库内镜像，两处同口径。
+
 ## 纪律
 
 - 一职责一权威，存量权威保留，后端薄切片不重造。

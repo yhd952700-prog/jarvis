@@ -147,8 +147,13 @@ def test_host_properties_exactly_equal_exported_keys():
     # takeoverTaskF 同端点双通道——顶层为任务详情直达、F 为
     # 任务台账管理动作, 均真调用不删; census /takeover 2->3、
     # /v1/tasks/ 12->13 已在 fe30 登记)。零引用仍 15。
-    assert len(keys) == 924, len(keys)
-    assert len(set(keys)) == 924
+    # ci-cx 登记 (2026-12-24, CI run 51760232528 shard6):
+    # first16/security6/stock16 等批次宿主真接 +42 键 = 966
+    # (CI 基线 35776590 实测 951, 其后 security6/stock16 再 +15;
+    # first16 重复导出 listSupportTickets/closeSupportTicket
+    # 两键已删重, 单导出保留)。零引用仍 15, 无新增零引用。
+    assert len(keys) == 966, len(keys)
+    assert len(set(keys)) == 966
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))
@@ -192,7 +197,26 @@ def test_same_signature_groups_only_registered_three():
     # B28 connect-apps 迁移新增三组同签名但差异化: catalog 列表
     # 聚合 vs 单服务详情; 账号 id 直达 vs 服务->账号解析+归属
     # (oauth start / revoke)。非别名重复, 登记在此。
+    # ci-cx: first16/security6 六组同签名为 f16Get/f16Post、
+    # sec6Get/sec6Post 辅助函数介导的 GET 列表 vs POST 创建
+    # (方法字面在辅助函数内, 审计面同为 GET?), 非别名重复:
+    # contracts/social-drafts/playlists/playlists-tracks/
+    # sessions/hardware-keys。createSupportTicket 为
+    # POST /v1/support/tickets 与 listSupportTickets GET
+    # 同路径方法差异化, 不入同签名组。
     assert dup == {
+        (("GET?",), ("/contracts", "/v1/biz")):
+            ["bizAddContract", "bizListContracts"],
+        (("GET?",), ("/hardware-keys",)):
+            ["securityHardwareKeyRegister", "securityHardwareKeysList"],
+        (("GET?",), ("/playlists", "/v1/biz")):
+            ["musicCreatePlaylist", "musicPlaylists"],
+        (("GET?",), ("/playlists/", "/tracks", "/v1/biz")):
+            ["musicAddTrack", "musicTracks"],
+        (("GET?",), ("/sessions",)):
+            ["securitySessionCreate", "securitySessionsList"],
+        (("GET?",), ("/social-drafts", "/v1/biz")):
+            ["createSocialAdd", "createSocialDrafts"],
         (("GET?",), ("/v1/chat/history?session_id=",)):
             ["loadHistory", "loadHistoryBySession", "loadOlderHistory"],
         (("GET?",), ("/v1/connect-apps/catalog",)):

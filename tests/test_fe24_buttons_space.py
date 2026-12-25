@@ -122,8 +122,21 @@ def test_fe24_wiring_not_lost_in_merge():
     assert author.count('kind==="avatar-snapshot"') == 1
     assert author.count("avatarStates:rows(L.avatarStates") == 1
     # 四个精确重复死包装整删，canonical 通道在位。
-    for dead in ("skillLibraryCatalog", "createSupportTicket"):
+    # ci-cx: createSupportTicket 已由 first16 以差异化通道
+    # 真接回 (POST /v1/support/tickets 建售后工单, 宿主
+    # biz-ticket-create 真调用; submitFeedback 为
+    # POST /v1/support/feedback, 非同端点别名)。钉单定义+
+    # 单导出+单宿主调用, 防重复导出回潮 (first16 曾重复
+    # 导出 listSupportTickets/closeSupportTicket, ci-cx 删重)。
+    for dead in ("skillLibraryCatalog",):
         assert dead not in author, dead
+    assert author.count("function createSupportTicket(") == 1
+    assert author.count("createSupportTicket: createSupportTicket") == 1
+    assert author.count("A.createSupportTicket(") == 1
+    assert author.count("listSupportTickets: listSupportTickets") == 1
+    assert author.count("closeSupportTicket: closeSupportTicket") == 1
+    assert 'request("/v1/support/tickets", { method: "POST"' in author
+    assert 'request("/v1/support/feedback"' in author
     assert "function backupList(" not in author
     assert "backupList: backupList" not in author
     assert "pushUnsubscribe: pushUnsubscribe" not in author

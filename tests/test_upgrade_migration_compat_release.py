@@ -54,7 +54,7 @@ def test_unregistered_and_wipe_and_no_forward_fix_refused():
 
 
 def test_pre_upgrade_requirements_include_backup_verify_drill():
-    steps = " ".join(mr.pre_upgrade_requirements("alembic-001-007"))
+    steps = " ".join(mr.pre_upgrade_requirements("alembic-001-008"))
     assert "auto-backup" in steps and "verify backup" in steps and "drill" in steps
 
 

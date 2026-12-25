@@ -913,6 +913,32 @@ components:
       - data_b64
       title: AudioMetadataIn
       type: object
+    AuditAppendRequest:
+      properties:
+        actor:
+          default: ''
+          maxLength: 200
+          title: Actor
+          type: string
+        detail:
+          additionalProperties: true
+          title: Detail
+          type: object
+        event_type:
+          maxLength: 100
+          minLength: 1
+          title: Event Type
+          type: string
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - event_type
+      title: AuditAppendRequest
+      type: object
     AuthorityModeRequest:
       description: 切换运行模式的请求。**没有** principal 字段：主体只来自身份令牌。
       properties:
@@ -1168,6 +1194,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1178,6 +1205,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1188,6 +1216,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1202,6 +1231,7 @@ components:
           type: boolean
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
         space_id:
@@ -1224,6 +1254,7 @@ components:
           type: boolean
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1234,6 +1265,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1253,6 +1285,7 @@ components:
           title: Doc Id
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1272,6 +1305,7 @@ components:
           title: Doc Id
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1283,6 +1317,7 @@ components:
         files:
           items:
             contentMediaType: application/octet-stream
+            format: binary
             type: string
           title: Files
           type: array
@@ -1304,6 +1339,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1314,6 +1350,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1324,6 +1361,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1338,6 +1376,7 @@ components:
           type: boolean
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1348,6 +1387,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1382,6 +1422,7 @@ components:
           type: integer
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
         note:
@@ -1427,6 +1468,7 @@ components:
           title: Account
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
         path:
@@ -1442,6 +1484,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1452,6 +1495,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1462,6 +1506,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1473,6 +1518,7 @@ components:
         files:
           items:
             contentMediaType: application/octet-stream
+            format: binary
             type: string
           title: Files
           type: array
@@ -1484,6 +1530,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -1494,6 +1541,7 @@ components:
       properties:
         file:
           contentMediaType: application/octet-stream
+          format: binary
           title: File
           type: string
       required:
@@ -4600,6 +4648,51 @@ components:
           type: array
       title: HTTPValidationError
       type: object
+    HardwareKeyRequest:
+      properties:
+        credential_id:
+          maxLength: 200
+          minLength: 1
+          title: Credential Id
+          type: string
+        label:
+          default: ''
+          maxLength: 200
+          title: Label
+          type: string
+        public_key_fingerprint:
+          maxLength: 4096
+          minLength: 1
+          title: Public Key Fingerprint
+          type: string
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - credential_id
+      - public_key_fingerprint
+      title: HardwareKeyRequest
+      type: object
+    HardwareKeyRevokeRequest:
+      properties:
+        credential_id:
+          maxLength: 200
+          minLength: 1
+          title: Credential Id
+          type: string
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - credential_id
+      title: HardwareKeyRevokeRequest
+      type: object
     HealthAckIn:
       properties:
         day:
@@ -4705,6 +4798,56 @@ components:
       required:
       - name
       title: HireEmployeeRequest
+      type: object
+    HmacSignRequest:
+      properties:
+        data:
+          maxLength: 20000
+          title: Data
+          type: string
+        key_name:
+          maxLength: 200
+          minLength: 1
+          title: Key Name
+          type: string
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - key_name
+      - data
+      title: HmacSignRequest
+      type: object
+    HmacVerifyRequest:
+      properties:
+        data:
+          maxLength: 20000
+          title: Data
+          type: string
+        key_name:
+          maxLength: 200
+          minLength: 1
+          title: Key Name
+          type: string
+        signature_hex:
+          maxLength: 512
+          minLength: 1
+          title: Signature Hex
+          type: string
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - key_name
+      - data
+      - signature_hex
+      title: HmacVerifyRequest
       type: object
     HostCommandConfirmRequest:
       description: 危险命令「一次确认」的开关请求。**没有** principal 字段。
@@ -7120,6 +7263,29 @@ components:
       - unit_price
       title: PriceBody
       type: object
+    PrivacyCountRequest:
+      properties:
+        count:
+          maximum: 1000000000000.0
+          minimum: 0.0
+          title: Count
+          type: integer
+        epsilon:
+          exclusiveMinimum: 0.0
+          maximum: 1.0
+          title: Epsilon
+          type: number
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - count
+      - epsilon
+      title: PrivacyCountRequest
+      type: object
     ProbationStateRequest:
       description: 机主手动改试用期状态（转正/打回）的请求体。
       properties:
@@ -7481,6 +7647,35 @@ components:
       - owner_hint
       - created_at
       title: QuarantinedMemoryRowResponse
+      type: object
+    RateLimitCheckRequest:
+      properties:
+        bot_id:
+          maxLength: 200
+          minLength: 1
+          title: Bot Id
+          type: string
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+        tier:
+          maxLength: 64
+          minLength: 1
+          title: Tier
+          type: string
+        tool:
+          maxLength: 200
+          minLength: 1
+          title: Tool
+          type: string
+      required:
+      - space_id
+      - bot_id
+      - tier
+      - tool
+      title: RateLimitCheckRequest
       type: object
     RecommendIn:
       properties:
@@ -8305,6 +8500,40 @@ components:
       - body
       title: SeoAnalyzeIn
       type: object
+    SessionCreateRequest:
+      properties:
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+        subject:
+          maxLength: 200
+          minLength: 1
+          title: Subject
+          type: string
+      required:
+      - space_id
+      - subject
+      title: SessionCreateRequest
+      type: object
+    SessionRevokeRequest:
+      properties:
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+        subject:
+          maxLength: 200
+          minLength: 1
+          title: Subject
+          type: string
+      required:
+      - space_id
+      - subject
+      title: SessionRevokeRequest
+      type: object
     SessionStartRequest:
       properties:
         actor:
@@ -8328,6 +8557,23 @@ components:
           title: Space Id
           type: string
       title: SessionStartRequest
+      type: object
+    SessionValidateRequest:
+      properties:
+        session_id:
+          maxLength: 512
+          minLength: 1
+          title: Session Id
+          type: string
+        space_id:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - session_id
+      title: SessionValidateRequest
       type: object
     SettingsBody:
       properties:
@@ -57633,6 +57879,96 @@ paths:
       summary: Assess
       tags:
       - security-cluster
+  /v1/security/audit-chain:
+    get:
+      operationId: audit_chain_list_v1_security_audit_chain_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Audit Chain List V1 Security Audit Chain Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Audit Chain List
+      tags:
+      - security-cluster
+  /v1/security/audit-chain/append:
+    post:
+      operationId: audit_chain_append_route_v1_security_audit_chain_append_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditAppendRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Audit Chain Append Route V1 Security Audit Chain Append Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Audit Chain Append Route
+      tags:
+      - security-cluster
   /v1/security/dr-readiness:
     get:
       operationId: dr_readiness_route_v1_security_dr_readiness_get
@@ -57669,6 +58005,227 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Dr Readiness Route
+      tags:
+      - security-cluster
+  /v1/security/hardware-keys:
+    get:
+      operationId: hardware_key_list_v1_security_hardware_keys_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Hardware Key List V1 Security Hardware Keys Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Hardware Key List
+      tags:
+      - security-cluster
+    post:
+      operationId: hardware_key_register_v1_security_hardware_keys_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HardwareKeyRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Hardware Key Register V1 Security Hardware Keys Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Hardware Key Register
+      tags:
+      - security-cluster
+  /v1/security/hardware-keys/revoke:
+    post:
+      operationId: hardware_key_revoke_v1_security_hardware_keys_revoke_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HardwareKeyRevokeRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Hardware Key Revoke V1 Security Hardware Keys Revoke Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Hardware Key Revoke
+      tags:
+      - security-cluster
+  /v1/security/hmac/sign:
+    post:
+      operationId: hmac_sign_v1_security_hmac_sign_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HmacSignRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Hmac Sign V1 Security Hmac Sign Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Hmac Sign
+      tags:
+      - security-cluster
+  /v1/security/hmac/verify:
+    post:
+      operationId: hmac_verify_v1_security_hmac_verify_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HmacVerifyRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Hmac Verify V1 Security Hmac Verify Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Hmac Verify
       tags:
       - security-cluster
   /v1/security/overview:
@@ -57818,6 +58375,186 @@ paths:
       summary: Phishing Check
       tags:
       - security-cluster
+  /v1/security/privacy-budget:
+    get:
+      operationId: privacy_budget_status_v1_security_privacy_budget_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Privacy Budget Status V1 Security Privacy Budget Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Privacy Budget Status
+      tags:
+      - security-cluster
+  /v1/security/privacy-budget/count:
+    post:
+      operationId: privacy_budget_count_v1_security_privacy_budget_count_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrivacyCountRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Privacy Budget Count V1 Security Privacy Budget Count Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Privacy Budget Count
+      tags:
+      - security-cluster
+  /v1/security/rate-limit/check:
+    post:
+      operationId: rate_limit_check_v1_security_rate_limit_check_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateLimitCheckRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Rate Limit Check V1 Security Rate Limit Check Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Rate Limit Check
+      tags:
+      - security-cluster
+  /v1/security/rate-limit/tiers:
+    get:
+      operationId: rate_limit_tiers_v1_security_rate_limit_tiers_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Rate Limit Tiers V1 Security Rate Limit Tiers Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Rate Limit Tiers
+      tags:
+      - security-cluster
   /v1/security/redaction/pii:
     post:
       operationId: redact_pii_v1_security_redaction_pii_post
@@ -57860,6 +58597,183 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
       summary: Redact Pii
+      tags:
+      - security-cluster
+  /v1/security/sessions:
+    get:
+      operationId: session_list_v1_security_sessions_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 200
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Session List V1 Security Sessions Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Session List
+      tags:
+      - security-cluster
+    post:
+      operationId: session_create_v1_security_sessions_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCreateRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Session Create V1 Security Sessions Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Session Create
+      tags:
+      - security-cluster
+  /v1/security/sessions/revoke-all:
+    post:
+      operationId: session_revoke_all_v1_security_sessions_revoke_all_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionRevokeRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Session Revoke All V1 Security Sessions Revoke All Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Session Revoke All
+      tags:
+      - security-cluster
+  /v1/security/sessions/validate:
+    post:
+      operationId: session_validate_v1_security_sessions_validate_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionValidateRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Session Validate V1 Security Sessions Validate Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Session Validate
       tags:
       - security-cluster
   /v1/security/vault-posture:

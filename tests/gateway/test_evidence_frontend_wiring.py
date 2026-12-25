@@ -36,7 +36,7 @@ def test_island_states_and_badges():
                    "一手来源", "权威来源", "二手来源", "社区来源",
                    # deep-beauty7 (ec324fd96) 文案定版：证据链→结论证据，
                    # 与 test_deep_beauty7_guards 及编译产物 secondary-islands 同步
-                   "结论证据未接通或无权读取", "未选择 Space", "查不到证据记录",
+                   "结论证据未接通或无权读取", "未选择空间", "查不到证据记录",  # live12 文案定版
                    "jc-ev-compare", "展开原文摘录", "查看文件版本",
                    "查看截图引用"):
         assert marker in ISLAND, marker

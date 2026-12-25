@@ -94,6 +94,7 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/composer-island.tsx",
         "workbench/computer-island.tsx",
         "workbench/connect-island.tsx",
+        "workbench/copy.ts",
         "workbench/create-island.tsx",
         "workbench/data-table.tsx",
         "workbench/dnd-shared.ts",

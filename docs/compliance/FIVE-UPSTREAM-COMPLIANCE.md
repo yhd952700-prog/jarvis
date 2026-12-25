@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ff69936fdab89978d072e44881024dd9`, 206886 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0a8f24c60638cca6c19e10ae382d2946`, 208122 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,32 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/life-health-remind-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC health.remind
+  under the real Space envelope (blank Space under
+  global_legacy; payload space_id/
+  health_remind_space_id cross-space claim
+  refused); JARVIS life-health-remind-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/supplier-compare-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC supplier.compare
+  under the real Space envelope (blank Space under
+  global_legacy; payload space_id/
+  supplier_compare_space_id cross-space claim
+  refused); JARVIS supplier-compare-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/intel-report-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5761,7 +5787,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a8164f604cf8fd8a0feb76cd9d7d353d`, 526042 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `4812dd75115805c43b92ee465cf3a2e4`, 529959 bytes, verbatim)
 
 ````json
 {
@@ -10832,6 +10858,52 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated health remind verdict)",
+      "jarvis_path": "src/dual_engine/life_health_remind_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/life_health_remind_judgement.py",
+        "sidecar/src/life-health-remind-judgement.ts",
+        "src/life/health_remind.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 295th batch A (2026-12-25): life health remind verdicts (space gate, kind whitelist, HH:MM time shape with dedupe/sort, weekday dedupe/sort/range, label gate with truncation limit, day gate with weekday computation, due selection with time ordering, ack existence/dedupe, list/delete Space selection with counts) moved to the TS sole authority; Python old judgement deleted, probes only (str/strip, int conversion, equality/truthiness booleans, time shape components, date components), space/label/id and day/time text never cross IPC, JSON IO/lock/uuid stay Python, real Space envelope with blank Space under global_legacy for the old refusal and payload claim mismatch refused. Narrowing: gateway-bounded plain str/int inputs and well-formed store rows. 80000-case differential parity vs deleted Python, 0 mismatches, plus alt-seed 3000.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/life-health-remind-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/life/health_remind.py"
+      ],
+      "wiring_status": "wired default on: life health remind judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated supplier compare verdict)",
+      "jarvis_path": "src/dual_engine/supplier_compare_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/supplier_compare_judgement.py",
+        "sidecar/src/supplier-compare-judgement.ts",
+        "src/ai/supplier_compare.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 294th batch A (2026-12-25): supplier compare verdicts (Space/label gates, Decimal amount validation and positivity, moq/lead floors, currency fallback/truncation, supplier truncation, same Space+SKU+supplier overwrite selection, list filtering and sku/supplier ordering, compare qty gate, landed/total quantisation ROUND_HALF_UP, moq eligibility, eligible-first landed/lead ranking and best selection) moved to the TS sole authority; Python old judgement deleted, probes only (str/strip, int conversion, equality tokens, ordering ranks, dict access), Space/sku/supplier text never cross IPC, amount decimal text is a numeric fact, file IO/lock/clocks/uuid stay Python, real Space envelope with blank Space under global_legacy for the old refusal and payload claim mismatch refused. Narrowing: gateway-bounded plain str/int inputs and well-formed store rows. 80000-case differential parity vs deleted Python, 0 mismatches, plus alt-seed 3000.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/supplier-compare-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/supplier_compare.py"
+      ],
+      "wiring_status": "wired default on: supplier compare judgement"
     },
     {
       "dependencies_introduced": [],

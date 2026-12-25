@@ -22,6 +22,7 @@
 // Unpriced rows keep a gap in the chart, never a zero bar; when no row
 // has a known cost the chart honestly falls back to tokens and says so.
 import React from "react";
+import { COPY } from "./copy";
 import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
 import { DataTable } from "./data-table";
@@ -510,7 +511,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
           <p className="sub jc-card-sub">{snap.live
             ? "用量成本与账本入口暂未接通。"
             : "还没连接后端：账本、评估与花费硬闸连接后在这里显示，不显示假数据。"}</p>
-          <span className="chip">未连接</span>
+          <span className="chip">{COPY.unconnected}</span>
         </div>
       )}
     </>

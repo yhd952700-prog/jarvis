@@ -2937,7 +2937,51 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ansys" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".comsol" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CD-adapco" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MSC\MSC_Apex" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MSC\MSC_Apex" }),
+  # 结构工程分析设计软件数据根精确同拒
+  # （第二百九十四批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：293C 拒 CAE 工程
+  # 仿真软件数据根，但结构工程分析设计软件数据根
+  # %LOCALAPPDATA%\Computers and Structures
+  # （ETABS/SAP2000 各版用户设置子目录，CSI 官方
+  # ReadMe A 级）、%LOCALAPPDATA%\Bentley\Engineering
+  # （STAAD.Pro 各版 Default 界面定制/最近文件/
+  # 截面映射，Bentley 官方 KB A 级）、
+  # %LOCALAPPDATA%\Dlubal（RFEM 6/RSTAB 9 工作
+  # 目录与 configs，Dlubal 官方 KB A 级）与
+  # %LOCALAPPDATA%\SCIA（SCIAEngineer 各版
+  # User.config 热键/布局，SCIA 官方 FAQ A 级）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删设置、定制与配置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Dlubal\JarvisData）与普通同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Computers and Structures" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Bentley\Engineering" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Dlubal" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SCIA" }),
+  # 机械CAD设计软件数据根精确同拒
+  # （第二百九十五批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：294C 拒结构工程
+  # 分析设计软件数据根，但机械CAD设计软件数据根
+  # %APPDATA%\SOLIDWORKS（SOLIDWORKS 各版子目录
+  # 日志与应用数据，SOLIDWORKS 官方站 A 级）、
+  # %APPDATA%\PTC（Creo Parametric
+  # ProENGINEER\Wildfire\.wf\.Settings 界面定制
+  # 与 mapkeys，PTC 官方 Help A 级）、
+  # %APPDATA%\DassaultSystemes（CATIA/
+  # 3DEXPERIENCE CATSettings 用户偏好与定制，
+  # Dassault 官方社区 A 级）与
+  # %APPDATA%\Bricsys（BricsCAD 各版
+  # RoamableRootFolder 定制/绘图样式/支持文件，
+  # Bricsys 官方 Help A 级）本身三面零覆盖——
+  # 选作程序/数据/备份目录，卸载递归删连带删
+  # 设置、定制与支持文件，再无恢复。精确相等
+  # 即拒；专用子目录（PTC\JarvisData）与普通
+  # 同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SOLIDWORKS" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTC" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DassaultSystemes" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bricsys" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5922,7 +5966,51 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ansys" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".comsol" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CD-adapco" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MSC\MSC_Apex" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MSC\MSC_Apex" }),
+  # 结构工程分析设计软件数据根精确同拒
+  # （第二百九十四批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：293C 拒 CAE 工程
+  # 仿真软件数据根，但结构工程分析设计软件数据根
+  # %LOCALAPPDATA%\Computers and Structures
+  # （ETABS/SAP2000 各版用户设置子目录，CSI 官方
+  # ReadMe A 级）、%LOCALAPPDATA%\Bentley\Engineering
+  # （STAAD.Pro 各版 Default 界面定制/最近文件/
+  # 截面映射，Bentley 官方 KB A 级）、
+  # %LOCALAPPDATA%\Dlubal（RFEM 6/RSTAB 9 工作
+  # 目录与 configs，Dlubal 官方 KB A 级）与
+  # %LOCALAPPDATA%\SCIA（SCIAEngineer 各版
+  # User.config 热键/布局，SCIA 官方 FAQ A 级）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删设置、定制与配置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Dlubal\JarvisData）与普通同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Computers and Structures" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Bentley\Engineering" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Dlubal" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "SCIA" }),
+  # 机械CAD设计软件数据根精确同拒
+  # （第二百九十五批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：294C 拒结构工程
+  # 分析设计软件数据根，但机械CAD设计软件数据根
+  # %APPDATA%\SOLIDWORKS（SOLIDWORKS 各版子目录
+  # 日志与应用数据，SOLIDWORKS 官方站 A 级）、
+  # %APPDATA%\PTC（Creo Parametric
+  # ProENGINEER\Wildfire\.wf\.Settings 界面定制
+  # 与 mapkeys，PTC 官方 Help A 级）、
+  # %APPDATA%\DassaultSystemes（CATIA/
+  # 3DEXPERIENCE CATSettings 用户偏好与定制，
+  # Dassault 官方社区 A 级）与
+  # %APPDATA%\Bricsys（BricsCAD 各版
+  # RoamableRootFolder 定制/绘图样式/支持文件，
+  # Bricsys 官方 Help A 级）本身三面零覆盖——
+  # 选作程序/数据/备份目录，卸载递归删连带删
+  # 设置、定制与支持文件，再无恢复。精确相等
+  # 即拒；专用子目录（PTC\JarvisData）与普通
+  # 同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SOLIDWORKS" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTC" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DassaultSystemes" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bricsys" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

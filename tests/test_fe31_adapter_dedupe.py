@@ -130,8 +130,9 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-cf-b +2 = 642（ownerSummary/listWorkflowApprovals 均
     # 已导出且宿主真调用，非内部死定义；内部定义仍 79）。
     # ci-cj +1 = 643（takeoverTask，fe30 同登记）。
-    assert len(defs) == 643, len(defs)
-    assert len({name for _, name, _ in defs}) == 643
+    # ci-cx +46 = 689 (first16/security6/stock16, fe30 同登记)。
+    assert len(defs) == 689, len(defs)
+    assert len({name for _, name, _ in defs}) == 689
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -146,7 +147,7 @@ def test_qs_trio_converged_and_dead_internal_deleted():
         assert not re.search(r"\b" + gone + r"\b", author), gone
     # One canonical definition + 13 repointed call sites.
     assert author.count("function spaceIdQs(spaceId)") == 1
-    assert len(re.findall(r"\bspaceIdQs\(spaceId\)", author)) == 18  # def + 17 calls (接口338 簇新增调用)
+    assert len(re.findall(r"\bspaceIdQs\(spaceId\)", author)) == 19  # def + 18 calls (ci-cx 技术簇 +1)
     # Differentiated siblings registered, not merged: spaceQs
     # omits only on undefined/null, chatSpaceQs takes a separator.
     assert "spaceId === undefined || spaceId === null" in author
@@ -158,7 +159,9 @@ def test_no_dead_or_identical_internal_definitions():
     keys = set(_keys(author))
     bodies = _bodies(_segment(author))
     internal = {k: v for k, v in bodies.items() if k not in keys}
-    assert len(internal) == 79, len(internal)  # 接口338/B28 后实测 (ci-an)
+    # ci-cx 79 -> 83: f16Get/f16Post/sec6Get/sec6Post 四个
+    # 内部辅助 (均被真调用, dead 仍 [])。
+    assert len(internal) == 83, len(internal)
     # Every internal definition is referenced at least once
     # beyond its own definition (call, callback, or exported
     # value); a definition-only internal is dead and must go.

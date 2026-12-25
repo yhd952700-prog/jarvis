@@ -11,6 +11,8 @@ bypass), skill audit requires a human principal.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -57,8 +59,12 @@ def test_reminder_edit_text_own_space_and_cross_space_404(env):
     from src.tasks.reminders import get_reminder_service
 
     service = get_reminder_service()
+    # ci-cx: 硬编码 2026-12-25 到期后成过去时间 (CI run
+    # 51760232528 shard6 红)。动态未来时间, 不再写死日期。
+    future = (datetime.now(timezone.utc) + timedelta(days=30)).strftime(
+        "%Y-%m-%dT%H:%M")
     created = service.create_explicit(
-        "alice", title="甲提醒", run_at_local="2026-12-25T09:00",
+        "alice", title="甲提醒", run_at_local=future,
         repeat="once", space_id=env["a"])
     rid = created["id"] if "id" in created else created["reminder_id"]
     c = env["client"]

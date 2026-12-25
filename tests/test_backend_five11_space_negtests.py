@@ -9,6 +9,8 @@ routines 读面（owner 子树命中绕 Space 成员门）/ reminders 全面
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -177,12 +179,19 @@ def test_reminders_space_bound_requires_membership(env):
     from src.tasks.reminders import get_reminder_service
 
     service = get_reminder_service()
+    # ci-cx: 硬编码 2026-12-25 到期后成过去时间 (create_explicit
+    # 拒绝过去时间, CI run 51760232528 shard4 红)。动态未来
+    # 时间, 不再写死日期 (test_queue_producer_space 先例)。
+    future = datetime.now(timezone.utc) + timedelta(days=30)
     created = service.create_explicit(
-        "dave", title="甲公司机密提醒", run_at_local="2026-12-25T09:00",
+        "dave", title="甲公司机密提醒",
+        run_at_local=future.strftime("%Y-%m-%dT%H:%M"),
         repeat="once", space_id=env["a"])
     rid = created["id"] if "id" in created else created["reminder_id"]
     plain = service.create_explicit(
-        "dave", title="个人提醒", run_at_local="2026-12-25T10:00",
+        "dave", title="个人提醒",
+        run_at_local=(future + timedelta(hours=1)).strftime(
+            "%Y-%m-%dT%H:%M"),
         repeat="once")
     pid = plain["id"] if "id" in plain else plain["reminder_id"]
     c = env["client"]

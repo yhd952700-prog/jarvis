@@ -18,6 +18,7 @@
 // subscription; a Node sidecar must serve data behind the adapter,
 // never a second frontend channel.
 import React, { useEffect, useRef, useState } from "react";
+import { COPY } from "./copy";
 import { FormSelect, FormSwitch } from "./form-island";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { renderInto } from "./islands";
@@ -511,7 +512,7 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   const lwIdRef = useRef<HTMLInputElement>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   if (!snap.live || !o)
-    return <Line t="关于" d="JARVIS 2.0 · 还没连接后端：健康、备份、审计和设备状态连接后在这里显示真实情况"><Tag t="未连接" /></Line>;
+    return <Line t="关于" d="JARVIS 2.0 · 还没连接后端：健康、备份、审计和设备状态连接后在这里显示真实情况"><Tag t={COPY.unconnected} /></Line>;
   const btn = (act: string, txt: string, id = "", dis = false) => (
     <button className="set-btn" disabled={dis} onClick={() => bridge.onOps(act, id)}>{txt}</button>
   );
@@ -951,7 +952,7 @@ const P35_ROWS: Record<string, { title: string; sub: string;
     ["selfmod", "自改审查", "全部自改提案；批准不在这里进行"],
   ] },
   d: { title: "保险库与系统", sub: "保险库、时区、全局搜索、主机健康与桌面版", rows: [
-    ["vault", "保险库（后端凭据库）", "锁定状态与掩码条目；完整凭据不在此显示"],
+    ["vault", "保险库", "锁定状态与掩码条目；完整凭据不在此显示"],
     ["timezone", "时区与账号设置", "时区、语言、摘要与成本路由"],
   ] },
 };
@@ -1233,7 +1234,7 @@ function P35OpsFold({ group, snap, bridge }: {
             {btn("恢复执行", "do", "gov-resume")}
             {btn("紧急停止", "do", "gov-estop")}
             {btn("解除急停", "do", "gov-estop-clear")}</>)}
-          {head("能力中心（技能）", "启停真开关；高危/风险未知启用须确认并复述风险档位", "skills")}
+          {head("技能启停", "启停真开关；高危/风险未知启用须确认并复述风险档位", "skills")}
           {rows("skills", (r, i) =>
             btn(r.enabled ? "停用" : "启用", "act", "skills-toggle", i))}
           {row("记忆 / 知识 / 文件搜索", "在记忆、知识和文件里一起搜；哪一源失败会明说", <>
@@ -1251,7 +1252,7 @@ function P35OpsFold({ group, snap, bridge }: {
             {inp("sharedBot", "发言员工", 120)}
             {inp("sharedText", "发言内容", 200)}</>)}
           {rows("shared", (_r, i) => btn("发言", "act", "shared-send", i))}
-          {row("后端保险库", "锁定需确认；解锁/条目增删/生成密码在下一卡，完整凭据不在此显示", <>
+          {row("保险库", "锁定需确认；解锁/条目增删/生成密码在下一卡，完整凭据不在此显示", <>
             {btn("查看状态", "load", "vault")}
             {btn("锁定保险库", "do", "vault-lock")}</>)}
           {head("连接中心", "已连接服务可撤销授权（二次确认）；OAuth/token 连接表单在下一卡", "connections")}
@@ -1365,7 +1366,7 @@ function P35OpsFold({ group, snap, bridge }: {
         {row("备份迁移包", "口令只发后端不留存，导出文件下载到本机", <>
           {sec("bundlePass", "迁移包口令")}
           {btn("导出迁移包", "fdo", "backup-bundle")}</>)}
-        {row("后端保险库条目", "解锁确认；新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）；生成密码一次显示可清除；强度只评分不保存", <>
+        {row("保险库条目", "解锁确认；新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）；生成密码一次显示可清除；强度只评分不保存", <>
           <OwnPick snap={o.vaultPick} />
           {btn("解锁保险库", "fdo", "vault-unlock")}
           {btn("刷新条目", "fload", "vaultEntries")}
@@ -1787,7 +1788,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           <Line t="版本更新" d="检查新版本，只检查不自动安装">
             {snap.live
               ? <button className="set-btn" onClick={() => bridge.onOps("check", "")}>检查更新</button>
-              : <Tag t="未连接" />}
+              : <Tag t={COPY.unconnected} />}
           </Line>
           <div data-jc-card="plugin" />
           <div data-jc-card="file" />
@@ -1814,7 +1815,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       ) : (
         <div className="card">
           <Line t="语音、声纹与唤醒" d="还没连接后端：语音调参、声纹与唤醒状态连接后在这里显示真实情况">
-            <Tag t="未连接" /></Line>
+            <Tag t={COPY.unconnected} /></Line>
         </div>
       )}
       <Fold id="data" summary="数据与隐私" snap={snap} bridge={bridge}>
@@ -1939,7 +1940,7 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
                 actions={OWNER_ACTIONS} onAction={bridge.onOwnerAction} />
             ) : (
               <Line t="主人画像与隐私" d="还没连接后端：画像、隐私出站与保险库状态连接后在这里显示真实情况">
-                <Tag t="未连接" /></Line>
+                <Tag t={COPY.unconnected} /></Line>
             )}
             <Line t="设备" d="手机与手表等设备的配对、绑定与撤销">
               <button className="set-btn"
@@ -1952,7 +1953,7 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
                 onAction={bridge.onFAction} />
              ) : (
               <Line t="网络设备与记忆" d="还没连接后端：设备与记忆状态连接后在这里显示真实情况">
-                <Tag t="未连接" /></Line>
+                <Tag t={COPY.unconnected} /></Line>
              )}
             {snap.live && bridge.onHAction ? (
               <ActionPanel title="全局权限策略、聊天扩展与收件箱"
@@ -1960,7 +1961,7 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
                 actions={H_SETTINGS_ACTIONS} onAction={bridge.onHAction} />
              ) : (
               <Line t="全局权限策略、聊天扩展与收件箱" d="还没连接后端：策略与收件箱连接后在这里显示真实情况">
-                <Tag t="未连接" /></Line>
+                <Tag t={COPY.unconnected} /></Line>
              )}
             <Line t="说明" d="档位只影响日常操作；例外名单里的事永远先经你批准，后端也会拦下未批的执行" />
             {snap.live && bridge.onIAction ? (
@@ -1969,7 +1970,7 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
                 actions={I_SETTINGS_ACTIONS} onAction={bridge.onIAction} />
             ) : (
               <Line t="备份、升级、通知与代码图谱" d="还没连接后端：备份与升级状态连接后在这里显示真实情况">
-                <Tag t="未连接" /></Line>
+                <Tag t={COPY.unconnected} /></Line>
             )}
           </div>
         )}

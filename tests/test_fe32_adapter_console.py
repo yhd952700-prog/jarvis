@@ -95,7 +95,9 @@ def test_adapter_380_zero_call_including_host_settings():
     # takeoverTaskF 同端点双通道——顶层为任务详情直达、F 为
     # 任务台账管理动作, 均真调用不删; census /takeover 2->3、
     # /v1/tasks/ 12->13 已在 fe30 登记)。零引用仍 15。
-    assert len(keys) == 924 and len(set(keys)) == 924
+    # ci-cx 登记 +42 = 966 (first16/security6/stock16 宿主
+    # 真接; first16 重复导出两键删重; fe25/29/30 同登记)。
+    assert len(keys) == 966 and len(set(keys)) == 966
     author = (HTML[:HTML.index("/*__JARVIS_ISLANDS_START__*/")]
               + HTML[HTML.index("/*__JARVIS_ISLANDS_END__*/"):])
     host = author + (ROOT / "ui2-workbench" / "assets"

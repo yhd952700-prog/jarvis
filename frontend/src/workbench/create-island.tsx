@@ -15,6 +15,7 @@ import { FormField, FormSelect } from "./form-island";
 export interface CreateAdvanced {
   identity: string; companyId: string; role: string; dept: string;
   model: string; memoryScope: string; approval: string; budget: string;
+  pluginsMcp: string; collabMode: string;
 }
 export interface CreateBridge {
   avatars: { id: string; name: string; src: string }[];
@@ -22,6 +23,7 @@ export interface CreateBridge {
   defaultSpaceId: string;
   modelGroups: { label: string; options: string[] }[];
   suggestName(): string;
+  initialDuty?: string;
   onConfirm(form: { name: string; desc: string; avatarId: string;
     advanced: CreateAdvanced }): Promise<void>;
   onClose(): void;
@@ -41,7 +43,7 @@ const IDENTITY_HINT: Record<string, string> = {
 
 function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean }) {
   const [name, setName] = useState(first ? "贾维斯" : "");
-  const [desc, setDesc] = useState(first ? "管全部空间，向你汇报" : "");
+  const [desc, setDesc] = useState(bridge.initialDuty || (first ? "管全部空间，向你汇报" : ""));
   const [avatarId, setAvatarId] = useState(bridge.avatars[0]?.id ?? "");
   const [adv, setAdv] = useState<CreateAdvanced>({
     identity: first ? "chief" : "member",
@@ -49,7 +51,8 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       ? bridge.defaultSpaceId : "",
     role: first ? "CEO" : "成员", dept: "",
     model: "继承全局默认", memoryScope: "private",
-    approval: "ask", budget: "",
+    approval: "ask_risky", budget: "",
+    pluginsMcp: "on", collabMode: "same_space",
   });
   const [openGroup, setOpenGroup] = useState(-1);
   const set = (patch: Partial<CreateAdvanced>) => setAdv({ ...adv, ...patch });
@@ -61,13 +64,18 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       ? IDENTITY_LABEL[v] : adv.role,
     companyId: v === "chief" ? "" : adv.companyId,
     dept: v === "member" ? adv.dept : "",
+    memoryScope: v === "member" ? adv.memoryScope
+      : adv.memoryScope === "department" ? "private" : adv.memoryScope,
   });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const valid = name.trim().length > 0 && desc.trim().length > 0;
+  const budgetOk = !adv.budget.trim()
+    || (Number.isFinite(Number(adv.budget)) && Number(adv.budget) >= 0);
+  const valid = name.trim().length > 0 && desc.trim().length > 0 && budgetOk;
   // Disabled confirm must say why (full-buttons dual-end audit
   // 2026-12-23: name-only left Hughes guessing what was missing).
-  const missing = [!name.trim() && "名字", !desc.trim() && "一句话职责"]
+  const missing = [!name.trim() && "名字", !desc.trim() && "一句话职责",
+    !budgetOk && "每月用量提醒只能填不小于 0 的数字（tokens），或留空不设"]
     .filter(Boolean) as string[];
   const boxRef = useRef<HTMLDivElement>(null);
   useFocusTrap(boxRef, { initialFocus: "#fName" });
@@ -186,10 +194,12 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                   ? <p className="field-hint">还没有已建空间，可先暂不归属，建好空间后再移入。</p>
                   : null}
               </>)}
+              {adv.identity !== "chief" && (
               <FormField label="职位" htmlFor="fRole">
                 <input id="fRole" value={adv.role}
+                  placeholder="可改成具体职位"
                   onChange={(e) => set({ role: e.target.value })} />
-              </FormField>
+              </FormField>)}
               {adv.identity === "member" && (
               <FormField label="部门（可选）" htmlFor="fDept">
                 <input id="fDept" value={adv.dept} placeholder="可选部门，例如：销售部"
@@ -212,26 +222,46 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                 <FormSelect id="fMemoryScope" aria-label="记忆范围" value={adv.memoryScope}
                   onValueChange={(v) => set({ memoryScope: v })}>
                   <option value="private">私有</option>
-                  <option value="department">部门共享</option>
+                  {adv.identity === "member" && <option value="department">部门共享</option>}
                   <option value="global">全局共享</option>
                 </FormSelect>
               </FormField>
             </>)}
-            {i === 2 && <p className="field-hint">全部技能默认可用，创建后在技能页按员工关闭。</p>}
+            {i === 2 && (<>
+              <p className="field-hint">全部技能默认可用，创建后在技能页按员工关闭。</p>
+              <FormField label="插件与外部工具接口" htmlFor="fPluginsMcp">
+                <FormSelect id="fPluginsMcp" aria-label="插件与外部工具接口"
+                  value={adv.pluginsMcp}
+                  onValueChange={(v) => set({ pluginsMcp: v })}>
+                  <option value="on">默认开启</option>
+                  <option value="off">创建时先关闭</option>
+                </FormSelect>
+              </FormField>
+            </>)}
             {i === 3 && (
               <FormField label="审批" htmlFor="fApproval">
                 <FormSelect id="fApproval" aria-label="审批" value={adv.approval}
                   onValueChange={(v) => set({ approval: v })}>
-                  <option value="ask">重要动作先经你批准</option>
-                  <option value="auto">全部运行（购买始终问）</option>
+                  <option value="ask_risky">重要动作先经你批准</option>
+                  <option value="auto_all">全部运行（购买始终问）</option>
                 </FormSelect>
               </FormField>
             )}
-            {i === 4 && <p className="field-hint">同空间员工可协作，创建后在员工详情里勾选。总负责人和空间负责人可提创建草稿，你确认后才真创建。</p>}
+            {i === 4 && (<>
+              <FormField label="协作范围" htmlFor="fCollabMode">
+                <FormSelect id="fCollabMode" aria-label="协作范围"
+                  value={adv.collabMode}
+                  onValueChange={(v) => set({ collabMode: v })}>
+                  <option value="same_space">同空间员工可协作</option>
+                  <option value="none">先不协作</option>
+                </FormSelect>
+              </FormField>
+              <p className="field-hint">创建后在员工详情里勾选具体协作对象。CEO 和空间负责人可提创建草稿，你确认后才真创建。</p>
+            </>)}
             {i === 5 && (
-              <FormField label="每月用量提醒（只提醒不中断，留空不设）" htmlFor="fBudget">
+              <FormField label="每月用量提醒（tokens，只提醒不中断，留空不设）" htmlFor="fBudget">
                 <input id="fBudget" inputMode="numeric" value={adv.budget}
-                  placeholder="例如 1000000"
+                  placeholder="例如 1000000 tokens"
                   onChange={(e) => set({ budget: e.target.value })} />
               </FormField>
             )}
@@ -240,7 +270,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       </details>
       {!valid && (
         <p className="field-hint jc-create-hint" id="jcCreateHint" role="status">
-          还差{missing.join("和")}，填好就能确认创建。</p>
+          {budgetOk ? "还差" + missing.join("和") + "，填好就能确认创建。" : missing.join("；") + "。"}</p>
       )}
       </div>
       <div className="modal-foot">

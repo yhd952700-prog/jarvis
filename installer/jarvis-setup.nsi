@@ -2848,6 +2848,48 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\MSC\MSC_Apex"
     StrCpy $R0 1
   ${EndIf}
+  ; 结构工程分析设计软件数据根精确同拒
+  ; （第二百九十四批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R4\Computers and Structures（ETABS/SAP2000
+  ; 各版用户设置子目录，CSI 官方 ReadMe A 级）、
+  ; $R4\Bentley\Engineering（STAAD.Pro 各版
+  ; Default 界面定制/最近文件/截面映射，Bentley
+  ; 官方 KB A 级）、$R4\Dlubal（RFEM 6/RSTAB 9
+  ; 工作目录与 configs，Dlubal 官方 KB A 级）与
+  ; $R4\SCIA（SCIAEngineer 各版 User.config
+  ; 热键/布局，SCIA 官方 FAQ A 级）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删设置、定制与
+  ; 配置，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R4\Computers and Structures"
+  ${OrIf} ${DIR} == "$R4\Bentley\Engineering"
+  ${OrIf} ${DIR} == "$R4\Dlubal"
+  ${OrIf} ${DIR} == "$R4\SCIA"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 机械CAD设计软件数据根精确同拒
+  ; （第二百九十五批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\SOLIDWORKS（SOLIDWORKS 各版子目录
+  ; 日志与应用数据，SOLIDWORKS 官方站 A 级）、
+  ; $R3\PTC（Creo Parametric
+  ; ProENGINEER\Wildfire\.wf\.Settings 界面
+  ; 定制与 mapkeys，PTC 官方 Help A 级）、
+  ; $R3\DassaultSystemes（CATIA/3DEXPERIENCE
+  ; CATSettings 用户偏好与定制，Dassault 官方
+  ; 社区 A 级）与 $R3\Bricsys（BricsCAD 各版
+  ; RoamableRootFolder 定制/绘图样式/支持
+  ; 文件，Bricsys 官方 Help A 级）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删设置、定制
+  ; 与支持文件，再无恢复。精确相等即拒；
+  ; 专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\SOLIDWORKS"
+  ${OrIf} ${DIR} == "$R3\PTC"
+  ${OrIf} ${DIR} == "$R3\DassaultSystemes"
+  ${OrIf} ${DIR} == "$R3\Bricsys"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

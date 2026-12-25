@@ -30,10 +30,38 @@ class PrivacyBudget:
 
     def spend(self, space_id: str, epsilon: float) -> bool:
         if not space_id or not isinstance(epsilon, (int, float)) \
+                or isinstance(epsilon, bool) \
                 or epsilon <= 0 or epsilon > self.remaining(space_id):
             return False
         self._spent[space_id] = self._spent.get(space_id, 0.0) + float(epsilon)
         return True
+
+    def status(self, space_id: str) -> dict[str, Any]:
+        spent = self._spent.get(space_id, 0.0)
+        return {"space_id": space_id, "total_epsilon": self._total,
+                "spent_epsilon": spent,
+                "remaining_epsilon": self._total - spent}
+
+    def snapshot(self) -> dict[str, Any]:
+        return {"total_epsilon": self._total,
+                "spent": dict(self._spent)}
+
+    @classmethod
+    def restore(cls, snap: Any) -> "PrivacyBudget":
+        if not isinstance(snap, dict):
+            return cls()
+        total = snap.get("total_epsilon")
+        budget = cls(total_epsilon=float(total)
+                     if isinstance(total, (int, float))
+                     and not isinstance(total, bool) and total > 0
+                     else 1.0)
+        spent = snap.get("spent")
+        if isinstance(spent, dict):
+            for sp, val in spent.items():
+                if isinstance(val, (int, float)) \
+                        and not isinstance(val, bool) and val >= 0:
+                    budget._spent[str(sp)] = min(float(val), budget._total)
+        return budget
 
 
 def dp_count(count: Any, *, epsilon: float, budget: PrivacyBudget,
@@ -134,6 +162,14 @@ def verify_digest(data: Any, expected_sha256: Any) -> bool:
         return False
     actual = hashlib.sha256(bytes(data)).hexdigest()
     return hmac_mod.compare_digest(actual, expected_sha256.lower())
+
+
+def sign_hmac(data: Any, key: Any) -> Optional[str]:
+    """HMAC-SHA256 签名（对称，非硬件/非对称真签名）；密钥不存不回。"""
+    if not isinstance(data, (bytes, bytearray)) \
+            or not isinstance(key, (bytes, bytearray)) or not key:
+        return None
+    return hmac_mod.new(bytes(key), bytes(data), hashlib.sha256).hexdigest()
 
 
 def verify_hmac_signature(data: Any, signature_hex: Any, key: Any) -> bool:

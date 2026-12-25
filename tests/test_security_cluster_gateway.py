@@ -104,7 +104,10 @@ def test_overview_owner_only_and_honest(root, member):
     assert body["dr_readiness"]["offsite"]["uploaded"] is False
     assert body["dr_readiness"]["offsite"]["action"] == \
         "hughes_approval_required"
-    assert "hardware_key_registry" in body["not_exposed"]
+    # 2026-12-24 安全簇6项接通：not_exposed 清空，security6.exposed 登记
+    assert body["not_exposed"] == []
+    assert "hardware_key_registry" in body["security6"]["exposed"]
+    assert len(body["security6"]["exposed"]) == 6
     assert SECRET not in r.text
 
 

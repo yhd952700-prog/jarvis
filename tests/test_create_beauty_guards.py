@@ -95,7 +95,7 @@ def test_advanced_full_row_with_chevron():
 
 def test_existing_logic_kept():
     assert 'useState(first ? "贾维斯" : "")' in TSX
-    assert 'useState(first ? "管全部空间，向你汇报" : "")' in TSX
+    assert 'bridge.initialDuty || (first ? "管全部空间，向你汇报" : "")' in TSX
     assert 'identity: first ? "chief" : "member"' in TSX
     assert 'adv.identity === "member" && (' in TSX  # 部门仅成员
     assert "归属空间：全部空间" in TSX

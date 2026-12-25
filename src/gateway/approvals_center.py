@@ -114,7 +114,6 @@ from .approvals import (
     approval_can_decide,
     approval_decide_precheck,
     approval_effective_status,
-    approval_space_gate_visible,
     approval_visible_to,
     classify_reversibility,
     pending_approval_count,

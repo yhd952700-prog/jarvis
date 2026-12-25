@@ -74,6 +74,7 @@ export type AppsModal =
       canAdd: boolean }
   | { kind: "revoke"; id: string; title: string };
 export interface AppsBridge {
+  onGoSkills?: () => void; onGoTools?: () => void;
   onSearch(q: string): void;
   onFilter(filter: string): void;
   onCat(cat: string): void;
@@ -152,6 +153,14 @@ function AppsPage({ snap, bridge }:
   { snap: AppsSnapshot; bridge: AppsBridge }) {
   const [q, setQ] = useState(snap.q);
   return (<>
+    <div className="jc-card-acts jc-mb" role="tablist" aria-label="能力中心">
+      <button type="button" role="tab" aria-selected={true}
+        className="chip on" aria-pressed={true}>连接应用</button>
+      <button type="button" role="tab" aria-selected={false}
+        className="chip" onClick={() => bridge.onGoSkills?.()}>技能</button>
+      <button type="button" role="tab" aria-selected={false}
+        className="chip" onClick={() => bridge.onGoTools?.()}>聊天工具</button>
+    </div>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
     <div className="jc-card-acts jc-mb">
       <input className="jc-apps-q" type="search" placeholder="在应用中搜索"

@@ -1479,6 +1479,23 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
             security["approval_policy"] = str(payload["approval_policy_id"])
         if security:
             advanced_config = {"security": security}
+        if payload.get("monthly_usage_limit") is not None:
+            advanced_config = advanced_config or {}
+            advanced_config["budget"] = {
+                "monthly_token_limit": payload["monthly_usage_limit"]}
+        if payload.get("collaboration_mode"):
+            advanced_config = advanced_config or {}
+            advanced_config["collaboration"] = {
+                "mode": str(payload["collaboration_mode"]),
+                "scope": "same_space"}
+        _stk = {}
+        if isinstance(payload.get("plugins_enabled"), bool):
+            _stk["plugins_enabled"] = payload["plugins_enabled"]
+        if isinstance(payload.get("mcp_enabled"), bool):
+            _stk["mcp_enabled"] = payload["mcp_enabled"]
+        if _stk:
+            advanced_config = advanced_config or {}
+            advanced_config["skills_tools"] = _stk
         _role = str(payload.get("collaboration_role") or "").strip()
         if _role in ("chief", "lead", "member"):
             advanced_config = advanced_config or {}

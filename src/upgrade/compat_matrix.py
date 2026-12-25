@@ -56,7 +56,7 @@ MATRIX: tuple[CompatRow, ...] = (
               "extensible adapter, dynamic model discovery; DeepSeek live "
               "verified, Claude/GPT/Gemini keys pending Hughes",
               "JOURNAL-deepseek-live-20261217.md"),
-    CompatRow(CompatSurface.DB, "SQLite + alembic 001-007, data-schema v2",
+    CompatRow(CompatSurface.DB, "SQLite + alembic 001-008, data-schema v2",
               CompatStatus.VERIFIED, "0.1.2",
               "upgrade head + backup/verify/restore drill; downgrade "
               "refused without explicit flag",

@@ -22662,3 +22662,228 @@ def test_cae_engineering_simulation_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，CAE 工程仿真"
         "软件数据根数据目录被绕过")
+
+
+def test_structural_engineering_analysis_design_data_roots_rejected() -> None:
+    """294C: structural engineering analysis/design roots.
+
+    %LOCALAPPDATA%\\Computers and Structures (ETABS and
+    SAP2000 per-version user settings subfolders;
+    official CSI ReadMe, grade A),
+    %LOCALAPPDATA%\\Bentley\\Engineering (STAAD.Pro
+    per-version Default interface customisation,
+    recent files and section mapping; official
+    Bentley knowledge base, grade A),
+    %LOCALAPPDATA%\\Dlubal (RFEM 6 / RSTAB 9 working
+    directory and configs; official Dlubal knowledge
+    base, grade A) and %LOCALAPPDATA%\\SCIA
+    (SCIAEngineer per-version User.config hotkeys
+    and layout; official SCIA FAQ, grade A) are in
+    no exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion removes
+    settings, customisation and configurations,
+    with no recovery. Reject exactly on all faces;
+    dedicated subdirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百九十四批 C" in text, (
+            f"{face} 结构工程分析设计软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\computers and structures",
+        "c:\\users\\u\\appdata\\local\\bentley\\engineering",
+        "c:\\users\\u\\appdata\\local\\dlubal",
+        "c:\\users\\u\\appdata\\local\\scia",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(local + "\\Computers and Structures")
+    assert is_root(local + "\\Bentley\\Engineering\\")
+    assert is_root(local + "\\Dlubal")
+    assert is_root(local + "\\SCIA")
+    assert not is_root(local + "\\Computers and Structures\\JarvisData")
+    assert not is_root(local + "\\Bentley\\Engineering\\JarvisData")
+    assert not is_root(local + "\\Dlubal\\JarvisData")
+    assert not is_root(local + "\\SCIA\\JarvisData")
+    assert not is_root("D:\\Computers and Structures")
+    assert not is_root("D:\\Bentley\\Engineering")
+    assert not is_root("D:\\Dlubal")
+    assert not is_root("D:\\SCIA")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "Computers and Structures"),
+        ("{localappdata}", "Bentley\\Engineering"),
+        ("{localappdata}", "Dlubal"),
+        ("{localappdata}", "SCIA"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺结构工程分析设计"
+                f"软件数据根 {const} {leaf}")
+        assert "结构工程分析设计软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:LOCALAPPDATA "Computers and Structures"',
+        'Join-Path $env:LOCALAPPDATA "Bentley\\Engineering"',
+        'Join-Path $env:LOCALAPPDATA "Dlubal"',
+        'Join-Path $env:LOCALAPPDATA "SCIA"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺结构工程分析设计"
+                f"软件数据根 {needle}")
+        assert "结构工程分析设计软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百九十四批 C" in macro
+    for var, leaf in (
+            ("$R4", "Computers and Structures"),
+            ("$R4", "Bentley\\Engineering"),
+            ("$R4", "Dlubal"),
+            ("$R4", "SCIA")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 结构工程分析设计软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "结构工程分析设计软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，结构工程分析设计"
+        "软件数据根数据目录被绕过")
+
+
+
+def test_mechanical_cad_design_data_roots_rejected() -> None:
+    """295C: mechanical CAD design data roots.
+
+    %APPDATA%\\SOLIDWORKS (SOLIDWORKS per-release
+    subfolders with logs and application data;
+    official SOLIDWORKS site, grade A),
+    %APPDATA%\\PTC (Creo Parametric
+    ProENGINEER\\Wildfire\\.wf\\.Settings UI
+    customisation and mapkeys; official PTC Help,
+    grade A), %APPDATA%\\DassaultSystemes
+    (CATIA / 3DEXPERIENCE CATSettings user
+    preferences and customisation; official
+    Dassault community, grade A) and
+    %APPDATA%\\Bricsys (BricsCAD per-version
+    RoamableRootFolder customisation, plot styles
+    and support files; official Bricsys Help,
+    grade A) are in no exact set on any face.
+    Chosen as program, data or backup dir,
+    recursive deletion removes settings,
+    customisation and support files, with no
+    recovery. Reject exactly on all faces;
+    dedicated subdirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百九十五批 C" in text, (
+            f"{face} 机械CAD设计软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\solidworks",
+        "c:\\users\\u\\appdata\\roaming\\ptc",
+        "c:\\users\\u\\appdata\\roaming\\dassaultsystemes",
+        "c:\\users\\u\\appdata\\roaming\\bricsys",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\SOLIDWORKS")
+    assert is_root(roaming + "\\PTC\\")
+    assert is_root(roaming + "\\DassaultSystemes")
+    assert is_root(roaming + "\\Bricsys")
+    assert not is_root(roaming + "\\SOLIDWORKS\\JarvisData")
+    assert not is_root(roaming + "\\PTC\\JarvisData")
+    assert not is_root(roaming + "\\DassaultSystemes\\JarvisData")
+    assert not is_root(roaming + "\\Bricsys\\JarvisData")
+    assert not is_root("D:\\SOLIDWORKS")
+    assert not is_root("D:\\PTC")
+    assert not is_root("D:\\DassaultSystemes")
+    assert not is_root("D:\\Bricsys")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "SOLIDWORKS"),
+        ("{userappdata}", "PTC"),
+        ("{userappdata}", "DassaultSystemes"),
+        ("{userappdata}", "Bricsys"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺机械CAD设计"
+                f"软件数据根 {const} {leaf}")
+        assert "机械CAD设计软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA "SOLIDWORKS"',
+        'Join-Path $env:APPDATA "PTC"',
+        'Join-Path $env:APPDATA "DassaultSystemes"',
+        'Join-Path $env:APPDATA "Bricsys"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺机械CAD设计"
+                f"软件数据根 {needle}")
+        assert "机械CAD设计软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百九十五批 C" in macro
+    for var, leaf in (
+            ("$R3", "SOLIDWORKS"),
+            ("$R3", "PTC"),
+            ("$R3", "DassaultSystemes"),
+            ("$R3", "Bricsys")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 机械CAD设计软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "机械CAD设计软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，机械CAD设计"
+        "软件数据根数据目录被绕过")

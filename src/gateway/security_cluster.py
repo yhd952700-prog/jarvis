@@ -15,13 +15,22 @@ gateway/vault、权限写面仍 permission_center、备份仍 src.backup、
 * 敏感输入（URL userinfo/凭据参数、PII 原文、密钥明文字段）绝不
   回显：钓鱼只回 host/verdict/reasons，PII 只回脱敏文+计数，
   轮换计划出现明文字段直接 422。
-* 状态型台账不经 HTTP 暴露（硬件密钥/会话注册表/隐私预算/分级
-  限流/HMAC 密钥验签/审计链追加）：需持久权威与密钥来源，overview
-  如实登记 not_exposed，不假接、不冒充已接通。
+* 状态型台账 6 项（2026-12-24 接通）：会话注册表/HMAC 签验/防篡改
+  审计链/硬件钥匙账本/隐私预算/分级限流。判定唯一权威仍是库层
+  （identity20/data_protection20/platform20），本面只做 Space 门、
+  输入形状与状态落盘适配，不复制判定、不双写。会话哈希/硬件台账/
+  隐私已耗/审计链落数据目录 JSON（原子写）；分级限流为网关进程内
+  令牌桶（重启清零，如实标注 scope/distributed/resets_on_restart）。
+  HMAC 密钥只从保险库按名+Space 取、绝不回显、不接受请求传密钥；
+  对称 HMAC 不冒充硬件/非对称真签名，硬件台账不冒充 WebAuthn 仪式，
+  审计链不冒充运行时 audit_trail 权威，差分隐私不冒充形式化保证。
 """
 from __future__ import annotations
 
+import json
+import threading
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -31,12 +40,24 @@ from .approvals import _no_viewer, require_root_principal
 
 _MAX_TEXT = 20000
 _MAX_EVENTS = 2000
+_MAX_CHAIN = 10000
 
-NOT_EXPOSED = [
-    "hardware_key_registry", "session_registry", "privacy_budget_dp",
-    "tiered_rate_limiter", "hmac_verify_needs_vault_key",
-    "audit_chain_append",
+NOT_EXPOSED: List[str] = []
+
+EXPOSED6 = [
+    "session_registry", "hmac_sign_verify", "audit_chain_append",
+    "hardware_key_registry", "privacy_budget_dp", "tiered_rate_limiter",
 ]
+
+_RATE_TIERS = {
+    "standard": {"limit": 60, "window": 60},
+    "strict": {"limit": 10, "window": 60},
+    "burst": {"limit": 300, "window": 60},
+}
+
+_PERSISTENCE = {"persistence": "data_dir_json", "durable": True}
+_RATE_HONEST = {"scope": "gateway_process", "distributed": False,
+                "resets_on_restart": True}
 
 
 # --- 可注入接缝（测试 monkeypatch；生产走既有唯一权威） -------------------
@@ -57,6 +78,83 @@ def _backup_status() -> Dict[str, Any]:
     from src.common.data_paths import data_dir_or_default
 
     return auto_backup_status(data_dir_or_default())
+
+
+def _state_path() -> Path:
+    from src.common.data_paths import data_store_path
+
+    return Path(data_store_path(
+        "security-cluster-state.json",
+        env_var="JARVIS_SECURITY_CLUSTER_STATE"))
+
+
+class _Security6State:
+    """6 项状态适配：库对象为判定权威，本类只管落盘/恢复与串行化。
+
+    落盘内容：会话 ID 哈希台账、硬件公钥指纹台账、隐私 epsilon
+    已耗、按 Space 分开的审计链。绝无明文会话 ID/私钥/密钥值。
+    分级限流令牌桶为进程态，不落盘（诚实字段在响应中标注）。
+    """
+
+    def __init__(self, path: Optional[Path] = None) -> None:
+        from src.security.data_protection20 import PrivacyBudget
+        from src.security.identity20 import (HardwareKeyRegistry,
+                                             SessionRegistry)
+        from src.security.platform20 import TieredRateLimiter
+
+        self._path = path
+        self.lock = threading.Lock()
+        self.sessions = SessionRegistry()
+        self.hardware_keys = HardwareKeyRegistry()
+        self.privacy = PrivacyBudget(total_epsilon=1.0)
+        self.audit_chains: Dict[str, List[Dict[str, Any]]] = {}
+        self.rate_limiter = TieredRateLimiter(
+            {k: dict(v) for k, v in _RATE_TIERS.items()})
+        self._load(PrivacyBudget, HardwareKeyRegistry, SessionRegistry)
+
+    def _load(self, privacy_cls, hardware_cls, session_cls) -> None:
+        try:
+            raw = json.loads(self._resolved_path().read_text(
+                encoding="utf-8"))
+        except Exception:
+            return
+        if not isinstance(raw, dict):
+            return
+        self.sessions = session_cls.restore(raw.get("sessions"))
+        self.hardware_keys = hardware_cls.restore(
+            raw.get("hardware_keys"))
+        self.privacy = privacy_cls.restore(raw.get("privacy"))
+        chains = raw.get("audit_chains")
+        if isinstance(chains, dict):
+            for sp, chain in chains.items():
+                if isinstance(chain, list) and all(
+                        isinstance(e, dict) for e in chain):
+                    self.audit_chains[str(sp)] = chain[-_MAX_CHAIN:]
+
+    def _resolved_path(self) -> Path:
+        return self._path if self._path is not None else _state_path()
+
+    def save(self) -> None:
+        from src.common.atomic_write import atomic_write_json
+
+        atomic_write_json(self._resolved_path(), {
+            "sessions": self.sessions.snapshot(),
+            "hardware_keys": self.hardware_keys.snapshot(),
+            "privacy": self.privacy.snapshot(),
+            "audit_chains": self.audit_chains,
+        })
+
+
+_STATE: Optional[_Security6State] = None
+_STATE_LOCK = threading.Lock()
+
+
+def _get_state() -> _Security6State:
+    global _STATE
+    with _STATE_LOCK:
+        if _STATE is None:
+            _STATE = _Security6State()
+        return _STATE
 
 
 def _space_agent_ids(space_id: str) -> Optional[List[str]]:
@@ -98,6 +196,107 @@ class AssessRequest(BaseModel):
     kind: str = Field(min_length=1, max_length=64)
     payload: Dict[str, Any] = Field(default_factory=dict)
     space_id: Optional[str] = Field(default=None, max_length=200)
+
+
+class _SpaceBody(BaseModel):
+    space_id: str = Field(min_length=1, max_length=200)
+
+
+class SessionCreateRequest(_SpaceBody):
+    subject: str = Field(min_length=1, max_length=200)
+
+
+class SessionValidateRequest(_SpaceBody):
+    session_id: str = Field(min_length=1, max_length=512)
+
+
+class SessionRevokeRequest(_SpaceBody):
+    subject: str = Field(min_length=1, max_length=200)
+
+
+class HmacSignRequest(_SpaceBody):
+    key_name: str = Field(min_length=1, max_length=200)
+    data: str = Field(max_length=_MAX_TEXT)
+
+
+class HmacVerifyRequest(HmacSignRequest):
+    signature_hex: str = Field(min_length=1, max_length=512)
+
+
+class AuditAppendRequest(_SpaceBody):
+    event_type: str = Field(min_length=1, max_length=100)
+    actor: str = Field(default="", max_length=200)
+    detail: Dict[str, Any] = Field(default_factory=dict)
+
+
+class HardwareKeyRequest(_SpaceBody):
+    credential_id: str = Field(min_length=1, max_length=200)
+    public_key_fingerprint: str = Field(min_length=1, max_length=4096)
+    label: str = Field(default="", max_length=200)
+
+
+class HardwareKeyRevokeRequest(_SpaceBody):
+    credential_id: str = Field(min_length=1, max_length=200)
+
+
+class PrivacyCountRequest(_SpaceBody):
+    count: int = Field(ge=0, le=10**12)
+    epsilon: float = Field(gt=0, le=1.0)
+
+
+class RateLimitCheckRequest(_SpaceBody):
+    bot_id: str = Field(min_length=1, max_length=200)
+    tier: str = Field(min_length=1, max_length=64)
+    tool: str = Field(min_length=1, max_length=200)
+
+
+def _require_real_space(space_id: str) -> None:
+    """6 项端点 space_id 必填（pydantic）且必须真实存在，否则 404。"""
+    if _space_agent_ids(space_id) is None:
+        raise HTTPException(status_code=404, detail={
+            "code": "company_or_space_not_found",
+            "message": "找不到该员工/Space"})
+
+
+def _vault_key_bytes(space_id: str, key_name: str):
+    """从保险库 env 条目取 HMAC 密钥字节，返回 (bytes|None, reason)。
+
+    key_name = env 型条目 fields.name（与 vault 引用面同口径）；
+    只许条目 space_id 与请求 Space 严格相等（legacy 无归属条目不
+    借给任一 Space），同名多条 fail-closed，保险库锁定拒绝。
+    密钥值只在本进程内用于签验，绝不回显、绝不落盘到状态文件。
+    """
+    try:
+        store = _get_vault_store()
+        if store.get("vault/lock") == "1":
+            return None, "vault_locked"
+        matches = []
+        for name in store.list():
+            if not str(name).startswith("vault/entry/"):
+                continue
+            raw = store.get(name)
+            if not isinstance(raw, str):
+                continue
+            try:
+                entry = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict) \
+                    or entry.get("type") != "env" \
+                    or str(entry.get("space_id") or "") != space_id:
+                continue
+            fields = entry.get("fields")
+            if isinstance(fields, dict) \
+                    and str(fields.get("name") or "") == key_name:
+                matches.append(fields.get("value"))
+        if len(matches) != 1:
+            return None, "key_not_found_or_not_visible"
+        value = matches[0]
+    except Exception:
+        return None, "key_not_found_or_not_visible"
+    if not isinstance(value, str) or not value:
+        return None, "key_not_found_or_not_visible"
+    return value.encode(), "ok"
 
 
 def _vault_section(space_id: Optional[str]) -> Dict[str, Any]:
@@ -243,6 +442,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
             "permission_audit": _section(
                 lambda: _permission_section(space_id)),
             "dr_readiness": _section(_dr_section),
+            "security6": {
+                "exposed": list(EXPOSED6),
+                "persistence": "data_dir_json",
+                "rate_limit_scope": "gateway_process",
+            },
             "not_exposed": list(NOT_EXPOSED),
         }
 
@@ -300,5 +504,256 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         _owner(viewer)
         return {"kind": body.kind,
                 "result": _assess(body.kind, body.payload, body.space_id)}
+
+    # --- 安全簇 6 项状态型台账（2026-12-24 接通） ---------------------
+    @router.post("/sessions", status_code=201)
+    def session_create(body: SessionCreateRequest,
+                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        state = _get_state()
+        with state.lock:
+            sid = state.sessions.create(body.space_id, body.subject)
+            state.save()
+        return {"session_id": sid, "space_id": body.space_id,
+                "subject": body.subject,
+                "stored": "sha256_hash_only",
+                "idle_timeout_seconds": 1800,
+                "absolute_timeout_seconds": 43200, **_PERSISTENCE}
+
+    @router.get("/sessions")
+    def session_list(space_id: str = Query(min_length=1, max_length=200),
+                     viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(space_id)
+        state = _get_state()
+        with state.lock:
+            rows = state.sessions.summary(space_id)
+        return {"space_id": space_id, "sessions": rows,
+                "count": len(rows),
+                "active_count": sum(1 for r in rows if not r["revoked"]),
+                "session_ids_echoed": False, **_PERSISTENCE}
+
+    @router.post("/sessions/validate")
+    def session_validate(body: SessionValidateRequest,
+                         viewer: Any = Depends(dependency)
+                         ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        state = _get_state()
+        with state.lock:
+            valid = state.sessions.validate(body.space_id,
+                                            body.session_id)
+            if valid:
+                state.save()  # last_seen_at 已更新
+        return {"valid": valid, "space_id": body.space_id,
+                "session_id_echoed": False}
+
+    @router.post("/sessions/revoke-all")
+    def session_revoke_all(body: SessionRevokeRequest,
+                           viewer: Any = Depends(dependency)
+                           ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        state = _get_state()
+        with state.lock:
+            n = state.sessions.revoke_all(body.space_id, body.subject)
+            if n:
+                state.save()
+        return {"revoked_count": n, "space_id": body.space_id,
+                "subject": body.subject, **_PERSISTENCE}
+
+    @router.post("/hmac/sign")
+    def hmac_sign(body: HmacSignRequest,
+                  viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        from src.security.data_protection20 import sign_hmac
+
+        honest = {"algorithm": "HMAC-SHA256", "key_source": "vault",
+                  "key_echoed": False, "space_id": body.space_id,
+                  "key_name": body.key_name}
+        key, reason = _vault_key_bytes(body.space_id, body.key_name)
+        sig = sign_hmac(body.data.encode(), key) if key else None
+        if sig is None:
+            return {"ok": False, "reason": reason, **honest}
+        return {"ok": True, "signature_hex": sig, **honest}
+
+    @router.post("/hmac/verify")
+    def hmac_verify(body: HmacVerifyRequest,
+                    viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        from src.security.data_protection20 import verify_hmac_signature
+
+        honest = {"algorithm": "HMAC-SHA256", "key_source": "vault",
+                  "key_echoed": False, "space_id": body.space_id,
+                  "key_name": body.key_name}
+        key, reason = _vault_key_bytes(body.space_id, body.key_name)
+        if key is None:
+            return {"ok": False, "reason": reason, **honest}
+        return {"ok": verify_hmac_signature(
+            body.data.encode(), body.signature_hex, key), **honest}
+
+    @router.post("/audit-chain/append", status_code=201)
+    def audit_chain_append_route(body: AuditAppendRequest,
+                                 viewer: Any = Depends(dependency)
+                                 ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        if any(f in body.detail for f in (
+                "value", "secret", "plaintext", "api_key", "password",
+                "token")):
+            raise _bad("detail 不许带明文密钥字段")
+        if len(json.dumps(body.detail, ensure_ascii=False)) > _MAX_TEXT:
+            raise _bad("detail 过长")
+        from src.security.data_protection20 import (audit_chain_append,
+                                                    audit_chain_verify)
+
+        state = _get_state()
+        with state.lock:
+            chain = state.audit_chains.get(body.space_id, [])
+            if len(chain) >= _MAX_CHAIN:
+                raise _bad("审计链已达上限")
+            new_chain = audit_chain_append(chain, {
+                "space_id": body.space_id,
+                "event_type": body.event_type,
+                "actor": body.actor,
+                "detail": body.detail,
+                "ts": time.time(),
+            })
+            state.audit_chains[body.space_id] = new_chain
+            state.save()
+            verify = audit_chain_verify(new_chain)
+        return {"record": new_chain[-1], "verify": verify,
+                "runtime_audit_trail": False, "offsite_copy": False,
+                **_PERSISTENCE}
+
+    @router.get("/audit-chain")
+    def audit_chain_list(space_id: str = Query(min_length=1,
+                                               max_length=200),
+                         viewer: Any = Depends(dependency)
+                         ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(space_id)
+        from src.security.data_protection20 import audit_chain_verify
+
+        state = _get_state()
+        with state.lock:
+            chain = list(state.audit_chains.get(space_id, []))
+        return {"space_id": space_id, "records": chain,
+                "count": len(chain),
+                "verify": audit_chain_verify(chain),
+                "runtime_audit_trail": False, "offsite_copy": False,
+                **_PERSISTENCE}
+
+    @router.post("/hardware-keys", status_code=201)
+    def hardware_key_register(body: HardwareKeyRequest,
+                              viewer: Any = Depends(dependency)
+                              ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        state = _get_state()
+        with state.lock:
+            try:
+                rec = state.hardware_keys.register(
+                    body.space_id, body.credential_id,
+                    body.public_key_fingerprint, body.label)
+            except ValueError:
+                raise _bad(
+                    "只接受公钥指纹（>=32 字符），私钥材料拒绝") from None
+            state.save()
+        return {"key": rec, "webauthn_ceremony": False,
+                "private_key_stored": False, **_PERSISTENCE}
+
+    @router.get("/hardware-keys")
+    def hardware_key_list(space_id: str = Query(min_length=1,
+                                                max_length=200),
+                          viewer: Any = Depends(dependency)
+                          ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(space_id)
+        state = _get_state()
+        with state.lock:
+            keys = state.hardware_keys.list(space_id)
+        return {"space_id": space_id, "keys": keys,
+                "count": len(keys), "webauthn_ceremony": False,
+                "private_key_stored": False, **_PERSISTENCE}
+
+    @router.post("/hardware-keys/revoke")
+    def hardware_key_revoke(body: HardwareKeyRevokeRequest,
+                            viewer: Any = Depends(dependency)
+                            ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        state = _get_state()
+        with state.lock:
+            revoked = state.hardware_keys.revoke(body.space_id,
+                                                 body.credential_id)
+            if revoked:
+                state.save()
+        return {"revoked": revoked, "space_id": body.space_id,
+                "credential_id": body.credential_id, **_PERSISTENCE}
+
+    @router.get("/privacy-budget")
+    def privacy_budget_status(space_id: str = Query(min_length=1,
+                                                    max_length=200),
+                              viewer: Any = Depends(dependency)
+                              ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(space_id)
+        state = _get_state()
+        with state.lock:
+            status = state.privacy.status(space_id)
+        return {**status, "mechanism": "laplace_count",
+                "formal_guarantee": False, **_PERSISTENCE}
+
+    @router.post("/privacy-budget/count")
+    def privacy_budget_count(body: PrivacyCountRequest,
+                             viewer: Any = Depends(dependency)
+                             ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        from src.security.data_protection20 import dp_count
+
+        state = _get_state()
+        with state.lock:
+            result = dp_count(body.count, epsilon=body.epsilon,
+                              budget=state.privacy,
+                              space_id=body.space_id)
+            if result.get("released"):
+                state.save()
+            remaining = state.privacy.remaining(body.space_id)
+        return {**result, "space_id": body.space_id,
+                "remaining_epsilon": remaining,
+                "mechanism": "laplace_count",
+                "formal_guarantee": False, **_PERSISTENCE}
+
+    @router.get("/rate-limit/tiers")
+    def rate_limit_tiers(space_id: str = Query(min_length=1,
+                                               max_length=200),
+                         viewer: Any = Depends(dependency)
+                         ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(space_id)
+        return {"space_id": space_id,
+                "tiers": {k: dict(v) for k, v in _RATE_TIERS.items()},
+                **_RATE_HONEST}
+
+    @router.post("/rate-limit/check")
+    def rate_limit_check(body: RateLimitCheckRequest,
+                         viewer: Any = Depends(dependency)
+                         ) -> Dict[str, Any]:
+        _owner(viewer)
+        _require_real_space(body.space_id)
+        if body.tier not in _RATE_TIERS:
+            raise _bad(f"未知限流 tier：{body.tier}")
+        state = _get_state()
+        with state.lock:
+            result = state.rate_limiter.check(
+                body.space_id, body.bot_id, body.tier, body.tool)
+        return {**result, "space_id": body.space_id,
+                "bot_id": body.bot_id, "tool": body.tool,
+                **_RATE_HONEST}
 
     return router

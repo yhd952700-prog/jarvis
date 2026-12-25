@@ -11,6 +11,7 @@
 // sent once to the backend bridge (backend-encrypted storage), is cleared
 // after discover/submit, and is never persisted, logged, or echoed.
 import React, { useRef, useState } from "react";
+import { COPY } from "./copy";
 import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
 import { ActionPanel, type OrgActionFn } from "./org-stage-island";
@@ -612,7 +613,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           <p className="sub jc-card-sub">{snap.live
             ? "本地模型管理入口暂未接通。"
             : "还没连接后端：本地模型状态连接后在这里显示，不显示假数据。"}</p>
-          <span className="chip">未连接</span>
+          <span className="chip">{COPY.unconnected}</span>
         </div>
       )}
     </>
