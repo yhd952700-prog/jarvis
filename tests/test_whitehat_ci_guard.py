@@ -136,3 +136,42 @@ def test_registry_entries_shipped_false():
             f"{name} is dev/CI only and must stay shipped=false")
         assert entries[name].get("license"), name
         assert entries[name].get("source"), name
+
+
+def test_dependabot_major_grouped_never_ignored():
+    """2026-12-25 flood root cause: minor/patch were grouped but major
+    updates were not, so each major opened its own PR and ~45 queued
+    CI+Dual runs blocked the main queue on Dependabot's first day.
+    Every ecosystem entry must group major separately (reviewed apart
+    from minor/patch) and must not ignore majors away."""
+    config = _load(ROOT / ".github" / "dependabot.yml")
+    for update in config.get("updates") or []:
+        label = f"{update.get('package-ecosystem')} {update.get('directory')}"
+        groups = update.get("groups") or {}
+        covered = set()
+        for group in groups.values():
+            assert group.get("patterns") == ["*"], (label, group)
+            covered.update(group.get("update-types") or [])
+        assert {"major", "minor", "patch"} <= covered, (
+            f"{label}: update-types {sorted(covered)} leave some "
+            "updates ungrouped (one PR each, CI flood)")
+        for ignore in update.get("ignore") or []:
+            assert "major" not in str(ignore.get("update-types") or ""), (
+                f"{label}: majors must be grouped for review, "
+                "not ignored/dropped")
+
+
+def test_ci_and_dual_push_main_only_pr_kept():
+    """push+pull_request on every branch double-triggered CI and the
+    dual-engine contract for every Dependabot/feature branch. Push is
+    main-only; pull_request stays so branches still get exactly one
+    run per workflow."""
+    for name in ("ci.yml", "dual-engine-contract.yml"):
+        triggers = _triggers(_load(WORKFLOWS / name))
+        push = triggers.get("push") or {}
+        assert push.get("branches") == ["main"], (
+            f"{name}: push must be main-only, got {push.get('branches')!r}")
+        assert "pull_request" in triggers, (
+            f"{name}: pull_request trigger must be kept")
+    dual_push = _triggers(_load(WORKFLOWS / "dual-engine-contract.yml"))["push"]
+    assert dual_push.get("paths"), "dual push path filter must be kept"

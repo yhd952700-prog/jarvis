@@ -1,17 +1,23 @@
-# API196 剩余候选删除清单证据包（骨架，2026-12-25 C 片）
+# API196 剩余候选删除清单证据包（2026-12-25 A/B/C 三片合并后复核）
 
-基线：integration/jarvis-2.0 @ ab96c32a5，分支 api196res/C-20261225。
+基线：初版 integration/jarvis-2.0 @ ab96c32a5（C 片骨架）；
+A/B/C 三片已合并（7c96c38c9），2026-12-25 后端残留 A 片在
+integration @ 90b4cc677（较初版 +78 提交）逐项复核存活 4 +
+cap-policy，结论填入本表（分支 backend-resid-A-20261225）。
 铁律：Hughes 批前一条不删；加速门四件证据（静态零引用十查 +
 运行时 api_usage 计数核对、测试流量不冒充 + 完整回归 +
-Hughes 一次批准）齐备才可执行。本文件是证据包骨架，
-不构成删除授权；A 片（deprecate 调用方/替代面）与 B 片
-（retain 零引用复核）结论填入后才报 Hughes 一次批。
+Hughes 一次批准）齐备才可执行。本文件不构成删除授权。
+**只有 R1a（2 ops）删除就绪可报批**；R1b 备面未完、R1c 保留
+待裁、R2–R4 为 retain 在用面（不自动转候选），均不报批删除。
 
 ## 现行对账（2026-12-25 实测 openapi.yaml）
 
 - openapi.yaml：974 paths / 1136 ops（GET/POST/PUT/PATCH/DELETE），
   deprecated 37 ops = 196 候选 36 + 非 196 的
-  POST /v1/knowledge/query 1（单列末节）。
+  POST /v1/knowledge/query 1（单列末节）。90b4cc677 复核：
+  计数不变，存活 4 + cap-policy 均在位且 deprecated=True，
+  owner 替代面 3 条在位无标记，/v1/upgrade/rollback-records
+  仍缺席（备面未建）。
 - 登记剩余 63 ops（retain 50 + deprecate 13，2026-12-20 口径）
   现行在位 38、已缺席 25；另 selfmod 确认链 6 ops 在位
   （已转正式面）。候选在位合计 44 ops。
@@ -57,25 +63,49 @@ Hughes 一次批准）齐备才可执行。本文件是证据包骨架，
   但报批时须按 by_caller 分列、不得把 automation 计数
   当真实调用方证据，也不得把零行当零调用证据。
 
-## 分批与证据栏（待 A/B 片填实后报 Hughes 一次批）
+## 分批与证据栏（A/B 结论已填；仅 R1a 报批）
 
 | 批 | ops | ①静态零引用+十查 | ②api_usage 计数 | ③完整回归 | ④Hughes 一次批 |
 |---|---|---|---|---|---|
-| R1 deprecate 残余 | 4 | 待 A 片 | 未积累（见上） | 待跑 | ☐ |
-| R2 a2a retain（backup/notifications/settings） | 13 | 待 B 片 | 未积累（见上） | 待跑 | ☐ |
-| R3 accounts/auth retain | 16 | 待 B 片 | 未积累（见上） | 待跑 | ☐ |
-| R4 a3m/a3s retain | 3 | 待 B 片 | 未积累（见上） | 待跑 | ☐ |
+| R1a deprecate 就绪 | 2 | 零调用方（A 片十查 + 90b4cc677 复核） | 未积累（见上） | 删除批内跑 | ☐ 报批 |
+| R1b deprecate 备面 | 1 | 有真实调用方未迁 | 未积累 | 备面后 | 不报批 |
+| R1c deprecate 保留待裁 | 1 | 成员维度无替代面 | 未积累 | 不适用 | 不报批 |
+| R2 a2a retain（backup/notifications/settings） | 13 | B 片：在用（UI2 调用） | 未积累（见上） | 不适用 | 不报批 |
+| R3 accounts/auth retain | 16 | B 片：在用 | 未积累（见上） | 不适用 | 不报批 |
+| R4 a3m/a3s retain | 3 | B 片：2 在用 + cap-policy 零调用方候选 | 未积累（见上） | 不适用 | 不报批 |
 | 不删：selfmod 正式面 | 8 | 不适用 | 不观察（有意） | 不适用 | 不报批 |
 
-### 批 R1 deprecate 残余（4 ops）
+### 批 R1a deprecate 就绪（2 ops，可报批）
 
-GET /v1/a3s/upgrade/rollback-records、
 POST /v1/accounts/backup/import-existing、
-GET /v1/accounts/cloud-backup、
-GET /v1/accounts/{principal}/usage/events。
-证据栏：替代面（A 片填）/ 调用方迁移（A 片填）/
-十查结果（待填）/ 计数读数（待常驻切新树后填）/
-回归命令与结果（待填）。
+GET /v1/accounts/cloud-backup。
+证据（详 API196-DEPRECATE13-EVIDENCE-20261225.md #4/#5，
+90b4cc677 复核不变）：两面均与 owner 面双挂同一 handler
+（account_backup.py:5172/5173、cloud_backup.py:539/540），
+替代面 POST /v1/owner/backup/import-existing、
+GET /v1/owner/cloud-backup 在位；accounts 面真实调用方 0
+（前端/后端/脚本/测试均 0，仅定义/注释/生成客户端/openapi；
+five22 云备份清单 3 处 GET 已迁 owner 面，DELETE snapshots
+为另一 op 不在本批）。执行口径：各删 accounts 装饰器一行 +
+openapi/生成客户端重生 + 回归。计数未积累如实标注（见上），
+批准即接受此实态。
+
+### 批 R1b deprecate 备面（1 op，不报批）
+
+GET /v1/a3s/upgrade/rollback-records（a3s.py:1384）。
+真实调用方：ui2-clean/index.html:8110（ui2-workbench 副本同
+行，只登记不抢界面）+ scripts/live_backend_e2e.py:135 探针。
+/v1/upgrade/* 无 rollback-records 替代面（90b4cc677 复核仍
+缺席）。须先双挂 /v1/upgrade/rollback-records + 界面/脚本迁
++ openapi 重生，再入删除批。
+
+### 批 R1c deprecate 保留待裁（1 op，不报批）
+
+GET /v1/accounts/{principal}/usage/events（owner_data.py:663）。
+owner 面 GET /v1/owner/usage/events（:744）只查自己，成员
+维度明细无等价替代；scripts/acceptance 两脚本 6 处 +
+tests five16 查成员 principal。保留或先建 owner 子树面，
+待 Hughes 裁定。
 
 ### 批 R2 a2a retain（13 ops）
 
@@ -87,8 +117,9 @@ POST /v1/a2a/notifications/ack-all、
 DELETE /v1/a2a/notifications/{notice_id}、
 POST /v1/a2a/notifications/{notice_id}/ack、
 GET /v1/a2a/settings、PUT /v1/a2a/settings。
-证据栏：同 R1（B 片填调用方现状，retain 不自动转候选，
-转候选须调用方迁完证据）。
+证据栏：B 片复核 13/13 在用（UI2 调用，详
+API196-RETAIN50-RECHECK-20261225.md）；90b4cc677 openapi
+复核 13/13 在位。retain 不自动转候选，不报批。
 
 ### 批 R3 accounts/auth retain（16 ops）
 
@@ -100,14 +131,19 @@ GET /v1/auth/idle-lock、PUT /v1/auth/idle-lock/settings、
 POST /v1/auth/local-session、POST /v1/auth/lock、
 POST /v1/auth/logout、GET /v1/auth/me、POST /v1/auth/refresh、
 POST /v1/auth/unlock。
-证据栏：同 R2。注：auth/accounts 多为身份与数据面，
+证据栏：B 片复核 16/16 在用；90b4cc677 openapi 复核
+16/16 在位。不报批。注：auth/accounts 多为身份与数据面，
 凭证列删除仍走单独删除门，本清单不含凭证列。
 
 ### 批 R4 a3m/a3s retain（3 ops）
 
 GET /v1/a3m/me/export、GET /v1/a3m/me/usage-policy、
 GET /v1/a3s/usage/cap-policy。
-证据栏：同 R2。
+证据栏：前 2 条 B 片在用（UI2 调用）；cap-policy
+（a3s.py:1394）零调用方候选——90b4cc677 复核：前端/后端/
+脚本真实调用 0，仅定义 + tests/test_api196_retain50_recheck.py
+守卫断言其在位 + 历史文档提及。只登记，删除须另走加速门
++ Hughes 批准，不随本清单报批。
 
 ### 不删：selfmod 正式面（8 ops，不报批）
 
@@ -124,10 +160,9 @@ POST /v1/knowledge/query：deprecated=True 但不在 196 登记内、
 
 ## Hughes 一次批准栏
 
-- [ ] 批 R1（4 ops）
-- [ ] 批 R2（13 ops）
-- [ ] 批 R3（16 ops）
-- [ ] 批 R4（3 ops）
+- [ ] 批 R1a（2 ops，删除就绪）
+- R1b/R1c/R2/R3/R4 不报批（备面/保留待裁/retain 在用，
+  见分批表；旧骨架 R1 四条打包报批口径作废）
 - 批准即接受证据栏实态（含运行时计数积累情况如实标注）；
   不批/暂缓批次留待下轮，不影响已批批次。
 - 执行口径：每批一 PR，删路由与 handler、openapi.yaml 以

@@ -7,8 +7,11 @@ name: Dual-Engine Contract (pinned Node)
 # manifest.json 单一权威，.nvmrc 同值）真跑 TS 核心 + Python 契约/
 # 暂存哈希门测试。只验证，不出包、不发布。
 
+# 触发收敛（2026-12-25）：push 只跑 main（paths 不变），分支靠
+# pull_request 触发，避免与 CI 一起 push+PR 双触发堵队列。
 on:
   push:
+    branches: [main]
     paths:
       - "sidecar/**"
       - "go-engine/**"

@@ -51,7 +51,7 @@ API196-REGISTRY-20261219.md（retain 50）、JOURNAL-api196-observation-closeout
 | retain50 | POST | `/v1/a2b/delegate` | 已删核销 | 0 | 0 | 0 | 0 | 1 | —（handler+openapi双缺席） |
 | retain50 | GET | `/v1/a3m/me/export` | retain仍在用 | 1 | 0 | 0 | 0 | 2 | src/gateway/a3m.py:1339 |
 | retain50 | GET | `/v1/a3m/me/usage-policy` | retain仍在用 | 1 | 0 | 0 | 0 | 1 | src/gateway/a3m.py:1348 |
-| retain50 | GET | `/v1/a3s/usage/cap-policy` | 零引用候选（登记不删） | 0 | 0 | 0 | 0 | 0 | src/gateway/a3s.py:1394 |
+| retain50 | GET | `/v1/a3s/usage/cap-policy` | 零引用候选（登记不删） | 0 | 0 | 0 | 0 | 1* | src/gateway/a3s.py:1394 |
 | retain50 | POST | `/v1/accounts` | 已删核销 | 0 | 0 | 7 | 48 | 10 | —（handler+openapi双缺席） |
 | retain50 | POST | `/v1/accounts/activate` | 已删核销 | 0 | 0 | 0 | 16 | 2 | —（handler+openapi双缺席） |
 | retain50 | POST | `/v1/accounts/backup/export` | retain仍在用 | 1 | 0 | 2 | 23 | 15 | src/gateway/owner_data.py:392 |
@@ -92,8 +92,10 @@ API196-REGISTRY-20261219.md（retain 50）、JOURNAL-api196-observation-closeout
 ## 备注与证据
 
 - 零引用候选 1：GET /v1/a3s/usage/cap-policy（a3s.py:1394，返回常量
-  CAP_POLICY，无鉴权上下文）。五类引用全零，仅生成客户端与历史文档提及。
-  只登记，删除须另走加速门+Hughes 批准。
+  CAP_POLICY，无鉴权上下文）。真实调用方全零；*测试列 1 为
+  tests/test_api196_retain50_recheck.py 守卫断言其在位（非调用方，
+  2026-12-25 后端残留 A 片 90b4cc677 复核订正），余仅生成客户端与
+  历史文档提及。只登记，删除须另走加速门+Hughes 批准。
 - 已删核销 16 的残留引用以 404 负测与 stale 脚本为主：slack 两面
   （test_slack_mount_s3 钉 404）、a2b/delegate（test_h2 钉 404，UI2 已迁
   /v1/team/delegate）、a2a usage 三面（five9/five20 钉 404）、auth/login

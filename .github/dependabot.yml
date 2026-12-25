@@ -13,7 +13,11 @@
 #   cargo           /sdk/rust/jarvis-sdk   Cargo.toml (no Cargo.lock in repo;
 #                                          Dependabot resolves from manifest)
 # Grouping + open-PR limits keep this from flooding the heavy 12-shard CI:
-# minor/patch updates arrive as one grouped PR per ecosystem directory.
+# minor/patch arrive as one grouped PR per ecosystem directory, and major
+# updates get their OWN grouped PR per directory (2026-12-25: ungrouped
+# majors opened one PR each on day one, ~45 queued runs blocked main).
+# Majors are grouped, never ignored, so no update is dropped; the major
+# PR is reviewed separately from the safe minor/patch PR.
 version: 2
 updates:
   - package-ecosystem: pip
@@ -28,6 +32,9 @@ updates:
       python-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+      python-major:
+        patterns: ["*"]
+        update-types: [major]
 
   - package-ecosystem: github-actions
     directory: /
@@ -38,8 +45,12 @@ updates:
     commit-message:
       prefix: chore(ci)
     groups:
-      actions-all:
+      actions-minor-patch:
         patterns: ["*"]
+        update-types: [minor, patch]
+      actions-major:
+        patterns: ["*"]
+        update-types: [major]
 
   - package-ecosystem: npm
     directory: /frontend
@@ -53,6 +64,9 @@ updates:
       frontend-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+      frontend-major:
+        patterns: ["*"]
+        update-types: [major]
 
   - package-ecosystem: npm
     directory: /sidecar
@@ -66,6 +80,9 @@ updates:
       sidecar-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+      sidecar-major:
+        patterns: ["*"]
+        update-types: [major]
 
   - package-ecosystem: npm
     directory: /sdk/javascript/jarvis-sdk
@@ -79,6 +96,9 @@ updates:
       sdk-js-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+      sdk-js-major:
+        patterns: ["*"]
+        update-types: [major]
 
   - package-ecosystem: gomod
     directory: /go-engine
@@ -92,6 +112,9 @@ updates:
       go-engine-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+      go-engine-major:
+        patterns: ["*"]
+        update-types: [major]
 
   - package-ecosystem: gomod
     directory: /sdk/go/jarvis
@@ -105,6 +128,9 @@ updates:
       sdk-go-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+      sdk-go-major:
+        patterns: ["*"]
+        update-types: [major]
 
   - package-ecosystem: cargo
     directory: /sdk/rust/jarvis-sdk
@@ -118,3 +144,6 @@ updates:
       sdk-rust-minor-patch:
         patterns: ["*"]
         update-types: [minor, patch]
+      sdk-rust-major:
+        patterns: ["*"]
+        update-types: [major]

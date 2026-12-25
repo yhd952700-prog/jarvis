@@ -1,8 +1,11 @@
 name: CI
 
+# 触发收敛（2026-12-25 Dependabot 首日洪流根治）：push 只跑 main，
+# 功能/Dependabot 分支靠 pull_request 触发一次，不再 push+PR 双触发
+# 把约45个排队 run 堵住 main 队列。PR 目标分支不限，保留原覆盖。
 on:
   push:
-    branches: [ '**' ]
+    branches: [main]
   pull_request:
     branches: [ '**' ]
 
