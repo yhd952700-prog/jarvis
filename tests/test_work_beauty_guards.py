@@ -58,8 +58,10 @@ def test_session_tools_are_pill_buttons():
     # 宿主横条走 class，不再内联 style 裸排
     assert 'bar.className="on jc-chat-tools"' in HOST
     assert 'bar.style.cssText="gap:6px' not in HOST
-    pill = rule(".jc-tool-pill")
-    assert "min-height:var(--sp-10)" in pill
+    # 四键均为 chip jc-tool-pill：复合选择器（特异性更高）锁定
+    # min-height var(--ctl)=44px，胜过基础 .jc-tool-pill 的
+    # var(--sp-10)=40px，实际生效 44px（深层美化第六批 81）。
+    assert ".chip.jc-tool-pill{min-height:var(--ctl)}" in CSS
     # 会话/共享话题面板内键同药丸规格，不裸文字
     inner = rule(".jc-sessions .row2 button,.jc-room .row2 button")
     assert "border-radius:var(--rd-pill)" in inner

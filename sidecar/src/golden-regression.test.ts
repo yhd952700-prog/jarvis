@@ -55,23 +55,43 @@ test("status: baseline type, blocked recompute, reasons source", () => {
   const base = {
     must_pass: [true, false, true],
     baseline_kind: "dict",
+    baseline_present: true,
     baseline_score: num(0.9),
     last_kind: "dict",
     last_score_is_none: false,
+    last_score: num(0.95),
+    tolerance: num(0.02),
+    last_blocked: false,
+    per_case: [{ must_pass: true, passed_true: true }],
     reasons_kind: "list",
     reason_is_no_baseline: [true],
   };
   assert.deepEqual(call("status", base), {
     cases: 3, must_pass_cases: 2, baseline_score: { kind: "number", value: 0.9 },
-    blocked: false, reasons_source: "last",
+    baseline_set: true, blocked: false, integrity_code: null,
+    reasons_source: "last",
   });
-  assert.deepEqual(call("status", {
-    ...base, baseline_score: { kind: "other" },
-    reason_is_no_baseline: [],
+  // Present-but-invalid baseline (string/bool/NaN/out-of-range)
+  // blocks; it must not degrade to no-baseline.
+  for (const bad of [{ kind: "other" }, { kind: "bool", value: false },
+                     { kind: "special", special: "nan" }, num(-1),
+                     num(1.5)]) {
+    const v = call("status", { ...base, baseline_score: bad });
+    assert.equal(v.blocked, true);
+    assert.equal(v.integrity_code, "baseline_invalid");
+    assert.deepEqual(v.baseline_score, { kind: "none" });
+  }
+  // Cleared reasons cannot hide a regressed / blocked last run.
+  assert.equal(call("status", {
+    ...base, last_score: num(0), reason_is_no_baseline: [],
+  }).integrity_code, "regression");
+  assert.equal(call("status", {
+    ...base, last_blocked: true, reason_is_no_baseline: [],
   }).blocked, true);
-  assert.deepEqual(call("status", {
-    ...base, baseline_score: { kind: "bool", value: true },
-  }).baseline_score, { kind: "number", value: 1 });
+  assert.equal(call("status", {
+    ...base, reason_is_no_baseline: [],
+    per_case: [{ must_pass: true, passed_true: false }],
+  }).integrity_code, "must_pass_failed");
 });
 
 test("run: weighted, must-pass, regression, no-baseline order", () => {
@@ -110,8 +130,14 @@ test("validate_score / provider / set_baseline / space guard", () => {
   assert.deepEqual(call("provider",
     { present: true, mock_in_type_name: true }), { ok: false });
   assert.deepEqual(call("set_baseline", {
-    eligible_truthy: true, score: num(0.5),
+    eligible_is_true: true, score: num(0.5),
   }), { ok: true });
+  assert.deepEqual(call("set_baseline", {
+    eligible_is_true: false, score: num(0.5),
+  }), { ok: false });
+  assert.deepEqual(call("set_baseline", {
+    eligible_is_true: true, score: num(99),
+  }), { ok: false });
   assert.throws(() => dispatchGoldenRegression({
     space_id: "global_legacy", method: "status",
     params: { space_id: "other" },

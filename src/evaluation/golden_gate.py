@@ -59,8 +59,15 @@ class GoldenGateDecision:
         }
 
 
+class _GoldenModuleMissing(ImportError):
+    """golden_regression 模块确实不存在（未合并）——唯一可按
+    no_baseline 未验放行的导入失败；导入链其他 ImportError 是
+    在位故障，fail-closed。"""
+
+
 def _load_raw_status(context: str) -> Any:
-    """调 A 的契约函数；模块缺失抛 ImportError 由调用方登记 no_baseline。"""
+    """调 A 的契约函数；模块缺失抛 _GoldenModuleMissing 登记
+    no_baseline，其余导入失败原样上抛 fail-closed。"""
     # 先判模块是否存在：不存在=A 未合并（no_baseline）；存在但导入失败
     # =A 在位故障，必须 fail-closed，不能冒充无基线放行。
     spec = None
@@ -75,7 +82,7 @@ def _load_raw_status(context: str) -> Any:
         if spec is not None:
             break
     if spec is None:
-        raise ImportError("golden_regression not merged yet")
+        raise _GoldenModuleMissing("golden_regression not merged yet")
     module = importlib.import_module(spec.name)
     # A 实际接口（c52a18fd）：GoldenRegression(store_path).status()，
     # 账本路径与 golden_api 同一出口（同一账本，不造第二份）。
@@ -210,7 +217,7 @@ def check_golden_gate(
     try:
         raw = status_provider() if status_provider is not None \
             else _load_raw_status(context)
-    except ImportError:
+    except _GoldenModuleMissing:
         decision = GoldenGateDecision(
             True, "no_baseline",
             "黄金回归模块/基线未就绪（golden_regression 未合并）："

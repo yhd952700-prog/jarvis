@@ -823,7 +823,10 @@ def _guard_self_check(app_dir: Path, modules: Dict[str, Dict[str, str]]) -> Dict
         return subprocess.run(
             [str(python), "-c", f"import {module}"],
             cwd=str(app_dir), capture_output=True, text=True, timeout=60,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
+                 "OPIK_TRACK_DISABLE": "true",
+                 "OPIK_ANALYTICS_ENABLE": "false",
+                 "OPIK_SENTRY_ENABLE": "false"},
         )
 
     blocked = next((name for name, info in modules.items() if info.get("mode") == "block"), None)
@@ -1115,6 +1118,9 @@ def _measure_distributions() -> Tuple[Dict[str, str], List[str]]:
     """在子进程里按真实 import 图测量依赖，避免污染本进程。"""
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["OPIK_TRACK_DISABLE"] = "true"
+    env["OPIK_ANALYTICS_ENABLE"] = "false"
+    env["OPIK_SENTRY_ENABLE"] = "false"
     env.pop("PYTHONPATH", None)
     code = _MEASURE_CODE % {"pseudo": sorted(PSEUDO_MODULES)}
     proc = subprocess.run(
@@ -2636,6 +2642,9 @@ def _validate_runtime(app_dir: Path) -> None:
         )
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["OPIK_TRACK_DISABLE"] = "true"
+    env["OPIK_ANALYTICS_ENABLE"] = "false"
+    env["OPIK_SENTRY_ENABLE"] = "false"
     # 自检覆盖三类真实入口：网关、桌面壳（tkinter）、托盘（pywin32）；
     # provider SDK 也逐个导入，避免"清单登记了、payload 里却没有"。
     # `tkinter.Tcl()` 会真正加载 Tcl 的 init 脚本，能验证 tcl 数据目录是否可用。

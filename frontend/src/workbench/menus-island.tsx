@@ -115,7 +115,7 @@ function BotMenuView({ snap, bridge }:
       </button>
       <button type="button" role="menuitem"
         onClick={() => bridge.onAction("archive")}>
-        归档
+        归档员工
       </button>
       <button type="button" role="menuitem"
         onClick={() => bridge.onAction("unread")}>
@@ -144,7 +144,7 @@ function BotMenuView({ snap, bridge }:
       </button>
       <button type="button" role="menuitem" className="danger"
         onClick={() => bridge.onAction("delete")}>
-        删除
+        删除员工
       </button>
     </div>
   );

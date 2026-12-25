@@ -27320,22 +27320,25 @@ function RT({ snap: e, bridge: t }) {
     e.live ? e.loading ? /* @__PURE__ */ l.jsx(zn, { label: "正在读取结论证据…", rows: 3 }) : e.noSpace ? /* @__PURE__ */ l.jsx(
       pe,
       {
+        className: "jc-ev-empty-state",
         title: "未选择 Space",
-        text: "证据账本按 Space 隔离，先选择当前 Space 再看结论证据；未选时不发请求、不显示假证据。",
+        text: "结论证据按 Space 隔离，先选择当前 Space 再看；未选时不发请求、不显示假证据。",
         actionLabel: "重新检查",
         onAction: t.onRefresh
       }
     ) : e.notWired ? /* @__PURE__ */ l.jsx(
       pe,
       {
-        title: "证据链未接通或无权读取",
-        text: "后端没有证据账本接口，或当前 Space 不是成员无权读取（404）。这不是查不到，结论先按未核实看待。",
+        className: "jc-ev-empty-state",
+        title: "结论证据未接通或无权读取",
+        text: "后端没有结论证据接口，或当前 Space 不是成员无权读取（404）。这不是查不到，结论先按未核实看待。",
         actionLabel: "重新检查",
         onAction: t.onRefresh
       }
     ) : e.error ? /* @__PURE__ */ l.jsx(
       Cr,
       {
+        className: "jc-ev-empty-state",
         title: "证据读取失败",
         text: e.error,
         onRetry: t.onRefresh
@@ -27354,6 +27357,7 @@ function RT({ snap: e, bridge: t }) {
     ] }) : /* @__PURE__ */ l.jsx(
       pe,
       {
+        className: "jc-ev-empty-state",
         title: "查不到证据记录",
         text: e.notFoundReason || "这个任务还没有结论证据：可能还没做深度研究，或研究没找到可靠来源。没有来源的结论不要当已核实使用。",
         actionLabel: "刷新",
@@ -27362,6 +27366,7 @@ function RT({ snap: e, bridge: t }) {
     ) : /* @__PURE__ */ l.jsx(
       pe,
       {
+        className: "jc-ev-empty-state",
         title: "未连接后端",
         text: "连接后端后，这里显示每条结论的来源链接、原文摘录与可信分档；现在不显示假证据。"
       }

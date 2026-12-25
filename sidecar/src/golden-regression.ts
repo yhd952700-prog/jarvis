@@ -253,16 +253,52 @@ function statusVerdict(params: Obj): Record<string, unknown> {
   } else if (params.reasons_kind === "other") {
     fail("type_error", "reasons is not iterable");
   }
+  // Ledger integrity cross-check (2026-12-24 fail-open fix):
+  // status must not trust the reasons summary alone. A baseline
+  // row that is present but whose score is not a finite [0,1]
+  // non-bool number, a last score of the same shape, a last run
+  // flagged blocked, a must-pass case not passed, or a last
+  // score below baseline - tolerance all block, even when the
+  // stored reasons were cleared.
+  const baselinePresent = params.baseline_present === true
+    || baseline !== null;
+  const baselineInvalid = baselinePresent
+    && !scoreValid(params.baseline_score);
+  const lastScore = numericValue(params.last_score);
+  const lastScoreInvalid = lastPresent
+    && params.last_score_is_none !== true
+    && !scoreValid(params.last_score);
+  const tolerance = numericValue(params.tolerance);
+  const regressed = !baselineInvalid && baseline !== null
+    && lastScore !== null && tolerance !== null
+    && lastScore < baseline - tolerance;
+  const perCase = Array.isArray(params.per_case) ? params.per_case : [];
+  const mustFailed = perCase.filter((row) => {
+    const r = asObj(row);
+    return r.must_pass === true && r.passed_true !== true;
+  }).length;
+  const integrity = baselineInvalid ? "baseline_invalid"
+    : lastScoreInvalid ? "last_score_invalid"
+    : params.last_blocked === true ? "last_blocked"
+    : mustFailed > 0 ? "must_pass_failed"
+    : regressed ? "regression"
+    : null;
   const blocked = baseline === null || !lastPresent
-    || params.last_score_is_none === true || liveReasons > 0;
+    || params.last_score_is_none === true || liveReasons > 0
+    || integrity !== null;
   return {
     cases: mustPass.length,
     must_pass_cases: mustPass.filter((m) => m === true).length,
-    baseline_score: encodeNumeric(baseline),
+    baseline_score: encodeNumeric(baselineInvalid ? null : baseline),
+    baseline_set: baselinePresent,
     blocked,
-    reasons_source: reasonsPresent
-      ? "last"
-      : baseline === null ? "no_baseline" : "empty",
+    integrity_code: integrity,
+    reasons_source: integrity !== null && liveReasons === 0
+      ? "integrity"
+      : reasonsPresent
+        ? "last"
+        : baseline === null && !baselinePresent
+          ? "no_baseline" : "empty",
   };
 }
 
@@ -331,17 +367,23 @@ function runVerdict(params: Obj): Record<string, unknown> {
     if (row.must_pass === true && !rowPassed) mustFailed.push(index);
   });
   if (mustFailed.length > 0) reasonCodes.push("must_pass_failed");
-  const regressed = score !== null && baseline !== null
-    && score < baseline - tolerance;
+  const baselinePresent = params.baseline_present === true
+    || baseline !== null;
+  const baselineInvalid = baselinePresent
+    && !scoreValid(params.baseline_score);
+  if (baselineInvalid) reasonCodes.push("baseline_invalid");
+  const regressed = !baselineInvalid && score !== null
+    && baseline !== null && score < baseline - tolerance;
   if (regressed) reasonCodes.push("regression");
-  if (baseline === null && score !== null) {
+  if (baseline === null && !baselinePresent && score !== null) {
     reasonCodes.push("no_baseline");
   }
   return {
     score: encodeNumeric(score),
-    baseline_score: encodeNumeric(baseline),
+    baseline_score: encodeNumeric(baselineInvalid ? null : baseline),
     blocked: reasonCodes.length > 0,
-    eligible: score !== null && mustFailed.length === 0 && !regressed,
+    eligible: score !== null && mustFailed.length === 0
+      && !regressed && !baselineInvalid,
     passed,
     must_failed_indices: mustFailed,
     reason_codes: reasonCodes,
@@ -404,8 +446,11 @@ export function dispatchGoldenRegression(
         fail("attribute_error", "last run row is not a mapping");
       }
       return {
-        ok: params.eligible_truthy === true
-          && numericValue(params.score) !== null,
+        // Strict: eligible must be literal true and the score a
+        // finite [0,1] non-bool number; a truthy string or an
+        // out-of-range score must never write a baseline.
+        ok: params.eligible_is_true === true
+          && scoreValid(params.score),
       };
     case "provider":
       return {

@@ -38,6 +38,35 @@ def test_local_metrics_score_without_server():
 def test_tracking_and_analytics_disabled():
     assert os.environ.get("OPIK_TRACK_DISABLE") == "true"
     assert os.environ.get("OPIK_ANALYTICS_ENABLE") == "false"
+    assert os.environ.get("OPIK_SENTRY_ENABLE") == "false"
+
+
+def test_preset_env_cannot_reenable_reporting():
+    """预设环境把上报打开时，导入 llm_eval 必须强写关掉。"""
+    import subprocess
+    import sys
+
+    env = {**os.environ, "OPIK_TRACK_DISABLE": "false",
+           "OPIK_ANALYTICS_ENABLE": "true",
+           "OPIK_SENTRY_ENABLE": "true"}
+    proc = subprocess.run(
+        [sys.executable, "-c",
+         "import os; import src.evaluation.llm_eval; "
+         "print(os.environ['OPIK_TRACK_DISABLE'], "
+         "os.environ['OPIK_ANALYTICS_ENABLE'], "
+         "os.environ['OPIK_SENTRY_ENABLE'])"],
+        capture_output=True, text=True, env=env, timeout=120)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "true false false"
+
+
+def test_empty_reference_and_invalid_regex_rejected():
+    with pytest.raises(LlmEvalError):
+        score_local("equals", "", reference="")
+    with pytest.raises(LlmEvalError):
+        score_local("contains", "x", reference="  ")
+    with pytest.raises(LlmEvalError):
+        score_local("regex", "x", regex="[")
 
 
 def test_rejects_unknown_metric_and_missing_reference():

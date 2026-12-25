@@ -8,12 +8,18 @@
 本进程内计算（实测 2.5.7），故真引入该面：
 
 * 只用指标计算，绝不实例化 Opik 客户端、不发追踪、不上报分析：
-  ``track=False`` + 导入前写死 ``OPIK_TRACK_DISABLE=true`` 与
-  ``OPIK_ANALYTICS_ENABLE=false``。OpenTelemetry 仍是唯一追踪权威，
+  ``track=False`` + 导入前强写（赋值非 setdefault，预设环境不
+  能覆盖）``OPIK_TRACK_DISABLE=true``、
+  ``OPIK_ANALYTICS_ENABLE=false``、``OPIK_SENTRY_ENABLE=false``
+  （Sentry 默认开且带 DSN）。OpenTelemetry 仍是唯一追踪权威，
   本模块不产生 span、不双写。
-* 评估分数落用量单一账本（``account_usage`` 同一 SQLite 库新表
-  ``llm_eval_scores``），带 ``space_id`` 作用域；读面按 Space 过滤，
-  无 Space 归属的行不进任何 Space 汇总（fail-closed）。
+* 经 ``record_score`` 落账的评估分数落用量单一账本
+  （``account_usage`` 同一 SQLite 库新表 ``llm_eval_scores``），
+  带 ``space_id`` 作用域；读面按 Space 过滤，无 Space 归属的行
+  不进任何 Space 汇总（fail-closed）。黄金任务回归无 Space
+  归属，其逐题分数落黄金基线单一账本
+  （``golden-regression.json``），不进用量账本、不造假 Space；
+  全局评估行设计（专用 scope/schema）未定前不双写。
 * 凭证只给引用：本模块不收任何 API Key（本地指标不需要）。
 * opik 缺失即 fail-closed 报错，绝不回落手写指标冒充。
 * 校验判定唯一权威：``sidecar/src/llm-evaluation-judgement.ts``
@@ -28,9 +34,12 @@ import sqlite3
 import threading
 from typing import Any, Dict, List, Optional
 
-# 必须在 import opik 之前写死：关追踪与分析上报（opik config 读 env）。
-os.environ.setdefault("OPIK_TRACK_DISABLE", "true")
-os.environ.setdefault("OPIK_ANALYTICS_ENABLE", "false")
+# 必须在 import opik 之前强写：关追踪、分析与 Sentry 错误上报
+# （opik config 读 env，sentry_enable 默认 True）。赋值而非
+# setdefault：预设环境不得把上报重新打开。
+os.environ["OPIK_TRACK_DISABLE"] = "true"
+os.environ["OPIK_ANALYTICS_ENABLE"] = "false"
+os.environ["OPIK_SENTRY_ENABLE"] = "false"
 
 #: 本地可算的启发式指标白名单（LLM-as-judge 类须模型调用，不在此面）。
 SUPPORTED_METRICS = ("equals", "contains", "levenshtein", "is_json", "regex")
@@ -112,8 +121,9 @@ def _import_metric_classes(errors):
 def _construct_metric(match, classes, regex):
     """Construct the Opik metric the TS verdict selected.
 
-    Construction failures replay raw, exactly as the deleted
-    Python dispatch left them unwrapped.
+    Construction failures (e.g. an invalid regex pattern) are
+    wrapped by the caller as LlmEvalError so API surfaces return
+    422, not a bare 500.
     """
     cls = classes[match]
     if match == 4:
@@ -140,6 +150,8 @@ def _score_local(metric, output, reference, regex, envelope_space):
         "metric_match": metric_match,
         "output_is_str": isinstance(output, str),
         "reference_is_str": isinstance(reference, str),
+        "reference_empty": isinstance(reference, str)
+        and not reference.strip(),
         "import_error": import_error,
         "import_failed": import_failed,
         "regex_error": regex_error,
@@ -156,6 +168,9 @@ def _score_local(metric, output, reference, regex, envelope_space):
             "output_not_str": "output 必须是字符串",
             "reference_required": (
                 f"{metric_text} 指标必须给 reference 字符串"),
+            "reference_empty": (
+                f"{metric_text} 指标 reference 不能为空"
+                "（空对空满分不落账）"),
             "regex_required": "regex 指标必须给 regex 模式",
         }
         if code == "opik_unavailable":
@@ -167,7 +182,10 @@ def _score_local(metric, output, reference, regex, envelope_space):
     kwargs: Dict[str, Any] = {"output": output}
     if match in (0, 1, 2):
         kwargs["reference"] = reference
-    instance = _construct_metric(match, classes, regex)
+    try:
+        instance = _construct_metric(match, classes, regex)
+    except Exception as exc:
+        raise LlmEvalError(f"评估指标构造失败: {exc}") from exc
     result = None
     score_failed = False
     try:
@@ -203,6 +221,10 @@ def _score_local(metric, output, reference, regex, envelope_space):
         "value_is_inf": bool(
             value is not None
             and value in (float("inf"), float("-inf"))),
+        "value_out_of_range": bool(
+            value is not None and value == value
+            and value not in (float("inf"), float("-inf"))
+            and not 0.0 <= value <= 1.0),
         "name_error": name_error,
         "name_present": bool(name_fact and name_fact[0]),
         "reason_error": reason_error,
@@ -213,6 +235,8 @@ def _score_local(metric, output, reference, regex, envelope_space):
     if code == "score_failed":
         exc = errors["score_failed"]
         raise LlmEvalError(f"评估计算失败: {exc}") from exc
+    if code == "value_out_of_range":
+        raise LlmEvalError("评估分数超出 [0, 1]，拒绝落账")
     if code:
         raise LlmEvalError("评估分数非有限值，拒绝落账")
     return {

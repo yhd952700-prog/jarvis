@@ -137,6 +137,11 @@ function validateOp(params: Obj): Record<string, unknown> {
       && params.reference_is_str !== true) {
     return verdict(null, "reference_required");
   }
+  if ((metric === 0 || metric === 1 || metric === 2)
+      && params.reference_empty === true) {
+    // Empty-vs-empty scored 1.0 upstream; never let it record.
+    return verdict(null, "reference_empty");
+  }
   const importError = errOr(params.import_error);
   if (importError) return verdict(importError, null);
   if (params.import_failed === true) {
@@ -160,6 +165,9 @@ function finalizeOp(params: Obj): Record<string, unknown> {
   if (valueError) return verdict(valueError, null);
   if (params.value_is_nan === true || params.value_is_inf === true) {
     return verdict(null, "value_not_finite");
+  }
+  if (params.value_out_of_range === true) {
+    return verdict(null, "value_out_of_range");
   }
   const nameError = errOr(params.name_error);
   if (nameError) return verdict(nameError, null);

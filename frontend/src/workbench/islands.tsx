@@ -225,6 +225,24 @@ function MsgActions({ index, bridge }: { index: number; bridge: Bridge }) {
   const [full, setFull] = useState(false);
   const [cat, setCat] = useState(0);
   const act = (a: string, arg?: string) => { setReact(false); setFull(false); bridge.onMsgAction(index, a, arg); };
+  useEffect(() => {
+    if (!react) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setReact(false); setFull(false); }
+    };
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && !t.closest(".msg-acts")) {
+        setReact(false); setFull(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown);
+    };
+  }, [react]);
   return (
     <div className={"msg-acts" + (react ? " open" : "")}>
       <span className="msg-acts-bar">

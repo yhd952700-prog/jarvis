@@ -60,8 +60,16 @@ def status() -> Dict[str, Any]:
 
 @router.post("/run")
 def run(body: RunBody) -> Dict[str, Any]:
+    from ..evaluation.golden_regression import GoldenLedgerError
+
     if body.outputs is not None:
-        return get_runner().run(body.outputs)
+        try:
+            return get_runner().run(body.outputs)
+        except GoldenLedgerError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "golden_ledger_unreadable",
+                        "message": str(exc)})
     from ..evaluation.golden_regression import GoldenModelUnavailable
     from ..model_hub.runtime import provider_for_agent
     from ..model_hub.service import BindingInvalidError
@@ -77,6 +85,11 @@ def run(body: RunBody) -> Dict[str, Any]:
                     "请到「连接模型」检查供应商配置"})
     try:
         return get_runner().run_with_provider(provider)
+    except GoldenLedgerError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "golden_ledger_unreadable",
+                    "message": str(exc)})
     except GoldenModelUnavailable as exc:
         raise HTTPException(
             status_code=503,
@@ -86,7 +99,9 @@ def run(body: RunBody) -> Dict[str, Any]:
 
 @router.post("/baseline")
 def baseline() -> Dict[str, Any]:
+    from ..evaluation.golden_regression import GoldenLedgerError
+
     try:
         return get_runner().set_baseline()
-    except ValueError as exc:
+    except (ValueError, GoldenLedgerError) as exc:
         raise HTTPException(status_code=409, detail=str(exc))

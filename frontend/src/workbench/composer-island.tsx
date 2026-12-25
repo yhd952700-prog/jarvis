@@ -98,8 +98,12 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
       input.setAttribute("role", "combobox");
       input.setAttribute("aria-expanded", "true");
       input.setAttribute("aria-controls", listId);
-      input.setAttribute("aria-activedescendant",
-        listId + "-" + mentionCur);
+      if (mention.hits.length) {
+        input.setAttribute("aria-activedescendant",
+          listId + "-" + mentionCur);
+      } else {
+        input.removeAttribute("aria-activedescendant");
+      }
     } else {
       input.removeAttribute("role");
       input.removeAttribute("aria-expanded");
@@ -166,8 +170,12 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
         ? assistRef.current.fuzzyRank(names, q, 8,
           pinyinKeysRef.current || undefined)
         : names.filter((n) => !q || n.indexOf(q) >= 0).slice(0, 8);
-      if (!hits.length) { setMentionBoth(null); return; }
       const r = input.getBoundingClientRect();
+      if (!hits.length) {
+        setMentionBoth({ hits: [], left: r.left,
+          bottom: window.innerHeight - r.top + 6 });
+        return;
+      }
       setMentionBoth({ hits, left: r.left, bottom: window.innerHeight - r.top + 6 });
     };
     const onDocDown = (ev: MouseEvent) => {
@@ -184,7 +192,8 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
           + (ev.key === "ArrowDown" ? 1 : -1) + m.hits.length)
           % m.hits.length;
         mentionCurRef.current = next; setMentionCur(next);
-      } else if (ev.key === "Enter" || ev.key === "Tab") {
+      } else if ((ev.key === "Enter" || ev.key === "Tab")
+        && m.hits.length) {
         // Pick the highlighted employee instead of sending/leaving.
         ev.preventDefault(); ev.stopPropagation();
         pick(m.hits[mentionCurRef.current]);
@@ -294,6 +303,10 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
         <div className="jc-mention" id={listId} role="listbox"
           aria-label="提及员工"
           style={{ left: mention.left, bottom: mention.bottom }}>
+          {!mention.hits.length && (
+            <button type="button" role="option" aria-selected="false"
+              disabled>没有找到员工，先创建员工或换个名字</button>
+          )}
           {mention.hits.map((n, i) => (
             <button key={n} type="button" role="option"
               id={listId + "-" + i} tabIndex={-1}

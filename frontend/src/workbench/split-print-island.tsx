@@ -12,7 +12,7 @@
 // listBotTasks, exportChat); this island renders a structured
 // snapshot and emits intents only. No HTML-string channel, no
 // component-local style, no fake rows: demo/offline is labelled.
-import React from "react";
+import React, { useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { FormSelect } from "./form-island";
@@ -105,6 +105,13 @@ function ColumnView({ snap, bridge, side }:
 
 export function SplitPrintView({ snap, bridge }:
   { snap: SplitPrintSnapshot; bridge: SplitPrintBridge }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") bridge.onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [bridge]);
   if (snap.mode === "print") {
     return (
       <div className="jc-sp">
@@ -144,7 +151,7 @@ export function SplitPrintView({ snap, bridge }:
         <span className="jc-sp-note">
           {snap.live
             ? "两列都是后端真数据（各自空间门），可换员工、互换左右、新窗口打开。"
-            : "原型模式未连接后端：连接后从后端读取，不显示假数据。"}
+            : "未连接后端：连接后从后端读取，不显示假数据。"}
         </span>
         <span className="jc-sp-sp" />
         <button type="button" className="chip"
@@ -156,7 +163,7 @@ export function SplitPrintView({ snap, bridge }:
       </div>
       {snap.notice && <p className="jc-sp-note" role="status">{snap.notice}</p>}
       {snap.employees.length < 2
-        ? <p className="jc-sp-note">至少要有两位员工才能分屏对比，先创建第二位员工。</p>
+        ? <p className="jc-empty-line">至少要有两位员工才能分屏对比，先创建第二位员工。</p>
         : (
           <div className="jc-sp-grid">
             <ColumnView snap={snap} bridge={bridge} side={0} />

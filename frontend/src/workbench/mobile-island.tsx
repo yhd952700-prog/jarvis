@@ -13,7 +13,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useDrag } from "@use-gesture/react";
-import { BellIcon, GearIcon, GridIcon, SearchIcon } from "./icons";
+import { BellIcon, GearIcon, GridIcon, NavIcon, SearchIcon } from "./icons";
 import { menuKeyDown } from "./a11y";
 
 export interface MobileSnapshot {
@@ -127,7 +127,8 @@ export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge:
             <button type="button" key={view} role="menuitem"
               aria-current={snap.currentView === view ? "page" : undefined}
               className={snap.currentView === view ? "on" : ""}
-              onClick={() => bridge.onMenuGo(view)}>{label}</button>
+              onClick={() => bridge.onMenuGo(view)}>
+              <NavIcon view={view} />{label}</button>
           ))}
         </nav>
       </div>
