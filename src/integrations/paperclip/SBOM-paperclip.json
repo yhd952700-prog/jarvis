@@ -5069,6 +5069,52 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated image format verdict)",
+      "jarvis_path": "src/dual_engine/image_format_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/image_format_judgement.py",
+        "sidecar/src/image-format-judgement.ts",
+        "src/common/image_format.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 288th batch A (2026-12-24): image format verdicts (allowed-formats unknown-name refusal, bytes-like/empty data refusal, Pillow structure/verify failure fail-closed, format/dimension gates, allowed membership gate, media-type/extension/int picks) moved to TS sole authority (IPC media.image_format, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes only, typed facts only in IPC, image bytes/format names/error text refilled locally, bad images return None; 80000-case differential parity vs deleted Python, 0 mismatches.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/image-format-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/image_format.py"
+      ],
+      "wiring_status": "wired default on: image format judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated desktop firewall verdict)",
+      "jarvis_path": "src/dual_engine/desktop_firewall_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/desktop_firewall_judgement.py",
+        "sidecar/src/desktop-firewall-judgement.ts",
+        "src/desktop/firewall.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 287th batch A (2026-12-24): desktop firewall read-only inspection verdicts (PowerShell run-result pick, JSON list-parse acceptance and dict-item keep selection, allow-rule answer pick, PowerShell truthy and network-category picks, final risk/reason/error/guidance ordering) moved to TS sole authority (IPC desktop.firewall, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes only, typed facts only in IPC, names/addresses/ports/error text refilled locally, never auto-modifies firewall; 80000-case differential parity vs deleted Python, 0 mismatches.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/desktop-firewall-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/desktop/firewall.py"
+      ],
+      "wiring_status": "wired default on: desktop firewall judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated audio metadata verdict)",
       "jarvis_path": "src/dual_engine/desktop_about_judgement.py",
       "jarvis_paths": [

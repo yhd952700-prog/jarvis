@@ -66,7 +66,7 @@ def test_index_draft_ui_wired_single_seam():
     assert _code.count("/v1/") == _code.count(
         'serviceWorker.register("/v1/push/sw.js"') >= 1
     # 原型明示未连接，不摆假草稿
-    assert "原型模式未连接后端，连接后在这里审核员工自写的技能草稿" in SURFACE
+    assert "还没连接后端，连接后在这里审核员工自写的技能草稿。" in SURFACE
     # blocked 禁用批准（宿主快照 blocked/busy + island disabled 等强）；
     # 批准后进技能列表（approved 网格卡）
     assert "blocked:!!d.blocked" in INDEX

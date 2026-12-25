@@ -4735,6 +4735,47 @@ begin
       '\PerkinElmerInformatics') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\UCSF\ChimeraX') or
+    { 显微成像与生物图像分析软件数据根精确同拒
+      （第二百八十七批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %USERPROFILE%\.imagej（ImageJ/Fiji IJ_Prefs
+      偏好）、%APPDATA%\QuPath（QuPath 按版本
+      扩展与用户数据）、%LOCALAPPDATA%\napari
+      （napari 按环境 settings.yaml 设置）与
+      %LOCALAPPDATA%\Micro-Manager
+      （Micro-Manager 用户档案与采集设置）本身
+      三面零覆盖——卸载递归删连带删偏好、扩展、
+      设置与档案，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.imagej') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\QuPath') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\napari') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Micro-Manager') or
+    { 遥感与地理空间影像处理软件数据根精确同拒
+      （第二百八十八批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\SNAP（ESA SNAP Desktop 配置、
+      偏好与扩展模块）、%USERPROFILE%\.idl
+      （ENVI 偏好、扩展与自定义代码）、
+      %LOCALAPPDATA%\GlobalMapper（Global Mapper
+      自定义设置、着色器与在线源）与
+      %APPDATA%\ESRI\ArcGISPro（ArcGIS Pro
+      漫游收藏与设置）本身三面零覆盖——卸载
+      递归删连带删配置、偏好、扩展与设置，
+      再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SNAP') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.idl') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\GlobalMapper') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ESRI\ArcGISPro') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7670,6 +7711,47 @@ begin
       '\PerkinElmerInformatics') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\UCSF\ChimeraX') or
+    { 显微成像与生物图像分析软件数据根精确同拒
+      （第二百八十七批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %USERPROFILE%\.imagej（ImageJ/Fiji IJ_Prefs
+      偏好）、%APPDATA%\QuPath（QuPath 按版本
+      扩展与用户数据）、%LOCALAPPDATA%\napari
+      （napari 按环境 settings.yaml 设置）与
+      %LOCALAPPDATA%\Micro-Manager
+      （Micro-Manager 用户档案与采集设置）本身
+      三面零覆盖——卸载递归删连带删偏好、扩展、
+      设置与档案，再无恢复。精确相等即危险；
+      专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.imagej') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\QuPath') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\napari') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Micro-Manager') or
+    { 遥感与地理空间影像处理软件数据根精确同拒
+      （第二百八十八批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\SNAP（ESA SNAP Desktop 配置、
+      偏好与扩展模块）、%USERPROFILE%\.idl
+      （ENVI 偏好、扩展与自定义代码）、
+      %LOCALAPPDATA%\GlobalMapper（Global Mapper
+      自定义设置、着色器与在线源）与
+      %APPDATA%\ESRI\ArcGISPro（ArcGIS Pro
+      漫游收藏与设置）本身三面零覆盖——卸载
+      递归删连带删配置、偏好、扩展与设置，
+      再无恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SNAP') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.idl') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\GlobalMapper') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ESRI\ArcGISPro') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

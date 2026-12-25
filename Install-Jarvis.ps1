@@ -2805,7 +2805,44 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OpenChemistry\Avogadro" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "chemaxon" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "PerkinElmerInformatics" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "UCSF\ChimeraX" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "UCSF\ChimeraX" }),
+  # 显微成像与生物图像分析软件数据根精确同拒
+  # （第二百八十七批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：286C 拒化学结构
+  # 与分子建模软件数据根，但显微成像与生物图像
+  # 分析软件数据根 %USERPROFILE%\.imagej
+  # （ImageJ/Fiji IJ_Prefs 偏好）、%APPDATA%\
+  # QuPath（QuPath 按版本扩展与用户数据）、
+  # %LOCALAPPDATA%\napari（napari 按环境
+  # settings.yaml 设置）与 %LOCALAPPDATA%\
+  # Micro-Manager（Micro-Manager 用户档案与采集
+  # 设置）本身三面零覆盖——选作程序/数据/备份
+  # 目录，卸载递归删连带删偏好、扩展、设置与
+  # 档案，再无恢复。精确相等即拒；专用子目录
+  # （.imagej\JarvisData）与普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".imagej" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "QuPath" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "napari" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Micro-Manager" }),
+  # 遥感与地理空间影像处理软件数据根精确同拒
+  # （第二百八十八批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：287C 拒显微成像
+  # 与生物图像分析软件数据根，但遥感与地理空间
+  # 影像处理软件数据根 %APPDATA%\SNAP
+  # （ESA SNAP Desktop 配置、偏好与扩展模块）、
+  # %USERPROFILE%\.idl（ENVI 偏好、扩展与
+  # 自定义代码）、%LOCALAPPDATA%\GlobalMapper
+  # （Global Mapper 自定义设置、着色器与在线源）
+  # 与 %APPDATA%\ESRI\ArcGISPro（ArcGIS Pro
+  # 漫游收藏与设置）本身三面零覆盖——选作程序/
+  # 数据/备份目录，卸载递归删连带删配置、偏好、
+  # 扩展与设置，再无恢复。精确相等即拒；专用
+  # 子目录（SNAP\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SNAP" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".idl" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "GlobalMapper" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ESRI\ArcGISPro" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5658,7 +5695,44 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OpenChemistry\Avogadro" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "chemaxon" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "PerkinElmerInformatics" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "UCSF\ChimeraX" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "UCSF\ChimeraX" }),
+  # 显微成像与生物图像分析软件数据根精确同拒
+  # （第二百八十七批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：286C 拒化学结构
+  # 与分子建模软件数据根，但显微成像与生物图像
+  # 分析软件数据根 %USERPROFILE%\.imagej
+  # （ImageJ/Fiji IJ_Prefs 偏好）、%APPDATA%\
+  # QuPath（QuPath 按版本扩展与用户数据）、
+  # %LOCALAPPDATA%\napari（napari 按环境
+  # settings.yaml 设置）与 %LOCALAPPDATA%\
+  # Micro-Manager（Micro-Manager 用户档案与采集
+  # 设置）本身三面零覆盖——选作程序/数据/备份
+  # 目录，卸载递归删连带删偏好、扩展、设置与
+  # 档案，再无恢复。精确相等即拒；专用子目录
+  # （.imagej\JarvisData）与普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".imagej" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "QuPath" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "napari" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Micro-Manager" }),
+  # 遥感与地理空间影像处理软件数据根精确同拒
+  # （第二百八十八批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：287C 拒显微成像
+  # 与生物图像分析软件数据根，但遥感与地理空间
+  # 影像处理软件数据根 %APPDATA%\SNAP
+  # （ESA SNAP Desktop 配置、偏好与扩展模块）、
+  # %USERPROFILE%\.idl（ENVI 偏好、扩展与
+  # 自定义代码）、%LOCALAPPDATA%\GlobalMapper
+  # （Global Mapper 自定义设置、着色器与在线源）
+  # 与 %APPDATA%\ESRI\ArcGISPro（ArcGIS Pro
+  # 漫游收藏与设置）本身三面零覆盖——选作程序/
+  # 数据/备份目录，卸载递归删连带删配置、偏好、
+  # 扩展与设置，再无恢复。精确相等即拒；专用
+  # 子目录（SNAP\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SNAP" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".idl" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "GlobalMapper" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ESRI\ArcGISPro" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

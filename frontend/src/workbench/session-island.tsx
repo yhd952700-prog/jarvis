@@ -25,6 +25,7 @@
 // Search/export/view/rename/delete are real backend calls via the bridge.
 import React, { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { EmptyState, LoadingSkeleton } from "./state-island";
 import { loadAssist } from "./assist-loader";
 
@@ -230,7 +231,7 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
                           title="结束这个会话（历史保留，之后不能再发送）"
                           onClick={() => bridge.onEnd(s.id)}>
                           结束会话</button>)}
-                      <button type="button" disabled={snap.busy}
+                      <button type="button" className="jc-danger" disabled={snap.busy}
                         onClick={() => bridge.onDelete(s.id)}>删除</button>
                     </>
                   )}
@@ -285,7 +286,7 @@ function ChatPanelView({ state, onClose }:
       <div className="jc-chat-panel-card">
         <div className="jc-chat-panel-head">
           <b id="jcChatPanelTitle">{state.title}</b>
-          <button type="button" aria-label="关闭" onClick={onClose}>×</button>
+          <button type="button" className="jc-chat-panel-close" aria-label="关闭" onClick={onClose}>×</button>
         </div>
         <div className="jc-chat-panel-body">
           <div id="jcSessionIsland"
@@ -301,8 +302,12 @@ function ChatPanelView({ state, onClose }:
 export function mountChatPanel(el: HTMLElement, onClose: () => void) {
   const root = createRoot(el);
   let state: ChatPanelState = { open: false, title: "聊天", mode: "session" };
+  // flushSync: host renders session/room into the panel mount divs
+  // right after open(); an async panel render would wipe that
+  // nested root on first open (empty session panel).
   const render = () =>
-    root.render(<ChatPanelView state={state} onClose={onClose} />);
+    flushSync(() => root.render(
+      <ChatPanelView state={state} onClose={onClose} />));
   render();
   return {
     open(title: string, mode: "session" | "room") {

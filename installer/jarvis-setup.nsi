@@ -2723,6 +2723,41 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\UCSF\ChimeraX"
     StrCpy $R0 1
   ${EndIf}
+  ; 显微成像与生物图像分析软件数据根精确同拒
+  ; （第二百八十七批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\.imagej（ImageJ/Fiji IJ_Prefs 偏好）、
+  ; $R3\QuPath（QuPath 按版本扩展与用户数据）、
+  ; $R4\napari（napari 按环境 settings.yaml 设置）
+  ; 与 $R4\Micro-Manager（Micro-Manager 用户档案
+  ; 与采集设置）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删偏好、扩展、设置与档案，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$PROFILE\.imagej"
+  ${OrIf} ${DIR} == "$R3\QuPath"
+  ${OrIf} ${DIR} == "$R4\napari"
+  ${OrIf} ${DIR} == "$R4\Micro-Manager"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 遥感与地理空间影像处理软件数据根精确同拒
+  ; （第二百八十八批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\SNAP（ESA SNAP Desktop 配置、偏好与
+  ; 扩展模块）、$PROFILE\.idl（ENVI 偏好、扩展
+  ; 与自定义代码）、$R4\GlobalMapper（Global
+  ; Mapper 自定义设置、着色器与在线源）与
+  ; $R3\ESRI\ArcGISPro（ArcGIS Pro 漫游收藏
+  ; 与设置）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删配置、偏好、扩展与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\SNAP"
+  ${OrIf} ${DIR} == "$PROFILE\.idl"
+  ${OrIf} ${DIR} == "$R4\GlobalMapper"
+  ${OrIf} ${DIR} == "$R3\ESRI\ArcGISPro"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

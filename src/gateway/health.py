@@ -1179,9 +1179,13 @@ def _audit_backup_view(raw: Any) -> Dict[str, Any]:
         view["state"] = "unknown"
         return view
     if view["ok"]:
-        if view["last_backup_at"] is None:
-            # Claims success with no install time: cannot prove a verified
-            # backup exists, so do not report ok.
+        if view["last_backup_at"] is None \
+                or view["last_backup_seq"] is None \
+                or view["generations"] == 0 \
+                or view["last_backup_at"] > time.time() + 300:
+            # Claims success with no install time / no tail / no
+            # retained file / a future install time: cannot prove a
+            # verified backup exists, so do not report ok.
             view["state"] = "unknown"
             return view
         interval = view["interval_sec"]

@@ -3426,6 +3426,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/image_format.py Python judgement deleted (allowed-formats unknown-name refusal, bytes-like/empty data refusal, Pillow structure/verify failure fail-closed, format/dimension gates, allowed membership gate, media-type/extension/int picks); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-image-format-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS image format judgement preserved (Pillow/bytes/dict-get/int probes, image bytes/format names/error text refilled locally, bad images return None).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/image-format-judgement.ts (IPC media.image_format; Python adapter src/dual_engine/image_format_judgement.py + src/common/image_format.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-image-format-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/desktop/firewall.py Python judgement deleted (PowerShell run-result pick, JSON list-parse acceptance and dict-item keep selection, allow-rule answer pick, PowerShell truthy and network-category picks, final risk/reason/error/guidance ordering); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-desktop-firewall-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS desktop firewall judgement preserved (os/subprocess read-only PowerShell/json probes, names/addresses/ports/error text refilled locally, never auto-modifies firewall).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/desktop-firewall-judgement.ts (IPC desktop.firewall; Python adapter src/dual_engine/desktop_firewall_judgement.py + src/desktop/firewall.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-desktop-firewall-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/desktop/about.py Python judgement deleted (parse_desktop_about extension dispatch/missing/unsupported refusal, WAV error mapping/duration, MP3 ID3v2 tag/frame walk and text decoding); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

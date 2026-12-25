@@ -21913,3 +21913,216 @@ def test_chemistry_molecular_modeling_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，化学结构与"
         "分子建模软件数据根数据目录被绕过")
+
+
+def test_microscopy_bioimage_analysis_data_roots_rejected() -> None:
+    """287C: microscopy/bioimage analysis data roots.
+
+    %USERPROFILE%\\.imagej (ImageJ/Fiji IJ_Prefs
+    preferences), %APPDATA%\\QuPath (QuPath per-version
+    extensions and user data), %LOCALAPPDATA%\\napari
+    (napari per-environment settings.yaml) and
+    %LOCALAPPDATA%\\Micro-Manager (Micro-Manager user
+    profiles and acquisition settings) are in no exact
+    set on any face. Chosen as program, data or backup
+    dir, recursive deletion removes preferences,
+    extensions, settings and profiles, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百八十七批 C" in text, (
+            f"{face} 显微成像与生物图像分析软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.imagej",
+        "c:\\users\\u\\appdata\\roaming\\qupath",
+        "c:\\users\\u\\appdata\\local\\napari",
+        "c:\\users\\u\\appdata\\local\\micro-manager",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root("C:\\Users\\u\\.imagej")
+    assert is_root(roaming + "\\QuPath\\")
+    assert is_root(local + "\\napari")
+    assert is_root(local + "\\Micro-Manager")
+    assert not is_root("C:\\Users\\u\\.imagej\\JarvisData")
+    assert not is_root(roaming + "\\QuPath\\JarvisData")
+    assert not is_root(local + "\\napari\\JarvisData")
+    assert not is_root(local + "\\Micro-Manager\\JarvisData")
+    assert not is_root("D:\\.imagej")
+    assert not is_root("D:\\QuPath")
+    assert not is_root("D:\\napari")
+    assert not is_root("D:\\Micro-Manager")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", ".imagej"),
+        ("{userappdata}", "QuPath"),
+        ("{localappdata}", "napari"),
+        ("{localappdata}", "Micro-Manager"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺显微成像与生物"
+                f"图像分析软件数据根 {const} {leaf}")
+        assert "显微成像与生物图像分析软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:USERPROFILE ".imagej"',
+        'Join-Path $env:APPDATA "QuPath"',
+        'Join-Path $env:LOCALAPPDATA "napari"',
+        'Join-Path $env:LOCALAPPDATA "Micro-Manager"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺显微成像与生物"
+                f"图像分析软件数据根 {needle}")
+        assert "显微成像与生物图像分析软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百八十七批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", ".imagej"),
+            ("$R3", "QuPath"),
+            ("$R4", "napari"),
+            ("$R4", "Micro-Manager")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 显微成像与生物图像分析软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "显微成像与生物图像分析软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，显微成像与生物"
+        "图像分析软件数据根数据目录被绕过")
+
+
+def test_remote_sensing_geospatial_imaging_data_roots_rejected() -> None:
+    """288C: remote sensing/geospatial imaging data roots.
+
+    %APPDATA%\\SNAP (ESA SNAP Desktop configuration,
+    preferences and extension modules), %USERPROFILE%\\.idl
+    (ENVI preferences, extensions and custom code),
+    %LOCALAPPDATA%\\GlobalMapper (Global Mapper custom
+    settings, shaders and online sources) and
+    %APPDATA%\\ESRI\\ArcGISPro (ArcGIS Pro roaming
+    favorites and settings) are in no exact set on any
+    face. Chosen as program, data or backup dir,
+    recursive deletion removes configuration, preferences,
+    extensions and settings, with no recovery. Reject
+    exactly on all faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百八十八批 C" in text, (
+            f"{face} 遥感与地理空间影像处理软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\snap",
+        "c:\\users\\u\\.idl",
+        "c:\\users\\u\\appdata\\local\\globalmapper",
+        "c:\\users\\u\\appdata\\roaming\\esri\\arcgispro",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\SNAP")
+    assert is_root("C:\\Users\\u\\.idl\\")
+    assert is_root(local + "\\GlobalMapper")
+    assert is_root(roaming + "\\ESRI\\ArcGISPro")
+    assert not is_root(roaming + "\\SNAP\\JarvisData")
+    assert not is_root("C:\\Users\\u\\.idl\\JarvisData")
+    assert not is_root(local + "\\GlobalMapper\\JarvisData")
+    assert not is_root(roaming + "\\ESRI\\ArcGISPro\\JarvisData")
+    assert not is_root("D:\\SNAP")
+    assert not is_root("D:\\.idl")
+    assert not is_root("D:\\GlobalMapper")
+    assert not is_root("D:\\ESRI\\ArcGISPro")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "SNAP"),
+        ("{%USERPROFILE}", ".idl"),
+        ("{localappdata}", "GlobalMapper"),
+        ("{userappdata}", "ESRI\\ArcGISPro"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺遥感与地理空间"
+                f"影像处理软件数据根 {const} {leaf}")
+        assert "遥感与地理空间影像处理软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA "SNAP"',
+        'Join-Path $env:USERPROFILE ".idl"',
+        'Join-Path $env:LOCALAPPDATA "GlobalMapper"',
+        'Join-Path $env:APPDATA "ESRI\\ArcGISPro"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺遥感与地理空间"
+                f"影像处理软件数据根 {needle}")
+        assert "遥感与地理空间影像处理软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百八十八批 C" in macro
+    for var, leaf in (
+            ("$R3", "SNAP"),
+            ("$PROFILE", ".idl"),
+            ("$R4", "GlobalMapper"),
+            ("$R3", "ESRI\\ArcGISPro")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 遥感与地理空间影像处理软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "遥感与地理空间影像处理软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，遥感与地理空间"
+        "影像处理软件数据根数据目录被绕过")

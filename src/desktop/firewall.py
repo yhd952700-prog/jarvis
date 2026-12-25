@@ -10,6 +10,16 @@
 
 手机连不上时，按顺序排查：端口是否只听回环 → 当前网络是否为"公用"
 （Windows 默认阻断入站）→ 防火墙是否开启且没有放行规则。
+
+判定唯一权威是 TS 核心 ``desktop.firewall``
+（sidecar/src/desktop-firewall-judgement.ts，双引擎 287 批 A）：
+PowerShell 运行结果选取、JSON 列表解析接受与 dict 项保留选取、
+放行规则答复选取、PowerShell 真值与网络类别选取、最终
+risk/reasons/errors/guidance 排序全归 TS；本模块只按旧序探针
+并提取 typed facts（真值/类型/阶段布尔），名称、地址、端口与
+异常原文不进 IPC、本地回填。探针执行（os/subprocess 只读
+PowerShell/json）留 Python。核心不可用抛错 fail-closed，
+绝不编造判定，也绝不自动修改防火墙。
 """
 
 from __future__ import annotations
@@ -27,9 +37,19 @@ AUTO_MODIFY_FIREWALL = False
 _DISCLAIMER = "本工具只读检测，绝不修改防火墙或安全软件设置，也不请求管理员权限。"
 
 
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.desktop_firewall_judgement import judge
+
+    return judge(method, "global_legacy", params)
+
+
 def _run_powershell(script: str, timeout: float = 20.0) -> tuple[str | None, str | None]:
     """执行一段只读 PowerShell，返回 ``(stdout, error)``。"""
-    if os.name != "nt":
+    is_nt = os.name == "nt"
+    if not is_nt:
+        _judge("run_result", {
+            "is_nt": False, "run_outcome": "not_run",
+        })
         return None, "非 Windows 平台，无法查询 Netsh/Net 防火墙"
     try:
         completed = subprocess.run(
@@ -48,24 +68,62 @@ def _run_powershell(script: str, timeout: float = 20.0) -> tuple[str | None, str
             creationflags=_no_window_flags(),
         )
     except (OSError, subprocess.SubprocessError) as exc:
+        _judge("run_result", {
+            "is_nt": True, "run_outcome": "error",
+        })
         return None, f"{type(exc).__name__}: {exc}"
-    if completed.returncode != 0:
-        return None, (completed.stderr or "").strip()[:300] or f"powershell 退出码 {completed.returncode}"
+    nonzero = bool(completed.returncode != 0)
+    stderr_text: str | None = None
+    if nonzero:
+        stderr_text = (completed.stderr or "").strip()[:300]
+    verdict = _judge("run_result", {
+        "is_nt": True,
+        "run_outcome": "ok",
+        "returncode_zero": not nonzero,
+        "stderr_truthy": bool(stderr_text) if nonzero else None,
+    })
+    if verdict["pick"] == "stderr":
+        return None, stderr_text
+    if verdict["pick"] == "exit_code":
+        return None, f"powershell 退出码 {completed.returncode}"
     return completed.stdout.strip(), None
 
 
 def _parse_list(text: str | None) -> tuple[list[dict[str, Any]], str | None]:
-    if not text:
+    text_truthy = bool(text)
+    if not text_truthy:
+        _judge("parse_list", {
+            "text_truthy": False, "parse_outcome": "not_parsed",
+        })
         return [], None
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
+        _judge("parse_list", {
+            "text_truthy": True, "parse_outcome": "decode_error",
+        })
         return [], f"JSON 解析失败: {exc}"
-    if isinstance(data, dict):
-        data = [data]
-    if not isinstance(data, list):
+    is_dict = isinstance(data, dict)
+    is_list = isinstance(data, list)
+    items: list[Any] | None = None
+    if is_dict:
+        items = [data]
+    elif is_list:
+        items = data
+    verdict = _judge("parse_list", {
+        "text_truthy": True,
+        "parse_outcome": "value",
+        "value_is_dict": is_dict,
+        "value_is_list": is_list,
+        "item_is_dict": (
+            [isinstance(item, dict) for item in items]
+            if items is not None else None
+        ),
+    })
+    if verdict["pick"] == "not_list":
         return [], "PowerShell 返回结构不是列表"
-    return [item for item in data if isinstance(item, dict)], None
+    assert items is not None
+    return [items[index] for index in verdict["keep_indices"]], None
 
 
 def _query_list(script: str) -> tuple[list[dict[str, Any]], str | None]:
@@ -111,13 +169,19 @@ def _query_allow_rule(port: int) -> tuple[bool | None, str | None]:
         "$found"
     )
     out, err = _run_powershell(script, timeout=30.0)
-    if out is None:
-        return None, err
-    return out.strip().lower() == "true", err
+    out_is_none = out is None
+    verdict = _judge("allow_rule", {
+        "out_is_none": out_is_none,
+        "normalized_eq_true": (
+            None if out_is_none
+            else bool(out.strip().lower() == "true")
+        ),
+    })
+    return verdict["found"], err
 
 
-def _guidance(port: int | None) -> list[str]:
-    port_text = str(port) if port else "服务实际端口"
+def _guidance(port: int | None, pick: str) -> list[str]:
+    port_text = str(port) if pick == "port" else "服务实际端口"
     steps = [
         "确认手机和电脑连的是同一个 Wi-Fi（不要一边连公司/学校网络、另一边连手机热点）。",
         "Windows 安全中心 → 防火墙和网络保护 → 专用网络 →「允许应用通过防火墙」→ "
@@ -135,67 +199,161 @@ def _guidance(port: int | None) -> list[str]:
 
 def _truthy(value: Any) -> bool:
     """PowerShell 的 ConvertTo-Json 会把布尔值输出为 true/false，也可能给 0/1。"""
-    return value is True or value == 1 or str(value).strip().lower() in {"true", "1"}
+    is_true = value is True
+    eq_one: bool | None = None
+    eq_result: Any = None
+    str_in_set: bool | None = None
+    if not is_true:
+        eq_result = value == 1
+        eq_one = bool(eq_result)
+        if not eq_one:
+            str_in_set = str(value).strip().lower() in {"true", "1"}
+    verdict = _judge("truthy", {
+        "is_true": is_true,
+        "eq_one_truthy": eq_one,
+        "str_in_set": str_in_set,
+    })
+    if verdict["pick"] == "eq_one":
+        # 旧 or 链返回 == 1 的结果本身，本地原样回填。
+        return eq_result
+    return verdict["truthy"]
 
 
 def _network_category(value: Any) -> str:
     """``NetworkCategory`` 在 JSON 里可能是字符串，也可能是 NLM 枚举整数。"""
-    if isinstance(value, str) and value:
+    is_str = isinstance(value, str)
+    str_truthy = bool(value) if is_str else None
+    if is_str and str_truthy:
+        _judge("network_category", {
+            "value_is_str": True, "str_truthy": True,
+        })
         return value
-    return {0: "Public", 1: "Private", 2: "DomainAuthenticated"}.get(value, str(value))
+    # 旧式 dict.get 的默认参数 str(value) 先于查表求值，探针保序。
+    str_value = str(value)
+    hashed = hash(value)
+    eq: list[bool] = [False, False, False]
+    if hashed in (0, 1, 2):
+        eq[hashed] = bool(hashed == value)
+    verdict = _judge("network_category", {
+        "value_is_str": is_str,
+        "str_truthy": str_truthy,
+        "eq_0": eq[0],
+        "eq_1": eq[1],
+        "eq_2": eq[2],
+    })
+    pick = verdict["pick"]
+    if pick == "public":
+        return "Public"
+    if pick == "private":
+        return "Private"
+    if pick == "domain":
+        return "DomainAuthenticated"
+    return str_value
 
 
 def inspect_firewall(port: int | None = None) -> dict[str, Any]:
     """只读检测防火墙与局域网可达性，返回诊断结论 + 用户自助指引。"""
-    errors: list[str] = []
-    profiles, err = _query_profiles()
-    if err:
-        errors.append(f"防火墙配置查询失败：{err}")
-    networks, err = _query_networks()
-    if err:
-        errors.append(f"网络配置查询失败：{err}")
+    profiles, profiles_err = _query_profiles()
+    networks, networks_err = _query_networks()
 
-    enabled_profiles = [str(p.get("Name")) for p in profiles if _truthy(p.get("Enabled"))]
-    public_networks = [
-        str(n.get("Name") or n.get("InterfaceAlias") or "?")
-        for n in networks
-        if _network_category(n.get("NetworkCategory")).lower() == "public"
-    ]
+    enabled_profiles: list[str] = []
+    for profile in profiles:
+        if _truthy(profile.get("Enabled")):
+            enabled_profiles.append(str(profile.get("Name")))
+    public_networks: list[str] = []
+    for network in networks:
+        category = _network_category(network.get("NetworkCategory"))
+        if category.lower() == "public":
+            public_networks.append(str(
+                network.get("Name")
+                or network.get("InterfaceAlias") or "?"
+            ))
 
     listeners: list[dict[str, Any]] = []
     allow_rule: bool | None = None
-    if port:
-        listeners, err = _query_listeners(port)
-        if err:
-            errors.append(f"端口监听查询失败：{err}")
-        allow_rule, err = _query_allow_rule(port)
-        if err:
-            errors.append(f"入站规则查询失败：{err}")
+    listeners_err: str | None = None
+    allow_err: str | None = None
+    port_truthy = bool(port)
+    if port_truthy:
+        listeners, listeners_err = _query_listeners(port)  # type: ignore[arg-type]
+        allow_rule, allow_err = _query_allow_rule(port)  # type: ignore[arg-type]
 
-    reasons: list[str] = []
-    risk = "low"
-    if port and not listeners:
-        risk = "high"
-        reasons.append(f"端口 {port} 当前没有监听（服务未启动或绑定失败）")
-    elif port and listeners:
-        addresses = {str(item.get("LocalAddress")) for item in listeners}
-        if addresses <= {"127.0.0.1", "::1"}:
-            risk = "high"
-            reasons.append(f"端口 {port} 只监听回环地址，手机无法访问（应以 0.0.0.0 绑定）")
-        else:
-            reasons.append(f"端口 {port} 正在监听：{', '.join(sorted(addresses))}")
+    listeners_any: bool | None = None
+    addresses: set[str] | None = None
+    subset_loopback: bool | None = None
+    allow_state: str | None = None
+    if port_truthy:
+        listeners_any = bool(listeners)
+        if listeners_any:
+            addresses = {
+                str(item.get("LocalAddress")) for item in listeners
+            }
+            subset_loopback = bool(
+                addresses <= {"127.0.0.1", "::1"})
+        allow_state = (
+            "true" if allow_rule is True
+            else "false" if allow_rule is False
+            else "none"
+        )
 
-    if public_networks:
-        risk = "high"
-        reasons.append(f"当前网络被识别为「公用」：{', '.join(public_networks)}，Windows 默认阻断入站")
-    if enabled_profiles and port and allow_rule is False and risk != "high":
-        risk = "medium"
-        reasons.append(f"防火墙已开启（{', '.join(enabled_profiles)}），未找到端口 {port} 的入站放行规则")
-    if enabled_profiles and port and allow_rule is True:
-        reasons.append(f"防火墙已开启（{', '.join(enabled_profiles)}），已找到端口 {port} 的 TCP 入站放行规则")
+    verdict = _judge("inspect", {
+        "is_nt": os.name == "nt",
+        "profiles_error": bool(profiles_err),
+        "networks_error": bool(networks_err),
+        "enabled_any": bool(enabled_profiles),
+        "public_any": bool(public_networks),
+        "port_truthy": port_truthy,
+        "listeners_error": (
+            bool(listeners_err) if port_truthy else None),
+        "listeners_any": listeners_any,
+        "addresses_subset_loopback": subset_loopback,
+        "allow_error": bool(allow_err) if port_truthy else None,
+        "allow_state": allow_state,
+    })
+
+    def error_text(code: str) -> str:
+        if code == "profiles":
+            return f"防火墙配置查询失败：{profiles_err}"
+        if code == "networks":
+            return f"网络配置查询失败：{networks_err}"
+        if code == "listeners":
+            return f"端口监听查询失败：{listeners_err}"
+        return f"入站规则查询失败：{allow_err}"
+
+    errors = [error_text(code) for code in verdict["error_codes"]]
+
+    def reason_text(code: str) -> str:
+        if code == "no_listener":
+            return f"端口 {port} 当前没有监听（服务未启动或绑定失败）"
+        if code == "loopback_only":
+            return (
+                f"端口 {port} 只监听回环地址，手机无法访问"
+                "（应以 0.0.0.0 绑定）"
+            )
+        if code == "listening":
+            return (
+                f"端口 {port} 正在监听："
+                f"{', '.join(sorted(addresses or set()))}"
+            )
+        if code == "public_network":
+            return (
+                f"当前网络被识别为「公用」："
+                f"{', '.join(public_networks)}，Windows 默认阻断入站"
+            )
+        if code == "no_allow_rule":
+            return (
+                f"防火墙已开启（{', '.join(enabled_profiles)}），"
+                f"未找到端口 {port} 的入站放行规则"
+            )
+        return (
+            f"防火墙已开启（{', '.join(enabled_profiles)}），"
+            f"已找到端口 {port} 的 TCP 入站放行规则"
+        )
+
+    reasons = [reason_text(code) for code in verdict["reason_codes"]]
 
     return {
-        "supported": os.name == "nt",
+        "supported": verdict["supported"],
         "port": port,
         "firewall_profiles": profiles,
         "enabled_profiles": enabled_profiles,
@@ -203,10 +361,10 @@ def inspect_firewall(port: int | None = None) -> dict[str, Any]:
         "public_networks": public_networks,
         "listeners": listeners,
         "allow_rule_found": allow_rule,
-        "risk": risk,
+        "risk": verdict["risk"],
         "reasons": reasons,
-        "guidance": _guidance(port),
-        "auto_modify": AUTO_MODIFY_FIREWALL,
+        "guidance": _guidance(port, verdict["guidance_pick"]),
+        "auto_modify": verdict["auto_modify"],
         "disclaimer": _DISCLAIMER,
         "errors": errors,
     }

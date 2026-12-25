@@ -27,7 +27,7 @@ def test_frontend_consumes_owner_audit_counts():
         .read_text(encoding="utf-8")
     page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     # 岛行在位（桌面/手机同一岛，不新增一级入口）
-    assert 't="审计记录"' in island
+    assert 't="审计日志" d={o.audit} state={o.auditState}' in island
     assert "auditState" in island
     assert "auditTag" in island
     # 宿主 view + entries 字段接线（旧 events 错位已删）

@@ -12,6 +12,15 @@ Pillow 缺失一律返回 None，绝不凭魔数或扩展名编造格式；
 ``allowed_formats`` 含未知格式名是编程错误，抛 ValueError。
 ``verify=True`` 时另开一份做 Pillow 完整性校验（头像上传面用；
 画面帧等高频面只做结构解析，不解码像素）。
+判定唯一权威是 TS 核心 ``media.image_format``
+（sidecar/src/image-format-judgement.ts，双引擎 288 批 A）：
+未知格式拒绝、数据形状拒绝、Pillow 失败 fail-closed、
+格式/尺寸/成员门与 media/extension/int 选取全归 TS；
+本模块只按旧序探针并提取 typed facts，图片字节、
+格式名原文与异常原文不进 IPC、本地回填。探针执行
+（Pillow 真解析）留 Python。核心不可用抛错
+fail-closed，绝不编造判定。
+
 """
 
 from __future__ import annotations
@@ -19,7 +28,7 @@ from __future__ import annotations
 import io
 import warnings
 from dataclasses import dataclass
-from typing import Collection, Optional
+from typing import Any, Collection, Optional
 
 #: Pillow 格式名 -> 媒体类型（本项目图片面的封闭集）。
 FORMAT_MEDIA_TYPES = {
@@ -51,6 +60,12 @@ class ImageProbe:
     height: int
 
 
+def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.image_format_judgement import judge
+
+    return judge(method, "global_legacy", params)
+
+
 def probe_image(
     data: object,
     *,
@@ -63,14 +78,72 @@ def probe_image(
     None 表示不限制格式（knowledge 尺寸面）；集合外的真图同样返回 None。
     """
     allowed: Optional[frozenset] = None
+    unknown_sorted: Any = None
+    allowed_exc: Any = None
+    allowed_facts: dict[str, Any] = {
+        "allowed_present": allowed_formats is not None,
+        "allowed_outcome": "not_present",
+        "unknown_truthy": None,
+    }
     if allowed_formats is not None:
-        allowed = frozenset(str(name).upper() for name in allowed_formats)
-        unknown = allowed - FORMAT_MEDIA_TYPES.keys()
-        if unknown:
-            raise ValueError(f"未知图片格式名: {sorted(unknown)}")
-    if not isinstance(data, (bytes, bytearray, memoryview)) or not data:
+        try:
+            allowed = frozenset(
+                str(name).upper() for name in allowed_formats)
+            unknown = allowed - FORMAT_MEDIA_TYPES.keys()
+            allowed_facts["unknown_truthy"] = bool(unknown)
+            if allowed_facts["unknown_truthy"]:
+                unknown_sorted = sorted(unknown)
+        except BaseException as exc:  # noqa: BLE001 - old-order probe
+            allowed_facts["allowed_outcome"] = "error"
+            allowed_facts["unknown_truthy"] = None
+            allowed_exc = exc
+        else:
+            allowed_facts["allowed_outcome"] = "value"
+    verdict = _judge("allowed", allowed_facts)
+    if verdict.get("pick") == "raise_probe":
+        raise allowed_exc
+    if verdict.get("pick") == "raise_unknown":
+        raise ValueError(f"未知图片格式名: {unknown_sorted}")
+    if verdict.get("pick") != "proceed":
+        raise RuntimeError("图片格式判定核心返回无效结果")
+
+    data_exc: Any = None
+    raw: Any = None
+    data_facts: dict[str, Any] = {
+        "data_byteslike": isinstance(
+            data, (bytes, bytearray, memoryview)),
+        "data_truthy": None,
+        "raw_outcome": "not_converted",
+    }
+    if data_facts["data_byteslike"]:
+        try:
+            data_facts["data_truthy"] = bool(data)
+            if data_facts["data_truthy"]:
+                raw = bytes(data)  # type: ignore[arg-type]
+                data_facts["raw_outcome"] = "value"
+        except BaseException as exc:  # noqa: BLE001 - old-order probe
+            data_facts["raw_outcome"] = "error"
+            data_exc = exc
+    verdict = _judge("data", data_facts)
+    if verdict.get("pick") == "return_none":
         return None
-    raw = bytes(data)
+    if verdict.get("pick") == "raise_probe":
+        raise data_exc
+    if verdict.get("pick") != "proceed":
+        raise RuntimeError("图片格式判定核心返回无效结果")
+
+    fmt: Any = None
+    width: Any = None
+    height: Any = None
+    probe_exc: Any = None
+    probe_facts: dict[str, Any] = {
+        "probe_outcome": "error",
+        "fmt_truthy": None,
+        "width_nonpos": None,
+        "height_nonpos": None,
+        "allowed_present": allowed is not None,
+        "fmt_member": None,
+    }
     try:
         from PIL import Image
 
@@ -84,17 +157,63 @@ def probe_image(
                 with Image.open(io.BytesIO(raw)) as image:
                     image.verify()
     except Exception:  # noqa: BLE001 - 坏图/缺依赖一律 fail-closed
+        probe_facts["probe_outcome"] = "error"
+    else:
+        probe_facts["probe_outcome"] = "value"
+        try:
+            probe_facts["fmt_truthy"] = bool(fmt)
+            if probe_facts["fmt_truthy"]:
+                probe_facts["width_nonpos"] = bool(width <= 0)
+                if not probe_facts["width_nonpos"]:
+                    probe_facts["height_nonpos"] = bool(height <= 0)
+                    if not probe_facts["height_nonpos"] \
+                            and allowed is not None:
+                        probe_facts["fmt_member"] = bool(fmt in allowed)
+        except BaseException as exc:  # noqa: BLE001 - old-order probe
+            probe_facts["probe_outcome"] = "post_error"
+            probe_exc = exc
+    verdict = _judge("probe", probe_facts)
+    if verdict.get("pick") == "return_none":
         return None
-    if not fmt or width <= 0 or height <= 0:
-        return None
-    if allowed is not None and fmt not in allowed:
-        return None
+    if verdict.get("pick") == "raise_probe":
+        raise probe_exc
+    if verdict.get("pick") != "proceed":
+        raise RuntimeError("图片格式判定核心返回无效结果")
+
+    media_type: Any = None
+    extension: Any = None
+    int_width: Any = None
+    int_height: Any = None
+    build_exc: Any = None
+    build_facts: dict[str, Any] = {
+        "build_outcome": "value",
+        "media_present": None,
+        "extension_present": None,
+    }
+    try:
+        media_type = FORMAT_MEDIA_TYPES.get(fmt)
+        extension = FORMAT_EXTENSIONS.get(fmt)
+        int_width = int(width)
+        int_height = int(height)
+    except BaseException as exc:  # noqa: BLE001 - old-order probe
+        build_facts["build_outcome"] = "error"
+        build_exc = exc
+    else:
+        build_facts["media_present"] = media_type is not None
+        build_facts["extension_present"] = extension is not None
+    verdict = _judge("build", build_facts)
+    if verdict.get("pick") == "raise_probe":
+        raise build_exc
+    if verdict.get("pick") != "build":
+        raise RuntimeError("图片格式判定核心返回无效结果")
     return ImageProbe(
         format=fmt,
-        media_type=FORMAT_MEDIA_TYPES.get(fmt),
-        extension=FORMAT_EXTENSIONS.get(fmt),
-        width=int(width),
-        height=int(height),
+        media_type=(
+            media_type if verdict.get("media") == "value" else None),
+        extension=(
+            extension if verdict.get("extension") == "value" else None),
+        width=int_width,
+        height=int_height,
     )
 
 

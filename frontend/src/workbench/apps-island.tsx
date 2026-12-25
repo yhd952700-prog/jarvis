@@ -330,8 +330,8 @@ function Shell({ title, err, children, acts }:
       tabIndex={-1}>
       <h3>{title}</h3>
       {children}
-      <p role="alert">{err}</p>
-      <div className="acts jc-card-acts">{acts}</div>
+      {err && <p className="jc-modal-err" role="alert">{err}</p>}
+      <div className="modal-foot">{acts}</div>
     </div>
   );
 }
@@ -360,10 +360,10 @@ function AppsModalView({ modal, live, bridge }:
   const [authResult, setAuthResult] = useState("");
   const run = async (p: Promise<string>) => setErr(await p);
   const cancel = (
-    <button className="chip" onClick={() => bridge.onModalClose()}>取消</button>
+    <button className="btn-g" onClick={() => bridge.onModalClose()}>取消</button>
   );
   const close = (
-    <button className="chip" onClick={() => bridge.onModalClose()}>关闭</button>
+    <button className="btn-g" onClick={() => bridge.onModalClose()}>关闭</button>
   );
   if (modal.kind === "add") {
     return (
@@ -373,8 +373,8 @@ function AppsModalView({ modal, live, bridge }:
           bridge.onAddSave({ serviceId, customId, label, spaceId }))}>
           添加</button>
       </>}>
-        <p>{live ? "账号先建为未连接，连接真验通过才显示已连接。"
-          : "还没连接后端，只留内存账号，不保存凭据。"}
+        <p className="sub jc-modal-sub">{live ? "账号先建为未连接，连接真验通过才显示已连接。"
+          : "未连接后端：账号只留本机，不保存凭据。"}
           {" "}Google Drive 按裁定先不连，不在此添加。</p>
         <label>服务</label>
         <FormSelect value={serviceId}
@@ -383,15 +383,17 @@ function AppsModalView({ modal, live, bridge }:
             <option key={s.id} value={s.id}>{s.name}</option>))}
           <option value="__custom">自定义服务…</option>
         </FormSelect>
-        <label>自定义服务 ID（选自定义时填）</label>
-        <input aria-label="自定义服务 ID（选自定义时填）" type="text" placeholder="例如 my-service" value={customId}
-          onChange={(e) => setCustomId(e.target.value)} />
+        {serviceId === "__custom" ? (<>
+          <label>自定义服务 ID</label>
+          <input aria-label="自定义服务 ID" type="text" placeholder="例如 my-service" value={customId}
+            onChange={(e) => setCustomId(e.target.value)} />
+        </>) : null}
         <label>账号备注名</label>
         <input aria-label="账号备注名" type="text" placeholder="例如 主账号" value={label}
           onChange={(e) => setLabel(e.target.value)} />
         <label>绑定空间（可选）</label>
         <FormSelect value={spaceId} onValueChange={(v) => setSpaceId(v)} searchable aria-label="绑定空间">
-          <option value="">不绑（未隔离）</option>
+          <option value="">不绑空间（所有空间可见）</option>
           {modal.spaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
         </FormSelect>
@@ -407,9 +409,9 @@ function AppsModalView({ modal, live, bridge }:
           void run(bridge.onKeySave(modal.id, key));
         }}>连接</button>
       </>}>
-        <p>Key 只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。</p>
+        <p className="sub jc-modal-sub">Key 只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。</p>
         <label>API Key</label>
-        <input aria-label="API Key" type="password" autoComplete="off" value={apiKey}
+        <input aria-label="API Key" type="password" autoComplete="off" placeholder="粘贴 Key" value={apiKey}
           onChange={(e) => setApiKey(e.target.value)} />
       </Shell>
     );
@@ -422,7 +424,7 @@ function AppsModalView({ modal, live, bridge }:
           onClick={() => void run(bridge.onRevokeConfirm(modal.id))}>
           确认撤销</button>
       </>}>
-        <p>确定撤销「{modal.title}」？凭据删除，旧 Key 不能重连，员工立即不能用。</p>
+        <p className="sub jc-modal-sub">确定撤销「{modal.title}」？凭据删除，旧 Key 不能重连，员工立即不能用。</p>
       </Shell>
     );
   }
@@ -435,17 +437,26 @@ function AppsModalView({ modal, live, bridge }:
             添加账号</button>
         ) : null}
       </>}>
-        {modal.lines.map((l, i) => <p key={i}>{l}</p>)}
+        <div className="jc-detail-card">
+          {modal.lines.map((l, i) => <p key={i}>{l}</p>)}
+        </div>
       </Shell>
     );
   }
   return (
     <Shell title={modal.title + " · 详情与授权"} err={err} acts={close}>
-      <p>状态：{modal.statusLabel}。三级权限默认拒绝：账号状态、空间上限、员工勾选任一不过都不能用；员工看不到 Token。</p>
-      <h4>空间授权（第二级上限）</h4>
+      <div className="jc-detail-rows">
+        <div className="jc-detail-row"><span>状态</span>
+          <b>{modal.statusLabel}</b></div>
+        <div className="jc-detail-row"><span>权限</span>
+          <b>三级权限默认拒绝：账号状态、空间上限、员工勾选任一不过都不能用；员工看不到 Token。</b></div>
+      </div>
+      <h4 className="jc-modal-h4">空间授权（第二级上限）</h4>
       {modal.spaceGrants.length
-        ? modal.spaceGrants.map((g, i) => <p key={i}>{g}</p>)
-        : <p>暂无空间授权</p>}
+        ? <div className="jc-detail-rows">{modal.spaceGrants.map((g, i) => (
+            <div className="jc-detail-row" key={i}><span>授权</span><b>{g}</b></div>))}
+          </div>
+        : <p className="jc-empty-line">暂无空间授权。</p>}
       {modal.spaces.length ? (<>
         <label>空间</label>
         <FormSelect value={gSpace} onValueChange={(v) => setGSpace(v)} searchable aria-label="空间">
@@ -458,14 +469,16 @@ function AppsModalView({ modal, live, bridge }:
           <option value="write">可写</option>
           <option value="none">禁止</option>
         </FormSelect>
-        <button className="chip" onClick={() => void run(
+        <button className="btn-g jc-block-btn" onClick={() => void run(
           bridge.onGrantSpace(modal.id, gSpace, gMax))}>
           保存空间授权</button>
-      </>) : <p>先建空间再授权。</p>}
-      <h4>员工授权（第三级勾选）</h4>
+      </>) : <p className="jc-empty-line">先建空间再授权。</p>}
+      <h4 className="jc-modal-h4">员工授权（第三级勾选）</h4>
       {modal.toolGrants.length
-        ? modal.toolGrants.map((g, i) => <p key={i}>{g}</p>)
-        : <p>暂无员工授权（没勾选的员工不能用）</p>}
+        ? <div className="jc-detail-rows">{modal.toolGrants.map((g, i) => (
+            <div className="jc-detail-row" key={i}><span>授权</span><b>{g}</b></div>))}
+          </div>
+        : <p className="jc-empty-line">暂无员工授权（没勾选的员工不能用）。</p>}
       {modal.employees.length ? (<>
         <label>员工</label>
         <FormSelect value={gEmp} onValueChange={(v) => setGEmp(v)} searchable aria-label="员工">
@@ -487,10 +500,10 @@ function AppsModalView({ modal, live, bridge }:
           <option value="read_only">只读</option>
           <option value="deny">禁止</option>
         </FormSelect>
-        <button className="chip" onClick={() => void run(
+        <button className="btn-g jc-block-btn" onClick={() => void run(
           bridge.onGrantTool(modal.id, gEmp, gTool, gAccess, gPolicy))}>
           保存员工授权</button>
-        <h4>试一下能不能用</h4>
+        <h4 className="jc-modal-h4">试一下能不能用</h4>
         <label>员工</label>
         <FormSelect value={aEmp} onValueChange={(v) => setAEmp(v)} searchable aria-label="员工">
           {modal.employees.map((e) => (
@@ -501,11 +514,12 @@ function AppsModalView({ modal, live, bridge }:
           <option value="read">读</option>
           <option value="write">写</option>
         </FormSelect>
-        <button className="chip" onClick={() => {
+        <button className="btn-g jc-block-btn" onClick={() => {
           void bridge.onAuthorize(modal.id, aEmp, aOp).then(setAuthResult);
         }}>裁定</button>
-        <p>{authResult}</p>
-      </>) : <p>先创建员工再勾选授权。</p>}
+        {authResult
+          ? <p className="jc-detail-line" role="status">{authResult}</p> : null}
+      </>) : <p className="jc-empty-line">先创建员工再勾选授权。</p>}
     </Shell>
   );
 }

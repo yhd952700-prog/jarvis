@@ -265,6 +265,8 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchImageFormat } from "./image-format-judgement.ts";
+import { dispatchDesktopFirewall } from "./desktop-firewall-judgement.ts";
 import { dispatchDesktopAbout } from "./desktop-about-judgement.ts";
 import { dispatchAudioMetadata } from "./audio-metadata-judgement.ts";
 import { dispatchMidi } from "./midi-judgement.ts";
@@ -827,6 +829,8 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "media.image_format":
+    case "desktop.firewall":
     case "desktop.about":
     case "music.metadata":
     case "music.midi":
@@ -2197,6 +2201,18 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "media.image_format"
+                                            ? dispatchImageFormat({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "desktop.firewall"
+                                            ? dispatchDesktopFirewall({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

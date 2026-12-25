@@ -122,7 +122,8 @@ function DispatchModal({ snap, bridge }:
   }
   return (<>
     <h3>派任务给 {snap.name}</h3>
-    <label>任务内容
+    <p className="sub">派出后员工开始处理，进度在任务页看；未连接后端时任务只留本机。</p>
+    <label>任务内容 *
       <textarea id="jcTaskText" rows={3} value={text}
         placeholder="说清要做什么、做到什么算完成"
         onChange={(e) => setText(e.target.value)} />
@@ -326,10 +327,10 @@ function VaultFormModal({ snap, bridge }:
     });
   }
   return (<>
-    <h3>{snap.entryId ? "编辑条目" : "添加条目"}</h3>
-    <p>{snap.live
+    <h3>{snap.entryId ? "编辑保险库条目" : "添加保险库条目"}</h3>
+    <p className="sub jc-modal-sub">{snap.live
       ? "凭据只进后端加密存储，列表恒掩码。"
-      : "演示模式不保存凭据明文，只留掩码条目在内存。"}</p>
+      : "未连接后端：不保存凭据明文，只留掩码条目在本机。"}</p>
     <label>名称 *
       <input id="jcVaultLabel" value={label} autoComplete="off"
         onChange={(e) => setLabel(e.target.value)} />
@@ -355,16 +356,16 @@ function VaultFormModal({ snap, bridge }:
     </div>
     <label>归属空间</label>
     <OwnPick snap={snap.ownPick} />
-    <p className="sub">选了空间就只有那个空间能用；不选则所有空间都能用</p>
+    <p className="sub jc-modal-sub">选了空间就只有那个空间能用；不选则所有空间都能用。</p>
     {type === "login" && (
-      <button type="button" className="chip" onClick={() => {
+      <button type="button" className="btn-g jc-block-btn" onClick={() => {
         void (async () => {
           const pw = bridge.onVaultGen ? await bridge.onVaultGen() : "";
           if (pw) setValues((v) => ({ ...v, password: pw }));
         })();
       }}>生成强密码</button>
     )}
-    <div id="jcVaultErr" className="jc-modal-err" role="alert">{err}</div>
+    {err && <div id="jcVaultErr" className="jc-modal-err" role="alert">{err}</div>}
     <div className="modal-foot">
       <button type="button" className="btn-g"
         onClick={() => bridge.onClose()}>取消</button>
@@ -378,11 +379,18 @@ function VaultFormModal({ snap, bridge }:
 function VaultRevealModal({ snap, bridge }:
   { snap: Extract<ModalSnap, { kind: "vault-reveal" }>; bridge: ModalBridge }) {
   return (<>
-    <h3>{snap.title}</h3>
-    <p>明文只在此弹窗短暂显示，关闭即清除。</p>
-    {snap.rows.map((r) => (
-      <p key={r.label}><b>{r.label}：</b>{r.value}</p>
-    ))}
+    <h3>查看保险库条目</h3>
+    <p className="sub jc-modal-sub">明文只在此弹窗短暂显示，关闭即清除。</p>
+    <div className="jc-detail-rows">
+      <div className="jc-detail-row"><span>条目</span><b>{snap.title}</b></div>
+      {snap.rows.map((r) => (
+        <div className="jc-detail-row" key={r.label}>
+          <span>{r.label}</span><b>{r.value}</b>
+        </div>
+      ))}
+    </div>
+    {!snap.rows.length
+      ? <p className="jc-empty-line">还没有可查看的内容。</p> : null}
     <div className="modal-foot">
       <button type="button" className="btn-p"
         onClick={() => bridge.onClose()}>关闭并清除</button>
@@ -396,11 +404,13 @@ function VaultUseModal({ snap, bridge }:
   const [purpose, setPurpose] = useState("");
   const { err, busy, run } = useSubmit();
   return (<>
-    <h3>让员工使用</h3>
-    <p>将生成保留边界审批，你批准后员工下次使用时一次性放行，明文不经浏览器。</p>
+    <h3>使用保险库条目</h3>
+    <p className="sub jc-modal-sub">将生成保留边界审批，你批准后员工下次使用时一次性放行，明文不经浏览器。</p>
+    {!snap.employees.length
+      ? <p className="jc-empty-line">先创建一位员工，再申请使用这条凭据。</p> : null}
     <label>员工
       <FormSelect id="jcVaultAgent" value={agentId}
-        onValueChange={(v) => setAgentId(v)} searchable aria-label="归属员工">
+        onValueChange={(v) => setAgentId(v)} searchable aria-label="员工">
         {snap.employees.map((e) => (
           <option key={e.id} value={e.id}>{e.name}</option>
         ))}
@@ -411,11 +421,12 @@ function VaultUseModal({ snap, bridge }:
         placeholder="例如：登录供应商后台查订单"
         onChange={(e) => setPurpose(e.target.value)} />
     </label>
-    <div id="jcVaultErr2" className="jc-modal-err" role="alert">{err}</div>
+    {err && <div id="jcVaultErr2" className="jc-modal-err" role="alert">{err}</div>}
     <div className="modal-foot">
       <button type="button" className="btn-g"
         onClick={() => bridge.onClose()}>取消</button>
-      <button type="button" className="btn-p" disabled={busy}
+      <button type="button" className="btn-p"
+        disabled={busy || !snap.employees.length}
         onClick={() => void run(async () =>
           bridge.onVaultUse ? bridge.onVaultUse(agentId, purpose) : "")}>
         {busy ? "处理中…" : "提交审批"}

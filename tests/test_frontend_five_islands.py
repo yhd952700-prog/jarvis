@@ -307,7 +307,7 @@ def test_skills_apps_islands_third_batch():
     assert "查看全部" in apps and "已连接" in apps and "jc-apps-grid" in apps
     # Honest states: unverified never connected, Drive no connect entry,
     # MCP unbound owner-only, test null unverifiable (host snapshot).
-    assert "先不连" in apps and "机主专用（未绑定）" in skills
+    assert "先不连" in apps and "只有你能用（未绑空间）" in skills
     for term in ("function skillHTML", "function skillsHTML",
                  "function toolHTML", "function toolsHTML",
                  "function serverHTML", "function mcpHTML",
@@ -570,7 +570,7 @@ def test_modal_island_fifth_batch():
     for term in ("mountModalIsland", "mountSpaceMenu",
                  "mountInlineConfirm",
                  "jc-space-item", "ic-modal",
-                 "关闭并清除", "演示模式不保存凭据明文"):
+                 "关闭并清除", "未连接后端：不保存凭据明文"):
         assert term in src, term
     # Command palette moved to its own downshift island (fe-cmd);
     # the hand-rolled search dialog must not survive in modal.
@@ -1505,7 +1505,7 @@ def test_fe_suggest_c_usage_charts_wired():
     for term in ('<ChartCard title="按模型"', '<ChartCard title="按员工"',
                  '<ChartCard title="按日"', "daily />",
                  "图中留空不按 0", "费用未定价（未知，不按 0），改按 Token 显示",
-                 "knownCost", "srOnly", "usage-chart"):
+                 "knownCost", "usage-sr-only", "usage-chart"):
         assert term in usage, term
     # Replaced row lists are deleted, not kept alongside the charts.
     for term in ('<Rows title="按模型"', '<Rows title="按员工"', '<Rows title="按日"'):
@@ -1516,6 +1516,7 @@ def test_fe_suggest_c_usage_charts_wired():
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert ".usage-chart .u-wrap" in author
+    assert ".usage-sr-only{position:absolute" in author
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("!important") == 4

@@ -115,7 +115,7 @@ def test_audit_rows_privacy_shape():
     for banned in ("actor", "operator", "target", "user_id", "member_id"):
         assert banned not in seg, banned
     settings = (WB / "settings-island.tsx").read_text(encoding="utf-8")
-    assert "审计记录表" in settings
+    assert '<DataTable ariaLabel="审计日志表" data={o.auditRows}' in settings
 
 
 def test_counts_and_morphology_held():

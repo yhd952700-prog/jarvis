@@ -91,7 +91,7 @@ export function focusFirstMenuItem(root: HTMLElement | null) {
 const SHORTCUTS: [string, string][] = [
   ["Ctrl/⌘ + K", "全局搜索（↑↓ 选择，Enter 打开，Esc 关闭）"],
   ["?", "打开本快捷键总览"],
-  ["Esc", "关闭菜单、弹窗、通知中心或搜索"],
+  ["Esc", "关闭菜单、弹窗、聊天面板、通知中心或搜索"],
   ["Tab / Shift + Tab", "在控件间移动；弹窗打开时焦点锁定在弹窗内，关闭后回到打开处"],
   ["↑ ↓ / Home / End", "菜单与搜索结果中移动"],
   ["Enter", "发送消息 / 确认当前项（输入法组字时不触发）"],

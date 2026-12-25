@@ -76,7 +76,7 @@ def test_first_screen_zero_viewer_lazy_import_only():
     # 两个日志面共用同一查看器，加载失败诚实回落纯文本行
     assert "loadLogViewer" in MODAL_TS and "stepLogLines" in MODAL_TS
     assert "loadLogViewer" in SETTINGS_TS and "auditLogLines" in SETTINGS_TS
-    assert "查看日志" in SETTINGS_TS
+    assert '{auditLogOpen ? "收起审计日志" : "查看审计日志"}' in SETTINGS_TS
     assert "日志组件加载失败" in MODAL_TS
     assert "日志组件加载失败" in SETTINGS_TS
     # 旧手写 steps 列表渲染已删

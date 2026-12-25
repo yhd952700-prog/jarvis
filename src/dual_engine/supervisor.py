@@ -7786,7 +7786,15 @@ class SidecarSupervisor:
                     "failed; group signal only")
                 snapshot = ()
 
-            def signal_entries(entries) -> None:
+            def signal_entries(entries):
+                # Returns the entries left in doubt
+                # (287B): an identity read or kill
+                # failure proves neither signalled
+                # nor dead, so the confirm below
+                # re-judges them; a signalled, dead,
+                # reused or zombie entry is proven
+                # and never re-judged.
+                doubt = []
                 for pid, starttime in entries:
                     # Per-descendant guard (187B): one
                     # transient identity read must not
@@ -7800,15 +7808,24 @@ class SidecarSupervisor:
                             "dual-engine descendant "
                             "identity verdict failed; "
                             "skipping")
+                        doubt.append((pid, starttime))
                         continue
                     if parsed is None \
                             or parsed[3] != starttime \
                             or parsed[0] in ("Z", "X", "x"):
                         continue
-                    with contextlib.suppress(OSError):
+                    try:
                         os.kill(pid, sig)
+                    except ProcessLookupError:
+                        continue
+                    except OSError:
+                        logger.exception(
+                            "dual-engine descendant "
+                            "signal failed; skipping")
+                        doubt.append((pid, starttime))
+                return doubt
 
-            signal_entries(snapshot)
+            doubted = signal_entries(snapshot)
             # Signal-pass confirm (249B): 212B-248B
             # confirmed the clean candidates around
             # this pass, but the pass itself still
@@ -7839,6 +7856,33 @@ class SidecarSupervisor:
             # nothing, so no pass wedges once the
             # tree is truly dead. BaseException
             # propagates.
+            # Held-entry confirm (287B): that
+            # confirm still signalled only the
+            # entries the confirm read alone
+            # showed, so a held entry whose
+            # identity read or kill failed
+            # transiently in the first pass was
+            # skipped on the doubt terms above
+            # and then excluded by the held set --
+            # even a healed read never signalled
+            # it in this pass, and only the
+            # standing wait verdict plus a later
+            # reap retry owned it. The confirm
+            # therefore also re-judges the held
+            # entries the first pass left in
+            # doubt, on the same identity terms
+            # (a proven held entry is not
+            # re-judged, a serving sibling is
+            # never in this proc's captured set
+            # and a reused pid fails the
+            # starttime check, so neither is
+            # signalled); persistent doubt skips
+            # only that entry, and a failed
+            # confirm snapshot does not strand a
+            # known doubted held entry. A dead
+            # doubted entry doubts nothing, so no
+            # pass wedges once the tree is truly
+            # dead. BaseException propagates.
             try:
                 confirm = cls._descendant_snapshot(proc)
             except Exception:
@@ -7848,9 +7892,16 @@ class SidecarSupervisor:
                     "owns the sweep")
                 confirm = ()
             held = set(snapshot)
-            signal_entries(
-                entry for entry in confirm
-                if entry not in held)
+            seen: set = set()
+            retry = []
+            for entry in (
+                    *(entry for entry in confirm
+                      if entry not in held),
+                    *doubted):
+                if entry not in seen:
+                    seen.add(entry)
+                    retry.append(entry)
+            signal_entries(retry)
             return
         try:
             proc.send_signal(sig)
@@ -12334,10 +12385,55 @@ class SidecarSupervisor:
         # reused-pid confirm-only entry doubts
         # nothing, so no prune wedges once the tree
         # is truly dead. BaseException propagates.
+        # Held-candidate confirm (288B): that confirm
+        # still judged each held candidate in turn --
+        # first read and confirm read back to back --
+        # before judging the next candidate, so a
+        # live setsid descendant registering in an
+        # early held candidate's captured set while a
+        # later candidate was being judged landed
+        # after the early candidate's confirm had
+        # answered dead and before the prune landed;
+        # the early survivor left the registry and
+        # the descendant stood alive owned by nobody
+        # (the 263B-287B held shape). Audit of the
+        # same ring: the containment clear (251B),
+        # stop prune (258B) and status orphaned list
+        # (261B) are separate removal / reporting
+        # surfaces with their own candidates, not
+        # this prune. The prune therefore takes the
+        # first verdict on every held candidate
+        # before confirming any clean one, and the
+        # confirm re-judges every clean held
+        # candidate after that first pass, on the
+        # same terms: a proven live late descendant
+        # keeps its survivor registered for the reap
+        # cadence without touching the serving child
+        # (the prune never signals, and the serving
+        # slot never enters the prune set), a failed
+        # confirm verdict is doubt and keeps it
+        # standing on the 176B terms, and a dead or
+        # reused-pid late entry doubts nothing, so
+        # no prune wedges once the tree is truly
+        # dead. Registry order is preserved, and a
+        # BaseException propagates with the registry
+        # untouched.
+        candidates = list(self._survivors)
+        retained_ids: set[int] = set()
+        clean = []
+        for candidate in candidates:
+            if self._survivor_standing(candidate):
+                retained_ids.add(id(candidate))
+            else:
+                clean.append(candidate)
+        for candidate in clean:
+            if id(candidate) in retained_ids:
+                continue
+            if self._survivor_standing(candidate):
+                retained_ids.add(id(candidate))
         self._survivors = [
-            candidate for candidate in self._survivors
-            if self._survivor_standing(candidate)
-            or self._survivor_standing(candidate)]
+            candidate for candidate in candidates
+            if id(candidate) in retained_ids]
 
     def _reap_orphans(self, generation: int) -> None:
         # Reentrancy fence (ci-cg): every cooperative tick

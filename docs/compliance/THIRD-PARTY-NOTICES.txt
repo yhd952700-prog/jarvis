@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 313 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 315 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -4132,6 +4132,36 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   （Python 适配 src/dual_engine/skill_library_judgement.py，
   仅 typed facts 进 IPC，技能名/说明/作者/分类/能力/路径/id 不进，
   核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine image format judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/image-format-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  图片格式判定（未知格式拒绝、数据形状拒绝、Pillow
+  结构/verify 失败 fail-closed、格式/尺寸/成员门、
+  media/extension/int 选取）
+  自 Python common/image_format.py 移入本核
+  （Python 适配 src/dual_engine/image_format_judgement.py，
+  仅 typed facts 进 IPC，图片字节/格式名/错误文案不进，
+  探针只提取 Pillow/bytes/dict-get/int 事实，
+  核心不可用 fail-closed（不编造本判定），坏图返回 None
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine desktop firewall judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/desktop-firewall-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  桌面防火墙只读检测判定（PowerShell 运行结果选取、JSON 列表
+  解析接受与 dict 项保留、放行规则答复、真值与网络类别选取、
+  risk/reasons/errors/guidance 排序）
+  自 Python desktop/firewall.py 移入本核
+  （Python 适配 src/dual_engine/desktop_firewall_judgement.py，
+  仅 typed facts 进 IPC，名称/地址/端口/错误文案不进，
+  探针只提取 os/subprocess 只读 PowerShell/json 事实，
+  核心不可用 fail-closed（不编造本判定），永不自动修改防火墙
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
 + Paperclip dual-engine desktop about judgement — MIT，commit

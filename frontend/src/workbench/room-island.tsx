@@ -76,7 +76,8 @@ export function RoomIslandView({ snap, bridge }: { snap: RoomSnapshot; bridge: R
   if (!snap.live)
     return (
       <div className="jc-room">
-        <p>共享话题还没有连接后端。连接后多位员工在同一话题协作，这里不显示假话题。</p>
+        <EmptyState variant="page" title="还没有共享话题"
+          text="共享话题还没有连接后端。连接后多位员工在同一话题协作，这里不显示假话题。" />
       </div>
     );
   const cur = snap.current;
@@ -157,7 +158,7 @@ export function RoomIslandView({ snap, bridge }: { snap: RoomSnapshot; bridge: R
           <span className="st">{t.count} 条</span>
         </button>
       ))}
-      <h4>新建共享话题</h4>
+      <h4 className="jc-modal-h4">新建共享话题</h4>
       <div className="row2">
         <input value={title} placeholder="话题标题（可空）" aria-label="话题标题"
           onChange={(e) => setTitle(e.target.value)} />

@@ -438,7 +438,7 @@ function SkillsPage({ snap, bridge }:
                 <span className="chip">{sv.transport || "stdio"}</span>
                 <span className="chip">{sv.enabled ? "已启用" : "已停用"}</span>
                 <span className="chip">
-                  {sv.bound ? "已绑空间/员工" : "机主专用（未绑定）"}</span>
+                  {sv.bound ? "已绑空间/员工" : "只有你能用（未绑空间）"}</span>
               </div>
               <p>{sv.discoveredTools.length
                 ? "已发现工具：" + sv.discoveredTools.join("、")
@@ -542,10 +542,10 @@ function ModalShell({ title, err, children, acts }:
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
       tabIndex={-1}>
-      <h3 className="jc-sec-h">{title}</h3>
+      <h3>{title}</h3>
       {children}
-      <p role="alert">{err}</p>
-      <div className="acts jc-card-acts">{acts}</div>
+      {err && <p className="jc-modal-err" role="alert">{err}</p>}
+      <div className="modal-foot">{acts}</div>
     </div>
   );
 }
@@ -562,10 +562,10 @@ function SkillsModalView({ modal, live, bridge }:
   const [spaceId, setSpaceId] = useState(editing ? editing.spaceId : "");
   const run = async (p: Promise<string>) => setErr(await p);
   const close = (
-    <button className="chip" onClick={() => bridge.onModalClose()}>关闭</button>
+    <button className="btn-g" onClick={() => bridge.onModalClose()}>关闭</button>
   );
   const cancel = (
-    <button className="chip" onClick={() => bridge.onModalClose()}>取消</button>
+    <button className="btn-g" onClick={() => bridge.onModalClose()}>取消</button>
   );
   const [audit, setAudit] = useState("");
   if (modal.kind === "skill-detail") {
@@ -576,32 +576,44 @@ function SkillsModalView({ modal, live, bridge }:
       <ModalShell title={k.name + " · 技能详情"} err={err} acts={<>
         {close}
         {k.enabled
-          ? <button className="chip"
+          ? <button className="btn-g"
               onClick={() => bridge.onSkillDisable(k.id)}>停用</button>
           : <button className="btn-p"
               onClick={() => bridge.onSkillEnable(k.id)}>启用</button>}
-        <button className="chip"
+        <button className="btn-g"
           onClick={() => bridge.onSkillTest(k.id)}>测试</button>
-        <button className="chip" onClick={() => {
+        <button className="btn-g" onClick={() => {
           setAudit("正在读取审计记录…");
           void bridge.onSkillAudit(k.id).then(setAudit);
         }}>审计记录</button>
       </>}>
-        <p>{k.description}</p>
-        <p>风险：{k.riskLabel || "未知"} · {k.enabled ? "已启用" : "已停用"}
-          {" · "}{k.executionAllowed ? "可运行（已授权）" : "不可直接运行"}</p>
-        <p>{used}
-          {k.permissions.length ? " · 权限：" + k.permissions.join("、") : ""}
-          {k.riskNote ? " · " + k.riskNote : ""}</p>
-        <p>技能脚本不在此直接运行：首跑走审批，批准后才执行。</p>
-        {audit && audit.split("\n").map((line, i) => <p key={i}>{line}</p>)}
+        <p className="sub jc-modal-sub">{k.description || "暂无说明。"}</p>
+        <div className="jc-detail-rows">
+          <div className="jc-detail-row"><span>风险</span>
+            <b>{k.riskLabel || "未知"}</b></div>
+          <div className="jc-detail-row"><span>状态</span>
+            <b>{k.enabled ? "已启用" : "已停用"}</b></div>
+          <div className="jc-detail-row"><span>运行</span>
+            <b>{k.executionAllowed ? "可运行（已授权）" : "不可直接运行"}</b></div>
+          <div className="jc-detail-row"><span>绑定员工</span><b>{used}</b></div>
+          {k.permissions.length ? (
+            <div className="jc-detail-row"><span>权限</span>
+              <b>{k.permissions.join("、")}</b></div>) : null}
+          {k.riskNote ? (
+            <div className="jc-detail-row"><span>风险说明</span>
+              <b>{k.riskNote}</b></div>) : null}
+        </div>
+        <p className="sub jc-modal-sub">技能脚本不在此直接运行：首跑走审批，批准后才执行。</p>
+        {audit ? <div className="jc-detail-card">
+          {audit.split("\n").map((line, i) => <p key={i}>{line}</p>)}
+        </div> : null}
       </ModalShell>
     );
   }
   if (modal.kind === "library-detail") {
     const s = modal.item;
     return (
-      <ModalShell title={s.name + " · 技能详情"} err={err} acts={<>
+      <ModalShell title={s.name + " · 技能库详情"} err={err} acts={<>
         {close}
         {!s.installed || s.updateAvailable ? (
           <button className="btn-p"
@@ -609,11 +621,16 @@ function SkillsModalView({ modal, live, bridge }:
             {s.installed ? "更新" : "安装"}</button>
         ) : null}
       </>}>
-        <p>{s.description}</p>
-        <p>{s.version ? "版本 " + s.version + " · " : ""}
-          {s.installed ? "已安装" : "未安装"}
-          {s.updateAvailable ? " · 有更新" : ""}</p>
-        <p>安装后未启用，首跑须你批准。</p>
+        <p className="sub jc-modal-sub">{s.description || "暂无说明。"}</p>
+        <div className="jc-detail-rows">
+          {s.version ? <div className="jc-detail-row"><span>版本</span>
+            <b>{s.version}</b></div> : null}
+          <div className="jc-detail-row"><span>状态</span>
+            <b>{s.installed ? "已安装" : "未安装"}</b></div>
+          <div className="jc-detail-row"><span>更新</span>
+            <b>{s.updateAvailable ? "有更新" : "暂无更新"}</b></div>
+        </div>
+        <p className="sub jc-modal-sub">安装后未启用，首跑须你批准。</p>
       </ModalShell>
     );
   }
@@ -623,18 +640,24 @@ function SkillsModalView({ modal, live, bridge }:
       <ModalShell title={t.name + " · 工具详情"} err={err} acts={<>
         {close}
         {!t.available ? null : t.enabled
-          ? <button className="chip"
+          ? <button className="btn-g"
               onClick={() => bridge.onToolDisable(t.id)}>停用</button>
           : <button className="btn-p"
               onClick={() => bridge.onToolEnable(t.id)}>启用</button>}
       </>}>
-        <p>{t.description || "后端未返回这个工具的说明。"}</p>
-        <p>档位：{t.grade} 档 · 风险：{t.riskLabel} · 状态：{!t.available
-          ? "暂未开放" : t.enabled ? "已启用" : "已停用"}</p>
+        <p className="sub jc-modal-sub">{t.description || "后端未返回这个工具的说明。"}</p>
+        <div className="jc-detail-rows">
+          <div className="jc-detail-row"><span>档位</span>
+            <b>{t.grade} 档</b></div>
+          <div className="jc-detail-row"><span>风险</span>
+            <b>{t.riskLabel}</b></div>
+          <div className="jc-detail-row"><span>状态</span>
+            <b>{!t.available ? "暂未开放" : t.enabled ? "已启用" : "已停用"}</b></div>
+          <div className="jc-detail-row"><span>权限</span>
+            <b>{t.permission || "后端未返回单独权限说明，启用与执行仍走审批。"}</b></div>
+        </div>
         {!t.available && t.unavailableReason
-          ? <p>{t.unavailableReason}</p> : null}
-        {t.permission ? <p>权限：{t.permission}</p>
-          : <p>权限：后端未返回单独权限说明，启用与执行仍走审批。</p>}
+          ? <p className="jc-empty-line">{t.unavailableReason}</p> : null}
       </ModalShell>
     );
   }
@@ -643,11 +666,16 @@ function SkillsModalView({ modal, live, bridge }:
     return (
       <ModalShell title={it.name + (it.kind === "tool" ? " · 工具详情" : " · 技能详情")}
         err={err} acts={<>{close}</>}>
-        <p>{it.description || "暂无说明。"}</p>
-        <p>{it.kind === "tool" ? "内置工具" : "内置技能"}
-          {it.category ? " · " + it.category : ""}
-          {" · "}{it.on ? it.onLabel : "已停用"}</p>
-        <p>{modal.live
+        <p className="sub jc-modal-sub">{it.description || "暂无说明。"}</p>
+        <div className="jc-detail-rows">
+          <div className="jc-detail-row"><span>类型</span>
+            <b>{it.kind === "tool" ? "内置工具" : "内置技能"}</b></div>
+          {it.category ? <div className="jc-detail-row"><span>分类</span>
+            <b>{it.category}</b></div> : null}
+          <div className="jc-detail-row"><span>状态</span>
+            <b>{it.on ? it.onLabel : "已停用"}</b></div>
+        </div>
+        <p className="sub jc-modal-sub">{modal.live
           ? "开关在卡片上调整；执行仍走审批，不在此直接运行。"
           : "未连接后端：这是本机内置目录，状态只保存在本机。"}</p>
       </ModalShell>
@@ -661,13 +689,15 @@ function SkillsModalView({ modal, live, bridge }:
           onClick={() => void run(bridge.onSkillAddSave(name, desc))}>
           新建</button>
       </>}>
-        <p>{live ? "先登记名称与说明，启用与首跑另行审批。"
-          : "还没连接后端，只留本地内存。"}</p>
-        <label>名称</label>
+        <p className="sub jc-modal-sub">{live ? "先登记名称与说明，启用与首跑另行审批。"
+          : "未连接后端：技能只留本机，不保存到后端。"}</p>
+        <label>名称 *</label>
         <input aria-label="名称" type="text" value={name}
+          placeholder="例如：查订单技能"
           onChange={(e) => setName(e.target.value)} />
         <label>说明</label>
-        <input aria-label="说明" type="text" value={desc}
+        <textarea aria-label="说明" rows={3} value={desc}
+          placeholder="这个技能能做什么"
           onChange={(e) => setDesc(e.target.value)} />
       </ModalShell>
     );
@@ -677,11 +707,18 @@ function SkillsModalView({ modal, live, bridge }:
       <ModalShell title={"确认启用" + modal.riskLabel + "技能"} err={err}
         acts={<>
           {cancel}
-          <button className="btn-p"
+          <button className="btn-p ic-danger"
             onClick={() => void run(bridge.onSkillEnableConfirm(modal.id))}>
             我确认，启用</button>
         </>}>
-        <p>「{modal.name}」风险为{modal.riskLabel}。确认后启用；脚本首跑仍须你批准。</p>
+        <div className="jc-detail-rows">
+          <div className="jc-detail-row"><span>技能</span>
+            <b>{modal.name}</b></div>
+          <div className="jc-detail-row"><span>风险</span>
+            <b>{modal.riskLabel}</b></div>
+          <div className="jc-detail-row"><span>首跑</span>
+            <b>确认后启用；脚本首跑仍须你批准。</b></div>
+        </div>
       </ModalShell>
     );
   }
@@ -689,11 +726,16 @@ function SkillsModalView({ modal, live, bridge }:
     return (
       <ModalShell title="确认启用 C 档工具" err={err} acts={<>
         {cancel}
-        <button className="btn-p"
+        <button className="btn-p ic-danger"
           onClick={() => void run(bridge.onToolEnableConfirm(modal.id))}>
           我确认，启用</button>
       </>}>
-        <p>「{modal.name}」可操控电脑或看屏幕。确认后下一句话生效。</p>
+        <div className="jc-detail-rows">
+          <div className="jc-detail-row"><span>工具</span>
+            <b>{modal.name}</b></div>
+          <div className="jc-detail-row"><span>风险</span>
+            <b>可操控电脑或看屏幕。确认后下一句话生效。</b></div>
+        </div>
       </ModalShell>
     );
   }
@@ -705,7 +747,7 @@ function SkillsModalView({ modal, live, bridge }:
           onClick={() => void run(bridge.onMcpDeleteConfirm(modal.name))}>
           确认删除</button>
       </>}>
-        <p>确定删除「{modal.name}」？员工将立即不能再用它的工具。</p>
+        <p className="sub jc-modal-sub">确定删除「{modal.name}」？员工将立即不能再用它的工具。</p>
       </ModalShell>
     );
   }
@@ -724,26 +766,36 @@ function SkillsModalView({ modal, live, bridge }:
         : bridge.onMcpAddSave({ name, transport, command, url, spaceId }))}>
         {editing ? "保存" : "添加"}</button>
     </>}>
-      <p>密钥不在此填写（走保险库/后端配置）。未绑空间的服务只有你能用。</p>
-      <label>名称</label>
+      <p className="sub jc-modal-sub">{live
+        ? "密钥不在此填写（走保险库/后端配置）。未绑空间的服务只有你能用。"
+        : "未连接后端：服务只留本机。密钥不在此填写（走保险库/后端配置）。"}</p>
+      <label>名称{editing ? "（不可改）" : " *"}</label>
       <input type="text" value={name} readOnly={!!editing}
+        placeholder="例如：本地文件服务"
         aria-label={editing ? "名称（不可改）" : "名称"}
         onChange={(e) => setName(e.target.value)} />
+      {editing
+        ? <p className="sub jc-modal-sub">名称是后端标识，不能修改。</p> : null}
       <label>方式</label>
       <FormSelect value={transport} onValueChange={(v) => setTransport(v)} aria-label="传输方式">
         <option value="stdio">本机命令</option>
         <option value="http">网络地址</option>
       </FormSelect>
-      <label>命令（本机方式）</label>
-      <input aria-label="命令（本机方式）" type="text" value={command}
-        onChange={(e) => setCommand(e.target.value)} />
-      <label>地址（网络方式）</label>
-      <input aria-label="地址（网络方式）" type="text" value={url}
-        onChange={(e) => setUrl(e.target.value)} />
+      {transport === "stdio" ? (<>
+        <label>命令（本机方式）*</label>
+        <input aria-label="命令（本机方式）" type="text" value={command}
+          placeholder="例如：npx -y local-files"
+          onChange={(e) => setCommand(e.target.value)} />
+      </>) : (<>
+        <label>地址（网络方式）*</label>
+        <input aria-label="地址（网络方式）" type="text" value={url}
+          placeholder="例如：https://example.com/mcp"
+          onChange={(e) => setUrl(e.target.value)} />
+      </>)}
       {mcpSpaces.length ? (<>
         <label>绑定空间（可选）</label>
         <FormSelect value={spaceId} onValueChange={(v) => setSpaceId(v)} searchable aria-label="绑定空间">
-          <option value="">不绑（机主专用）</option>
+          <option value="">不绑空间（只有你能用）</option>
           {mcpSpaces.map((s) => (
             <option key={s.spaceId} value={s.spaceId}>{s.name}</option>))}
         </FormSelect>

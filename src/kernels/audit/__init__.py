@@ -365,10 +365,14 @@ def _verify_backup_snapshot(path: str) -> Dict[str, Any]:
             frow = conn.execute(
                 "SELECT pruned_through_seq FROM retention_state "
                 "WHERE id = 1").fetchone()
-            floor = int(frow[0]) if frow and frow[0] is not None else None
+            if frow and frow[0] is not None:
+                if not isinstance(frow[0], int) or isinstance(frow[0], bool):
+                    raise ValueError(
+                        f"retention floor is not an integer: {frow[0]!r}")
+                floor = frow[0]
         except sqlite3.Error:
             floor = None
-    except sqlite3.Error as exc:
+    except (sqlite3.Error, ValueError, TypeError, OverflowError) as exc:
         probe["verify_error"] = f"tail reconciliation failed: {exc}"
         return probe
     finally:
@@ -380,13 +384,25 @@ def _verify_backup_snapshot(path: str) -> Dict[str, Any]:
         # tail_seq None means no anchor row yet (fresh schema) -> tail 0.
         if tail_seq is None:
             probe["tail_seq"] = 0
-        elif floor is not None and tail_seq < floor:
+        elif tail_seq != 0 and tail_seq != floor:
+            # Anchor ahead of an empty table is legitimate ONLY as a
+            # segment anchor (floor == tail); anything else is a torn
+            # or forged tail over missing rows.
             probe["verify_error"] = (
-                f"chain_state tail {tail_seq} behind retention floor {floor}")
+                f"chain_state tail {tail_seq} over empty audit_events "
+                f"without matching retention floor {floor!r}")
             return probe
         probe["verified"] = True
         return probe
-    max_seq, max_hash, max_link = int(row[0]), row[1], row[2]
+    if not isinstance(row[0], int) or isinstance(row[0], bool):
+        probe["verify_error"] = (
+            f"max event seq is not an integer: {row[0]!r}")
+        return probe
+    max_seq, max_hash, max_link = row[0], row[1], row[2]
+    if floor is not None and floor >= max_seq:
+        probe["verify_error"] = (
+            f"retention floor {floor} at/past max event seq {max_seq}")
+        return probe
     if tail_seq is None:
         probe["verify_error"] = (
             f"events present (max seq {max_seq}) but chain_state anchor "
@@ -507,12 +523,27 @@ def _probe_db_file(path: str, *, immutable: bool = False) -> Dict[str, Any]:
     try:
         conn = sqlite3.connect(uri, uri=True, timeout=5.0)
         conn.execute("PRAGMA query_only = ON")
+        # Bound the probe itself: integrity_check on a huge/torn file
+        # must not hang recovery forever. A deadline abort is
+        # inconclusive -> transient (never quarantine, never ok).
+        try:
+            probe_timeout = float(os.environ.get(
+                "JARVIS_AUDIT_PROBE_TIMEOUT_SEC", "300"))
+        except (TypeError, ValueError):
+            probe_timeout = 300.0
+        if probe_timeout > 0:
+            deadline = time.monotonic() + probe_timeout
+            conn.set_progress_handler(
+                lambda: 1 if time.monotonic() > deadline else 0, 1000)
         try:
             row = conn.execute(
                 "SELECT last_seq, last_hash, last_link_hash "
                 "FROM chain_state WHERE id = 1").fetchone()
             if row:
-                info["tail_seq"] = int(row[0])
+                if not isinstance(row[0], int) or isinstance(row[0], bool):
+                    raise ValueError(
+                        f"chain_state tail is not an integer: {row[0]!r}")
+                info["tail_seq"] = row[0]
                 info["tail_hash"] = row[1]
                 info["tail_link_hash"] = row[2] if len(row) > 2 else None
         except sqlite3.Error:
@@ -526,7 +557,10 @@ def _probe_db_file(path: str, *, immutable: bool = False) -> Dict[str, Any]:
         code = _primary_sqlite_code(exc)
         info["status"] = (
             "corrupt" if code in _CORRUPTION_SQLITE_CODES else "transient")
-    except (OSError, ValueError) as exc:
+    except Exception as exc:  # noqa: BLE001 - probe inconclusive
+        # Any other probe failure (OSError, malformed tail types, a
+        # driver/runtime error, deadline abort surfaced oddly) is
+        # inconclusive: fail closed as transient, never ok/corrupt.
         info["error"] = str(exc)
         info["status"] = "transient"
     finally:
@@ -548,6 +582,7 @@ def _fsync_dir(path: str) -> None:
 def _quarantine_and_maybe_restore(
     db_path: str, *, reason: Any, backup_path: Optional[str] = None,
     restore_backup: bool = True,
+    restore_min_tail_seq: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Move the DB file SET aside for forensics; optionally restore a backup.
 
@@ -591,7 +626,26 @@ def _quarantine_and_maybe_restore(
                 os.fsync(fd)
             finally:
                 os.close(fd)
-            restored_from = backup_path
+            # Re-verify the COPY, not just the pre-copy backup path:
+            # the backup may have been swapped between the caller's
+            # probe and this copy (or be a hardlink to the corrupt
+            # file itself). An unverified copy is removed and the
+            # caller segments instead of opening fake evidence.
+            copied = _verify_backup_snapshot(db_path)
+            copied_tail = copied.get("tail_seq")
+            if not copied["verified"] or (
+                    restore_min_tail_seq is not None and (
+                        copied_tail is None
+                        or copied_tail < restore_min_tail_seq)):
+                restore_error = (
+                    "restored copy failed verification: "
+                    f"{copied.get('verify_error')!r} "
+                    f"tail={copied_tail!r} "
+                    f"min_tail={restore_min_tail_seq!r}")
+                with contextlib.suppress(OSError):
+                    os.unlink(db_path)
+            else:
+                restored_from = backup_path
         except OSError as exc:  # caller segments a fresh DB instead
             restore_error = str(exc)
             with contextlib.suppress(OSError):
@@ -1484,53 +1538,150 @@ class AuditStore(Kernel):
         self._follow_fence_connection(old)
 
     def _pending_segment_anchor(self) -> Optional[Dict[str, Any]]:
-        """Segment info when the DB file is gone but quarantine evidence
-        remains (tombstone and/or quarantine directory). Restarting into a
-        silent genesis chain would fake a green ready over a broken chain,
-        so the new DB anchors past the quarantined tail instead."""
+        """Segment info when quarantine evidence remains (tombstone
+        and/or quarantine directory). Restarting into a silent genesis
+        chain would fake a green ready over a broken chain, so the new
+        DB anchors past the quarantined tail instead.
+
+        Marker JSON is NOT trusted on its own (2026-12-24 probe: a
+        tombstone edited to tail_seq=1 anchored a segment at seq 2
+        over a quarantined tail of 5 -- seq reuse/fork). The tail is
+        taken from the quarantined DB file itself (max over every
+        quarantine directory, so a planted newer empty directory
+        cannot hide an older real one). Marker tails count only when
+        the quarantined DB tail is unreadable AND the tombstone and
+        the in-directory QUARANTINE.json agree exactly; any
+        disagreement is gap_unknown (epoch anchor), never a low
+        anchor.
+        """
         tombstone_path = self._db_path + ".quarantined.json"
-        quarantine_dir = None
-        tail_seq = tail_hash = tail_link = None
-        if os.path.exists(tombstone_path):
-            with contextlib.suppress(Exception):
-                with open(tombstone_path, encoding="utf-8") as fh:
-                    marker = json.load(fh)
-                quarantine_dir = marker.get("quarantine_dir")
-                reason = marker.get("reason") or {}
-                if isinstance(reason, dict):
-                    tail_seq = reason.get("tail_seq")
-                    tail_hash = reason.get("tail_hash")
-                    tail_link = reason.get("tail_link_hash")
-        if quarantine_dir is None:
-            parent = os.path.dirname(os.path.abspath(self._db_path))
-            prefix = os.path.basename(self._db_path) + ".quarantine-"
-            with contextlib.suppress(OSError):
-                candidates = sorted(
-                    os.path.join(parent, name)
-                    for name in os.listdir(parent)
-                    if name.startswith(prefix)
-                    and os.path.isdir(os.path.join(parent, name)))
-                if candidates:
-                    quarantine_dir = candidates[-1]
-        if quarantine_dir is None and not os.path.exists(tombstone_path):
+        parent = os.path.dirname(os.path.abspath(self._db_path))
+        prefix = os.path.basename(self._db_path) + ".quarantine-"
+        qdirs = []
+        with contextlib.suppress(OSError):
+            qdirs = sorted(
+                os.path.join(parent, name)
+                for name in os.listdir(parent)
+                if name.startswith(prefix)
+                and os.path.isdir(os.path.join(parent, name)))
+        if not qdirs and not os.path.exists(tombstone_path):
             return None
-        if tail_seq is None and quarantine_dir:
+
+        def _marker_tail(path):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    marker = json.load(fh)
+                reason = marker.get("reason") or {}
+                if not isinstance(reason, dict):
+                    return None
+                seq = reason.get("tail_seq")
+                if not isinstance(seq, int) or isinstance(seq, bool) \
+                        or seq < 0:
+                    return None
+                return (seq, reason.get("tail_hash"),
+                        reason.get("tail_link_hash"))
+            except Exception:
+                return None
+
+        # Strongest evidence: the quarantined DB files themselves.
+        best = None
+        for qdir in qdirs:
             probe = _probe_db_file(
-                os.path.join(
-                    quarantine_dir, os.path.basename(self._db_path)),
+                os.path.join(qdir, os.path.basename(self._db_path)),
                 immutable=True)
-            tail_seq = probe.get("tail_seq")
-            tail_hash = probe.get("tail_hash")
-            tail_link = probe.get("tail_link_hash")
+            seq = probe.get("tail_seq")
+            if isinstance(seq, int) and not isinstance(seq, bool) \
+                    and seq >= 0 and (best is None or seq > best[0]):
+                best = (seq, probe.get("tail_hash"),
+                        probe.get("tail_link_hash"), qdir)
+        if best is not None:
+            tail_seq, tail_hash, tail_link, quarantine_dir = best
+            return {
+                "kind": "segment_after_quarantine",
+                "quarantine_dir": quarantine_dir,
+                "tail_seq": tail_seq,
+                "tail_hash": tail_hash,
+                "tail_link_hash": tail_link,
+                "gap_unknown": False,
+                "restored_from": None,
+            }
+        # Quarantined tail unreadable: markers count only in exact
+        # agreement (tombstone + QUARANTINE.json of a real directory).
+        tomb_tail = _marker_tail(tombstone_path)
+        if tomb_tail is not None:
+            for qdir in qdirs:
+                inner = _marker_tail(
+                    os.path.join(qdir, "QUARANTINE.json"))
+                if inner is not None and inner == tomb_tail:
+                    return {
+                        "kind": "segment_after_quarantine",
+                        "quarantine_dir": qdir,
+                        "tail_seq": tomb_tail[0],
+                        "tail_hash": tomb_tail[1],
+                        "tail_link_hash": tomb_tail[2],
+                        "gap_unknown": False,
+                        "restored_from": None,
+                    }
         return {
             "kind": "segment_after_quarantine",
-            "quarantine_dir": quarantine_dir,
-            "tail_seq": tail_seq,
-            "tail_hash": tail_hash,
-            "tail_link_hash": tail_link,
-            "gap_unknown": tail_seq is None,
+            "quarantine_dir": qdirs[-1] if qdirs else None,
+            "tail_seq": None,
+            "tail_hash": None,
+            "tail_link_hash": None,
+            "gap_unknown": True,
             "restored_from": None,
         }
+
+    def _segment_marker_in_db(self) -> Optional[Dict[str, Any]]:
+        """Segment evidence carried inside the live DB itself.
+
+        Deleting the tombstone + quarantine directory must not turn
+        a post-quarantine segment back into a fake-green available
+        chain (2026-12-24 probe): the segment-gap marker event (and
+        a QUARANTINED retention-floor hash) are in-DB evidence.
+        """
+        if self._conn is None:
+            return None
+        try:
+            row = self._conn.execute(
+                "SELECT seq, details FROM audit_events "
+                "WHERE event_type = 'state_change' "
+                "AND principal_id = 'audit-store' "
+                "AND details LIKE '%audit_segment_gap%' "
+                "ORDER BY seq DESC LIMIT 1").fetchone()
+            floor_hash = None
+            with contextlib.suppress(sqlite3.Error):
+                frow = self._conn.execute(
+                    "SELECT pruned_through_hash FROM retention_state "
+                    "WHERE id = 1").fetchone()
+                floor_hash = frow[0] if frow else None
+        except sqlite3.Error:
+            return None
+        if row is None and not (
+                isinstance(floor_hash, str)
+                and floor_hash.startswith("QUARANTINED:")):
+            return None
+        seg: Dict[str, Any] = {
+            "kind": "segment_after_quarantine",
+            "quarantine_dir": None,
+            "tail_seq": None,
+            "tail_hash": None,
+            "tail_link_hash": None,
+            "gap_unknown": True,
+            "restored_from": None,
+            "marker_in_db": True,
+        }
+        if row is not None:
+            with contextlib.suppress(Exception):
+                details = json.loads(row[1] or "{}")
+                gap = details.get("audit_segment_gap") or {}
+                if isinstance(gap, dict):
+                    for key in ("kind", "quarantine_dir", "tail_seq",
+                                "tail_hash", "anchor_seq", "gap_unknown",
+                                "restored_from", "backup_tail_seq"):
+                        if gap.get(key) is not None:
+                            seg[key] = gap[key]
+        return seg
 
     def _anchor_segment(self, seg: Dict[str, Any]) -> None:
         """Anchor a fresh segment DB past the quarantined tail.
@@ -1617,37 +1768,86 @@ class AuditStore(Kernel):
         the unavailable sentinel set. Never a closed connection.
         """
         if not os.path.exists(self._db_path):
-            seg = self._pending_segment_anchor()
-            if seg is not None:
-                self._init_db()
-                self._anchor_segment(seg)
-                self._segmented_info = seg
-                self._last_quarantine_dir = seg.get("quarantine_dir")
-                self._append_segment_marker(seg)
-                return
+            # Serialize segment creation across processes: two openers
+            # must not both anchor+mark (or quarantine each other's
+            # fresh segment). The loser rechecks and adopts.
+            with self._recovery_lock():
+                if not os.path.exists(self._db_path):
+                    seg = self._pending_segment_anchor()
+                    if seg is not None:
+                        self._init_db()
+                        self._anchor_segment(seg)
+                        self._segmented_info = seg
+                        self._last_quarantine_dir = seg.get(
+                            "quarantine_dir")
+                        self._append_segment_marker(seg)
+                        return
         try:
             self._init_db()
         except sqlite3.DatabaseError as exc:
             if _primary_sqlite_code(exc) in _CORRUPTION_SQLITE_CODES:
-                self._recover_from_corruption(
-                    _primary_sqlite_code(exc), exc)
+                try:
+                    self._recover_from_corruption(
+                        _primary_sqlite_code(exc), exc)
+                except AuditIOError:
+                    # A peer process may have recovered while we
+                    # waited on the recovery lock: the file we
+                    # reported corrupt is now a healthy segment.
+                    # Adopt it instead of crash-looping the opener;
+                    # without segment evidence the IOError stands.
+                    seg = (self._pending_segment_anchor()
+                           or self._segment_marker_in_db())
+                    if seg is None or self._conn is None:
+                        raise
+                    self._segmented_info = seg
+                    self._last_quarantine_dir = seg.get("quarantine_dir")
                 return
             raise
         if self._segmented_info is None:
             # A tombstone beside a live DB means this chain is a segment /
             # restored backup from an earlier quarantine: keep reporting
-            # segmented instead of fake-green after a restart.
-            seg = self._pending_segment_anchor()
+            # segmented instead of fake-green after a restart. The
+            # in-DB marker covers tombstone/quarantine deletion.
+            seg = (self._pending_segment_anchor()
+                   or self._segment_marker_in_db())
             if seg is not None:
                 self._segmented_info = seg
                 self._last_quarantine_dir = seg.get("quarantine_dir")
+
+    @contextlib.contextmanager
+    def _recovery_lock(self):
+        """Cross-process recovery serialization (one quarantine /
+        segment creation at a time; peers re-probe and adopt)."""
+        try:
+            with exclusive_file_lock(
+                    self._db_path + ".recovery.lock", timeout=60,
+                    description="audit recovery"):
+                yield
+        except TimeoutError as exc:
+            self._set_unavailable(f"recovery lock timeout: {exc}")
+            raise AuditUnavailableError(
+                f"audit store unavailable: recovery lock timeout "
+                f"db={self._db_path}") from exc
 
     def _recover_from_corruption(
             self, code: int, exc: Optional[BaseException]
     ) -> Dict[str, Any]:
         """Disposition for a corruption report. Quarantine ONLY on
         integrity_check confirmation; every exit leaves a live connection
-        or the unavailable sentinel, never a closed handle."""
+        or the unavailable sentinel, never a closed handle.
+
+        Serialized cross-process: without the recovery lock two
+        openers both quarantined (same-ms directory collision /
+        quarantining the peer's fresh segment) -- 2026-12-24 probe.
+        The loser re-probes inside the lock and finds the recovered
+        segment instead of moving evidence again.
+        """
+        with self._recovery_lock():
+            return self._recover_from_corruption_locked(code, exc)
+
+    def _recover_from_corruption_locked(
+            self, code: int, exc: Optional[BaseException]
+    ) -> Dict[str, Any]:
         if self._recovering:
             self._set_unavailable(
                 "corruption reported during corruption recovery")
@@ -1691,25 +1891,33 @@ class AuditStore(Kernel):
                     f"was NOT quarantined and the store reopened on the "
                     f"original file. The triggering write was NOT applied. "
                     f"db={self._db_path}") from exc
-            # Confirmed corruption. A backup is live-restored only when it
-            # verifies AND does not rewind seq past the quarantined tail
-            # (restoring a stale backup would reuse seq and fork the
-            # chain); a stale verified backup is preserved and the store
-            # segments past the quarantined tail instead.
+            # Confirmed corruption. A backup is live-restored only when
+            # the full snapshot verification passes (integrity + tail
+            # reconciliation -- integrity alone restored empty /
+            # other-schema / forged-tail files, 2026-12-24 probe) AND
+            # it provably does not rewind seq past the quarantined
+            # tail. An UNKNOWN quarantined tail cannot prove
+            # non-rewind: restoring an older backup would reuse seq
+            # that exist in quarantine and fork the chain, so the
+            # store segments (epoch anchor) and preserves the backup
+            # instead.
             backup_probe = (
-                _probe_db_file(self._backup_path)
-                if self._backup_path else {"status": "missing"})
+                _verify_backup_snapshot(self._backup_path)
+                if self._backup_path
+                else {"status": "missing", "verified": False})
             q_tail = probe.get("tail_seq")
             b_tail = backup_probe.get("tail_seq")
-            restore = backup_probe["status"] == "ok" and (
-                q_tail is None or (b_tail is not None and b_tail >= q_tail))
+            restore = bool(backup_probe.get("verified")) and (
+                q_tail is not None and b_tail is not None
+                and b_tail >= q_tail)
             stale_backup = (
-                backup_probe["status"] == "ok" and not restore)
+                bool(backup_probe.get("verified")) and not restore)
             try:
                 info = _quarantine_and_maybe_restore(
                     self._db_path, reason=reason,
                     backup_path=self._backup_path,
-                    restore_backup=restore)
+                    restore_backup=restore,
+                    restore_min_tail_seq=q_tail)
             except OSError as qexc:
                 self._set_unavailable(f"quarantine failed: {qexc}")
                 raise AuditUnavailableError(
@@ -2838,6 +3046,22 @@ class AuditStore(Kernel):
     def _backup_sidecar_path(self) -> Optional[str]:
         return f"{self._backup_path}.json" if self._backup_path else None
 
+    def _backup_fingerprint_now(self):
+        """(inode, size, mtime_ns) of the restore source, or None
+        when missing / not a regular file. Cheap stat used by
+        backup_status() to notice live deletion/swap without an
+        integrity_check on every ready probe."""
+        if not self._backup_path:
+            return None
+        try:
+            st = os.stat(self._backup_path)
+        except OSError:
+            return None
+        import stat as _stat
+        if not _stat.S_ISREG(st.st_mode):
+            return None
+        return (st.st_ino, st.st_size, st.st_mtime_ns)
+
     def _load_backup_status(self) -> Dict[str, Any]:
         cfg = self._backup_cfg
         status: Dict[str, Any] = {
@@ -2855,6 +3079,7 @@ class AuditStore(Kernel):
             "keep": cfg["keep"],
             "max_age_days": cfg["max_age_days"],
         }
+        self._backup_fingerprint = None
         if not self._backup_path:
             return status
         sidecar = self._backup_sidecar_path()
@@ -2870,25 +3095,157 @@ class AuditStore(Kernel):
                         status[key] = saved[key]
         except (OSError, ValueError):
             pass  # missing/corrupt sidecar: seed from the backup file below
+        # Validate sidecar field types/ranges: the sidecar is
+        # observability, never proof. A tampered ok=true/fresh
+        # timestamp with a missing or corrupt backup file read as
+        # ready-ok before this check (2026-12-24 probe).
+        now = time.time()
+
+        def _ts(value):
+            return (float(value) if isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and 0 < float(value) <= now + 300 else None)
+
+        status["ok"] = status["ok"] is True
+        status["last_backup_at"] = _ts(status["last_backup_at"])
+        status["last_attempt_at"] = _ts(status["last_attempt_at"])
+        nxt = status["next_attempt_at"]
+        status["next_attempt_at"] = (
+            float(nxt) if isinstance(nxt, (int, float))
+            and not isinstance(nxt, bool)
+            and 0 < float(nxt) <= now + 3900 else None)
+        seq = status["last_backup_seq"]
+        status["last_backup_seq"] = (
+            seq if isinstance(seq, int) and not isinstance(seq, bool)
+            and seq >= 0 else None)
+        if not isinstance(status["last_backup_hash"], str):
+            status["last_backup_hash"] = None
+        if not isinstance(status["last_error"], str):
+            status["last_error"] = None
+        fails = status["consecutive_failures"]
+        status["consecutive_failures"] = (
+            fails if isinstance(fails, int)
+            and not isinstance(fails, bool) and fails >= 0 else 0)
+        if status["ok"]:
+            # An ok claim must be proven against the file itself:
+            # verified snapshot whose tail matches the claim.
+            probe = _verify_backup_snapshot(self._backup_path)
+            proven = (
+                probe["verified"]
+                and status["last_backup_at"] is not None
+                and status["last_backup_seq"] is not None
+                and probe.get("tail_seq") == status["last_backup_seq"]
+                and (status["last_backup_hash"] is None
+                     or probe.get("tail_hash")
+                     == status["last_backup_hash"]))
+            if proven:
+                self._backup_fingerprint = self._backup_fingerprint_now()
+            else:
+                status["ok"] = False
+                status["last_error"] = (
+                    "backup sidecar claimed ok but the backup file is "
+                    "missing or unverified; not reporting ok")
+                status["consecutive_failures"] = max(
+                    1, status["consecutive_failures"])
+                status["last_backup_at"] = None
+                status["next_attempt_at"] = None
         if status["last_backup_at"] is None and os.path.exists(
-                self._backup_path):
+                self._backup_path) and not status["last_error"]:
             # A backup installed by an earlier build/process with no sidecar
             # (or a lost sidecar): report its real mtime/tail, verified by
             # the same probe recovery uses -- never invent freshness.
             probe = _verify_backup_snapshot(self._backup_path)
             if probe["verified"]:
+                mtime = None
                 with contextlib.suppress(OSError):
-                    status["last_backup_at"] = os.path.getmtime(
-                        self._backup_path)
-                status["last_backup_seq"] = probe.get("tail_seq")
-                status["last_backup_hash"] = probe.get("tail_hash")
-                status["ok"] = True
+                    mtime = os.path.getmtime(self._backup_path)
+                if mtime is not None and mtime <= now + 300:
+                    status["last_backup_at"] = mtime
+                    status["last_backup_seq"] = probe.get("tail_seq")
+                    status["last_backup_hash"] = probe.get("tail_hash")
+                    status["ok"] = True
+                    self._backup_fingerprint = \
+                        self._backup_fingerprint_now()
         return status
 
     def backup_status(self) -> Dict[str, Any]:
-        """Current periodic-backup status (see interface note above)."""
-        with self._backup_guard:
-            status = dict(self._backup_status)
+        """Current periodic-backup status (see interface note above).
+
+        Reconciled against the file on every call (stat only): a
+        backup deleted or swapped after startup must not keep
+        reading ok until the stale window, and a peer-installed
+        newer verified backup is adopted. A changed fingerprint
+        triggers one snapshot verification, not one per probe.
+        """
+        if self._backup_path:
+            fingerprint = self._backup_fingerprint_now()
+            with self._backup_guard:
+                status = dict(self._backup_status)
+                known = getattr(self, "_backup_fingerprint", None)
+            if fingerprint is None:
+                if status.get("ok"):
+                    with self._backup_guard:
+                        self._backup_status.update({
+                            "ok": False,
+                            "last_backup_at": None,
+                            "last_error": (
+                                "backup file missing or not a regular "
+                                "file; not reporting ok"),
+                            "next_attempt_at": None,
+                        })
+                        status = dict(self._backup_status)
+                self._backup_fingerprint = None
+            elif fingerprint != known:
+                probe = _verify_backup_snapshot(self._backup_path)
+                # Accept only if the file did not change under us.
+                if self._backup_fingerprint_now() == fingerprint:
+                    claimed = status.get("last_backup_seq")
+                    tail = probe.get("tail_seq")
+                    if probe["verified"] and (
+                            claimed is None
+                            or (tail is not None and tail >= claimed)):
+                        mtime = None
+                        with contextlib.suppress(OSError):
+                            mtime = os.path.getmtime(self._backup_path)
+                        with self._backup_guard:
+                            # Preserve a recorded failure: a verified
+                            # file from before the failed attempt is
+                            # not a new success. Adopt only when the
+                            # tail advanced or no failure is recorded.
+                            if not status.get("last_error") or (
+                                    claimed is not None and tail is not None
+                                    and tail > claimed):
+                                self._backup_status.update({
+                                    "ok": True,
+                                    "last_backup_at": (
+                                        mtime if mtime is not None
+                                        and mtime <= time.time() + 300
+                                        else status.get("last_backup_at")),
+                                    "last_backup_seq": tail,
+                                    "last_backup_hash": probe.get(
+                                        "tail_hash"),
+                                    "last_error": None,
+                                    "consecutive_failures": 0,
+                                })
+                            status = dict(self._backup_status)
+                    elif status.get("ok"):
+                        with self._backup_guard:
+                            self._backup_status.update({
+                                "ok": False,
+                                "last_backup_at": None,
+                                "last_error": (
+                                    "backup file changed and no longer "
+                                    "verifies; not reporting ok"),
+                                "next_attempt_at": None,
+                            })
+                            status = dict(self._backup_status)
+                    self._backup_fingerprint = fingerprint
+            else:
+                with self._backup_guard:
+                    status = dict(self._backup_status)
+        else:
+            with self._backup_guard:
+                status = dict(self._backup_status)
         status["generations"] = len(self._backup_generation_paths())
         return status
 
@@ -3049,6 +3406,7 @@ class AuditStore(Kernel):
                     "consecutive_failures": 0,
                     "next_attempt_at": now + self._backup_cfg["interval"],
                 })
+            self._backup_fingerprint = self._backup_fingerprint_now()
             self._persist_backup_status()
             return self.backup_status()
         except Exception as exc:  # noqa: BLE001 - transient or not, no raise

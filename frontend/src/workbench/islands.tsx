@@ -177,7 +177,7 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
               <span className="nm"><b>{e.name}</b><span>{e.role}</span></span>
               {e.unread
                 ? <span className="pv pv-unread">● 未读</span>
-                : <span className="pv pv-st" style={{ color: e.statusColor }}>{e.preview}</span>}
+                : <span className="pv pv-st">{e.preview}</span>}
             </span>
           </button>
         );

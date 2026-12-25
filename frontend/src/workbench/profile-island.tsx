@@ -116,7 +116,7 @@ const APPROVAL_BOUNDARY =
 function approvalHint(v: string, live: boolean): string {
   const base = "保留边界：" + APPROVAL_BOUNDARY +
     "。敏感类：对外发送 / 发布始终先经你批准。" +
-    (live ? "权限与审批保存到真实后端。" : "演示模式只保存选择，不真实放行。");
+    (live ? "权限与审批保存到真实后端。" : "未连接后端：只保存选择，不真实放行。");
   return (v || "").indexOf("全部开放") === 0
     ? "已选全部开放：保留边界与敏感类以外的动作不再逐项等你审批，直接执行。" + base
     : "审批规则决定动作执行前要不要等你批准；权限方案决定它能做什么，两者分开设置。" + base;
@@ -384,7 +384,7 @@ function ProfileView({ bridge, data, onEdit }: {
           defaults={{ name: data.name, id: data.id }}
           onAction={bridge.onEmployeeAction} />
       ) : (
-        <p className="sub">员工管理需连接后端后使用，演示模式不显示假入口。</p>
+        <p className="sub">员工管理需连接后端后使用，未连接时不显示假入口。</p>
       )}
       <div className="danger-zone">
         <div className="dz-title">危险操作</div>
@@ -607,7 +607,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           </label>
         ) : null}
         {f.customAvatar && bridge.onDeleteAvatar ? (
-          <button type="button" className="chip" onClick={() => {
+          <button type="button" className="chip chip-danger" onClick={() => {
             setErr("");
             bridge.onDeleteAvatar!()
               .then(() => set({ customAvatar: null,

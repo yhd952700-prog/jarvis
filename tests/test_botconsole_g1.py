@@ -119,9 +119,13 @@ def test_profile_moved_to_drawer():
     assert "接通模型后由它自己讲述" in profile
     # 编辑走 island edit 模式、归档/删除折叠危险操作经桥回宿主
     # archiveEmp/deleteEmp（不另造保存/处置路径）
-    assert '<details className="jc-adv"><summary>危险操作</summary>' in profile
-    assert "onClick={() => bridge.onArchive()}>归档</button>" in profile
-    assert "onClick={() => bridge.onDelete()}>删除</button>" in profile
+    # 危险操作为 danger-zone 区块（查看/编辑两处），不再 details 折叠
+    assert profile.count('<div className="danger-zone">') == 2
+    assert profile.count('<div className="dz-title">危险操作</div>') == 2
+    assert profile.count(
+        "onClick={() => bridge.onArchive()}>归档员工</button>") == 2
+    assert profile.count(
+        "onClick={() => bridge.onDelete()}>删除员工</button>") == 2
     assert "onArchive:()=>{unmountProfile();archiveEmp(e.id)}," in INDEX
     assert "onDelete:()=>{unmountProfile();deleteEmp(e.id)}," in INDEX
     # 旧抽屉标记不得回潮
