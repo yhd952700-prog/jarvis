@@ -159,6 +159,7 @@ on:
       - "src/backup/path_rewrite.py"
       - "src/cli/memory_commands.py"
       - "src/ai/simultaneous.py"
+      - "src/ai/support_draft.py"
       - "src/ai/social_queue.py"
       - "src/music/playlists.py"
       - "src/cli/agent_commands.py"
@@ -531,6 +532,7 @@ on:
       - "src/backup/path_rewrite.py"
       - "src/cli/memory_commands.py"
       - "src/ai/simultaneous.py"
+      - "src/ai/support_draft.py"
       - "src/ai/social_queue.py"
       - "src/music/playlists.py"
       - "src/cli/agent_commands.py"
@@ -1047,6 +1049,7 @@ jobs:
             tests/test_dual_engine_path_rewrite.py \
             tests/test_dual_engine_memory_cli.py \
             tests/test_dual_engine_simultaneous.py \
+            tests/test_dual_engine_support_draft.py \
             tests/test_dual_engine_social_queue.py \
             tests/test_dual_engine_music_playlists.py \
             tests/test_dual_engine_agent_cli.py \

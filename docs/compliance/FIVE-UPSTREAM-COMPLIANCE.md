@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `aeaae9bad97152f7beaf70ab6decc9c6`, 213469 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `33df854f54018556ea4cabac35dcf845`, 214116 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,19 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/support-draft-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC support.draft
+  under the draft Space envelope (global_legacy only for the
+  empty-Space refusal and ledger-shape phase; (payload space_id/
+  support_draft_space_id cross-space claim
+  refused); JARVIS support-draft-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/simultaneous-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5899,7 +5912,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `de1ac6b9bc03eb59164fa3c1a5d8d6a7`, 541588 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8d64a7905523060c460442c4d3aea7ef`, 543367 bytes, verbatim)
 
 ````json
 {
@@ -10970,6 +10983,29 @@ SOFTWARE.
         "src/office/business_card.py"
       ],
       "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated support draft verdict)",
+      "jarvis_path": "src/dual_engine/support_draft_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/support_draft_judgement.py",
+        "sidecar/src/support-draft-judgement.ts",
+        "src/ai/support_draft.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 305th batch A (2026-12-25): support draft verdicts (Space-required gate, customer-message non-empty gate, model-vs-template draft mode with empty-model gate, truncation lengths with tier/status, ledger corruption classification, list row inclusion, approve/reject/send transition gates and send gate in old order (sender before Space)) moved to the TS core; Python probes typed facts only (stripped-text lengths, presence booleans, status codes, row match booleans, ledger shape codes), space/channel/customer/message/draft text/draft id/status text never crosses IPC and is refilled locally; file IO/uuid/model/sender callables stay Python; core unavailable fails closed (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/support-draft-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/support_draft.py"
+      ],
+      "wiring_status": "wired default on: support draft judgement"
     },
     {
       "dependencies_introduced": [],

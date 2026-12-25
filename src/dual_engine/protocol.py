@@ -463,6 +463,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "backup.path_rewrite": _op_method(1),
     "memory.cli": _op_method(1),
     "voice.simultaneous": _op_method(1),
+    "support.draft": _op_method(1),
     "social.queue": _op_method(1),
     "music.playlists": _op_method(1),
     "agent.cli": _op_method(1),

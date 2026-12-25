@@ -5069,6 +5069,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated support draft verdict)",
+      "jarvis_path": "src/dual_engine/support_draft_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/support_draft_judgement.py",
+        "sidecar/src/support-draft-judgement.ts",
+        "src/ai/support_draft.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 305th batch A (2026-12-25): support draft verdicts (Space-required gate, customer-message non-empty gate, model-vs-template draft mode with empty-model gate, truncation lengths with tier/status, ledger corruption classification, list row inclusion, approve/reject/send transition gates and send gate in old order (sender before Space)) moved to the TS core; Python probes typed facts only (stripped-text lengths, presence booleans, status codes, row match booleans, ledger shape codes), space/channel/customer/message/draft text/draft id/status text never crosses IPC and is refilled locally; file IO/uuid/model/sender callables stay Python; core unavailable fails closed (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/support-draft-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/support_draft.py"
+      ],
+      "wiring_status": "wired default on: support draft judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated simultaneous verdict)",
       "jarvis_path": "src/dual_engine/simultaneous_judgement.py",
       "jarvis_paths": [

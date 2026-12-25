@@ -1034,6 +1034,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-phishing-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-phishing-judgement'),
     ('paperclip-path-rewrite-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-path-rewrite-judgement'),
     ('paperclip-memory-cli-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-memory-cli-judgement'),
+    ('paperclip-support-draft-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-support-draft-judgement'),
     ('paperclip-simultaneous-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-simultaneous-judgement'),
     ('paperclip-social-queue-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-social-queue-judgement'),
     ('paperclip-music-playlists-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-music-playlists-judgement'),

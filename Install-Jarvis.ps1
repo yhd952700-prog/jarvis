@@ -3180,7 +3180,29 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Voxengo" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Klanghelm" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Acon Digital" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tokyo Dawn Labs" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tokyo Dawn Labs" }),
+  # 音频插件预设与授权软件数据根精确同拒
+  # （第三百零五批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：304C 拒母带
+  # 插件预设软件数据根，但音频插件预设与授权
+  # 软件数据根 %APPDATA%\Plugin Alliance
+  # （PA 授权文件夹，Plugin Alliance 官方支持
+  # A 级）、%APPDATA%\D16 Group（Sigmund/
+  # LuSH-101 预设，D16 官方手册 A 级）、
+  # %APPDATA%\Sonarworks（SoundID VoiceAI
+  # 预设资产与设置，Sonarworks 官方支持 A 级；
+  # LOCALAPPDATA 子目录已拒不覆盖此根）与
+  # %APPDATA%\H9 Control（H9 用户预设与预设
+  # 列表，Eventide 官方论坛记录 B 级）本身
+  # 三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删授权、预设与设置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Plugin Alliance\JarvisData）与普通同名
+  # 目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Plugin Alliance" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "D16 Group" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sonarworks" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "H9 Control" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6408,7 +6430,29 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Voxengo" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Klanghelm" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Acon Digital" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tokyo Dawn Labs" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tokyo Dawn Labs" }),
+  # 音频插件预设与授权软件数据根精确同拒
+  # （第三百零五批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：304C 拒母带
+  # 插件预设软件数据根，但音频插件预设与授权
+  # 软件数据根 %APPDATA%\Plugin Alliance
+  # （PA 授权文件夹，Plugin Alliance 官方支持
+  # A 级）、%APPDATA%\D16 Group（Sigmund/
+  # LuSH-101 预设，D16 官方手册 A 级）、
+  # %APPDATA%\Sonarworks（SoundID VoiceAI
+  # 预设资产与设置，Sonarworks 官方支持 A 级；
+  # LOCALAPPDATA 子目录已拒不覆盖此根）与
+  # %APPDATA%\H9 Control（H9 用户预设与预设
+  # 列表，Eventide 官方论坛记录 B 级）本身
+  # 三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删授权、预设与设置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Plugin Alliance\JarvisData）与普通同名
+  # 目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Plugin Alliance" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "D16 Group" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sonarworks" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "H9 Control" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

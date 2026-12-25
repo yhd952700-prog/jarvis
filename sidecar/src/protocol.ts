@@ -420,6 +420,7 @@ export const METHOD_SCHEMAS: Record<
   "backup.path_rewrite": opMethod(1),
   "memory.cli": opMethod(1),
   "voice.simultaneous": opMethod(1),
+  "support.draft": opMethod(1),
   "social.queue": opMethod(1),
   "music.playlists": opMethod(1),
   "agent.cli": opMethod(1),

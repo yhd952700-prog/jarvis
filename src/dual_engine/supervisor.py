@@ -12247,12 +12247,31 @@ class SidecarSupervisor:
         generation was fenced, or the emergency latch's own
         kill actor owns every survivor.
         """
-        with self._lock:
-            survivors = list(self._survivors)
-            if (self._monitor is not None
-                    and self._monitor.is_alive()):
-                return False
-        if not any(self._survivor_alive(c) for c in survivors):
+        def read_candidates() -> list | None:
+            with self._lock:
+                if (self._monitor is not None
+                        and self._monitor.is_alive()):
+                    return None
+                spawning = self._spawning_child
+                raw = [spawning
+                       if spawning is not self._child
+                       else None,
+                       *self._survivors]
+            seen: set[int] = set()
+            candidates = []
+            for candidate in raw:
+                if candidate is None \
+                        or id(candidate) in seen:
+                    continue
+                seen.add(id(candidate))
+                candidates.append(candidate)
+            return candidates
+
+        candidates = read_candidates()
+        if candidates is None:
+            return False
+        if not any(self._survivor_alive(c)
+                   for c in candidates):
             # Clean-candidate confirm (237B): 212B-236B
             # confirmed the group, signal, capture,
             # descendant, survivors-all-dead,
@@ -12355,13 +12374,58 @@ class SidecarSupervisor:
             # truly dead and an innocent reused pid
             # is never signalled. BaseException
             # propagates.
+            # Spawning held candidate (305B): the
+            # 237B/274B reads still omitted
+            # _spawning_child, the registry
+            # 297B-304B had to add to the status /
+            # kill-child / shutdown drain sweep /
+            # capture loop exit / capture pass /
+            # survivors-all-dead / failed-orphan /
+            # cleanup monitor start held sets for
+            # the same reason. Audit of the
+            # spawning ring's remaining stations
+            # (orphan reap pass, blocked-survivor
+            # reap, successor, monitor faces,
+            # survivor prune / containment
+            # clear/stand / install fence): this
+            # start gate is the next
+            # still-uncovered one. A live spawning
+            # tree beside the serving child, a
+            # descendant registering in a held
+            # spawning candidate's captured set
+            # after the first verdict, or a
+            # spawning candidate installing
+            # between the two registry reads all
+            # read clean here, no orphan reaper
+            # stood, and the descendant was owned
+            # by nobody once the spawn thread
+            # retired (the 263B-304B held shape).
+            # The gate therefore judges and
+            # confirms the spawning candidate with
+            # the survivors, deduplicated and
+            # never the serving child itself,
+            # fence re-checked on the confirm
+            # read, on the same terms: a proven
+            # live spawning tree stands the orphan
+            # reaper below, which reaps it without
+            # touching the serving child, a failed
+            # confirm verdict is doubt and reads
+            # standing on the 176B terms, a moved
+            # generation / emergency / monitor
+            # fence reads no-standing (the
+            # superseding actor owns it), and a
+            # dead or reused-pid entry doubts
+            # nothing, so the gate still stands
+            # down once the tree is truly dead and
+            # an innocent reused pid is never
+            # signalled. BaseException propagates.
             with self._lock:
                 if (generation != self._generation
-                        or self._emergency_stopped
-                        or (self._monitor is not None
-                            and self._monitor.is_alive())):
+                        or self._emergency_stopped):
                     return False
-                confirm = list(self._survivors)
+            confirm = read_candidates()
+            if confirm is None:
+                return False
             if not any(
                     self._survivor_standing(candidate)
                     for candidate in confirm):
@@ -12379,6 +12443,18 @@ class SidecarSupervisor:
                 if (self._monitor is not None
                         and self._monitor.is_alive()):
                     return False
+                spawning = self._spawning_child
+                if (spawning is not None
+                        and spawning is not self._child
+                        and spawning
+                        not in self._survivors):
+                    # The monitor loop reaps only
+                    # survivors; promote the standing
+                    # spawning candidate into its
+                    # registry (the cleanup stand's
+                    # terms) so the reaper this gate
+                    # stands actually owns it.
+                    self._survivors.append(spawning)
                 monitor = threading.Thread(
                     target=self._monitor_thread_main,
                     args=(generation,),

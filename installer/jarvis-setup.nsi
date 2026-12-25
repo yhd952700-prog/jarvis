@@ -3073,6 +3073,27 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Tokyo Dawn Labs"
     StrCpy $R0 1
   ${EndIf}
+  ; 音频插件预设与授权软件数据根精确同拒
+  ; （第三百零五批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\Plugin Alliance（PA 授权文件夹，
+  ; Plugin Alliance 官方支持 A 级）、
+  ; $R3\D16 Group（Sigmund/LuSH-101 预设，
+  ; D16 官方手册 A 级）、$R3\Sonarworks
+  ; （SoundID VoiceAI 预设资产与设置，
+  ; Sonarworks 官方支持 A 级；LOCALAPPDATA
+  ; 子目录已拒不覆盖此根）与 $R3\H9 Control
+  ; （H9 用户预设与预设列表，Eventide 官方
+  ; 论坛记录 B 级）本身三面零覆盖——卸载
+  ; RMDir /r 连带删授权、预设与设置，再无
+  ; 恢复。精确相等即拒；专用子目录照常
+  ; 放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Plugin Alliance"
+  ${OrIf} ${DIR} == "$R3\D16 Group"
+  ${OrIf} ${DIR} == "$R3\Sonarworks"
+  ${OrIf} ${DIR} == "$R3\H9 Control"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -7,6 +7,14 @@
 （support/tickets）方向相反，不双写。Space 隔离 fail-closed。
 草稿生成：注入 model_draft callable（模型网关）优先；未注入时
 只产出透明模板草稿并标注 tier=template，绝不冒充 AI 回复。
+
+判定唯一权威是 TS core
+sidecar/src/support-draft-judgement.ts（IPC
+support.draft，dual-engine 305批A）：Space 门、客户消息空门、
+模型/模板模式与空模型门、截断长与 tier/status、账本损坏分类、
+list 行纳入、approve/reject/send 迁移门与 send 旧序（sender
+先于 Space），旧序不变。本模块只按旧序探针 typed facts 并
+本地回填原文，核心不可用 fail-closed。
 """
 from __future__ import annotations
 
@@ -18,17 +26,41 @@ from uuid import uuid4
 
 _lock = threading.Lock()
 STATUSES = ("pending_approval", "approved", "rejected", "sent")
+# 探针编码序：状态原文不进 IPC，只送 code（4=不在表内）；
+# 状态迁移判定在 TS core。
+_STATUS_CODES = {name: code for code, name in enumerate(STATUSES)}
 
 
 class SupportDraftError(ValueError):
     pass
 
 
+def _judge(cleaned_space: str, phase: str, params: dict) -> dict:
+    from src.dual_engine import support_draft_judgement as contract
+
+    return contract.judge(
+        "support_draft",
+        contract.envelope_space_id(cleaned_space),
+        {"phase": phase, **params})
+
+
 def _space(space_id: Any) -> str:
-    s = str(space_id or "").strip()
-    if not s:
-        raise SupportDraftError("必须带 space_id（Space 隔离，fail-closed）")
-    return s
+    """Space gate verdict is the TS core's (IPC
+    support.draft); Python only probes the
+    stripped length and refills the local text."""
+    space = str(space_id or "").strip()
+    verdict = _judge(space, "space", {"space_len": len(space)})
+    if verdict.get("action") == "raise_space":
+        raise SupportDraftError(
+            "必须带 space_id（Space 隔离，fail-closed）")
+    return space
+
+
+def _status_code(draft: Dict[str, Any]) -> int:
+    status = draft.get("status")
+    if not isinstance(status, str):
+        return len(STATUSES)
+    return _STATUS_CODES.get(status, len(STATUSES))
 
 
 def _path(path: Optional[Path]) -> Path:
@@ -45,28 +77,55 @@ def _load(path):
     旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
     历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
     SupportDraftError 且原文件保留待人工恢复，绝不冒充空账本。
+    损坏分类判定在 TS core（load phase，global_legacy
+    信封）；本面只探针文件/JSON/形状 typed facts。
     """
     from src.common.atomic_write import read_text_with_retry
 
     target = _path(path)
+    facts: Dict[str, Any] = {"file_state": 2, "json_ok": False,
+                             "root_is_dict": False, "drafts_state": 2}
+    text = None
+    read_exc: Optional[BaseException] = None
     try:
         text = read_text_with_retry(target)
     except FileNotFoundError:
-        return {"drafts": []}
+        facts["file_state"] = 0
     except (OSError, UnicodeDecodeError) as exc:
+        facts["file_state"] = 1
+        read_exc = exc
+    raw = None
+    if text is not None:
+        try:
+            raw = json.loads(text)
+            facts["json_ok"] = True
+        except ValueError:
+            pass
+    if isinstance(raw, dict):
+        facts["root_is_dict"] = True
+        drafts = raw.get("drafts", None)
+        facts["drafts_state"] = (
+            0 if "drafts" not in raw
+            else 1 if isinstance(drafts, list) else 2)
+    verdict = _judge("", "load", facts)
+    action = verdict.get("action")
+    if action == "empty":
+        return {"drafts": []}
+    if action == "raise_unreadable":
         raise SupportDraftError(
-            f"客服草稿账本不可读（{type(exc).__name__}），已停止操作，"
-            "原文件保留。") from exc
-    try:
-        raw = json.loads(text)
-    except ValueError as exc:
+            f"客服草稿账本不可读（{type(read_exc).__name__}），已停止操作，"
+            "原文件保留。") from read_exc
+    if action == "raise_json":
         raise SupportDraftError(
             "客服草稿账本已损坏（JSON 无法解析），已停止操作，"
-            "原文件保留待恢复。") from exc
-    if not isinstance(raw, dict):
-        raise SupportDraftError("客服草稿账本已损坏（根节点不是对象），原文件保留。")
-    if not isinstance(raw.setdefault("drafts", []), list):
-        raise SupportDraftError("客服草稿账本已损坏（drafts 形状非法），原文件保留。")
+            "原文件保留待恢复。")
+    if action == "raise_root":
+        raise SupportDraftError(
+            "客服草稿账本已损坏（根节点不是对象），原文件保留。")
+    if action == "raise_drafts":
+        raise SupportDraftError(
+            "客服草稿账本已损坏（drafts 形状非法），原文件保留。")
+    raw.setdefault("drafts", [])
     return raw
 
 
@@ -86,24 +145,49 @@ def _save(state, path):
 def create_draft(*, space_id: str, channel: str, customer: str,
                  message: str, model_draft: Optional[Callable] = None,
                  path: Optional[Path] = None) -> Dict[str, Any]:
-    space = _space(space_id)
+    space = str(space_id or "").strip()
     msg = str(message or "").strip()
-    if not msg:
+    verdict = _judge(space, "create_gate", {
+        "space_len": len(space),
+        "msg_len": len(msg),
+        "model_present": model_draft is not None,
+    })
+    action = verdict.get("action")
+    if action == "raise_space":
+        raise SupportDraftError(
+            "必须带 space_id（Space 隔离，fail-closed）")
+    if action == "raise_empty_message":
         raise SupportDraftError("客户消息为空")
-    if model_draft is not None:
+    if action == "model":
         text = str(model_draft(msg) or "").strip()
-        tier = "model-gateway"
-        if not text:
-            raise SupportDraftError("模型草稿为空，不落空草稿")
+        mode_code = 0
     else:
         text = ("您好，感谢您的消息，我们已收到并会尽快回复。"
-                f"（您的问题：{msg[:120]}）")
-        tier = "template"
+                f"（您的问题：{msg[:verdict['template_msg_len']]}）")
+        mode_code = 1
+    # 候选原文长度探针：channel/customer 原文不进 IPC，
+    # 默认值与截断长判定在 TS core，本地按判定回填切片。
+    channel_candidate = str(channel) if channel else "manual"
+    customer_candidate = str(customer) if customer else ""
+    verdict = _judge(space, "create_final", {
+        "mode_code": mode_code,
+        "text_len": len(text),
+        "channel_present": bool(channel),
+        "channel_len": len(channel_candidate),
+        "customer_len": len(customer_candidate),
+        "msg_len": len(msg),
+    })
+    if verdict.get("action") == "raise_empty_model":
+        raise SupportDraftError("模型草稿为空，不落空草稿")
+    channel_text = ("manual" if verdict["channel_default"]
+                    else channel_candidate)
     draft = {"id": uuid4().hex[:12], "space_id": space,
-             "channel": str(channel or "manual")[:40],
-             "customer": str(customer or "")[:80],
-             "message": msg[:4000], "draft": text[:4000], "tier": tier,
-             "status": "pending_approval"}
+             "channel": channel_text[:verdict["channel_len"]],
+             "customer": customer_candidate[:verdict["customer_len"]],
+             "message": msg[:verdict["message_len"]],
+             "draft": text[:verdict["draft_len"]],
+             "tier": verdict["tier"],
+             "status": verdict["status"]}
     with _txn(path):
         state = _load(path)
         state["drafts"].append(draft)
@@ -114,25 +198,44 @@ def create_draft(*, space_id: str, channel: str, customer: str,
 def list_drafts(*, space_id: str, status: str = "",
                 path: Optional[Path] = None) -> List[Dict[str, Any]]:
     space = _space(space_id)
-    return [dict(d) for d in _load(path)["drafts"]
-            if d.get("space_id") == space
-            and (not status or d.get("status") == status)]
+    drafts = _load(path)["drafts"]
+    verdict = _judge(space, "list", {
+        "space_len": len(space),
+        "status_filter_present": bool(status),
+        "rows": [{"space_match": d.get("space_id") == space,
+                  "status_match": d.get("status") == status}
+                 for d in drafts],
+    })
+    return [dict(drafts[i]) for i in verdict["indices"]]
 
 
 def _transition(draft_id, space_id, expect, target, path, edit=None):
     space = _space(space_id)
     with _txn(path):
         state = _load(path)
-        for d in state["drafts"]:
-            if d.get("id") == draft_id and d.get("space_id") == space:
-                if d.get("status") != expect:
-                    raise SupportDraftError(
-                        f"状态 {d.get('status')} 不能转 {target}")
-                if edit:
-                    d["draft"] = str(edit)[:4000]
-                d["status"] = target
-                _save(state, path)
-                return dict(d)
+        drafts = state["drafts"]
+        verdict = _judge(space, "transition", {
+            "space_len": len(space),
+            "expect_code": _STATUS_CODES[expect],
+            "target_code": _STATUS_CODES[target],
+            "edit_present": bool(edit),
+            "rows": [{"match": d.get("id") == draft_id
+                      and d.get("space_id") == space,
+                      "status_code": _status_code(d)}
+                     for d in drafts],
+        })
+        action = verdict.get("action")
+        if action == "raise_status":
+            bad = drafts[verdict["index"]]
+            raise SupportDraftError(
+                f"状态 {bad.get('status')} 不能转 {target}")
+        if action == "transition":
+            d = drafts[verdict["index"]]
+            if verdict["apply_edit"]:
+                d["draft"] = str(edit)[:verdict["edit_len"]]
+            d["status"] = verdict["target_status"]
+            _save(state, path)
+            return dict(d)
     raise SupportDraftError("草稿不存在或不属于本 Space")
 
 
@@ -150,15 +253,29 @@ def reject_draft(draft_id, *, space_id, path=None):
 def send_draft(draft_id, *, space_id, sender: Callable,
                path=None) -> Dict[str, Any]:
     """仅 approved 可发送；sender 为渠道适配器注入，无默认直发。"""
-    if sender is None:
+    space = str(space_id or "").strip()
+    verdict = _judge(space, "send_gate", {
+        "sender_present": sender is not None,
+        "space_len": len(space),
+    })
+    action = verdict.get("action")
+    if action == "raise_no_sender":
         raise SupportDraftError("无渠道发送器，不发送（不假装已发）")
-    space = _space(space_id)
-    draft = next((d for d in _load(path)["drafts"]
-                  if d.get("id") == draft_id
-                  and d.get("space_id") == space), None)
-    if draft is None:
+    if action == "raise_space":
+        raise SupportDraftError(
+            "必须带 space_id（Space 隔离，fail-closed）")
+    drafts = _load(path)["drafts"]
+    verdict = _judge(space, "send_row", {
+        "rows": [{"match": d.get("id") == draft_id
+                  and d.get("space_id") == space,
+                  "status_code": _status_code(d)}
+                 for d in drafts],
+    })
+    action = verdict.get("action")
+    if action == "raise_missing":
         raise SupportDraftError("草稿不存在或不属于本 Space")
-    if draft.get("status") != "approved":
+    if action == "raise_not_approved":
         raise SupportDraftError("未批准禁止发送（自动直发永禁）")
+    draft = drafts[verdict["index"]]
     sender(draft["channel"], draft["customer"], draft["draft"])
     return _transition(draft_id, space_id, "approved", "sent", path)

@@ -5338,6 +5338,30 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _support_draft_ts_core(monkeypatch):
+    """Support draft judgement sole
+    authority is the TS core (dual305 A):
+    inject the explicit resident test
+    transport so support draft tests judge
+    through
+    sidecar/src/support-draft-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.support_draft_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _simultaneous_ts_core(monkeypatch):
     """Simultaneous judgement sole
     authority is the TS core (dual304 A):

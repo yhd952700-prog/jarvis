@@ -1173,6 +1173,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/ai/support_draft.py Python support draft judgement deleted (support draft verdicts (Space-required gate, customer-message non-empty gate, model-vs-template draft mode with empty-model gate, truncation lengths with tier/status, ledger corruption classification, list row inclusion, approve/reject/send transition gates and send gate in old order (sender before Space))); Python probes only (stripped-text lengths, presence booleans, status codes, row match booleans, ledger shape codes), space/channel/customer/message/draft text/draft id/status text never cross IPC, file IO/uuid/model/sender callables stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-support-draft-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS support draft judgement preserved (length/presence/code/match probes, space/channel/customer/message/draft/status text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/support-draft-judgement.ts (IPC support.draft; Python adapter src/dual_engine/support_draft_judgement.py + src/ai/support_draft.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-support-draft-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/simultaneous.py Python simultaneous judgement deleted (simultaneous verdicts (translate-engine and target-language init gates in old order, partial display-only verdict, commit gates (empty sentence, segment-bound order), empty-translation gate with spoken verdict, dual-subtitle row inclusion, stats counts/mode)); Python probes only (presence booleans, stripped-text lengths, segment-bound comparison outcome, committed/spoken counts), source/translation/target/tier text never cross IPC, translate/speak callables and committed ledger stay Python.",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

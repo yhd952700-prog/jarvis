@@ -5138,6 +5138,29 @@ begin
       '\Acon Digital') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Tokyo Dawn Labs') or
+    { 音频插件预设与授权软件数据根精确同拒
+      （第三百零五批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Plugin Alliance（PA 授权
+      文件夹，Plugin Alliance 官方支持 A 级）、
+      %APPDATA%\D16 Group（Sigmund/LuSH-101
+      预设，D16 官方手册 A 级）、%APPDATA%\
+      Sonarworks（SoundID VoiceAI 预设资产与
+      设置，Sonarworks 官方支持 A 级；
+      LOCALAPPDATA 子目录已拒不覆盖此根）与
+      %APPDATA%\H9 Control（H9 用户预设与
+      预设列表，Eventide 官方论坛记录 B 级）
+      本身三面零覆盖——卸载递归删连带删
+      授权、预设与设置，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Plugin Alliance') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\D16 Group') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sonarworks') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\H9 Control') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8476,6 +8499,29 @@ begin
       '\Acon Digital') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Tokyo Dawn Labs') or
+    { 音频插件预设与授权软件数据根精确同拒
+      （第三百零五批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Plugin Alliance（PA 授权
+      文件夹，Plugin Alliance 官方支持 A 级）、
+      %APPDATA%\D16 Group（Sigmund/LuSH-101
+      预设，D16 官方手册 A 级）、%APPDATA%\
+      Sonarworks（SoundID VoiceAI 预设资产与
+      设置，Sonarworks 官方支持 A 级；
+      LOCALAPPDATA 子目录已拒不覆盖此根）与
+      %APPDATA%\H9 Control（H9 用户预设与
+      预设列表，Eventide 官方论坛记录 B 级）
+      本身三面零覆盖——卸载递归删连带删
+      授权、预设与设置，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Plugin Alliance') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\D16 Group') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sonarworks') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\H9 Control') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -10670,7 +10716,6 @@ begin
     RegQueryStringValue(RootKey, UninstallKeyPath,
       'UninstallString', UninstallStr);
     if (UninstallStr = '"' + ExpandConstant('{app}') +
-    SameDir(Full, ExpandConstant('{userappdata}') +
           '\unins000.exe"') or
        (UninstallStr = ExpandConstant('{app}') + '\unins000.exe') then
       TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath),
@@ -10753,7 +10798,6 @@ begin
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
            'UninstallString', CrossRegDir) and
          ((CrossRegDir = '"' + ExpandConstant('{app}') +
-    SameDir(Full, ExpandConstant('{userappdata}') +
              '\Uninstall-Jarvis.exe"') or
           (CrossRegDir = ExpandConstant('{app}') +
              '\Uninstall-Jarvis.exe')) then
@@ -10782,7 +10826,6 @@ begin
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
            'UninstallString', CrossRegDir) and
          ((CrossRegDir = '"' + ExpandConstant('{app}') +
-    SameDir(Full, ExpandConstant('{userappdata}') +
              '\Uninstall-Jarvis.exe"') or
           (CrossRegDir = ExpandConstant('{app}') +
              '\Uninstall-Jarvis.exe')) then

@@ -23890,3 +23890,142 @@ def test_mastering_plugin_preset_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，母带插件预设"
         "软件数据根数据目录被绕过")
+
+
+def test_iss_samedir_full_only_inside_danger_root_chain() -> None:
+    # Windows run 51822452315: Inno 编译在 jarvis.iss:10673 报
+    # Unknown identifier 'Full'。根因 dual303 合并修复脚本给每个
+    # 孤儿续行 '\\X') or 补 SameDir 头时误伤三处无关的
+    # '\\unins000.exe"') or / '\\Uninstall-Jarvis.exe"') or，
+    # 把 SameDir(Full, ...) 插进字符串拼接中间，Full 在该函数
+    # 无此变量。危险根链内的 SameDir(Full, 前一行必以 or 结尾
+    # （链中）或 } 结尾（批注后链首）；不合此形即游离插入，
+    # Inno 编译前先在此拦下。
+    lines = ISS.splitlines()
+    stray = [
+        (i + 1, lines[i - 1].strip(), line.strip())
+        for i, line in enumerate(lines)
+        if "SameDir(Full," in line
+        and not (
+            lines[i - 1].rstrip().endswith(" or")
+            or lines[i - 1].rstrip().endswith("}")
+        )
+    ]
+    assert not stray, f"ISS 游离 SameDir(Full 插入: {stray}"
+    # 三处原拼接恢复完整（引号包裹的卸载器路径比较）。
+    assert ISS.count(
+        "ExpandConstant('{app}') +\n          '\\unins000.exe\"') or"
+    ) == 1
+    assert ISS.count(
+        "ExpandConstant('{app}') +\n"
+        "             '\\Uninstall-Jarvis.exe\"') or"
+    ) == 2
+
+
+def test_audio_plugin_preset_license_data_roots_rejected() -> None:
+    """305C: audio plugin preset/license data roots.
+
+    %APPDATA%\\Plugin Alliance (PA license folder;
+    official Plugin Alliance support, grade A),
+    %APPDATA%\\D16 Group (Sigmund/LuSH-101
+    presets; official D16 manual, grade A),
+    %APPDATA%\\Sonarworks (SoundID VoiceAI preset
+    assets and settings; official Sonarworks
+    support, grade A; the rejected LOCALAPPDATA
+    subdir does not cover this root) and
+    %APPDATA%\\H9 Control (H9 user presets and
+    preset lists; Eventide forum record, grade B)
+    are in no exact set on any face. Chosen as
+    program, data or backup dir, recursive
+    deletion removes licenses, presets and
+    settings, with no recovery. Reject exactly on
+    all faces; dedicated subdirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百零五批 C" in text, (
+            f"{face} 音频插件预设与授权软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\plugin alliance",
+        "c:\\users\\u\\appdata\\roaming\\d16 group",
+        "c:\\users\\u\\appdata\\roaming\\sonarworks",
+        "c:\\users\\u\\appdata\\roaming\\h9 control",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\Plugin Alliance")
+    assert is_root(roaming + "\\D16 Group\\")
+    assert is_root(roaming + "\\Sonarworks")
+    assert is_root(roaming + "\\H9 Control")
+    assert not is_root(roaming + "\\Plugin Alliance\\JarvisData")
+    assert not is_root(roaming + "\\D16 Group\\JarvisData")
+    assert not is_root(roaming + "\\Sonarworks\\JarvisData")
+    assert not is_root(roaming + "\\H9 Control\\JarvisData")
+    assert not is_root("D:\\Plugin Alliance")
+    assert not is_root("D:\\D16 Group")
+    assert not is_root("D:\\Sonarworks")
+    assert not is_root("D:\\H9 Control")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Plugin Alliance"),
+        ("{userappdata}", "D16 Group"),
+        ("{userappdata}", "Sonarworks"),
+        ("{userappdata}", "H9 Control"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺音频插件预设与授权"
+                f"软件数据根 {const} {leaf}")
+        assert "音频插件预设与授权软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA "Plugin Alliance"',
+        'Join-Path $env:APPDATA "D16 Group"',
+        'Join-Path $env:APPDATA "Sonarworks"',
+        'Join-Path $env:APPDATA "H9 Control"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺音频插件预设与授权"
+                f"软件数据根 {needle}")
+        assert "音频插件预设与授权软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第三百零五批 C" in macro
+    for var, leaf in (
+            ("$R3", "Plugin Alliance"),
+            ("$R3", "D16 Group"),
+            ("$R3", "Sonarworks"),
+            ("$R3", "H9 Control")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 音频插件预设与授权软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "音频插件预设与授权软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，音频插件预设与授权"
+        "软件数据根数据目录被绕过")
