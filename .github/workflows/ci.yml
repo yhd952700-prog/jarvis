@@ -117,7 +117,7 @@ jobs:
       # 到 go-engine/bin/ 并真跑 hello 验协议，pytest 哈希路径真跑
       # 引擎不 skip、不回落第二实现。go vet/go test 由 Dual
       # workflow 拥有，此处不重复 12 份。
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go-engine/go.mod
           cache-dependency-path: go-engine/go.mod

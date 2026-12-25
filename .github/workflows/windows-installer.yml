@@ -122,7 +122,7 @@ jobs:
       # 装完哈希判定全灭。按 go-engine/go.mod 钉版编译 win-amd64
       # 到 go-engine/bin/ 供 stage_payload PE 形态门暂存，并真跑
       # engine.hello（协议 1 + file.sha256 方法）后才许入包。
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go-engine/go.mod
           cache-dependency-path: go-engine/go.mod
