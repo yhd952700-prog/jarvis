@@ -1121,6 +1121,18 @@ function WorkflowGraphSection({ snap, bridge }: {
 
 function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
   const [board, setBoard] = useState(boardView);
+  /* 任务详情定位（产品升级 P1）：详情在列表下方打开时滚入视野并
+     焦点落标题，不再落在折叠下方找不到。 */
+  const detailRef = useRef<HTMLDivElement | null>(null);
+  const detailKey = snap.detail
+    ? snap.detail.title + "|" + snap.detail.statusLabel : "";
+  useEffect(() => {
+    if (!detailKey || !detailRef.current) return;
+    /* 双端双挂载：只让可见那份滚动/聚焦，隐藏副本不抢焦点。 */
+    if (!detailRef.current.getBoundingClientRect().width) return;
+    detailRef.current.scrollIntoView({ block: "start" });
+    detailRef.current.focus({ preventScroll: true });
+  }, [detailKey]);
   function pickBoard(next: boolean) {
     boardView = next;
     setBoard(next);
@@ -1178,6 +1190,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       )}
       {snap.detail && (
         <div className="card task-detail jc-card-mt" role="region"
+          ref={detailRef} tabIndex={-1}
           aria-label="任务详情">
           <div className="jc-card-head">
             <div className="k jc-grow">任务详情</div>

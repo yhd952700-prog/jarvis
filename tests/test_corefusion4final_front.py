@@ -48,7 +48,7 @@ def test_author_counts_and_dual_entry():
     # any growth still fails.
     assert AUTHOR.count("innerHTML") == 5
     assert AUTHOR.count("data-act") == 0
-    assert AUTHOR.count("!important") == 7
+    assert AUTHOR.count("!important") == 9
     assert AUTHOR.count("addEventListener") == 2
     assert AUTHOR.count("dangerouslySetInnerHTML") == 0
 

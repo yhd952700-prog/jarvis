@@ -891,9 +891,26 @@ export function ActionPanel({ title, sub, actions, defaults, spaces,
   const [err, setErr] = useState("");
   const action = actions.find((a) => a.id === actionId) ?? actions[0];
   const groups = [...new Set(actions.map((a) => a.group))];
+  /* 空间单源（产品升级 P0）：凡 spaceId/companyId/body.space_id 字段
+     一律空间选择器，不再手填原始 ID；选项与当前空间取宿主单源
+     companyOptions()/_spaceFilter（跨页保留），面板显式传入优先。 */
+  const isSpaceField = (f: OrgActionField) =>
+    f.type === "space"
+    || (!f.type && ["spaceId", "companyId", "body.space_id",
+      "body.company_id", "body.source_company_id"].includes(f.k));
+  const host = window as unknown as {
+    companyOptions?: () => { id: string; name: string }[];
+    _spaceFilter?: string;
+  };
+  const spaceOptions = spaces?.length ? spaces
+    : (host.companyOptions ? host.companyOptions() : []);
+  const currentSpace = defaults?.spaceId ?? defaults?.companyId
+    ?? host._spaceFilter ?? "";
   const defOf = (f: OrgActionField) => {
     const d = f.def ?? "";
-    return d.startsWith("@") ? (defaults?.[d.slice(1)] ?? "") : d;
+    if (d.startsWith("@")) return defaults?.[d.slice(1)] ?? "";
+    if (!d && isSpaceField(f)) return currentSpace;
+    return d;
   };
   const valOf = (f: OrgActionField) =>
     vals[action.id + ":" + f.k] ?? defOf(f);
@@ -957,7 +974,11 @@ export function ActionPanel({ title, sub, actions, defaults, spaces,
         : Array.isArray(data.items) ? data.items.length : null;
       setResultSummary(msg || (total !== null ? "共 " + total + " 条"
         : data.ok === true ? "已完成" : "后端已返回，详情见原始结果"));
-      setResult(JSON.stringify(data, null, 2).slice(0, 8000));
+      const rawJson = JSON.stringify(data, null, 2);
+      setResult(rawJson.length > 8000
+        ? rawJson.slice(0, 8000)
+          + "\n…（原始结果已截断显示，共 " + rawJson.length + " 字）"
+        : rawJson);
     } catch (e: any) {
       setErr(String(e?.message ?? e));
     } finally { setBusy(false); }
@@ -1000,16 +1021,16 @@ export function ActionPanel({ title, sub, actions, defaults, spaces,
               {" "}{f.label}
             </label>
           );
-          if (f.type === "space") return (
+          if (isSpaceField(f)) return (
             <label key={f.k}><span>{f.label}{f.req ? <span className="jc-adv-req" aria-hidden="true"> *</span> : null}</span>
               <FormSelect value={valOf(f)} aria-label={f.label}
                 onValueChange={(v) => set(v)}>
-                <option value="">请选择空间</option>
-                {(spaces ?? []).map((s) => (
+                <option value="">{f.req ? "请选择空间" : "不填（全部可见范围）"}</option>
+                {spaceOptions.map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </FormSelect>
-              {!valOf(f) ? (
+              {f.req && !valOf(f) ? (
                 <small className="jc-adv-hint">必须选一个具体空间，全部空间不能执行这一步。</small>
               ) : null}
             </label>

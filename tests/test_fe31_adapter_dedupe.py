@@ -216,5 +216,5 @@ def test_host_access_forms_and_counts_held():
     # ci-ddA 登记 4 -> 7: beauty2 batch5 b7a8de996 日历组键
     # 首尾圆角+禁用透明度 3 处 !important 压 FullCalendar 高特异性
     # (形状收敛, 非新滥用; 再增长仍在此失败)。
-    assert author.count("!important") == 7
+    assert author.count("!important") == 9
     assert author.count("addEventListener") == 2

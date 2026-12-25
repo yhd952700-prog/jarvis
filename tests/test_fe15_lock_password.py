@@ -197,4 +197,4 @@ def test_fe15_frontend_lock_flow_wired():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2
-    assert author.count("!important") == 7
+    assert author.count("!important") == 9

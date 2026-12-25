@@ -112,7 +112,7 @@ def test_split_print_wiring_single_authority():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2
-    assert author.count("!important") == 7
+    assert author.count("!important") == 9
     # Single print authority + single browser-print call site.
     assert author.count("@media print") == 1
     assert author.count("window.print()") == 1

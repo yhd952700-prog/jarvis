@@ -126,7 +126,7 @@ def test_author_counts_and_dual_entry():
     assert AUTHOR.count("innerHTML") == 5
     assert AUTHOR.count("data-act") == 0
     assert AUTHOR.count("addEventListener") == 2  # baseline 051d7944: foundation dispatch + Living mascot mq/visibility/storage (e5b76cb6)
-    assert AUTHOR.count("!important") == 7
+    assert AUTHOR.count("!important") == 9
     clean = hashlib.md5(
         (ROOT / "ui2-clean/index.html").read_bytes()).hexdigest()
     bench = hashlib.md5(

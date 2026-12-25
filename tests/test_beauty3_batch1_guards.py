@@ -62,7 +62,7 @@ def test_contrast_tokens_meet_aa():
 def test_checkbox_hit_area_44():
     html = _html()
     assert "input[type=checkbox]{appearance:none" in html
-    assert "width:44px;height:44px;min-height:44px" in html
+    assert "width:var(--ctl);height:var(--ctl);min-height:var(--ctl)" in html  # --ctl=44px token form
     assert "input[type=checkbox]:checked::after" in html
     assert "html,body{overflow-x:clip}" in html
 

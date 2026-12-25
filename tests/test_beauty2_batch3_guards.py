@@ -69,12 +69,15 @@ def test_task_keys_and_checkbox_unified():
     assert ("#view-work .jc-th-sort,#phone .jc-th-sort"
             "{min-height:var(--ctl);"
             "font-size:var(--fs-13);box-sizing:border-box}") in b
+    # beauty3 batch1: checkbox unified to 44px touch target (ctl token),
+    # scoped work/org/phone/settings/modal + global rule, custom box via ::before
     assert ('#view-work input[type="checkbox"],'
             '#view-org input[type="checkbox"],'
-            '#phone input[type="checkbox"]{width:var(--ico);'
-            "height:var(--ico);min-height:var(--ico);"
-            "accent-color:var(--amber-strong);"
-            "font-size:var(--fs-14)}") in b
+            '#phone input[type="checkbox"],'
+            '#view-settings input[type="checkbox"],'
+            '.modal input[type="checkbox"]{appearance:none;'
+            "-webkit-appearance:none;width:var(--ctl);height:var(--ctl);"
+            "min-height:var(--ctl);margin:0;padding:var(--sp-3);") in b
 
 
 def test_action_panel_and_control_fonts():

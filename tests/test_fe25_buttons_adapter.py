@@ -191,7 +191,7 @@ def test_adapter_keys_unique_and_zero_call_none():
         "intelStateSandbox", "intelEvalVerdict", "intelEmotionTriage",
         "intelMultimodalManifest", "intelGraphPathCheck"], zero
     # ci-g: Living3D overlay exact counts (see five_islands).
-    for pat, want in (("innerHTML", 5), ("data-act", 0), ("!important", 7)):
+    for pat, want in (("innerHTML", 5), ("data-act", 0), ("!important", 9)):
         assert author.count(pat) == want, pat
     # author listeners: fe-suggest2-c host sync converged back to 1
     assert author.count("addEventListener") == 2

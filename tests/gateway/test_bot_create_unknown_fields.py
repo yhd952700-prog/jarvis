@@ -60,9 +60,7 @@ def test_api_unknown_field_is_422_not_silent_201(http_env, auth_headers):
     )
     assert resp.status_code == 422, resp.text
     # 不得半落库：被拒的创建不留员工行。
-    assert store.list_bots() == [] or all(
-        b.get("name") != "小王" for b in store.list_bots()
-    )
+    assert store.list_bots(["test-human"]) == []
 
 
 def test_api_known_fields_still_create(http_env, auth_headers):

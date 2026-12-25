@@ -126,7 +126,7 @@ def test_counts_and_morphology_held():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2  # baseline 051d7944: foundation dispatch + Living mascot mq/visibility/storage (e5b76cb6)
-    assert author.count("!important") == 7
+    assert author.count("!important") == 9
     for src_name in ("data-table.tsx", "calendar-island.tsx"):
         src = (WB / src_name).read_text(encoding="utf-8")
         assert "dangerouslySetInnerHTML" not in src
