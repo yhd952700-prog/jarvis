@@ -236,6 +236,27 @@ body .jc-npanel button{min-height:var(--ctl);box-sizing:border-box}
 body .jc-npanel .hd button{min-width:var(--ctl)}
 .side-brand,.ph-back{border-radius:var(--rd-12)}
 .side-brand:hover,.ph-back:hover{background:var(--surface-hover)}
+/* 第二轮美化第6批·证据终端语音/菜单浮层/表单横幅/折叠展开/
+   空间五卡设置深层（2026-12-25，行96-126）：形状不变、功能不删，
+   只收敛不一致（before双端实拍量测）：安装横幅仍fixed覆盖聊天头
+   （未连接横幅已改占位流式、它漏改）→同改body流式零遮挡；
+   左栏折叠后浮条菜单/员工键36高→ctl44；应用行归属展开区挤在
+   行内破两列网格对齐→整行换行撑满；知识页入库/检索输入被
+   max-width钉死短宽、按钮散落→输入flex撑满同行对齐；空间五卡
+   派活/聊天输入与主按钮45高（内边距撑高）→ctl44定高；
+   手机提及面板按输入框left定位右缘裁切→左右sp-3钳制；
+   手机消息悬浮键42→ctl44（第5批桌面ctl-sm36不动）。
+   无新令牌、无新文案。 */
+body>#pwaBanner{position:static;transform:none;flex:none;order:-1;margin:var(--sp-2) auto 0}
+.floatbar button{min-height:var(--ctl);box-sizing:border-box}
+.jc-apps-row{flex-wrap:wrap}
+.jc-apps-row .jc-card-acts{flex:1 1 100%;box-sizing:border-box}
+[data-knowledge-area="1"] .set-row>input,[data-knowledge-area="1"] .set-row>textarea{flex:1 1 0;width:100%;min-width:0;max-width:none!important;box-sizing:border-box}
+[data-knowledge-area="1"] .jc-inline-acts{flex-wrap:wrap}
+.sp-card input{height:var(--ctl);box-sizing:border-box}
+.sp-card .btn-p{height:var(--ctl);min-height:var(--ctl);padding:0 var(--sp-5);box-sizing:border-box}
+body.mobile .jc-mention{left:var(--sp-3)!important;right:var(--sp-3);min-width:0;box-sizing:border-box}
+body.mobile .msg .msg-acts button{min-width:var(--ctl);height:var(--ctl);box-sizing:border-box}
 .app{display:grid;grid-template-columns:272px minmax(0,1fr);height:100vh;transition:grid-template-columns var(--dur-slow) var(--ease-out)}
 .app.roster-off{grid-template-columns:0 minmax(0,1fr)}.app.roster-off .side{visibility:hidden;overflow:hidden;border-right:0}
 .app.roster-off .chat-top{padding-left:var(--layout-roster-pad)}.app.roster-off .page{padding-left:var(--layout-roster-pad)}
