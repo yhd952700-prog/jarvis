@@ -5319,6 +5319,78 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _agent_cli_ts_core(monkeypatch):
+    """Agent CLI judgement sole
+    authority is the TS core (dual301 A):
+    inject the explicit resident test
+    transport so agent cli tests judge
+    through
+    sidecar/src/agent-cli-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.agent_cli_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _memory_cli_ts_core(monkeypatch):
+    """Memory CLI judgement sole
+    authority is the TS core (dual300 A):
+    inject the explicit resident test
+    transport so memory cli tests judge
+    through
+    sidecar/src/memory-cli-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.memory_cli_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _path_rewrite_ts_core(monkeypatch):
+    """Backup path rewrite judgement sole
+    authority is the TS core (dual299 A):
+    inject the explicit resident test
+    transport so path rewrite tests judge
+    through
+    sidecar/src/path-rewrite-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.path_rewrite_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _skill_binding_ts_core(monkeypatch):
     """Skill binding judgement sole authority
     is the TS core (dual298 A): inject the

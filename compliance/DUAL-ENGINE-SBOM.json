@@ -1173,6 +1173,51 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/cli/agent_commands.py Python agent CLI judgement deleted (list role/status truthiness filtering with total counted before offset/limit pagination slicing, create config truthiness fallback and initial idle status, get/delete/status/metrics/logs existence gates, run/stop unconditional status transitions with run total_tasks increment, metrics/logs unavailable verdicts); Python probes only (role/status equality booleans, existence and config-truthiness booleans, total_tasks integer, transition kind code), name/role/description/config/id/task/level text never cross IPC, uuid/clock/argparse stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-agent-cli-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS agent CLI judgement preserved (equality/existence/truthiness/count/kind probes, name/role/description/config/id/task/level text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/agent-cli-judgement.ts (IPC agent.cli; Python adapter src/dual_engine/agent_cli_judgement.py + src/cli/agent_commands.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-agent-cli-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/cli/memory_commands.py Python memory CLI judgement deleted (add type-enum gate and tags/metadata truthiness fallback, get/delete existence gates, search filtering/match/importance order/limit slicing with total-after-slice quirk, list filtering/created_at order/pagination/80-char truncation, stats counting/average, clear/export selection, import existing-id skipping including in-batch duplicates, type/importance gates, field defaults and partial-import ordering); Python probes only (enum outcome, equality/substring booleans, importance numbers, created_at ranks, opaque category/id codes), content/tags/category/id text never cross IPC, uuid/clock/argparse/file IO stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-memory-cli-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS memory CLI judgement preserved (enum/equality/substring/importance/rank/code probes, content/tags/category/id text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/memory-cli-judgement.ts (IPC memory.cli; Python adapter src/dual_engine/memory_cli_judgement.py + src/cli/memory_commands.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-memory-cli-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/backup/path_rewrite.py Python path rewrite judgement deleted (old/new root empty gates after separator stripping, raw empty gate, JSON parse-failure no-change, recursive dict-value/list/string traversal, string prefix match exact or slash-normalized case-insensitive with boundary requirement and rewrite counting, sqlite column root gate, non-string row skip, three-probe row attempt gate); Python probes only (text lengths, JSON parse outcome, node kinds, prefix equality booleans, boundary character class, probe-hit booleans), path/JSON text never cross IPC, sqlite/file IO and JSON codec stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-path-rewrite-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS backup path rewrite judgement preserved (length/parse/node-kind/prefix/boundary/probe probes, path/JSON text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/path-rewrite-judgement.ts (IPC backup.path_rewrite; Python adapter src/dual_engine/path_rewrite_judgement.py + src/backup/path_rewrite.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-path-rewrite-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/gateway/skill_bindings.py Python binding judgement deleted (list_all dict filtering with stable created_at ordering, employees_for_skill selection with name dedup/sort, skills_for_employee empty gate and row matching with id-exact priority/legacy no-id rows by name plus skill dedup, binding first-match, bind idempotent hit with legacy id backfill decision and employee_id/actor truncation limits, unbind empty gate with all-match removal, remove_skill clearing count, rename_employee gates with casefold hit selection); Python probes only (str/strip/casefold, equality/truthiness booleans, sort ranks, distinct-value codes, text lengths), employee/skill/actor text never cross IPC, name cleaning/ledger IO/locks/uuid/clocks/identity backfill stay Python.",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

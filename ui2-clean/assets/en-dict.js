@@ -4290,7 +4290,6 @@ const e = {
   "查未来 24 小时到期": "Check due in next 24 hours",
   查概念调用方: "Find concept callers",
   查看: "View",
-  "查看 / 让员工使用": "View / let employees use",
   查看保险库条目: "View vault entries",
   查看全部: "View all",
   查看全部应用: "View all apps",
@@ -5692,7 +5691,6 @@ const e = {
   认领给: "Claim to",
   认领给此账号: "Claim to this account",
   认领给的账号: "Account to claim to",
-  让员工使用: "Let employee use",
   "记一条精选记忆（有界，超限拒绝）": "Save a pinned memory (bounded; over-limit entries are rejected)",
   记一条长期记忆: "Add a long-term memory",
   记一笔账: "Record an entry",
@@ -7428,7 +7426,6 @@ const e = {
   密码工具: "Password tools",
   连接服务: "Connect services",
   "生成密码一次显示可清除；强度只评分不保存": "Generated passwords are shown once and can be cleared; strength is scored only, never saved",
-  "查看 / 让员工使用 / 锁定 / 新增 / 掩码导出": "View / let employees use / lock / add / masked export",
   "主密钥由系统钥匙串保管（": "Master key kept by the system keyring (",
   "系统钥匙串不可用，主密钥诚实回落本地密钥文件（只报状态不回显明文）": "System keyring unavailable; the master key honestly falls back to a local key file (status only, plaintext never shown)",
   "保险库条目 ": "Vault entries: ",
@@ -7588,7 +7585,12 @@ const e = {
   简报雷达与任务台账管理操作: "Briefing radar and task ledger management actions",
   审批中心管理操作: "Approval center management actions",
   "计划目标、项目与证据管理操作": "Plan objectives, projects, and evidence management actions",
-  示教与对外请求管理操作: "Teaching and External Request Management actions"
+  示教与对外请求管理操作: "Teaching and External Request Management actions",
+  "查看 / 申请使用 / 锁定 / 新增 / 掩码导出": "View / request use / lock / add / masked export",
+  申请使用: "Request use",
+  申请使用保险库条目: "Request to use vault entry",
+  "申请让员工使用这条凭据，批准后一次性放行": "Request employee use of this credential; one-time access after approval",
+  "条目：": "Entry: "
 }, t = e;
 export {
   t as dict

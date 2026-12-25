@@ -39,9 +39,23 @@ authority) answer every case, then scores those answers through the
 same sole scorer; the answering model is recorded in the ledger and
 carried into the baseline. Missing/mock model or a generation failure
 never fabricates a score.
+
+Residual hardening (2026-12-25): ledger read-modify-write runs under
+the existing cross-process file lock (``common.atomic_write``
+``json_ledger_write_txn`` / portalocker, Windows-compatible); a
+passed ``last_run`` expires after ``DEFAULT_MAX_AGE_DAYS`` (env
+``JARVIS_GOLDEN_MAX_AGE_DAYS``) and must match the baseline model
+(and the caller's expected current model when given), else status
+fails closed with ``stale_last_run`` / ``model_mismatch`` reasons --
+the judgement stays in the TS core, this adapter only extracts
+age/threshold numeric facts and model presence/match booleans. The
+baseline-set sentinel is cross-checked on every load: sentinel
+present but no baseline in the ledger is ledger corruption, never
+bootstrap no-baseline.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import math
@@ -49,12 +63,15 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, Mapping, Optional, Sequence, Tuple
 
 #: Public shape only; the supported-metric judgement set lives in the
 #: TS core (llm_eval keeps its own scorer-side set).
 SUPPORTED_METRICS = ("equals", "contains", "levenshtein", "is_json", "regex")
 DEFAULT_TOLERANCE = 0.02
+#: A passed last run gates for at most this long; env-tunable.
+DEFAULT_MAX_AGE_DAYS = 7.0
+MAX_AGE_ENV = "JARVIS_GOLDEN_MAX_AGE_DAYS"
 
 Scorer = Callable[..., Dict[str, Any]]
 
@@ -242,12 +259,14 @@ class GoldenRegression:
     def __init__(self, store_path: Optional[str] = None,
                  scorer: Optional[Scorer] = None,
                  tolerance: float = DEFAULT_TOLERANCE,
-                 cases: Sequence[GoldenCase] = GOLDEN_CASES) -> None:
+                 cases: Sequence[GoldenCase] = GOLDEN_CASES,
+                 max_age_days: Optional[float] = None) -> None:
         validate_cases(cases)
         self._cases = tuple(cases)
         self._store_path = store_path
         self._scorer = scorer
         self._tolerance = float(tolerance)
+        self._max_age_days = max_age_days
         self._ledger: dict[str, Any] = {}
         self._ledger_error: Optional[str] = None
         self._lock = threading.Lock()
@@ -281,6 +300,14 @@ class GoldenRegression:
         if not isinstance(data, dict):
             self._ledger_error = "ledger_unreadable:not_a_mapping"
             return
+        # Sentinel cross-check: a baseline was once set, so a
+        # ledger swapped for {} / last-run-only (baseline gone)
+        # is corruption, never bootstrap no-baseline allow.
+        marker = self._marker_path
+        if marker and os.path.exists(marker) \
+                and not data.get("baseline"):
+            self._ledger_error = "baseline_ledger_missing_baseline"
+            return
         self._ledger = data
 
     def _reload(self) -> None:
@@ -311,6 +338,69 @@ class GoldenRegression:
             self._ledger = snapshot
             raise
 
+    @contextlib.contextmanager
+    def _ledger_txn(self) -> Iterator[None]:
+        """Whole read-modify-write under the cross-process file
+        lock (existing portalocker authority; reload and save
+        both inside, so concurrent processes cannot lose each
+        other's baseline/last_run). In-memory ledger (no store
+        path) keeps the plain thread lock. Lock wait timeout
+        raises -- fail-closed, never write unlocked."""
+        if not self._store_path:
+            with self._lock:
+                yield
+            return
+        from ..common.atomic_write import json_ledger_write_txn
+
+        with json_ledger_write_txn(
+                self._store_path, lock=self._lock,
+                description="黄金回归账本"):
+            yield
+
+    def _max_age_seconds(self) -> float:
+        days = self._max_age_days
+        if days is None:
+            raw = (os.environ.get(MAX_AGE_ENV) or "").strip()
+            try:
+                days = float(raw) if raw else DEFAULT_MAX_AGE_DAYS
+            except ValueError:
+                days = DEFAULT_MAX_AGE_DAYS
+        if not math.isfinite(days) or days <= 0:
+            days = DEFAULT_MAX_AGE_DAYS
+        return float(days) * 86400.0
+
+    def _freshness_facts(self, last_row: dict[str, Any],
+                         numeric_fact) -> dict[str, Any]:
+        run_at = last_row.get("run_at")
+        age = None
+        if isinstance(run_at, (int, float)) \
+                and not isinstance(run_at, bool) \
+                and math.isfinite(run_at):
+            age = time.time() - float(run_at)
+        return {
+            "last_run_age_seconds": numeric_fact(age),
+            "max_age_seconds": numeric_fact(self._max_age_seconds()),
+        }
+
+    @staticmethod
+    def _model_facts(baseline_model: Any, last_model: Any,
+                     expected_model: Optional[str] = None,
+                     ) -> dict[str, Any]:
+        baseline = baseline_model if isinstance(baseline_model, str) \
+            and baseline_model else None
+        last = last_model if isinstance(last_model, str) \
+            and last_model else None
+        expected = expected_model if isinstance(expected_model, str) \
+            and expected_model else None
+        return {
+            "baseline_model_present": baseline is not None,
+            "last_model_present": last is not None,
+            "models_match": baseline is not None and last == baseline,
+            "expected_model_present": expected is not None,
+            "expected_matches": expected is not None
+            and last == expected,
+        }
+
     # --- typed-fact extraction (structural only, no judgement) ----------
     def _baseline_facts(self) -> dict[str, Any]:
         from src.dual_engine.golden_regression import numeric_fact
@@ -334,14 +424,19 @@ class GoldenRegression:
     def cases(self) -> Tuple[GoldenCase, ...]:
         return self._cases
 
-    def status(self) -> dict[str, Any]:
+    def status(self, expected_model: Optional[str] = None,
+               ) -> dict[str, Any]:
+        """Ledger status; ``expected_model`` binds the pass to
+        the caller's current model (mismatch fails closed)."""
         from src.dual_engine.golden_regression import numeric_fact
 
-        with self._lock:
+        with self._ledger_txn():
             self._reload()
-            return self._status_locked(numeric_fact)
+            return self._status_locked(numeric_fact, expected_model)
 
-    def _status_locked(self, numeric_fact) -> dict[str, Any]:
+    def _status_locked(self, numeric_fact,
+                       expected_model: Optional[str] = None,
+                       ) -> dict[str, Any]:
         if self._ledger_error:
             # Unreadable/vanished ledger: blocked with baseline_set
             # true so the gate cannot read it as bootstrap
@@ -400,18 +495,42 @@ class GoldenRegression:
                 for row in per_case if isinstance(row, dict)
             ] if isinstance(per_case, list) else [],
             **reasons_facts,
+            **self._freshness_facts(last_row, numeric_fact),
+            **self._model_facts(
+                (self._ledger.get("baseline") or {}).get("model")
+                if isinstance(self._ledger.get("baseline"), dict)
+                else None,
+                last_row.get("model"), expected_model),
         })
         baseline_row = self._ledger.get("baseline") or {}
         source = verdict.get("reasons_source")
         if source == "last":
             rendered_reasons = list(reasons)
         elif source == "integrity":
-            rendered_reasons = [
-                f"ledger_integrity:{verdict.get('integrity_code')}"]
+            rendered_reasons = []
         elif source == "no_baseline":
             rendered_reasons = ["no_baseline"]
         else:
             rendered_reasons = []
+        integrity = verdict.get("integrity_code")
+        if integrity == "stale_last_run":
+            rendered_reasons.append(
+                "stale_last_run: last passed run is older than "
+                f"{self._max_age_seconds() / 86400.0:g} days; "
+                "re-run the golden regression")
+        elif integrity == "last_run_time_invalid":
+            rendered_reasons.append(
+                "stale_last_run: last_run run_at missing/invalid; "
+                "re-run the golden regression")
+        elif integrity == "model_mismatch":
+            rendered_reasons.append(
+                "model_mismatch: last run model "
+                f"{last_row.get('model') or None!r} != baseline/"
+                f"expected model "
+                f"{baseline_row.get('model') or expected_model!r}; "
+                "re-run the golden regression with the current model")
+        elif integrity and source == "integrity":
+            rendered_reasons.append(f"ledger_integrity:{integrity}")
         return {
             "cases": verdict["cases"],
             "must_pass_cases": verdict["must_pass_cases"],
@@ -446,7 +565,7 @@ class GoldenRegression:
             state = "missing"
         else:
             state, failure = self._score_rows(outputs, rows, per_case)
-        with self._lock:
+        with self._ledger_txn():
             # Reload before judging/saving: a baseline written by
             # another instance during scoring must not be judged
             # against stale state or overwritten by it.
@@ -458,6 +577,7 @@ class GoldenRegression:
 
     def _run_locked(self, state, rows, per_case, failure, missing,
                     source, model, numeric_fact) -> dict[str, Any]:
+        baseline_row = self._ledger.get("baseline")
         verdict = _call("run", {
             "state": state,
             "rows": rows,
@@ -465,6 +585,10 @@ class GoldenRegression:
             "tolerance": numeric_fact(self._tolerance),
             "failure_index": failure.get("index"),
             "missing_indices": missing,
+            **self._model_facts(
+                baseline_row.get("model")
+                if isinstance(baseline_row, dict) else None,
+                model),
         })
         for row, passed in zip(per_case, verdict["passed"], strict=True):
             row["passed"] = bool(passed)
@@ -498,6 +622,13 @@ class GoldenRegression:
                 reasons.append("no_baseline")
             elif code == "baseline_invalid":
                 reasons.append("ledger_integrity:baseline_invalid")
+            elif code == "model_mismatch":
+                reasons.append(
+                    "model_mismatch: run model "
+                    f"{model or None!r} != baseline model "
+                    f"{baseline_row.get('model')!r}"
+                    if isinstance(baseline_row, dict)
+                    else "model_mismatch")
         result = {
             "score": score,
             "baseline_score": baseline,
@@ -612,7 +743,7 @@ class GoldenRegression:
 
     def _record_generation_failure(self, case_id: str, error: str,
                                    model: str) -> dict[str, Any]:
-        with self._lock:
+        with self._ledger_txn():
             self._reload()
             self._require_readable()
             return self._record_failure_locked(case_id, error, model)
@@ -647,7 +778,7 @@ class GoldenRegression:
     def set_baseline(self) -> dict[str, Any]:
         from src.dual_engine.golden_regression import numeric_fact
 
-        with self._lock:
+        with self._ledger_txn():
             self._reload()
             self._require_readable()
             last = self._ledger.get("last_run") or {}
@@ -659,12 +790,27 @@ class GoldenRegression:
                 "score": numeric_fact(
                     last.get("score")
                     if isinstance(last, dict) else None),
+                **self._freshness_facts(
+                    last if isinstance(last, dict) else {},
+                    numeric_fact),
             })
             if not verdict.get("ok"):
                 raise ValueError(
-                    "baseline can only be set from an eligible last run "
-                    "(scoring completed, must-pass cases passed, "
-                    "no regression, finite score in [0, 1])")
+                    "baseline can only be set from an eligible, fresh "
+                    "last run (scoring completed, must-pass cases "
+                    "passed, no regression, finite score in [0, 1], "
+                    "run within the max age)")
+            # Sentinel first, ledger second: a crash between the
+            # two leaves sentinel + no baseline, which _load
+            # reads fail-closed -- never bootstrap no-baseline.
+            marker = self._marker_path
+            if marker:
+                from ..common.atomic_write import atomic_write_text
+
+                parent = os.path.dirname(marker)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                atomic_write_text(marker, "baseline-set\n")
             snapshot = copy.deepcopy(self._ledger)
             self._ledger["baseline"] = {
                 "score": float(last["score"]), "set_at": time.time(),
@@ -672,9 +818,4 @@ class GoldenRegression:
                 "source": last.get("source"), "model": last.get("model"),
             }
             self._save_or_rollback(snapshot)
-            marker = self._marker_path
-            if marker:
-                from ..common.atomic_write import atomic_write_text
-
-                atomic_write_text(marker, "baseline-set\n")
         return self.status()

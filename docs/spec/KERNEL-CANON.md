@@ -7,7 +7,7 @@
 > 的自动门禁同源；该门禁在同一 HEAD 上输出 `RESULT: PASS`）**
 > **计数证据：注册内核数取自运行时 `src.kernels._registry.KERNEL_ENTRIES`（`len()` = 14），
 > 而非数目录 —— 见 §0.5。**
-> 版本：v1.2（2026-12-18 按 HEAD `ded06889` 复算行数；v1.1 于 2026-10-04 修订：原v1.0 的行数列14/14 全部失真、合计数算错、且把"目录数"当作"内核数"）
+> 版本：v1.3（2026-12-25 按 HEAD `ab96c32a5` 复算行数，ci-db；v1.2 于 2026-12-18 按 HEAD `ded06889` 复算；v1.1 于 2026-10-04 修订：原v1.0 的行数列14/14 全部失真、合计数算错、且把"目录数"当作"内核数"）
 
 ---
 
@@ -61,20 +61,22 @@
 | 3 | **context** | `src/kernels/context/` | 248 | 248 | §112 | 12 类输入 → 压缩 → 模型就绪上下文 |
 | 4 | **capability** | `src/kernels/capability/` | 590 | 590 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
 | 5 | **policy** | `src/kernels/policy/` | 1459 | 1459 | §112 | ABAC 策略引擎、优先级评估、人类主权覆盖 |
-| 6 | **execution** | `src/kernels/execution/` | 3254 | 5396 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
+| 6 | **execution** | `src/kernels/execution/` | 3297 | 5439 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
 | 7 | **resource** | `src/kernels/resource/` | 634 | 634 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
 | 8 | **event** | `src/kernels/event/` | 559 | 559 | §112 | 统一事件总线、correlation ID、死信重试 |
 | 9 | **network** | `src/kernels/network/` | 842 | 842 | §112 | 协议适配（A2A/MCP/gRPC/HTTP/WS）、路由 |
 | 10 | **trust** | `src/kernels/trust/` | 749 | 749 | §112 | 信任评分、传播、衰减、撤销 |
 | 11 | **evaluation** | `src/kernels/evaluation/` | 736 | 736 | §112 | 结果评估、反馈、重规划触发、升级 |
 | 12 | **security** | `src/kernels/security/` | 799 | 1069 | **§112** | RBAC+ABAC、Vault Transit 加密、审计 |
-| 13 | **audit** | `src/kernels/audit/` | 5279 | 10009 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
-| 14 | **plugin** | `src/kernels/plugin/` | 1514 | 1514 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
+| 13 | **audit** | `src/kernels/audit/` | 6127 | 11241 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
+| 14 | **plugin** | `src/kernels/plugin/` | 1601 | 1601 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
 | — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1241* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
 
-**14 个注册内核合计：21,362 行（`__init__.py`）/ 全包 `.py` 32,620 行。**
-连同非注册的 `retention/`：`src/kernels/` 全树 = 21,496 / 33,861 行。
+**14 个注册内核合计：22,340 行（`__init__.py`）/ 全包 `.py` 33,982 行。**
+连同非注册的 `retention/`：`src/kernels/` 全树 = 22,474 / 35,223 行。
 
+> **2026-12-25 复算（HEAD `ab96c32a5`，ci-db）**：`execution` 3,254→3,297 / 5,396→5,439、`audit` 5,279→6,127 / 10,009→11,241、`plugin` 1,514→1,601；其余 11 个注册内核与 `retention/` 未变。合计 22,340 / 33,982，全树 22,474 / 35,223。代码增长，口径不变。
+>
 > **2026-12-18 复算（HEAD `ded06889`）**：按 §1 的方法逐文件实测，
 > `__init__.py` 合计 **21,362**、全包 `.py` 合计 **32,620**；连同 `retention/`（134 / 1,241，
 > 本次未变）全树 **21,496 / 33,861**。门禁 `scripts/verify_doc_count_claims.py` 在同一 HEAD 上输出

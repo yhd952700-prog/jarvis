@@ -789,7 +789,8 @@ export function VaultView({ snap, bridge }:
               <button type="button" className="chip"
                 onClick={() => bridge.onAct("edit", e.id)}>编辑</button>
               <button type="button" className="chip"
-                onClick={() => bridge.onAct("use", e.id)}>让员工使用</button>
+                title="申请让员工使用这条凭据，批准后一次性放行"
+                onClick={() => bridge.onAct("use", e.id)}>申请使用</button>
               <button type="button" className="chip"
                 onClick={() => bridge.onAct("del", e.id)}>删除</button>
             </div>

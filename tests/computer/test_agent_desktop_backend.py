@@ -7,15 +7,32 @@ import pytest
 
 
 def _fake_cli(tmp_path, payload=None, code=0):
+    # 上游信封形状 {version, ok, command, data|error}（合同 2.7）；
+    # payload 给定且 code!=0 时作 error.code（如 STALE_REF）。
     log = tmp_path / "argv.log"
     script = tmp_path / "agent-desktop"
     body = (
         "#!/usr/bin/env python3\n"
         "import json,sys\n"
+        "argv=sys.argv[1:]\n"
         f"open({str(log)!r},'a').write(json.dumps("
-        "{'argv':sys.argv[1:],'stdin':sys.stdin.read()})+'\\n')\n"
-        f"print(json.dumps({payload or {'elements':[{},{}]}}))\n"
-        f"sys.exit({code})\n")
+        "{'argv':argv,'stdin':sys.stdin.read()})+'\\n')\n"
+        f"payload={payload!r}; code={code}\n"
+        "cmd=argv[0] if argv else ''\n"
+        "if code:\n"
+        "    err=(payload or {}).get('code','ERROR')\n"
+        "    print(json.dumps({'version':'2.7','ok':False,'command':cmd,"
+        "'error':{'code':err,'message':err}}))\n"
+        "elif cmd=='snapshot':\n"
+        "    print(json.dumps({'version':'2.7','ok':True,'command':cmd,"
+        "'data':{'snapshot_id':'snap','ref_count':2,'tree':{}}}))\n"
+        "elif cmd=='get':\n"
+        "    print(json.dumps({'version':'2.7','ok':True,'command':cmd,"
+        "'data':{'property':'text','ref':argv[1],'value':'OK'}}))\n"
+        "else:\n"
+        "    print(json.dumps({'version':'2.7','ok':True,'command':cmd,"
+        "'data':{'action':cmd}}))\n"
+        "sys.exit(code)\n")
     script.write_text(body)
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     return str(script), log

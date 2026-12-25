@@ -55,6 +55,37 @@
 // data plane; only score/record validation
 // judgement moved.
 //
+// Negation narrowing (2026-12-25, golden residual
+// trigger 5): a contains/regex keyword that only
+// occurs next to a negation ("We do not use
+// WhatsApp", "No approval needed", "不含 EXW")
+// used to score 1.0 with the opposite meaning.
+// Finalize now also judges occurrence facts: Python
+// (data plane) extracts each match occurrence's
+// neighbouring clause units (English word / CJK
+// character, clause-bounded) and sends only their
+// FNV-1a hashes -- original text still never
+// crosses IPC. This core owns the negation
+// vocabulary, the adjacency windows (3 units before,
+// 2 after), benign-pair exceptions (not only /
+// no doubt / 不错 / 没错 / 非常 / 未来 / 无论 /
+// 别人 / 特别) and the disqualification verdict:
+// the score stands iff at least one occurrence is
+// non-negated. "without" is deliberately NOT a
+// negation here ("will not delete without
+// approval" is the correct golden answer), and a
+// regex alternative that itself carries the
+// negation (cannot access / not allowed / not yet)
+// matches starting at the negation word, so its
+// outside neighbours are clean. Heuristic limits,
+// registered not hidden: negation farther than the
+// window, double negation, and honest negations of
+// a bare keyword ("not verified" with no other
+// alternative matching) are not understood -- the
+// narrowing only moves scores down (fail-closed),
+// never fabricates a pass, and is no substitute for
+// a real model judge (not connected).
+//
 // Space guard layer + JSON dispatch are the JARVIS
 // seam: record judgement travels under the
 // record's own Space envelope (empty space under
@@ -157,6 +188,103 @@ function validateOp(params: Obj): Record<string, unknown> {
   return verdict(null, null, { metric_match: metric });
 }
 
+// FNV-1a 32-bit over UTF-8 bytes. The Python probe
+// implements the identical hash over the identical
+// unit strings (lowercased English word, single CJK
+// character); parity is pinned by tests both sides.
+export function unitHash(unit: string): number {
+  let hash = 2166136261;
+  for (const byte of new TextEncoder().encode(unit)) {
+    hash ^= byte;
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash >>> 0;
+}
+
+const NEGATION_UNITS = [
+  // English. "without" excluded on purpose (see header).
+  "no", "not", "never", "cannot", "can't", "won't",
+  "don't", "doesn't", "didn't", "isn't", "aren't",
+  "wasn't", "weren't", "neither", "nor", "none",
+  "nothing", "n't",
+  // Chinese single characters; phrases are covered by
+  // their negation character (没有/不含/无法/无需/未获).
+  "不", "没", "无", "未", "非", "别", "勿", "莫",
+];
+const NEGATION_HASHES = new Set(NEGATION_UNITS.map(unitHash));
+// Benign pairs: negation unit immediately followed by
+// the partner unit is not a negation of what follows.
+const BENIGN_NEXT = new Map(
+  [
+    ["not", "only"], ["no", "doubt"],
+    ["不", "错"], ["没", "错"], ["非", "常"],
+    ["未", "来"], ["无", "论"], ["别", "人"],
+  ].map(([neg, next]) => [unitHash(neg), unitHash(next)]),
+);
+// Benign pairs where the negation unit is the second
+// character of a benign word (特别).
+const BENIGN_PREV = new Map(
+  [["特", "别"]].map(
+    ([prev, neg]) => [unitHash(neg), unitHash(prev)],
+  ),
+);
+
+function hashList(raw: unknown): number[] {
+  return Array.isArray(raw)
+    ? raw.filter(
+      (v): v is number => typeof v === "number"
+        && Number.isInteger(v) && v >= 0,
+    )
+    : [];
+}
+
+// units are in reading order; the negation candidate
+// at index i is benign when its in-clause neighbour
+// completes a registered benign pair.
+function isNegationAt(units: number[], i: number): boolean {
+  const unit = units[i];
+  if (!NEGATION_HASHES.has(unit)) return false;
+  const next = BENIGN_NEXT.get(unit);
+  if (next !== undefined && units[i + 1] === next) return false;
+  const prev = BENIGN_PREV.get(unit);
+  if (prev !== undefined && units[i - 1] === prev) return false;
+  return true;
+}
+
+function occurrenceNegated(occurrence: Obj): boolean {
+  const before = hashList(occurrence.before);
+  const after = hashList(occurrence.after);
+  // Before window: last 3 units, nearest last.
+  for (let i = Math.max(0, before.length - 3);
+    i < before.length; i += 1) {
+    if (isNegationAt(before, i)) return true;
+  }
+  // After window: first 2 units ("WhatsApp is not
+  // available", "approval not needed", "WhatsApp 不可用").
+  for (let i = 0; i < Math.min(2, after.length); i += 1) {
+    if (isNegationAt(after, i)) return true;
+  }
+  return false;
+}
+
+function negationCode(params: Obj): string | null {
+  if (params.negation_applies !== true) return null;
+  if (errOr(params.negation_error)) {
+    return "negation_probe_failed";
+  }
+  const occurrences = Array.isArray(params.negation_occurrences)
+    ? (params.negation_occurrences as unknown[]).map(asObj)
+    : [];
+  if (occurrences.length === 0) {
+    // Upstream scored a match the probe cannot locate:
+    // fail closed rather than trust the score.
+    return "negation_probe_empty";
+  }
+  return occurrences.every(occurrenceNegated)
+    ? "negated_match"
+    : null;
+}
+
 function finalizeOp(params: Obj): Record<string, unknown> {
   if (params.score_failed === true) {
     return verdict(null, "score_failed");
@@ -169,6 +297,8 @@ function finalizeOp(params: Obj): Record<string, unknown> {
   if (params.value_out_of_range === true) {
     return verdict(null, "value_out_of_range");
   }
+  const negated = negationCode(params);
+  if (negated) return verdict(null, negated);
   const nameError = errOr(params.name_error);
   if (nameError) return verdict(nameError, null);
   const reasonError = errOr(params.reason_error);

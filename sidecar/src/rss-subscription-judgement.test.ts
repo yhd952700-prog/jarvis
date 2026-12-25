@@ -72,6 +72,13 @@ test("cap counts only same Space", () => {
   assert.deepEqual(
     call({ phase: "add_cap", space_eq: Array(200).fill(true) }),
     { action: "refuse_cap" });
+  // Cap fact from the Python executor overrides the 200 default.
+  assert.deepEqual(
+    call({ phase: "add_cap", space_eq: [true, true], cap: 2 }),
+    { action: "refuse_cap" });
+  assert.deepEqual(
+    call({ phase: "add_cap", space_eq: [true, false], cap: 2 }),
+    { action: "ok" });
   assert.deepEqual(
     call({ phase: "id_collision", matches: [false, true] }),
     { action: "ok", collision: true });

@@ -1,12 +1,10 @@
 """E13 (Wave 3): WCAG 对比度检查（静态口径）。
 
-ui2 是唯一前端权威（FRONTEND-CANON §0），其调色板必查 fail-closed；
-旧 console 三面只作回滚面、在位才查（present-only），删除批落定后
-缺席只标注跳过，不挡 ui2 齐全的树（console 退役步3）：
+ui2 是唯一前端权威（FRONTEND-CANON §0），其调色板必查 fail-closed：
   - ui2-clean/index.html :root（ui2 语义令牌唯一源，必查）
-  - console-src/src/styles/tokens.css（旧浅色 token，在位才查）
-  - console/theme/jarvis-theme.css :root（旧经典主题，在位才查）
-  - console/theme/jarvis-future-theme.css body.jf-on（旧未来主题，在位才查）
+  - ui2-clean/index.html html[data-theme="dark"]（深色主题，必查）
+旧 console 三面已于 2026-12-24 原子删除（335fdc389），present-only
+分支随之退役（2026-12-25 补丁重叠复核 A 片）。
 
 只查声明的文本对（前景色在背景色上的真实用法）；装饰色（品牌冰川蓝、
 分隔线）与未在源码中作文字使用的 token 不进门限，只列出供复核。
@@ -21,18 +19,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 UI2 = ROOT / "ui2-clean/index.html"
-TOKENS = ROOT / "console-src/src/styles/tokens.css"
-CLASSIC = ROOT / "console/theme/jarvis-theme.css"
-FUTURE = ROOT / "console/theme/jarvis-future-theme.css"
-
-#: (来源名, 相对路径, 变量块起始串, 是否必查)。ui2 必查；旧三面
-#: present-only：在位（含残缺）照查照报，整文件缺席才跳过。
+#: (来源名, 相对路径, 变量块起始串, 是否必查)。ui2 两面均必查。
 SOURCES = [
     ("ui2", "ui2-clean/index.html", ":root{", True),
     ("ui2dark", "ui2-clean/index.html", 'html[data-theme="dark"]{', True),
-    ("tokens", "console-src/src/styles/tokens.css", ":root{", False),
-    ("classic", "console/theme/jarvis-theme.css", ":root,", False),
-    ("future", "console/theme/jarvis-future-theme.css", "body.jf-on {", False),
 ]
 
 #: (前景变量, 背景变量, 门限, 用途) —— 变量名以前缀区分来源文件。
@@ -67,48 +57,12 @@ UI2_DARK_PAIRS = [
     for fg, bg, thr, use in UI2_PAIRS
 ]
 
-PAIRS = UI2_PAIRS + UI2_DARK_PAIRS + [
-    # tokens.css 浅色基准（小字正文）。
-    ("tokens:--jarvis-ink", "tokens:--jarvis-bg", 4.5, "token 正文/白底"),
-    ("tokens:--jarvis-ink-2", "tokens:--jarvis-bg", 4.5, "token 次要文字/白底"),
-    ("tokens:--jarvis-ink-2", "tokens:--jarvis-card", 4.5, "token 次要文字/浅灰卡"),
-    ("tokens:--jarvis-accent-ink", "tokens:--jarvis-bg", 4.5, "token 强调文字/白底"),
-    ("tokens:--jarvis-accent-ink", "tokens:--jarvis-card", 4.5, "token 强调文字/浅灰卡"),
-    # 经典主题（默认）：正文/次要/弱化文字在底色与面板色上。
-    ("classic:--os-text", "classic:--os-bg", 4.5, "经典 正文/底色"),
-    ("classic:--os-text", "classic:--os-panel", 4.5, "经典 正文/面板"),
-    ("classic:--os-text", "classic:--os-panel-2", 4.5, "经典 正文/面板2"),
-    ("classic:--os-text-dim", "classic:--os-bg", 4.5, "经典 次要文字/底色"),
-    ("classic:--os-text-dim", "classic:--os-panel", 4.5, "经典 次要文字/面板"),
-    ("classic:--os-text-faint", "classic:--os-bg", 4.5, "经典 弱化文字/底色"),
-    ("classic:--os-text-faint", "classic:--os-panel", 4.5, "经典 弱化文字/面板"),
-    ("classic:--os-accent-text", "classic:--os-bg", 4.5, "经典 强调文字/底色"),
-    ("classic:--os-accent-text", "classic:--os-panel", 4.5, "经典 强调文字/面板"),
-    ("classic:--os-on-accent", "classic:--os-accent", 4.5, "经典 强调钮文字/强调底"),
-    ("classic:--os-focus", "classic:--os-bg", 3.0, "经典 焦点描边/底色（非文本）"),
-    # 未来主题：同上。
-    ("future:--os-text", "future:--os-bg", 4.5, "未来 正文/底色"),
-    ("future:--os-text", "future:--os-panel", 4.5, "未来 正文/面板"),
-    ("future:--os-text", "future:--os-panel-2", 4.5, "未来 正文/面板2"),
-    ("future:--os-text-dim", "future:--os-bg", 4.5, "未来 次要文字/底色"),
-    ("future:--os-text-dim", "future:--os-panel", 4.5, "未来 次要文字/面板"),
-    ("future:--os-text-faint", "future:--os-bg", 4.5, "未来 弱化文字/底色"),
-    ("future:--os-text-faint", "future:--os-panel", 4.5, "未来 弱化文字/面板"),
-    ("future:--os-accent-text", "future:--os-bg", 4.5, "未来 强调文字/底色"),
-    ("future:--os-accent-text", "future:--os-panel", 4.5, "未来 强调文字/面板"),
-    ("future:--os-on-accent", "future:--os-accent", 4.5, "未来 强调钮文字/强调底"),
-    ("future:--os-focus", "future:--os-bg", 3.0, "未来 焦点描边/底色（非文本）"),
-]
+PAIRS = UI2_PAIRS + UI2_DARK_PAIRS
 
 #: 声明了但不作文字使用的色（只列出，不进门限）。
 NON_TEXT = [
     ("ui2:--line", "分隔线，非文本"),
     ("ui2:--border-strong", "强边框，非文本"),
-    ("tokens:--jarvis-accent", "仅作装饰/焦点底色，不作正文"),
-    ("tokens:--jarvis-glacier", "品牌标志冰川蓝，装饰"),
-    ("tokens:--jarvis-line", "分隔线，非文本"),
-    ("classic:--os-border", "边框，非文本"),
-    ("future:--os-border", "边框，非文本"),
 ]
 
 _VAR = re.compile(r"(--[\w-]+)\s*:\s*(#[0-9A-Fa-f]{3,6})\b")
@@ -149,11 +103,8 @@ def check(root: Path | None = None) -> dict:
     for source, rel, block, required in SOURCES:
         path = base / rel
         if not path.is_file():
-            if required:
-                raise SystemExit(
-                    f"a11y_contrast: ui2 主面缺席 {path}（唯一权威必查）")
-            surfaces[source] = False
-            continue
+            raise SystemExit(
+                f"a11y_contrast: ui2 主面缺席 {path}（唯一权威必查）")
         surfaces[source] = True
         for name, value in parse_vars(path, block).items():
             palette[f"{source}:{name}"] = value
@@ -161,12 +112,10 @@ def check(root: Path | None = None) -> dict:
                     "surfaces": surfaces}
     for fg_key, bg_key, minimum, label in PAIRS:
         source = fg_key.split(":", 1)[0]
-        if not surfaces.get(source):
-            continue  # 旧面整文件缺席：present-only 跳过，不计失败
         if fg_key not in palette or bg_key not in palette:
             raise SystemExit(
                 f"a11y_contrast: {label} 变量缺失 {fg_key}/{bg_key}"
-                "（在位残缺照报，不弱化）")
+                "（残缺照报，不弱化）")
         fg, bg = palette[fg_key], palette[bg_key]
         ratio = contrast(fg, bg)
         row = {"label": label, "fg": fg, "bg": bg,
@@ -192,9 +141,6 @@ def main(argv) -> int:
               f"= {row['ratio']:.2f} (min {row['min']})")
     for item in report["non_text"]:
         print(f"[info] {item['key']} = {item['value']}（{item['note']}）")
-    for source, present in report["surfaces"].items():
-        if not present:
-            print(f"[skip] 旧面 {source} 缺席（present-only，不挡 ui2）")
     if report["failures"]:
         print(f"对比度检查：{len(report['failures'])} 对未达标")
         return 1

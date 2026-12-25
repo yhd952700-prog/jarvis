@@ -4,6 +4,7 @@
 与点击时屏幕无绑定，窗口已变/目标已移仍照点；Guard 接受任意旧
 观察；agent-desktop click_ref 未先复核 ref 就直发 click。
 """
+import json
 import time
 
 import pytest
@@ -186,9 +187,19 @@ def _agent_backend(tmp_path, fail_on=()):
 
     def runner(argv, input=None, timeout=None):
         calls.append(list(argv))
-        if argv[1] in fail_on:
-            return _Proc('{"code": "STALE_REF"}', 1)
-        return _Proc('{"elements": [{}, {}]}')
+        cmd = argv[1]
+        if cmd in fail_on:
+            return _Proc(json.dumps(
+                {"version": "2.7", "ok": False, "command": cmd,
+                 "error": {"code": "STALE_REF", "message": "gone"}}), 1)
+        if cmd == "get":
+            data = {"property": "text", "ref": argv[2], "value": "OK"}
+        elif cmd == "snapshot":
+            data = {"snapshot_id": "snap", "ref_count": 2, "tree": {}}
+        else:
+            data = {"action": cmd}
+        return _Proc(json.dumps(
+            {"version": "2.7", "ok": True, "command": cmd, "data": data}))
 
     return AgentDesktopBackend(binary=str(binary), runner=runner), calls
 

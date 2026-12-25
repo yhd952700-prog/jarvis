@@ -143,3 +143,48 @@ test("validate_score / provider / set_baseline / space guard", () => {
     params: { space_id: "other" },
   }));
 });
+
+test("status/run/set_baseline: freshness + model binding fail closed", () => {
+  const base = {
+    must_pass: [true], baseline_kind: "dict", baseline_present: true,
+    baseline_score: num(0.9), last_kind: "dict",
+    last_score_is_none: false, last_score: num(0.95),
+    tolerance: num(0.02), last_blocked: false,
+    per_case: [{ must_pass: true, passed_true: true }],
+    reasons_kind: "list", reason_is_no_baseline: [],
+    last_run_age_seconds: num(3600), max_age_seconds: num(7 * 86400),
+    baseline_model_present: true, last_model_present: true,
+    models_match: true, expected_model_present: false,
+    expected_matches: false,
+  };
+  assert.equal(call("status", base).blocked, false);
+  const stale = call("status",
+    { ...base, last_run_age_seconds: num(8 * 86400) });
+  assert.equal(stale.blocked, true);
+  assert.equal(stale.integrity_code, "stale_last_run");
+  assert.equal(call("status",
+    { ...base, last_run_age_seconds: { kind: "other" } })
+    .integrity_code, "last_run_time_invalid");
+  assert.equal(call("status", { ...base, models_match: false })
+    .integrity_code, "model_mismatch");
+  assert.equal(call("status", {
+    ...base, expected_model_present: true, expected_matches: false,
+  }).integrity_code, "model_mismatch");
+  const rows = [{ value: num(1), weight: num(1), threshold: num(1),
+                  must_pass: true }];
+  const run = call("run", {
+    state: "ok", rows, baseline_kind: "dict", baseline_present: true,
+    baseline_score: num(0.9), tolerance: num(0.02),
+    failure_index: null, missing_indices: [],
+    baseline_model_present: true, last_model_present: true,
+    models_match: false,
+  });
+  assert.deepEqual(run.reason_codes, ["model_mismatch"]);
+  assert.equal(run.blocked, true);
+  assert.equal(run.eligible, false);
+  assert.deepEqual(call("set_baseline", {
+    eligible_is_true: true, score: num(0.9),
+    last_run_age_seconds: num(30 * 86400),
+    max_age_seconds: num(7 * 86400),
+  }), { ok: false });
+});

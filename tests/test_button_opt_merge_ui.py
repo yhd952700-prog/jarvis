@@ -75,7 +75,7 @@ def test_renames_disambiguate():
     assert '"刷新"' in HOST and "刷新任务与成果" not in HOST
     assert '["files","文件与成果"]' in HOST
     # W1 保险库整合：命令面板只留一条直达内页，保险库设置已删
-    assert '["保险库","vault","查看 / 让员工使用 / 锁定 / 新增 / 掩码导出"]' in HOST_ALL
+    assert '["保险库","vault","查看 / 申请使用 / 锁定 / 新增 / 掩码导出"]' in HOST_ALL
     assert "保险库设置" not in HOST_ALL and "保险库条目\",\"vault" not in HOST_ALL
     assert "后端保险库" not in HOST and "ownQuick" not in HOST
     assert 'id="appsGridBtn" aria-label="连接应用、聊天工具与技能" ' \

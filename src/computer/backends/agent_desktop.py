@@ -124,7 +124,15 @@ class AgentDesktopBackend:
 
     def _run_cli(self, args: Sequence[str],
                  stdin_text: Optional[str] = None) -> Dict[str, Any]:
-        """跑一条白名单 CLI 命令，解析 JSON stdout；超时杀进程如实失败。"""
+        """跑一条白名单 CLI 命令，解析上游 JSON 信封；超时杀进程如实失败。
+
+        上游契约（docs/json-output，合同 2.7）：每命令打印一个信封
+        {version, ok, command, data|error}，成功 ok=true 且 data 在位，
+        失败 ok=false + error.code（退出码 1/2）。形状不符（非 JSON、
+        非信封、ok 非 true、command 与所发命令不符、缺 data）一律
+        fail-closed，绝不凭退出码 0 当成功。返回 data（非对象 data
+        包成 {"result": data}）。
+        """
         binary = self._require_binary()
         argv: List[str] = [binary, *args, "--session", self._session]
         if any(str(a).strip().lower() in (
@@ -146,20 +154,47 @@ class AgentDesktopBackend:
                     "agent_desktop_timeout", "agent-desktop 命令超时已杀") from exc
             stdout, returncode = proc.stdout, proc.returncode
         try:
-            payload = json.loads(stdout or "{}")
+            payload = json.loads(stdout or "")
         except (ValueError, TypeError):
-            payload = {}
-        if returncode != 0:
-            code = str(payload.get("code") or payload.get("error")
-                       or f"exit_{returncode}")
+            payload = None
+        if not isinstance(payload, dict):
+            raise AutomationError(
+                "agent_desktop_bad_envelope",
+                "agent-desktop 输出不是 JSON 信封对象（fail-closed）")
+        error = payload.get("error")
+        error_code = ""
+        if isinstance(error, dict):
+            error_code = str(error.get("code") or "")
+        elif isinstance(error, str):
+            error_code = error
+        if returncode != 0 or payload.get("ok") is not True:
+            code = error_code or str(payload.get("code") or "") \
+                or f"exit_{returncode}"
             raise AutomationError(code, f"agent-desktop 失败：{code}")
-        return payload if isinstance(payload, dict) else {"result": payload}
+        if str(payload.get("command") or "") != str(args[0]):
+            raise AutomationError(
+                "agent_desktop_bad_envelope",
+                "agent-desktop 信封 command 与所发命令不符（fail-closed）")
+        if "data" not in payload:
+            raise AutomationError(
+                "agent_desktop_bad_envelope",
+                "agent-desktop 成功信封缺 data（fail-closed）")
+        data = payload["data"]
+        return data if isinstance(data, dict) else {"result": data}
 
     # ------------------------------------------------------------------ 看
     def observe(self, scope: TargetScope = TargetScope.SCREEN) -> Observation:
-        payload = self._run_cli(["snapshot"])
-        elements = payload.get("elements") or payload.get("nodes") or []
-        count = len(elements) if isinstance(elements, list) else 0
+        # snapshot data 带 ref_count/tree（不在顶层，见上游契约）；
+        # ref_count 形状不符即 fail-closed，不报假计数。
+        data = self._run_cli(["snapshot"])
+        ref_count = data.get("ref_count")
+        if not isinstance(ref_count, int) or isinstance(ref_count, bool) \
+                or ref_count < 0:
+            raise AutomationError(
+                "agent_desktop_bad_envelope",
+                "agent-desktop snapshot data.ref_count 形状不符"
+                "（fail-closed）")
+        count = ref_count
         with self._lock:
             self._revision += 1
             revision = self._revision
@@ -220,7 +255,10 @@ class AgentDesktopBackend:
             return "snapshot_taken"
         if action in ("find", "get"):
             ref = self._ref(request)
-            self._run_cli([action, ref])
+            if action == "get":
+                self._verify_ref(ref)
+            else:
+                self._run_cli([action, ref])
             return f"{action}_done"
         if action == "open":
             app = str(params.get("app") or request.target_ref or "").strip().lower()
@@ -232,6 +270,8 @@ class AgentDesktopBackend:
             return "app_opened"
         if action in ("focus", "close"):
             ref = self._ref(request)
+            # ref 写动作一律先 get 复核（含 focus/close），不只点击类。
+            self._verify_ref(ref)
             self._run_cli([action, ref])
             if action == "close":
                 self._focus = None
@@ -241,7 +281,7 @@ class AgentDesktopBackend:
             # 点击前验证（NOCA 门）：写动作前紧邻复核 ref 仍可解析——
             # 目标已消失/窗口已变时上游 get fail-closed，写命令绝不发出。
             # ref 是语义定位，元素移动后仍跟随元素本身，不按旧坐标点。
-            self._run_cli(["get", ref])
+            self._verify_ref(ref)
             if action == "click_ref":
                 self._run_cli(["click", ref])
                 return "click_applied"
@@ -257,6 +297,20 @@ class AgentDesktopBackend:
             self._run_cli(["type", ref, "--stdin"], stdin_text=text)
             return "type_applied"
         raise AutomationError("unsupported_action", action)
+
+    def _verify_ref(self, ref: str) -> None:
+        """写动作前 get 复核：上游 get 成功 data={property, ref, value}
+        （value 可为 null 但键必须在；旧形状 ref_id 亦认）。data.ref
+        必须正是所查 ref，形状任何不符都 fail-closed 不发写命令。"""
+        data = self._run_cli(["get", ref])
+        seen = data.get("ref") or data.get("ref_id")
+        if seen != ref or "value" not in data or (
+                "property" in data
+                and not isinstance(data["property"], str)):
+            raise AutomationError(
+                "ref_recheck_shape_mismatch",
+                "agent-desktop get 复核形状不符（fail-closed，不执行"
+                "写动作）")
 
     def _ref(self, request: ActionRequest) -> str:
         ref = str(request.params.get("ref") or request.target_ref or "").strip()

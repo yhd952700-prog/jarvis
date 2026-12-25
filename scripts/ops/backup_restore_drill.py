@@ -10,7 +10,7 @@
 口令经环境变量 JARVIS_BACKUP_PASSWORD 传入（默认演练口令，仅隔离数据）。
 """
 from __future__ import annotations
-import argparse, hashlib, json, os, shutil, signal, socket, sqlite3
+import argparse, hashlib, json, os, shutil, signal, sqlite3
 import subprocess, sys, tempfile, time, urllib.request, urllib.error
 from pathlib import Path
 

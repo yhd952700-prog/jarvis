@@ -499,7 +499,7 @@ def _recovery_local_handoff_impl(request: Request) -> Dict[str, Any]:
 
     只在两种情况下开放：①本机已有加密交接文件（旧明文迁移或上次未取走）；
     ②根账号确实没有恢复码。后者之外不重发，避免任何人作废用户手上有效的
-    恢复码（DoS）。重发有效码的正规入口是登录后的 ``/recovery/rotate``。
+    恢复码（DoS）。旧登录后重发口 ``/recovery/rotate`` 已于 legacy 批2 删除；补发走内核 ``rotate_recovery_code`` 与本机交接。
     """
     _require_loopback(request, message="恢复码只在本机交接：请在这台机器上重试。")
     # 回环不等于“本人”：同机其他 Windows 账户也能连 127.0.0.1。必须再验

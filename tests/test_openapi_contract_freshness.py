@@ -87,6 +87,37 @@ def test_key_order_is_not_drift():
     assert guard.compare_contracts(rt, cm)["schema_drift"] == []
 
 
+def _request_body_properties(committed, path):
+    """解析某路径 POST 请求体的属性名集合（跟随 anyOf/$ref 一层）。"""
+    schema = (
+        committed["paths"][path]["post"]["requestBody"]["content"]
+        ["application/json"]["schema"]
+    )
+    props = set()
+    for branch in schema.get("anyOf", [schema]):
+        ref = branch.get("$ref")
+        if ref:
+            branch = committed["components"]["schemas"][ref.rsplit("/", 1)[-1]]
+        props.update((branch.get("properties") or {}).keys())
+    return props
+
+
+def test_plans_decision_request_bodies_declare_fields_handlers_read():
+    """plans approve/reject 读 comment、cancel 读 reason：契约必须声明。
+
+    此前三处都是无类型 Dict 请求体（additionalProperties），verify 只比
+    runtime 与已提交快照、两边同为无类型时仍 PASS，字段缺口查不出来。
+    本测试钉住已提交契约里字段在位，防回退成无类型。
+    """
+    committed = yaml.safe_load((REPO / "openapi.yaml").read_text(encoding="utf-8"))
+    assert "comment" in _request_body_properties(
+        committed, "/v1/plans/{plan_id}/approve")
+    assert "comment" in _request_body_properties(
+        committed, "/v1/plans/{plan_id}/reject")
+    assert "reason" in _request_body_properties(
+        committed, "/v1/plans/{plan_id}/cancel")
+
+
 # ---- 端到端：真网关 + 真契约 ---------------------------------------------
 
 def _run_verify(tmp_path: Path, contract: Path | None = None) -> subprocess.CompletedProcess:

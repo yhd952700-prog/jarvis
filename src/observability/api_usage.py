@@ -10,8 +10,13 @@ Hughes 批准；本模块只计数，不删、不改任何路由行为。
   路由模板来自 scope["route"].path（如 /v1/a2a/notifications/{notice_id}），
   绝不记原始路径（内嵌 id/token）、query、请求/响应体、请求头原文、
   凭证、principal、IP。调用方类别由 UA 粗分类得出，UA 原文不落盘。
-* 只观察登记面：196 候选剩余组前缀（2026-12-20 五批删 126 ops
-  后余 72 ops：retain 50/deprecate 13/HOLD 2/前端在用恢复 7）与
+* 只观察登记面：196 候选剩余组前缀（2026-12-25 对账 integration
+  ab96c32a5 openapi.yaml：登记剩余 63 ops 中 38 在位，其中
+  deprecated 36 ops 全在 CANDIDATE_PREFIXES 内、selfmod 提案
+  列表/创建 2 ops 已转正式面不观察；另 selfmod 确认链 6 ops
+  同为正式面。25 ops 已由后续已批准清理删除、openapi 缺席。
+  非 196 的 deprecated op POST /v1/knowledge/query 不在本观察面，
+  登记于 docs/API196-DELETE-LIST-20261225.md 待另行处置）与
   legacy 面（B-01 /v1/spaces、B-17 /v1/team + /v1/employees；
   B-14 /v1/connection-center 已于 2026-12-23 删除撤登记）。
   其余请求零写入，标签空间有界（登记面路由数固定）。
@@ -54,12 +59,14 @@ from ..common.dual_engine_registry import (  # noqa: E402
     SIDECAR_CLIENT_VALUE,
 )
 
-#: 196 候选剩余组前缀（2026-12-20 五批删除后：commerce/fleet/
-#: resident-pump 三组已删净撤前缀，余组 retain/deprecate/HOLD 观察）。
+#: 196 候选剩余组前缀（2026-12-25 对账：a2b/distill/slack 三组
+#: ops 已删净、openapi 零在位，随 commerce/fleet/resident-pump
+#: 一并撤前缀；余五组 36 deprecated ops 全覆盖。守卫测试
+#: test_candidate_prefixes_cover_openapi_deprecated_ops 钉死
+#: 「每前缀至少一 op + deprecated 候选无一漏观察」，防再漂移）。
 CANDIDATE_PREFIXES: Tuple[str, ...] = (
-    "/v1/a2a", "/v1/a2b", "/v1/a3m", "/v1/a3s", "/v1/accounts",
-    "/v1/auth", "/v1/distill",
-    "/v1/slack",
+    "/v1/a2a", "/v1/a3m", "/v1/a3s", "/v1/accounts",
+    "/v1/auth",
 )
 
 #: legacy 面登记：前缀 -> (治理 ID, 唯一权威, 清除条件)。

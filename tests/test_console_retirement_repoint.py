@@ -233,14 +233,17 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     # frontend-source（package-frozen.ps1 两处 Invoke-PyGate）此前
     # 硬要求 console-src 目录且指纹基线只覆盖旧源码，ui2 作者源
     # 不在基线内——步8 删树后 ui2 齐全也挡发布、ui2 漂移无人门。
-    # 现 ui2 作者源必查指纹入基线，旧 console-src 在位才查
-    # （残缺照报）、缺席只标注跳过。
+    # 现 ui2 作者源必查指纹入基线；旧面 present-only 分支已于
+    # 2026-12-25 随旧树删除退役。
     freeze = (
         root / "scripts" / "release" / "freeze_checks.py"
     ).read_text(encoding="utf-8")
     assert 'UI2_SOURCE_DIRS: Tuple[str, ...] = ("ui2-clean", "frontend/src")' in freeze
     assert "def ui2_source_state(" in freeze
-    assert "旧 console-src 缺席（回滚面已退役），跳过旧源码基线比对" in freeze
+    # 2026-12-25 复核 A 片：旧树已删，present-only 源码分支退役，
+    # 冻结源码门只认 ui2 作者源（payload 旧包兼容另在
+    # check_frontend_payload）。
+    assert "console-src" not in freeze
     assert "找不到驾驶舱目录" not in freeze
     # 第二十三批片B 真缺口：桌面一键修复静态资源面此前只查旧
     # console——asset_state 只读 console/index.html 引用、
@@ -476,7 +479,7 @@ def test_step3_readability_audit_gates_ui2_not_legacy(
 def test_step3_freeze_frontend_source_gates_ui2_not_legacy(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """第二十二批片B：冻结前端源码门 ui2 必查、旧 console-src 在位才查。"""
+    """冻结前端源码门只认 ui2 作者源（旧面分支 2026-12-25 退役）。"""
     import importlib.util
 
     root = Path(__file__).resolve().parents[1]
@@ -490,39 +493,26 @@ def test_step3_freeze_frontend_source_gates_ui2_not_legacy(
     baseline = tmp_path / "baseline.json"
     monkeypatch.setenv("JARVIS_FREEZE_BASELINE", str(baseline))
 
-    def build(base: Path, *, ui2: bool, legacy: str | None) -> Path:
+    def build(base: Path, *, ui2: bool) -> Path:
         base.mkdir(parents=True)
         if ui2:
             _write_index(base, "ui2-clean/index.html")
             _write_index(base, "frontend/src/workbench/x.tsx")
-        if legacy is not None:
-            target = base / legacy
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("x", encoding="utf-8")
         return base
 
-    # 步8 落定态：旧 console-src 全缺席、ui2 齐全 -> 放行并可采集
-    # ui2 基线（修前硬失败 exit2，ui2 根本不入基线）。
-    absent = build(tmp_path / "a", ui2=True, legacy=None)
+    absent = build(tmp_path / "a", ui2=True)
     assert freeze.check_frontend_source(absent, None, capture=True) == 0
     captured = json.loads(baseline.read_text(encoding="utf-8"))
     assert captured["ui2_source_fingerprint"]
     assert captured["ui2_file_count"] == 2
+    assert "source_fingerprint" not in captured
     assert freeze.check_frontend_source(absent, None, capture=False) == 0
-    # ui2 作者源漂移 -> 基线比对硬失败，不许旧包缺席掩盖。
+    # ui2 作者源漂移 -> 基线比对硬失败。
     _write_index(absent, "ui2-clean/extra.html")
     assert freeze.check_frontend_source(absent, None, capture=False) == 2
-    # ui2 缺席、旧包在位 -> 硬失败（不许拿旧 console 顶替权威）。
-    legacy_only = build(tmp_path / "b", ui2=False, legacy="console-src/src/App.tsx")
+    # ui2 缺席 -> 硬失败（不许任何旧面顶替权威）。
+    legacy_only = build(tmp_path / "b", ui2=False)
     assert freeze.check_frontend_source(legacy_only, None, capture=False) == 2
-    # 旧包在位但残缺（目录在、无源码文件）-> 照报不弱化。
-    broken = build(tmp_path / "c", ui2=True, legacy="console-src/stray.txt")
-    assert freeze.check_frontend_source(broken, None, capture=False) == 2
-    # 双在位：旧基线指纹比对不变（基线旧指纹不符即失败）。
-    both = build(tmp_path / "d", ui2=True, legacy="console-src/src/App.tsx")
-    stale = dict(captured, source_fingerprint="0" * 64)
-    baseline.write_text(json.dumps(stale), encoding="utf-8")
-    assert freeze.check_frontend_source(both, None, capture=False) == 2
 
 
 def test_step3_cloud_bundle_gates_ui2_not_legacy(tmp_path: Path) -> None:
@@ -603,11 +593,7 @@ def test_step3_installed_copy_drift_gates_ui2_not_legacy(
 
 
 def test_step3_a11y_contrast_gates_ui2_not_legacy(tmp_path: Path) -> None:
-    """第二十四批片B：WCAG 对比度门 ui2 必查、旧 console 在位才查。
-
-    修前门只解析旧三面（tokens/classic/future），ui2 主面调色板
-    不在门内，且步1/8 删除落定后 ui2 齐全也 FileNotFound 红。
-    """
+    """WCAG 对比度门只认 ui2 两面（旧三面分支 2026-12-25 退役）。"""
     import importlib.util
 
     import pytest
@@ -622,42 +608,24 @@ def test_step3_a11y_contrast_gates_ui2_not_legacy(tmp_path: Path) -> None:
     ui2_html = (root / "ui2-clean" / "index.html").read_text(
         encoding="utf-8")
 
-    def build(base: Path, *, ui2: bool, legacy: str | None) -> Path:
+    def build(base: Path, *, ui2: bool) -> Path:
         base.mkdir(parents=True)
         if ui2:
             target = base / "ui2-clean" / "index.html"
             target.parent.mkdir(parents=True)
             target.write_text(ui2_html, encoding="utf-8")
-        if legacy is not None:
-            target = base / legacy
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(":root{--x:#000000}", encoding="utf-8")
         return base
 
-    # 步8 落定态：旧三面全缺席、ui2 齐全 -> 放行且 ui2 对全查。
-    # fe26 片B 核销：深色合并（a1642a97）新增 ui2dark 必查面，
-    # 守卫同步登记（面数与对数只增不减，非弱化）。
-    absent = build(tmp_path / "a", ui2=True, legacy=None)
+    absent = build(tmp_path / "a", ui2=True)
     report = a11y.check(absent)
     assert report["failures"] == []
-    assert report["surfaces"] == {
-        "ui2": True, "ui2dark": True,
-        "tokens": False, "classic": False, "future": False}
+    assert report["surfaces"] == {"ui2": True, "ui2dark": True}
     assert len(report["pairs"]) == 2 * len(a11y.UI2_PAIRS) >= 38
-    # ui2 缺席、旧面在位 -> fail-closed，不许旧 console 顶替权威。
-    legacy_only = build(
-        tmp_path / "b", ui2=False,
-        legacy="console-src/src/styles/tokens.css")
+    # ui2 缺席 -> fail-closed。
     with pytest.raises(SystemExit):
-        a11y.check(legacy_only)
-    # 旧面在位但残缺（变量块在、声明变量缺）-> 照报不弱化。
-    broken = build(
-        tmp_path / "c", ui2=True,
-        legacy="console-src/src/styles/tokens.css")
-    with pytest.raises(SystemExit):
-        a11y.check(broken)
-    # ui2 调色板漂移至不达标 -> 失败行报出，不被旧面缺席掩盖。
-    drifted = build(tmp_path / "d", ui2=True, legacy=None)
+        a11y.check(build(tmp_path / "b", ui2=False))
+    # ui2 调色板漂移至不达标 -> 失败行报出。
+    drifted = build(tmp_path / "d", ui2=True)
     target = drifted / "ui2-clean" / "index.html"
     target.write_text(
         ui2_html.replace("--ink:#26231c", "--ink:#f4efe4", 1),
@@ -667,13 +635,7 @@ def test_step3_a11y_contrast_gates_ui2_not_legacy(tmp_path: Path) -> None:
 
 
 def test_step3_i18n_coverage_gates_ui2_not_legacy(tmp_path: Path) -> None:
-    """第二十五批片B：i18n 覆盖门 ui2 必查、旧 console 在位才查。
-
-    修前门只读旧面 jarvis-i18n.js + console-src 核心文件，ui2 主面
-    不在门内，且步1/8 删除落定后 ui2 齐全也 FileNotFound 红（pytest
-    门）。ui2 English 未立项：CJK 字面量只盘点登记未覆盖基线，
-    不冒充已覆盖。
-    """
+    """i18n 覆盖门只认 ui2（旧面分支 2026-12-25 退役）。"""
     import importlib.util
 
     import pytest
@@ -684,51 +646,26 @@ def test_step3_i18n_coverage_gates_ui2_not_legacy(tmp_path: Path) -> None:
     assert spec is not None and spec.loader is not None
     cov = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cov)
+    assert not hasattr(cov, "CORE_FILES")
 
-    def build(base: Path, *, ui2: bool, legacy: str | None) -> Path:
+    def build(base: Path, *, ui2: bool) -> Path:
         base.mkdir(parents=True)
         if ui2:
             target = base / "ui2-clean" / "index.html"
             target.parent.mkdir(parents=True)
             target.write_text('<div>工作台</div>', encoding="utf-8")
-            # ci-i: en dictionary is a required ui2 surface now.
             en = base / "frontend/src/workbench/locales/en.json"
             en.parent.mkdir(parents=True)
             en.write_text('{"工作台": "Workbench"}', encoding="utf-8")
-        if legacy == "broken":
-            target = base / cov.CORE_FILES[0]
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text('"工作台"', encoding="utf-8")
-        elif legacy == "full":
-            js = base / "console" / "theme" / "jarvis-i18n.js"
-            js.parent.mkdir(parents=True)
-            js.write_text(
-                'var DICT = {\n  "工作台": "Workbench"\n  };\n'
-                'var FRAGMENTS = {\n  "x": "y"\n  };\n'
-                'var PATTERNS = [\n  ];\n', encoding="utf-8")
-            for rel in cov.CORE_FILES:
-                target = base / rel
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text('"未覆盖词"', encoding="utf-8")
         return base
 
-    # 步8 落定态：旧面全缺席、ui2 齐全 -> 放行，盘点如实登记。
-    report = cov.check(build(tmp_path / "a", ui2=True, legacy=None))
-    assert report["surfaces"] == {"ui2": True, "legacy": False}
-    assert report["checked_files"] == []
+    report = cov.check(build(tmp_path / "a", ui2=True))
+    assert report["surfaces"] == {"ui2": True}
     assert report["ui2_cjk_literals"] >= 1
-    assert report["missing_static"] == {}
-    # ui2 缺席、旧面在位 -> fail-closed，不许旧 console 顶替权威。
+    assert report["ui2_missing_static"] == []
+    # ui2 缺席 -> fail-closed。
     with pytest.raises(SystemExit):
-        cov.check(build(tmp_path / "b", ui2=False, legacy="broken"))
-    # 旧面在位但残缺（核心文件在、jarvis-i18n.js 缺）-> 照报。
-    with pytest.raises((SystemExit, FileNotFoundError)):
-        cov.check(build(tmp_path / "c", ui2=True, legacy="broken"))
-    # 旧面齐全在位：未覆盖静态串照报，不被 ui2 盘点掩盖。
-    report = cov.check(build(tmp_path / "d", ui2=True, legacy="full"))
-    assert report["surfaces"]["legacy"] is True
-    assert len(report["checked_files"]) == len(cov.CORE_FILES)
-    assert report["missing_static"], report
+        cov.check(build(tmp_path / "b", ui2=False))
 
 
 def test_mascot_png_no_longer_depends_on_legacy_console_tree() -> None:
@@ -935,13 +872,12 @@ def test_step5_selfmod_surface_repointed_to_frontend() -> None:
 
 
 def test_step3_docs_ui_terms_gate_ui2_not_legacy(tmp_path: Path) -> None:
-    """第二十六批片B 步3：文档↔UI 名词门 ui2 必查、旧面在位才查。
+    """文档↔UI 名词门只认 ui2 作者源（旧面分支 2026-12-25 退役）。
 
-    修前门只读 console-src/src（且恢复码等 3 词只在 theme 面、
-    全树亦红），ui2 主面不在门内，步1/8 删除落定后 ui2 齐全也
-    报目录为空。现 ui2 作者源必查 fail-closed，旧面 present-only
-    （src + theme），6 个 legacy-only 词登记漂移：删树后逐词报
-    文档词表须同步，不静默放行。
+    ui2 作者源 = ui2-clean/index.html + frontend/src islands。
+    原 4 个 legacy-only 词（我的员工/恢复码/下载恢复材料/
+    成员与权限）已于 2026-12-25 文档漂移轮同步：文档改教 ui2
+    实有入口，登记清零，旧词教学由 BANNED_TERMS 防回归。
     """
     import importlib.util
 
@@ -952,47 +888,49 @@ def test_step3_docs_ui_terms_gate_ui2_not_legacy(tmp_path: Path) -> None:
     gate = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gate)
 
-    ui2_terms = [t for t in gate.REQUIRED_UI_TERMS
-                 if t not in gate.LEGACY_ONLY_UI_TERMS]
-    assert len(ui2_terms) == 4 and len(gate.LEGACY_ONLY_UI_TERMS) == 6
+    assert gate.LEGACY_ONLY_UI_TERMS == frozenset()
+    assert len(gate.REQUIRED_UI_TERMS) == 10
+    for phrase in ("我的员工", "下载恢复材料", "成员与权限", "恢复码页"):
+        assert phrase in gate.BANNED_TERMS, phrase
 
-    def build(base: Path, *, ui2: bool, legacy: str | None) -> Path:
+    def build(base: Path, *, ui2: bool, islands: bool = False) -> Path:
         base.mkdir(parents=True)
         if ui2:
             target = base / "ui2-clean" / "index.html"
             target.parent.mkdir(parents=True)
-            target.write_text(" ".join(ui2_terms), encoding="utf-8")
-        if legacy == "broken":
-            target = base / "console-src" / "src" / "App.tsx"
-            target.parent.mkdir(parents=True)
-            target.write_text("总览", encoding="utf-8")
-        elif legacy == "full":
-            target = base / "console-src" / "src" / "App.tsx"
-            target.parent.mkdir(parents=True)
             target.write_text(
                 " ".join(gate.REQUIRED_UI_TERMS), encoding="utf-8")
+        if islands:
+            target = (base / "frontend/src/workbench"
+                      / "settings-island.tsx")
+            target.parent.mkdir(parents=True)
+            target.write_text("系统设置 模型管理", encoding="utf-8")
         return base
 
-    # 步8 落定态：旧面全缺席、ui2 齐全 -> 只报 6 个登记漂移词，
-    # 不报目录为空、不崩。
+    # 同步后：10 词全在 ui2 作者源 -> 零失败。
     failures, _union = gate.ui_term_failures(
-        build(tmp_path / "a", ui2=True, legacy=None))
-    assert len(failures) == 6, failures
-    assert all("文档词表须同步" in f for f in failures)
-    # ui2 缺席、旧面齐全 -> fail-closed，旧 console 不顶替权威。
+        build(tmp_path / "a", ui2=True))
+    assert failures == [], failures
+    # islands 作者源并入核查面同样全过。
     failures, _union = gate.ui_term_failures(
-        build(tmp_path / "b", ui2=False, legacy="full"))
+        build(tmp_path / "c", ui2=True, islands=True))
+    assert failures == [], failures
+    # ui2 缺席 -> fail-closed。
+    failures, _union = gate.ui_term_failures(
+        build(tmp_path / "b", ui2=False))
     assert any("ui2 作者源缺失" in f for f in failures)
-    # 旧面在位但残缺 -> 照报缺词，不被 ui2 掩盖。
+    # 漂移登记机制仍活：登记一词且 ui2 无此词 -> 报须同步；
+    # ui2 有此词 -> 报登记过期。不静默放行。
+    gate.LEGACY_ONLY_UI_TERMS = frozenset({gate.REQUIRED_UI_TERMS[0]})
     failures, _union = gate.ui_term_failures(
-        build(tmp_path / "c", ui2=True, legacy="broken"))
-    assert len(failures) == 6, failures
-    assert all("界面名词在前端找不到" in f for f in failures)
-    # 双面齐全 -> 全过。
-    failures, union = gate.ui_term_failures(
-        build(tmp_path / "d", ui2=True, legacy="full"))
-    assert failures == []
-    assert all(t in union for t in gate.REQUIRED_UI_TERMS)
+        build(tmp_path / "d", ui2=True))
+    assert len(failures) == 1 and "登记过期" in failures[0], failures
+    empty = tmp_path / "e"
+    (empty / "ui2-clean").mkdir(parents=True)
+    (empty / "ui2-clean" / "index.html").write_text(
+        " ".join(gate.REQUIRED_UI_TERMS[1:]), encoding="utf-8")
+    failures, _union = gate.ui_term_failures(empty)
+    assert len(failures) == 1 and "文档词表须同步" in failures[0], failures
 
 
 def test_step6_brand_gate_ui2_not_legacy(tmp_path: Path, monkeypatch) -> None:

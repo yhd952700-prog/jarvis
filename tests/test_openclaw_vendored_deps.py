@@ -112,3 +112,83 @@ def test_payload_gate_green_and_red_on_drift(tmp_path):
         'import { Type } from "typebox";\n', encoding="utf-8")
     problems = gate.vendored_deps_problems(fake)
     assert any("bare" in p for p in problems), problems
+
+
+def test_vendored_package_exports_and_runtime_imports_resolve():
+    """Jarvis equivalent of upstream package-exports (residual B).
+
+    Upstream normalization-core/package-exports.test.ts asserts the
+    monorepo dist build layout and is registered not-applicable
+    (vendor form is src-direct, no dist). The behaviour that
+    matters here is the inverse: every workspace package.json
+    exports/main/types target exists under src/ (never dist/), and
+    every runtime (non type-only) relative import in the vendored
+    cores resolves. This gate would have caught the missing
+    agent-core harness/env/kill-tree.ts, which broke the
+    @openclaw/agent-core "." entry while subpath smoke stayed
+    green (fixed 2026-12-25, residual slice B).
+    """
+    import posixpath
+    import re
+
+    cores = TS_RUNTIME / "vendor/openclaw"
+    problems = []
+    for pkg in ("agent-core", "llm-core", "normalization-core", "ai"):
+        root = cores / pkg
+        manifest = json.loads(
+            (root / "package.json").read_text(encoding="utf-8"))
+        targets = []
+
+        def walk(value, where, out):
+            if isinstance(value, str):
+                out.append((where, value))
+            elif isinstance(value, dict):
+                for key, item in value.items():
+                    walk(item, f"{where}/{key}", out)
+
+        walk(manifest.get("exports") or {}, "exports", targets)
+        for key in ("main", "types"):
+            if isinstance(manifest.get(key), str):
+                targets.append((key, manifest[key]))
+        assert targets, pkg
+        for where, target in targets:
+            if not target.startswith("./"):
+                problems.append(f"{pkg} {where} not relative: {target}")
+                continue
+            if "/dist/" in target or target.startswith("./dist/"):
+                problems.append(
+                    f"{pkg} {where} points at dist (vendor form is "
+                    f"src-direct): {target}")
+            if not (root / target[2:]).is_file():
+                problems.append(
+                    f"{pkg} {where} target missing: {target}")
+
+    # Runtime relative imports in vendored core sources (tests and
+    # test-support excluded: the four registered not-applicable
+    # suites import provider/gateway/session code deliberately not
+    # vendored). Type-only imports are erasable and excluded --
+    # e.g. ai/src/provider-options.ts type-imports the provider
+    # layer; that type face stays a registered gap, not a runtime
+    # break.
+    statement = re.compile(
+        r"(?:^|\n)\s*(import|export)\s+(type\s+)?[^;\"']*?"
+        r"from\s*[\"'](\.[^\"']+)[\"']"
+        r"|(?:^|\n)\s*import\s*[\"'](\.[^\"']+)[\"']"
+        r"|import\s*\(\s*[\"'](\.[^\"']+)[\"']\s*\)",
+        re.DOTALL)
+    for path in sorted(cores.rglob("*.ts")):
+        if ".test." in path.name or ".test-support." in path.name:
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for match in statement.finditer(text):
+            if match.group(2):  # import type / export type: erasable
+                continue
+            spec = match.group(3) or match.group(4) or match.group(5)
+            rel = posixpath.normpath(posixpath.join(
+                path.parent.relative_to(cores).as_posix(), spec))
+            candidates = [rel, rel + ".ts", rel + "/index.ts"]
+            if not any((cores / c).is_file() for c in candidates):
+                problems.append(
+                    f"unresolved runtime import {spec!r} in "
+                    f"{path.relative_to(cores).as_posix()}")
+    assert problems == []

@@ -277,12 +277,37 @@ function statusVerdict(params: Obj): Record<string, unknown> {
     const r = asObj(row);
     return r.must_pass === true && r.passed_true !== true;
   }).length;
+  // Freshness + model binding (2026-12-25 residual ④): an old
+  // passed run must not gate forever, and a pass recorded for a
+  // different model than the baseline (or than the caller's
+  // expected current model) is not a pass for this model.
+  // Facts are optional for legacy callers; the Python adapter
+  // always sends them (age/max-age numeric facts, model
+  // presence/match booleans -- model names never cross IPC).
+  const maxAge = numericValue(params.max_age_seconds);
+  let freshness: string | null = null;
+  if (maxAge !== null && baselinePresent && lastPresent) {
+    const age = numericValue(params.last_run_age_seconds);
+    if (age === null || Number.isNaN(age) || age < -300) {
+      freshness = "last_run_time_invalid";
+    } else if (age > maxAge) {
+      freshness = "stale_last_run";
+    }
+  }
+  let modelBinding: string | null = null;
+  if (lastPresent && params.baseline_model_present === true
+      && params.models_match !== true) {
+    modelBinding = "model_mismatch";
+  } else if (params.expected_model_present === true
+      && params.expected_matches !== true) {
+    modelBinding = "model_mismatch";
+  }
   const integrity = baselineInvalid ? "baseline_invalid"
     : lastScoreInvalid ? "last_score_invalid"
     : params.last_blocked === true ? "last_blocked"
     : mustFailed > 0 ? "must_pass_failed"
     : regressed ? "regression"
-    : null;
+    : freshness ?? modelBinding;
   const blocked = baseline === null || !lastPresent
     || params.last_score_is_none === true || liveReasons > 0
     || integrity !== null;
@@ -378,12 +403,23 @@ function runVerdict(params: Obj): Record<string, unknown> {
   if (baseline === null && !baselinePresent && score !== null) {
     reasonCodes.push("no_baseline");
   }
+  // Model binding: a run by a different model than the
+  // baseline's model (or with no model recorded against a
+  // model baseline) never reads as a pass for the baseline
+  // model, however high it scores. Bootstrap (no baseline
+  // model yet) is unaffected: that run becomes the baseline.
+  const modelMismatch = baselinePresent
+    && params.baseline_model_present === true
+    && params.models_match !== true;
+  if (modelMismatch && score !== null) {
+    reasonCodes.push("model_mismatch");
+  }
   return {
     score: encodeNumeric(score),
     baseline_score: encodeNumeric(baselineInvalid ? null : baseline),
     blocked: reasonCodes.length > 0,
     eligible: score !== null && mustFailed.length === 0
-      && !regressed && !baselineInvalid,
+      && !regressed && !baselineInvalid && !modelMismatch,
     passed,
     must_failed_indices: mustFailed,
     reason_codes: reasonCodes,
@@ -445,12 +481,20 @@ export function dispatchGoldenRegression(
       if (params.last_kind === "other") {
         fail("attribute_error", "last run row is not a mapping");
       }
+      // A stale run must not become the baseline either: when
+      // freshness facts are supplied, the run's age must be a
+      // valid number within the max age (same -300s skew).
+      const maxAge = numericValue(params.max_age_seconds);
+      const age = numericValue(params.last_run_age_seconds);
+      const fresh = maxAge === null
+        || (age !== null && !Number.isNaN(age)
+          && age >= -300 && age <= maxAge);
       return {
         // Strict: eligible must be literal true and the score a
         // finite [0,1] non-bool number; a truthy string or an
         // out-of-range score must never write a baseline.
         ok: params.eligible_is_true === true
-          && scoreValid(params.score),
+          && scoreValid(params.score) && fresh,
       };
     case "provider":
       return {

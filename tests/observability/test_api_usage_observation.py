@@ -32,6 +32,10 @@ def test_classify_candidate_and_legacy_boundaries():
     assert classify_template("/v1/models/{model_id}") is None  # B23 deleted
     assert classify_template("/api/v2/model-hub/catalog/{model_id}") is None
     assert classify_template("/v1/connection-center/x") is None  # B-14 deleted 2026-12-23
+    # api196 B片复核 2026-12-25：a2b router 已空、slack 入站已删，
+    # 两组删净撤观察前缀。
+    assert classify_template("/v1/a2b/delegate") is None
+    assert classify_template("/v1/slack/events") is None
     assert classify_template("/v1/team/members")["id"] == "B-17"
     assert classify_template("/v1/employees")["id"] == "B-17"
     # 前缀边界：model-hub 是权威面，不误计 legacy；chat 非登记面。
@@ -200,6 +204,44 @@ def test_start_observation_fail_open(tmp_path):
     store = ApiUsageStore(str(blocker / "usage.db"))
     assert store.start() is False
     assert store._dropped == 1
+
+
+def test_candidate_prefixes_cover_openapi_deprecated_ops():
+    # 2026-12-25 C 片对账守卫：openapi.yaml deprecated ops 除非 196 的
+    # POST /v1/knowledge/query 外，必须全被 CANDIDATE_PREFIXES 观察；
+    # 每条前缀至少对应一在位 op（a2b/distill/slack 删净后撤前缀，
+    # 防死前缀与漏观察再漂移）；selfmod 正式面不进观察。
+    from pathlib import Path
+
+    import yaml
+
+    from src.observability.api_usage import CANDIDATE_PREFIXES
+
+    repo = Path(__file__).resolve().parents[2]
+    doc = yaml.safe_load((repo / "openapi.yaml").read_text(encoding="utf-8"))
+    methods = {"get", "post", "put", "patch", "delete"}
+    ops = {
+        (m.upper(), p): bool(op.get("deprecated"))
+        for p, item in (doc.get("paths") or {}).items()
+        if isinstance(item, dict)
+        for m, op in item.items()
+        if m in methods and isinstance(op, dict)
+    }
+    non_candidate_deprecated = {("POST", "/v1/knowledge/query")}
+    deprecated = {x for x, d in ops.items() if d}
+    assert deprecated - non_candidate_deprecated, "deprecated 面不应为空"
+    for method, path in sorted(deprecated - non_candidate_deprecated):
+        info = classify_template(path)
+        assert info is not None and info["group"] == "candidate196", (
+            method, path)
+    for prefix in CANDIDATE_PREFIXES:
+        assert any(
+            p == prefix or p.startswith(prefix + "/") for _, p in ops
+        ), f"死前缀 {prefix}：组内 ops 已删净须撤登记"
+    assert classify_template("/v1/selfmod/proposals") is None
+    assert classify_template("/v1/a2b/delegate") is None
+    assert classify_template("/v1/distill/examples") is None
+    assert classify_template("/v1/slack/events") is None
 
 
 def test_deletion_gate_wording_accelerated(tmp_path):

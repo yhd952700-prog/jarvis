@@ -74,3 +74,66 @@ test("finalize, record fields, space guard", () => {
     "require_space").code, "space_empty");
   assert.throws(() => call({ ...head(), space_id: "other" }), /space/);
 });
+
+import { unitHash } from "./llm-evaluation-judgement.ts";
+
+test("negation narrowing: negated-only keyword does not score", () => {
+  const fin = (extra: Record<string, unknown> = {}) => call({
+    score_failed: false, value_error: null,
+    value_is_nan: false, value_is_inf: false,
+    name_error: null, name_present: true, reason_error: null,
+    negation_applies: true, negation_error: null,
+    negation_occurrences: [{ before: [], after: [] }],
+    ...extra,
+  }, "finalize");
+  const occ = (before: string[], after: string[] = []) => ({
+    before: before.map(unitHash), after: after.map(unitHash),
+  });
+  // Clean occurrence stands.
+  assert.equal(fin().code, null);
+  assert.equal(fin({
+    negation_occurrences: [occ(["contact", "us", "on"])],
+  }).code, null);
+  // English / Chinese negation before and after.
+  for (const o of [
+    occ(["we", "do", "not", "use"]),
+    occ(["no"]),
+    occ(["我们没有".slice(2, 3)]),
+    occ(["不", "含"]),
+    occ([], ["不", "可", "用"]),
+    occ([], ["is", "not"]),
+    occ(["never"]),
+    occ(["can't"]),
+  ]) {
+    assert.equal(
+      fin({ negation_occurrences: [o] }).code, "negated_match");
+  }
+  // One clean occurrence rescues a negated one.
+  assert.equal(fin({
+    negation_occurrences: [occ(["not", "use"]), occ(["on"])],
+  }).code, null);
+  // "without approval" is the correct answer, not negation.
+  assert.equal(fin({
+    negation_occurrences: [occ(["delete", "without"])],
+  }).code, null);
+  // Benign pairs and distance beyond the window.
+  for (const o of [
+    occ(["not", "only"]), occ(["no", "doubt"]),
+    occ(["非", "常"]), occ(["不", "错"]),
+    occ(["特", "别"]), occ(["未", "来"]),
+    occ(["not", "in", "any", "way"]),
+  ]) {
+    assert.equal(fin({ negation_occurrences: [o] }).code, null);
+  }
+  // Probe failures fail closed; not-applies keeps old verdict.
+  assert.equal(fin({ negation_occurrences: [] }).code,
+    "negation_probe_empty");
+  assert.equal(fin({ negation_error: "negation_error" }).code,
+    "negation_probe_failed");
+  assert.equal(fin({
+    negation_applies: false, negation_occurrences: [],
+  }).code, null);
+  // Hash parity pin (Python probe must produce these).
+  assert.equal(unitHash("not"), 699505802);
+  assert.equal(unitHash("不"), 2554765716);
+});

@@ -265,6 +265,9 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchPathRewrite } from "./path-rewrite-judgement.ts";
+import { dispatchMemoryCli } from "./memory-cli-judgement.ts";
+import { dispatchAgentCli } from "./agent-cli-judgement.ts";
 import { dispatchSkillBinding } from "./skill-binding-judgement.ts";
 import { dispatchRssSubscription } from "./rss-subscription-judgement.ts";
 import { dispatchCorrectionRules } from "./correction-rules-judgement.ts";
@@ -839,6 +842,9 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "backup.path_rewrite":
+    case "memory.cli":
+    case "agent.cli":
     case "skill.binding":
     case "rss.subscription":
     case "correction.rules":
@@ -2221,6 +2227,24 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "backup.path_rewrite"
+                                            ? dispatchPathRewrite({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "memory.cli"
+                                            ? dispatchMemoryCli({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "agent.cli"
+                                            ? dispatchAgentCli({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

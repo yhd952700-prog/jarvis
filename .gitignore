@@ -12,6 +12,11 @@ __pycache__/
 .venv/
 venv/
 env/
+# Vendored OpenClaw source dir literally named env/ (not a venv):
+# unanchored env/ above silently swallowed harness/env/kill-tree.ts
+# from the vendor commit, breaking the agent-core index export.
+!src/integrations/openclaw/ts_runtime/vendor/openclaw/agent-core/src/harness/env/
+!src/integrations/openclaw/ts_runtime/vendor/openclaw/agent-core/src/harness/env/kill-tree.ts
 
 # ===== 路径错误创建的目录（Definition Lock OD-005） =====
 D:Jarvis-AI-OSsrc*/

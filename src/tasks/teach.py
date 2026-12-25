@@ -262,7 +262,8 @@ _KIND_LABELS = {
 
 # 含键入文本 / 浏览器导航的步骤风险标 medium 并要求审批（首跑必审之外，
 # 步骤级口径与 validate_plan_steps 的 approval_required 对齐）。
-_RISKY_KINDS = {"key_text", "browser_type", "browser_navigate"}
+_RISKY_KINDS = {"key_press", "key_text", "browser_type",
+                "browser_navigate"}
 
 
 def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -357,16 +358,25 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "approval_required": False, "source_events": seqs,
             })
         elif step_kind == "key":
-            key = str(params.get("key") or "")
-            risky = bool(step["risky"])
+            # controller 实际发出的形态是 params={"keys": [...]}；
+            # 旧读法只看单数 key，Enter 等键读成无名步。键盘执行
+            # 已入审批必批（guard.APPROVAL_REQUIRED_KINDS），回放
+            # 步一律 approval_required + keyboard_step 标记，
+            # 不再只对 enter/delete/backspace 要求审批。
+            raw_keys = params.get("keys")
+            if isinstance(raw_keys, (list, tuple)):
+                key = "+".join(str(k) for k in raw_keys if str(k))
+            else:
+                key = str(params.get("key") or "")
             steps.append({
                 "title": f"按键：{key}" if key else "按键",
                 "what": f"按下 {key}" if key else "按下一个键",
                 "assignee": "captain", "tool": "desktop",
-                "risk": "medium" if risky else "low",
+                "risk": "medium",
                 "expected_impact": "", "targets": [],
                 "reversible": True, "rollback_note": "",
-                "approval_required": risky, "source_events": seqs,
+                "approval_required": True, "keyboard_step": True,
+                "source_events": seqs,
             })
         elif step_kind == "scroll":
             steps.append({
@@ -419,15 +429,19 @@ def _carry_step_extras(validated: List[Dict[str, Any]],
                        originals: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """validate_plan_steps 只保留固定字段，会丢掉步骤扩展位；按位回填。
 
-    回填 source_events（回溯）与 needs_manual_input（键入步标记）；
-    凡 needs_manual_input 的步，approval_required 强制 True——校验
-    归一或外部改步都不许把键入步的审批摘掉。
+    回填 source_events（回溯）、needs_manual_input（键入步标记）与
+    keyboard_step（按键步标记）；凡带后两类标记的步，
+    approval_required 强制 True——校验归一或外部改步都不许把
+    键盘步的审批摘掉（回放执行必批）。
     """
     for step, original in zip(validated, originals):
         if "source_events" in original:
             step["source_events"] = original.get("source_events", [])
         if original.get("needs_manual_input"):
             step["needs_manual_input"] = True
+            step["approval_required"] = True
+        if original.get("keyboard_step"):
+            step["keyboard_step"] = True
             step["approval_required"] = True
     return validated
 
@@ -870,12 +884,17 @@ class TeachService:
         if steps is not None:
             new_steps = list(steps)
             validated = _carry_step_extras(validate_plan_steps(new_steps), new_steps)
-            # 键入步的 needs_manual_input / approval_required 不许被
+            # 键盘步（键入/按键）的标记与 approval_required 不许被
             # PATCH 摘掉：既有草案中标记过的步按位强制回填。
             old_steps = draft.get("steps") or []
             for idx, old in enumerate(old_steps):
-                if idx < len(validated) and old.get("needs_manual_input"):
+                if idx >= len(validated):
+                    continue
+                if old.get("needs_manual_input"):
                     validated[idx]["needs_manual_input"] = True
+                    validated[idx]["approval_required"] = True
+                if old.get("keyboard_step"):
+                    validated[idx]["keyboard_step"] = True
                     validated[idx]["approval_required"] = True
             fields["steps_json"] = _dumps(validated)
         if correction_note is not None:

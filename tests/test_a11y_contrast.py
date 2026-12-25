@@ -2,8 +2,9 @@
 
 Runs the same check as ``scripts/a11y_contrast.py``: ui2 (sole frontend
 authority) declared text pairs must meet WCAG 2.1 AA (4.5:1 normal text,
-3:1 focus indicator) fail-closed; legacy console palettes are checked
-present-only while they remain. Fails with the failing pairs.
+3:1 focus indicator) fail-closed; legacy console palettes were
+deleted 2026-12-24 and their present-only branch retired
+2026-12-25. Fails with the failing pairs.
 """
 import importlib.util
 import sys

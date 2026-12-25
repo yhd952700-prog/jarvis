@@ -80,6 +80,10 @@ CRITICAL_WRITE_EXACT = frozenset(
 SHEDDABLE_PREFIXES = (
     "/v1/accounts/backup/export",
     "/v1/accounts/backup/import",
+    # owner 新面与旧 accounts 面同一 handler 双挂（api196 B片复核
+    # 2026-12-25）：降载分类须等价，迁新面的调用方不丢 shedding。
+    "/v1/owner/backup/export",
+    "/v1/owner/backup/import",
     "/v1/audit/",
     "/v1/usage/",
     "/v1/scheduler/",

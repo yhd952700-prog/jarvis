@@ -44,7 +44,8 @@ export type ModalSnap =
       ownPick: OwnPickSnapshot }
   | { kind: "vault-reveal"; title: string;
       rows: { label: string; value: string }[] }
-  | { kind: "vault-use"; employees: { id: string; name: string }[] }
+  | { kind: "vault-use"; label: string;
+      employees: { id: string; name: string }[] }
   | { kind: "log"; title: string; emptyText: string;
       steps: { title: string; sub: string }[] };
 
@@ -404,8 +405,9 @@ function VaultUseModal({ snap, bridge }:
   const [purpose, setPurpose] = useState("");
   const { err, busy, run } = useSubmit();
   return (<>
-    <h3>使用保险库条目</h3>
+    <h3>申请使用保险库条目</h3>
     <p className="sub jc-modal-sub">将生成保留边界审批，你批准后员工下次使用时一次性放行，明文不经浏览器。</p>
+    {snap.label ? <p className="sub jc-modal-sub">条目：{snap.label}</p> : null}
     {!snap.employees.length
       ? <p className="jc-empty-line">先创建一位员工，再申请使用这条凭据。</p> : null}
     <label>员工
@@ -481,7 +483,7 @@ const MODAL_LABEL: Record<ModalSnap["kind"], string> = {
   confirm: "确认", dispatch: "派任务", "space-create": "创建空间",
   "draft-create": "创建员工", "staged-confirm": "确认创建",
   "staged-result": "创建结果", "vault-form": "保险库条目",
-  "vault-reveal": "查看保险库条目", "vault-use": "使用保险库条目",
+  "vault-reveal": "查看保险库条目", "vault-use": "申请使用保险库条目",
   log: "记录",
 };
 function ModalView({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {

@@ -222,3 +222,106 @@ rerun, 9.5s -- load flake, bound kept at upstream semantics).
 are not wiring prerequisites. Remaining acceptance: true provider
 stream (Hughes Model Hub Key decision), Windows real machine,
 pinned Node 24.24.0, CI full tree.
+
+## Residual slice A (2026-12-25): sidecar payload feasibility + callback adapter
+
+Payload migration measured, not assumed. Import closure from the
+agent-loop entry: **739 files / 1.15 MiB** (53 `.ts` + 686 typebox
+`.mjs`); `agent` entry 741 files; whole vendor tree 1662 files /
+2.77 MiB. Size is not the blocker; the registered sidecar payload
+gates are (`packaging/dual_engine_payload.py`):
+
+1. Shape gate: payload is exactly registered root files +
+   `src/**/*.ts` non-test. The closure carries 686 `.mjs` files
+   (typebox build tree) and package.json files -- refused.
+2. Import gate (zero npm dependencies): bare specifiers refused
+   including type-only ones (`@openclaw/*`, `@anthropic-ai/sdk`,
+   `openai`); relative targets must end `.ts` (typebox `.mjs`
+   refused) and exist (`@openclaw/ai` type imports of
+   `./provider-types.ts` / `./types.ts` have no vendored target).
+3. Escape-builtin denylist: `tool-execution-context.ts` value-
+   imports `node:async_hooks` (AsyncLocalStorage) -- refused
+   without a registered exception or an upstream adaptation.
+4. Reachability: every shipped `.ts` must be reachable from
+   `sidecar/src/server.ts` or registered test-only by name;
+   a 739-file subtree needs its own registration discipline.
+
+Conclusion: no wholesale copy (it would break the zero-dependency
+payload contract). The feasible migration is its own acceptance
+slice: closure subset only, mechanical adaptation (bare ->
+relative specifiers incl. type-only, typebox `.mts` -> `.ts`,
+missing type targets supplied or removed, async_hooks exception
+registered or adapted), gate registration for the subtree, then
+server wiring. `agent-core` index entry additionally re-exports
+`./harness/env/kill-tree.ts`, which is not vendored -- subpath
+entries (`agent-loop`, `agent`) are the usable faces.
+
+Callback wiring that could be done now is done:
+`sidecar/src/runtime/agent-core-callbacks.ts` builds the exact
+agent-core injection shapes over the host reverse-callback proxy
+-- `streamSimple`/`completeSimple` (llm-core StreamFn /
+CompleteSimpleFn: model+context+options -> AssistantMessageEvent
+stream with result()) and `hostTool(...).execute` (AgentTool
+shape -> host `tool.execute` with category + approval claim).
+Verified: node --test 9 adapter tests (pinned Node 24.24.0) and
+the real vendored `runAgentLoop` driven through the adapter
+against a mock host transport (events agent_start..agent_end,
+one host.request frame, flattened text messages only). The
+integration run caught a real defect first: agent-loop spreads
+its whole config into stream options (`toolRepeatState` etc.),
+which the adapter initially refused; loop-owned fields now pass
+by name. Honest limits refused fail-closed: tools-bearing
+contexts (host model.stream is text-only, cannot emit tool
+calls), image/thinking/toolCall history, sampling options the
+host does not accept, and any credential-bearing option
+(apiKey/headers/getApiKey -- agent-loop resolves apiKey into
+options, so wiring must never configure one). Usage is reported
+`cost.status: "unavailable"`, never fabricated; budget truth
+stays Python. Adapter + host-callback are registered test-only
+in the payload gate and NOTICE. `agent.step` remains 503
+`runtime_not_wired`; remaining acceptance: payload migration
+slice above, host `tool.execute` handler + tool-call model
+face, resident-provider true stream (Hughes connects in the
+resident workbench; isolated-data true stream already verified
+2026-12-24), Windows real machine, CI full tree.
+## Residual slice B (2026-12-25, 8 suites re-verified per item)
+
+Base integration bafc906c7, node v24.22.1 local (pinned 24.24.0
+still unverified). The four slice-C greens re-ran green on the
+current tree: prepare-arguments (4 tests), truncate.retention
+(2), llm-core event-stream (6), agent-loop.retention (1). The
+four registered not-applicable suites re-ran and fail exactly as
+registered: package-exports on the dist-layout assertion,
+degenerate-output / responses-continuation / async-tools on
+missing provider/gateway/session imports. Triggers to revisit:
+package-exports only if the vendor form ever gains a dist build;
+degenerate/responses only if a provider layer is ever vendored
+(env-Key + model-catalog second-system conflicts stand);
+async-tools adapted rewrite only if async tool/yield semantics
+become an `agent.step` wiring gate (registered adapted, never
+upstream-green). Equivalent coverage stays host-side:
+host model-stream/callback contract tests + true provider
+stream acceptance.
+
+True defect found and fixed by the re-audit: agent-core
+`src/harness/env/kill-tree.ts` (16,549 B, node:-only imports)
+was missing from the vendor tree, so the `@openclaw/agent-core`
+"." entry and the `./harness/env/kill-tree` export failed with
+ERR_MODULE_NOT_FOUND while subpath smoke stayed green; the tree
+was 78/79 upstream agent-core files despite the "all 164"
+claim. Root cause: root .gitignore `env/` is unanchored and
+silently swallowed the harness/env/ directory from the vendor
+commit; a scoped negation now exempts the vendored path.
+Vendored verbatim from upstream 66c4daa (MIT); the three
+cores now match the upstream file sets exactly (79+23+62).
+`smoke.mjs` now imports the package index and asserts
+killProcessTree/signalProcessTree. Jarvis equivalent of
+package-exports landed as
+`tests/test_openclaw_vendored_deps.py::test_vendored_package_exports_and_runtime_imports_resolve`:
+every workspace exports/main/types target exists src-direct
+(never dist) and every runtime relative import in the vendored
+cores resolves (type-only imports excluded -- the
+provider-options type face into the unvendored provider layer
+remains a registered type-only gap, trigger: a tsc gate or a
+provider port). Gate proven red with kill-tree removed, green
+with it present. `agent.step` remains 503 `runtime_not_wired`.

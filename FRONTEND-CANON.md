@@ -25,9 +25,10 @@
   `--check` 守漂移，禁手改）；旧 console `--jarvis-*` 值在
   旧 console token 源随旧树已删，`design/site/index.html` 非权威。吉祥物动画类唯一式
   `mascot-anim-waiting-input`（状态值 `waiting_for_input` 不变）。
-- 主树他线已在途删除 `console/` 全部 69 文件（未提交工作区改动）：
-  该删除归他线，本登记不重复执行；`console-src/` 与引用面清理按
-  登记文件串行顺序交治理线串行合并。
+- 上述删除已落地并在基线实态确认（2026-12-25 复核：`console/`、
+  `console-src/` 均不在跟踪树，`tests/test_old_console_removed.py`
+  守卫在位）；§2–§4 为旧 dist 时代护栏与变更账，仅作历史记录，
+  现行护栏以 §0 + `ui2-clean/workbench_gate.py` 为准。
 
 ## 1. 历史正典（旧驾驶舱，2026-12-24 已删除，仅作历史记录）
 
@@ -56,7 +57,7 @@
   Step2-Early E1 §12-4 定版，2026-12-09）。控制台要提供视角切换，须
   另起前端入口工作，不在本条口径内默示已支持。
 
-## 2. 护栏（机器检查：`scripts/check_frontend_guardrails.py`）
+## 2. 历史护栏（旧 dist 时代，2026-12-24 随旧树退役；现行见 §0）
 
 | # | 护栏 | 检查 |
 |---|---|---|
@@ -65,11 +66,11 @@
 | 3 | 资产可达性：孤儿 chunk 报警，打包默认剔除 | `reachability --strict` |
 | 4 | 指纹对账：dist 变更必须重新签章 + 在本文件第 4 节留变更说明 | `fingerprint` |
 | 5 | 发布冒烟：包内 dist 冷启 + 零账号四屏截图零 pageerror（连模型一屏/未来/经典/重开，另含接口断言） | `scripts/smoke_release_ui.py` |
-| 6 | 测试口径纠偏：dist 契约测试 `tests/test_console_dist_contract.py`；vitest 标注见上 | pytest 子集 |
+| 6 | 测试口径纠偏：旧 dist 契约测试已随旧树删除，现行守卫 `tests/test_old_console_removed.py`（断言旧树/旧路由不存在） | pytest 子集 |
 | 7 | 成果落点双查：含前端改动的交付逐项写「落点文件 + 是否在发布物内 + 发布物内验证方式」 | 发布清单 |
 | 8 | os 树已删除 | 脚本 `scripts/verify_no_os_console.py`（禁重现） |
 
-## 3. 发布清单（打包前逐项过，缺一不发）
+## 3. 历史发布清单（旧 dist 时代；现行打包以 §0 ui2 口径与打包清单为准）
 
 1. `python scripts/check_frontend_guardrails.py all --strict` 全 PASS。
 2. `python scripts/verify_openapi_contract.py` PASS（后端契约与运行时一致）。

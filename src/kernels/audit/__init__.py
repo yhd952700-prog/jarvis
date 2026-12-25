@@ -2900,31 +2900,22 @@ class AuditStore(Kernel):
             "tail_hash": tail_hash,
         }
         try:
-            existing = _retention_anchor.read_anchors(
-                _retention_anchor.anchor_path_for(self._db_path))
-            if existing:
-                last = existing[-1]
-                if all(last.get(k) == v for k, v in record.items()
-                       if k != "kind"):
-                    return
-                if (record["pruned_through_seq"]
-                        < last["pruned_through_seq"]
-                        or record["tail_seq"] < last["tail_seq"]):
-                    # Never append a regressing record: the file must stay
-                    # monotone or every later read is corrupt. A checkpoint
-                    # behind the witnessed tail adds nothing (skip quietly);
-                    # a segment/prune behind it means the DB regressed
-                    # against its witness -- assess_anchor will report the
-                    # mismatch from the existing records.
-                    if kind != "checkpoint":
-                        self._retention_anchor_error = (
-                            f"{kind} floor/tail "
-                            f"{record['pruned_through_seq']}/"
-                            f"{record['tail_seq']} behind external anchor "
-                            f"{last['pruned_through_seq']}/{last['tail_seq']}")
-                    return
-            _retention_anchor.append_anchor(self._db_path, record)
-            self._retention_anchor_error = None
+            # Read-check-append must hold the cross-process lock or two
+            # processes can interleave into a regressing (corrupt
+            # forever) anchor file; append_anchor_guarded owns that.
+            outcome = _retention_anchor.append_anchor_guarded(
+                self._db_path, record)
+            if outcome == "regressing" and kind != "checkpoint":
+                # DB regressed against its witness; assess_anchor will
+                # report the mismatch from the existing records. A
+                # checkpoint behind the witnessed tail adds nothing
+                # and is skipped quietly.
+                self._retention_anchor_error = (
+                    f"{kind} floor/tail "
+                    f"{record['pruned_through_seq']}/"
+                    f"{record['tail_seq']} behind external anchor")
+            elif outcome == "appended":
+                self._retention_anchor_error = None
         except Exception as exc:  # noqa: BLE001 - witness failure is surfaced
             self._retention_anchor_error = f"{type(exc).__name__}: {exc}"
             logger.warning(

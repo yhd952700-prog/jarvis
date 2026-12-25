@@ -22,7 +22,10 @@ it is met no vendor code or npm dependency enters the sidecar.
 """
 from __future__ import annotations
 
+import copy
 import re
+import unicodedata
+from collections.abc import Iterator
 from typing import Any
 
 RUNTIME_METHOD = "runtime.agent"
@@ -82,67 +85,118 @@ def _fail(reason: str, message: str, status: int = 403) -> None:
     raise RuntimeContractError(reason, message, status)
 
 
+# Scan bounds (slice C audit 2026-12-25): recursive scans crashed
+# with RecursionError on deep/cyclic payloads, escaping handle()'s
+# never-raises contract. Iterative walk with depth/node caps
+# refuses oversized structures fail-closed instead.
+_MAX_SCAN_DEPTH = 100
+_MAX_SCAN_NODES = 100_000
+
+
+def _canonical_key(key: Any) -> str:
+    """Canonical field-name form for guard matching (slice C):
+    NFKC (fullwidth -> ascii), casefold, zero-width/format chars
+    and separators removed, so ``api-key`` / `` API_KEY `` /
+    ``ａｐｉ＿ｋｅｙ`` / ``skipApproval`` / ``spaceId`` match the
+    same guard as their canonical spelling instead of smuggling
+    past exact-string checks."""
+    text = unicodedata.normalize("NFKC", str(key)).casefold()
+    return "".join(
+        ch for ch in text
+        if unicodedata.category(ch) != "Cf" and ch not in "_-. \t\r\n")
+
+
+_SECRET_KEYS_CANONICAL = frozenset(_canonical_key(k) for k in _SECRET_KEYS)
+_BYPASS_KEYS_CANONICAL = frozenset(_canonical_key(k) for k in _BYPASS_KEYS)
+_SPACE_CLAIM_CANONICAL = frozenset(
+    _canonical_key(k)
+    for k in ("space_id", "delegate_space_id", "target_space_id"))
+_EMPLOYEE_CLAIM_CANONICAL = frozenset(
+    _canonical_key(k) for k in ("employee_id", "bot_id"))
+_CREDENTIAL_REF_CANONICAL = _canonical_key("credential_ref")
+
+
+def normalize_category(value: Any) -> str | None:
+    """Canonical tool category, or None if not a usable string:
+    NFKC, format chars removed, trimmed, casefolded, hyphen/space
+    separators folded to ``_`` -- ``" payment "``, ``external-send``
+    and fullwidth spellings stay sensitive (slice C)."""
+    if not isinstance(value, str):
+        return None
+    text = unicodedata.normalize("NFKC", value)
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    text = re.sub(r"[\s\-]+", "_", text.strip().casefold()).strip("_")
+    return text or None
+
+
+def _walk_fields(value: Any) -> Iterator[tuple[str, Any]]:
+    """Iteratively yield (canonical_key, entry) for every dict
+    field anywhere in ``value``; depth/node caps refuse deep,
+    cyclic or flooding structures as ``payload_too_large``."""
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    nodes = 0
+    while stack:
+        current, depth = stack.pop()
+        nodes += 1
+        if nodes > _MAX_SCAN_NODES or depth > _MAX_SCAN_DEPTH:
+            _fail("payload_too_large",
+                  "payload structure exceeds the host scan cap")
+        if isinstance(current, (list, tuple)):
+            stack.extend((entry, depth + 1) for entry in current)
+        elif isinstance(current, dict):
+            for key, entry in current.items():
+                yield _canonical_key(key), entry
+                stack.append((entry, depth + 1))
+
+
 def _scan_forbidden(value: Any, path: str = "$") -> None:
     """Nested scan: plaintext credential fields and approval-bypass
-    flags are refused anywhere in the payload."""
-    if isinstance(value, (list, tuple)):
-        for index, entry in enumerate(value):
-            _scan_forbidden(entry, f"{path}[{index}]")
-        return
-    if not isinstance(value, dict):
-        return
-    for key, entry in value.items():
-        lowered = str(key).lower()
-        if lowered in _SECRET_KEYS:
+    flags are refused anywhere in the payload, under any spelling
+    variant of the field name."""
+    for canonical, entry in _walk_fields(value):
+        if canonical in _SECRET_KEYS_CANONICAL:
             _fail("plaintext_credential",
-                  f"plaintext credential field at {path}.{key}; "
+                  "plaintext credential field in payload; "
                   "vault:// references only")
-        if lowered in _BYPASS_KEYS and entry:
-            _fail("approval_bypass",
-                  f"approval bypass field at {path}.{key}")
-        _scan_forbidden(entry, f"{path}.{key}")
-
-
-_SPACE_CLAIM_FIELDS = frozenset({
-    "space_id", "delegate_space_id", "target_space_id",
-})
+        if canonical in _BYPASS_KEYS_CANONICAL and entry:
+            _fail("approval_bypass", "approval bypass field in payload")
 
 
 def _scan_space_claims(value: Any, space_id: str) -> None:
     """Recursive cross-Space scan: a space claim field anywhere in
-    the payload (nested run/args/lists included) must equal the run
-    space exactly; top-level-only checks let nested claims smuggle
-    a foreign Space past the guard (slice B audit 2026-12-24)."""
-    if isinstance(value, (list, tuple)):
-        for entry in value:
-            _scan_space_claims(entry, space_id)
-        return
-    if not isinstance(value, dict):
-        return
-    for key, entry in value.items():
-        if key in _SPACE_CLAIM_FIELDS and entry is not None \
+    the payload (nested run/args/lists included, any spelling
+    variant) must equal the run space exactly; top-level-only
+    checks let nested claims smuggle a foreign Space past the
+    guard (slice B audit 2026-12-24, variants slice C)."""
+    for canonical, entry in _walk_fields(value):
+        if canonical in _SPACE_CLAIM_CANONICAL and entry is not None \
                 and entry != space_id:
-            _fail("cross_space",
-                  f"payload {key} does not match run space")
-        _scan_space_claims(entry, space_id)
+            _fail("cross_space", "payload space claim does not match "
+                                 "run space")
+
+
+def _scan_employee_claims(value: Any, employee_id: str) -> None:
+    """Recursive employee scan (slice C): an employee/bot claim
+    anywhere in the value must equal the bound run employee;
+    nested claims were only checked at the top level before."""
+    for canonical, entry in _walk_fields(value):
+        if canonical in _EMPLOYEE_CLAIM_CANONICAL and entry is not None \
+                and entry != employee_id:
+            _fail("employee_mismatch",
+                  "payload employee claim does not match run employee")
 
 
 def _scan_credential_refs(value: Any) -> None:
     """Recursive credential_ref shape scan: every credential_ref
-    anywhere in the value must be a vault:// reference."""
-    if isinstance(value, (list, tuple)):
-        for entry in value:
-            _scan_credential_refs(entry)
-        return
-    if not isinstance(value, dict):
-        return
-    for key, entry in value.items():
-        if key == "credential_ref" and entry is not None and not (
-            isinstance(entry, str) and _CREDENTIAL_REF.match(entry)
-        ):
+    (any spelling variant) anywhere in the value must be a
+    vault:// reference."""
+    for canonical, entry in _walk_fields(value):
+        if canonical == _CREDENTIAL_REF_CANONICAL \
+                and entry is not None and not (
+                    isinstance(entry, str)
+                    and _CREDENTIAL_REF.match(entry)):
             _fail("credential_ref_invalid",
                   "credential_ref must be a vault:// reference")
-        _scan_credential_refs(entry)
 
 
 def validate_runtime_job(
@@ -200,23 +254,34 @@ def validate_runtime_job(
                 _fail("run_mismatch",
                       f"payload.run {field} does not match payload")
     category = payload.get("category")
-    if category is not None and not (
-            isinstance(category, str) and category):
+    normalized = normalize_category(category)
+    if category is not None and normalized is None:
         _fail("payload_invalid", "category must be a non-empty string")
-    # Case variants of a sensitive category are still sensitive:
-    # exact-match-only let "Payment" bypass the approval guard.
-    if isinstance(category, str) \
-            and category.lower() in RUNTIME_SENSITIVE_CATEGORIES:
+    # Spelling variants of a sensitive category are still
+    # sensitive: exact-match-only let "Payment" (slice B) and
+    # " payment " / "external-send" / fullwidth (slice C) bypass
+    # the approval guard.
+    if normalized in RUNTIME_SENSITIVE_CATEGORIES:
         approval_id = payload.get("approval_id")
-        if not (isinstance(approval_id, str) and approval_id):
+        if not (isinstance(approval_id, str) and approval_id.strip()):
             _fail("approval_required",
                   f"sensitive category {category} needs a prior "
                   "approval decision")
+        # Without a bot identity the approver cannot be proven
+        # not-the-bot; padded approver spellings are the bot too.
+        bot_id = payload.get("bot_id")
         approver = payload.get("approver_id")
-        if not (isinstance(approver, str) and approver) \
-                or approver == payload.get("bot_id"):
+        if not (isinstance(bot_id, str) and bot_id.strip()) \
+                or not (isinstance(approver, str) and approver.strip()) \
+                or approver.strip() == bot_id.strip():
             _fail("self_approve_forbidden",
                   "a bot cannot approve its own sensitive action")
     if op != RUNTIME_CAPABILITY:
         _fail("op_unknown", f"runtime op not in contract: {op}", 404)
-    return {"space_id": space_id, "op": op, "payload": dict(payload)}
+    # Deep copy: a shallow copy let callers mutate nested payload
+    # after validation (validate-then-mutate TOCTOU, slice C).
+    try:
+        snapshot = copy.deepcopy(payload)
+    except Exception:
+        _fail("payload_invalid", "runtime payload is not copyable")
+    return {"space_id": space_id, "op": op, "payload": snapshot}

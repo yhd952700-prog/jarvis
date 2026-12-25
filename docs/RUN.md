@@ -13,9 +13,9 @@
 | Python | 3.12（CI 单一版本） | `.venv/Scripts/python.exe --version`（Windows）/ `python --version` |
 | Node | 22.x | `node --version`（已见于 `C:\Users\...\node\versions\22.22.2-3`） |
 | 后端虚拟环境 | `.venv/` 已存在 | 见仓库根 `.venv` |
-| 前端依赖 | `console-src/node_modules/` 已装 | 见 `console-src/node_modules/vite/bin/vite.js` |
+| 前端 | ui2 工作台随仓库在位（`ui2-workbench/` 同步副本） | 作者源 `ui2-clean/index.html`；运行不需要 Node 前端依赖 |
 
-> ⚠️ **`npm` 在本沙箱被 WSL 黑名单拦截**。前端一律用 `node node_modules/vite/bin/vite.js ...` 直接拉起，**不要** `npm run dev`（会卡住）。
+> 旧 `console/`、`console-src/` 前端已于 2026-12-24 删除；唯一前端是 ui2（见根目录 `FRONTEND-CANON.md` §0），不要再找旧驾驶舱启动方式。
 
 ---
 
@@ -29,7 +29,7 @@
 | `JARVIS_HUMAN_IDENTITIES_FILE` | 人类身份登记表路径 | 是* | 默认 `config/human_identities.json`；文件不存在时内核**加载 0 个人类**（无人能审批/登录） |
 | `JARVIS_AUTH_SECRETS_FILE` | 登录凭据库（PBKDF2 哈希）路径 | 否† | 默认 `config/auth_secrets.json`；仅 `/v1/auth/login` 密码登录需要 |
 | `JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY` | 身份表行级校验密钥（HMAC‑SHA256） | **是**（只要启用身份登记表） | 见下方「身份表已 fail‑closed」 |
-| `JARVIS_CONSOLE_DIST` | 构建产物目录 | 否 | 设了则网关同源托管驾驶舱（单端口模式）；开发期用独立 vite，可不设 |
+| `JARVIS_CONSOLE_DIST` | 旧前端目录（已退役） | 否 | 生产代码不再读取（残留仅诊断/清理面识别）；网关固定同源服务 `ui2-workbench/`，不要设置 |
 
 \* 不设置也能启动，但 `/v1/auth/me`、`/v1/chat` 等会 401，且无人能审批。
 † 仅当你走「密码登录」路径时才需要；走 `issue_console_token.py` 令牌路径不需要凭据库。
@@ -78,17 +78,12 @@ export JARVIS_AUTH_SECRETS_FILE="config/auth_secrets.json"
 
 ---
 
-## 3. 启动前端（console 驾驶舱 / Vite SPA）
+## 3. 前端（ui2 工作台，网关同端口）
 
-```bash
-cd D:\Jarvis-AI-OS\apps\console\console
-
-# 绕过被拦的 npm，直接用 node 拉 vite
-node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
-```
-
-`console-src/vite.config.ts` 已配置：`/v1` 代理到 `http://127.0.0.1:8080`（`changeOrigin: true`）。
-浏览器打开 `http://127.0.0.1:5173` 即驾驶舱。
+前端不需要单独启动：网关根路径与 `/ui2` 别名同源服务 ui2 工作台
+（`ui2-workbench/` 同步副本，作者源 `ui2-clean/index.html`）。
+网关起来后浏览器打开 `http://127.0.0.1:8080` 即工作台；`/console/*`
+是已删除旧前端前缀，诚实 JSON 404，不要拿它当入口。
 
 ---
 
@@ -166,7 +161,7 @@ curl --noproxy '*' -H "X-Jarvis-Token: Bearer $TOKEN" http://127.0.0.1:8080/v1/a
 
 > `curl` 后的 `--noproxy '*'` **不能省**：本机 env 有代理，不加会把 localhost 也送代理，报 `upstream connect failed`——那不是服务挂了。
 
-前端冒烟：浏览器开 `http://127.0.0.1:5173`，登录页加载即代表静态资源与 `/v1` 代理就绪；用路径 A/B 拿到的令牌在「审批中心」面板粘贴（仅存 sessionStorage，关页即弃）。
+前端冒烟：浏览器开 `http://127.0.0.1:8080`，ui2 工作台加载即代表静态资源就绪；用路径 A/B 拿到的令牌在「审批中心」面板粘贴（仅存 sessionStorage，关页即弃）。
 
 ---
 
@@ -224,5 +219,4 @@ curl --noproxy '*' -H "X-Jarvis-Token: Bearer $TOKEN" http://127.0.0.1:8080/v1/a
 ## 8. 停止
 
 - 网关：启动终端 `Ctrl+C`（或 `kill <pid>`）。
-- 前端：vite 终端 `Ctrl+C`。
-- 单端口模式（`JARVIS_CONSOLE_DIST` + 构建产物）下，关网关即同时关掉同源驾驶舱。
+- 单端口模式下关网关即同时关掉同源 ui2 工作台；前端没有独立进程。

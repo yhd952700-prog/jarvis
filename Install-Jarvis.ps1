@@ -3049,7 +3049,77 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "IK Multimedia" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "iZotope" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Softube" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MeldaProduction" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MeldaProduction" }),
+  # DAW与虚拟乐器软件数据根精确同拒
+  # （第二百九十九批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：298C 拒母带效果
+  # 与虚拟乐器软件数据根，但 DAW 与虚拟乐器软件
+  # 数据根 %APPDATA%\Cakewalk（SONAR 各版用户
+  # 数据文件夹，Cakewalk 官方 knowledge base
+  # A 级）、%APPDATA%\Celemony Software GmbH
+  # （Melodyne preferences 偏好文件，Celemony
+  # 官方 helpcenter A 级）、%APPDATA%\Spitfire
+  # Audio（Settings 设置与 spitfire.properties，
+  # Spitfire Audio 官方 support/手册 A 级）与
+  # %ProgramData%\Kilohearts（插件工厂内容与
+  # 预设等必需文件，Kilohearts 官方 docs A 级）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删用户数据、偏好、设置与
+  # 内容，再无恢复。精确相等即拒；专用子目录
+  # （Cakewalk\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cakewalk" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Celemony Software GmbH" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Spitfire Audio" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Kilohearts" }),
+  # 虚拟乐器与插件预设软件数据根精确同拒
+  # （第三百批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：299C 拒 DAW
+  # 与虚拟乐器软件数据根，但虚拟乐器与插件
+  # 预设软件数据根 %ProgramData%\Arturia
+  # （Presets 工厂/用户预设与 db.db3 预设
+  # 索引，Arturia 官方 support FAQ A 级）、
+  # %ProgramData%\Spectrasonics（STEAM/SAGE
+  # 音色库默认位置，Spectrasonics 官方
+  # knowledgebase A 级）、%ProgramData%\Slate
+  # Digital（各插件 Presets 预设文件，Slate
+  # Digital 官方 support A 级）与
+  # %APPDATA%\Toontrack（EZdrummer/Superior3
+  # 的 MidiDB MIDI 数据库，Toontrack 官方
+  # forum 技术顾问 A 级）本身三面零覆盖——
+  # 选作程序/数据/备份目录，卸载递归删连带
+  # 删预设、音色库与 MIDI 数据库，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （Arturia\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Arturia" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Spectrasonics" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Slate Digital" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Toontrack" }),
+  # 吉他与插件预设软件数据根精确同拒
+  # （第三百零一批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：300C 拒虚拟
+  # 乐器与插件预设软件数据根，但吉他与插件
+  # 预设软件数据根 %ProgramData%\Neural DSP
+  # （各插件 Preset Files 预设文件，Neural
+  # DSP 官方 user manual A 级）、
+  # %APPDATA%\Overloud（TH-U 应用数据与
+  # 预设库，Cakewalk 官方 help A 级）、
+  # %ProgramData%\UnfilteredAudio（Battalion
+  # 工厂预设与 Sample Library 采样库，
+  # Unfiltered Audio 官方 FAQ A 级）与
+  # %APPDATA%\Two notes Audio Engineering
+  # （Torpedo 虚拟箱体 Cabinets，Two notes
+  # 官方 wiki manual A 级）本身三面零覆盖——
+  # 选作程序/数据/备份目录，卸载递归删连带
+  # 删预设、采样库与虚拟箱体，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （Neural DSP\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Neural DSP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Overloud" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "UnfilteredAudio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Two notes Audio Engineering" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6146,7 +6216,77 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "IK Multimedia" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "iZotope" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Softube" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MeldaProduction" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MeldaProduction" }),
+  # DAW与虚拟乐器软件数据根精确同拒
+  # （第二百九十九批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：298C 拒母带效果
+  # 与虚拟乐器软件数据根，但 DAW 与虚拟乐器软件
+  # 数据根 %APPDATA%\Cakewalk（SONAR 各版用户
+  # 数据文件夹，Cakewalk 官方 knowledge base
+  # A 级）、%APPDATA%\Celemony Software GmbH
+  # （Melodyne preferences 偏好文件，Celemony
+  # 官方 helpcenter A 级）、%APPDATA%\Spitfire
+  # Audio（Settings 设置与 spitfire.properties，
+  # Spitfire Audio 官方 support/手册 A 级）与
+  # %ProgramData%\Kilohearts（插件工厂内容与
+  # 预设等必需文件，Kilohearts 官方 docs A 级）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删用户数据、偏好、设置与
+  # 内容，再无恢复。精确相等即拒；专用子目录
+  # （Cakewalk\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cakewalk" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Celemony Software GmbH" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Spitfire Audio" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Kilohearts" }),
+  # 虚拟乐器与插件预设软件数据根精确同拒
+  # （第三百批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：299C 拒 DAW
+  # 与虚拟乐器软件数据根，但虚拟乐器与插件
+  # 预设软件数据根 %ProgramData%\Arturia
+  # （Presets 工厂/用户预设与 db.db3 预设
+  # 索引，Arturia 官方 support FAQ A 级）、
+  # %ProgramData%\Spectrasonics（STEAM/SAGE
+  # 音色库默认位置，Spectrasonics 官方
+  # knowledgebase A 级）、%ProgramData%\Slate
+  # Digital（各插件 Presets 预设文件，Slate
+  # Digital 官方 support A 级）与
+  # %APPDATA%\Toontrack（EZdrummer/Superior3
+  # 的 MidiDB MIDI 数据库，Toontrack 官方
+  # forum 技术顾问 A 级）本身三面零覆盖——
+  # 选作程序/数据/备份目录，卸载递归删连带
+  # 删预设、音色库与 MIDI 数据库，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （Arturia\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Arturia" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Spectrasonics" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Slate Digital" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Toontrack" }),
+  # 吉他与插件预设软件数据根精确同拒
+  # （第三百零一批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：300C 拒虚拟
+  # 乐器与插件预设软件数据根，但吉他与插件
+  # 预设软件数据根 %ProgramData%\Neural DSP
+  # （各插件 Preset Files 预设文件，Neural
+  # DSP 官方 user manual A 级）、
+  # %APPDATA%\Overloud（TH-U 应用数据与
+  # 预设库，Cakewalk 官方 help A 级）、
+  # %ProgramData%\UnfilteredAudio（Battalion
+  # 工厂预设与 Sample Library 采样库，
+  # Unfiltered Audio 官方 FAQ A 级）与
+  # %APPDATA%\Two notes Audio Engineering
+  # （Torpedo 虚拟箱体 Cabinets，Two notes
+  # 官方 wiki manual A 级）本身三面零覆盖——
+  # 选作程序/数据/备份目录，卸载递归删连带
+  # 删预设、采样库与虚拟箱体，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （Neural DSP\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Neural DSP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Overloud" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "UnfilteredAudio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Two notes Audio Engineering" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

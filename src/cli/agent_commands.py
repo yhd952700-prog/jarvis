@@ -4,6 +4,12 @@ Provides command-line interface for managing AI agents including:
 - agent list, agent create, agent get, agent delete
 - agent run, agent status, agent stop
 - agent metrics, agent logs
+
+AgentManager judgement sole authority is the TS core
+``sidecar/src/agent-cli-judgement.ts`` (IPC
+``agent.cli``, global_legacy envelope); this module
+only probes typed facts and refills local text, and
+fails closed when the core is unavailable.
 """
 
 from __future__ import annotations
@@ -46,10 +52,26 @@ class AgentManager:
     In a production deployment this would delegate to the agent runtime
     service. For the CLI scaffold we maintain an in-memory registry so
     commands are independently testable.
+
+    Judgement sole authority is the TS core
+    ``sidecar/src/agent-cli-judgement.ts`` (IPC
+    ``agent.cli``, global_legacy envelope, dual-engine
+    301st batch A); this class only probes in the old
+    order, extracts typed facts and refills local text.
+    Core unavailable raises fail-closed; no Python
+    fallback verdict is fabricated.
     """
 
     def __init__(self) -> None:
         self._agents: Dict[str, AgentRecord] = {}
+
+    @staticmethod
+    def _judge(phase: str, params: dict[str, Any]) -> dict[str, Any]:
+        from src.dual_engine import agent_cli_judgement as contract
+
+        return contract.judge(
+            "agent_cli", contract.GLOBAL_SPACE,
+            {"phase": phase, **params})
 
     def list_agents(
         self,
@@ -58,40 +80,44 @@ class AgentManager:
         limit: int = 20,
         offset: int = 0,
     ) -> Dict[str, Any]:
-        """List agents with optional filtering.
-
-        Args:
-            role: Filter by agent role.
-            status: Filter by agent status.
-            limit: Maximum number of results.
-            offset: Pagination offset.
-
-        Returns:
-            Dict with total count and agent list.
-        """
+        """List agents with optional filtering."""
         agents = list(self._agents.values())
-        if role:
-            agents = [a for a in agents if a.role == role]
-        if status:
-            agents = [a for a in agents if a.status.value == status]
-        total = len(agents)
-        agents = agents[offset: offset + limit]
+        verdict = self._judge("list", {
+            "has_role_filter": bool(role),
+            "has_status_filter": bool(status),
+            "limit_is_int": isinstance(limit, int),
+            "offset_is_int": isinstance(offset, int),
+            "limit": int(limit) if isinstance(limit, int) else 0,
+            "offset": int(offset) if isinstance(offset, int) else 0,
+            "entries": [
+                {
+                    "role_eq": bool(role and a.role == role),
+                    "status_eq": bool(
+                        status and a.status.value == status),
+                }
+                for a in agents
+            ],
+        })
+        if verdict.get("action") == "raise_slice":
+            raise TypeError(
+                "slice indices must be integers or None or "
+                "have an __index__ method")
         return {
-            "total": total,
+            "total": verdict["total"],
             "limit": limit,
             "offset": offset,
             "items": [
                 {
-                    "id": a.agent_id,
-                    "name": a.name,
-                    "role": a.role,
-                    "status": a.status.value,
-                    "description": a.description,
-                    "created_at": a.created_at,
-                    "last_run": a.last_run,
-                    "total_tasks": a.total_tasks,
+                    "id": agents[index].agent_id,
+                    "name": agents[index].name,
+                    "role": agents[index].role,
+                    "status": agents[index].status.value,
+                    "description": agents[index].description,
+                    "created_at": agents[index].created_at,
+                    "last_run": agents[index].last_run,
+                    "total_tasks": agents[index].total_tasks,
                 }
-                for a in agents
+                for index in verdict["order"]
             ],
         }
 
@@ -102,24 +128,17 @@ class AgentManager:
         description: str = "",
         config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """Create a new agent.
-
-        Args:
-            name: Agent display name.
-            role: Agent role (e.g. researcher, analyst).
-            description: Optional description.
-            config: Optional agent configuration.
-
-        Returns:
-            Dict with created agent details.
-        """
+        """Create a new agent."""
+        verdict = self._judge(
+            "create", {"config_truthy": bool(config)})
         agent_id = str(uuid.uuid4())
         agent = AgentRecord(
             agent_id=agent_id,
             name=name,
             role=role,
+            status=AgentStatus(verdict["status"]),
             description=description,
-            config=config or {},
+            config=config if verdict.get("use_config") else {},
         )
         self._agents[agent_id] = agent
         return {
@@ -132,21 +151,17 @@ class AgentManager:
             "config": agent.config,
         }
 
-    def get_agent(self, agent_id: str) -> Dict[str, Any]:
-        """Get details for a specific agent.
-
-        Args:
-            agent_id: The agent identifier.
-
-        Returns:
-            Dict with agent details.
-
-        Raises:
-            ValueError: If agent is not found.
-        """
+    def _existing(self, agent_id: str) -> AgentRecord:
         agent = self._agents.get(agent_id)
-        if not agent:
+        verdict = self._judge(
+            "exists", {"exists": agent is not None})
+        if not verdict.get("found"):
             raise ValueError(f"Agent not found: {agent_id}")
+        return agent  # type: ignore[return-value]
+
+    def get_agent(self, agent_id: str) -> Dict[str, Any]:
+        """Get details for a specific agent."""
+        agent = self._existing(agent_id)
         return {
             "id": agent.agent_id,
             "name": agent.name,
@@ -160,41 +175,27 @@ class AgentManager:
         }
 
     def delete_agent(self, agent_id: str) -> Dict[str, Any]:
-        """Delete an agent.
-
-        Args:
-            agent_id: The agent identifier.
-
-        Returns:
-            Dict confirming deletion.
-
-        Raises:
-            ValueError: If agent is not found.
-        """
-        if agent_id not in self._agents:
+        """Delete an agent."""
+        verdict = self._judge(
+            "exists", {"exists": agent_id in self._agents})
+        if not verdict.get("found"):
             raise ValueError(f"Agent not found: {agent_id}")
         del self._agents[agent_id]
         return {"status": "deleted", "agent_id": agent_id}
 
     def run_agent(self, agent_id: str, task: str = "") -> Dict[str, Any]:
-        """Start / run an agent with an optional task.
-
-        Args:
-            agent_id: The agent identifier.
-            task: Optional task description.
-
-        Returns:
-            Dict with execution status.
-
-        Raises:
-            ValueError: If agent is not found.
-        """
+        """Start / run an agent with an optional task."""
         agent = self._agents.get(agent_id)
-        if not agent:
+        verdict = self._judge("transition", {
+            "exists": agent is not None,
+            "kind": 0,
+            "total_tasks": int(agent.total_tasks) if agent else 0,
+        })
+        if not verdict.get("found"):
             raise ValueError(f"Agent not found: {agent_id}")
-        agent.status = AgentStatus.RUNNING
+        agent.status = AgentStatus(verdict["status"])
         agent.last_run = datetime.utcnow().isoformat()
-        agent.total_tasks += 1
+        agent.total_tasks = verdict["total_tasks"]
         return {
             "agent_id": agent_id,
             "status": agent.status.value,
@@ -203,20 +204,8 @@ class AgentManager:
         }
 
     def agent_status(self, agent_id: str) -> Dict[str, Any]:
-        """Get runtime status of an agent.
-
-        Args:
-            agent_id: The agent identifier.
-
-        Returns:
-            Dict with status details.
-
-        Raises:
-            ValueError: If agent is not found.
-        """
-        agent = self._agents.get(agent_id)
-        if not agent:
-            raise ValueError(f"Agent not found: {agent_id}")
+        """Get runtime status of an agent."""
+        agent = self._existing(agent_id)
         return {
             "agent_id": agent_id,
             "status": agent.status.value,
@@ -225,21 +214,17 @@ class AgentManager:
         }
 
     def stop_agent(self, agent_id: str) -> Dict[str, Any]:
-        """Stop a running agent.
-
-        Args:
-            agent_id: The agent identifier.
-
-        Returns:
-            Dict confirming stop.
-
-        Raises:
-            ValueError: If agent is not found.
-        """
+        """Stop a running agent."""
         agent = self._agents.get(agent_id)
-        if not agent:
+        verdict = self._judge("transition", {
+            "exists": agent is not None,
+            "kind": 1,
+            "total_tasks": int(agent.total_tasks) if agent else 0,
+        })
+        if not verdict.get("found"):
             raise ValueError(f"Agent not found: {agent_id}")
-        agent.status = AgentStatus.STOPPED
+        agent.status = AgentStatus(verdict["status"])
+        agent.total_tasks = verdict["total_tasks"]
         return {
             "agent_id": agent_id,
             "status": agent.status.value,
@@ -257,18 +242,11 @@ class AgentManager:
         are therefore returned as null with ``metrics_unavailable``
         instead of fabricated numbers. ``total_tasks`` and ``status``
         are real values from this registry.
-
-        Args:
-            agent_id: The agent identifier.
-
-        Returns:
-            Dict with metrics data (nulls where unmeasured).
-
-        Raises:
-            ValueError: If agent is not found.
         """
         agent = self._agents.get(agent_id)
-        if not agent:
+        verdict = self._judge(
+            "metrics", {"exists": agent is not None})
+        if not verdict.get("found"):
             raise ValueError(f"Agent not found: {agent_id}")
         return {
             "agent_id": agent_id,
@@ -277,7 +255,7 @@ class AgentManager:
             "avg_response_time_ms": None,
             "success_rate": None,
             "tokens_used": None,
-            "metrics_unavailable": True,
+            "metrics_unavailable": verdict["unavailable"],
             "detail": (
                 "No per-agent metrics are collected: response time, "
                 "success rate, and token usage are not recorded for "
@@ -293,26 +271,17 @@ class AgentManager:
         No log store is wired to this registry, so there are no real
         log entries to return. Returns an empty list explicitly marked
         ``logs_unavailable`` instead of a synthesized log line.
-
-        Args:
-            agent_id: The agent identifier.
-            limit: Maximum number of log entries.
-            level: Minimum log level.
-
-        Returns:
-            Dict with (empty) log entries.
-
-        Raises:
-            ValueError: If agent is not found.
         """
-        if agent_id not in self._agents:
+        verdict = self._judge(
+            "logs", {"exists": agent_id in self._agents})
+        if not verdict.get("found"):
             raise ValueError(f"Agent not found: {agent_id}")
         return {
             "agent_id": agent_id,
             "level": level,
             "limit": limit,
             "entries": [],
-            "logs_unavailable": True,
+            "logs_unavailable": verdict["unavailable"],
             "detail": (
                 "No agent log store is wired to this registry; "
                 "no log entries are available."

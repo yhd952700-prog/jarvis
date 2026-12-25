@@ -37,9 +37,66 @@ const BYPASS_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const CREDENTIAL_REF = /^vault:\/\/[A-Za-z0-9][A-Za-z0-9._\-/]{0,127}$/;
-const SPACE_CLAIM_FIELDS: ReadonlySet<string> = new Set([
-  "space_id", "delegate_space_id", "target_space_id",
-]);
+
+// Canonical field-name matching (slice C audit 2026-12-25):
+// NFKC (fullwidth -> ascii), lowercase, zero-width/format chars
+// and separators removed, so api-key / " API_KEY " / skipApproval
+// / spaceId / credentialRef hit the same guard as the canonical
+// spelling instead of smuggling past exact-string checks.
+function canonicalKey(key: string): string {
+  return key
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, "")
+    .replace(/[_\-. \t\r\n]/g, "");
+}
+
+function canonicalSet(keys: ReadonlySet<string>): ReadonlySet<string> {
+  return new Set([...keys].map(canonicalKey));
+}
+
+const SECRET_KEYS_CANONICAL = canonicalSet(SECRET_KEYS);
+const BYPASS_KEYS_CANONICAL = canonicalSet(BYPASS_KEYS);
+const SPACE_CLAIM_CANONICAL = canonicalSet(
+  new Set(["space_id", "delegate_space_id", "target_space_id"]),
+);
+const EMPLOYEE_CLAIM_CANONICAL = canonicalSet(
+  new Set(["employee_id", "bot_id"]),
+);
+const CREDENTIAL_REF_CANONICAL = canonicalKey("credential_ref");
+
+// Scan bounds: recursive scans crashed with RangeError on
+// deep/cyclic payloads; iterative walk with caps refuses
+// oversized structures typed and fail-closed.
+const MAX_SCAN_DEPTH = 100;
+const MAX_SCAN_NODES = 100_000;
+
+function* walkFields(
+  value: unknown,
+): Generator<[string, unknown], void, undefined> {
+  const stack: Array<[unknown, number]> = [[value, 0]];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const [current, depth] = stack.pop() as [unknown, number];
+    nodes += 1;
+    if (nodes > MAX_SCAN_NODES || depth > MAX_SCAN_DEPTH) {
+      throw new HostCallbackError(
+        "payload_too_large",
+        "payload structure exceeds the host scan cap",
+      );
+    }
+    if (Array.isArray(current)) {
+      for (const entry of current) stack.push([entry, depth + 1]);
+    } else if (typeof current === "object" && current !== null) {
+      for (const [key, entry] of Object.entries(
+        current as Record<string, unknown>,
+      )) {
+        yield [canonicalKey(key), entry];
+        stack.push([entry, depth + 1]);
+      }
+    }
+  }
+}
 
 export class HostCallbackError extends Error {
   reason: string;
@@ -50,51 +107,46 @@ export class HostCallbackError extends Error {
   }
 }
 
-function scanForbidden(value: unknown, path: string): void {
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => scanForbidden(item, `${path}[${index}]`));
-    return;
-  }
-  if (typeof value !== "object" || value === null) return;
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    const lowered = key.toLowerCase();
-    if (SECRET_KEYS.has(lowered)) {
+function scanForbidden(value: unknown, _path: string): void {
+  for (const [canonical, entry] of walkFields(value)) {
+    if (SECRET_KEYS_CANONICAL.has(canonical)) {
       throw new HostCallbackError(
         "plaintext_credential",
-        `plaintext credential field at ${path}.${key}; credentials never enter the sidecar`,
+        "plaintext credential field in payload; credentials never enter the sidecar",
       );
     }
-    if (BYPASS_KEYS.has(lowered) && entry) {
+    if (BYPASS_KEYS_CANONICAL.has(canonical) && entry) {
       throw new HostCallbackError(
         "approval_bypass",
-        `approval bypass field at ${path}.${key}`,
+        "approval bypass field in payload",
       );
     }
-    scanForbidden(entry, `${path}.${key}`);
   }
 }
 
-// Recursive claim scans (slice B audit 2026-12-24): nested
-// run/args space claims and nested credential_ref shapes are
+// Recursive claim scans (slice B audit 2026-12-24; employee
+// claims + spelling variants slice C): nested run/args
+// space/employee claims and nested credential_ref shapes are
 // claims too; top-level-only checks let them smuggle past.
-function scanClaims(value: unknown, spaceId: string): void {
-  if (Array.isArray(value)) {
-    value.forEach((item) => scanClaims(item, spaceId));
-    return;
-  }
-  if (typeof value !== "object" || value === null) return;
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (SPACE_CLAIM_FIELDS.has(key) && entry !== undefined && entry !== null
-        && entry !== spaceId) {
+function scanClaims(value: unknown, spaceId: string, employeeId: string): void {
+  for (const [canonical, entry] of walkFields(value)) {
+    if (SPACE_CLAIM_CANONICAL.has(canonical) && entry !== undefined
+        && entry !== null && entry !== spaceId) {
       throw new HostCallbackError(
-        "cross_space", `payload ${key} does not match run space`);
+        "cross_space", "payload space claim does not match run space");
     }
-    if (key === "credential_ref" && entry !== undefined && entry !== null
+    if (EMPLOYEE_CLAIM_CANONICAL.has(canonical) && entry !== undefined
+        && entry !== null && entry !== employeeId) {
+      throw new HostCallbackError(
+        "employee_mismatch",
+        "payload employee claim does not match run employee");
+    }
+    if (canonical === CREDENTIAL_REF_CANONICAL && entry !== undefined
+        && entry !== null
         && (typeof entry !== "string" || !CREDENTIAL_REF.test(entry))) {
       throw new HostCallbackError(
         "credential_ref_invalid", "credential_ref must be a vault:// reference");
     }
-    scanClaims(entry, spaceId);
   }
 }
 
@@ -123,21 +175,44 @@ export type HostTransport = (
 
 let sequence = 0;
 
+export interface HostCallbackOptions {
+  // Opt-in transport timeout (slice C): a hung transport
+  // otherwise leaves the request pending forever. No default:
+  // model.stream is legitimately long, so the caller that knows
+  // the budget sets it. Late responses are ignored.
+  timeoutMs?: number;
+}
+
 export class HostCallbackClient {
   private readonly spaceId: string;
   private readonly employeeId: string;
   private readonly transport: HostTransport;
+  private readonly timeoutMs: number | undefined;
 
-  constructor(spaceId: string, employeeId: string, transport: HostTransport) {
-    if (!spaceId || !employeeId) {
+  constructor(
+    spaceId: string,
+    employeeId: string,
+    transport: HostTransport,
+    options: HostCallbackOptions = {},
+  ) {
+    const validId = (v: unknown): v is string =>
+      typeof v === "string" && v.trim().length > 0 && v === v.trim()
+      && v.length <= 128;
+    if (!validId(spaceId) || !validId(employeeId)) {
       throw new HostCallbackError(
         "space_missing",
         "host callback client requires space_id and employee_id",
       );
     }
+    if (options.timeoutMs !== undefined
+        && !(Number.isFinite(options.timeoutMs) && options.timeoutMs > 0)) {
+      throw new HostCallbackError(
+        "payload_invalid", "timeoutMs must be a positive number");
+    }
     this.spaceId = spaceId;
     this.employeeId = employeeId;
     this.transport = transport;
+    this.timeoutMs = options.timeoutMs;
   }
 
   async request(
@@ -150,11 +225,30 @@ export class HostCallbackClient {
         "host.request kind not in contract",
       );
     }
-    scanForbidden(payload, "$");
-    scanClaims(payload, this.spaceId);
+    if (typeof payload !== "object" || payload === null
+        || Array.isArray(payload)) {
+      throw new HostCallbackError(
+        "payload_invalid", "host.request payload must be an object");
+    }
+    // Snapshot before scanning (slice C): caller mutation while
+    // the transport is in flight must not change what was
+    // scanned (mutate-after-scan TOCTOU sent payment + api_key
+    // + foreign space in the probe).
+    let snapshot: Record<string, unknown>;
+    try {
+      snapshot = structuredClone(payload);
+    } catch (error) {
+      // Deep structures overflow the clone stack; uncloneable
+      // values (functions) are invalid. Both refuse typed.
+      throw new HostCallbackError(
+        error instanceof RangeError ? "payload_too_large" : "payload_invalid",
+        "host.request payload is not cloneable");
+    }
+    scanForbidden(snapshot, "$");
+    scanClaims(snapshot, this.spaceId, this.employeeId);
     if (kind === "tool.execute") {
-      const category = payload["category"];
-      if (typeof category !== "string" || category.length === 0) {
+      const category = snapshot["category"];
+      if (typeof category !== "string" || category.trim().length === 0) {
         throw new HostCallbackError(
           "category_invalid",
           "tool.execute requires a non-empty category",
@@ -168,9 +262,26 @@ export class HostCallbackClient {
       kind,
       space_id: this.spaceId,
       employee_id: this.employeeId,
-      payload,
+      payload: snapshot,
     };
-    const response = await this.transport(frame);
+    let response: HostResponseFrame;
+    if (this.timeoutMs === undefined) {
+      response = await this.transport(frame);
+    } else {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        response = await Promise.race([
+          this.transport(frame),
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => reject(new HostCallbackError(
+              "transport_timeout", "host transport timed out")),
+              this.timeoutMs);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     if (
       !response ||
       response.type !== "host.response" ||
@@ -181,15 +292,25 @@ export class HostCallbackClient {
         "host.response does not match host.request id",
       );
     }
-    if (!response.ok) {
-      const reason = response.error?.reason ?? "host_refused";
-      const message = response.error?.message ?? "host refused request";
+    // Literal true only (slice C): a truthy verdict ("false", 1)
+    // is not a success, mirroring the Python gate rule.
+    if (response.ok !== true) {
+      if (response.ok !== false) {
+        throw new HostCallbackError(
+          "response_mismatch",
+          "host.response ok must be a literal boolean",
+        );
+      }
+      const reason = typeof response.error?.reason === "string"
+        ? response.error.reason.slice(0, 128) : "host_refused";
+      const message = typeof response.error?.message === "string"
+        ? response.error.message.slice(0, 512) : "host refused request";
       throw new HostCallbackError(reason, message);
     }
     // Response face: a result carrying plaintext credential
     // fields must never enter the sidecar, even from the host.
     scanForbidden(response.result, "$result");
-    scanClaims(response.result, this.spaceId);
+    scanClaims(response.result, this.spaceId, this.employeeId);
     return response.result;
   }
 

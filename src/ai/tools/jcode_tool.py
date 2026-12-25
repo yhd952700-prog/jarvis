@@ -11,8 +11,16 @@ POC + 真 Key 实测已过（JOURNAL-jcode-poc/realkey-2026122x）。
 - Key 只经 env 注入，不落盘、不进 argv、不进日志；
 - proxy/SSL 变量透传（隔离 env -i 曾致静默重试，POC 根因）；
 - 工具名单收窄 bash/read/write/apply_patch，禁 gmail/browser/swarm；
-- 超时强杀整进程组 + 清 active_pids/streaming_pids 残留；
+- 超时强杀整进程组 + 清残留（深验 2026-12-24）：run 路径建
+  telemetry_id 文件、401/失败也落 sessions/session-metadata、
+  强杀残留 active_pids/streaming_pids 目录——每次运行后（含失败/
+  超时/异常）一律清，Space 拆除走 cleanup_space() 整删 HOME；
+- 事件通道优先 --ndjson（默认开）：--json 错误面 stdout 为空、
+  不产 JSON 错误，绝不用 --json；成败合 exit+stderr+ndjson
+  error 事件判定，绝不只读 stdout；
 - 二进制按需下载核 sha256 不捆绑；不在位诚实不可用，不降级 fake。
+本适配器为单次任务面，不暴露 --resume：sessions 随每次运行清理，
+多轮续会话待 Hughes 连接模型后另行设计（登记触发，不假造）。
 审批/Space/审计留 Jarvis 唯一权威，本适配器不作判定。
 """
 from __future__ import annotations
@@ -49,6 +57,15 @@ _DEFAULT_TIMEOUT_S = 300.0
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 #: Key 注入变量名形：大写下划线且以 _API_KEY 结尾，永不覆盖保留 env。
 _KEY_VAR_RE = re.compile(r"^[A-Z][A-Z0-9_]*_API_KEY$")
+#: 每次运行后必清的残留名（深验实测布局：pid 为目录、sessions 为
+#: 目录、telemetry_id 为文件；session-metadata* 为 sqlite 及其伴随）。
+_RESIDUE_NAMES = frozenset({
+    "active_pids", "streaming_pids", "sessions", "telemetry_id"})
+_RESIDUE_PREFIXES = ("session-metadata",)
+#: stderr 强错误标记：rc=0 却带这些标记同样判失败（合 exit+stderr）。
+_STDERR_ERROR_RE = re.compile(
+    r"(?im)^\s*(error|fatal)\b|401 unauthorized|"
+    r"api_key not found|unauthorized|authentication failed")
 
 
 class JcodeUnavailable(RuntimeError):
@@ -113,14 +130,15 @@ def build_env(*, home: Path, workdir: Path, api_key: str,
 
 
 def build_argv(binary: str, *, provider: str, model: Optional[str],
-               prompt: str, json_events: bool = False) -> list:
+               prompt: str, json_events: bool = True) -> list:
     """白名单 argv：run 子命令 + 收窄工具名单 + --no-update。
 
     禁面只查子命令位（本函数写死的 "run"），绝不查 prompt 内容：
     prompt 恰为 "serve" 是合法任务；prompt 以 -- 分隔作字面 MESSAGE，
     "--jarvis"/"--serverless" 等永不被上游解析为 flag（深验 A 片）。
-    json_events=True 加上游 run --ndjson（v1.11.7 run --help 实测），
-    默认关。
+    事件通道优先 --ndjson（默认开，深验 B 片）：错误路径亦产
+    start/phase/error 事件；--json 错误面 stdout 为空，永不使用。
+    json_events=False 仅供调用方明确要纯文本时关。
     """
     for label, value in (("provider", provider), ("model", model)):
         if value is not None and not _NAME_RE.match(value):
@@ -150,6 +168,28 @@ def parse_ndjson_events(stdout: str):
         except ValueError:
             unparsed.append(line)
     return events, unparsed
+
+
+def judge_outcome(rc: int, stdout: str, stderr: str, events: Sequence):
+    """成败判定合 exit+stderr+ndjson error 事件，绝不只读 stdout。
+
+    深验：--json/无 Key 错误面 stdout 为空、只有 stderr；ndjson
+    错误面有 error 事件。rc=0 却带 error 事件或 stderr 强错误
+    标记同样判失败。返回 (success, error|None)；error 优先取
+    error 事件 message，其次 stderr 原文，最后 exit 码。
+    """
+    event_error = None
+    for event in events or ():
+        if isinstance(event, dict) and (
+                event.get("type") == "error" or event.get("error")):
+            msg = event.get("message") or event.get("error")
+            event_error = str(msg) if msg else "jcode error event"
+            break
+    stderr_text = (stderr or "").strip()
+    if rc != 0 or event_error or _STDERR_ERROR_RE.search(stderr_text):
+        error = event_error or stderr_text or f"jcode exited {rc}"
+        return False, error[:4000]
+    return True, None
 
 
 class JcodeCodingTool:
@@ -182,7 +222,7 @@ class JcodeCodingTool:
 
     def run_task(self, *, prompt: str, workdir: str, api_key: str,
                  provider_key_var: str = "DEEPSEEK_API_KEY",
-                 json_events: bool = False) -> Dict[str, Any]:
+                 json_events: bool = True) -> Dict[str, Any]:
         if not self._binary:
             raise JcodeUnavailable(
                 "jcode 二进制不在位（按需下载核 sha256 后可用，"
@@ -213,12 +253,16 @@ class JcodeCodingTool:
                 stdout, stderr, rc = self._run_real(argv, env, work)
         finally:
             self._clean_residue()
+        events, unparsed = ([], [])
+        if json_events:
+            events, unparsed = parse_ndjson_events(stdout or "")
+        success, error = judge_outcome(
+            rc, stdout or "", stderr or "", events)
         result: Dict[str, Any] = {
-            "success": rc == 0, "exit_code": rc,
+            "success": success, "exit_code": rc, "error": error,
             "stdout": stdout or "", "stderr": stderr or "",
             "tools": list(ALLOWED_TOOLS), "telemetry": "off"}
         if json_events:
-            events, unparsed = parse_ndjson_events(stdout or "")
             result["events"] = events
             result["unparsed_lines"] = unparsed
         return result
@@ -247,10 +291,58 @@ class JcodeCodingTool:
             return stdout, (stderr or "") + "\n[jcode timeout killed]", 124
         return stdout, stderr, proc.returncode
 
+    def cleanup_space(self) -> bool:
+        """Space 拆除清理：整删本 Space+员工的 jcode HOME。
+
+        含 sessions/active_pids/streaming_pids/telemetry_id 等全部
+        残留（401/失败落的会话亦在内）。只删哈希派生的
+        jcode-<digest> 目录本身，symlink 只删链接不跟随。返回
+        是否确有删除。进程被强杀、finally 未跑时亦靠此兜底。
+        """
+        home = self._home
+        if home.is_symlink() or home.is_file():
+            try:
+                home.unlink()
+                return True
+            except OSError:
+                return False
+        if not home.is_dir():
+            return False
+        shutil.rmtree(home, ignore_errors=True)
+        return not home.exists()
+
     def _clean_residue(self) -> None:
-        for name in ("active_pids", "streaming_pids"):
-            for path in self._home.rglob(name):
-                try:
-                    path.unlink()
-                except OSError:
-                    pass
+        """每次运行后清残留（成功/失败/超时/异常 finally 均跑）。
+
+        深验布局：active_pids/streaming_pids/sessions 是目录
+        （旧版 unlink 目录必失败、残留删不掉），telemetry_id 是
+        文件，session-metadata* 是 sqlite。os.walk 不跟随
+        symlink：链接只删链接，绝不删链接目标（防逃逸 HOME）。
+        """
+        if not self._home.is_dir() or self._home.is_symlink():
+            return
+        for dirpath, dirnames, filenames in os.walk(self._home):
+            keep = []
+            for name in dirnames:
+                path = Path(dirpath) / name
+                if name in _RESIDUE_NAMES or name.startswith(
+                        _RESIDUE_PREFIXES):
+                    try:
+                        if path.is_symlink():
+                            path.unlink()
+                        else:
+                            shutil.rmtree(path, ignore_errors=True)
+                    except OSError:
+                        pass
+                elif path.is_symlink():
+                    pass  # 不下钻 symlink 目录，链接本身保留
+                else:
+                    keep.append(name)
+            dirnames[:] = keep
+            for name in filenames:
+                if name in _RESIDUE_NAMES or name.startswith(
+                        _RESIDUE_PREFIXES):
+                    try:
+                        (Path(dirpath) / name).unlink()
+                    except OSError:
+                        pass

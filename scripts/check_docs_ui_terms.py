@@ -22,12 +22,12 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# ui2 是唯一前端权威（FRONTEND-CANON §0）：作者源必查 fail-closed；
-# console-src 是退役回滚面，只在位才查（present-only），步1/8 删除
-# 落定后本门不得因旧面缺席而红（fe26 片B，console 退役步3）。
+# ui2 是唯一前端权威（FRONTEND-CANON §0）：作者源必查 fail-closed。
+# 作者源 = ui2-clean/index.html + frontend/src islands 源码；旧
+# console 两树已于 2026-12-24 原子删除（335fdc389），present-only
+# 旧面分支随之退役（2026-12-25 补丁重叠复核 A 片）。
 UI2_AUTHOR_SOURCE = ROOT / "ui2-clean" / "index.html"
-FRONTEND_SRC = ROOT / "console-src" / "src"
-LEGACY_THEME_DIR = ROOT / "console-src" / "theme"
+UI2_ISLANDS_SRC = ROOT / "frontend" / "src"
 BACKEND_SRC = ROOT / "src"
 QUICKSTART = ROOT / "docs" / "knowledge_base" / "getting-started" / "quickstart.md"
 
@@ -48,41 +48,30 @@ USER_DOCS = [
     ROOT / "docs" / "tutorials" / "build_your_first_agent.md",
 ]
 
-# 文档里允许提到的界面名词；必须能在现行前端面找到（ui2 作者源
-# 必查 + 旧 console-src 在位才查）。
-# 词表按 console-src 实有词剪裁（FULLMARKS P2 consoleos 线）：以下 15 个 os 专属词
-# 已删除——在 console-src/src 中 0 命中：创建员工、自由对话、直接对话、＋新会话、
-# 单独指派一个任务、派给它、目标与任务、测试连接、设为默认、生成新的恢复码、
-# 下载恢复材料（未加密）、备份与迁移、成员与权限管理、遇到问题、一键诊断包、
-# 导出诊断包、我的 Key。BANNED_TERMS 不动（扫文档侧）。
+# 文档里允许提到的界面名词；必须能在 ui2 作者源
+# （ui2-clean/index.html + frontend/src）找到。
 REQUIRED_UI_TERMS = [
     "总览",
     "贾维斯",
-    "我的员工",
+    "组织架构",
     "系统设置",
     "模型管理",
-    "恢复码",
-    "下载恢复材料",
+    "员工列表",
+    "创建员工",
     "备份与恢复",
-    "成员与权限",
+    "权限",
     "工作区文件",
 ]
 
-# fe26 片B 实测（基线 6b75ecf2）：10 词旧面全在（console-src/src
-# ts/tsx 7 词 + theme/*.js 补齐恢复码/下载恢复材料/成员与权限），
-# ui2 作者源只有总览/贾维斯/备份与恢复/工作区文件 4 词。以下 6 词
-# 是文档名词与 ui2 改名的已登记漂移：旧面在位时靠旧面过门，步8
-# 删树后本门逐词报出，删除批须同批同步文档词表（改 ui2 实有词
-# 或删文档教学），不许静默放行、也不许现在假装 ui2 已覆盖。
-# 任一词迁入 ui2 或自旧面消失，本登记即过期、门会报出须更新。
-LEGACY_ONLY_UI_TERMS = frozenset({
-    "我的员工",
-    "系统设置",
-    "模型管理",
-    "恢复码",
-    "下载恢复材料",
-    "成员与权限",
-})
+# 已登记文档漂移：2026-12-25 文档漂移轮已同步清零。原 4 词
+# （我的员工/恢复码/下载恢复材料/成员与权限）只在已删除的旧
+# console 面出现过，ui2 作者源无此页面/按钮；用户文档已改教
+# ui2 实有入口（组织架构/员工列表/创建员工/设置「权限」组），
+# 恢复码只保留后端概念与「当前控制台没有此页」的诚实说明，
+# 旧词教学由下方 BANNED_TERMS 防回归。本登记保留为空集：
+# 将来再有文档词只在旧面出现，登记到这里逐词报「文档词表
+# 须同步」，不静默放行；词迁入 ui2 作者源后登记过期亦报出。
+LEGACY_ONLY_UI_TERMS = frozenset()
 
 # 由后端返回、但会直接显示在界面上的文案；允许在后端源码中找到。
 REQUIRED_BACKEND_TERMS = {
@@ -92,7 +81,29 @@ REQUIRED_BACKEND_TERMS = {
 # 面向用户文档中禁止再出现的旧名词/旧路径/旧端口。
 # allow_line_contains：该行是在说明“旧称/已失效”，属于合法解释，跳过。
 BANNED_TERMS = {
-    "智能体管理": {"reason": "控制台没有这个页面，实际叫「我的员工」"},
+    # 2026-12-25 文档漂移轮：旧 console 页面/按钮名不得再被文档
+    # 当作当前入口教学；如实说明「没有/不存在/旧版」的行放行。
+    "我的员工": {
+        "reason": "控制台没有这个页面，实际是左侧「员工列表」/「组织架构」",
+        "allow_line_contains": ["没有", "不存在", "旧版"],
+    },
+    "下载恢复材料": {
+        "reason": "控制台没有这个按钮，不要教用户下载恢复材料",
+        "allow_line_contains": ["没有", "不存在", "旧版"],
+    },
+    "成员与权限": {
+        "reason": "控制台没有这个页面，实际是「组织架构」/设置「权限」组",
+        "allow_line_contains": ["没有", "不存在", "旧版"],
+    },
+    "恢复码」页": {
+        "reason": "控制台没有恢复码页，不要教用户到该页生成/轮换",
+        "allow_line_contains": ["没有", "不存在", "旧版"],
+    },
+    "恢复码页": {
+        "reason": "控制台没有恢复码页，不要教用户到该页生成/轮换",
+        "allow_line_contains": ["没有", "不存在", "旧版"],
+    },
+    "智能体管理": {"reason": "控制台没有这个页面，实际是左侧「员工列表」"},
     "新建智能体": {"reason": "控制台没有这个按钮，实际叫「创建员工」"},
     "左侧会话": {"reason": "侧栏没有「会话」，实际是「自由对话 / 贾维斯」"},
     "工作台": {
@@ -103,8 +114,8 @@ BANNED_TERMS = {
     },
     "新建会话": {"reason": "实际按钮是「＋新会话」"},
     "配置中心": {"reason": "控制台没有「配置中心」，实际叫「系统设置」"},
-    "只显示文件名": {"reason": "恢复码已在登录页直接显示"},
-    "可能拿不到码": {"reason": "恢复码已在登录页直接显示"},
+    "只显示文件名": {"reason": "当前控制台没有恢复码页，不要这样教用户"},
+    "可能拿不到码": {"reason": "当前控制台没有恢复码页，不要这样教用户"},
     "凭据无效": {"reason": "实际错误文案是「账号或密码不正确」"},
     "本地 LLM 推理，必需": {"reason": "Ollama 是可选项，也可走云端"},
     ":8000": {"reason": "默认端口是 8080"},
@@ -251,65 +262,43 @@ def diag_source_vocab() -> set[str]:
     return set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
 
 
-def iter_frontend_files(root: Path = ROOT):
-    for path in (root / "console-src" / "src").rglob("*"):
-        if path.suffix not in {".ts", ".tsx"}:
-            continue
-        name = path.name
-        if ".test." in name or ".spec." in name or "__tests__" in path.parts:
-            continue
-        yield path
-
-
 def frontend_surfaces(root: Path = ROOT) -> dict:
-    """界面名词核查面：ui2 必查、旧 console 在位才查（步3 present-only）。
+    """界面名词核查面：ui2 作者源必查 fail-closed。
 
-    返回 {ui2_text, legacy_text（旧面整树缺席为 None）, failures}。
-    ui2 作者源缺失/为空 fail-closed——旧 console 在位也不许顶替
-    权威。旧面在位（含残缺）照查：src ts/tsx + theme/*.js（恢复码
-    等界面串只在 theme 面）；整树缺席只标注，不报目录为空。
+    返回 {ui2_text, failures}。ui2 入口缺失/为空即失败；islands
+    源码（frontend/src 下 ts/tsx/json）在位时并入核查面。
     """
     failures: list[str] = []
     ui2_path = root / "ui2-clean" / "index.html"
     ui2_text = read_text(ui2_path)
     if not ui2_text:
         failures.append(f"ui2 作者源缺失或为空：{ui2_path}")
-    legacy_root = root / "console-src"
-    if not legacy_root.is_dir():
-        return {"ui2_text": ui2_text, "legacy_text": None,
-                "failures": failures}
-    parts = [read_text(p) for p in iter_frontend_files(root)]
-    theme_dir = legacy_root / "theme"
-    if theme_dir.is_dir():
-        parts.extend(read_text(p) for p in sorted(theme_dir.glob("*.js")))
-    return {"ui2_text": ui2_text, "legacy_text": "\n".join(parts),
-            "failures": failures}
+    parts = [ui2_text]
+    islands = root / "frontend" / "src"
+    if islands.is_dir():
+        for path in sorted(islands.rglob("*")):
+            if path.suffix in {".ts", ".tsx", ".json"} and path.is_file():
+                parts.append(read_text(path))
+    return {"ui2_text": "\n".join(parts), "failures": failures}
 
 
 def ui_term_failures(root: Path = ROOT) -> tuple[list[str], str]:
-    """REQUIRED_UI_TERMS 逐词核查；返回 (failures, 并集文本供引号报告)。"""
+    """REQUIRED_UI_TERMS 逐词核查；返回 (failures, ui2 文本供引号报告)。"""
     surfaces = frontend_surfaces(root)
     failures = list(surfaces["failures"])
     ui2_text = surfaces["ui2_text"]
-    legacy_text = surfaces["legacy_text"]
     for term in REQUIRED_UI_TERMS:
-        in_ui2 = term in ui2_text
-        in_legacy = legacy_text is not None and term in legacy_text
-        if in_ui2 and term in LEGACY_ONLY_UI_TERMS:
-            failures.append(
-                f"界面名词已迁入 ui2，LEGACY_ONLY_UI_TERMS 登记过期须更新：{term}")
-        elif not in_ui2 and not in_legacy:
-            if term in LEGACY_ONLY_UI_TERMS and legacy_text is None:
+        if term in ui2_text:
+            if term in LEGACY_ONLY_UI_TERMS:
                 failures.append(
-                    f"界面名词只在已删除的旧 console 面、ui2 无此词，"
-                    f"文档词表须同步：{term}")
-            else:
-                failures.append(f"界面名词在前端找不到：{term}")
-        elif not in_ui2 and term not in LEGACY_ONLY_UI_TERMS:
+                    f"界面名词已迁入 ui2，LEGACY_ONLY_UI_TERMS 登记过期须更新：{term}")
+        elif term in LEGACY_ONLY_UI_TERMS:
             failures.append(
-                f"界面名词只在旧 console 面且未登记漂移：{term}")
-    union = ui2_text + "\n" + (legacy_text or "")
-    return failures, union
+                f"界面名词只在已删除的旧 console 面、ui2 无此词，"
+                f"文档词表须同步：{term}")
+        else:
+            failures.append(f"界面名词在前端找不到：{term}")
+    return failures, ui2_text
 
 
 def main() -> int:

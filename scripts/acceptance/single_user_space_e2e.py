@@ -19,7 +19,7 @@ from __future__ import annotations
 import os
 import secrets
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -28,7 +28,7 @@ if HERE not in sys.path:
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
-from account_tree_e2e import Instance, Report, configure_harness, request  # noqa: E402
+from account_tree_e2e import Instance, Report, request  # noqa: E402
 
 #: 验收分组（run_multiuser_acceptance 入口按此出表）。
 REQUIREMENT_ITEMS: Dict[str, List[str]] = {

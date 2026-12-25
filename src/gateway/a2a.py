@@ -89,13 +89,13 @@ WONDER_PRICING = {
 
 #: 推送事件合同（第 5 项；前端订阅由 B 组接线）。
 PUSH_CONTRACT = {
-    "endpoint": "/v1/a2a/ws/status",
+    "endpoint": None,  # /v1/a2a/ws/status 已于 legacy 批5 删除（Hughes 批准），无 WS 推送口
     "transport": "WebSocket",
     "auth": (
         "握手必须带登录令牌：X-Jarvis-Token / X-Liuhao-Token / "
         "Authorization: Bearer 任一（浏览器端可用 ?token= 兜底）；"
         "带 Origin 时必须与 Host 同源。无令牌/跨站来源 close 1008。"
-        "轮询回落口 GET /v1/a2a/overview 同样要登录令牌。"
+        "轮询回落口 GET /v1/dashboard/summary 同样要登录令牌（旧 /v1/a2a/overview 已于 legacy 批5 删除）。"
     ),
     "events": [
         {
@@ -138,7 +138,7 @@ PUSH_CONTRACT = {
     ],
     "fallback": (
         "推送断了回落轮询：客户端收到 close/error 后等 5 秒重连；"
-        "重连 3 次还不通就改回每 30 秒轮询 GET /v1/a2a/overview（快照接口），"
+        "重连 3 次还不通就改回每 30 秒轮询 GET /v1/dashboard/summary（摘要接口），"
         "轮询时同样只拿快照、不编数据；WebSocket 一旦恢复，停掉轮询、"
         "重新订阅并先拿一次 snapshot 再继续。心跳：客户端每 30 秒发 "
         '{"ping": true}，服务端回 {"pong": true}。'

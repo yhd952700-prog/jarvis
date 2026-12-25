@@ -656,13 +656,16 @@ class SidecarSupervisor:
         return min(self._config.health_probe_interval_s, 0.25)
 
     def _capture_supervised_trees(self) -> None:
-        """Capture descendant trees of child + survivors.
+        """Capture descendant trees of child, spawning
+        candidate and survivors.
 
         The monitor loop's capture set (86B), shared by the
         wait-segment ticks (143B) so no supervised tree
         goes uncaptured while its owner waits."""
         with self._lock:
-            candidates = [self._child, *self._survivors]
+            candidates = [self._child,
+                          self._spawning_child,
+                          *self._survivors]
         seen: set[int] = set()
 
         def capture(trees) -> None:
@@ -796,8 +799,50 @@ class SidecarSupervisor:
         # once the tree is truly dead and an
         # innocent reused pid is never walked.
         # BaseException propagates.
+        # Spawning held candidate (301B): the
+        # 277B held set still omitted
+        # _spawning_child, the registry 297B-300B
+        # had to add to the status / kill-child /
+        # shutdown drain sweep / capture loop exit
+        # held sets for the same reason. Audit of
+        # the same ring: the registry= construction
+        # has exactly three stations, all
+        # spawning-judged now, but this pass is a
+        # candidates/confirm station of the same
+        # shape and still omitted it, so the
+        # wait-segment capture ticks (spawn
+        # handshake, verify, drain) never captured
+        # the spawning tree itself: with its own
+        # capture loop failed to start or already
+        # retired, a setsid descendant it spawned
+        # lost its ppid chain uncaptured, and
+        # while the spawning candidate stood
+        # unjudged a live descendant registering in
+        # a held candidate's captured set landed
+        # after the confirm had answered clean
+        # (the 263B-300B held shape). The pass
+        # therefore captures and confirms the
+        # spawning candidate with the child and
+        # survivors, deduplicated, on the same
+        # terms: a proven live spawning tree is
+        # captured in this same pass (capture
+        # records, never kills, so a serving
+        # sibling is never touched), a standing
+        # spawning candidate stays registered and
+        # is never signalled here and never wedges
+        # the pass (the spawn thread owns its
+        # containment, the 136B terms), a failed
+        # confirm verdict is doubt on the 176B
+        # terms and likewise never wedges, and a
+        # dead or reused-pid late entry doubts
+        # nothing, so a truly dead tree still
+        # finishes the pass and an innocent reused
+        # pid is never signalled. A BaseException
+        # propagates with the registry untouched.
         with self._lock:
-            confirm = [self._child, *self._survivors]
+            confirm = [self._child,
+                       self._spawning_child,
+                       *self._survivors]
         judged: set[int] = set()
         for candidate in confirm:
             if candidate is None \
@@ -7626,6 +7671,57 @@ class SidecarSupervisor:
                 # owns the sweep behind it. A
                 # BaseException propagates with the
                 # registry untouched.
+                # Spawning held candidate (300B): the
+                # 294B held set still omitted
+                # _spawning_child, the registry
+                # 297B-299B had to add to the status /
+                # kill-child / shutdown drain sweep
+                # held sets for the same reason, so
+                # while a spawning candidate stood
+                # unjudged beside the loop root a
+                # live setsid descendant registering
+                # in the root's captured set landed
+                # after the exit confirm had answered
+                # clean and before the loop retired;
+                # nobody then captured that
+                # descendant's own subtree while its
+                # ppid chain existed (the 263B-299B
+                # held shape). Audit of the same
+                # ring: the held registry
+                # construction has exactly three
+                # stations -- this loop exit, the
+                # shutdown drain sweep (299B) and
+                # kill-child (298B) -- and the other
+                # two already judge the spawning
+                # candidate, so this was the last
+                # spawning omission. The spawning
+                # candidate therefore takes its
+                # first verdict with the other held
+                # candidates before any clean one
+                # confirms, and a clean spawning
+                # candidate confirms with the clean
+                # held and the root last: a proven
+                # live late descendant keeps the
+                # loop capturing (capture records,
+                # never kills, so a serving sibling
+                # is never touched), a standing
+                # spawning candidate stays
+                # registered and is never signalled
+                # here and never wedges the loop
+                # (the spawn thread owns its
+                # containment, the 136B terms), a
+                # failed confirm verdict is doubt on
+                # the 176B terms and likewise never
+                # wedges, and a dead or reused-pid
+                # late entry doubts nothing, so a
+                # truly dead tree still retires the
+                # loop and an innocent reused pid is
+                # never signalled. The stop fence is
+                # re-checked after the held confirm:
+                # a caller that already stopped the
+                # loop owns the sweep behind it. A
+                # BaseException propagates with the
+                # registry untouched.
                 try:
                     root_dead = proc.poll() is not None and (
                         not until_stopped
@@ -7634,6 +7730,7 @@ class SidecarSupervisor:
                             and not stop.is_set():
                         with self._lock:
                             registry = [self._child,
+                                        self._spawning_child,
                                         *self._survivors]
                         held: list[_Child] = []
                         seen: set[int] = set()
@@ -10495,10 +10592,61 @@ class SidecarSupervisor:
             # verdicts confirm the same way, and a
             # BaseException propagates with the
             # registry untouched.
+            # Spawning held candidate (299B): the
+            # 293B held set still omitted
+            # _spawning_child, the registry
+            # 297B/298B had to add to the status /
+            # kill-child held sets for the same
+            # reason, so while a spawning
+            # candidate stood unjudged beside the
+            # drain child a live setsid descendant
+            # registering in the drain child's
+            # captured set landed after the sweep
+            # confirm had answered clean and
+            # before the drain landed; the stop
+            # clean landing confirm judges only
+            # candidates its registry read alone
+            # shows, and this child is a held
+            # candidate there, so its captured
+            # set is never re-judged -- STOPPED
+            # landed, the child cleared and no
+            # cleanup reaper stood over the live
+            # descendant (the 263B-298B held
+            # shape). Audit of the same ring:
+            # capture loop exit (294B) is a
+            # separate surface with its own
+            # candidates, not this sweep. The
+            # spawning candidate therefore takes
+            # its first verdict with the other
+            # held candidates before any clean
+            # one confirms, and a clean spawning
+            # candidate confirms with the clean
+            # held and the drain child last, at
+            # the segment and terminal verdicts
+            # alike: a proven live late descendant
+            # continues the bounded sweep, which
+            # signals the identity-verified
+            # captured set and actually kills it,
+            # a standing spawning candidate stays
+            # registered and is never signalled
+            # here and never wedges the drain
+            # (the spawn thread owns its
+            # containment, the 136B terms), a
+            # failed confirm verdict is doubt on
+            # the 176B terms and likewise never
+            # wedges, and a dead or reused-pid
+            # late entry doubts nothing, so a
+            # truly dead tree still returns clean
+            # and an innocent reused pid is never
+            # signalled. The emergency fence is
+            # re-checked before the next segment
+            # lands. A BaseException propagates
+            # with the registry untouched.
             if self._process_group_standing(proc):
                 return False
             with self._lock:
                 registry = [self._child,
+                            self._spawning_child,
                             *self._survivors]
             held: list[_Child] = []
             seen: set[int] = set()

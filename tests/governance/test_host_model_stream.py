@@ -21,12 +21,15 @@ holds the connected provider when it is not the default.
 """
 from __future__ import annotations
 
+import itertools
 import os
 
 import pytest
 
 from src.dual_engine.host_callback import HostCallbackDispatcher
 from src.dual_engine.host_model_stream import build_host_handlers
+
+_IDS = itertools.count(1)
 
 MESSAGES = [{"role": "user", "content": "ping"}]
 
@@ -69,7 +72,7 @@ def _dispatcher(provider=None, calls=None, **over):
 
 
 def _frame(kind="model.stream", payload=None, **over):
-    frame = {"type": "host.request", "id": "hc-1", "kind": kind,
+    frame = {"type": "host.request", "id": f"hc-{next(_IDS)}", "kind": kind,
              "space_id": "space-1", "employee_id": "bot-1",
              "payload": payload if payload is not None
              else {"messages": MESSAGES}}
@@ -273,3 +276,22 @@ def test_check_handlers_raising_gate_and_strict_verdict():
                     approval_verifier=lambda req: "false")
     assert d.handle(_frame("budget.check", {}))["result"] == {"allowed": False}
     assert d.handle(_frame("approval.check", {}))["result"] == {"approved": False}
+
+
+
+def test_empty_or_notice_token_flood_capped_not_unbounded():
+    # Slice C: empty strings / notice dicts never grow the char
+    # total, so a flooding provider looped forever. Iteration
+    # count is capped fail-closed.
+    class Flood:
+        model = "m"
+
+        def chat_stream(self, messages):
+            n = 0
+            while n < 2_000_000:
+                n += 1
+                yield "" if n % 2 else {"notice": n}
+            yield "done"
+
+    resp = _dispatcher(Flood()).handle(_frame())
+    assert _reason(resp) == "provider_stream_too_large"

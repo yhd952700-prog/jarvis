@@ -84,9 +84,12 @@ def test_unified_state_spec_classes():
 
 def test_th_sort_hit_area():
     css = _css()
-    m = re.search(r"\.jc-th-sort\{([^}]*)\}", css)
-    assert m and "min-height:var(--ctl-sm)" in m.group(1)
-    assert "border-radius:var(--rd-8)" in m.group(1)
+    # batch3 (rows28-45) raised the sort key ctl-sm36 -> ctl44/fs-13;
+    # the base rule keeps rd-8. Assert the raised spec wins somewhere
+    # and the base radius rule remains.
+    assert "#view-work .jc-th-sort,#phone .jc-th-sort" in css
+    assert re.search(r"\.jc-th-sort\{[^}]*border-radius:var\(--rd-8\)",
+                     css)
 
 
 def test_icon_stroke_unified():

@@ -150,3 +150,35 @@ def test_agent_step_unwired_real_subprocess_refuses():
                 space_id=SPACE)
     finally:
         supervisor.stop()
+
+
+
+def test_encoding_variants_and_missing_bot_identity_refused():
+    # Slice C: spelling variants must not slip the mirror guard,
+    # and a sensitive category without a bot identity cannot
+    # prove the approver is not the bot itself.
+    for payload, reason in (
+        ({"api-key": "sk-x"}, "plaintext_credential"),
+        ({"skipApproval": True}, "approval_bypass"),
+        ({"args": {"spaceId": "space-2"}}, "cross_space"),
+        ({"args": {"credentialRef": "sk-plain"}},
+         "credential_ref_invalid"),
+        ({"category": " payment ", "bot_id": "bot-1"},
+         "approval_required"),
+        ({"category": "external-send", "bot_id": "bot-1"},
+         "approval_required"),
+        ({"category": "payment", "approval_id": "ap-1",
+          "approver_id": "bot-1"}, "self_approve_forbidden"),
+        ({"category": "payment", "bot_id": "bot-1",
+          "approval_id": "  ", "approver_id": "owner"},
+         "approval_required"),
+        ({"category": "payment", "bot_id": "bot-1",
+          "approval_id": "ap-1", "approver_id": " bot-1 "},
+         "self_approve_forbidden"),
+    ):
+        assert _reason({**JOB, "payload": payload}) == reason, payload
+    deep = cur = {}
+    for _ in range(5000):
+        cur["a"] = {}
+        cur = cur["a"]
+    assert _reason({**JOB, "payload": {"x": deep}}) == "payload_too_large"

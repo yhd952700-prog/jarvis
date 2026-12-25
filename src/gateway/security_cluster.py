@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -112,24 +113,66 @@ class _Security6State:
             {k: dict(v) for k, v in _RATE_TIERS.items()})
         self._load(PrivacyBudget, HardwareKeyRegistry, SessionRegistry)
 
-    def _load(self, privacy_cls, hardware_cls, session_cls) -> None:
+    def _load(self, privacy_cls=None, hardware_cls=None,
+              session_cls=None) -> None:
+        """重读落盘状态。文件不存在=空状态；损坏/不可读/形状非法
+        fail-closed 抛 RuntimeError 且原文件保留——旧实现吞一切异常
+        回空状态，下一次 save 即整份覆盖，会话/硬件/隐私/审计链
+        静默清零（补丁重叠复核 B 片）。"""
+        if privacy_cls is None:
+            from src.security.data_protection20 import PrivacyBudget
+            from src.security.identity20 import (HardwareKeyRegistry,
+                                                 SessionRegistry)
+            privacy_cls, hardware_cls, session_cls = (
+                PrivacyBudget, HardwareKeyRegistry, SessionRegistry)
+        path = self._resolved_path()
         try:
-            raw = json.loads(self._resolved_path().read_text(
-                encoding="utf-8"))
-        except Exception:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
             return
+        except OSError as exc:
+            raise RuntimeError(
+                f"安全簇状态不可读，已停止操作，原文件保留：{path}"
+                f"（{type(exc).__name__}）") from exc
+        try:
+            raw = json.loads(text)
+        except ValueError as exc:
+            raise RuntimeError(
+                f"安全簇状态已损坏（JSON 无法解析），已停止操作，"
+                f"原文件保留待恢复：{path}") from exc
         if not isinstance(raw, dict):
-            return
+            raise RuntimeError(
+                f"安全簇状态已损坏（根节点不是对象），原文件保留：{path}")
         self.sessions = session_cls.restore(raw.get("sessions"))
         self.hardware_keys = hardware_cls.restore(
             raw.get("hardware_keys"))
         self.privacy = privacy_cls.restore(raw.get("privacy"))
         chains = raw.get("audit_chains")
+        self.audit_chains = {}
         if isinstance(chains, dict):
             for sp, chain in chains.items():
                 if isinstance(chain, list) and all(
                         isinstance(e, dict) for e in chain):
                     self.audit_chains[str(sp)] = chain[-_MAX_CHAIN:]
+
+    @contextmanager
+    def txn(self, *, save: bool = True):
+        """状态事务唯一口径：进程内锁 + 跨进程文件锁 + 锁内重读。
+
+        只有 threading.Lock 时，另一网关进程的更新会被本进程陈旧
+        内存整份覆盖（审计链分叉/隐私已耗回退）。锁内重读后才
+        改，save 在同一文件锁内落盘；只读面 save=False 只重读。
+        分级限流为进程态，不落盘、不被重读重置。"""
+        from src.common.atomic_write import exclusive_file_lock
+
+        with self.lock:
+            with exclusive_file_lock(
+                    str(self._resolved_path()) + ".lock",
+                    description="安全簇状态"):
+                self._load()
+                yield
+                if save:
+                    self.save()
 
     def _resolved_path(self) -> Path:
         return self._path if self._path is not None else _state_path()
@@ -512,9 +555,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         _owner(viewer)
         _require_real_space(body.space_id)
         state = _get_state()
-        with state.lock:
+        with state.txn():
             sid = state.sessions.create(body.space_id, body.subject)
-            state.save()
         return {"session_id": sid, "space_id": body.space_id,
                 "subject": body.subject,
                 "stored": "sha256_hash_only",
@@ -527,7 +569,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         _owner(viewer)
         _require_real_space(space_id)
         state = _get_state()
-        with state.lock:
+        with state.txn(save=False):
             rows = state.sessions.summary(space_id)
         return {"space_id": space_id, "sessions": rows,
                 "count": len(rows),
@@ -541,11 +583,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         _owner(viewer)
         _require_real_space(body.space_id)
         state = _get_state()
-        with state.lock:
+        with state.txn():
             valid = state.sessions.validate(body.space_id,
                                             body.session_id)
-            if valid:
-                state.save()  # last_seen_at 已更新
         return {"valid": valid, "space_id": body.space_id,
                 "session_id_echoed": False}
 
@@ -556,10 +596,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         _owner(viewer)
         _require_real_space(body.space_id)
         state = _get_state()
-        with state.lock:
+        with state.txn():
             n = state.sessions.revoke_all(body.space_id, body.subject)
-            if n:
-                state.save()
         return {"revoked_count": n, "space_id": body.space_id,
                 "subject": body.subject, **_PERSISTENCE}
 
@@ -611,7 +649,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
                                                     audit_chain_verify)
 
         state = _get_state()
-        with state.lock:
+        with state.txn():
             chain = state.audit_chains.get(body.space_id, [])
             if len(chain) >= _MAX_CHAIN:
                 raise _bad("审计链已达上限")
@@ -623,7 +661,6 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
                 "ts": time.time(),
             })
             state.audit_chains[body.space_id] = new_chain
-            state.save()
             verify = audit_chain_verify(new_chain)
         return {"record": new_chain[-1], "verify": verify,
                 "runtime_audit_trail": False, "offsite_copy": False,
@@ -639,7 +676,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         from src.security.data_protection20 import audit_chain_verify
 
         state = _get_state()
-        with state.lock:
+        with state.txn():
             chain = list(state.audit_chains.get(space_id, []))
         return {"space_id": space_id, "records": chain,
                 "count": len(chain),
@@ -654,7 +691,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         _owner(viewer)
         _require_real_space(body.space_id)
         state = _get_state()
-        with state.lock:
+        with state.txn():
             try:
                 rec = state.hardware_keys.register(
                     body.space_id, body.credential_id,
@@ -662,7 +699,6 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
             except ValueError:
                 raise _bad(
                     "只接受公钥指纹（>=32 字符），私钥材料拒绝") from None
-            state.save()
         return {"key": rec, "webauthn_ceremony": False,
                 "private_key_stored": False, **_PERSISTENCE}
 
@@ -674,7 +710,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         _owner(viewer)
         _require_real_space(space_id)
         state = _get_state()
-        with state.lock:
+        with state.txn(save=False):
             keys = state.hardware_keys.list(space_id)
         return {"space_id": space_id, "keys": keys,
                 "count": len(keys), "webauthn_ceremony": False,
@@ -687,11 +723,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         _owner(viewer)
         _require_real_space(body.space_id)
         state = _get_state()
-        with state.lock:
+        with state.txn():
             revoked = state.hardware_keys.revoke(body.space_id,
                                                  body.credential_id)
-            if revoked:
-                state.save()
         return {"revoked": revoked, "space_id": body.space_id,
                 "credential_id": body.credential_id, **_PERSISTENCE}
 
@@ -703,7 +737,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         _owner(viewer)
         _require_real_space(space_id)
         state = _get_state()
-        with state.lock:
+        with state.txn(save=False):
             status = state.privacy.status(space_id)
         return {**status, "mechanism": "laplace_count",
                 "formal_guarantee": False, **_PERSISTENCE}
@@ -717,12 +751,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         from src.security.data_protection20 import dp_count
 
         state = _get_state()
-        with state.lock:
+        with state.txn():
             result = dp_count(body.count, epsilon=body.epsilon,
                               budget=state.privacy,
                               space_id=body.space_id)
-            if result.get("released"):
-                state.save()
             remaining = state.privacy.remaining(body.space_id)
         return {**result, "space_id": body.space_id,
                 "remaining_epsilon": remaining,
@@ -749,7 +781,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
         if body.tier not in _RATE_TIERS:
             raise _bad(f"未知限流 tier：{body.tier}")
         state = _get_state()
-        with state.lock:
+        with state.txn(save=False):
             result = state.rate_limiter.check(
                 body.space_id, body.bot_id, body.tier, body.tool)
         return {**result, "space_id": body.space_id,

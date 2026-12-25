@@ -69,6 +69,15 @@ DEFAULT_INCREMENTAL_INTERVAL_SEC = 300.0
 DEFAULT_ROLLING_EVERY_N_TICKS = 12  # => rolling pass ~every hour at 5 min ticks
 
 
+def _rooted(cov: Dict[str, Any]) -> bool:
+    # After retention pruning genesis-rooting is impossible by
+    # policy; the honest claim is rooted at the retention floor.
+    # Requiring genesis made every pruned store degraded forever
+    # (false-red, residual-C probe).
+    return bool(cov.get("rooted_at_genesis", False)
+                or cov.get("rooted_at_retention_floor", False))
+
+
 def estimate_verify_seconds(events: int, us_per_event: float = US_PER_EVENT_VERIFY) -> float:
     """Predicted wall time to verify ``events`` events (budget helper)."""
     return max(0.0, float(events) * float(us_per_event) / 1_000_000.0)
@@ -246,15 +255,7 @@ class BackgroundVerifier:
                 status = "failed"
             elif (cov.get("uncovered_events") or 0) > 0 \
                     or (cov.get("invalid_checkpoint_count") or 0) > 0 \
-                    or not (
-                        cov.get("rooted_at_genesis", False)
-                        # After retention pruning genesis-rooting is
-                        # impossible by policy; the honest claim is
-                        # rooted at the retention floor. Requiring
-                        # genesis made every pruned store degraded
-                        # forever (false-red, residual-C probe).
-                        or cov.get("rooted_at_retention_floor", False)
-                    ):
+                    or not _rooted(cov):
                 status = "degraded"
             else:
                 status = "ok"

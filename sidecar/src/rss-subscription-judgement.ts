@@ -206,7 +206,14 @@ function judgeAddCap(params: Record<string, unknown>): Verdict {
   if (raised) return raised;
   const same = boolArr(params.space_eq, "space_eq")
     .filter(Boolean).length;
-  return same >= MAX_PER_SPACE
+  // The cap value is a typed fact from the Python executor's
+  // _MAX_SUBSCRIPTIONS_PER_SPACE (single source; monkeypatched in
+  // tests). Absent fact keeps the legacy 200 default for parity
+  // callers; a present-but-invalid fact fails closed via intFact.
+  const cap = params.cap === undefined
+    ? MAX_PER_SPACE
+    : intFact(params, "cap");
+  return same >= cap
     ? { action: "refuse_cap" }
     : { action: "ok" };
 }

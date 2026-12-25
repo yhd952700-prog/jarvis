@@ -18,19 +18,15 @@ cd D:\Jarvis-AI-OS
 
 浏览器会自动打开 `http://127.0.0.1:8080`。完成。
 
-> 默认是**单端口模式**：网关直接服务已构建的 `console/`（仓库根正典 dist）。若仓库里还没有 `console/`，
-> 启动器会报 `[FAIL]` 并提示用 `--vite` 跑开发双进程（那时前端在 `5173`）。
+> 默认是**单端口模式**：网关根路径同源服务 ui2 工作台（`ui2-workbench/` 同步副本）。
+> 若 `ui2-workbench/` 缺失，启动器会报 `[FAIL]` 并提示确认它随包齐全；没有旧前端回退。
 
-## 分步（开发双进程模式，仅前端调试需要）
+## 分步（只起网关，工作台同端口）
 
 ```bash
-# 1. 网关
 cd D:\Jarvis-AI-OS
 .venv\Scripts\python.exe -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8080
-
-# 2. 控制台前端（新开一个终端）
-cd D:\Jarvis-AI-OS\apps\console\console
-node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
+# 浏览器打开 http://127.0.0.1:8080 即 ui2 工作台
 ```
 
 ## 确认它真的活着
@@ -66,7 +62,7 @@ curl --noproxy '*' -X POST http://127.0.0.1:8080/v1/chat \
 
 ## 停止
 
-在启动器终端按 `Ctrl+C`。启动器会把 uvicorn 和 vite 子进程一起关掉，不留孤儿进程。
+在启动器终端按 `Ctrl+C`。启动器会把网关子进程一起关掉，不留孤儿进程。
 
 ## 常见故障
 
@@ -74,7 +70,7 @@ curl --noproxy '*' -X POST http://127.0.0.1:8080/v1/chat \
 | --- | --- |
 | `upstream connect failed` | curl 走了代理，加 `--noproxy '*'` |
 | 启动器报「未找到 node」 | Node.js 没装或不在 PATH |
-| 启动器报「没找到 vite/bin/vite.js」 | 前端依赖没装：在 `console-src` 下 `npm install` |
+| 启动器报 ui2 工作台缺失 | `ui2-workbench/` 不齐全：用完整仓库/安装包覆盖补齐，不要只复制可执行文件 |
 | 网关起来了但对话很慢/失败 | Ollama 没起或没模型：`ollama pull qwen2.5:3b` |
 | `docker compose up` 报 daemon | 本机 Docker daemon 没运行，**走上面的原生方式** |
 | `/v1/policy/*` 返回 401 | 刻意设计，需要审批令牌：`scripts/issue_console_token.py --list` |

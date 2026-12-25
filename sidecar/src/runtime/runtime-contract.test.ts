@@ -45,6 +45,13 @@ test("descriptor: contract only, not wired, Python keeps truth/orchestrator", ()
   assert.equal(descriptor["method"], RUNTIME_METHOD);
   assert.equal(descriptor["state_authority"], "python");
   assert.equal(descriptor["orchestrator"], "python");
+  const vendor = descriptor["vendor"] as Record<string, unknown>;
+  const blocked = String(vendor["blocked_on"]);
+  // Residual slice A 2026-12-25: registration must name the
+  // measured payload blockers, not the stale pre-vendor list.
+  assert.match(blocked, /async_hooks/);
+  assert.match(blocked, /agent-core-callbacks/);
+  assert.doesNotMatch(blocked, /8 upstream suites/);
 });
 
 test("schema matches converged sidecar opMethod shape", () => {
@@ -196,4 +203,43 @@ test("category case variant still sensitive; malformed refused", () => {
     reasonOf(attempt("agent.step", { category: ["payment"] })),
     "payload_invalid",
   );
+});
+
+
+// Slice C (2026-12-25): encoding variants, sensitive category
+// without bot identity, deep payloads.
+test("encoding variants and missing bot identity refused", () => {
+  assert.equal(
+    reasonOf(attempt("agent.step", { "api-key": "sk-x" })),
+    "plaintext_credential",
+  );
+  assert.equal(
+    reasonOf(attempt("agent.step", { skipApproval: true })),
+    "approval_bypass",
+  );
+  assert.equal(
+    reasonOf(attempt("agent.step", { args: { spaceId: "space-2" } })),
+    "cross_space",
+  );
+  assert.equal(
+    reasonOf(attempt("agent.step", { category: " payment ", bot_id: "bot-1" })),
+    "approval_required",
+  );
+  assert.equal(
+    reasonOf(
+      attempt("agent.step", {
+        category: "payment",
+        approval_id: "ap-1",
+        approver_id: "bot-1",
+      }),
+    ),
+    "self_approve_forbidden",
+  );
+  let deep: Record<string, unknown> = {};
+  let cur = deep;
+  for (let i = 0; i < 20000; i++) {
+    cur["a"] = {};
+    cur = cur["a"] as Record<string, unknown>;
+  }
+  assert.equal(reasonOf(attempt("agent.step", { x: deep })), "payload_too_large");
 });

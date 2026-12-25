@@ -4,6 +4,12 @@ Provides command-line interface for memory system operations:
 - memory add, memory get, memory search, memory delete
 - memory list, memory stats, memory clear
 - memory export, memory import
+
+MemoryManager judgement sole authority is the TS core
+``sidecar/src/memory-cli-judgement.ts`` (IPC
+``memory.cli``, global_legacy envelope); this module
+only probes typed facts and refills local text, and
+fails closed when the core is unavailable.
 """
 
 from __future__ import annotations
@@ -14,7 +20,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class MemoryType(str, Enum):
@@ -33,12 +39,12 @@ class MemoryEntry:
     content: str
     memory_type: MemoryType
     category: str = "general"
-    tags: List[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
     importance: float = 0.5
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
-    last_accessed: Optional[str] = None
+    last_accessed: str | None = None
     access_count: int = 0
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class MemoryManager:
@@ -46,42 +52,100 @@ class MemoryManager:
 
     Provides CRUD, search, and import/export operations on a
     simulated memory store.
+
+    Judgement sole authority is the TS core
+    ``sidecar/src/memory-cli-judgement.ts`` (IPC
+    ``memory.cli``, global_legacy envelope, dual-engine
+    300th batch A); this class only probes in the old
+    order, extracts typed facts and refills local text.
+    Core unavailable raises fail-closed; no Python
+    fallback verdict is fabricated.
     """
 
     def __init__(self) -> None:
-        self._memories: Dict[str, MemoryEntry] = {}
+        self._memories: dict[str, MemoryEntry] = {}
+
+    @staticmethod
+    def _judge(phase: str, params: dict[str, Any]) -> dict[str, Any]:
+        from src.dual_engine import memory_cli_judgement as contract
+
+        return contract.judge(
+            "memory_cli", contract.GLOBAL_SPACE,
+            {"phase": phase, **params})
+
+    def _entry_facts(
+        self,
+        entries: list[MemoryEntry],
+        memory_type: str | None = None,
+        category: str | None = None,
+        query_lower: str | None = None,
+    ) -> list[dict[str, Any]]:
+        # Old-order probes only: equality, substring match,
+        # sort rank and opaque codes. Text stays local.
+        stamps = sorted({str(e.created_at) for e in entries})
+        ranks = {stamp: rank for rank, stamp in enumerate(stamps)}
+        categories: list[Any] = []
+        types = list(MemoryType)
+        facts = []
+        for entry in entries:
+            if entry.category not in categories:
+                categories.append(entry.category)
+            facts.append({
+                "type_eq": bool(
+                    memory_type
+                    and entry.memory_type.value == memory_type),
+                "category_eq": bool(
+                    category and entry.category == category),
+                "content_match": bool(
+                    query_lower is not None
+                    and query_lower in entry.content.lower()),
+                "tag_match": bool(
+                    query_lower is not None and any(
+                        query_lower in t.lower()
+                        for t in entry.tags)),
+                "importance": float(entry.importance),
+                "importance_int": isinstance(
+                    entry.importance, int),
+                "created_rank": ranks[str(entry.created_at)],
+                "content_len": len(entry.content),
+                "type_code": types.index(entry.memory_type),
+                "category_code": categories.index(entry.category),
+                "access_count": int(entry.access_count),
+            })
+        return facts
 
     def add_memory(
         self,
         content: str,
         memory_type: str = "episodic",
         category: str = "general",
-        tags: Optional[List[str]] = None,
+        tags: list[str] | None = None,
         importance: float = 0.5,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        """Add a new memory entry.
-
-        Args:
-            content: Memory content text.
-            memory_type: Type of memory.
-            category: Memory category.
-            tags: Optional tag list.
-            importance: Importance score (0.0 - 1.0).
-            metadata: Optional metadata dict.
-
-        Returns:
-            Dict with created memory details.
-        """
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Add a new memory entry."""
+        try:
+            probed_type = MemoryType(memory_type)
+            type_error: Exception | None = None
+        except Exception as exc:  # noqa: BLE001 - replayed by verdict
+            probed_type = MemoryType.EPISODIC
+            type_error = exc
+        verdict = self._judge("add", {
+            "type_valid": type_error is None,
+            "tags_truthy": bool(tags),
+            "metadata_truthy": bool(metadata),
+        })
+        if verdict.get("action") == "raise_type":
+            raise type_error  # type: ignore[misc]
         mem_id = str(uuid.uuid4())
         entry = MemoryEntry(
             memory_id=mem_id,
             content=content,
-            memory_type=MemoryType(memory_type),
+            memory_type=probed_type,
             category=category,
-            tags=tags or [],
+            tags=tags if verdict.get("use_tags") else [],
             importance=importance,
-            metadata=metadata or {},
+            metadata=metadata if verdict.get("use_metadata") else {},
         )
         self._memories[mem_id] = entry
         return {
@@ -94,20 +158,12 @@ class MemoryManager:
             "created_at": entry.created_at,
         }
 
-    def get_memory(self, memory_id: str) -> Dict[str, Any]:
-        """Get a memory entry by ID.
-
-        Args:
-            memory_id: Memory identifier.
-
-        Returns:
-            Dict with memory details.
-
-        Raises:
-            ValueError: If memory not found.
-        """
+    def get_memory(self, memory_id: str) -> dict[str, Any]:
+        """Get a memory entry by ID."""
         entry = self._memories.get(memory_id)
-        if not entry:
+        verdict = self._judge(
+            "exists", {"exists": entry is not None})
+        if not verdict.get("found"):
             raise ValueError(f"Memory not found: {memory_id}")
         entry.access_count += 1
         entry.last_accessed = datetime.utcnow().isoformat()
@@ -127,184 +183,163 @@ class MemoryManager:
     def search_memory(
         self,
         query: str,
-        memory_type: Optional[str] = None,
-        category: Optional[str] = None,
+        memory_type: str | None = None,
+        category: str | None = None,
         limit: int = 10,
-    ) -> Dict[str, Any]:
-        """Search memories by keyword.
-
-        Args:
-            query: Search query string.
-            memory_type: Optional type filter.
-            category: Optional category filter.
-            limit: Maximum results.
-
-        Returns:
-            Dict with search results.
-        """
+    ) -> dict[str, Any]:
+        """Search memories by keyword."""
         query_lower = query.lower()
-        results = []
-        for entry in self._memories.values():
-            if memory_type and entry.memory_type.value != memory_type:
-                continue
-            if category and entry.category != category:
-                continue
-            if query_lower in entry.content.lower() or any(
-                query_lower in t.lower() for t in entry.tags
-            ):
-                results.append(entry)
-        results.sort(key=lambda e: e.importance, reverse=True)
-        results = results[:limit]
+        entries = list(self._memories.values())
+        verdict = self._judge("search", {
+            "has_type_filter": bool(memory_type),
+            "has_category_filter": bool(category),
+            "limit_is_int": isinstance(limit, int),
+            "limit": int(limit) if isinstance(limit, int) else 0,
+            "entries": self._entry_facts(
+                entries, memory_type, category, query_lower),
+        })
+        if verdict.get("action") == "raise_limit":
+            raise TypeError(
+                "slice indices must be integers or None or "
+                "have an __index__ method")
         return {
             "query": query,
-            "total": len(results),
+            "total": verdict["total"],
             "limit": limit,
             "items": [
                 {
-                    "id": e.memory_id,
-                    "content": e.content,
-                    "type": e.memory_type.value,
-                    "category": e.category,
-                    "tags": e.tags,
-                    "importance": e.importance,
-                    "created_at": e.created_at,
+                    "id": entries[index].memory_id,
+                    "content": entries[index].content,
+                    "type": entries[index].memory_type.value,
+                    "category": entries[index].category,
+                    "tags": entries[index].tags,
+                    "importance": entries[index].importance,
+                    "created_at": entries[index].created_at,
                 }
-                for e in results
+                for index in verdict["order"]
             ],
         }
 
-    def delete_memory(self, memory_id: str) -> Dict[str, Any]:
-        """Delete a memory entry.
-
-        Args:
-            memory_id: Memory identifier.
-
-        Returns:
-            Dict confirming deletion.
-
-        Raises:
-            ValueError: If memory not found.
-        """
-        if memory_id not in self._memories:
+    def delete_memory(self, memory_id: str) -> dict[str, Any]:
+        """Delete a memory entry."""
+        verdict = self._judge(
+            "exists", {"exists": memory_id in self._memories})
+        if not verdict.get("found"):
             raise ValueError(f"Memory not found: {memory_id}")
         del self._memories[memory_id]
         return {"status": "deleted", "memory_id": memory_id}
 
     def list_memories(
         self,
-        memory_type: Optional[str] = None,
-        category: Optional[str] = None,
+        memory_type: str | None = None,
+        category: str | None = None,
         limit: int = 20,
         offset: int = 0,
-    ) -> Dict[str, Any]:
-        """List memories with optional filtering.
-
-        Args:
-            memory_type: Filter by type.
-            category: Filter by category.
-            limit: Result limit.
-            offset: Pagination offset.
-
-        Returns:
-            Dict with paginated memory list.
-        """
+    ) -> dict[str, Any]:
+        """List memories with optional filtering."""
         entries = list(self._memories.values())
-        if memory_type:
-            entries = [e for e in entries if e.memory_type.value == memory_type]
-        if category:
-            entries = [e for e in entries if e.category == category]
-        entries.sort(key=lambda e: e.created_at, reverse=True)
-        total = len(entries)
-        entries = entries[offset: offset + limit]
+        verdict = self._judge("list", {
+            "has_type_filter": bool(memory_type),
+            "has_category_filter": bool(category),
+            "limit_is_int": isinstance(limit, int),
+            "offset_is_int": isinstance(offset, int),
+            "limit": int(limit) if isinstance(limit, int) else 0,
+            "offset": int(offset) if isinstance(offset, int) else 0,
+            "entries": self._entry_facts(
+                entries, memory_type, category),
+        })
+        if verdict.get("action") == "raise_slice":
+            raise TypeError(
+                "slice indices must be integers or None or "
+                "have an __index__ method")
+        items = []
+        for index, cut_down in zip(
+                verdict["order"], verdict["cut_down"], strict=True):
+            entry = entries[index]
+            items.append({
+                "id": entry.memory_id,
+                "content": (
+                    entry.content[:80] + "..."
+                    if cut_down else entry.content),
+                "type": entry.memory_type.value,
+                "category": entry.category,
+                "tags": entry.tags,
+                "importance": entry.importance,
+                "created_at": entry.created_at,
+            })
         return {
-            "total": total,
+            "total": verdict["total"],
             "limit": limit,
             "offset": offset,
-            "items": [
-                {
-                    "id": e.memory_id,
-                    "content": e.content[:80] + "..." if len(e.content) > 80 else e.content,
-                    "type": e.memory_type.value,
-                    "category": e.category,
-                    "tags": e.tags,
-                    "importance": e.importance,
-                    "created_at": e.created_at,
-                }
-                for e in entries
-            ],
+            "items": items,
         }
 
-    def memory_stats(self) -> Dict[str, Any]:
-        """Get memory system statistics.
-
-        Returns:
-            Dict with memory statistics.
-        """
-        by_type: Dict[str, int] = {}
-        by_category: Dict[str, int] = {}
-        total_accesses = 0
-        for entry in self._memories.values():
-            by_type[entry.memory_type.value] = by_type.get(entry.memory_type.value, 0) + 1
-            by_category[entry.category] = by_category.get(entry.category, 0) + 1
-            total_accesses += entry.access_count
+    def memory_stats(self) -> dict[str, Any]:
+        """Get memory system statistics."""
+        entries = list(self._memories.values())
+        verdict = self._judge("stats", {
+            "entries": self._entry_facts(entries),
+        })
+        types = list(MemoryType)
+        categories: list[Any] = []
+        for entry in entries:
+            if entry.category not in categories:
+                categories.append(entry.category)
         return {
-            "total_memories": len(self._memories),
-            "by_type": by_type,
-            "by_category": by_category,
-            "total_accesses": total_accesses,
-            "avg_importance": (
-                sum(e.importance for e in self._memories.values()) / len(self._memories)
-                if self._memories
-                else 0
-            ),
+            "total_memories": verdict["total"],
+            "by_type": {
+                types[row["code"]].value: row["count"]
+                for row in verdict["by_type"]
+            },
+            "by_category": {
+                categories[row["code"]]: row["count"]
+                for row in verdict["by_category"]
+            },
+            "total_accesses": verdict["total_accesses"],
+            "avg_importance": verdict["avg_importance"],
         }
+
+    def _select(
+        self,
+        entries: list[MemoryEntry],
+        memory_type: str | None,
+        category: str | None,
+    ) -> dict[str, Any]:
+        return self._judge("select", {
+            "has_type_filter": bool(memory_type),
+            "has_category_filter": bool(category),
+            "entries": self._entry_facts(
+                entries, memory_type, category),
+        })
 
     def clear_memory(
         self,
-        memory_type: Optional[str] = None,
-        category: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Clear memories (optionally filtered).
-
-        Args:
-            memory_type: Clear only this type.
-            category: Clear only this category.
-
-        Returns:
-            Dict with count of cleared entries.
-        """
-        to_delete = []
-        for mem_id, entry in self._memories.items():
-            if memory_type and entry.memory_type.value != memory_type:
-                continue
-            if category and entry.category != category:
-                continue
-            to_delete.append(mem_id)
-        for mem_id in to_delete:
-            del self._memories[mem_id]
-        return {"cleared": len(to_delete), "remaining": len(self._memories)}
+        memory_type: str | None = None,
+        category: str | None = None,
+    ) -> dict[str, Any]:
+        """Clear memories (optionally filtered)."""
+        items = list(self._memories.items())
+        verdict = self._select(
+            [entry for _id, entry in items], memory_type, category)
+        for index in verdict["order"]:
+            del self._memories[items[index][0]]
+        return {
+            "cleared": verdict["count"],
+            "remaining": len(self._memories),
+        }
 
     def export_memory(
         self,
-        memory_type: Optional[str] = None,
-        category: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Export memories to a serializable format.
-
-        Args:
-            memory_type: Optional type filter.
-            category: Optional category filter.
-
-        Returns:
-            Dict with export data.
-        """
-        entries = []
-        for entry in self._memories.values():
-            if memory_type and entry.memory_type.value != memory_type:
-                continue
-            if category and entry.category != category:
-                continue
-            entries.append({
+        memory_type: str | None = None,
+        category: str | None = None,
+    ) -> dict[str, Any]:
+        """Export memories to a serializable format."""
+        entries = list(self._memories.values())
+        verdict = self._select(entries, memory_type, category)
+        exported = []
+        for index in verdict["order"]:
+            entry = entries[index]
+            exported.append({
                 "id": entry.memory_id,
                 "content": entry.content,
                 "type": entry.memory_type.value,
@@ -318,40 +353,90 @@ class MemoryManager:
         return {
             "format": "jarvis-memory-v1",
             "exported_at": datetime.utcnow().isoformat(),
-            "count": len(entries),
-            "memories": entries,
+            "count": verdict["count"],
+            "memories": exported,
         }
 
-    def import_memory(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Import memories from exported data.
+    def import_memory(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Import memories from exported data."""
+        items = data.get("memories", [])
+        id_values: list[Any] = []
 
-        Args:
-            data: Exported memory data dict.
+        def code(value: Any) -> int:
+            if value not in id_values:
+                id_values.append(value)
+            return id_values.index(value)
 
-        Returns:
-            Dict with import summary.
-        """
-        imported = 0
-        skipped = 0
-        for item in data.get("memories", []):
-            if "id" in item and item["id"] in self._memories:
-                skipped += 1
+        existing_codes = [code(key) for key in self._memories]
+        facts = []
+        probed = []
+        for item in items:
+            has_id = "id" in item
+            try:
+                probed_type = MemoryType(item.get("type", "episodic"))
+                type_error: Exception | None = None
+            except Exception as exc:  # noqa: BLE001 - verdict replays
+                probed_type = MemoryType.EPISODIC
+                type_error = exc
+            try:
+                importance = float(item.get("importance", 0.5))
+                importance_error: Exception | None = None
+            except Exception as exc:  # noqa: BLE001 - verdict replays
+                importance = 0.5
+                importance_error = exc
+            facts.append({
+                "has_id": has_id,
+                "id_code": code(item["id"]) if has_id else -1,
+                "type_valid": type_error is None,
+                "importance_ok": importance_error is None,
+                "has_content": "content" in item,
+                "has_category": "category" in item,
+                "has_tags": "tags" in item,
+                "has_created_at": "created_at" in item,
+                "has_access_count": "access_count" in item,
+                "has_metadata": "metadata" in item,
+            })
+            probed.append((probed_type, type_error,
+                           importance, importance_error))
+        verdict = self._judge("import", {
+            "existing_id_codes": existing_codes,
+            "items": facts,
+        })
+        for item, step, probe in zip(items, verdict["plan"], probed, strict=True):
+            probed_type, type_error, importance, imp_error = probe
+            if step["action"] == "skip":
                 continue
-            mem_id = item.get("id", str(uuid.uuid4()))
+            if step["action"] == "raise_type":
+                raise type_error  # type: ignore[misc]
+            if step["action"] == "raise_importance":
+                raise imp_error  # type: ignore[misc]
+            mem_id = (
+                item["id"] if step["use_id"] else str(uuid.uuid4()))
             entry = MemoryEntry(
                 memory_id=mem_id,
-                content=item.get("content", ""),
-                memory_type=MemoryType(item.get("type", "episodic")),
-                category=item.get("category", "general"),
-                tags=item.get("tags", []),
-                importance=float(item.get("importance", 0.5)),
-                created_at=item.get("created_at", datetime.utcnow().isoformat()),
-                access_count=item.get("access_count", 0),
-                metadata=item.get("metadata", {}),
+                content=(
+                    item["content"] if step["has_content"] else ""),
+                memory_type=probed_type,
+                category=(
+                    item["category"]
+                    if step["has_category"] else "general"),
+                tags=item["tags"] if step["has_tags"] else [],
+                importance=importance,
+                created_at=(
+                    item["created_at"] if step["has_created_at"]
+                    else datetime.utcnow().isoformat()),
+                access_count=(
+                    item["access_count"]
+                    if step["has_access_count"] else 0),
+                metadata=(
+                    item["metadata"] if step["has_metadata"] else {}),
             )
             self._memories[mem_id] = entry
-            imported += 1
-        return {"imported": imported, "skipped": skipped, "total": len(self._memories)}
+        return {
+            "imported": verdict["imported"],
+            "skipped": verdict["skipped"],
+            "total": len(self._memories),
+        }
 
 
 # =====================================================================

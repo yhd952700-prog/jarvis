@@ -35,14 +35,18 @@ budget negative tests, Windows real machine, pinned Node) is green.
 """
 from __future__ import annotations
 
+import copy
+import threading
 from contextlib import suppress
 from typing import Any, Callable, Mapping
 
 from .runtime import (
     RuntimeContractError,
     _scan_credential_refs,
+    _scan_employee_claims,
     _scan_forbidden,
     _scan_space_claims,
+    normalize_category,
 )
 
 HOST_REQUEST_KINDS = frozenset({
@@ -71,8 +75,25 @@ BudgetChecker = Callable[[dict[str, Any]], Any]
 _SPEND_KINDS = frozenset({"model.stream", "tool.execute"})
 
 
+# Frame id bound: ids are correlation tokens (hc-<sequence>),
+# never payload carriers; oversized ids refuse and are truncated
+# in error/audit echoes so untrusted frames cannot flood logs.
+_MAX_FRAME_ID_CHARS = 128
+# Replay window per run: a frame id executes at most once.
+# Beyond the cap new frames refuse fail-closed (restart the run)
+# instead of evicting ids and reopening the replay window.
+_MAX_SEEN_FRAME_IDS = 100_000
+
+
+def _safe_echo(value: Any, cap: int) -> str | None:
+    """Untrusted id/kind for error/audit echoes: strings only,
+    truncated; anything else becomes None (slice C)."""
+    return value[:cap] if isinstance(value, str) else None
+
+
 def _error_frame(req_id: Any, reason: str, message: str) -> dict[str, Any]:
-    return {"type": "host.response", "id": req_id, "ok": False,
+    return {"type": "host.response",
+            "id": _safe_echo(req_id, _MAX_FRAME_ID_CHARS), "ok": False,
             "error": {"reason": reason, "message": message}}
 
 
@@ -95,7 +116,13 @@ class HostCallbackDispatcher:
         approval_verifier: ApprovalVerifier | None = None,
         budget_checker: BudgetChecker | None = None,
     ) -> None:
-        if not space_id or not employee_id:
+        if not (isinstance(space_id, str) and space_id.strip()
+                and space_id == space_id.strip()
+                and len(space_id) <= _MAX_FRAME_ID_CHARS) \
+                or not (isinstance(employee_id, str)
+                        and employee_id.strip()
+                        and employee_id == employee_id.strip()
+                        and len(employee_id) <= _MAX_FRAME_ID_CHARS):
             raise RuntimeContractError(
                 "space_missing",
                 "host callback dispatcher requires space_id and employee_id")
@@ -105,6 +132,14 @@ class HostCallbackDispatcher:
         self._audit = audit
         self._approval_verifier = approval_verifier
         self._budget_checker = budget_checker
+        self._seen_frame_ids: set[str] = set()
+        self._seen_lock = threading.Lock()
+        # Spend kinds serialize gate+handler (slice C): the
+        # budget checker is check-only (no reservation API), so
+        # parallel proposals could all pass before any spend
+        # landed. One run's agent loop is sequential; check
+        # kinds stay concurrent.
+        self._spend_lock = threading.RLock()
 
     def _refuse(self, req_id: Any, kind: Any, reason: str,
                 message: str) -> dict[str, Any]:
@@ -113,8 +148,10 @@ class HostCallbackDispatcher:
             # refusal into a propagated exception (handle()
             # never raises for frame content).
             with suppress(Exception):
-                self._audit({"event": "host_callback_refused", "id": req_id,
-                             "kind": kind, "reason": reason,
+                self._audit({"event": "host_callback_refused",
+                             "id": _safe_echo(req_id, _MAX_FRAME_ID_CHARS),
+                             "kind": _safe_echo(kind, 64),
+                             "reason": reason,
                              "space_id": self.space_id,
                              "employee_id": self.employee_id})
         return _error_frame(req_id, reason, message)
@@ -130,7 +167,8 @@ class HostCallbackDispatcher:
         if frame.get("type") != "host.request":
             return self._refuse(req_id, kind, "frame_invalid",
                                 "frame type must be host.request")
-        if not isinstance(req_id, str) or not req_id:
+        if not isinstance(req_id, str) or not req_id \
+                or len(req_id) > _MAX_FRAME_ID_CHARS:
             return self._refuse(req_id, kind, "frame_invalid",
                                 "host.request requires a non-empty id")
         if kind not in HOST_REQUEST_KINDS:
@@ -150,20 +188,46 @@ class HostCallbackDispatcher:
         if not isinstance(payload, dict):
             return self._refuse(req_id, kind, "payload_invalid",
                                 "host.request payload must be an object")
+        # Replay guard (slice C): claim the frame id atomically
+        # once identity binding passes, so a replayed frame --
+        # sequential or concurrent -- never executes twice
+        # (double spend / double tool action).
+        with self._seen_lock:
+            if req_id in self._seen_frame_ids:
+                return self._refuse(
+                    req_id, kind, "frame_replayed",
+                    "host.request id already handled for this run; "
+                    "refusing replay")
+            if len(self._seen_frame_ids) >= _MAX_SEEN_FRAME_IDS:
+                return self._refuse(
+                    req_id, kind, "frame_replayed",
+                    "host.request replay window full for this run; "
+                    "refusing instead of evicting")
+            self._seen_frame_ids.add(req_id)
+        if kind in _SPEND_KINDS:
+            with self._spend_lock:
+                return self._dispatch(req_id, kind, payload)
+        return self._dispatch(req_id, kind, payload)
+
+    def _dispatch(self, req_id: str, kind: str,
+                  raw_payload: dict[str, Any]) -> dict[str, Any]:
+        # Snapshot first (slice C): caller mutation during gates
+        # or handler execution must not change what was scanned.
+        try:
+            payload = copy.deepcopy(raw_payload)
+        except Exception:
+            return self._refuse(req_id, kind, "payload_too_large",
+                                "host.request payload is not copyable")
         try:
             _scan_forbidden(payload)
-            # Recursive: nested run/args space claims and nested
-            # credential_ref shapes are claims too (slice B audit).
+            # Recursive: nested run/args space/employee claims and
+            # nested credential_ref shapes are claims too (slice
+            # B audit; employee + spelling variants slice C).
             _scan_credential_refs(payload)
             _scan_space_claims(payload, self.space_id)
+            _scan_employee_claims(payload, self.employee_id)
         except RuntimeContractError as exc:
             return self._refuse(req_id, kind, exc.reason, str(exc))
-        for field in ("employee_id", "bot_id"):
-            claimed = payload.get(field)
-            if claimed is not None and claimed != self.employee_id:
-                return self._refuse(
-                    req_id, kind, "employee_mismatch",
-                    f"payload {field} does not match run employee")
         req = {"space_id": self.space_id,
                "employee_id": self.employee_id,
                "kind": kind, "payload": payload}
@@ -171,22 +235,25 @@ class HostCallbackDispatcher:
             category = payload.get("category")
             # Unclassified execution is refused: missing/malformed
             # category means sensitivity is unknown (fail closed),
-            # and case variants of sensitive categories stay
+            # and spelling variants of sensitive categories (case
+            # slice B; padding/hyphen/fullwidth slice C) stay
             # sensitive instead of bypassing approval.
-            if not (isinstance(category, str) and category):
+            normalized = normalize_category(category)
+            if normalized is None:
                 return self._refuse(
                     req_id, kind, "category_invalid",
                     "tool.execute requires a non-empty category")
-            if category.lower() in _SENSITIVE:
+            if normalized in _SENSITIVE:
                 approval_id = payload.get("approval_id")
-                if not (isinstance(approval_id, str) and approval_id):
+                if not (isinstance(approval_id, str)
+                        and approval_id.strip()):
                     return self._refuse(
                         req_id, kind, "approval_required",
                         f"sensitive category {category} needs a prior "
                         "approval decision")
                 approver = payload.get("approver_id")
-                if not (isinstance(approver, str) and approver) \
-                        or approver == self.employee_id:
+                if not (isinstance(approver, str) and approver.strip()) \
+                        or approver.strip() == self.employee_id:
                     return self._refuse(
                         req_id, kind, "self_approve_forbidden",
                         "a bot cannot approve its own sensitive action")
@@ -252,11 +319,22 @@ class HostCallbackDispatcher:
             return self._refuse(req_id, kind, "handler_error",
                                 f"host handler for {kind} failed")
         try:
+            # Snapshot, then scan: handler mutation after return
+            # must not change what was scanned (slice C).
+            result = copy.deepcopy(result)
+        except Exception:
+            return self._refuse(req_id, kind, "handler_error",
+                                "host handler result is not copyable")
+        try:
             # Results travel back into the sidecar: a handler result
-            # carrying plaintext credential fields is refused whole,
-            # never forwarded (sidecar zero-credential invariant).
+            # carrying plaintext credential fields -- or claiming
+            # another Space/employee (slice C; TS client already
+            # scanned space, Python face did not) -- is refused
+            # whole, never forwarded (zero-credential invariant).
             _scan_forbidden(result)
             _scan_credential_refs(result)
+            _scan_space_claims(result, self.space_id)
+            _scan_employee_claims(result, self.employee_id)
         except RuntimeContractError as exc:
             return self._refuse(req_id, kind, exc.reason,
                                 "host handler result refused: "

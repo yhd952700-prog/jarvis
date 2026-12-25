@@ -24,9 +24,9 @@
 
 > 安装包仅支持 Windows（`Jarvis-Setup-<版本>.exe`）；Linux/macOS 没有安装包，请用源码启动方式（见下文「5 分钟跑起来」）。
 
-> **版本口径（2026-11-09 核对，不要手改版本号糊平）**
+> **版本口径（2026-12-25 按实态核对，不要手改版本号糊平）**
 >
-> * 源码与安装包版本为 `0.2.2`（`pyproject.toml:3`、`src/version.py` 的 `APP_VERSION`）；
+> * 源码版本为 `2.0.2`（`pyproject.toml` 与 `src/version.py` 的 `APP_VERSION` 一致，唯一来源是后者）；
 > * 本项目按**单机自用工具**维护：安装包只用于本人机器，不对外发布、不更新发布页；
 > * `0.1.2` 及更早的交付物、发布页内容、`docs/DELIVERY-*.md` 均为历史记录，不再随版本同步。
 >
@@ -61,7 +61,7 @@
 | --- | --- |
 | 全量测试 | **以最近一次全量运行为准**：本机执行 `.venv\Scripts\python.exe -m pytest tests/`，看最后一行的 passed/failed/skipped 汇总。仓库内任何签入的测试数字都只是历史快照，不当作交付结论 |
 | 网关 | 实测可启动，`/v1/health`、`/v1/ready`、`/docs` 返回 200 |
-| 控制台 | 实测可启动：默认与网关同端口（8080，网关直接服务已构建的 dist）；`--vite` 开发模式才用 5173，并把 `/v1` 代理到网关 8080 |
+| 控制台 | 默认与网关同端口（8080）：网关根路径同源服务 ui2 工作台（`ui2-workbench/` 同步副本，作者源 `ui2-clean/index.html`）；旧 `console/`、`console-src/` 已于 2026-12-24 删除，`/console/*` 诚实 404 |
 | 真实推理 | 本机 Ollama 模型端到端跑通（实测返回真实中文回复）。注意两条代码路径默认模型不同：首启向导默认 `qwen2.5:7b`，源码冒烟脚本默认 `qwen2.5:3b`（见 `src/ai/chat.py`） |
 | 端到端冒烟 | 9/9 通过（含 KAREN 画像闭环：写入画像后能正确回忆时区与语言） |
 | DoD 七维 | Implemented / Tested / Observable / Permissioned / Policy Controlled / Audited / Documented —— **逐内核真实状态**见 [`docs/spec/KERNEL-DOD-AUDIT.md`](docs/spec/KERNEL-DOD-AUDIT.md)，不以本行为完成度结论 |
@@ -94,7 +94,7 @@ Linux/macOS 用 `./start-jarvis-gateway.sh`（与上面 Windows 命令等价，�
   健康探针  http://127.0.0.1:8080/v1/health
 ```
 
-> 默认是**单端口模式**：网关直接服务已构建的 `console/`（仓库根正典 dist），`5173` 仅在 `--vite` 开发模式下使用。
+> 默认是**单端口模式**：网关根路径同源服务 ui2 工作台（`ui2-workbench/`），没有独立前端端口。
 
 `Ctrl+C` 会**把子进程一起带走**，不留孤儿进程。
 
@@ -104,21 +104,17 @@ Linux/macOS 用 `./start-jarvis-gateway.sh`（与上面 Windows 命令等价，�
 .venv\Scripts\python.exe scripts\start_jarvis.py --backend-only
 ```
 
-### 手动启动（开发模式，等价于 `--vite`）
+### 手动启动（只起网关，工作台同端口）
 
 ```bash
-# 网关
 .venv\Scripts\python.exe -m uvicorn src.gateway.main:app --host 127.0.0.1 --port 8080
-
-# 控制台（另一个终端）
-cd console-src
-node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5173
+# 浏览器打开 http://127.0.0.1:8080 即 ui2 工作台（网关同源服务 ui2-workbench/）
 ```
 
 ### 环境要求
 
 - Python 3.12（仓库自带 `.venv`；依赖见 `requirements.txt`）
-- Node.js（控制台已装好 `node_modules`）
+- Node.js（仅前端组件层构建需要，见 `frontend/package.json`；运行工作台不需要）
 - **Ollama**（本机 LLM，可选）。默认模型口径：**首启向导默认 `qwen2.5:7b`**，
   **源码冒烟脚本默认 `qwen2.5:3b`**（见 `src/ai/chat.py`）；两者都可在界面/环境变量里改。
   安装包本身不包含任何模型权重，需要时自行 `ollama pull qwen2.5:7b`。
@@ -151,13 +147,13 @@ curl --noproxy '*' -X POST http://127.0.0.1:8080/v1/chat \
 规格层   docs/spec/          MASTER-SPEC v3.0 / UNIFIED-BLUEPRINT / KERNEL-CANON
 内核层   src/kernels/        14 个内核
 能力层   src/ai/  +  Jarvis-O/packages/
-场景层   /v1/*  网关（FastAPI, 8080，单端口直接服务控制台 dist）  +  控制台（vite, 5173，仅 --vite 开发模式）
+场景层   /v1/*  网关（FastAPI, 8080，单端口同源服务 ui2 工作台）
 ```
 
 **14 个内核**：audit、capability、context、evaluation、event、execution、identity、
 memory、network、plugin、policy、resource、security、trust。
 
-**网关路由以仓库根 [`openapi.yaml`](openapi.yaml) 为准**（当前 156 条 path，随代码增删）。
+**网关路由以仓库根 [`openapi.yaml`](openapi.yaml) 为准**（path 数随代码增删，本文不写死计数）。
 常用入口包括 `/v1/chat`（含 stream / sessions / history / stats）、`/v1/dashboard/*`、
 `/v1/profile*`、`/v1/policy/*`（审批与拦截态势）与 `/knowledge/*`。
 
@@ -171,7 +167,8 @@ memory、network、plugin、policy、resource、security、trust。
 | `src/gateway/` | FastAPI 网关与路由 |
 | `src/ai/` | 能力层 |
 | `Jarvis-O/packages/` | 十源 packages 层（SSOT = `Jarvis-O/packages/MAPPING.md`） |
-| `console-src/` | 控制台前端源码（vite + React + TS）；发布 dist 为仓库根 `console/` |
+| `ui2-clean/` + `ui2-workbench/` | 唯一前端 ui2：作者源 `ui2-clean/index.html`（组件层源 `frontend/src/workbench/`），`ui2-workbench/` 为同步生成副本 |
+| `frontend/` | ui2 组件层构建（React islands 注入，见 `frontend/README.md`） |
 | `scripts/` | `verify_*.py` 护栏（数量以 `scripts/` 实际文件为准，当前 80 个）+ `start_jarvis.py` + `smoke_mvp.py` |
 | `docs/spec/` | 全部规格文档 |
 | `capability-registry.yaml` | 能力注册表 |

@@ -18,6 +18,10 @@ const transports = await import("@openclaw/ai/transports");
 const eventStream = await import("@openclaw/ai/event-stream");
 const agentLoop = await import("@openclaw/agent-core/agent-loop");
 const agent = await import("@openclaw/agent-core/agent");
+// Package index entry: re-exports harness/env/kill-tree, which was
+// missing from the vendor tree until residual slice B (2026-12-25)
+// -- subpath-only smoke never caught the broken "." export.
+const agentCoreIndex = await import("@openclaw/agent-core");
 
 assert.equal(typeof validation.validateToolCall, "function");
 assert.equal(typeof validation.validateToolArguments, "function");
@@ -48,6 +52,8 @@ assert.equal(transports.createEmptyTransportUsage().totalTokens, 0);
 assert.equal(typeof eventStream.createAssistantMessageEventStream, "function");
 assert.equal(typeof agentLoop.runAgentLoop, "function");
 assert.equal(typeof agent.Agent, "function");
+assert.equal(typeof agentCoreIndex.killProcessTree, "function");
+assert.equal(typeof agentCoreIndex.signalProcessTree, "function");
 console.log("ts_runtime smoke ok", {
   llmCore: Object.keys(llmCore).length,
   normalization: Object.keys(normalization).length,

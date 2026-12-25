@@ -362,7 +362,7 @@ def test_cloud_backup_list_delete_and_delegation_owner_gated(env):
                     "乙快照标签")
     # 他人快照 label/计数不进清单，删除中性拒绝零副作用。
     _as(env, DAVE)
-    body = c.get("/v1/accounts/cloud-backup").json()
+    body = c.get("/v1/owner/cloud-backup").json()
     assert "甲机密快照" not in _dump(body), body
     assert body["count"] == 1, body
     assert [s["label"] for s in body["snapshots"]] == ["乙快照标签"], body
@@ -373,10 +373,10 @@ def test_cloud_backup_list_delete_and_delegation_owner_gated(env):
             "snap-20261219T000000Z-aaaaaa.meta.json").exists()
     # 正对照：alice 本人、boss root 见自己的/全部。
     _as(env, ALICE)
-    body = c.get("/v1/accounts/cloud-backup").json()
+    body = c.get("/v1/owner/cloud-backup").json()
     assert [s["label"] for s in body["snapshots"]] == ["甲机密快照标签"]
     _as(env, BOSS)
-    body = c.get("/v1/accounts/cloud-backup").json()
+    body = c.get("/v1/owner/cloud-backup").json()
     assert body["count"] == 2, body
 
     # delegations 单查：甲审批状态不给祖先非成员/他人。

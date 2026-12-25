@@ -5001,6 +5001,79 @@ begin
       '\Softube') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\MeldaProduction') or
+    { DAW与虚拟乐器软件数据根精确同拒
+      （第二百九十九批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Cakewalk（SONAR 各版用户数据
+      文件夹，Cakewalk 官方 knowledge base
+      A 级）、%APPDATA%\Celemony Software GmbH
+      （Melodyne preferences 偏好文件，Celemony
+      官方 helpcenter A 级）、%APPDATA%\Spitfire
+      Audio（Settings 设置与 spitfire.properties，
+      Spitfire Audio 官方 support/手册 A 级）与
+      %ProgramData%\Kilohearts（插件工厂内容与
+      预设等必需文件，Kilohearts 官方 docs A 级）
+      本身三面零覆盖——卸载递归删连带删用户
+      数据、偏好、设置与内容，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cakewalk') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Celemony Software GmbH') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Spitfire Audio') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Kilohearts') or
+    { 虚拟乐器与插件预设软件数据根精确同拒
+      （第三百批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %ProgramData%\Arturia（Presets 工厂/用户
+      预设与 db.db3 预设索引，Arturia 官方
+      support FAQ A 级）、%ProgramData%\
+      Spectrasonics（STEAM/SAGE 音色库默认
+      位置，Spectrasonics 官方 knowledgebase
+      A 级）、%ProgramData%\Slate Digital
+      （各插件 Presets 预设文件，Slate Digital
+      官方 support A 级）与 %APPDATA%\Toontrack
+      （EZdrummer/Superior3 的 MidiDB MIDI
+      数据库，Toontrack 官方 forum 技术顾问
+      A 级）本身三面零覆盖——卸载递归删连带
+      删预设、音色库与 MIDI 数据库，再无
+      恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Arturia') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Spectrasonics') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Slate Digital') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Toontrack') or
+    { 吉他与插件预设软件数据根精确同拒
+      （第三百零一批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %ProgramData%\Neural DSP（各插件 Preset
+      Files 预设文件，Neural DSP 官方 user
+      manual A 级）、%APPDATA%\Overloud
+      （TH-U 应用数据与预设库，Cakewalk
+      官方 help A 级）、%ProgramData%\
+      UnfilteredAudio（Battalion 工厂预设与
+      Sample Library 采样库，Unfiltered Audio
+      官方 FAQ A 级）与 %APPDATA%\Two notes
+      Audio Engineering（Torpedo 虚拟箱体
+      Cabinets，Two notes 官方 wiki manual
+      A 级）本身三面零覆盖——卸载递归删连带
+      删预设、采样库与虚拟箱体，再无
+      恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Neural DSP') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Overloud') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\UnfilteredAudio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Two notes Audio Engineering') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8202,6 +8275,79 @@ begin
       '\Softube') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\MeldaProduction') or
+    { DAW与虚拟乐器软件数据根精确同拒
+      （第二百九十九批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Cakewalk（SONAR 各版用户数据
+      文件夹，Cakewalk 官方 knowledge base
+      A 级）、%APPDATA%\Celemony Software GmbH
+      （Melodyne preferences 偏好文件，Celemony
+      官方 helpcenter A 级）、%APPDATA%\Spitfire
+      Audio（Settings 设置与 spitfire.properties，
+      Spitfire Audio 官方 support/手册 A 级）与
+      %ProgramData%\Kilohearts（插件工厂内容与
+      预设等必需文件，Kilohearts 官方 docs A 级）
+      本身三面零覆盖——卸载递归删连带删用户
+      数据、偏好、设置与内容，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cakewalk') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Celemony Software GmbH') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Spitfire Audio') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Kilohearts') or
+    { 虚拟乐器与插件预设软件数据根精确同拒
+      （第三百批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %ProgramData%\Arturia（Presets 工厂/用户
+      预设与 db.db3 预设索引，Arturia 官方
+      support FAQ A 级）、%ProgramData%\
+      Spectrasonics（STEAM/SAGE 音色库默认
+      位置，Spectrasonics 官方 knowledgebase
+      A 级）、%ProgramData%\Slate Digital
+      （各插件 Presets 预设文件，Slate Digital
+      官方 support A 级）与 %APPDATA%\Toontrack
+      （EZdrummer/Superior3 的 MidiDB MIDI
+      数据库，Toontrack 官方 forum 技术顾问
+      A 级）本身三面零覆盖——卸载递归删连带
+      删预设、音色库与 MIDI 数据库，再无
+      恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Arturia') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Spectrasonics') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Slate Digital') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Toontrack') or
+    { 吉他与插件预设软件数据根精确同拒
+      （第三百零一批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %ProgramData%\Neural DSP（各插件 Preset
+      Files 预设文件，Neural DSP 官方 user
+      manual A 级）、%APPDATA%\Overloud
+      （TH-U 应用数据与预设库，Cakewalk
+      官方 help A 级）、%ProgramData%\
+      UnfilteredAudio（Battalion 工厂预设与
+      Sample Library 采样库，Unfiltered Audio
+      官方 FAQ A 级）与 %APPDATA%\Two notes
+      Audio Engineering（Torpedo 虚拟箱体
+      Cabinets，Two notes 官方 wiki manual
+      A 级）本身三面零覆盖——卸载递归删连带
+      删预设、采样库与虚拟箱体，再无
+      恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Neural DSP') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Overloud') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\UnfilteredAudio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Two notes Audio Engineering') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

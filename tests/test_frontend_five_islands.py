@@ -603,7 +603,7 @@ def test_modal_island_fifth_batch():
                  "createCompany", "grantAllPermissions",
                  "revokeAllPermissions", "createVaultEntry",
                  "updateVaultEntry", "getVaultEntry",
-                 "requestVaultUse", "deleteVaultEntry",
+                 "requestVaultEntryUse", "deleteVaultEntry",
                  "vaultGeneratePassword", "createEmployee",
                  "replayTask", "jcGlobalSearch", "inlineConfirm"):
         assert term in author, term

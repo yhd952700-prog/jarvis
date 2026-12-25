@@ -64,7 +64,7 @@ function collectLocal(q,items,seen){
   });
   [["工作","work",""],["组织架构","org",""],["连接模型","models",""],
    ["连接应用","apps",""],["技能","skills",""],["工具","tools",""],
-   ["保险库","vault","查看 / 让员工使用 / 锁定 / 新增 / 掩码导出"]].forEach(function(p){
+   ["保险库","vault","查看 / 申请使用 / 锁定 / 新增 / 掩码导出"]].forEach(function(p){
    var m=scored(p[0]);
    if(m)items.push({id:"page:"+p[1],g:"页面",t:p[0],s:p[2],score:m.score,
     fn:function(){goView(p[1])}});

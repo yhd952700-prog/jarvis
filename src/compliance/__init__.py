@@ -111,7 +111,6 @@ from .registry import (
 
 __all__ = [
     # GDPR
-    "BaaStatus",
     "BreachStatus",
     "ConsentManager",
     "ConsentRecord",
@@ -132,7 +131,6 @@ __all__ = [
     "ProcessingRecordsManager",
     # HIPAA
     "AccessType",
-    "AuditSeverity",
     "BaaManager",
     "BaaStatus",
     "BreachClassification",
@@ -148,11 +146,9 @@ __all__ = [
     "SecurityRuleStandard",
     # SOC 2
     "ControlCategory",
-    "ControlStatus",
     "ControlTest",
     "ControlTestingManager",
     "EvidenceManager",
-    "EvidenceRecord",
     "EvidenceType",
     "Soc2ComplianceManager",
     "Soc2ComplianceReport",
@@ -176,6 +172,7 @@ __all__ = [
     "RiskLevel",
     "RiskTreatment",
     "StatementOfApplicability",
+    "ControlImplementationStatus",
     # PCI DSS
     "AccessReviewRecord",
     "CdeComponent",

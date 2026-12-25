@@ -72,6 +72,18 @@ class PlanAmendRequest(BaseModel):
     bot_id: Optional[str] = Field(default=None, max_length=200)
 
 
+class PlanDecisionRequest(BaseModel):
+    """批/驳计划请求：comment 进审批记录与审计，可空（无批注直接批）。"""
+
+    comment: str = Field(default="", max_length=1000)
+
+
+class PlanCancelRequest(BaseModel):
+    """叫停计划请求：reason 进叫停报告与审计，可空（空时用默认叫停语）。"""
+
+    reason: str = Field(default="", max_length=1000)
+
+
 class StepStatusRequest(BaseModel):
     status: str = Field(min_length=1, max_length=20)
     note: str = Field(default="", max_length=2000)
@@ -648,7 +660,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/{plan_id}/approve")
     def approve_plan(
         plan_id: str,
-        payload: Optional[Dict[str, Any]] = Body(default=None),
+        payload: Optional[PlanDecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_root(viewer)
@@ -661,7 +673,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "message": f"只有待批的计划能批，现在是 {plan['status']}",
                 },
             )
-        comment = str((payload or {}).get("comment") or "")
+        comment = payload.comment if payload else ""
         updated = _decide_linked(plan, "approved", owner, comment)
         _audit(
             "workflow.plan.approved",
@@ -675,7 +687,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/{plan_id}/reject")
     def reject_plan(
         plan_id: str,
-        payload: Optional[Dict[str, Any]] = Body(default=None),
+        payload: Optional[PlanDecisionRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_root(viewer)
@@ -688,7 +700,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "message": f"只有待批的计划能驳回，现在是 {plan['status']}",
                 },
             )
-        comment = str((payload or {}).get("comment") or "")
+        comment = payload.comment if payload else ""
         updated = _decide_linked(plan, "rejected", owner, comment)
         _audit(
             "workflow.plan.rejected",
@@ -935,7 +947,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/{plan_id}/cancel")
     def cancel_plan(
         plan_id: str,
-        payload: Optional[Dict[str, Any]] = Body(default=None),
+        payload: Optional[PlanCancelRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
         owner = _require_root(viewer)
@@ -948,7 +960,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "message": f"只有执行中的计划能叫停，现在是 {plan['status']}",
                 },
             )
-        reason = str((payload or {}).get("reason") or "Hughes 叫停").strip()
+        reason = ((payload.reason if payload else "") or "Hughes 叫停").strip()
         steps: List[Dict[str, Any]] = list(plan.get("steps") or [])
         for step in steps:
             if step.get("status") in ("pending", "running"):

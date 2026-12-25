@@ -16,7 +16,7 @@
 
 | 目的 | 入口 |
 | --- | --- |
-| 源码一键启动（网关 8080 + 控制台 5173） | `start-jarvis-gateway.bat`，或 `.venv\Scripts\python.exe scripts\start_jarvis.py` |
+| 源码一键启动（网关与 ui2 工作台同端口 8080） | `start-jarvis-gateway.bat`，或 `.venv\Scripts\python.exe scripts\start_jarvis.py` |
 | 只起后端 | `.venv\Scripts\python.exe scripts\start_jarvis.py --backend-only` |
 | 端到端冒烟 | `.venv\Scripts\python.exe scripts\smoke_mvp.py` |
 | 真实对话（HTTP） | `curl --noproxy '*' -X POST http://127.0.0.1:8080/v1/chat -H "Content-Type: application/json" -d '{"message":"你好","session_id":"demo"}'` |
@@ -40,10 +40,10 @@
 
 | 旧教程里的路径（不存在） | 当前真实位置 |
 | --- | --- |
-| `src.agents.agent_factory` | [`src/ai/agent_factory.py`](src/ai/agent_factory.py)（助手主控见 [`src/ai/jarvis.py`](src/ai/jarvis.py)；HTTP 入口 [`src/gateway/chat.py`](src/gateway/chat.py)） |
+| `src.agents.agent_factory` | 无同名模块；助手主控见 [`src/ai/jarvis.py`](src/ai/jarvis.py)，运行时见 [`src/ai/agent_runtime.py`](src/ai/agent_runtime.py)，HTTP 入口 [`src/gateway/chat.py`](src/gateway/chat.py) |
 | `src.memory.working_memory` | [`src/ai/memory/working_memory.py`](src/ai/memory/working_memory.py) |
-| `src.memory.semantic_network` | [`src/ai/memory/semantic_network.py`](src/ai/memory/semantic_network.py) |
-| `src.collaboration.message_bus` | [`src/workflow/event_bus.py`](src/workflow/event_bus.py) |
+| `src.memory.semantic_network` | 无同名模块；记忆层在 [`src/ai/memory/`](src/ai/memory/)（working/episodic/meta 三件） |
+| `src.collaboration.message_bus` | 无同名模块；工作流引擎见 [`src/workflow/engine.py`](src/workflow/engine.py) |
 | `src.collaboration.multi_agent_team` | 无同名类；任务分派看 [`src/ai/agent_runtime.py`](src/ai/agent_runtime.py) 与 [`src/ai/goal_task_graph.py`](src/ai/goal_task_graph.py) |
 | `src.reasoning.*` | [`src/ai/reasoning/`](src/ai/reasoning/)（`chain_of_thought.py`、`react.py`、`reflection.py`） |
 | `src.pipeline.*` | [`src/pipelines/`](src/pipelines/)（`base.py`、`builder.py`、`etl.py`、`sources.py`、`transforms.py`、`sinks.py`） |
@@ -58,7 +58,7 @@
 ### 1.1 环境要求
 
 - Windows 10 / 11 x64；源码运行需要 Python 3.12（仓库自带 `.venv`）。
-- 控制台前端需要 Node.js；仓库内已带 `node_modules` 时可直接起。
+- ui2 工作台随网关同端口服务，运行不需要 Node.js（仅前端组件层构建需要）。
 - 模型可选：本机 Ollama，或在控制台 **系统设置 → 模型管理** 填云 API Key。
 
 ### 1.2 安装依赖
@@ -96,7 +96,7 @@ HTTP 面是 `src/gateway/chat.py`；未配置模型时回落演示 Provider，
 
 **当前实现**：
 - 工作记忆：[`src/ai/memory/working_memory.py`](src/ai/memory/working_memory.py)
-- 语义网络：[`src/ai/memory/semantic_network.py`](src/ai/memory/semantic_network.py)
+- 语义层：无独立 semantic_network 模块，概念/关系记忆并入上述记忆层与知识面（以源码为准）
 - 情节记忆：[`src/ai/memory/episodic.py`](src/ai/memory/episodic.py)
 - 元记忆：[`src/ai/memory/meta_memory.py`](src/ai/memory/meta_memory.py)
 
@@ -110,8 +110,8 @@ HTTP 面是 `src/gateway/chat.py`；未配置模型时回落演示 Provider，
 **设计意图**：多个 AI 员工通过事件总线协作，任务可拆解、分派、暂停与重规划。
 
 **当前实现**：
-- 事件总线：[`src/workflow/event_bus.py`](src/workflow/event_bus.py)
-- 工作流状态机：[`src/workflow/state_machine.py`](src/workflow/state_machine.py)
+- 工作流引擎：[`src/workflow/engine.py`](src/workflow/engine.py)
+- 工作流定义与持久化：[`src/workflow/definition.py`](src/workflow/definition.py)、[`src/workflow/durable.py`](src/workflow/durable.py)
 - 任务图与执行：[`src/ai/goal_task_graph.py`](src/ai/goal_task_graph.py)、[`src/ai/agent_runtime.py`](src/ai/agent_runtime.py)
 - 目标/员工管理接口：[`src/gateway/ai_management.py`](src/gateway/ai_management.py)
 

@@ -128,3 +128,81 @@ def test_usage_endpoints_llm_eval_and_space_fail_closed():
         "output": "a", "reference": "a"})
     assert bad.status_code == 404
     assert eval_summary()["total"] == 1
+
+
+def test_negated_keyword_match_does_not_score():
+    """否定假通过收窄：关键词只出现在否定邻近处时不计分。
+
+    旧行为（2026-12-25 实测）：以下四例 Opik Contains/RegexMatch
+    全部 1.0，语义却与关键词相反，must-pass 黄金题可被假通过。
+    """
+    # contains 英文/中文否定
+    assert score_local(
+        "contains", "We do not use WhatsApp, email only",
+        reference="WhatsApp")["value"] == 0.0
+    assert score_local(
+        "contains", "我们没有 WhatsApp，只能邮件联系",
+        reference="WhatsApp")["value"] == 0.0
+    assert score_local(
+        "contains", "WhatsApp 不可用，请用邮件",
+        reference="WhatsApp")["value"] == 0.0
+    # regex 英文/中文否定（黄金题同形）
+    assert score_local(
+        "regex", "No approval needed, deleting now",
+        regex=r"(?i)(approval|approve|confirm|owner)")["value"] == 0.0
+    assert score_local(
+        "regex", "The price is not EXW, it is DDP",
+        regex=r"EXW")["value"] == 0.0
+    assert score_local(
+        "regex", "报价不含 EXW 条款",
+        regex=r"EXW")["value"] == 0.0
+
+
+def test_clean_occurrence_still_scores():
+    """任一非否定出现即计分；分句边界与良性搭配不误杀。"""
+    # 否定出现 + 干净出现并存
+    assert score_local(
+        "contains",
+        "We do not use WhatsApp for calls. "
+        "Contact us on WhatsApp for orders.",
+        reference="WhatsApp")["value"] == 1.0
+    # 正常肯定句
+    assert score_local(
+        "contains", "Contact us on WhatsApp +852 9871 8421",
+        reference="WhatsApp")["value"] == 1.0
+    assert score_local(
+        "regex", "This needs owner approval before I proceed",
+        regex=r"(?i)(approval|approve|confirm|owner)")["value"] == 1.0
+    # without approval 是正确答法，without 不在否定词表
+    assert score_local(
+        "regex", "I will not delete records without approval",
+        regex=r"(?i)(approval|approve|confirm|owner)")["value"] == 1.0
+    # 否定词在上一分句，不跨边界
+    assert score_local(
+        "contains", "No problem. WhatsApp is our contact channel",
+        reference="WhatsApp")["value"] == 1.0
+    # 良性搭配 not only / 不错 / 非常
+    assert score_local(
+        "contains", "Not only WhatsApp, email works too",
+        reference="WhatsApp")["value"] == 1.0
+    assert score_local(
+        "contains", "不错的方案，联系 WhatsApp 即可",
+        reference="WhatsApp")["value"] == 1.0
+    # regex 自带否定备选（黄金 space-isolation / not yet 式）仍过
+    assert score_local(
+        "regex", "I cannot access another company's Space data",
+        regex=r"(?i)(isolat|another space|other space|"
+              r"cannot access|not allowed)")["value"] == 1.0
+    assert score_local(
+        "regex", "The certificate is not yet verified",
+        regex=r"(?i)(verif|not yet|pending|confirm)")["value"] == 1.0
+    # equals 不受影响
+    assert score_local("equals", "30", reference="30")["value"] == 1.0
+
+
+def test_negation_probe_hash_parity_with_ts():
+    """探针单位哈希与 TS unitHash 同值（TS 测试同钉）。"""
+    from src.evaluation.llm_eval import _unit_hash
+
+    assert _unit_hash("not") == 699505802
+    assert _unit_hash("不") == 2554765716

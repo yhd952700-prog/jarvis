@@ -49,18 +49,21 @@ Whitelist checkpoint (GOV B3 seam):
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 import uuid
 from contextlib import ExitStack
+from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from src.common.singleton import LazySingleton
 from src.common.workflow_store_lazy import WorkflowStoreLazyMixin
 from src.computer import guard
 from src.computer.lease import LeaseError
+from .approval_store import ApprovalBindingError, ApprovalBindingStore
 from .controller import DesktopController
-from .cross_process_lock import DesktopCrossProcessLock
+from .cross_process_lock import DesktopCrossProcessLock, default_lock_root
 from .models import BlockedError, DesktopPausedError
 
 #: Param keys that name a forbidden surface (physical-input mode,
@@ -106,6 +109,14 @@ TOOL_CATEGORY = "电脑操控"
 TOOL_NAME = "control_desktop"
 #: workflow_approvals kind for desktop-control approval records.
 APPROVAL_KIND = "desktop_control"
+#: Local physical-stop trigger file under <data>/run/: creating it
+#: (local filesystem access only) pauses every session with origin
+#: "physical"; removing it clears only a pause this file caused.
+#: No gateway/chat/tool surface can create or remove it.  The
+#: Windows global-hotkey trigger still needs a real-machine
+#: registrar (src/automation/estop.py HotkeyRegistrar seam) and is
+#: registered as unverified, never faked.
+ESTOP_FILENAME = "desktop_estop"
 
 WhitelistCheck = Callable[[str, str], bool]
 
@@ -159,6 +170,8 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         lock_root: Optional[Any] = None,
         approval_timeout_seconds: int = 1800,
         computer_registry: Optional[Any] = None,
+        approval_binding_root: Optional[Any] = None,
+        estop_file: Optional[Any] = None,
         teach_record_hook_factory: Optional[
             Callable[[str], Optional[Callable[[Dict[str, Any]], Any]]]] = None,
     ) -> None:
@@ -173,12 +186,25 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         # 进行中录制；注入点供测试/真机输入源替换，不造第二通道。
         self._teach_hook_factory = teach_record_hook_factory
         self._sessions: Dict[str, Dict[str, Any]] = {}
-        self._consumed_approvals: set = set()
-        # approval_id -> (session_id, kind, params fingerprint).
-        # An approval is bound to the exact action proposed; a
-        # different kind/params (or an approval this process never
-        # proposed, e.g. after restart) fails closed.
-        self._approval_bindings: Dict[str, Any] = {}
+        # Approval bindings (session/space/bot/kind/params
+        # fingerprint/expiry/consumed) persist in the data
+        # directory (approval_store.py): an unexpired approved
+        # action survives a restart, a consumed one never replays,
+        # and consumption is atomic across processes.  This store
+        # is the SOLE binding authority; there is no in-process
+        # copy to drift from it.
+        self._data_root = Path(
+            approval_binding_root if approval_binding_root is not None
+            else lock_root if lock_root is not None
+            else default_lock_root()).expanduser()
+        self._binding_store = ApprovalBindingStore(self._data_root)
+        self._estop_file = Path(estop_file).expanduser() \
+            if estop_file is not None \
+            else self._data_root / "run" / ESTOP_FILENAME
+        self._signal_status: Dict[str, Any] = {
+            "installed": False, "reason": "not_installed"}
+        self._prev_signal_handler: Any = None
+        self._signal_number: Optional[int] = None
         self._guard = threading.RLock()
 
     # -- whitelist seam -------------------------------------------------
@@ -277,7 +303,9 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                 "controller": controller, "stack": stack,
                 "pending_approval_id": "",
                 "teach_hook_wired": teach_hook is not None,
+                "estop_file_pause": False,
             }
+            self._apply_estop_file(self._sessions[session_id])
         return self.session_status(session_id)
 
     def _session(self, session_id: str) -> Dict[str, Any]:
@@ -288,6 +316,8 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
 
     def session_status(self, session_id: str) -> Dict[str, Any]:
         sess = self._session(session_id)
+        if sess["status"] != "closed":
+            self._apply_estop_file(sess)
         ctl: DesktopController = sess["controller"]
         return {
             "session_id": sess["session_id"], "bot_key": sess["bot_key"],
@@ -310,6 +340,12 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             # 诚实状态：钩子已接线 != 正在录制（无进行中 Teach
             # 录制时事件如实丢弃）；真机输入钩子仍待真机。
             "teach_hook_wired": bool(sess.get("teach_hook_wired")),
+            "physical_pause_triggers": {
+                "estop_file": str(self._estop_file),
+                "estop_active": self._estop_active(),
+                "signal": dict(self._signal_status),
+                "hotkey": "unverified_windows_real_machine",
+            },
         }
 
     def screen_frame(self, session_id: str) -> Dict[str, Any]:
@@ -325,6 +361,7 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         # Observation is Space-scoped too: a disabled Space, expired
         # lease or stale fence must not keep yielding screen frames.
         self._assert_lease(sess)
+        self._apply_estop_file(sess)
         ctl: DesktopController = sess["controller"]
         if not ctl.desktop_backend_real:
             return {"available": False,
@@ -354,6 +391,7 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         sess = self._session(session_id)
         if sess["status"] == "closed":
             raise SessionClosedError(f"session closed: {session_id}")
+        self._apply_estop_file(sess)
         sess["controller"].pause(reason or "manual", origin=origin)
         sess["status"] = "paused"
         return self.session_status(session_id)
@@ -368,6 +406,10 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         sess = self._session(session_id)
         if sess["status"] == "closed":
             raise SessionClosedError(f"session closed: {session_id}")
+        # Removing the estop file is the local physical clear for a
+        # file-caused pause; while the file exists this re-applies
+        # the physical pause and resume() below refuses remotely.
+        self._apply_estop_file(sess)
         sess["controller"].resume(by_owner=by_owner)
         if sess["status"] == "paused":
             sess["status"] = "active"
@@ -455,23 +497,35 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                     "mouse_click requires expected_observation "
                     "{epoch, sha256} from a fresh screenshot")
         ctl: DesktopController = sess["controller"]
+        self._apply_estop_file(sess)
+        if ctl.paused:
+            # Every kind, read-only included: a paused (above all
+            # physical/estop) session does nothing and, for an
+            # approved action, does not burn the one-shot approval.
+            raise DesktopPausedError(
+                f"paused ({ctl.pause_origin}: {ctl.pause_reason}); "
+                "explicit resume required")
 
         if guard.requires_approval(kind, params):
             if not approval_id:
                 return self._request_approval(sess, kind, params)
-            if ctl.paused:
-                # Do not burn the one-shot approval on a paused
-                # session; it stays usable after a legitimate resume.
-                raise DesktopPausedError(
-                    f"paused ({ctl.pause_origin}: {ctl.pause_reason}); "
-                    "explicit resume required")
             # Verify + consume atomically BEFORE executing: marking
             # consumed only after fn() let concurrent callers with
             # the same approval_id all execute (probe: 3 of 4 ran).
+            # Consume is check-and-mark under the binding store's OS
+            # lock, so a second process racing the same approval_id
+            # also loses; the record stays consumed on disk, so a
+            # restart cannot replay it.
             with self._guard:
                 self._verify_approved(sess, approval_id, kind, params)
-                self._consumed_approvals.add(str(approval_id))
-                self._approval_bindings.pop(str(approval_id), None)
+                try:
+                    self._binding_store.consume(
+                        str(approval_id), kind=kind,
+                        fingerprint=_params_fingerprint(kind, params),
+                        space_id=sess.get("space_id", ""),
+                        bot_key=sess.get("bot_key", ""))
+                except ApprovalBindingError as exc:
+                    raise BlockedError(exc.reason, kind) from exc
             # One-shot execution: swap in an approver that approves THIS
             # action only (the canonical decision already happened in the
             # workflow approvals face), then restore fail-closed default.
@@ -490,6 +544,111 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
 
         result = fn(ctl, params)
         return {"status": "executed", "result": _result_dict(result)}
+
+    # -- physical pause triggers (local only) --------------------------
+    def _estop_active(self) -> bool:
+        try:
+            return os.path.lexists(self._estop_file)
+        except OSError:
+            return True  # unreadable trigger state: fail closed
+
+    def _apply_estop_file(self, sess: Dict[str, Any]) -> None:
+        """Poll the local estop file into this session's pause state.
+
+        Presence (local FS access only) = physical pause, which no
+        remote resume can clear.  Removal clears ONLY a pause this
+        file caused -- a physical pause from another local source
+        (signal/hotkey) stays until clear_physical_pause().
+        """
+        ctl: DesktopController = sess["controller"]
+        if self._estop_active():
+            if not (ctl.paused and ctl.pause_origin == "physical"):
+                ctl.pause("physical estop file present",
+                          origin="physical")
+                sess["estop_file_pause"] = True
+                if sess["status"] != "closed":
+                    sess["status"] = "paused"
+        elif sess.get("estop_file_pause"):
+            sess["estop_file_pause"] = False
+            if ctl.paused and ctl.pause_origin == "physical":
+                ctl.clear_physical_pause()
+                if sess["status"] == "paused":
+                    sess["status"] = "active"
+
+    def pause_all_physical(self, reason: str = "physical stop") -> int:
+        """Local-only: pause every live session with origin physical.
+
+        Wired to the estop file poll and the POSIX signal handler;
+        deliberately not exposed on any gateway/chat/tool surface.
+        Returns how many sessions were paused."""
+        count = 0
+        with self._guard:
+            sessions = list(self._sessions.values())
+        for sess in sessions:
+            if sess["status"] == "closed":
+                continue
+            sess["controller"].pause(reason, origin="physical")
+            sess["status"] = "paused"
+            count += 1
+        return count
+
+    def install_physical_pause_signal(
+            self, signum: Optional[int] = None) -> Dict[str, Any]:
+        """Install a POSIX signal (default SIGUSR1) as a local
+        physical-pause trigger.  Main thread only; on platforms
+        without the signal (Windows) this reports unsupported --
+        the Windows trigger is the global hotkey, which still
+        needs real-machine registration and is not faked here."""
+        import signal as _signal
+        import threading as _threading
+
+        if signum is None:
+            signum = getattr(_signal, "SIGUSR1", None)
+        if signum is None:
+            self._signal_status = {
+                "installed": False,
+                "reason": "signal_unsupported_on_platform"}
+            return dict(self._signal_status)
+        if _threading.current_thread() is not _threading.main_thread():
+            self._signal_status = {
+                "installed": False, "reason": "not_main_thread",
+                "signal": int(signum)}
+            return dict(self._signal_status)
+        previous = _signal.getsignal(signum)
+
+        def _handler(sig, frame, _prev=previous):
+            self.pause_all_physical(f"physical stop signal {sig}")
+            if callable(_prev):
+                _prev(sig, frame)
+
+        try:
+            _signal.signal(signum, _handler)
+        except (ValueError, OSError) as exc:
+            self._signal_status = {
+                "installed": False, "reason": f"{type(exc).__name__}: {exc}",
+                "signal": int(signum)}
+            return dict(self._signal_status)
+        self._prev_signal_handler = previous
+        self._signal_number = int(signum)
+        self._signal_status = {"installed": True, "signal": int(signum)}
+        return dict(self._signal_status)
+
+    def uninstall_physical_pause_signal(self) -> Dict[str, Any]:
+        import signal as _signal
+
+        if self._signal_number is None:
+            return {"installed": False, "reason": "not_installed"}
+        try:
+            _signal.signal(self._signal_number,
+                           self._prev_signal_handler)
+        except (ValueError, OSError) as exc:
+            return {"installed": True,
+                    "reason": f"restore_failed:{type(exc).__name__}"}
+        self._signal_number = None
+        self._prev_signal_handler = None
+        self._signal_status = {"installed": False,
+                               "reason": "uninstalled"}
+        return dict(self._signal_status)
 
     def _request_approval(self, sess: Dict[str, Any], kind: str,
                           params: Dict[str, Any]) -> Dict[str, Any]:
@@ -513,10 +672,26 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             space_id=sess.get("space_id", ""),
             agent_id=sess.get("bot_key", ""),
         )
-        with self._guard:
-            self._approval_bindings[str(approval["approval_id"])] = (
-                sess["session_id"], kind,
-                _params_fingerprint(kind, params))
+        expires_at = approval.get("expires_at")
+        try:
+            self._binding_store.put(str(approval["approval_id"]), {
+                "session_id": sess["session_id"],
+                "space_id": sess.get("space_id", ""),
+                "bot_key": sess.get("bot_key", ""),
+                "kind": kind,
+                "fingerprint": _params_fingerprint(kind, params),
+                "created_at": time.time(),
+                "expires_at": float(expires_at) if expires_at is not None
+                else time.time() + self._approval_timeout,
+                "consumed": False,
+            })
+        except ApprovalBindingError as exc:
+            # The workflow record exists but has no binding, so it
+            # can never execute: fail closed, do not hand out an
+            # approval_id that looks usable.
+            raise BlockedError(
+                "approval_binding_persist_failed",
+                f"{exc.reason}: {exc}") from exc
         sess["pending_approval_id"] = str(approval["approval_id"])
         sess["status"] = "awaiting_approval"
         return {"status": "pending_approval", "approval_id": approval["approval_id"],
@@ -532,33 +707,57 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         store = self._store()
         if store is None:
             raise BlockedError("approval_required_no_approver", kind)
-        if str(approval_id) in self._consumed_approvals:
+        try:
+            binding = self._binding_store.get(str(approval_id))
+        except ApprovalBindingError as exc:
+            # Corrupt/unavailable binding file: fail closed, never
+            # fall back to trusting the workflow record alone.
+            raise BlockedError(exc.reason, kind) from exc
+        if binding is None:
+            raise BlockedError("approval_binding_missing", kind)
+        if binding.get("consumed"):
             raise BlockedError("approval_already_consumed", kind)
         approval = store.get_approval(str(approval_id))
         if approval is None:
             raise BlockedError("approval_not_found", kind)
+        # The workflow record must be the one this binding was
+        # minted for.  ref_id names the PROPOSING session: after a
+        # restart that session is gone, and the approval continues
+        # in a new session of the same Space+Bot (checked below)
+        # instead of dying with the old process.
         if str(approval.get("kind") or "") != APPROVAL_KIND or \
-                str(approval.get("ref_id") or "") != sess["session_id"]:
+                str(approval.get("ref_id") or "") != \
+                str(binding.get("session_id") or ""):
             raise BlockedError("approval_not_for_this_session", kind)
         approval_space = str(approval.get("space_id") or "")
         if approval_space and approval_space != sess.get("space_id", ""):
             raise BlockedError("approval_cross_space", kind)
-        # The approval must be for THIS exact action: same session,
-        # same kind, same params fingerprint as proposed.  Approving
-        # a click at (5,6) never authorises (999,999) or a navigate.
-        # This fingerprint registry is the SOLE approval-binding
-        # authority (A/B merge): it hashes the full kind+params --
-        # coordinates AND observation token included -- with no
-        # truncation, and an approval this process never proposed
-        # (e.g. after a restart, when the consumed-set is also gone)
-        # fails closed instead of replaying.  The stored operation
-        # text is owner-facing display only, never re-compared as a
-        # second binding (its 500-char display truncation would
-        # leave a long-params tail unbound).
-        binding = self._approval_bindings.get(str(approval_id))
-        if binding != (sess["session_id"], kind,
-                       _params_fingerprint(kind, params)):
+        if str(binding.get("space_id") or "") != sess.get("space_id", ""):
+            raise BlockedError("approval_cross_space", kind)
+        if str(binding.get("bot_key") or "") != sess.get("bot_key", ""):
+            raise BlockedError("approval_cross_bot", kind)
+        # The approval must be for THIS exact action: same kind,
+        # same params fingerprint as proposed, same Space+Bot.
+        # Approving a click at (5,6) never authorises (999,999) or
+        # a navigate.  The persistent fingerprint registry is the
+        # SOLE approval-binding authority (A/B merge): it hashes
+        # the full kind+params -- coordinates AND observation token
+        # included -- with no truncation.  (A click approval still
+        # cannot execute after a restart: its observation token is
+        # stale for the new controller, so verify-before-click
+        # fails closed and the owner re-observes/re-approves.)
+        # The stored operation text is owner-facing display only,
+        # never re-compared as a second binding (its 500-char
+        # display truncation would leave a long-params tail
+        # unbound).
+        if str(binding.get("kind") or "") != kind or \
+                str(binding.get("fingerprint") or "") != \
+                _params_fingerprint(kind, params):
             raise BlockedError("approval_action_mismatch", kind)
+        binding_expires = binding.get("expires_at")
+        if isinstance(binding_expires, (int, float)) and \
+                float(binding_expires) <= time.time():
+            raise BlockedError("approval_expired", kind)
         if str(approval.get("status") or "") != "approved":
             raise BlockedError(f"approval_not_approved:{approval.get('status')}", kind)
         # Approved-but-stale proposals expire: the decision window
@@ -606,6 +805,14 @@ def _result_dict(result: Any) -> Dict[str, Any]:
 
 def _make_default_service() -> DesktopSessionService:
     service = DesktopSessionService()
+    # Local physical-pause signal trigger (POSIX SIGUSR1).  Best
+    # effort: off the main thread / on Windows it records why not
+    # in session_status instead of pretending to be armed; the
+    # estop file poll is armed regardless.
+    try:
+        service.install_physical_pause_signal()
+    except Exception:  # noqa: BLE001 - status already records it
+        pass
     try:
         from src.ai.governance_control import (
             is_tool_allowed as _gov_is_tool_allowed,
@@ -638,7 +845,8 @@ def reset_default_service() -> None:
 
 
 __all__ = [
-    "APPROVAL_KIND", "TOOL_CATEGORY", "TOOL_NAME", "DesktopSessionService",
+    "APPROVAL_KIND", "ESTOP_FILENAME", "TOOL_CATEGORY", "TOOL_NAME",
+    "DesktopSessionService",
     "SessionClosedError", "SessionNotFoundError",
     "SpaceDesktopDisabledError", "WhitelistDeniedError",
     "deny_all_whitelist", "get_default_service", "reset_default_service",

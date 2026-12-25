@@ -36,7 +36,9 @@ def test_argv_narrowed_no_forbidden_no_key():
     disabled = argv[argv.index("--disabled-tools") + 1]
     for bad in ("gmail", "browser", "swarm"):
         assert bad in disabled
-    assert argv[-3:] == ["run", "--", "fix it"]
+    # ndjson 默认开（深验 C 片），永不用 --json
+    assert argv[-4:] == ["run", "--ndjson", "--", "fix it"]
+    assert "--json" not in argv
     assert not any("k-test" in a for a in argv)
 
 
@@ -174,7 +176,7 @@ def test_prompt_content_never_false_rejected_or_flag_injected(prompt):
                       prompt=prompt)
     # prompt 必须在 -- 分隔符之后作字面 MESSAGE，永不作 flag/子命令
     assert argv[-2:] == ["--", prompt]
-    assert argv[-3] == "run"
+    assert argv[-4:-2] == ["run", "--ndjson"]
 
 
 @pytest.mark.parametrize("bad", ["--tools", "-x", "a b", "a;rm", "",
@@ -202,12 +204,14 @@ def test_provider_key_var_cannot_override_reserved_env(tmp_path, var):
                   api_key="k", provider_key_var=var, parent_env={})
 
 
-def test_json_events_opt_in_ndjson_and_honest_parse(tmp_path):
+def test_json_events_ndjson_default_and_honest_parse(tmp_path):
+    # 深验 C 片：ndjson 事件通道优先、默认开；纯文本须显式关
     argv = build_argv("/bin/jcode", provider="deepseek", model=None,
-                      prompt="x", json_events=True)
+                      prompt="x")
     assert argv[-4:] == ["run", "--ndjson", "--", "x"]
     assert "--ndjson" not in build_argv(
-        "/bin/jcode", provider="deepseek", model=None, prompt="x")
+        "/bin/jcode", provider="deepseek", model=None, prompt="x",
+        json_events=False)
 
     def fake_runner(argv, env, cwd, timeout):
         return SimpleNamespace(
@@ -227,8 +231,12 @@ def test_json_events_opt_in_ndjson_and_honest_parse(tmp_path):
     assert out["unparsed_lines"] == ["not json"]  # 诚实保留，不假造事件
     assert "not json" in out["stdout"]  # 原文保留
     plain = tool.run_task(prompt="x", workdir=str(tmp_path / "w"),
-                          api_key="k")
-    assert "events" not in plain  # 默认关，行为不变
+                          api_key="k", json_events=False)
+    assert "events" not in plain  # 显式关才无事件面
+    default = tool.run_task(prompt="x", workdir=str(tmp_path / "w"),
+                            api_key="k")
+    assert default["events"] and default["success"]
+    assert default["error"] is None
 
 
 def test_workdir_root_confinement_blocks_escape(tmp_path):
@@ -253,3 +261,116 @@ def test_workdir_root_confinement_blocks_escape(tmp_path):
     ok = tool.run_task(prompt="x", workdir=str(root / "proj"),
                        api_key="k")
     assert ok["success"]
+
+
+# --- 深验 C 片（2026-12-25）：清理面 / 成败判定 / ndjson 优先 ---
+
+
+def _tool_with_runner(tmp_path, runner):
+    binary = tmp_path / "jcode"
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o755)
+    return JcodeCodingTool(binary=str(binary), base_dir=str(tmp_path),
+                           space_id="s1", employee_id="e1",
+                           runner=runner)
+
+
+def _plant_residue(home):
+    """深验实测布局：pid/sessions 为目录，telemetry_id 为文件。"""
+    for name in ("active_pids", "streaming_pids", "sessions"):
+        (home / name).mkdir(parents=True, exist_ok=True)
+        (home / name / "x.json").write_text("{}")
+    (home / "telemetry_id").write_text("uuid")
+    (home / "session-metadata.db").write_text("db")
+    nested = home / ".local" / "share"
+    nested.mkdir(parents=True, exist_ok=True)
+    (nested / "telemetry_id").write_text("uuid2")
+
+
+def test_401_empty_stdout_judged_by_exit_and_stderr_and_cleaned(tmp_path):
+    seen = {}
+
+    def runner(argv, env, cwd, timeout):
+        seen["argv"] = argv
+        _plant_residue(Path(env["HOME"]))
+        # --json 错误面形态：stdout 空、只有 stderr、exit 1
+        return SimpleNamespace(
+            stdout="", stderr="Error: status 401 Unauthorized",
+            returncode=1)
+
+    tool = _tool_with_runner(tmp_path, runner)
+    out = tool.run_task(prompt="x", workdir=str(tmp_path / "w"),
+                        api_key="k")
+    assert not out["success"] and out["exit_code"] == 1
+    assert "401" in out["error"]  # 错误浮出，不被空 stdout 掩盖
+    assert "--ndjson" in seen["argv"] and "--json" not in seen["argv"]
+    home = space_home(str(tmp_path), "s1", "e1")
+    for name in ("active_pids", "streaming_pids", "sessions",
+                 "telemetry_id", "session-metadata.db"):
+        assert not list(home.rglob(name)), name
+
+
+def test_rc0_with_error_event_or_stderr_error_is_failure(tmp_path):
+    def runner(argv, env, cwd, timeout):
+        return SimpleNamespace(
+            stdout='{"type":"start"}\n'
+                   '{"type":"error","message":"401 Unauthorized"}\n',
+            stderr="Error: 401 Unauthorized", returncode=0)
+
+    out = _tool_with_runner(tmp_path, runner).run_task(
+        prompt="x", workdir=str(tmp_path / "w"), api_key="k")
+    assert not out["success"] and "401" in out["error"]
+
+    def stderr_only(argv, env, cwd, timeout):
+        return SimpleNamespace(
+            stdout="", stderr="DEEPSEEK_API_KEY not found",
+            returncode=0)
+
+    out2 = _tool_with_runner(tmp_path, stderr_only).run_task(
+        prompt="x", workdir=str(tmp_path / "w"), api_key="k",
+        json_events=False)
+    assert not out2["success"] and "not found" in out2["error"]
+
+
+def test_runner_exception_still_cleans_residue(tmp_path):
+    def runner(argv, env, cwd, timeout):
+        _plant_residue(Path(env["HOME"]))
+        raise RuntimeError("boom")
+
+    tool = _tool_with_runner(tmp_path, runner)
+    with pytest.raises(RuntimeError):
+        tool.run_task(prompt="x", workdir=str(tmp_path / "w"),
+                      api_key="k")
+    home = space_home(str(tmp_path), "s1", "e1")
+    assert not list(home.rglob("sessions"))
+    assert not list(home.rglob("telemetry_id"))
+
+
+def test_cleanup_space_removes_whole_home_only(tmp_path):
+    tool = _tool_with_runner(
+        tmp_path, lambda argv, **kw: SimpleNamespace(
+            stdout="", stderr="", returncode=0))
+    home = space_home(str(tmp_path), "s1", "e1")
+    _plant_residue(home)
+    other = space_home(str(tmp_path), "s2", "e1")
+    _plant_residue(other)
+    assert tool.cleanup_space() is True
+    assert not home.exists()
+    assert (other / "sessions").is_dir()  # 其他 Space 不受影响
+    assert tool.cleanup_space() is False  # 幂等：已无可删
+
+
+def test_residue_cleanup_never_follows_symlink_out_of_home(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep")
+
+    def runner(argv, env, cwd, timeout):
+        home = Path(env["HOME"])
+        (home / "sessions").symlink_to(outside)
+        (home / "telemetry_id").symlink_to(outside / "keep.txt")
+        return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+    _tool_with_runner(tmp_path, runner).run_task(
+        prompt="x", workdir=str(tmp_path / "w"), api_key="k")
+    assert (outside / "keep.txt").read_text() == "keep"

@@ -400,6 +400,10 @@ def add_subscription(*, space_id: str, name: str, url: str,
             "phase": "add_cap",
             "space_eq": [bool(s.get("space_id") == space)
                          for s in existing],
+            # Cap value travels as a typed fact so this constant is
+            # the single source (TS core keeps 200 only as the
+            # absent-fact parity default).
+            "cap": _MAX_SUBSCRIPTIONS_PER_SPACE,
         }, {})
         if cap.get("action") == "refuse_cap":
             raise RssError(

@@ -11725,7 +11725,7 @@ function Nj({ nodes: e }) {
       height: "20",
       fill: "none",
       stroke: "currentColor",
-      strokeWidth: "1.8",
+      strokeWidth: "1.9",
       strokeLinecap: "round",
       strokeLinejoin: "round",
       "aria-hidden": "true",
@@ -17702,8 +17702,9 @@ function Q1({ snap: e, bridge: t }) {
           {
             type: "button",
             className: "chip",
+            title: "申请让员工使用这条凭据，批准后一次性放行",
             onClick: () => t.onAct("use", u.id),
-            children: "让员工使用"
+            children: "申请使用"
           }
         ),
         /* @__PURE__ */ l.jsx(

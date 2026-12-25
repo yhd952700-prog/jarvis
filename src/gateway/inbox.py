@@ -1,7 +1,7 @@
 """统一收件箱 HTTP 接口（``/v1/inbox*``）。
 
 只做**入站消息的统一只读聚合 + 标已读**，不改任何已有模块、不接管
-审批（审批仍走 ``/v1/approvals``，待确认仍走 a3m ``/v1/a3m/inbox``），
+审批（审批仍走 ``/v1/approvals``，待确认走 ``/v1/approvals-center``；旧 a3m ``/v1/a3m/inbox`` 已于 legacy 批5 删除），
 挂载由收口员做（本模块只提供 ``build_router``）。
 
 消息来源对照（实测，非编造）：

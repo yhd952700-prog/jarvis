@@ -22,21 +22,27 @@
 // This face only executes a single already-decided Bot run step; it
 // cannot delegate, dispatch tasks, write state or self-approve.
 //
-// Vendor trigger (not hard-stuffed): OpenClaw packages/agent-core +
-// llm-core + normalization-core (MIT, 66c4daa) is the sole Runtime
-// candidate, prepared in corefusion4 shard D (c75ec23c, 164 files,
-// ~20 MB with upstream tests). It is NOT in sidecar zero-dependency
-// form: it needs typebox 1.4.5 + libphonenumber-js 1.13.17 and the
-// agent-loop entry still lacks four @openclaw/ai symbols
-// (prepareSystemPrompt, providerToolResultObserver,
-// isResponsesOutputLimitToolCallError, createEmptyTransportUsage)
-// owned by the Provider line. Vendor it into sidecar/src/runtime/
-// only when (a) the @openclaw/ai seam is supplied by the Provider
-// authority or formally stubbed fail-closed, (b) the two npm
-// dependencies are pinned, license-captured into the root SBOM /
-// NOTICES and accepted into the sidecar bundle, and (c) upstream
-// tests run green in the sidecar environment. Until then
-// RUNTIME_WIRED stays false and every agent.step refuses.
+// Vendor state (residual slice A 2026-12-25 feasibility check):
+// OpenClaw agent-core+llm-core+normalization-core + @openclaw/ai
+// seam + typebox/libphonenumber-js sources are vendored in the
+// app tree (src/integrations/openclaw/ts_runtime/vendor, MIT
+// 66c4daa), upstream suites 52/56 green + 4 registered
+// not-applicable, and the callback adapter face
+// (agent-core-callbacks.ts) matches the agent-core injection
+// shapes over the host reverse-callback proxy. The agent-loop
+// import closure measures 739 files / 1.15 MiB (53 .ts + 686
+// typebox .mjs); moving it into the sidecar payload is blocked
+// by the registered payload gates, not by size: shape gate
+// (exactly registered root files + src/**/*.ts), import gate
+// (bare @openclaw/* and type-only @anthropic-ai/sdk/openai
+// specifiers, .mjs targets, missing type targets), the
+// node:async_hooks value import in tool-execution-context.ts
+// (escape-builtin denylist), and server.ts reachability
+// registration. Until that migration is done as its own
+// acceptance slice (mechanical adaptation + gate registration,
+// never a wholesale copy that breaks the zero-dependency
+// contract), RUNTIME_WIRED stays false and every agent.step
+// refuses. Detail: ts_runtime/README.md residual slice A.
 //
 // Zero third-party dependencies; erasable types only, so Node >= 24
 // runs this file directly (same rule as protocol.ts / server.ts).
@@ -162,52 +168,100 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// Nested scan: plaintext credential fields and approval-bypass flags
-// are refused anywhere in the payload. Messages never echo values.
-function scanForbidden(value: unknown, path: string): void {
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => scanForbidden(item, `${path}[${index}]`));
-    return;
-  }
-  if (!isRecord(value)) return;
-  for (const [key, entry] of Object.entries(value)) {
-    const lowered = key.toLowerCase();
-    if (SECRET_KEYS.has(lowered)) {
-      fail(
-        "plaintext_credential",
-        `plaintext credential field at ${path}.${key}; vault:// references only`,
-      );
+// Canonical field-name matching (slice C audit 2026-12-25):
+// NFKC, lowercase, zero-width/format chars and separators
+// removed, so api-key / skipApproval / spaceId / credentialRef
+// hit the same guard as the canonical spelling. Iterative walk
+// with depth/node caps: recursive scans crashed RangeError on
+// deep/cyclic payloads instead of refusing typed.
+function canonicalKey(key: string): string {
+  return key
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, "")
+    .replace(/[_\-. \t\r\n]/g, "");
+}
+
+function canonicalSet(keys: ReadonlySet<string>): ReadonlySet<string> {
+  return new Set([...keys].map(canonicalKey));
+}
+
+const SECRET_KEYS_CANONICAL = canonicalSet(SECRET_KEYS);
+const BYPASS_KEYS_CANONICAL = canonicalSet(BYPASS_KEYS);
+const SPACE_CLAIM_CANONICAL = canonicalSet(
+  new Set(["space_id", "delegate_space_id", "target_space_id"]),
+);
+const CREDENTIAL_REF_CANONICAL = canonicalKey("credential_ref");
+const MAX_SCAN_DEPTH = 100;
+const MAX_SCAN_NODES = 100_000;
+
+function* walkFields(
+  value: unknown,
+): Generator<[string, unknown], void, undefined> {
+  const stack: Array<[unknown, number]> = [[value, 0]];
+  let nodes = 0;
+  while (stack.length > 0) {
+    const [current, depth] = stack.pop() as [unknown, number];
+    nodes += 1;
+    if (nodes > MAX_SCAN_NODES || depth > MAX_SCAN_DEPTH) {
+      fail("payload_too_large", "payload structure exceeds the host scan cap");
     }
-    if (BYPASS_KEYS.has(lowered) && entry) {
-      fail("approval_bypass", `approval bypass field at ${path}.${key}`);
+    if (Array.isArray(current)) {
+      for (const entry of current) stack.push([entry, depth + 1]);
+    } else if (isRecord(current)) {
+      for (const [key, entry] of Object.entries(current)) {
+        yield [canonicalKey(key), entry];
+        stack.push([entry, depth + 1]);
+      }
     }
-    scanForbidden(entry, `${path}.${key}`);
   }
 }
 
-const SPACE_CLAIM_FIELDS: ReadonlySet<string> = new Set([
-  "space_id", "delegate_space_id", "target_space_id",
-]);
+// Nested scan: plaintext credential fields and approval-bypass flags
+// are refused anywhere in the payload. Messages never echo values.
+function scanForbidden(value: unknown, _path: string): void {
+  for (const [canonical, entry] of walkFields(value)) {
+    if (SECRET_KEYS_CANONICAL.has(canonical)) {
+      fail(
+        "plaintext_credential",
+        "plaintext credential field in payload; vault:// references only",
+      );
+    }
+    if (BYPASS_KEYS_CANONICAL.has(canonical) && entry) {
+      fail("approval_bypass", "approval bypass field in payload");
+    }
+  }
+}
 
 // Recursive claim scans (slice B audit): nested space claims and
 // nested credential_ref shapes fail closed like top-level ones.
 function scanClaims(value: unknown, spaceId: string): void {
-  if (Array.isArray(value)) {
-    value.forEach((item) => scanClaims(item, spaceId));
-    return;
-  }
-  if (!isRecord(value)) return;
-  for (const [key, entry] of Object.entries(value)) {
-    if (SPACE_CLAIM_FIELDS.has(key) && entry !== undefined && entry !== null
-        && entry !== spaceId) {
-      fail("cross_space", `payload ${key} does not match run space`);
+  for (const [canonical, entry] of walkFields(value)) {
+    if (SPACE_CLAIM_CANONICAL.has(canonical) && entry !== undefined
+        && entry !== null && entry !== spaceId) {
+      fail("cross_space", "payload space claim does not match run space");
     }
-    if (key === "credential_ref" && entry !== undefined && entry !== null
+    if (canonical === CREDENTIAL_REF_CANONICAL && entry !== undefined
+        && entry !== null
         && (typeof entry !== "string" || !CREDENTIAL_REF.test(entry))) {
       fail("credential_ref_invalid", "credential_ref must be a vault:// reference");
     }
-    scanClaims(entry, spaceId);
   }
+}
+
+// Canonical tool category: NFKC, format chars removed, trimmed,
+// lowercased, hyphen/space separators folded to "_" -- padded,
+// hyphenated and fullwidth sensitive spellings stay sensitive.
+function normalizeCategory(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value
+    .normalize("NFKC")
+    .replace(/[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s\-]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return text.length > 0 ? text : null;
 }
 
 export interface RuntimeRequest {
@@ -228,10 +282,10 @@ export function runtimeCapabilityDescriptor(): Record<string, unknown> {
       upstream: "openclaw/openclaw packages/agent-core+llm-core+normalization-core",
       upstream_commit: "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
       license: "MIT",
-      prepared_in: "corefusion4 shard D c75ec23c (164 files, not bundled)",
+      prepared_in: "src/integrations/openclaw/ts_runtime/vendor (app tree, not sidecar payload)",
       dependencies: ["typebox@1.4.5", "libphonenumber-js@1.13.17"],
       blocked_on:
-        "host reverse-callback IPC landed 2026-12-23 (host-callback.ts + src/dual_engine/host_callback.py); remaining: typebox/libphonenumber vendor sources into bundle + 8 upstream suites green + true provider/Space/approval/budget acceptance + Windows/pinned Node",
+        "host reverse-callback IPC + agent-core callback adapter landed (host-callback.ts, agent-core-callbacks.ts StreamFn/CompleteSimpleFn/AgentTool shapes, src/dual_engine/host_callback.py); upstream suites 52/56 + 4 registered not-applicable; remaining: agent-core+deps closure into sidecar payload (measured blockers: .mjs typebox closure vs src/**/*.ts shape gate, bare @openclaw/* + type-only sdk specifiers vs zero-dependency import gate, node:async_hooks value import vs escape-builtin denylist, reachability registration), host tool.execute + tool-call model face, resident-provider true stream (Hughes connects), Windows real machine, CI full tree",
     },
   };
 }
@@ -295,23 +349,27 @@ export function dispatchRuntime(
     }
   }
   const category = payload["category"];
-  if (category !== undefined
-      && (typeof category !== "string" || category.length === 0)) {
+  const normalized = normalizeCategory(category);
+  if (category !== undefined && normalized === null) {
     fail("payload_invalid", "category must be a non-empty string");
   }
-  // Case variants of a sensitive category are still sensitive.
-  if (typeof category === "string"
-      && RUNTIME_SENSITIVE_CATEGORIES.has(category.toLowerCase())) {
+  // Spelling variants of a sensitive category are still sensitive.
+  if (normalized !== null
+      && RUNTIME_SENSITIVE_CATEGORIES.has(normalized)) {
     const approvalId = payload["approval_id"];
-    if (typeof approvalId !== "string" || approvalId.length === 0) {
+    if (typeof approvalId !== "string" || approvalId.trim().length === 0) {
       fail(
         "approval_required",
         `sensitive category ${category} needs a prior approval decision`,
       );
     }
+    // Without a bot identity the approver cannot be proven
+    // not-the-bot; padded approver spellings are the bot too.
+    const botId = payload["bot_id"];
     const approver = payload["approver_id"];
-    if (typeof approver !== "string" || approver.length === 0
-        || approver === payload["bot_id"]) {
+    if (typeof botId !== "string" || botId.trim().length === 0
+        || typeof approver !== "string" || approver.trim().length === 0
+        || approver.trim() === botId.trim()) {
       fail("self_approve_forbidden", "a bot cannot approve its own sensitive action");
     }
   }

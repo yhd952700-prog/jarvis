@@ -153,19 +153,6 @@ REQUIRED_SMOKE_EXACT: Tuple[str, ...] = (
     "WORKSPACE_ROOT",
 )
 
-#: 前端产物指纹覆盖的文件（相对 ``console-src``）。
-#: 只有会改变 ``dist`` 字节或 tsc 结果的输入才计入；测试文件计入是为了让
-#: 「旧工作树缺文件」也能撞上基线。
-FRONTEND_INCLUDE_DIRS: Tuple[str, ...] = ("src", "public")
-FRONTEND_INCLUDE_FILES: Tuple[str, ...] = (
-    "index.html",
-    "package.json",
-    "package-lock.json",
-    "vite.config.ts",
-    "tsconfig.json",
-    "tsconfig.app.json",
-    "tsconfig.node.json",
-)
 FRONTEND_SKIP_SUFFIXES: Tuple[str, ...] = (".tsbuildinfo",)
 
 
@@ -428,34 +415,6 @@ def check_env(repo: Path) -> int:
 
 
 # ----------------------------------------------------------------------- frontend
-def _frontend_files(console: Path) -> List[Path]:
-    picked: List[Path] = []
-    for rel in FRONTEND_INCLUDE_FILES:
-        path = console / rel
-        if path.is_file():
-            picked.append(path)
-    for rel_dir in FRONTEND_INCLUDE_DIRS:
-        root = console / rel_dir
-        if not root.is_dir():
-            continue
-        for path in root.rglob("*"):
-            if path.is_file() and not path.name.endswith(FRONTEND_SKIP_SUFFIXES):
-                picked.append(path)
-    return sorted(set(picked))
-
-
-def frontend_source_state(console: Path) -> Dict[str, Any]:
-    files = _frontend_files(console)
-    pairs = [(path.relative_to(console).as_posix(), _sha256_file(path)) for path in files]
-    return {
-        "console_dir": str(console),
-        "file_count": len(pairs),
-        "fingerprint": _set_fingerprint(pairs),
-        "newest_mtime": max((path.stat().st_mtime for path in files), default=0),
-        "files": [rel for rel, _ in pairs],
-    }
-
-
 def _baseline_path() -> Path:
     """前端基线是**构建机状态**，不写进仓库：写仓库会让冻结树在构建后变脏。"""
     override = os.environ.get(BASELINE_ENV)
@@ -476,8 +435,10 @@ def _load_baseline() -> Dict[str, Any]:
 
 
 #: ui2 作者源（唯一前端权威）：ui2-clean 作者源 + frontend islands
-#: 组件层。冻结基线必查此面（console 退役步3/4）；旧 console-src
-#: 只作回滚面，在位才查、缺席不挡发布。
+#: 组件层。冻结基线必查此面；旧 console 两树已于 2026-12-24 原子
+#: 删除（335fdc389），其 present-only 源码分支随之退役
+#: （2026-12-25 补丁重叠复核 A 片）。payload 内旧 console 的
+#: 兼容核查在 check_frontend_payload，不在此处。
 UI2_SOURCE_DIRS: Tuple[str, ...] = ("ui2-clean", "frontend/src")
 
 
@@ -510,21 +471,10 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
     if ui2_state["file_count"] == 0:
         return _fail(tag, "ui2 作者源为空：ui2-clean 与 frontend/src 下没有文件"
                           "（旧工作树/浅检出？）")
-    # 旧 console-src 回滚面：在位才查（残缺照报不弱化），缺席只标注。
-    console = repo / "console-src"
-    legacy_present = console.is_dir()
-    state = frontend_source_state(console) if legacy_present else None
-    if state is not None and state["file_count"] == 0:
-        return _fail(tag, "驾驶舱源码为空：console-src/src 下没有文件（旧工作树/浅检出？）")
-
     baseline = _load_baseline()
     print(f"[{tag}] ui2 作者源：{ui2_state['file_count']} 个文件，"
           f"指纹 {ui2_state['fingerprint'][:16]}…")
-    if state is not None:
-        print(f"[{tag}] 前端源码：{state['file_count']} 个文件，指纹 {state['fingerprint'][:16]}…")
-    else:
-        print(f"[{tag}] 旧 console-src 缺席（回滚面已退役），跳过旧源码基线比对")
-    print(f"[{tag}] 基线：{baseline.get('source_fingerprint', '（未采集）')[:16]}…，"
+    print(f"[{tag}] 基线：{str(baseline.get('ui2_source_fingerprint') or '（未采集）')[:16]}…，"
           f"模块数 {baseline.get('module_count', '（未记录）')}"
           f"（来源 {baseline.get('captured_from', '—')}）")
 
@@ -541,20 +491,6 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
         _warn(tag, "ui2 基线与当前作者源不一致，按 -AcceptFrontendBaseline 重新采集。")
     if not captured_ui2_fp:
         _warn(tag, "尚未采集 ui2 作者源基线：首次冻结构建会写入（之后每次构建都会比对）。")
-
-    captured_fp = str(baseline.get("source_fingerprint") or "")
-    if state is not None and captured_fp and captured_fp != state["fingerprint"]:
-        if not capture:
-            return _fail(
-                tag,
-                "前端源码与冻结基线不一致（典型原因：在旧工作树/旧提交上打包，前端模块数会少）。\n"
-                f"  基线 {captured_fp[:16]}… ≠ 当前 {state['fingerprint'][:16]}…\n"
-                "确认当前工作树就是本次要发布的代码后，用 -AcceptFrontendBaseline 重新采集基线；"
-                "否则请切到冻结提交再打包。",
-            )
-        _warn(tag, "基线与当前源码不一致，按 -AcceptFrontendBaseline 重新采集。")
-    if state is not None and not captured_fp:
-        _warn(tag, "尚未采集前端源码基线：首次冻结构建会写入（之后每次构建都会比对）。")
 
     baseline_count = baseline.get("module_count")
     if module_count is not None:
@@ -577,13 +513,10 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
 
     if capture:
         payload = {
-            "note": "冻结打包前端基线：ui2_source_fingerprint、source_fingerprint 与 module_count 由真实构建采集，不要手改。",
+            "note": "冻结打包前端基线：ui2_source_fingerprint 与 module_count 由真实构建采集，不要手改。",
             "module_count": module_count if module_count is not None else baseline_count,
             "ui2_source_fingerprint": ui2_state["fingerprint"],
             "ui2_file_count": ui2_state["file_count"],
-            # 旧包缺席时不覆写旧指纹（回滚面基线保留，删除批同批清理）。
-            "source_fingerprint": state["fingerprint"] if state is not None else captured_fp,
-            "file_count": state["file_count"] if state is not None else baseline.get("file_count"),
             "captured_from": baseline.get("captured_from") or "scripts/release/package-frozen.ps1",
             "captured_at": __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }

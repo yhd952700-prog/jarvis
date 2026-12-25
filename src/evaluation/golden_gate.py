@@ -65,7 +65,8 @@ class _GoldenModuleMissing(ImportError):
     在位故障，fail-closed。"""
 
 
-def _load_raw_status(context: str) -> Any:
+def _load_raw_status(context: str,
+                     expected_model: Optional[str] = None) -> Any:
     """调 A 的契约函数；模块缺失抛 _GoldenModuleMissing 登记
     no_baseline，其余导入失败原样上抛 fail-closed。"""
     # 先判模块是否存在：不存在=A 未合并（no_baseline）；存在但导入失败
@@ -92,7 +93,8 @@ def _load_raw_status(context: str) -> Any:
 
         path = workspace_store_path(
             "golden-regression.json", env_var="JARVIS_GOLDEN_STORE")
-        return cls(store_path=str(path)).status()
+        return cls(store_path=str(path)).status(
+            expected_model=expected_model)
     for fname in _CANDIDATE_FUNCS:
         fn = getattr(module, fname, None)
         if callable(fn):
@@ -209,14 +211,18 @@ def normalize_status(raw: Any, context: str = "") -> GoldenGateDecision:
 def check_golden_gate(
     context: str = "",
     status_provider: Optional[Callable[[], Any]] = None,
+    expected_model: Optional[str] = None,
 ) -> GoldenGateDecision:
     """三道门共用的唯一检查入口。
 
     ``status_provider`` 仅供测试注入 A 的返回值形状；生产走 A 契约函数。
+    ``expected_model`` 把通过绑定到当前模型：last_run 过期或模型
+    与基线/期望不一致时 A 的 status 已 fail-closed blocked，
+    本层只归一化，不另判。
     """
     try:
         raw = status_provider() if status_provider is not None \
-            else _load_raw_status(context)
+            else _load_raw_status(context, expected_model)
     except _GoldenModuleMissing:
         decision = GoldenGateDecision(
             True, "no_baseline",
@@ -238,6 +244,9 @@ def check_golden_gate(
     return decision
 
 
-def golden_status(context: str = "") -> Dict[str, Any]:
+def golden_status(context: str = "",
+                  expected_model: Optional[str] = None,
+                  ) -> Dict[str, Any]:
     """归一化状态字典（供 API/前端计数面复用同一判定）。"""
-    return check_golden_gate(context).to_dict()
+    return check_golden_gate(
+        context, expected_model=expected_model).to_dict()

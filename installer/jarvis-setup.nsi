@@ -2955,6 +2955,72 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\MeldaProduction"
     StrCpy $R0 1
   ${EndIf}
+  ; DAW与虚拟乐器软件数据根精确同拒
+  ; （第二百九十九批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\Cakewalk（SONAR 各版用户数据文件夹，
+  ; Cakewalk 官方 knowledge base A 级）、
+  ; $R3\Celemony Software GmbH（Melodyne
+  ; preferences 偏好文件，Celemony 官方
+  ; helpcenter A 级）、$R3\Spitfire Audio
+  ; （Settings 设置与 spitfire.properties，
+  ; Spitfire Audio 官方 support/手册 A 级）与
+  ; $R7\Kilohearts（插件工厂内容与预设等必需
+  ; 文件，Kilohearts 官方 docs A 级）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删用户数据、
+  ; 偏好、设置与内容，再无恢复。精确相等即
+  ; 拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Cakewalk"
+  ${OrIf} ${DIR} == "$R3\Celemony Software GmbH"
+  ${OrIf} ${DIR} == "$R3\Spitfire Audio"
+  ${OrIf} ${DIR} == "$R7\Kilohearts"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 虚拟乐器与插件预设软件数据根精确同拒
+  ; （第三百批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R7\Arturia（Presets 工厂/用户预设与
+  ; db.db3 预设索引，Arturia 官方 support
+  ; FAQ A 级）、$R7\Spectrasonics（STEAM/SAGE
+  ; 音色库默认位置，Spectrasonics 官方
+  ; knowledgebase A 级）、$R7\Slate Digital
+  ; （各插件 Presets 预设文件，Slate Digital
+  ; 官方 support A 级）与 $R3\Toontrack
+  ; （EZdrummer/Superior3 的 MidiDB MIDI
+  ; 数据库，Toontrack 官方 forum 技术顾问
+  ; A 级）本身三面零覆盖——卸载 RMDir /r
+  ; 连带删预设、音色库与 MIDI 数据库，再无
+  ; 恢复。精确相等即拒；专用子目录照常
+  ; 放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R7\Arturia"
+  ${OrIf} ${DIR} == "$R7\Spectrasonics"
+  ${OrIf} ${DIR} == "$R7\Slate Digital"
+  ${OrIf} ${DIR} == "$R3\Toontrack"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 吉他与插件预设软件数据根精确同拒
+  ; （第三百零一批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R7\Neural DSP（各插件 Preset Files
+  ; 预设文件，Neural DSP 官方 user manual
+  ; A 级）、$R3\Overloud（TH-U 应用数据
+  ; 与预设库，Cakewalk 官方 help A 级）、
+  ; $R7\UnfilteredAudio（Battalion 工厂
+  ; 预设与 Sample Library 采样库，
+  ; Unfiltered Audio 官方 FAQ A 级）与
+  ; $R3\Two notes Audio Engineering
+  ; （Torpedo 虚拟箱体 Cabinets，Two notes
+  ; 官方 wiki manual A 级）本身三面零
+  ; 覆盖——卸载 RMDir /r 连带删预设、
+  ; 采样库与虚拟箱体，再无恢复。精确
+  ; 相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R7\Neural DSP"
+  ${OrIf} ${DIR} == "$R3\Overloud"
+  ${OrIf} ${DIR} == "$R7\UnfilteredAudio"
+  ${OrIf} ${DIR} == "$R3\Two notes Audio Engineering"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

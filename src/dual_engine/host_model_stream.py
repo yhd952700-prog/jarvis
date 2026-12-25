@@ -36,6 +36,9 @@ from .runtime import RuntimeContractError
 _MAX_MESSAGES = 200
 _MAX_MESSAGE_CHARS = 200_000
 _MAX_STREAM_CHARS = 1_000_000
+# Iteration cap (slice C): empty strings and notice dicts never
+# grow the char total, so a flooding provider looped unbounded.
+_MAX_STREAM_TOKENS = 100_000
 _ROLES = frozenset({"system", "user", "assistant", "tool"})
 
 # provider_factory(employee_id, model_pk) -> provider | None.
@@ -129,8 +132,13 @@ def make_model_stream_handler(
                 "refusing instead of faking a stream")
         chunks: list[str] = []
         total = 0
+        tokens = 0
         try:
             for token in provider.chat_stream(messages):
+                tokens += 1
+                if tokens > _MAX_STREAM_TOKENS:
+                    raise _refuse("provider_stream_too_large",
+                                  "provider stream exceeds the host cap")
                 if isinstance(token, dict):
                     # Retry/notice events are host-side only; they
                     # are not model text and never forwarded.

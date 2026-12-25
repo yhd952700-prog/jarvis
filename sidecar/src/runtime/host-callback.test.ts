@@ -111,3 +111,95 @@ test("host result carrying plaintext credential refused, never returned", async 
   const badRef = client(() => ({ ok: true, result: { credential_ref: "sk-plain" } }));
   assert.equal(await reasonOf(badRef.c.checkBudget({})), "credential_ref_invalid");
 });
+
+
+// Slice C (2026-12-25): encoding variants, nested employee
+// claims, truthy non-true ok, payload mutation TOCTOU,
+// deep/cyclic payloads, malformed payload, transport timeout.
+test("encoding variants and nested employee refused pre-send", async () => {
+  const { c, sent } = client();
+  assert.equal(
+    await reasonOf(c.executeTool({ category: "read", "api-key": "sk-x" })),
+    "plaintext_credential",
+  );
+  assert.equal(
+    await reasonOf(c.executeTool({ category: "read", skipApproval: true })),
+    "approval_bypass",
+  );
+  assert.equal(
+    await reasonOf(c.executeTool({ category: "read", args: { spaceId: "space-2" } })),
+    "cross_space",
+  );
+  assert.equal(
+    await reasonOf(c.executeTool({ category: "read", args: { employee_id: "bot-2" } })),
+    "employee_mismatch",
+  );
+  assert.equal(
+    await reasonOf(c.executeTool({ category: "read", args: { credentialRef: "sk-plain" } })),
+    "credential_ref_invalid",
+  );
+  assert.equal(await reasonOf(c.executeTool({ category: "   " })), "category_invalid");
+  assert.equal(sent.length, 0);
+});
+
+test("malformed payload refused typed, never sent", async () => {
+  const { c, sent } = client();
+  assert.equal(await reasonOf(c.executeTool(null as never)), "payload_invalid");
+  assert.equal(await reasonOf(c.streamSimple([1, 2] as never)), "payload_invalid");
+  assert.equal(sent.length, 0);
+});
+
+test("truthy non-true ok is not a success verdict", async () => {
+  for (const ok of ["false", 1, "true"]) {
+    const bad = new HostCallbackClient("space-1", "bot-1", async (frame) => ({
+      type: "host.response" as const,
+      id: frame.id,
+      ok: ok as never,
+      result: { done: true },
+    }));
+    assert.equal(await reasonOf(bad.checkBudget({})), "response_mismatch");
+  }
+});
+
+test("payload snapshot immune to caller mutation during transport", async () => {
+  let seen: unknown = null;
+  const c = new HostCallbackClient("space-1", "bot-1", async (frame) => {
+    await new Promise((r) => setTimeout(r, 20));
+    seen = JSON.parse(JSON.stringify(frame.payload));
+    return { type: "host.response" as const, id: frame.id, ok: true, result: {} };
+  });
+  const payload: Record<string, unknown> = { category: "read" };
+  const pending = c.executeTool(payload);
+  payload["category"] = "payment";
+  payload["api_key"] = "sk-x";
+  payload["space_id"] = "space-2";
+  await pending;
+  assert.deepEqual(seen, { category: "read" });
+});
+
+test("result cross-employee refused; deep/cyclic payload refused typed", async () => {
+  const bad = client(() => ({ ok: true, result: { employee_id: "bot-2" } }));
+  assert.equal(await reasonOf(bad.c.checkBudget({})), "employee_mismatch");
+  const { c, sent } = client();
+  let deep: Record<string, unknown> = {};
+  let cur = deep;
+  for (let i = 0; i < 20000; i++) {
+    cur["a"] = {};
+    cur = cur["a"] as Record<string, unknown>;
+  }
+  assert.equal(await reasonOf(c.streamSimple({ x: deep })), "payload_too_large");
+  const cyclic: Record<string, unknown> = { category: "read" };
+  cyclic["self"] = cyclic;
+  assert.equal(await reasonOf(c.executeTool(cyclic)), "payload_too_large");
+  assert.equal(sent.length, 0);
+});
+
+test("transport timeout opt-in refuses instead of hanging", async () => {
+  const c = new HostCallbackClient(
+    "space-1",
+    "bot-1",
+    () => new Promise(() => {}),
+    { timeoutMs: 50 },
+  );
+  assert.equal(await reasonOf(c.checkBudget({})), "transport_timeout");
+});

@@ -95,7 +95,7 @@ def test_naming_converged():
         assert gone not in SETTINGS
     assert "例程" not in CARDS and "提醒与例行" in CARDS
     assert '"bot","员工"' in HOST_SETTINGS
-    # W1：申请使用动作删（内页「让员工使用」唯一面），面板改名主人隐私
+    # W1：设置面板申请使用动作删（内页条目行「申请使用」唯一面），面板改名主人隐私
     assert "申请使用保险库条目" not in SETTINGS
     assert 'title="主人隐私"' in SETTINGS and "主人隐私与保险库" not in SETTINGS
     assert "ownQuick" not in SETTINGS and "ownQuick" not in CARDS

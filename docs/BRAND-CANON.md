@@ -82,10 +82,10 @@ Nginx、云打包脚本都必须引用上述常量；**禁止另写一份主名*
 
 扫描范围：
 
-- **仓库全量**（`installer/`、`docs/`、`console-src/`、`src/`、`packaging/`）逐行扫描禁止项，
+- **仓库全量**（`installer/`、`docs/`、`ui2-clean/`、`frontend/`、`src/`、`packaging/`）逐行扫描禁止项，
   输出 `文件:行号`；命中即红。`node_modules/`、`dist/`、`__pycache__/`、`.venv/` 不扫。
 - **固定产物**逐字核对主名与版本：`START-HERE.txt`、`THIRD-PARTY-NOTICES.txt`、
-  `console/index.html`、`manifest.webmanifest`、`sw.js`、编译用 `jarvis.iss`、`openapi.yaml`。
+  `ui2-workbench/index.html`、`ui2-workbench/manifest.webmanifest`、`ui2-workbench/sw.js`、编译用 `jarvis.iss`、`openapi.yaml`。
 - **payload 全量文本**扫描禁止项（`.py/.txt/.md/.yaml/.json/.html/.js/.css/.bat/.toml/...`，
   跳过 `runtime/`、`assets/` 等第三方与二进制目录），旧主名与错字不能藏在源码、脚本或文档里。
 - `*.egg-info` 不进入 payload（生成元数据，可能残留旧字面），由 `stage_payload.py` 的忽略规则保证。
@@ -105,8 +105,6 @@ git checkout -- docs\quickstart.md
 
 ```powershell
 .venv\Scripts\python.exe -m pytest tests\test_brand_consistency.py tests\test_brand_guard.py -q
-cd apps\console\console
-npx vitest run src/brand.test.ts
 ```
 
 ### 5.3 OpenAPI 快照

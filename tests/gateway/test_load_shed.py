@@ -121,6 +121,9 @@ def _reset_singleton():
         ("/v1/approvals/abc", "GET", "passthrough"),
         ("/v1/accounts/backup/export", "POST", "sheddable"),
         ("/v1/accounts/backup/import", "POST", "sheddable"),
+        # owner 新面同一 handler：降载分类与旧面等价（api196 B片）。
+        ("/v1/owner/backup/export", "POST", "sheddable"),
+        ("/v1/owner/backup/import", "POST", "sheddable"),
         ("/v1/audit/export", "GET", "sheddable"),
         ("/v1/audit/verify", "POST", "sheddable"),
         ("/v1/audit/events", "GET", "sheddable"),

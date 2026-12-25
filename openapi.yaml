@@ -7057,6 +7057,16 @@ components:
           title: Title
       title: PlanAmendRequest
       type: object
+    PlanCancelRequest:
+      description: 叫停计划请求：reason 进叫停报告与审计，可空（空时用默认叫停语）。
+      properties:
+        reason:
+          default: ''
+          maxLength: 1000
+          title: Reason
+          type: string
+      title: PlanCancelRequest
+      type: object
     PlanCreateRequest:
       properties:
         bot_id:
@@ -7087,6 +7097,16 @@ components:
       - goal
       - steps
       title: PlanCreateRequest
+      type: object
+    PlanDecisionRequest:
+      description: 批/驳计划请求：comment 进审批记录与审计，可空（无批注直接批）。
+      properties:
+        comment:
+          default: ''
+          maxLength: 1000
+          title: Comment
+          type: string
+      title: PlanDecisionRequest
       type: object
     PlanIn:
       properties:
@@ -53010,8 +53030,7 @@ paths:
           application/json:
             schema:
               anyOf:
-              - additionalProperties: true
-                type: object
+              - $ref: '#/components/schemas/PlanDecisionRequest'
               - type: 'null'
               title: Payload
       responses:
@@ -53071,8 +53090,7 @@ paths:
           application/json:
             schema:
               anyOf:
-              - additionalProperties: true
-                type: object
+              - $ref: '#/components/schemas/PlanCancelRequest'
               - type: 'null'
               title: Payload
       responses:
@@ -53184,8 +53202,7 @@ paths:
           application/json:
             schema:
               anyOf:
-              - additionalProperties: true
-                type: object
+              - $ref: '#/components/schemas/PlanDecisionRequest'
               - type: 'null'
               title: Payload
       responses:

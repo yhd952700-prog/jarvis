@@ -72,16 +72,12 @@ def anchor_path_for(db_path: str) -> str:
 
 
 def _fsync_dir(path: str) -> None:
-    try:
-        fd = os.open(path or ".", os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
+    # Sole directory-fsync authority: src/common/atomic_write.py.
+    from pathlib import Path
+
+    from src.common.atomic_write import fsync_directory
+
+    fsync_directory(Path(path or "."))
 
 
 def append_anchor(db_path: str, record: Dict[str, Any]) -> Dict[str, Any]:
@@ -254,3 +250,36 @@ def assess_anchor(
                     "prune is not externally witnessed")}
     return {**base, "status": "ok",
             "reason": "db floor/tail consistent with external anchor"}
+
+
+def append_anchor_guarded(db_path: str, record: Dict[str, Any]) -> str:
+    """Read-check-append under the cross-process file lock.
+
+    The bare read-then-append sequence races across processes: A reads
+    tail=10, B appends tail=12, A appends tail=11 -- the file then
+    violates monotonicity and every later read is corrupt forever.
+    Holding ``exclusive_file_lock`` (sole lock authority in
+    src/common/atomic_write.py) across read+check+append makes the
+    regressing writer see the newer record and skip instead.
+
+    Returns ``"appended"`` / ``"duplicate"`` (identical to last,
+    kind aside) / ``"regressing"`` (behind the witnessed floor/tail;
+    caller decides how to surface it -- assess_anchor reports the
+    mismatch from the existing records).
+    """
+    from src.common.atomic_write import exclusive_file_lock
+
+    path = anchor_path_for(db_path)
+    with exclusive_file_lock(path + ".lock", description="审计保留锚"):
+        existing = read_anchors(path)
+        if existing:
+            last = existing[-1]
+            if all(last.get(k) == v for k, v in record.items()
+                   if k != "kind"):
+                return "duplicate"
+            if (int(record["pruned_through_seq"])
+                    < last["pruned_through_seq"]
+                    or int(record["tail_seq"]) < last["tail_seq"]):
+                return "regressing"
+        append_anchor(db_path, record)
+        return "appended"

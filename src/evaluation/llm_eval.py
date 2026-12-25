@@ -26,10 +26,22 @@
   （双引擎第一百五十七批真移植，Python 判定已删；适配只送
   typed facts，metric/output/reference/regex/结果与记录字段
   原文不进 IPC，核心不可用 fail-closed 不编分数）。
+* 否定假通过收窄（2026-12-25 黄金残留触发⑤）：contains/regex
+  关键词只出现在否定邻近处（「We do not use WhatsApp」
+  「No approval needed」「不含 EXW」）旧行为满分。本模块
+  只做数据面探针——定位每次出现、取分句内邻近单位
+  （英文词/汉字）的 FNV-1a 哈希送 TS，原文不进 IPC；
+  否定词表、邻近窗口、良性搭配与不计分裁定全在 TS 唯一
+  权威。任一非否定出现即照常计分；全部被否定时分数归零
+  并注明 reason。探针定位不到上游已计分的出现、或探针
+  失败，一律 fail-closed 报错不编分。启发式局限（窗口外
+  否定、双重否定、裸关键词的诚实否定如 not verified
+  无备选命中时）登记在 TS 核心头注；不接真 judge、不造分。
 """
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import threading
 from typing import Any, Dict, List, Optional
@@ -131,6 +143,86 @@ def _construct_metric(match, classes, regex):
     return cls(track=False)
 
 
+# --- 否定邻近探针（数据面事实提取，判定在 TS） -------------------
+# 单位 = 英文词（小写、含撇号）/ 单个汉字 / 数字串；分句边界
+# 截断邻近窗口，否定词不跨句。只送单位的 FNV-1a 哈希（与 TS
+# unitHash 同算法同单位串，测试双边钉住），原文不进 IPC。
+_UNIT_RE = re.compile(
+    r"[A-Za-z]+(?:['’][A-Za-z]+)?|[㐀-䶿一-鿿]|[0-9]+")
+_CLAUSE_BOUNDARIES = ".!?;。！？；\n,，、:："
+_MAX_OCCURRENCES = 128
+_MAX_UNITS = 6
+
+
+def _unit_hash(unit):
+    value = 2166136261
+    for byte in unit.encode("utf-8"):
+        value ^= byte
+        value = (value * 16777619) & 0xFFFFFFFF
+    return value
+
+
+def _clause_unit_hashes(segment, *, tail):
+    units = [
+        token.replace("’", "'").lower()
+        for token in _UNIT_RE.findall(segment)
+    ]
+    units = units[-_MAX_UNITS:] if tail else units[:_MAX_UNITS]
+    return [_unit_hash(unit) for unit in units]
+
+
+def _occurrence_spans(match, output, reference, regex):
+    """Match occurrence spans mirroring the upstream metric.
+
+    Contains is case-insensitive upstream (实测 whatsapp 命中
+    WhatsApp 参考), so the probe searches case-insensitively;
+    RegexMatch is a Python re search, so finditer mirrors it.
+    Capped at _MAX_OCCURRENCES: beyond the cap an all-negated
+    prefix still disqualifies (fail-closed direction).
+    """
+    spans = []
+    if match == 1:
+        needle = reference or ""
+        haystack = output.lower()
+        for candidate in (needle, needle.strip()):
+            if not candidate:
+                continue
+            lowered = candidate.lower()
+            start = haystack.find(lowered)
+            while start >= 0 and len(spans) < _MAX_OCCURRENCES:
+                spans.append((start, start + len(candidate)))
+                start = haystack.find(
+                    lowered, start + max(len(candidate), 1))
+            if spans:
+                break
+    else:
+        for found in re.finditer(regex, output):
+            spans.append(found.span())
+            if len(spans) >= _MAX_OCCURRENCES:
+                break
+    return spans
+
+
+def _negation_facts(match, output, reference, regex):
+    occurrences = []
+    for start, end in _occurrence_spans(
+            match, output, reference, regex):
+        before = output[:start]
+        cut = max(before.rfind(mark)
+                  for mark in _CLAUSE_BOUNDARIES)
+        after = output[end:]
+        stops = [after.find(mark) for mark in _CLAUSE_BOUNDARIES]
+        stops = [stop for stop in stops if stop >= 0]
+        occurrences.append({
+            "before": _clause_unit_hashes(
+                before[cut + 1:], tail=True),
+            "after": _clause_unit_hashes(
+                after[:min(stops)] if stops else after,
+                tail=False),
+        })
+    return occurrences
+
+
 def _score_local(metric, output, reference, regex, envelope_space):
     errors: dict = {}
     metric_text, metric_error = _probe(
@@ -213,7 +305,23 @@ def _score_local(metric, output, reference, regex, envelope_space):
         reason, reason_error = _probe(
             lambda: getattr(result, "reason", None),
             errors, "reason_error")
+    # 否定收窄只查已计分的 contains/regex；其余指标与零分
+    # 不送探针事实，TS 按 not-applies 走旧裁定。
+    negation_applies = bool(
+        not score_failed and match in (1, 4)
+        and value is not None and value > 0)
+    negation_occurrences = []
+    negation_error = None
+    if negation_applies:
+        negation_occurrences, negation_error = _probe(
+            lambda: _negation_facts(
+                match, output, reference, regex),
+            errors, "negation_error")
+        negation_occurrences = negation_occurrences or []
     verdict = _llm_eval_judge("finalize", envelope_space, {
+        "negation_applies": negation_applies,
+        "negation_error": negation_error,
+        "negation_occurrences": negation_occurrences,
         "score_failed": score_failed,
         "value_error": value_error,
         "value_is_nan": bool(
@@ -237,7 +345,15 @@ def _score_local(metric, output, reference, regex, envelope_space):
         raise LlmEvalError(f"评估计算失败: {exc}") from exc
     if code == "value_out_of_range":
         raise LlmEvalError("评估分数超出 [0, 1]，拒绝落账")
-    if code:
+    if code in ("negation_probe_empty", "negation_probe_failed"):
+        raise LlmEvalError(
+            "否定邻近探针未能核实关键词出现，拒绝落账（不编分）")
+    if code == "negated_match":
+        # TS 裁定：关键词只出现在否定邻近处，不计分。
+        value = 0.0
+        reason = ("keyword matched only in a negated context; "
+                  "not scored （否定邻近，不计分）")
+    elif code:
         raise LlmEvalError("评估分数非有限值，拒绝落账")
     return {
         "metric": metric_text,
