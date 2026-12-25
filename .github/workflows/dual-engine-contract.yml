@@ -160,6 +160,7 @@ on:
       - "src/cli/memory_commands.py"
       - "src/ai/simultaneous.py"
       - "src/ai/support_draft.py"
+      - "src/ai/opinion_monitor.py"
       - "src/ai/contract_review.py"
       - "src/ai/social_queue.py"
       - "src/music/playlists.py"
@@ -534,6 +535,7 @@ on:
       - "src/cli/memory_commands.py"
       - "src/ai/simultaneous.py"
       - "src/ai/support_draft.py"
+      - "src/ai/opinion_monitor.py"
       - "src/ai/contract_review.py"
       - "src/ai/social_queue.py"
       - "src/music/playlists.py"
@@ -1052,6 +1054,7 @@ jobs:
             tests/test_dual_engine_memory_cli.py \
             tests/test_dual_engine_simultaneous.py \
             tests/test_dual_engine_support_draft.py \
+            tests/test_dual_engine_opinion_monitor.py \
             tests/test_dual_engine_contract_review.py \
             tests/test_dual_engine_social_queue.py \
             tests/test_dual_engine_music_playlists.py \

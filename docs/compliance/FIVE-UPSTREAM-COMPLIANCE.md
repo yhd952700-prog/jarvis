@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8bc2bb493a1fbd62005b4d7383172c76`, 214699 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `aa8277b9c892001d02cb581dccc0bcab`, 215349 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5052,6 +5052,19 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/opinion-monitor-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC opinion.monitor
+  under the real Space envelope for space-bound calls and
+  global_legacy for sentiment/analyze/surge (payload space_id/
+  opinion_monitor_space_id cross-space claim
+  refused); JARVIS opinion-monitor-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/contract-review-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5924,7 +5937,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2cf32143dbcd715c791499415b230223`, 545032 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `44c9e33461ed462bf5615fce2f1a2cee`, 546844 bytes, verbatim)
 
 ````json
 {
@@ -10995,6 +11008,29 @@ SOFTWARE.
         "src/office/business_card.py"
       ],
       "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated opinion monitor verdict)",
+      "jarvis_path": "src/dual_engine/opinion_monitor_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/opinion_monitor_judgement.py",
+        "sidecar/src/opinion-monitor-judgement.ts",
+        "src/ai/opinion_monitor.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 307th batch A (2026-12-25): opinion monitor verdicts (Space gate, ledger-corruption classification, watch-rule normalization with empty-keyword gate and name/keyword truncation, rule list/delete/report selection, lexicon sentiment scoring and label banding, keyword-hit aggregation with sentiment counts, surge verdict) moved to the TS core; Python probes typed facts only (stripped lengths, ledger shape codes, per-row match booleans, keyword-match flags with lexicon hit counts, surge numbers), space/rule name/keyword/feed title/summary/link/ledger rows never cross IPC and are refilled locally; lexicon/keyword search/JSON/file IO/locks/uuid stay Python; core unavailable fails closed (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/opinion-monitor-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/opinion_monitor.py"
+      ],
+      "wiring_status": "wired default on: opinion monitor judgement"
     },
     {
       "dependencies_introduced": [],

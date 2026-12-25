@@ -13815,9 +13815,22 @@ class SidecarSupervisor:
     def _reap_blocked_survivor(self, child: _Child | None) -> bool:
         """One reap attempt on the recovery-blocking survivor(s);
         True when every candidate process group is dead."""
+        exclude = getattr(
+            self._spawn_stop_local, "reap_exclude_child", None)
         with self._lock:
             generation = self._generation
-            candidates = [child, *self._survivors]
+            spawning = self._spawning_child
+            owner = self._spawning_owner
+            candidates = [child]
+            if spawning is not None \
+                    and spawning is not child \
+                    and spawning is not self._child \
+                    and spawning is not exclude \
+                    and (spawning in self._survivors
+                         or owner is None
+                         or not owner.is_alive()):
+                candidates.append(spawning)
+            candidates.extend(self._survivors)
             child_registered = child in self._survivors
         seen: set[int] = set()
 
@@ -13960,16 +13973,81 @@ class SidecarSupervisor:
             # once the tree is truly dead and an
             # innocent reused pid is never
             # signalled. BaseException propagates.
-            exclude = getattr(
-                self._spawn_stop_local,
-                "reap_exclude_child", None)
+            # Spawning held candidate (307B): the
+            # 240B/278B reads still omitted
+            # _spawning_child, the registry
+            # 297B-306B had to add to the status /
+            # kill-child / shutdown drain sweep /
+            # capture loop exit / capture pass /
+            # survivors-all-dead / failed-orphan /
+            # cleanup monitor start / orphan reaper
+            # start / orphan reap pass held sets for
+            # the same reason. Audit of the spawning
+            # ring's remaining stations (successor,
+            # monitor faces, survivor prune /
+            # containment clear/stand / install
+            # fence): this blocked reap is the next
+            # still-uncovered one. A live held
+            # spawning tree, a descendant registering
+            # in a held spawning candidate's captured
+            # set after the first reap, or a spawning
+            # candidate installing between the two
+            # registry reads was neither judged nor
+            # reaped in the pass -- the
+            # _survivors_all_dead tail verdict only
+            # read not-all-dead and killed nothing --
+            # and the descendant was owned by nobody
+            # once the spawn thread retired (the
+            # 263B-306B held shape). The pass
+            # therefore judges and confirms the
+            # spawning candidate with the child and
+            # survivors, deduplicated, never the
+            # serving child itself (the child
+            # argument itself is the blocked
+            # candidate and stays judged) and never
+            # the reap-excluded containment target,
+            # generation fence re-checked on the
+            # confirm read, on the same terms: a
+            # proven live held spawning tree is
+            # reaped in this same pass without
+            # touching the serving child, a failed
+            # confirm verdict is doubt and reads
+            # standing on the 176B terms (the
+            # candidate is promoted into _survivors
+            # at the landing below so the prune
+            # retains it), a moved generation fence
+            # reads no-reap (the superseding actor
+            # owns it), and a dead or reused-pid
+            # entry doubts nothing, so the pass
+            # still finishes all-dead once the tree
+            # is truly dead and an innocent reused
+            # pid is never signalled. A spawning
+            # candidate whose spawn thread still
+            # owns it (owner thread alive, spawning
+            # registry only -- not already the child
+            # argument or a survivor) is never
+            # reaped here: the spawn thread owns its
+            # containment on the 136B terms.
+            # BaseException propagates.
             with self._lock:
                 if generation != self._generation:
                     confirm = []
                     serving = None
+                    spawning_confirm = None
                 else:
                     serving = self._child
+                    spawning_confirm = self._spawning_child
+                    owner = self._spawning_owner
                     confirm = list(self._survivors)
+                    if spawning_confirm is not None \
+                            and spawning_confirm is not child \
+                            and spawning_confirm is not serving \
+                            and spawning_confirm is not exclude \
+                            and spawning_confirm \
+                            not in confirm \
+                            and (owner is None
+                                 or not owner.is_alive()):
+                        confirm.append(spawning_confirm)
                     if child is not None \
                             and not child_registered:
                         confirm.append(child)
@@ -13980,6 +14058,10 @@ class SidecarSupervisor:
                         or candidate is exclude:
                     continue
                 judged.add(id(candidate))
+                if candidate is spawning_confirm \
+                        and candidate is serving \
+                        and candidate is not child:
+                    continue
                 if id(candidate) not in held_sets \
                         and candidate is serving:
                     continue
@@ -13993,6 +14075,27 @@ class SidecarSupervisor:
                 seen.discard(id(candidate))
                 reap([candidate])
         with self._lock:
+            if generation == self._generation:
+                spawning = self._spawning_child
+                owner = self._spawning_owner
+                if spawning is not None \
+                        and spawning is not child \
+                        and spawning is not self._child \
+                        and spawning is not exclude \
+                        and spawning not in self._survivors \
+                        and (owner is None
+                             or not owner.is_alive()):
+                    # The prune below reads only
+                    # _survivors; promote the held
+                    # spawning candidate into its
+                    # registry (the orphan reap pass
+                    # landing's terms) so a
+                    # still-standing or doubted tree
+                    # is retained for the next cadence
+                    # instead of reading clean here. A
+                    # truly dead candidate is pruned
+                    # again at once below.
+                    self._survivors.append(spawning)
             # Blocked-reap prune twin (175B, 176B single
             # authority): doubt reads standing.
             self._prune_survivors_locked()

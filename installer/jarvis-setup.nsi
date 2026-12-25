@@ -3115,6 +3115,28 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$DOCUMENTS\PSPaudioware.com"
     StrCpy $R0 1
   ${EndIf}
+  ; 音频插件预设与偏好软件数据根精确同拒
+  ; （第三百零七批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\KORG（wavestate/modwave/multi-poly
+  ; native 偏好文件，KORG 官方支持 A 级）、
+  ; $R3\SynchroArts（Revoice Pro
+  ; APT/Doubler 用户预设与会话模板，
+  ; Synchro Arts 官方手册 A 级）、
+  ; $R3\NUGEN Audio（Paragon 用户预设，
+  ; NUGEN cookbook 记录 B 级）与
+  ; $R3\Modartt（Pianoteq 用户预设与
+  ; MIDI 映射，Modartt 官方论坛记录 B 级）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 用户预设、模板与偏好，再无恢复。精确
+  ; 相等即拒；专用子目录照常放行。环境根
+  ; 空串不误拒。
+  ${If} ${DIR} == "$R3\KORG"
+  ${OrIf} ${DIR} == "$R3\SynchroArts"
+  ${OrIf} ${DIR} == "$R3\NUGEN Audio"
+  ${OrIf} ${DIR} == "$R3\Modartt"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

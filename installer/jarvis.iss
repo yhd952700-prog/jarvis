@@ -5184,6 +5184,30 @@ begin
       '\Blue Cat Audio') or
     SameDir(Full, ExpandConstant('{userdocs}') +
       '\PSPaudioware.com') or
+    { 音频插件预设与偏好软件数据根精确同拒
+      （第三百零七批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\KORG（wavestate/modwave/
+      multi-poly native 偏好文件，KORG 官方
+      支持 A 级）、%APPDATA%\SynchroArts
+      （Revoice Pro APT/Doubler 用户预设与
+      会话模板，Synchro Arts 官方手册 A 级）、
+      %APPDATA%\NUGEN Audio（Paragon 用户
+      预设，NUGEN cookbook 记录 B 级）与
+      %APPDATA%\Modartt（Pianoteq 用户预设
+      与 MIDI 映射，Modartt 官方论坛记录
+      B 级）本身三面零覆盖——卸载递归删
+      连带删用户预设、模板与偏好，再无
+      恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\KORG') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SynchroArts') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NUGEN Audio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Modartt') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8568,6 +8592,30 @@ begin
       '\Blue Cat Audio') or
     SameDir(Full, ExpandConstant('{userdocs}') +
       '\PSPaudioware.com') or
+    { 音频插件预设与偏好软件数据根精确同拒
+      （第三百零七批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\KORG（wavestate/modwave/
+      multi-poly native 偏好文件，KORG 官方
+      支持 A 级）、%APPDATA%\SynchroArts
+      （Revoice Pro APT/Doubler 用户预设与
+      会话模板，Synchro Arts 官方手册 A 级）、
+      %APPDATA%\NUGEN Audio（Paragon 用户
+      预设，NUGEN cookbook 记录 B 级）与
+      %APPDATA%\Modartt（Pianoteq 用户预设
+      与 MIDI 映射，Modartt 官方论坛记录
+      B 级）本身三面零覆盖——卸载递归删
+      连带删用户预设、模板与偏好，再无
+      恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\KORG') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SynchroArts') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NUGEN Audio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Modartt') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

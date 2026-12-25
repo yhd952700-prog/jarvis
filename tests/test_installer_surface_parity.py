@@ -24140,3 +24140,102 @@ def test_audio_plugin_user_preset_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，音频插件用户预设"
         "软件数据根数据目录被绕过")
+
+
+def test_audio_plugin_preset_preference_data_roots_rejected() -> None:
+    """307C: audio plugin preset/preference roots.
+
+    %APPDATA%\\KORG (wavestate/modwave/
+    multi-poly native preference files;
+    official KORG support, grade A),
+    %APPDATA%\\SynchroArts (Revoice Pro
+    APT/Doubler user presets and session
+    templates; official Synchro Arts manual,
+    grade A), %APPDATA%\\NUGEN Audio
+    (Paragon user presets; NUGEN cookbook
+    record, grade B) and %APPDATA%\\Modartt
+    (Pianoteq user presets and MIDI mappings;
+    official Modartt forum record, grade B)
+    are in no exact set on any face. Chosen
+    as program, data or backup dir, recursive
+    deletion removes user presets, templates
+    and preferences, with no recovery. Reject
+    exactly on all faces; dedicated subdirs
+    and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百零七批 C" in text, (
+            f"{face} 音频插件预设与偏好软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\korg",
+        "c:\\users\\u\\appdata\\roaming\\synchroarts",
+        "c:\\users\\u\\appdata\\roaming\\nugen audio",
+        "c:\\users\\u\\appdata\\roaming\\modartt",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(appdata + "\\KORG")
+    assert is_root(appdata + "\\SynchroArts\\")
+    assert is_root(appdata + "\\NUGEN Audio")
+    assert is_root(appdata + "\\Modartt")
+    assert not is_root(appdata + "\\KORG\\JarvisData")
+    assert not is_root(appdata + "\\SynchroArts\\JarvisData")
+    assert not is_root(appdata + "\\NUGEN Audio\\JarvisData")
+    assert not is_root(appdata + "\\Modartt\\JarvisData")
+    assert not is_root("D:\\KORG")
+    assert not is_root("D:\\SynchroArts")
+    assert not is_root("D:\\NUGEN Audio")
+    assert not is_root("D:\\Modartt")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for leaf in ("KORG", "SynchroArts",
+                     "NUGEN Audio", "Modartt"):
+            assert ("ExpandConstant('{userappdata}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺音频插件预设与"
+                f"偏好软件数据根 {leaf}")
+        assert "音频插件预设与偏好软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for leaf in ("KORG", "SynchroArts",
+                     "NUGEN Audio", "Modartt"):
+            needle = f'Join-Path $env:APPDATA "{leaf}"'
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺音频插件预设与"
+                f"偏好软件数据根 {needle}")
+        assert "音频插件预设与偏好软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第三百零七批 C" in macro
+    for leaf in ("KORG", "SynchroArts",
+                 "NUGEN Audio", "Modartt"):
+        assert f'"$R3\\{leaf}"' in macro, (
+            f"NSI 音频插件预设与偏好软件数据根"
+            f"宏缺 $R3 {leaf}")
+    assert "音频插件预设与偏好软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，音频插件预设与"
+        "偏好软件数据根数据目录被绕过")

@@ -5362,6 +5362,30 @@ def _support_draft_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _opinion_monitor_ts_core(monkeypatch):
+    """Opinion monitor judgement sole
+    authority is the TS core (dual307 A):
+    inject the explicit resident test
+    transport so opinion monitor tests judge
+    through
+    sidecar/src/opinion-monitor-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.opinion_monitor_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _contract_review_ts_core(monkeypatch):
     """Contract review judgement sole
     authority is the TS core (dual306 A):

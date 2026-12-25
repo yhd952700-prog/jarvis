@@ -1173,6 +1173,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/ai/opinion_monitor.py Python opinion monitor judgement deleted (opinion monitor verdicts (Space gate, ledger-corruption classification, watch-rule normalization with empty-keyword gate and name/keyword truncation, rule list/delete/report selection, lexicon sentiment scoring and label banding, keyword-hit aggregation with sentiment counts, surge verdict)); Python probes only (stripped lengths, ledger shape codes, per-row match booleans, keyword-match flags with lexicon hit counts, surge numbers), space/rule name/keyword/feed title/summary/link/ledger rows never cross IPC, lexicon/keyword search/JSON/file IO/locks/uuid stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-opinion-monitor-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS opinion monitor judgement preserved (length/shape/match/count probes, space/rule/keyword/feed text refilled locally). Sentiment stays a transparent rule-lexicon reference, not a model conclusion.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/opinion-monitor-judgement.ts (IPC opinion.monitor; Python adapter src/dual_engine/opinion_monitor_judgement.py + src/ai/opinion_monitor.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-opinion-monitor-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/contract_review.py Python contract review judgement deleted (contract review verdicts (too-short text gate, twelve-category CUAD-subset checklist first-matching-needle selection, evidence window offsets, high-risk grading, not-found categories with high-risk count, title truncation length)); Python probes only (stripped-text length, per-needle hit offsets with needle lengths, title length), contract text/title text/evidence excerpts never cross IPC, sha256/needle search stay Python.",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

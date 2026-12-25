@@ -35,7 +35,7 @@ from src.upgrade.models import ReleaseInfo
 from src.upgrade.sources import (
     HttpManifestSource,
     ManifestError,
-    open_no_redirect,
+    open_validated_redirect,
 )
 from src.security import get_jwt_handler
 
@@ -303,7 +303,11 @@ def test_upgrade_source_allows_signing_without_pinned_manifest_hash() -> None:
     assert source.manifest_sha256 is None
 
 
-def test_upgrade_download_does_not_follow_redirects() -> None:
+def test_upgrade_download_rejects_downgrade_redirect() -> None:
+    """有界逐跳复检（b0d6b600f6）后：https→https 公网重定向放行，
+    但降级到 http / 回环目标仍当场拒绝且目标端点零命中。"""
+    target_hits: list[str] = []
+
     class RedirectHandler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 - http.server API
             if self.path == "/redirect":
@@ -311,6 +315,7 @@ def test_upgrade_download_does_not_follow_redirects() -> None:
                 self.send_header("Location", "/target")
                 self.end_headers()
             else:
+                target_hits.append(self.path)
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(b"should-not-be-reached")
@@ -325,8 +330,9 @@ def test_upgrade_download_does_not_follow_redirects() -> None:
         request = urllib.request.Request(
             f"http://127.0.0.1:{server.server_port}/redirect"
         )
-        with pytest.raises(ManifestError, match="禁止重定向"):
-            open_no_redirect(request, timeout=3)
+        with pytest.raises(ManifestError, match="必须使用 https"):
+            open_validated_redirect(request, timeout=3)
+        assert target_hits == [], f"降级重定向目标不应被访问：{target_hits}"
     finally:
         server.shutdown()
         server.server_close()

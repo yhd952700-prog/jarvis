@@ -52951,3 +52951,564 @@ def test_orphan_reap_pass_spawning_held_candidate_confirms(
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_blocked_survivor_reap_spawning_held_candidate_confirms(
+        monkeypatch):
+    # 307B: 240B/278B confirmed the blocked-survivor
+    # reap registry and held candidates, but both
+    # reads still took only [child, *_survivors] and
+    # omitted _spawning_child, the registry
+    # 297B-306B had to add to the status /
+    # kill-child / shutdown drain sweep / capture
+    # loop exit / capture pass / survivors-all-dead
+    # / failed-orphan / cleanup monitor start /
+    # orphan reaper start / orphan reap pass held
+    # sets for the same reason. Audit of the
+    # spawning ring's remaining stations
+    # (successor, monitor faces, survivor prune /
+    # containment clear/stand / install fence):
+    # this blocked reap is the next still-uncovered
+    # one. A live held spawning tree, a descendant
+    # registering in a held spawning candidate's
+    # captured set after the first reap, or a
+    # spawning candidate installing between the two
+    # registry reads was neither judged nor reaped
+    # in the pass -- the _survivors_all_dead tail
+    # verdict only read not-all-dead and killed
+    # nothing -- and the descendant was owned by
+    # nobody once the spawn thread retired (the
+    # 263B-306B held shape). The pass therefore
+    # judges and confirms the spawning candidate
+    # with the child and survivors, deduplicated,
+    # never the serving child itself (the child
+    # argument itself is the blocked candidate and
+    # stays judged) and never the reap-excluded
+    # containment target, generation fence
+    # re-checked on the confirm read, on the same
+    # terms: a proven live held spawning tree is
+    # reaped in this same pass without touching
+    # the serving child, a failed confirm verdict
+    # is doubt and reads standing on the 176B
+    # terms (the candidate is promoted into
+    # _survivors at the landing so the prune
+    # retains it), a moved generation fence reads
+    # no-reap (the superseding actor owns it), and
+    # a dead or reused-pid entry doubts nothing,
+    # so the pass still finishes all-dead once the
+    # tree is truly dead and an innocent reused
+    # pid is never signalled. A spawning candidate
+    # whose spawn thread still owns it (owner
+    # thread alive, spawning registry only -- not
+    # already the child argument or a survivor) is
+    # never reaped here: the spawn thread owns its
+    # containment on the 136B terms. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        error = hook.get("error")
+        if error is not None \
+                and hook.get("error_root") is proc:
+            raise error
+        if hook.get("root") is not proc:
+            return real_alive(cls, proc)
+        calls = hook.get("calls", 0) + 1
+        hook["calls"] = calls
+        kill_at = hook.get("kill_at")
+        if calls == kill_at and proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        result = real_alive(cls, proc)
+        if calls == kill_at and not result:
+            if hook.get("late"):
+                target = hook["late_target"]
+                with SidecarSupervisor._descendant_lock:
+                    held = set(getattr(
+                        target, "_descendants", ()))
+                    target._descendants = held | set(
+                        hook["late"])
+            if hook.get("install") is not None:
+                sup, child = hook["install"]
+                with sup._lock:
+                    sup._spawning_child = child
+            if hook.get("move_fence"):
+                sup = hook["sup"]
+                with sup._lock:
+                    sup._generation += 1
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+
+    serving = spawn()
+
+    def live_root():
+        root = spawn()
+        SidecarSupervisor._pin_root_identity(root)
+        return root
+
+    def dead_root():
+        root = live_root()
+        root.kill()
+        root.wait(timeout=5)
+        return root
+
+    def child_of(proc):
+        return _Child(proc=proc, token="")
+
+    def make_sup(spawning=None, survivors=()):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01,
+            shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.05,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.FAILED
+            sup._child = _Child(proc=serving, token="")
+            sup._spawning_child = spawning
+            sup._survivors = list(survivors)
+            sup._monitor = None
+            sup._health_probe_failures = 0
+            generation = sup._generation
+        return sup, generation
+
+    try:
+        # Held late-descendant face: the survivor
+        # root dies during the first reap while a
+        # live descendant registers in the held
+        # spawning candidate's captured set. The
+        # confirm verdict reads standing and the
+        # pass reaps it, serving untouched.
+        survivor = live_root()
+        held = dead_root()
+        late = spawn()
+        sup, generation = make_sup(
+            spawning=child_of(held),
+            survivors=[child_of(survivor)])
+        hook.clear()
+        hook.update(
+            root=survivor, kill_at=1,
+            late=[entry(late)], late_target=held)
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap read clean over "
+            "a live descendant registered in a held "
+            "spawning candidate")
+        assert serving.poll() is None, (
+            "blocked-survivor reap killed the "
+            "serving sibling")
+        # Second-registry face: no spawning
+        # candidate stands at the first read; a
+        # live spawning tree installs while the
+        # held survivor root dies in that reap.
+        # Only the confirm read can see it.
+        survivor = live_root()
+        installed = live_root()
+        late = spawn()
+        with SidecarSupervisor._descendant_lock:
+            installed._descendants = {entry(late)}
+        sup, generation = make_sup(
+            survivors=[child_of(survivor)])
+        hook.clear()
+        hook.update(
+            root=survivor, kill_at=1,
+            install=(sup, child_of(installed)))
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        assert wait_until(
+            lambda: installed.poll() is not None
+            and late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap read clean over "
+            "a spawning candidate installed between "
+            "its registry reads")
+        assert serving.poll() is None
+        # Live spawning root face: standing root
+        # with a captured descendant is reaped on
+        # the first snapshot; both die.
+        root = live_root()
+        late = spawn()
+        with SidecarSupervisor._descendant_lock:
+            root._descendants = {entry(late)}
+        sup, generation = make_sup(
+            spawning=child_of(root))
+        hook.clear()
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        assert wait_until(
+            lambda: root.poll() is not None
+            and late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap read clean over "
+            "a live spawning root")
+        assert serving.poll() is None
+        # Healed clean face: the survivor dies in
+        # the first reap, the held spawning tree
+        # is truly dead, nothing registers; the
+        # pass finishes all-dead and prunes.
+        survivor = live_root()
+        held = dead_root()
+        sup, generation = make_sup(
+            spawning=child_of(held),
+            survivors=[child_of(survivor)])
+        hook.clear()
+        hook.update(root=survivor, kill_at=1)
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        with sup._lock:
+            assert sup._survivors == [], (
+                "blocked-survivor reap wedged over a "
+                "truly dead spawning tree")
+        assert serving.poll() is None
+        # Dead confirm-only face.
+        survivor = live_root()
+        held = dead_root()
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        sup, generation = make_sup(
+            spawning=child_of(held),
+            survivors=[child_of(survivor)])
+        hook.clear()
+        hook.update(
+            root=survivor, kill_at=1,
+            late=[dead_entry], late_target=held)
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        with sup._lock:
+            assert sup._survivors == [], (
+                "blocked-survivor reap wedged over a "
+                "dead spawning confirm-only "
+                "descendant")
+        assert serving.poll() is None
+        # Reused-pid confirm-only face.
+        survivor = live_root()
+        held = dead_root()
+        reused = (serving.pid, entry(serving)[1] + 10 ** 9)
+        sup, generation = make_sup(
+            spawning=child_of(held),
+            survivors=[child_of(survivor)])
+        hook.clear()
+        hook.update(
+            root=survivor, kill_at=1,
+            late=[reused], late_target=held)
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        with sup._lock:
+            assert sup._survivors == [], (
+                "blocked-survivor reap wedged over a "
+                "reused-pid spawning confirm-only "
+                "descendant")
+        assert serving.poll() is None, (
+            "blocked-survivor reap signalled a "
+            "reused pid")
+        # Confirm-failure face: doubt on the 176B
+        # terms, candidate retained at the
+        # landing, healed pass reaps it.
+        held = dead_root()
+        late = spawn()
+        with SidecarSupervisor._descendant_lock:
+            held._descendants = {entry(late)}
+        held_child = child_of(held)
+        sup, generation = make_sup(spawning=held_child)
+        hook.clear()
+        hook.update(
+            error_root=held,
+            error=RuntimeError(
+                "injected confirm verdict failure"))
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is False
+        assert late.poll() is None, (
+            "blocked-survivor reap reaped over a "
+            "failed spawning confirm verdict")
+        with sup._lock:
+            assert held_child in sup._survivors, (
+                "blocked-survivor reap dropped a "
+                "doubted spawning candidate at the "
+                "landing")
+        hook.clear()
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap read clean over "
+            "the live descendant once the spawning "
+            "confirm verdict healed")
+        with sup._lock:
+            assert sup._survivors == []
+        assert serving.poll() is None
+        # Fence face: generation moves while the
+        # descendant registers; no reap beside
+        # the superseding actor. Restoring the
+        # fence reaps the same descendant.
+        survivor = live_root()
+        held = dead_root()
+        late = spawn()
+        sup, generation = make_sup(
+            spawning=child_of(held),
+            survivors=[child_of(survivor)])
+        hook.clear()
+        hook.update(
+            root=survivor, kill_at=1,
+            late=[entry(late)], late_target=held,
+            move_fence=True, sup=sup)
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is False
+        assert late.poll() is None, (
+            "blocked-survivor reap reaped beside "
+            "the superseding actor")
+        with sup._lock:
+            sup._generation = generation
+        hook.clear()
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap read clean over "
+            "the live descendant once the fence "
+            "restored")
+        assert serving.poll() is None
+        # Interruption face: BaseException
+        # verdict failure propagates; healed pass
+        # reaps the same descendant.
+        held = dead_root()
+        late = spawn()
+        with SidecarSupervisor._descendant_lock:
+            held._descendants = {entry(late)}
+        sup, generation = make_sup(
+            spawning=child_of(held))
+        hook.clear()
+        hook.update(
+            error_root=held,
+            error=KeyboardInterrupt(
+                "injected confirm interruption"))
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                sup._reap_blocked_survivor(
+                    child_of(dead_root()))
+        finally:
+            hook.clear()
+        assert late.poll() is None
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap read clean over "
+            "the live descendant once the "
+            "interruption healed")
+        assert serving.poll() is None
+        # Deduplication face: the same candidate
+        # registered as spawning and survivor is
+        # reaped once, never retained twice.
+        root = live_root()
+        late = spawn()
+        with SidecarSupervisor._descendant_lock:
+            root._descendants = {entry(late)}
+        root_child = child_of(root)
+        sup, generation = make_sup(
+            spawning=root_child,
+            survivors=[root_child])
+        hook.clear()
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        assert wait_until(
+            lambda: root.poll() is not None
+            and late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap read clean over "
+            "a deduplicated spawning candidate")
+        with sup._lock:
+            registrations = sum(
+                1 for item in sup._survivors
+                if item is root_child)
+        assert registrations <= 1, (
+            "blocked-survivor reap retained the "
+            "spawning candidate twice")
+        assert serving.poll() is None
+        # Serving-identity face: a spawning
+        # candidate that is the serving child
+        # itself (and not the child argument) is
+        # never judged, promoted or reaped; the
+        # all-dead tail still reads it standing.
+        sup, generation = make_sup()
+        with sup._lock:
+            sup._spawning_child = sup._child
+        hook.clear()
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is False
+        with sup._lock:
+            assert all(
+                item.proc is not serving
+                for item in sup._survivors), (
+                "blocked-survivor reap promoted the "
+                "serving child into survivors")
+        assert serving.poll() is None, (
+            "blocked-survivor reap reaped the "
+            "serving child as a spawning orphan")
+        # Reap-excluded face: the containment
+        # target this thread is already killing
+        # stands excluded even as the spawning
+        # candidate; clearing the exclusion lets
+        # the next pass reap it.
+        root = live_root()
+        late = spawn()
+        with SidecarSupervisor._descendant_lock:
+            root._descendants = {entry(late)}
+        root_child = child_of(root)
+        sup, generation = make_sup(spawning=root_child)
+        hook.clear()
+        sup._spawn_stop_local.reap_exclude_child = (
+            root_child)
+        try:
+            assert sup._reap_blocked_survivor(
+                child_of(dead_root())) is False
+        finally:
+            sup._spawn_stop_local.reap_exclude_child = (
+                None)
+        assert root.poll() is None, (
+            "blocked-survivor reap reaped the "
+            "reap-excluded containment target")
+        assert late.poll() is None, (
+            "blocked-survivor reap reaped the "
+            "reap-excluded descendant")
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        assert wait_until(
+            lambda: root.poll() is not None
+            and late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap read clean over "
+            "the spawning candidate once the "
+            "exclusion cleared")
+        assert serving.poll() is None
+        # Owner-alive face: a spawning candidate
+        # whose spawn thread still owns it is
+        # never reaped or promoted here, on this
+        # thread or another live owner's; once
+        # the owner retires the same pass reaps
+        # the held tree.
+        root = live_root()
+        late = spawn()
+        with SidecarSupervisor._descendant_lock:
+            root._descendants = {entry(late)}
+        root_child = child_of(root)
+        sup, generation = make_sup(spawning=root_child)
+        hook.clear()
+        with sup._lock:
+            sup._spawning_owner = threading.current_thread()
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is False
+        assert root.poll() is None, (
+            "blocked-survivor reap reaped the "
+            "spawning candidate its spawn thread "
+            "still owns")
+        assert late.poll() is None
+        release = threading.Event()
+        owner = threading.Thread(
+            target=release.wait, daemon=True)
+        owner.start()
+        try:
+            with sup._lock:
+                sup._spawning_owner = owner
+            assert sup._reap_blocked_survivor(
+                child_of(dead_root())) is False
+            assert root.poll() is None, (
+                "blocked-survivor reap reaped a "
+                "spawning candidate another live "
+                "spawn thread owns")
+            assert late.poll() is None
+            with sup._lock:
+                assert root_child not in sup._survivors, (
+                    "blocked-survivor reap promoted "
+                    "an owner-held spawning candidate")
+        finally:
+            release.set()
+            owner.join(timeout=5)
+        assert not owner.is_alive()
+        assert sup._reap_blocked_survivor(
+            child_of(dead_root())) is True
+        assert wait_until(
+            lambda: root.poll() is not None
+            and late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap read clean over "
+            "the held spawning tree once its owner "
+            "retired")
+        assert serving.poll() is None
+        # Child-argument face: a spawning
+        # candidate that already stands as the
+        # child argument is the blocked candidate
+        # itself, so a live owner thread does not
+        # shield it from this pass.
+        root = live_root()
+        late = spawn()
+        with SidecarSupervisor._descendant_lock:
+            root._descendants = {entry(late)}
+        root_child = child_of(root)
+        sup, generation = make_sup(spawning=root_child)
+        hook.clear()
+        with sup._lock:
+            sup._spawning_owner = threading.current_thread()
+        assert sup._reap_blocked_survivor(
+            root_child) is True
+        assert wait_until(
+            lambda: root.poll() is not None
+            and late.poll() is not None,
+            timeout_s=10.0), (
+            "blocked-survivor reap shielded its "
+            "own child argument behind the owner")
+        assert serving.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

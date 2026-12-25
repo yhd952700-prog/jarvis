@@ -9,6 +9,18 @@
 B/C、SnowNLP（MIT，中文）E→C 为升级触发——样本准确率过线后
 替换本词典并删旧，不双写。结果只作监测参考，不冒充模型结论；
 每条命中保留 title/link 证据回溯。
+
+判定唯一权威是 TS core
+sidecar/src/opinion-monitor-judgement.ts（IPC
+opinion.monitor，dual-engine 307批A）：Space 门、账本损坏
+分类、watch 规则归一（空关键词门、名称/关键词截断）、
+list/delete/report 选取、词典情感评分与分档、关键词命中
+聚合与情感计数、突增判定，旧序不变。本模块只按旧序探针
+typed facts（strip 后长度、账本形状码、逐行匹配布尔、
+关键词命中标志与词典命中计数、突增数值）并本地回填
+Space/规则名/关键词/条目标题链接，原文不进 IPC，核心
+不可用 fail-closed。词典表是 Python 探针表（原文搜索不进
+IPC）；评分/分档/选取判定在 TS core。
 """
 from __future__ import annotations
 
@@ -33,9 +45,20 @@ class OpinionError(ValueError):
     """舆情规则非法（fail-closed）。"""
 
 
+def _judge(space: str, phase: str, params: dict) -> dict:
+    from src.dual_engine import opinion_monitor_judgement as contract
+
+    return contract.judge(
+        "opinion_monitor",
+        contract.envelope_space_id(space),
+        {"phase": phase, **params})
+
+
 def _require_space(space_id: Any) -> str:
     space = str(space_id or "").strip()
-    if not space:
+    verdict = _judge(space, "space_gate",
+                     {"stripped_len": len(space)})
+    if verdict.get("action") == "raise_space":
         raise OpinionError("必须带 space_id（Space 隔离，fail-closed）")
     return space
 
@@ -55,27 +78,46 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
     旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
     历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
     OpinionError 且原文件保留待人工恢复，绝不冒充空账本。
+    损坏分类判定在 TS core，本函数只探针形状码。
     """
     from src.common.atomic_write import read_text_with_retry
 
     target = _store_path(path)
+    shape_code = 5
+    unreadable: Optional[BaseException] = None
+    raw: Any = None
     try:
         text = read_text_with_retry(target)
     except FileNotFoundError:
-        return {"rules": []}
+        shape_code = 0
     except (OSError, UnicodeDecodeError) as exc:
+        shape_code = 1
+        unreadable = exc
+    if shape_code == 5:
+        try:
+            raw = json.loads(text)
+        except ValueError:
+            shape_code = 2
+    if shape_code == 5 and not isinstance(raw, dict):
+        shape_code = 3
+    if shape_code == 5 and not isinstance(
+            raw.setdefault("rules", []), list):
+        shape_code = 4
+    verdict = _judge("", "ledger", {"shape_code": shape_code})
+    action = verdict.get("action")
+    if action == "empty":
+        return {"rules": []}
+    if action == "raise_unreadable":
         raise OpinionError(
-            f"舆情账本不可读（{type(exc).__name__}），已停止操作，"
-            "原文件保留。") from exc
-    try:
-        raw = json.loads(text)
-    except ValueError as exc:
+            f"舆情账本不可读（{type(unreadable).__name__}），已停止操作，"
+            "原文件保留。") from unreadable
+    if action == "raise_json":
         raise OpinionError(
             "舆情账本已损坏（JSON 无法解析），已停止操作，"
-            "原文件保留待恢复。") from exc
-    if not isinstance(raw, dict):
+            "原文件保留待恢复。")
+    if action == "raise_root":
         raise OpinionError("舆情账本已损坏（根节点不是对象），原文件保留。")
-    if not isinstance(raw.setdefault("rules", []), list):
+    if action == "raise_rules":
         raise OpinionError("舆情账本已损坏（rules 形状非法），原文件保留。")
     return raw
 
@@ -98,10 +140,16 @@ def add_rule(*, space_id: str, name: str, keywords: List[str],
              path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
     words = [str(k).strip() for k in (keywords or []) if str(k).strip()]
-    if not words:
+    name_text = str(name or words[0]) if words else ""
+    verdict = _judge(space, "add_rule", {
+        "word_count": len(words),
+        "name_len": len(name_text),
+    })
+    if verdict.get("action") == "raise_no_keywords":
         raise OpinionError("watch 规则至少一个关键词")
     rule = {"id": uuid4().hex[:12], "space_id": space,
-            "name": str(name or words[0])[:80], "keywords": words[:20]}
+            "name": name_text[:verdict["name_len"]],
+            "keywords": words[:verdict["keyword_count"]]}
     with _txn(path):
         state = _load(path)
         state["rules"].append(rule)
@@ -112,8 +160,11 @@ def add_rule(*, space_id: str, name: str, keywords: List[str],
 def list_rules(*, space_id: str,
                path: Optional[Path] = None) -> List[Dict[str, Any]]:
     space = _require_space(space_id)
-    return [dict(r) for r in _load(path)["rules"]
-            if r.get("space_id") == space]
+    rows = _load(path)["rules"]
+    verdict = _judge(space, "list_rules", {
+        "matches": [r.get("space_id") == space for r in rows],
+    })
+    return [dict(rows[index]) for index in verdict["include"]]
 
 
 def delete_rule(rule_id: str, *, space_id: str,
@@ -121,56 +172,98 @@ def delete_rule(rule_id: str, *, space_id: str,
     space = _require_space(space_id)
     with _txn(path):
         state = _load(path)
-        before = len(state["rules"])
-        state["rules"] = [r for r in state["rules"]
-                          if not (r.get("id") == rule_id
-                                  and r.get("space_id") == space)]
-        if len(state["rules"]) == before:
+        rows = state["rules"]
+        verdict = _judge(space, "delete_rule", {
+            "rows": [{"id_eq": r.get("id") == rule_id,
+                      "space_eq": r.get("space_id") == space}
+                     for r in rows],
+        })
+        if not verdict["found"]:
             return False
+        state["rules"] = [rows[index] for index in verdict["keep"]]
         _save(state, path)
     return True
+
+
+def _lexicon_facts(raw: str) -> Dict[str, int]:
+    tokens = set(re.findall(r"[a-z]+", raw.lower()))
+    return {
+        "pos_en": len(tokens & _POS_EN),
+        "pos_zh": sum(1 for w in _POS_ZH if w in raw),
+        "neg_en": len(tokens & _NEG_EN),
+        "neg_zh": sum(1 for w in _NEG_ZH if w in raw),
+    }
 
 
 def sentiment(text: str) -> Dict[str, Any]:
     """透明词典情感：返回 score(-1..1)/label/engine，逐词可解释。"""
     raw = str(text or "")
-    tokens = set(re.findall(r"[a-z]+", raw.lower()))
-    pos = len(tokens & _POS_EN) + sum(1 for w in _POS_ZH if w in raw)
-    neg = len(tokens & _NEG_EN) + sum(1 for w in _NEG_ZH if w in raw)
-    total = pos + neg
-    score = round((pos - neg) / total, 3) if total else 0.0
-    label = "positive" if score > 0.15 else (
-        "negative" if score < -0.15 else "neutral")
-    return {"score": score, "label": label, "engine": ENGINE,
-            "pos_hits": pos, "neg_hits": neg}
+    verdict = _judge("", "sentiment", _lexicon_facts(raw))
+    return {"score": float(verdict["score"]),
+            "label": verdict["label"],
+            "engine": ENGINE, "pos_hits": verdict["pos_hits"],
+            "neg_hits": verdict["neg_hits"]}
 
 
 def analyze_entries(entries: List[Dict[str, Any]], *,
                     keywords: List[str]) -> Dict[str, Any]:
     """对 rss 条目（title/summary/link/fetched_at）做命中+情感聚合。"""
     words = [str(k).strip().lower() for k in keywords if str(k).strip()]
-    hits: List[Dict[str, Any]] = []
+    probed = []
+    facts = []
     for entry in entries or []:
         text = f"{entry.get('title', '')} {entry.get('summary', '')}"
-        matched = [w for w in words if w in text.lower()]
-        if not matched:
-            continue
+        lowered = text.lower()
+        probed.append(entry)
+        facts.append({
+            "matched": [w in lowered for w in words],
+            **_lexicon_facts(text),
+        })
+    verdict = _judge("", "analyze", {
+        "word_count": len(words),
+        "entries": facts,
+    })
+    hits: List[Dict[str, Any]] = []
+    for hit in verdict["hits"]:
+        entry = probed[hit["entry_index"]]
+        sent = hit["sentiment"]
         hits.append({
             "title": entry.get("title"), "link": entry.get("link"),
             "fetched_at": entry.get("fetched_at"),
-            "matched": matched, "sentiment": sentiment(text)})
-    counts = {"positive": 0, "negative": 0, "neutral": 0}
-    for hit in hits:
-        counts[hit["sentiment"]["label"]] += 1
-    return {"engine": ENGINE, "keywords": words, "hit_count": len(hits),
-            "sentiment_counts": counts, "hits": hits}
+            "matched": [words[index]
+                        for index in hit["matched_indices"]],
+            "sentiment": {"score": float(sent["score"]),
+                          "label": sent["label"],
+                          "engine": ENGINE,
+                          "pos_hits": sent["pos_hits"],
+                          "neg_hits": sent["neg_hits"]}})
+    return {"engine": ENGINE, "keywords": words,
+            "hit_count": verdict["hit_count"],
+            "sentiment_counts": verdict["sentiment_counts"],
+            "hits": hits}
 
 
 def surge(current: int, previous: int, *, factor: float = 2.0,
           minimum: int = 5) -> Dict[str, Any]:
     """突增判定：当前窗命中 >= minimum 且 >= 上一窗 factor 倍。"""
-    is_surge = current >= minimum and current >= max(previous, 1) * factor
-    return {"surge": bool(is_surge), "current": int(current),
+    def _num(value: Any) -> Any:
+        if isinstance(value, bool):
+            return int(value)
+        if isinstance(value, float) and value != value:
+            return "nan"
+        if value == float("inf"):
+            return "inf"
+        if value == float("-inf"):
+            return "-inf"
+        return value
+
+    verdict = _judge("", "surge", {
+        "current": _num(current),
+        "previous": _num(previous),
+        "factor": _num(factor),
+        "minimum": _num(minimum),
+    })
+    return {"surge": bool(verdict["surge"]), "current": int(current),
             "previous": int(previous), "factor": factor}
 
 
@@ -179,10 +272,13 @@ def report(*, space_id: str, rule_id: str, limit: int = 200,
            path: Optional[Path] = None) -> Dict[str, Any]:
     """按规则对本 Space RSS 条目出舆情报告（跨 Space 规则不可见）。"""
     space = _require_space(space_id)
-    rule = next((r for r in list_rules(space_id=space, path=path)
-                 if r.get("id") == rule_id), None)
-    if rule is None:
+    rules = list_rules(space_id=space, path=path)
+    verdict = _judge(space, "report_rule", {
+        "matches": [r.get("id") == rule_id for r in rules],
+    })
+    if verdict.get("action") == "raise_no_rule":
         raise OpinionError("规则不存在或不属于本 Space")
+    rule = rules[verdict["rule_index"]]
     from src.ai import rss_monitor
 
     entries = rss_monitor.list_entries(

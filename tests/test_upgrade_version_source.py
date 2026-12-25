@@ -193,7 +193,7 @@ def test_offline_http_source_says_cannot_check(
     def _offline(*_args, **_kwargs):
         raise urllib.error.URLError(OSError("network is offline"))
 
-    monkeypatch.setattr("src.upgrade.sources.open_no_redirect", _offline)
+    monkeypatch.setattr("src.upgrade.sources.open_validated_redirect", _offline)
     source = HttpManifestSource(
         "https://127.0.0.1:9/release-manifest.json",
         timeout=0.5,

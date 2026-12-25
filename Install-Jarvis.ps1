@@ -3223,7 +3223,30 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:PUBLIC) { Join-Path (Join-Path $env:PUBLIC "Documents") "Soundtoys" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "UVI" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Blue Cat Audio" }),
-    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "PSPaudioware.com" })
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "PSPaudioware.com" }),
+  # 音频插件预设与偏好软件数据根精确同拒
+  # （第三百零七批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：306C 拒音频
+  # 插件用户预设软件数据根，但音频插件预设
+  # 与偏好软件数据根 %APPDATA%\KORG
+  # （wavestate/modwave/multi-poly native
+  # 偏好文件，KORG 官方支持 A 级）、
+  # %APPDATA%\SynchroArts（Revoice Pro
+  # APT/Doubler 用户预设与会话模板，
+  # Synchro Arts 官方手册 A 级）、
+  # %APPDATA%\NUGEN Audio（Paragon 用户
+  # 预设，NUGEN cookbook 记录 B 级）与
+  # %APPDATA%\Modartt（Pianoteq 用户预设
+  # 与 MIDI 映射，Modartt 官方论坛记录
+  # B 级）本身三面零覆盖——选作程序/数据/
+  # 备份目录，卸载递归删连带删用户预设、
+  # 模板与偏好，再无恢复。精确相等即拒；
+  # 专用子目录（KORG\JarvisData）与普通
+  # 同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KORG" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SynchroArts" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NUGEN Audio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Modartt" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6494,7 +6517,30 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:PUBLIC) { Join-Path (Join-Path $env:PUBLIC "Documents") "Soundtoys" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "UVI" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Blue Cat Audio" }),
-    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "PSPaudioware.com" })
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "PSPaudioware.com" }),
+  # 音频插件预设与偏好软件数据根精确同拒
+  # （第三百零七批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：306C 拒音频
+  # 插件用户预设软件数据根，但音频插件预设
+  # 与偏好软件数据根 %APPDATA%\KORG
+  # （wavestate/modwave/multi-poly native
+  # 偏好文件，KORG 官方支持 A 级）、
+  # %APPDATA%\SynchroArts（Revoice Pro
+  # APT/Doubler 用户预设与会话模板，
+  # Synchro Arts 官方手册 A 级）、
+  # %APPDATA%\NUGEN Audio（Paragon 用户
+  # 预设，NUGEN cookbook 记录 B 级）与
+  # %APPDATA%\Modartt（Pianoteq 用户预设
+  # 与 MIDI 映射，Modartt 官方论坛记录
+  # B 级）本身三面零覆盖——选作程序/数据/
+  # 备份目录，卸载递归删连带删用户预设、
+  # 模板与偏好，再无恢复。精确相等即拒；
+  # 专用子目录（KORG\JarvisData）与普通
+  # 同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KORG" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SynchroArts" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NUGEN Audio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Modartt" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
