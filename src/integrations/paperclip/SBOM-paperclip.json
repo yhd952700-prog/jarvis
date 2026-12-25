@@ -5069,6 +5069,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated ingest job verdict)",
+      "jarvis_path": "src/dual_engine/ingest_job_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/ingest_job_judgement.py",
+        "sidecar/src/ingest-job-judgement.ts",
+        "src/knowledge/ingest_jobs.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 283rd batch A (2026-12-24): knowledge ingest job verdicts (error-code branch, known-vs-fallback message choice, progress percent, queue limit) moved to TS sole authority (IPC ops.ingest_job, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes in old order, typed facts only in IPC, exception/code/message/env text refilled locally; 80000-case differential parity vs deleted Python, 0 mismatches.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ingest-job-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/knowledge/ingest_jobs.py"
+      ],
+      "wiring_status": "wired default on: ingest job judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated event json safe verdict)",
       "jarvis_path": "src/dual_engine/event_json_safe_judgement.py",
       "jarvis_paths": [

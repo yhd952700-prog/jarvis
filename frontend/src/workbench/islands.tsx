@@ -56,6 +56,9 @@ interface Bridge {
   onDecideApproval(index: number, ok: boolean): void;
   onDecidePermissionApproval(requestId: string, ok: boolean): void;
   onSuggestion(text: string): void;
+  // Work-page empty-state entries (tasks / sessions / deliverables):
+  // host routes each to the real surface, island only emits intent.
+  onWorkEntry?(kind: "tasks" | "sessions" | "results"): void;
   onLoadOlder(): void;
   onMsgAction(index: number, action: string, arg?: string): void;
   onGoModels(): void;
@@ -313,7 +316,8 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
     <VirtualRows
       count={rows.length}
       gap={12}
-      estimateSize={(i) => (rows[i].kind === "msg" ? 76 : 48)}
+      estimateSize={(i) => (rows[i].kind === "msg" ? 76
+        : rows[i].kind === "suggest" ? 340 : 48)}
       getItemKey={(i) => {
         const r = rows[i];
         return r.kind === "msg" ? "msg:" + r.index
@@ -347,10 +351,40 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         }
         if (r.kind === "suggest")
           return (
-            <div className="suggest-row">
-              {snap.suggestions.map((t) => (
-                <button className="chip suggest-chip" key={t} onClick={() => bridge.onSuggestion(t)}>{t}</button>
-              ))}
+            <div className="work-empty">
+              {e ? (
+                <span className="work-empty-av">
+                  <img loading="lazy" decoding="async"
+                    src={e.avatarSrc} alt={e.avatarAlt} />
+                </span>
+              ) : <BrandAnchor className="work-empty-brand" />}
+              <h3 className="work-empty-t">
+                {e ? "想让" + e.name + "先做什么？" : "想先做什么？"}
+              </h3>
+              <p className="work-empty-p">
+                直接在下面说，或点一个建议开始；任务进度、会话记录和成果都在这里找得到。
+              </p>
+              <div className="suggest-row work-empty-suggest">
+                {snap.suggestions.map((t) => (
+                  <button className="chip suggest-chip" key={t} onClick={() => bridge.onSuggestion(t)}>{t}</button>
+                ))}
+              </div>
+              {bridge.onWorkEntry && (
+                <div className="work-empty-entries">
+                  <button type="button" className="work-empty-entry"
+                    onClick={() => bridge.onWorkEntry?.("tasks")}>
+                    <b>查看全部任务</b><span>进度与详情 ›</span>
+                  </button>
+                  <button type="button" className="work-empty-entry"
+                    onClick={() => bridge.onWorkEntry?.("sessions")}>
+                    <b>会话记录</b><span>搜索与导出 ›</span>
+                  </button>
+                  <button type="button" className="work-empty-entry"
+                    onClick={() => bridge.onWorkEntry?.("results")}>
+                    <b>成果文件</b><span>交付沉淀 ›</span>
+                  </button>
+                </div>
+              )}
             </div>
           );
         const i = r.index;

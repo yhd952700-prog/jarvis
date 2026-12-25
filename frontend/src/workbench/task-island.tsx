@@ -208,6 +208,7 @@ function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
   const [employeeId, setEmployeeId] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   if (!snap.employees.length)
     return <p className="sub">先创建一位 AI 员工，再派任务。</p>;
   const selected = snap.employees.some((e) => e.id === employeeId)
@@ -215,7 +216,9 @@ function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
     : snap.employees[0].id;
   async function assign() {
     const value = text.trim();
-    if (!value || busy) return;
+    if (busy) return;
+    if (!value) { setErr("先写任务内容，再点派任务。"); return; }
+    setErr("");
     setBusy(true);
     try {
       if (await bridge.onAssign(selected, value)) setText("");
@@ -224,6 +227,7 @@ function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
     }
   }
   return (
+    <>
     <div className="work-form">
       <FormSelect
         aria-label="选择员工"
@@ -238,7 +242,8 @@ function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
         placeholder="派一个任务，例如：整理本周客户询盘"
         aria-label="任务内容"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        aria-invalid={err ? true : undefined}
+        onChange={(e) => { setText(e.target.value); if (err) setErr(""); }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing) void assign();
         }}
@@ -247,6 +252,8 @@ function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
         派任务
       </button>
     </div>
+    {err && <p className="dnd-error work-form-err" role="alert">{err}</p>}
+    </>
   );
 }
 
@@ -354,11 +361,14 @@ function MarketSection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
 function InquirySection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   const inquiry = snap.inquiry;
   if (!snap.live || !inquiry) return null;
   async function create() {
     const value = text.trim();
-    if (!value || busy) return;
+    if (busy) return;
+    if (!value) { setErr("先粘贴外部请求文本，再登记。"); return; }
+    setErr("");
     setBusy(true);
     try {
       if (await bridge.onInquiryCreate(value)) setText("");
@@ -387,10 +397,12 @@ function InquirySection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBrid
           <div className="work-form">
             <input placeholder="粘贴外部请求文本（询盘/咨询）"
               aria-label="外部请求文本" value={text}
-              onChange={(e) => setText(e.target.value)} />
+              aria-invalid={err ? true : undefined}
+              onChange={(e) => { setText(e.target.value); if (err) setErr(""); }} />
             <button className="chip" disabled={busy}
               onClick={() => void create()}>登记并出草稿</button>
           </div>
+          {err && <p className="dnd-error work-form-err" role="alert">{err}</p>}
           {inquiry.items.length ? inquiry.items.map((r) => (
             <div className="work-row" key={r.id}>
               <div>
@@ -719,7 +731,7 @@ function TaskBoard({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge })
       <p className="sub dnd-hint">
         把任务卡拖到员工身上改派，拖到状态列改状态；
         执行中、复核中、已完成、失败由系统和验证决定，不能拖入。
-        {!snap.live && "演示模式：拖动只改本机演示数据。"}
+        {!snap.live && "未连接后端：拖动只改本机数据。"}
       </p>
       {snap.employees.length > 0 && (
         <div className="dnd-emp-strip" aria-label="拖到员工改派">
@@ -1231,7 +1243,15 @@ function taskColumns(
   snap: TaskSnapshot, bridge: TaskBridge,
 ): ColumnDef<IslandTask, any>[] {
   return [
-    { accessorKey: "title", header: "任务" },
+    { accessorKey: "title", header: "任务",
+      cell: ({ row }) => snap.live ? (
+        <button type="button" className="work-task-open"
+          title="查看任务详情"
+          onClick={() => bridge.onDetail(row.original.id)}>
+          <span>{row.original.title}</span>
+          <span aria-hidden="true">›</span>
+        </button>
+      ) : row.original.title },
     { accessorKey: "statusLabel", header: "状态" },
     { accessorKey: "priorityLabel", header: "优先级",
       cell: ({ getValue }) => getValue() || "—" },

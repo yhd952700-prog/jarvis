@@ -2727,7 +2727,28 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "REW" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Smaart Suite" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Sonarworks\SoundID Reference" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ARC Genesis" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ARC Genesis" }),
+  # Git图形客户端软件数据根精确同拒（第二百八十三批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：282C 拒声学测量
+  # 与房间校正软件数据根，但 Git图形客户端软件
+  # 数据根 %APPDATA%\.gitkraken（GitKraken Desktop
+  # profiles、偏好与集成状态）、
+  # %LOCALAPPDATA%\Atlassian\SourceTree
+  # （SourceTree 书签、打开标签页、托管账号、
+  # 自定义动作与日志）、
+  # %APPDATA%\GitHub Desktop（GitHub Desktop
+  # 用户数据与日志）与 %APPDATA%\syntevo\SmartGit
+  # （SmartGit 各主版本设置目录、许可证与日志）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删 profiles、偏好、
+  # 书签、仓库列表、设置与日志，再无恢复。精确
+  # 相等即拒；专用子目录（.gitkraken\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA ".gitkraken" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Atlassian\SourceTree" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GitHub Desktop" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "syntevo\SmartGit" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5502,7 +5523,28 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "REW" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Smaart Suite" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Sonarworks\SoundID Reference" }),
-    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ARC Genesis" })
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ARC Genesis" }),
+  # Git图形客户端软件数据根精确同拒（第二百八十三批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：282C 拒声学测量
+  # 与房间校正软件数据根，但 Git图形客户端软件
+  # 数据根 %APPDATA%\.gitkraken（GitKraken Desktop
+  # profiles、偏好与集成状态）、
+  # %LOCALAPPDATA%\Atlassian\SourceTree
+  # （SourceTree 书签、打开标签页、托管账号、
+  # 自定义动作与日志）、
+  # %APPDATA%\GitHub Desktop（GitHub Desktop
+  # 用户数据与日志）与 %APPDATA%\syntevo\SmartGit
+  # （SmartGit 各主版本设置目录、许可证与日志）
+  # 本身三面零覆盖——选作程序/数据/备份目录，文件
+  # 散落整树，卸载递归删连带删 profiles、偏好、
+  # 书签、仓库列表、设置与日志，再无恢复。精确
+  # 相等即拒；专用子目录（.gitkraken\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA ".gitkraken" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Atlassian\SourceTree" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GitHub Desktop" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "syntevo\SmartGit" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -91,10 +91,14 @@ export function reconcileSessions(
 export function SessionToolsView({ bridge }: { bridge: SessionToolsBridge }) {
   return (
     <>
-      <button type="button" onClick={() => bridge.onSessions()}>会话</button>
-      <button type="button" onClick={() => bridge.onSearch()}>搜索消息</button>
-      <button type="button" onClick={() => bridge.onExportAll()}>导出</button>
-      <button type="button" onClick={() => bridge.onShared()}>共享话题</button>
+      <button type="button" className="chip jc-tool-pill"
+        onClick={() => bridge.onSessions()}>会话</button>
+      <button type="button" className="chip jc-tool-pill"
+        onClick={() => bridge.onSearch()}>搜索消息</button>
+      <button type="button" className="chip jc-tool-pill"
+        onClick={() => bridge.onExportAll()}>导出</button>
+      <button type="button" className="chip jc-tool-pill"
+        onClick={() => bridge.onShared()}>共享话题</button>
     </>
   );
 }
@@ -184,10 +188,10 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
             <button type="button" disabled={snap.busy} onClick={() => bridge.onRefresh()}>刷新</button>
             <button type="button" disabled={snap.busy} onClick={() => bridge.onExport("")}>导出全部会话</button>
             <span className="st">
-              {snap.live ? "真实后端会话" : "演示本地会话"} · 共 {snap.total} 个
+              {snap.live ? "真实后端会话" : "本机会话（未连接后端）"} · 共 {snap.total} 个
             </span>
           </div>
-          {!snap.live && <p className="st">演示模式：会话只存本机；接真实后端后显示后端会话列表，置顶为本机偏好。</p>}
+          {!snap.live && <p className="st">未连接后端：会话只存本机；连接后端后显示后端会话列表，置顶为本机偏好。</p>}
           {snap.loading && <LoadingSkeleton label="正在加载后端会话…" rows={2} className="st" />}
           {snap.error && <div className="err" role="alert">{snap.error}</div>}
           {snap.notice && <p className="st" role="status">{snap.notice}</p>}

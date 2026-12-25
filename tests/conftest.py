@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _ingest_job_ts_core(monkeypatch):
+    """Ingest job judgement sole authority
+    is the TS core (dual283 A): inject the explicit
+    resident test transport so ingest-job
+    tests judge through
+    sidecar/src/ingest-job-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ingest_job_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _event_json_safe_ts_core(monkeypatch):
     """Event json safe judgement sole authority
     is the TS core (dual282 A): inject the explicit

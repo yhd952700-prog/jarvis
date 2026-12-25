@@ -164,7 +164,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
             )}
             <b>{stopped ? "电脑未连接" : "画面未取到"}</b>
             <p>{stopped
-              ? "无活跃会话（stopped），连接后显示真实画面"
+              ? "还没有活跃会话，连接后显示真实画面"
               : "点下方按钮取真实画面，不显示假画面"}</p>
           </div>
         )}
@@ -180,7 +180,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
           <details className="adv"><summary>电脑控制</summary>
             {snap.error && <div className="err" role="alert">{snap.error}</div>}
             <div className="st">
-              电脑状态：{cs ? (STATE_LABEL[cs.state] || cs.state) : "stopped"}
+              电脑状态：{cs ? (STATE_LABEL[cs.state] || "状态未知") : STATE_LABEL.stopped}
               {cs?.busyBotName ? "（忙碌）" : ""}
               {cs?.screenAvailable ? " · 画面可用" : " · 画面不可用"}
               {cs?.takeoverRequested ? " · 等待接管确认" : ""}<br />
@@ -266,7 +266,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
             ) : snap.activityRows.slice(0, 8).map((r, i) => (
               <div className="bc-item" key={i}>
                 <b>{r.label}</b>
-                <small>{OUTCOME_LABEL[r.outcome] || r.outcome}
+                <small>{OUTCOME_LABEL[r.outcome] || "状态未知"}
                   {r.summary ? " · " + r.summary : ""}
                   {r.at ? " · " + r.at.replace("T", " ").slice(0, 19) : ""}</small>
               </div>

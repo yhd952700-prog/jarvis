@@ -817,29 +817,43 @@ function OwnQuickCard({ snap, bridge }: { snap: OwnQuickSnapshot; bridge: CardBr
   );
 }
 
+const BC_TASK_STATUS: Record<string, string> = {
+  pending_assignment: "待指派", pending: "待执行", queued: "排队中",
+  running: "执行中", in_progress: "执行中", reviewing: "复核中",
+  waiting: "等待中", completed: "已完成", failed: "失败",
+  cancelled: "已取消",
+};
+
 function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }) {
-  if (!snap.live || (!snap.loading && !snap.tasks.length))
-    return (
-      <details className="bc-sec bc-fold" data-bc-zone="tasks">
-        <summary>任务</summary>
-      </details>
-    );
   return (
     <section className="bc-sec" data-bc-zone="tasks">
-      <h4>任务</h4>
-      {snap.loading && !snap.tasks.length
-        ? <LoadingSkeleton label="正在读取任务…" rows={2} className="bc-note" />
-        : snap.tasks.slice(0, 8).map((t) => (
-          <div className="bc-item" key={t.id}>
-            <b>{t.title}</b>
-            <small>状态：{t.status || "未知"}{t.error ? " · " + t.error : ""}</small>
-            {t.open && (
-              <div className="bc-acts">
-                <button onClick={() => bridge.onAct("bcStopTask", t.id)}>停止</button>
-              </div>
-            )}
-          </div>
-        ))}
+      <div className="bc-sec-head">
+        <h4>任务</h4>
+        <button type="button" className="chip bc-alltasks"
+          onClick={() => bridge.onAct("bcAllTasks")}>全部任务 ›</button>
+      </div>
+      {!snap.live ? (
+        <div className="bc-note">未连接后端，任务连接后显示。</div>
+      ) : snap.loading && !snap.tasks.length ? (
+        <LoadingSkeleton label="正在读取任务…" rows={2} className="bc-note" />
+      ) : !snap.tasks.length ? (
+        <EmptyState className="bc-note"
+          text="还没有任务。派出的任务会显示在这里。" />
+      ) : snap.tasks.slice(0, 8).map((t) => (
+        <div className="bc-item" key={t.id}>
+          <button type="button" className="bc-task-open"
+            title="查看任务详情"
+            onClick={() => bridge.onAct("bcTaskDetail", t.id)}>
+            <b>{t.title}</b><span aria-hidden="true">›</span>
+          </button>
+          <small>状态：{BC_TASK_STATUS[t.status] || "状态未知"}{t.error ? " · " + t.error : ""}</small>
+          {t.open && (
+            <div className="bc-acts">
+              <button onClick={() => bridge.onAct("bcStopTask", t.id)}>停止</button>
+            </div>
+          )}
+        </div>
+      ))}
       {snap.currentTitle && (
         <div className="bc-note">当前任务：{snap.currentTitle}</div>
       )}

@@ -239,6 +239,81 @@ def map_step_status(raw_state: Any, *, has_assignee: bool = True) -> LedgerStatu
     return mapped
 
 
+def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
+    """一句话验证结论（主人视角遗留，2026-12-24）。
+
+    纯投影：只读任务详情既有字段（status / artifacts / steps /
+    reviews / error / attempt_count），不写第二份状态、不造证据。
+    四态诚实口径——没有独立审查 pass 就绝不说「已验证通过」：
+
+    * ``verified_pass`` 已验证通过：已完成且最新审查结论 pass；
+    * ``verification_failed`` 验证失败：最新审查 fail 或任务失败；
+    * ``insufficient_evidence`` 证据不足：审查升级待裁定，或已完成
+      却无交付物/步骤/审查任何证据；
+    * ``unverified`` 未验证：未完成、待审核、已取消，或已完成但
+      未经独立审查。
+    """
+    status = str(task.get("status") or "")
+    artifacts = task.get("artifacts") or []
+    steps = task.get("steps") or []
+    reviews = task.get("reviews") or []
+    verdicts = [str(r.get("verdict") or "") for r in reviews]
+    latest = verdicts[0] if verdicts else ""
+    counts = {
+        "artifacts": len(artifacts),
+        "steps_total": len(steps),
+        "steps_completed": sum(
+            1 for st in steps if st.get("status") == "completed"),
+        "steps_failed": sum(
+            1 for st in steps if st.get("status") == "failed"),
+        "reviews_total": len(reviews),
+        "reviews_pass": verdicts.count("pass"),
+        "reviews_fail": verdicts.count("fail"),
+        "reviews_escalate": verdicts.count("escalate"),
+        "attempts": int(task.get("attempt_count") or 0),
+    }
+    basis = (
+        f"交付物 {counts['artifacts']} 件、步骤 "
+        f"{counts['steps_completed']}/{counts['steps_total']} 完成、"
+        f"审查 {counts['reviews_total']} 次"
+        f"（通过 {counts['reviews_pass']} / 不通过 "
+        f"{counts['reviews_fail']} / 升级 {counts['reviews_escalate']}）"
+    )
+    if status == "completed" and latest == "pass":
+        state, label = "verified_pass", "已验证通过"
+        sentence = f"已完成并经独立审查通过。依据：{basis}。"
+    elif latest == "fail" or status == "failed":
+        state, label = "verification_failed", "验证失败"
+        why = "最新审查不通过" if latest == "fail" else "任务执行失败"
+        sentence = f"{why}，尚未交付。依据：{basis}。"
+    elif latest == "escalate":
+        state, label = "insufficient_evidence", "证据不足"
+        sentence = f"审查证据不足、已升级等你裁定。依据：{basis}。"
+    elif status == "completed" and not artifacts and not steps \
+            and not reviews:
+        state, label = "insufficient_evidence", "证据不足"
+        sentence = "标记已完成，但没有任何交付物、步骤或审查证据，不能确认真做完。"
+    elif status == "completed":
+        state, label = "unverified", "未验证"
+        sentence = f"已完成，但未经独立审查验证。依据：{basis}。"
+    elif status == "reviewing":
+        state, label = "unverified", "未验证"
+        sentence = f"已提交、待审核，还没验证。依据：{basis}。"
+    elif status == "cancelled":
+        state, label = "unverified", "未验证"
+        sentence = f"已取消，未验证。依据：{basis}。"
+    else:
+        state, label = "unverified", "未验证"
+        sentence = f"还没做完，未验证。依据：{basis}。"
+    return {
+        "state": state,
+        "label": label,
+        "sentence": sentence,
+        "basis_counts": counts,
+        "latest_verdict": latest or None,
+    }
+
+
 class LedgerError(CodedError):
     """台账操作的稳定错误（API 层直接翻译成 HTTP）。"""
 
@@ -1507,6 +1582,7 @@ class TaskLedger(SqliteTxMixin):
         ]
         # Latest auto reviewer assignment (or honest unavailable)
         # for the current attempt; same one-ledger projection.
+        task["verification"] = verification_conclusion(task)
         task["review_assignment"] = next(
             (
                 {

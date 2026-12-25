@@ -4648,6 +4648,29 @@ begin
       '\Sonarworks\SoundID Reference') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\ARC Genesis') or
+    { Git图形客户端软件数据根精确同拒（第二百八十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\.gitkraken（GitKraken Desktop
+      profiles、偏好与集成状态）、
+      %LOCALAPPDATA%\Atlassian\SourceTree
+      （SourceTree 书签、打开标签页、托管账号、
+      自定义动作与日志）、
+      %APPDATA%\GitHub Desktop（GitHub Desktop
+      用户数据与日志）与 %APPDATA%\syntevo\SmartGit
+      （SmartGit 各主版本设置目录、许可证与日志）
+      本身三面零覆盖——卸载递归删连带删
+      profiles、偏好、书签、仓库列表、设置与
+      日志，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\.gitkraken') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Atlassian\SourceTree') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GitHub Desktop') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\syntevo\SmartGit') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7496,6 +7519,29 @@ begin
       '\Sonarworks\SoundID Reference') or
     SameDir(Full, ExpandConstant('{localappdata}') +
       '\ARC Genesis') or
+    { Git图形客户端软件数据根精确同拒（第二百八十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\.gitkraken（GitKraken Desktop
+      profiles、偏好与集成状态）、
+      %LOCALAPPDATA%\Atlassian\SourceTree
+      （SourceTree 书签、打开标签页、托管账号、
+      自定义动作与日志）、
+      %APPDATA%\GitHub Desktop（GitHub Desktop
+      用户数据与日志）与 %APPDATA%\syntevo\SmartGit
+      （SmartGit 各主版本设置目录、许可证与日志）
+      本身三面零覆盖——卸载递归删连带删
+      profiles、偏好、书签、仓库列表、设置与
+      日志，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\.gitkraken') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Atlassian\SourceTree') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\GitHub Desktop') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\syntevo\SmartGit') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

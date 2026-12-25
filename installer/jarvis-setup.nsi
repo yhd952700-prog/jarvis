@@ -2649,6 +2649,25 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R4\ARC Genesis"
     StrCpy $R0 1
   ${EndIf}
+  ; Git图形客户端软件数据根精确同拒（第二百八十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\.gitkraken（GitKraken Desktop profiles、
+  ; 偏好与集成状态）、
+  ; $R4\Atlassian\SourceTree（SourceTree 书签、
+  ; 打开标签页、托管账号、自定义动作与日志）、
+  ; $R3\GitHub Desktop（GitHub Desktop 用户数据
+  ; 与日志）与 $R3\syntevo\SmartGit（SmartGit
+  ; 各主版本设置目录、许可证与日志）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删 profiles、
+  ; 偏好、书签、仓库列表、设置与日志，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\.gitkraken"
+  ${OrIf} ${DIR} == "$R4\Atlassian\SourceTree"
+  ${OrIf} ${DIR} == "$R3\GitHub Desktop"
+  ${OrIf} ${DIR} == "$R3\syntevo\SmartGit"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

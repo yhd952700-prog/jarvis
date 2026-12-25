@@ -4182,6 +4182,10 @@ class SidecarSupervisor:
                 standing = [
                     candidate for candidate in self._survivors
                     if candidate is not target]
+                held_sets = {
+                    id(c): frozenset(
+                        self._descendant_snapshot(c.proc))
+                    for c in standing}
 
             def reap(candidates) -> None:
                 for candidate in candidates:
@@ -4263,26 +4267,62 @@ class SidecarSupervisor:
             # a generation / STOPPING fence that moved
             # meanwhile is the superseding actor's
             # ownership, never a reason to reap beside
-            # it. Held candidates cannot revive
-            # between the reads: a dead candidate's
-            # tree cannot spawn, and its pump handles
-            # were fixed before it could stand in the
-            # registry. BaseException propagates.
+            # it.
+            # Held-candidate confirm (283B):
+            # 263B-282B held-confirmed the other
+            # gates, but this 244B second read judged
+            # only the candidates it alone showed: a
+            # held candidate was excluded by the held
+            # set, on the premise a dead candidate
+            # cannot revive. A dead candidate's tree
+            # cannot spawn, yet descendant capture
+            # registration runs concurrently on its
+            # own lock, so a live setsid descendant
+            # could register in a held dead
+            # candidate's captured set after the
+            # first reap verdict and before this pass
+            # landed; the confirm read excluded that
+            # candidate as held and the pass finished
+            # with the descendant ownerless for the
+            # drain window. The confirm verdict
+            # therefore also judges held candidates
+            # whose captured set gained entries since
+            # the pre-verdict snapshot (an unchanged
+            # held tree was just measured; the tick
+            # does not sweep twice), on the same
+            # terms: proven live is reaped in this
+            # same pass, a failed confirm verdict is
+            # doubt and reads standing (the prune
+            # below retains the held candidate), and
+            # a dead or reused-pid late entry doubts
+            # nothing and is never signalled. The
+            # drain target and the reported child
+            # slot stay excluded either way.
+            # BaseException propagates.
             with self._lock:
                 if (generation != self._generation
                         or self._state
                         is not SupervisorState.STOPPING):
                     return
-                held = {id(c) for c in standing}
                 confirm = [
                     candidate
                     for candidate in self._survivors
-                    if id(candidate) not in held
-                    and candidate is not target
-                    and candidate is not self._child]
-            reap([
-                candidate for candidate in confirm
-                if self._survivor_standing(candidate)])
+                    if candidate is not target
+                    and candidate is not self._child
+                    and (id(candidate) not in held_sets
+                         or frozenset(
+                             self._descendant_snapshot(
+                                 candidate.proc))
+                         != held_sets[id(candidate)])]
+            judged: set[int] = set()
+            confirm_standing = []
+            for candidate in confirm:
+                if id(candidate) in judged:
+                    continue
+                judged.add(id(candidate))
+                if self._survivor_standing(candidate):
+                    confirm_standing.append(candidate)
+            reap(confirm_standing)
             with self._lock:
                 if generation == self._generation:
                     # A transient verdict failure must not

@@ -66,12 +66,39 @@ _MAX_QUEUED_JOBS = 32
 _PARTIAL_POLICY = "all-or-nothing（取消后不写入任何分块，不会留下半成品）"
 
 
+def _judge_ingest(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    """One ingest-job verdict from the TS sole authority.
+
+    Dual-engine split (283rd A): the error-code/message,
+    progress-percent and queue-limit judgement lives ONLY
+    in ``sidecar/src/ingest-job-judgement.ts`` (IPC
+    ``ops.ingest_job``, global_legacy envelope). This
+    module probes in the old order and refills exception
+    code/message text locally; typed facts only cross
+    IPC. Core unavailable raises (fail-closed); no
+    verdict is fabricated locally.
+    """
+    from src.dual_engine.ingest_job_judgement import GLOBAL_SPACE, judge
+
+    return judge(method, GLOBAL_SPACE, params)
+
+
 def _max_queued_jobs() -> int:
     raw = (os.environ.get("JARVIS_INGEST_MAX_QUEUED") or "").strip()
+    if not raw:
+        verdict = _judge_ingest("queue_limit", {"raw_empty": True})
+        return int(verdict["limit_text"])
     try:
-        return max(1, int(raw)) if raw else _MAX_QUEUED_JOBS
+        value = int(raw)
     except ValueError:
-        return _MAX_QUEUED_JOBS
+        verdict = _judge_ingest(
+            "queue_limit", {"raw_empty": False, "parse_ok": False})
+        return int(verdict["limit_text"])
+    verdict = _judge_ingest(
+        "queue_limit",
+        {"raw_empty": False, "parse_ok": True,
+         "value_text": str(value)})
+    return int(verdict["limit_text"])
 
 
 class IngestQueueFull(RuntimeError):
@@ -135,30 +162,74 @@ _INGEST_ERROR_MESSAGES: Dict[str, str] = {
 }
 
 
-def _classify_ingest_error(exc: Exception) -> str:
-    """把异常归到稳定的 ``error_code``：已知业务码优先，其次按类型兜底。"""
+def _classify_ingest_error(exc: Exception) -> dict[str, Any]:
+    """Probe in the old order; the TS core decides the code.
+
+    Returns the verdict plus the locally refilled business
+    code text (``local_code``, only for the code branch);
+    exception/code text never crosses IPC.
+    """
     code = getattr(exc, "code", None)
     if isinstance(code, str) and code.strip():
-        return code.strip()
+        local_code = code.strip()
+        verdict = _judge_ingest(
+            "classify",
+            {"phase": "code", "code_taken": True,
+             "message_known": local_code in _INGEST_ERROR_MESSAGES})
+        return {"verdict": verdict, "local_code": local_code}
     if isinstance(exc, OSError) and getattr(exc, "errno", None) == errno.ENOSPC:
-        return "disk_full"
+        verdict = _judge_ingest(
+            "classify",
+            {"phase": "enospc", "code_taken": False,
+             "enospc_taken": True})
+        return {"verdict": verdict, "local_code": None}
     name = type(exc).__name__.lower()
     if any(token in name for token in ("unavailable", "timeout", "connection")):
-        return "service_unavailable"
+        verdict = _judge_ingest(
+            "classify",
+            {"phase": "name_token", "code_taken": False,
+             "enospc_taken": False, "name_token_taken": True})
+        return {"verdict": verdict, "local_code": None}
     if isinstance(exc, ExtractionError):
-        return "extraction_failed"
+        verdict = _judge_ingest(
+            "classify",
+            {"phase": "extraction", "code_taken": False,
+             "enospc_taken": False, "name_token_taken": False,
+             "extraction_taken": True})
+        return {"verdict": verdict, "local_code": None}
     if isinstance(exc, OSError):
-        return "disk_full" if getattr(exc, "errno", None) == errno.ENOSPC else "service_unavailable"
-    return "ingest_failed"
+        verdict = _judge_ingest(
+            "classify",
+            {"phase": "oserror", "code_taken": False,
+             "enospc_taken": False, "name_token_taken": False,
+             "extraction_taken": False, "oserror_taken": True,
+             "errno_is_enospc": bool(
+                 getattr(exc, "errno", None) == errno.ENOSPC)})
+        return {"verdict": verdict, "local_code": None}
+    verdict = _judge_ingest(
+        "classify",
+        {"phase": "fallback", "code_taken": False,
+         "enospc_taken": False, "name_token_taken": False,
+         "extraction_taken": False, "oserror_taken": False})
+    return {"verdict": verdict, "local_code": None}
 
 
-def _friendly_ingest_error(exc: Exception) -> Dict[str, str]:
-    """返回 ``{"code","message"}``：message 是可直接上屏的中文，原文只进日志。"""
-    code = _classify_ingest_error(exc)
-    return {
-        "code": code,
-        "message": _INGEST_ERROR_MESSAGES.get(code, _INGEST_ERROR_MESSAGES["ingest_failed"]),
-    }
+def _friendly_ingest_error(exc: Exception) -> dict[str, str]:
+    """返回 ``{"code","message"}``：message 是可直接上屏的中文，原文只进日志。
+
+    Code/message branch is the TS core's verdict; the
+    business code text and message text are refilled
+    locally and never cross IPC.
+    """
+    classified = _classify_ingest_error(exc)
+    verdict = classified["verdict"]
+    code = classified["local_code"] \
+        if verdict["outcome"] == "code" else verdict["code"]
+    if verdict["message"] == "known":
+        message = _INGEST_ERROR_MESSAGES[code]
+    else:
+        message = _INGEST_ERROR_MESSAGES["ingest_failed"]
+    return {"code": code, "message": message}
 
 
 @dataclass
@@ -197,15 +268,37 @@ class _Job:
         the value is capped at 99.0: 100% means committed, not "almost there".
         """
         if self.status == "succeeded":
-            return 100.0
-        if self.total_pages > 0:
-            done = self.extracted_pages + self.embedded_pages
-            percent = done * 100.0 / (2 * self.total_pages)
-            return round(min(percent, 99.0), 1)
-        if self.total_chunks > 0:
-            percent = self.processed_chunks * 100.0 / self.total_chunks
-            return round(min(percent, 99.0), 1)
-        return 0.0
+            verdict = _judge_ingest(
+                "progress",
+                {"phase": "succeeded", "status_succeeded": True})
+            return float(verdict["percent_text"])
+        total_pages = self.total_pages
+        if total_pages > 0:
+            params = {"phase": "paged", "status_succeeded": False}
+            params["extracted_pages"] = self.extracted_pages
+            params["embedded_pages"] = self.embedded_pages
+            params["total_pages"] = self.total_pages
+            verdict = _judge_ingest("progress", params)
+            if verdict.get("zero_division"):
+                raise ZeroDivisionError("float division by zero")
+            return float(verdict["percent_text"])
+        total_chunks = self.total_chunks
+        if total_chunks > 0:
+            params = {"phase": "chunked",
+                      "status_succeeded": False,
+                      "total_pages": total_pages}
+            params["processed_chunks"] = self.processed_chunks
+            params["total_chunks"] = self.total_chunks
+            verdict = _judge_ingest("progress", params)
+            if verdict.get("zero_division"):
+                raise ZeroDivisionError("float division by zero")
+            return float(verdict["percent_text"])
+        verdict = _judge_ingest(
+            "progress",
+            {"phase": "idle", "status_succeeded": False,
+             "total_pages": total_pages,
+             "total_chunks": total_chunks})
+        return float(verdict["percent_text"])
 
     def snapshot(self) -> Dict[str, Any]:
         return {

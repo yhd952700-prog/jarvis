@@ -21469,3 +21469,109 @@ def test_acoustic_measurement_room_correction_data_roots_rejected_all_faces() ->
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，声学测量与房间"
         "校正软件数据根数据目录被绕过")
+def test_git_gui_client_data_roots_rejected_all_faces() -> None:
+    """283C: Git GUI client data roots, all faces.
+
+    %APPDATA%\\.gitkraken (GitKraken Desktop profiles,
+    preferences and integration state),
+    %LOCALAPPDATA%\\Atlassian\\SourceTree (SourceTree
+    bookmarks, open tabs, hosted accounts, custom actions
+    and log), %APPDATA%\\GitHub Desktop (GitHub Desktop
+    user data and logs) and %APPDATA%\\syntevo\\SmartGit
+    (SmartGit per-major-version settings directories,
+    license and logs) are in no exact set on any face.
+    Chosen as program, data or backup dir, recursive
+    deletion removes profiles, preferences, bookmarks,
+    repository lists, settings and logs, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百八十三批 C" in text, (
+            f"{face} Git图形客户端软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\.gitkraken",
+        "c:\\users\\u\\appdata\\local\\atlassian\\sourcetree",
+        "c:\\users\\u\\appdata\\roaming\\github desktop",
+        "c:\\users\\u\\appdata\\roaming\\syntevo\\smartgit",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\.gitkraken")
+    assert is_root(local + "\\Atlassian\\SourceTree\\")
+    assert is_root(roaming + "\\GitHub Desktop")
+    assert is_root(roaming + "\\syntevo\\SmartGit")
+    assert not is_root(roaming + "\\.gitkraken\\JarvisData")
+    assert not is_root(
+        local + "\\Atlassian\\SourceTree\\JarvisData")
+    assert not is_root("D:\\.gitkraken")
+    assert not is_root("D:\\Atlassian\\SourceTree")
+    assert not is_root("D:\\GitHub Desktop")
+    assert not is_root("D:\\syntevo\\SmartGit")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", ".gitkraken"),
+        ("{localappdata}", "Atlassian\\SourceTree"),
+        ("{userappdata}", "GitHub Desktop"),
+        ("{userappdata}", "syntevo\\SmartGit"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺Git图形客户端"
+                f"软件数据根 {const} {leaf}")
+        assert "Git图形客户端软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA ".gitkraken"',
+        'Join-Path $env:LOCALAPPDATA'
+        ' "Atlassian\\SourceTree"',
+        'Join-Path $env:APPDATA "GitHub Desktop"',
+        'Join-Path $env:APPDATA "syntevo\\SmartGit"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺Git图形客户端"
+                f"软件数据根 {needle}")
+        assert "Git图形客户端软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百八十三批 C" in macro
+    for var, leaf in (
+            ("$R3", ".gitkraken"),
+            ("$R4", "Atlassian\\SourceTree"),
+            ("$R3", "GitHub Desktop"),
+            ("$R3", "syntevo\\SmartGit")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI Git图形客户端软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "Git图形客户端软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，Git图形客户端"
+        "软件数据根数据目录被绕过")

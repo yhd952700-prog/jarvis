@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `fa1b616c9304c3aa92f65ad7dab3e55e`, 200552 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `495c4b6fa204aff3f1dae81751f44e16`, 201118 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,17 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/ingest-job-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC ops.ingest_job
+  under the global_legacy envelope (payload space_id/
+  ingest_job_space_id cross-space claim
+  refused); JARVIS ingest-job-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/event-json-safe-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5635,7 +5646,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `08d1c0975e4669d0a087ad5792d5c4c9`, 508045 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f75b76c393c41b3f91ec4cbbe5c77cc2`, 509517 bytes, verbatim)
 
 ````json
 {
@@ -10706,6 +10717,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated ingest job verdict)",
+      "jarvis_path": "src/dual_engine/ingest_job_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/ingest_job_judgement.py",
+        "sidecar/src/ingest-job-judgement.ts",
+        "src/knowledge/ingest_jobs.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 283rd batch A (2026-12-24): knowledge ingest job verdicts (error-code branch, known-vs-fallback message choice, progress percent, queue limit) moved to TS sole authority (IPC ops.ingest_job, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes in old order, typed facts only in IPC, exception/code/message/env text refilled locally; 80000-case differential parity vs deleted Python, 0 mismatches.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ingest-job-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/knowledge/ingest_jobs.py"
+      ],
+      "wiring_status": "wired default on: ingest job judgement"
     },
     {
       "dependencies_introduced": [],

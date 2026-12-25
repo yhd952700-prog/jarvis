@@ -43919,6 +43919,15 @@ def test_spawn_abort_held_candidate_confirms(monkeypatch):
 
     def make_sup(abort, *, latched=False, **options):
         held = _Child(proc=dead_proc(), token="")
+        # Record every landed state: the survivor
+        # landing is FAILED + cleanup, and the
+        # cleanup completion then lands STOPPED
+        # (preserve_failed=False on both abort
+        # faces), so reading sup.state only after
+        # the reap races that completion -- CI
+        # shard6 read STOPPED there. The sequence
+        # is the deterministic landing evidence.
+        seen: list = []
         sup = SidecarSupervisor(SidecarConfig(
             startup_timeout_s=0.01,
             shutdown_grace_s=0.01,
@@ -43926,7 +43935,8 @@ def test_spawn_abort_held_candidate_confirms(monkeypatch):
             restart_window_s=30.0, backoff_base_s=0.1,
             backoff_max_s=1.0,
             health_probe_interval_s=0.05,
-            health_probe_timeout_s=0.01))
+            health_probe_timeout_s=0.01),
+            on_state_change=seen.append)
         sups.append(sup)
 
         def verify():
@@ -43942,7 +43952,7 @@ def test_spawn_abort_held_candidate_confirms(monkeypatch):
             sup._emergency_stopped = latched
             generation = sup._generation
         hook.clear()
-        hook.update(held=held, **options)
+        hook.update(held=held, seen=seen, **options)
         return sup, held, generation
 
     try:
@@ -43964,8 +43974,18 @@ def test_spawn_abort_held_candidate_confirms(monkeypatch):
             "live descendant registered in a held "
             "candidate after its first verdict "
             "ownerless under STOPPED")
-        assert sup.state is SupervisorState.FAILED, (
-            sup.status())
+        # FAILED landed (never STOPPED over the
+        # live descendant); the cleanup completion
+        # then lands STOPPED once the tree is dead.
+        assert SupervisorState.FAILED in hook["seen"], (
+            hook["seen"], sup.status())
+        assert wait_until(
+            lambda: sup.state
+            is SupervisorState.STOPPED,
+            timeout_s=10.0), (
+            "cleanup completion never landed "
+            "STOPPED after reaping the late "
+            "descendant", hook["seen"], sup.status())
         assert innocent.poll() is None
 
         # Concurrent-registration estop face: the
@@ -43984,8 +44004,16 @@ def test_spawn_abort_held_candidate_confirms(monkeypatch):
             "descendant registered in a held "
             "candidate after its first verdict "
             "ownerless under the latch")
-        assert sup.state is SupervisorState.FAILED, (
-            sup.status())
+        assert SupervisorState.FAILED in hook["seen"], (
+            hook["seen"], sup.status())
+        assert wait_until(
+            lambda: sup.state
+            is SupervisorState.STOPPED,
+            timeout_s=10.0), (
+            "cleanup completion never landed "
+            "STOPPED after reaping the late "
+            "descendant", hook["seen"], sup.status())
+        assert sup.emergency_stopped is True
         assert innocent.poll() is None
 
         # Clean face: nothing registers late;
@@ -44104,5 +44132,427 @@ def test_spawn_abort_held_candidate_confirms(monkeypatch):
                 proc.wait(timeout=5)
         for sup in sups:
             sup.__dict__.pop("_verify_node", None)
+            with contextlib.suppress(Exception):
+                sup.stop()
+
+
+
+def test_stop_reap_tick_held_candidate_confirms_registry(
+        monkeypatch):
+    # 283B: 263B-282B held-confirmed the other
+    # gates (spawn-abort held 282B last), and 244B
+    # confirmed this stop reap tick's registry, but
+    # its second read judged only the candidates
+    # that read alone showed: a held candidate was
+    # excluded by the held set, on the premise a
+    # dead candidate cannot revive. A dead
+    # candidate's tree cannot spawn, yet descendant
+    # capture registration runs concurrently on its
+    # own lock, so a live setsid descendant could
+    # register in a held dead candidate's captured
+    # set after the tick's first reap verdict and
+    # before the pass landed; the confirm read
+    # excluded that candidate as held, the pass
+    # finished -- prune included -- and only the
+    # next reap cadence (up to the capped 5s
+    # interval) or the stop's final retained gate
+    # stood between it and an ownerless orphan for
+    # the whole drain window (the 263B-282B held
+    # shape). A clean candidate confirms with a
+    # second verdict on all confirm candidates,
+    # held included, judging only the confirm-only
+    # candidates and the held candidates whose
+    # captured set gained entries since the
+    # pre-verdict snapshot (an unchanged held tree
+    # was just measured; the tick does not sweep
+    # twice), on the same terms as the first: a
+    # proven live late descendant is reaped in
+    # this same pass without touching the drain
+    # target or the reported child slot, a failed
+    # confirm verdict is doubt and reads standing
+    # on the 176B terms (the held candidate is
+    # retained, never pruned clean, until the
+    # verdict heals), and a dead or reused-pid
+    # late entry doubts nothing, so the pass still
+    # finishes once the tree is truly dead and an
+    # innocent reused pid is never signalled. The
+    # confirm read re-checks the fence: a
+    # generation / STOPPING fence that moved
+    # meanwhile is the superseding actor's
+    # ownership, never a reason to reap beside it.
+    # BaseException propagates.
+    import contextlib
+    import inspect
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+
+    def registering_alive(cls, proc):
+        held = hook.get("held")
+        if held is not None and proc is held.proc:
+            if hook.get("confirm_error") is not None:
+                # Persistent confirm failure (254B
+                # lesson): a one-shot failure would
+                # heal inside the same pass and mask
+                # the doubt terms; count every call.
+                hook["confirm_calls"] = (
+                    hook.get("confirm_calls", 0) + 1)
+                raise hook["confirm_error"]
+            if hook.get("late") \
+                    and not hook.get("registered"):
+                # Only the tick's own kill-loop
+                # verdict runs after its snapshot:
+                # registering there models concurrent
+                # capture registration landing in the
+                # snapshot-to-prune window. Earlier
+                # verdicts on the same dead candidate
+                # (early gate, capture, drain) must
+                # not consume the registration.
+                frame = inspect.currentframe()
+                caller = (
+                    frame.f_back.f_code.co_name
+                    if frame is not None
+                    and frame.f_back is not None else "")
+                if caller == "reap":
+                    result = real_alive(cls, proc)
+                    hook["registered"] = True
+                    hook["reg_thread"] = (
+                        threading.get_ident())
+                    with SidecarSupervisor._descendant_lock:
+                        held_set = set(getattr(
+                            held.proc, "_descendants", ()))
+                        held.proc._descendants = (
+                            held_set | set(hook["late"]))
+                    sup = hook["sup"]
+                    with sup._lock:
+                        if hook.get("promote"):
+                            sup._child = held
+                        if hook.get("bump"):
+                            sup._generation += 1
+                    if hook.get("arm_error") is not None:
+                        hook["confirm_error"] = (
+                            hook["arm_error"])
+                    return result
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(registering_alive))
+    # The tick pass ends with its prune: that event
+    # (not a wall-clock window) is the same-pass
+    # boundary the assertions below read, so host
+    # load cannot stretch a later cadence into it.
+    # The drain wait and the capture aux both drive
+    # the tick, so only the registering thread's
+    # own prune is that pass's boundary; a sibling
+    # pass's prune must not signal early.
+    real_prune = SidecarSupervisor._prune_survivors_locked
+    prune_holder: list = []
+
+    def signalling_prune(self):
+        real_prune(self)
+        if prune_holder and hook.get("registered") \
+                and hook.get("reg_thread") in (
+                    None, threading.get_ident()):
+            prune_holder[0].set()
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_prune_survivors_locked",
+        signalling_prune)
+    procs: list = []
+    sups: list = []
+    stop_threads: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        SidecarSupervisor._pin_root_identity(proc)
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    innocent = spawn()
+
+    def make_sup(**options):
+        # The drain target is a live child in its
+        # shutdown grace wait: the stop reap tick
+        # runs through that wait with the held dead
+        # survivor standing beside it, no monitor
+        # join deadline races the pass.
+        held = _Child(proc=dead_proc(), token="")
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=30.0,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=5.0,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        child = spawn()
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RUNNING
+            sup._child = _Child(proc=child, token="")
+            sup._survivors = [held]
+            sup._monitor = None
+        hook.clear()
+        hook.update(sup=sup, held=held, **options)
+        prune_holder[:] = [threading.Event()]
+        return sup, held, child
+
+    def run_stop(sup):
+        errors: list = []
+
+        def target():
+            try:
+                sup._stop_locked_inner()
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        thread = threading.Thread(target=target, daemon=True)
+        stop_threads.append(thread)
+        thread.start()
+        return thread, errors
+
+    try:
+        # Concurrent-registration face: a live
+        # setsid descendant registers in the held
+        # dead candidate's captured set after the
+        # tick's first reap verdict. This pass must
+        # reap it while the drain (and the stop) is
+        # still in flight, not leave it to the next
+        # 5s cadence or the final retained gate;
+        # the drain target itself is never reaped
+        # by the tick.
+        late = spawn()
+        sup, held, child = make_sup(
+            late=(entry(late),))
+        thread, errors = run_stop(sup)
+        assert prune_holder[0].wait(timeout=15), (
+            "stop reap tick pass never landed")
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=4.0), (
+            "stop reap tick left a live descendant "
+            "registered in a held candidate after "
+            "its first verdict unreaped for the "
+            "stop window")
+        assert child.poll() is None, (
+            "stop reap tick reaped the drain target")
+        assert innocent.poll() is None
+        child.kill()
+        child.wait(timeout=5)
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        assert errors == []
+        assert sup.state is SupervisorState.STOPPED
+
+        # Clean face: nothing registers late; the
+        # stop still lands clean instead of wedging
+        # on the extra read.
+        sup, held, child = make_sup()
+        hook["registered"] = True
+        thread, errors = run_stop(sup)
+        assert prune_holder[0].wait(timeout=15), (
+            "stop reap tick pass never landed")
+        child.kill()
+        child.wait(timeout=5)
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        assert errors == []
+        assert sup.state is SupervisorState.STOPPED
+        assert innocent.poll() is None
+
+        # Dead / reused late-entry face: a dead
+        # entry and an innocent pid under a wrong
+        # starttime doubt nothing, never signal
+        # the innocent and do not wedge STOPPED.
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        sup, held, child = make_sup(
+            late=(dead_entry, reused))
+        thread, errors = run_stop(sup)
+        assert prune_holder[0].wait(timeout=15), (
+            "stop reap tick pass never landed")
+        child.kill()
+        child.wait(timeout=5)
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        assert errors == []
+        assert sup.state is SupervisorState.STOPPED, (
+            "stop reap tick wedged over a "
+            "dead/reused late entry")
+        assert innocent.poll() is None, (
+            "stop reap tick signalled a reused pid")
+
+        # Confirm-failure face: a confirm verdict
+        # that keeps failing is doubt on the 176B
+        # terms (persistent hook, calls >= 2, so
+        # no self-healing read masks it); the pass
+        # does not read clean over it -- the held
+        # candidate is retained unpruned with the
+        # late descendant still standing -- and
+        # once the verdict heals the stop sweeps
+        # the late descendant and lands, no wedge.
+        third = spawn()
+        sup, held, child = make_sup(
+            late=(entry(third),),
+            arm_error=RuntimeError(
+                "injected confirm verdict failure"))
+        thread, errors = run_stop(sup)
+        assert prune_holder[0].wait(timeout=15), (
+            "stop reap tick pass never landed")
+        assert hook.get("confirm_calls", 0) >= 2, (
+            "confirm failure hook did not stay "
+            "persistent across the pass")
+        assert held in list(sup._survivors), (
+            "stop reap tick pruned the held "
+            "candidate clean over a failed confirm "
+            "verdict")
+        assert third.poll() is None
+        assert child.poll() is None
+        hook.pop("confirm_error", None)
+        hook.pop("arm_error", None)
+        child.kill()
+        child.wait(timeout=5)
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        assert errors == []
+        assert third.poll() is not None, (
+            "stop left the late descendant alive "
+            "once the confirm verdict healed")
+        assert sup.state is SupervisorState.STOPPED
+        assert innocent.poll() is None
+
+        # Fence-moved face: the generation fence
+        # moves with the registration; the
+        # superseding actor owns the descendant
+        # and this tick must not reap beside it.
+        fourth = spawn()
+        sup, held, child = make_sup(
+            late=(entry(fourth),), bump=True)
+        thread, errors = run_stop(sup)
+        # The fence-moved confirm returns before
+        # the prune; the pass boundary is the
+        # registration itself plus a settle slice
+        # while the drain still stands.
+        assert wait_until(
+            lambda: hook.get("registered"),
+            timeout_s=15)
+        time.sleep(0.5)
+        assert child.poll() is None
+        assert fourth.poll() is None, (
+            "stop reap tick reaped beside a moved "
+            "generation fence")
+        fourth.kill()
+        fourth.wait(timeout=5)
+        child.kill()
+        child.wait(timeout=5)
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        assert innocent.poll() is None
+
+        # Serving face: a held candidate promoted
+        # into the reported child slot is never
+        # reaped by this tick, late descendant
+        # included.
+        serving = spawn()
+        sup, held, child = make_sup(
+            late=(entry(serving),), promote=True)
+        thread, errors = run_stop(sup)
+        assert prune_holder[0].wait(timeout=15), (
+            "stop reap tick pass never landed")
+        assert child.poll() is None
+        assert serving.poll() is None, (
+            "stop reap tick reaped the reported "
+            "child's late descendant")
+        serving.kill()
+        serving.wait(timeout=5)
+        child.kill()
+        child.wait(timeout=5)
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        assert innocent.poll() is None
+
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow
+        # (the hook raises on every call until
+        # cleared; the first raise propagates, so
+        # one call is the whole face), the late
+        # descendant is not swept over it and
+        # STOPPED does not land; once it heals a
+        # retry reaps it.
+        sixth = spawn()
+        sup, held, child = make_sup(
+            late=(entry(sixth),),
+            arm_error=_ConfirmKill(
+                "injected confirm interruption"))
+        thread, errors = run_stop(sup)
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        hook.pop("confirm_error", None)
+        hook.pop("arm_error", None)
+        assert hook.get("confirm_calls", 0) >= 1
+        assert len(errors) == 1, errors
+        assert isinstance(errors[0], _ConfirmKill)
+        assert sixth.poll() is None, (
+            "stop reap tick reaped over a confirm "
+            "interruption")
+        assert sup.state is not SupervisorState.STOPPED, (
+            "stop reap tick landed STOPPED over a "
+            "confirm interruption")
+        thread, errors = run_stop(sup)
+        assert wait_until(
+            lambda: sixth.poll() is not None,
+            timeout_s=15.0), (
+            "stop reap tick left the late "
+            "descendant alive once the "
+            "interruption healed")
+        child.kill()
+        child.wait(timeout=5)
+        thread.join(timeout=15)
+        assert not thread.is_alive()
+        assert errors == []
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for thread in stop_threads:
+            thread.join(timeout=15)
+        for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()

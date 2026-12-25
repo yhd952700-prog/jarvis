@@ -76,7 +76,7 @@ export function RoomIslandView({ snap, bridge }: { snap: RoomSnapshot; bridge: R
   if (!snap.live)
     return (
       <div className="jc-room">
-        <p>演示模式：共享话题未连接后端。连接后多位员工在同一话题协作，这里不显示假话题。</p>
+        <p>共享话题还没有连接后端。连接后多位员工在同一话题协作，这里不显示假话题。</p>
       </div>
     );
   const cur = snap.current;
