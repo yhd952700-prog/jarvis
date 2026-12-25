@@ -923,10 +923,10 @@ def test_fe9_important_layer_cleanup():
     assert author.count("@layer workbench{") == 1
     assert author.count("@layer guarantees{") == 1
     guarantees = author.split("@layer guarantees{", 1)[1].split("</style>", 1)[0]
-    for rule in ("select{padding-right:var(--spx-34)}",
+    for rule in ("select{padding-right:var(--sp-8)}",
                  "@media(prefers-reduced-motion:reduce){*,*::before,*::after"
                  "{animation:none;transition:none;scroll-behavior:auto}}",
-                 "body.mobile button{min-height:44px;min-width:44px}"):
+                 "body.mobile button{min-height:var(--ctl);min-width:44px}"):
         assert rule in guarantees, rule
     # Inline styles must not weaken guarantee properties (they would
     # bypass layer order): islands set no paddingRight/scrollBehavior.
@@ -1177,7 +1177,8 @@ def test_fe12_buttons_gaps_wired():
     assert 'bridge.onSimple("devices")' in settings
     assert 'bridge.onSimple("devices")}>设备管理</button>' in settings
     # The two formerly disabled fake buttons are gone; dark/English stay.
-    assert settings.count("未接通") == 0  # dark + English connected
+    assert settings.count("未接通") == 1  # only honest conditional: 收件箱未接通时后端如实返回未连接
+    assert "收件箱未接通时后端如实返回未连接" in settings
     assert "深色为可选外观" in settings and '<option value="en">English</option>' in settings
     # Host import: live createEmployee into current space, dedupe, counts.
     assert "await JarvisAdapter.createEmployee({" in HTML
@@ -1320,7 +1321,8 @@ def test_fe14_buttons_remaining_wired():
     assert "设锁/改密码" in settings  # fe15: lock flow wired
     assert "操作台设锁密码（防锁死，待专门" not in settings
     assert "保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历" not in settings
-    assert settings.count("未接通") == 0  # dark + English connected (fe-dark-i18n)
+    assert settings.count("未接通") == 1  # only honest conditional (fe-dark-i18n)
+    assert "收件箱未接通时后端如实返回未连接" in settings
     # Adapter single channel + host wiring.
     for needle in ("function uploadBotAvatar(id, file, spaceId)",
                    "function deleteBotAvatar(id, spaceId)",
@@ -1391,7 +1393,8 @@ def test_fe16_buttons_remaining_wired():
         assert needle in HTML, needle
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert settings.count("未接通") == 0  # dark + English connected (fe-dark-i18n)
+    assert settings.count("未接通") == 1  # only honest conditional (fe-dark-i18n)
+    assert "收件箱未接通时后端如实返回未连接" in settings
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5

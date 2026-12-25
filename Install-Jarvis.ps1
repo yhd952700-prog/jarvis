@@ -2786,7 +2786,26 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LTspice" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "National Instruments\Circuit Design Suite" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Labcenter Electronics\Proteus 9 Professional" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SIMetrix Technologies\SIMetrix800" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SIMetrix Technologies\SIMetrix800" }),
+  # 化学结构与分子建模软件数据根精确同拒
+  # （第二百八十六批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：285C 拒电路仿真
+  # 软件数据根，但化学结构与分子建模软件数据根
+  # %LOCALAPPDATA%\OpenChemistry\Avogadro
+  # （Avogadro 用户插件与数据）、%USERPROFILE%\
+  # chemaxon（MarvinSketch 配置、模板与同源基团
+  # 定义）、%PROGRAMDATA%\PerkinElmerInformatics
+  # （ChemDraw Items 偏好、模板、昵称与热键）与
+  # %LOCALAPPDATA%\UCSF\ChimeraX（ChimeraX
+  # 偏好、历史与用户束）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删插件、
+  # 模板、偏好、昵称与束，再无恢复。精确相等即
+  # 拒；专用子目录（chemaxon\JarvisData）与普通
+  # 同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OpenChemistry\Avogadro" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "chemaxon" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "PerkinElmerInformatics" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "UCSF\ChimeraX" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5620,7 +5639,26 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LTspice" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "National Instruments\Circuit Design Suite" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Labcenter Electronics\Proteus 9 Professional" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SIMetrix Technologies\SIMetrix800" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SIMetrix Technologies\SIMetrix800" }),
+  # 化学结构与分子建模软件数据根精确同拒
+  # （第二百八十六批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：285C 拒电路仿真
+  # 软件数据根，但化学结构与分子建模软件数据根
+  # %LOCALAPPDATA%\OpenChemistry\Avogadro
+  # （Avogadro 用户插件与数据）、%USERPROFILE%\
+  # chemaxon（MarvinSketch 配置、模板与同源基团
+  # 定义）、%PROGRAMDATA%\PerkinElmerInformatics
+  # （ChemDraw Items 偏好、模板、昵称与热键）与
+  # %LOCALAPPDATA%\UCSF\ChimeraX（ChimeraX
+  # 偏好、历史与用户束）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删插件、
+  # 模板、偏好、昵称与束，再无恢复。精确相等即
+  # 拒；专用子目录（chemaxon\JarvisData）与普通
+  # 同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "OpenChemistry\Avogadro" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "chemaxon" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "PerkinElmerInformatics" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "UCSF\ChimeraX" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

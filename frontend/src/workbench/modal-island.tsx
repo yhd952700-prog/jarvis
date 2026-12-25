@@ -144,12 +144,13 @@ function SpaceCreateModal({ snap, bridge }:
       bridge.onCreateSpace ? bridge.onCreateSpace(n, picked) : "");
   }
   return (<>
-    <h3>建空间</h3>
+    <h3>创建空间</h3>
+    <p className="sub">空间把员工、任务与记录分开，互不串扰。</p>
     <label>空间名称
       <input id="coName" value={name} placeholder="例如：市场部"
         onChange={(e) => setName(e.target.value)} />
     </label>
-    <label>哪些 Bot 在这个空间</label>
+    <label>哪些员工在这个空间</label>
     <div id="coMembers">
       {snap.members.length ? snap.members.map((m) => (
         <button key={m.id} type="button" data-mid={m.id}
@@ -159,7 +160,7 @@ function SpaceCreateModal({ snap, bridge }:
             ? picked.filter((x) => x !== m.id) : [...picked, m.id])}>
           {m.name}
         </button>
-      )) : <span className="sub">可先建空间</span>}
+      )) : <span className="sub">还没有员工，可先建空间，之后再加成员。</span>}
     </div>
     <div id="coErr" className="jc-modal-err" role="alert">{err}</div>
     <Foot bridge={bridge} confirmLabel="创建空间" busy={busy} onConfirm={go} />

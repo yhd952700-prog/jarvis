@@ -62,16 +62,16 @@ def test_mobile_touch_targets_at_least_44px():
     # 全部 body.mobile 作用域：按钮/图标/输入/行高补到 ≥44，桌面不动
     # fe9: 44px 地板移入 guarantees 顶层（层序胜特异度，无 important）
     assert "@layer workbench,guarantees;" in INDEX
-    assert "body.mobile button{min-height:44px;min-width:44px}" in INDEX
-    assert "body.mobile summary{min-height:44px}" in INDEX
+    assert "body.mobile button{min-height:var(--ctl);min-width:44px}" in INDEX  # --ctl=44px
+    assert "body.mobile summary{min-height:var(--ctl)}" in INDEX
     assert 'body.mobile input:not([type="checkbox"])' in INDEX
     # 等强重定向（清理版入口）：旧 set-row/set-sw/cpick 不存在，现行
     # 设置行=set-line、下拉/输入=set-sel/set-in、开关=按钮（已被
     # body.mobile button 44 覆盖），逐项同口径锁 44。
-    assert "body.mobile .set-line{min-height:44px}" in INDEX
-    assert "body.mobile .set-sel,body.mobile .set-in{min-height:44px}" in INDEX
-    assert "body.mobile .chip,body.mobile .suggest-chip{min-height:44px}" in INDEX
-    assert 'body.mobile select,body.mobile textarea{min-height:44px}' in INDEX
+    assert "body.mobile .set-line{min-height:var(--ctl)}" in INDEX
+    assert "body.mobile .set-sel,body.mobile .set-in{min-height:var(--ctl)}" in INDEX
+    assert "body.mobile .chip,body.mobile .suggest-chip{min-height:var(--ctl)}" in INDEX
+    assert 'body.mobile input:not([type="checkbox"]),body.mobile select,body.mobile textarea{min-height:var(--ctl)}' in INDEX
     # 触控块内不得出现无 body.mobile 前缀的全局按钮/输入尺寸规则
     # F-03: 18 style 块并回主样式，触控段以 section 头为界
     block = INDEX.split("accept2 手机触控目标", 1)[1].split("/* =====", 1)[0].split("</style>", 1)[0]

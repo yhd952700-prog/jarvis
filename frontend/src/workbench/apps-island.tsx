@@ -29,7 +29,7 @@ import { FormSelect } from "./form-island";
 import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
-import { ErrorRetry } from "./state-island";
+import { EmptyState, ErrorRetry } from "./state-island";
 
 export interface AppRow {
   id: string; serviceId: string; name: string; description: string;
@@ -170,13 +170,31 @@ function AppsPage({ snap, bridge }:
     </div>
     <div className="jc-apps-pills">
       <button className={"chip" + (snap.cat === "全部" ? " on" : "")}
+        aria-pressed={snap.cat === "全部"}
         onClick={() => bridge.onCat("全部")}>全部 {snap.totalApps}</button>
       {snap.categories.map((c) => (
         <button key={c.name}
           className={"chip" + (snap.cat === c.name ? " on" : "")}
+          aria-pressed={snap.cat === c.name}
           onClick={() => bridge.onCat(c.name)}>{c.name} {c.count}</button>
       ))}
     </div>
+    {!snap.live ? (
+      <p className="sub">还没连接后端：连接状态以连接后为准，不显示假连接。</p>
+    ) : null}
+    {!snap.sections.some((sec) => sec.rows.length) ? (
+      <EmptyState variant="page"
+        title={q ? "没找到这个应用"
+          : snap.filter === "connected" ? "还没有已连接的应用"
+          : snap.filter === "attention" ? "没有需要处理的应用"
+          : "这个分类暂无应用"}
+        text={q ? "换个关键词或分类看看；已连接的应用在「已连接」里。"
+          : snap.filter === "connected"
+            ? "在「发现」里点连接，真验通过后会出现在这里。"
+            : snap.filter === "attention"
+              ? "连接异常或待处理的应用会出现在这里。"
+              : "换个分类看看，或点下方添加自定义连接器。"} />
+    ) : null}
     {snap.sections.map((sec) => (
       <React.Fragment key={sec.key}>
         <div className="jc-sec-row">
@@ -259,7 +277,7 @@ function AppsPage({ snap, bridge }:
                   onClick={() => bridge.onDisable(a.id, true)}>停用</button>
               ) : null}
               {a.canRevoke ? (
-                <button className="chip"
+                <button className="chip chip-danger"
                   onClick={() => bridge.onRevoke(a.id)}>撤销</button>
               ) : null}
             </div>
@@ -268,7 +286,7 @@ function AppsPage({ snap, bridge }:
       </div>
     </>) : null}
     {snap.exceptions.length ? (<>
-      <h3>异常中心</h3>
+      <h3 className="jc-sec-h">异常中心</h3>
       <div className="cards">
         {snap.exceptions.map((e) => (
           <div className="card" key={e.id}>
@@ -278,7 +296,7 @@ function AppsPage({ snap, bridge }:
               <button className="chip"
                 onClick={() => bridge.onException(e.id, false)}>确认</button>
               <button className="chip"
-                onClick={() => bridge.onException(e.id, true)}>关闭</button>
+                onClick={() => bridge.onException(e.id, true)}>关闭异常</button>
             </div>
           </div>
         ))}
@@ -356,7 +374,7 @@ function AppsModalView({ modal, live, bridge }:
           添加</button>
       </>}>
         <p>{live ? "账号先建为未连接，连接真验通过才显示已连接。"
-          : "演示模式只留内存账号，不保存凭据。"}
+          : "还没连接后端，只留内存账号，不保存凭据。"}
           {" "}Google Drive 按裁定先不连，不在此添加。</p>
         <label>服务</label>
         <FormSelect value={serviceId}

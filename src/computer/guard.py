@@ -334,11 +334,15 @@ class Guard:
         return None
 
     def _observation_stale(self, observation: Observation) -> bool:
+        # Unparseable timestamp => stale (fail-closed: re-observe).
+        # Parsed via Optional so the except branch never returns a
+        # success-shaped sentinel (Semgrep architecture gate).
+        captured_at: Optional[float]
         try:
             captured_at = float(observation.captured_at)
         except (TypeError, ValueError):
-            return True
-        if captured_at <= 0:
+            captured_at = None
+        if captured_at is None or captured_at <= 0:
             return True
         age = self.wall_clock() - captured_at
         return age > self.max_observation_age or \
@@ -449,9 +453,14 @@ _CAPTCHA_MARKERS = ("captcha", "recaptcha", "hcaptcha",
                     "challenge-platform", "/cdn-cgi/challenge")
 _LOGIN_WALL_MARKERS = ("sign in to continue", "login required",
                        "please log in to continue")
-#: Action kinds that always require approval (GUI big four).
+#: Action kinds that always require approval.  Physical keyboard
+#: input (key_press/key_text) is approval-mandatory exactly like a
+#: coordinate mouse_click: typing + Enter can submit, run commands
+#: (Win+R) or fill credentials, so leaving it unapproved would be a
+#: straight bypass around the browser_type/mouse_click gate.
 APPROVAL_REQUIRED_KINDS = frozenset(
-    {"browser_navigate", "browser_click", "browser_type", "mouse_click"})
+    {"browser_navigate", "browser_click", "browser_type", "mouse_click",
+     "key_press", "key_text"})
 
 #: Sensitive kinds that are ALWAYS asked, at every permission tier,
 #: and are never automated (purchase / login fill / sudo / host
@@ -496,7 +505,24 @@ def requires_approval(kind: str, params: Optional[Mapping[str, object]] = None) 
     normalized = str(kind or "").strip().lower()
     if normalized in APPROVAL_REQUIRED_KINDS or normalized in ALWAYS_ASK_KINDS:
         return True
-    hay = " ".join(str(v) for v in dict(params or {}).values()).lower()
+    # Scan keys as well as values, recursively: {"checkout": 1} or a
+    # nested {"opts": {"sudo ": true}} must not slip the marker scan
+    # just because the sensitive word sits in a key.
+    parts: list = []
+
+    def _collect(node: object) -> None:
+        if isinstance(node, Mapping):
+            for key, value in node.items():
+                parts.append(str(key))
+                _collect(value)
+        elif isinstance(node, (list, tuple, set)):
+            for item in node:
+                _collect(item)
+        else:
+            parts.append(str(node))
+
+    _collect(dict(params or {}))
+    hay = " ".join(parts).lower()
     return any(marker in hay for marker in _ALWAYS_ASK_PARAM_MARKERS)
 
 

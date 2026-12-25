@@ -4,8 +4,10 @@ import { lazyImport } from "./lazy-chunk";
 // task). Host contract is unchanged: JarvisIslandsBoot exposes the
 // same mount names and the host keeps calling them synchronously
 // with fresh snapshots. Before the chunk lands, only the latest
-// call per surface is kept (snapshot renders are idempotent, latest
-// wins) and replayed once on load; load failure resets the cache
+// call per surface AND target container is kept (desktop and phone
+// containers render the same surface side by side; keying by surface
+// alone would drop the desktop mount) and replayed once on load;
+// load failure resets the cache
 // (next call retries) and labels the target honestly instead of
 // leaving a dead blank surface.
 type AnyFn = (...args: any[]) => any;
@@ -13,14 +15,14 @@ type SecondaryModule = Record<string, AnyFn>;
 
 let modulePromise: Promise<SecondaryModule> | null = null;
 let loaded: SecondaryModule | null = null;
-const pending = new Map<string, any[]>();
+const pending = new Map<string, [string, any[]]>();
 
 function loadSecondary(): Promise<SecondaryModule> {
   if (!modulePromise) {
     modulePromise = lazyImport<SecondaryModule>("secondary-islands.js")
       .then((mod) => {
         loaded = mod;
-        const queued = [...pending.entries()];
+        const queued = [...pending.values()];
         pending.clear();
         for (const [name, args] of queued) {
           try { mod[name](...args); } catch (_) { /* surface owns errors */ }
@@ -48,7 +50,9 @@ function labelFailure(args: any[]): void {
 function proxyMount(name: string): AnyFn {
   return (...args: any[]) => {
     if (loaded) return loaded[name](...args);
-    pending.set(name, args);
+    const target = args[0] instanceof HTMLElement
+      ? args[0].id : String(args[0] ?? "");
+    pending.set(name + "@" + target, [name, args]);
     loadSecondary().catch(() => labelFailure(args));
     return undefined;
   };
@@ -64,20 +68,22 @@ export const mountConnectIsland = proxyMount("mountConnectIsland");
 export const mountUsageIsland = proxyMount("mountUsageIsland");
 export const mountApprovalTierIsland = proxyMount("mountApprovalTierIsland");
 // Calendar (FullCalendar) ships as its own chunk so opening
-// settings/org/etc. never pays for it; latest render wins.
+// settings/org/etc. never pays for it; latest render per target
+// container wins (desktop work page + phone container both mount).
 let calendarModule: Promise<SecondaryModule> | null = null;
 let calendarLoaded: SecondaryModule | null = null;
-let calendarPending: any[] | null = null;
+const calendarPending = new Map<string, any[]>();
 export function renderCalendarIsland(...args: any[]): void {
   if (calendarLoaded) { calendarLoaded.renderCalendarIsland(...args); return; }
-  calendarPending = args;
+  calendarPending.set(String(args[0] ?? ""), args);
   if (!calendarModule) {
     calendarModule = lazyImport<SecondaryModule>("calendar-island.js").then((mod) => {
         calendarLoaded = mod;
-        if (calendarPending) {
-          const queued = calendarPending;
-          calendarPending = null;
-          mod.renderCalendarIsland(...queued);
+        const queued = [...calendarPending.values()];
+        calendarPending.clear();
+        for (const args of queued) {
+          try { mod.renderCalendarIsland(...args); }
+          catch (_) { /* surface owns errors */ }
         }
         return mod;
       });

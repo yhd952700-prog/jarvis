@@ -118,8 +118,8 @@ function SpaceSelect({ id, label, value, spaces, onChange }: {
   spaces: ConnectSnapshot["spaces"]; onChange(v: string): void;
 }) {
   return (
-    <FormSelect id={id} className="set-sel" aria-label={label} value={value}
-      style={{ maxWidth: 230, minHeight: 44 }} onValueChange={(v) => onChange(v)} searchable>
+    <FormSelect id={id} className="set-sel jc-space-sel" aria-label={label} value={value}
+      onValueChange={(v) => onChange(v)} searchable>
       <option value="">所有空间都能用</option>
       {spaces.map((s) => (
         <option key={s.spaceId} value={s.spaceId}>
@@ -136,8 +136,8 @@ function ProviderCard({ p, snap, bridge }: {
   const [spaceId, setSpaceId] = useState(p.spaceId);
   return (
     <div className="card" data-provider={p.id}>
-      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-        <b style={{ fontSize: "var(--fs-17)", flex: 1 }}>{p.name}</b>
+      <div className="jc-provider-head">
+        <b className="jc-card-title jc-provider-name">{p.name}</b>
         <span className="mh-badge" style={{ color: p.stateColor, borderColor: p.stateColor }}>{p.stateLabel}</span>
       </div>
       <div className="mh-meta">
@@ -179,7 +179,7 @@ function ProviderCard({ p, snap, bridge }: {
         <div className="mh-meta">
           可用模型
           {p.models.map((m) => (
-            <div key={m.pk || m.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+            <div key={m.pk || m.id} className="jc-model-row">
               <span>{m.id}</span>
               {snap.live && m.isGlobal && <b>全局默认</b>}
               {snap.live && m.isFallback && <b>全局备用</b>}
@@ -205,7 +205,7 @@ function ProviderCard({ p, snap, bridge }: {
         <button className="chip" onClick={() => bridge.onToggle(p.id)}>
           {p.state === "disabled" ? "启用" : "停用"}
         </button>
-        <button className="chip" onClick={() => bridge.onRemove(p.id)}>删除</button>
+        <button className="chip chip-danger" onClick={() => bridge.onRemove(p.id)}>删除</button>
       </div>
     </div>
   );
@@ -242,8 +242,9 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
       setOut("操作失败：" + String(e?.message ?? e));
     } finally { setBusy(false); }
   }
-  const btn = (action: string, label: string) => (
-    <button className="chip" disabled={busy} onClick={() => void run(action)}>{label}</button>
+  const btn = (action: string, label: string, danger?: boolean) => (
+    <button className={"chip" + (danger ? " chip-danger" : "")}
+      disabled={busy} onClick={() => void run(action)}>{label}</button>
   );
   const field = (label: string, k: string, ph = "", type = "text") => (
     <div><label>{label}</label>
@@ -252,8 +253,8 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
   );
   return (
     <div className="card">
-      <b style={{ fontSize: "var(--fs-17)" }}>模型目录与绑定（高级）</b>
-      <p className="sub" style={{ margin: "var(--sp-3) 0 0" }}>
+      <b className="jc-card-title">模型目录与绑定（高级）</b>
+      <p className="sub jc-card-sub">
         {snap.live
           ? "目录、预设、员工绑定与自动选模型都直连后端；未连接/未验证如实显示，Key 只随本次请求发后端加密存储或瞬态探活，不进前端存储、不回显。"
           : "未连接后端：本区只作入口说明，连接后才能读取目录与绑定，不显示假数据。"}
@@ -287,6 +288,10 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
               <option value="true">开启</option><option value="false">关闭</option>
             </FormSelect></div>
         </div>
+        {!(snap.employees?.length) && (
+          <p className="sub jc-card-sub">还没有员工可选：先创建员工，再回来绑定模型。</p>)}
+        {!(snap.modelOptions?.length) && (
+          <p className="sub jc-card-sub">还没有可选模型：先连接供应商并发现模型，绑定选项会出现在这里。</p>)}
         <div className="mh-actions">
           {btn("bindings", "绑定列表")}{btn("bindingGet", "读取绑定")}
           {btn("bindingSave", "保存绑定")}{btn("bindingResolve", "解析实际模型")}
@@ -316,7 +321,7 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
         </div>
       </details>
       <details className="adv-group">
-        <summary>模型目录（旧目录面）</summary>
+        <summary>目录模型（发现 / 新增 / 默认 / 测试 / 吊销）</summary>
         <div className="grid2">
           {field("目录显示名称", "catName", "唯一名称")}
           {field("目录供应商类型", "catProvider", "例如：openai / ollama")}
@@ -341,10 +346,10 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
           {btn("catalogTest", "测试目录连接")}{btn("catalogDetail", "目录详情")}
           {btn("catalogUpdate", "更新目录模型")}{btn("catalogDefault", "设为目录默认")}
           {btn("catalogTestSaved", "测试已存模型")}{btn("catalogLimits", "保存 Key 限额")}
-          {btn("catalogRevoke", "吊销目录 Key")}{btn("catalogDelete", "删除目录模型")}
+          {btn("catalogRevoke", "吊销目录 Key", true)}{btn("catalogDelete", "删除目录模型", true)}
         </div>
       </details>
-      {out && <div className="mh-note" role="status" style={{ whiteSpace: "pre-wrap" }}>{out}</div>}
+      {out && <div className="mh-note mh-note-pre" role="status">{out}</div>}
     </div>
   );
 }
@@ -425,7 +430,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
       {snap.notice && (
         <div className="card" role={snap.notice.kind === "ok" ? "status" : "alert"}
           data-oauth-notice={snap.notice.kind}>
-          <b style={{ fontSize: "var(--fs-17)" }}>
+          <b className="jc-card-title">
             {snap.notice.kind === "ok" ? "订阅授权已完成" : "订阅授权未完成"}
           </b>
           <div className={snap.notice.kind === "ok" ? "mh-note" : "mh-err"}>{snap.notice.text}</div>
@@ -435,7 +440,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         </div>
       )}
       <div className="card jc-connect-key">
-        <b style={{ fontSize: "var(--fs-17)" }}>用 API Key 连接</b>
+        <b className="jc-card-title">用 API Key 连接</b>
         <div className="jc-connect-step">
           <label><span className="stepk">1</span>选供应商</label>
           <FormSelect value={key.type}
@@ -509,7 +514,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
       </div>
       <div className="card jc-connect-sub">
         <div className="jc-sub-head">
-          <b style={{ fontSize: "var(--fs-17)" }}>订阅连接</b>
+          <b className="jc-card-title">订阅连接</b>
           <button className="jc-sub-other" aria-expanded={customOpen}
             onClick={() => setCustomOpen((o) => !o)}>其他订阅</button>
         </div>
@@ -597,9 +602,18 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         <ProviderCard key={p.id} p={p} snap={snap} bridge={bridge} />
       ))}
       <ModelExtraCard snap={snap} bridge={bridge} />
-      {snap.live && bridge.onFAction && (
-        <ActionPanel title="本地模型与离线管理" actions={F_CONNECT_ACTIONS}
-          onAction={bridge.onFAction} />
+      {snap.live && bridge.onFAction ? (
+        <ActionPanel title="本地模型与离线管理"
+          sub="本地模型权重与离线运行都走后端真调用；删除与停用类动作执行前先确认。"
+          actions={F_CONNECT_ACTIONS} onAction={bridge.onFAction} />
+      ) : (
+        <div className="card jc-honest">
+          <b className="jc-card-title">本地模型与离线管理</b>
+          <p className="sub jc-card-sub">{snap.live
+            ? "本地模型管理入口暂未接通。"
+            : "还没连接后端：本地模型状态连接后在这里显示，不显示假数据。"}</p>
+          <span className="chip">未连接</span>
+        </div>
       )}
     </>
   );

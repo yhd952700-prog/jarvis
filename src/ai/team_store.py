@@ -29,12 +29,16 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
+import secrets
 import sqlite3
+import stat
 import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
+from urllib.request import pathname2url
 
 from src.common.ids import prefixed_id as _new_id
 from src.common.data_paths import resolve_store_path
@@ -238,22 +242,35 @@ class TeamStore(SqliteCloseMixin):
             # 新装/已删表：不建 team_tasks 也不建观察账本。
             self._legacy_present = "team_tasks" in existing
             if self._legacy_present:
-                if "team_task_write_obs_meta" not in existing:
-                    # 跳版升级（观察账本尚不存在）：补建触发器账本，
-                    # 本次只开窗不删表，下次打开才凭窗内零写入删。
-                    self._conn.executescript(_OBS_SCHEMA)
-                    self._conn.commit()
-                self._migrate()
-                row = self._conn.execute(
-                    "SELECT epoch FROM team_task_write_obs_meta WHERE id=1"
-                ).fetchone()
-                self._obs_epoch_at_open = (
-                    float(row[0]) if row is not None and row[0] is not None
-                    else None)
-                # 停写已落地：观察窗无 epoch 时自动开窗，已有不重置。
-                # 本次新开的 epoch 不作删表依据（_obs_epoch_at_open
-                # 保持 None），防零观察假零。
-                self._begin_observation_if_absent_locked()
+                try:
+                    if "team_task_write_obs_meta" not in existing:
+                        # 跳版升级（观察账本尚不存在）：补建触发器账本，
+                        # 本次只开窗不删表，下次打开才凭窗内零写入删。
+                        self._conn.executescript(_OBS_SCHEMA)
+                        self._conn.commit()
+                    self._migrate()
+                    row = self._conn.execute(
+                        "SELECT epoch FROM team_task_write_obs_meta"
+                        " WHERE id=1"
+                    ).fetchone()
+                    epoch = row[0] if row is not None else None
+                    # epoch 非数/非正/非有限即账本损坏：不作删表依据，
+                    # 也不在构造期抛错拖垮启动（fail-closed 留表）。
+                    self._obs_epoch_at_open = (
+                        float(epoch)
+                        if isinstance(epoch, (int, float))
+                        and not isinstance(epoch, bool)
+                        and math.isfinite(epoch) and epoch > 0
+                        else None)
+                    # 停写已落地：观察窗无 epoch 时自动开窗，已有不重置。
+                    # 本次新开的 epoch 不作删表依据（_obs_epoch_at_open
+                    # 保持 None），防零观察假零。
+                    self._begin_observation_if_absent_locked()
+                except Exception:  # noqa: BLE001 - 账本损坏留表不崩启动
+                    logger.exception(
+                        "legacy observation ledger unreadable;"
+                        " keeping team_tasks")
+                    self._obs_epoch_at_open = None
             else:
                 self._migrate()
         if self._legacy_present and self._obs_epoch_at_open is not None:
@@ -360,11 +377,39 @@ class TeamStore(SqliteCloseMixin):
             key=lambda r: (float(r.get("created_at") or 0),
                            str(r.get("task_id") or "")))
 
+    _OBS_OPS = ("insert", "update", "delete")
+
+    def _obs_triggers_valid_locked(self) -> bool:
+        """触发器须同名、挂 team_tasks、且定义真往观察账本计数。
+
+        只查名字会被同名空转触发器（BEGIN SELECT 1; END）绕过：
+        窗内写入无人计数，读数假零。定义校验只认本模块历来唯一
+        一代 _OBS_SCHEMA 的形状（账本表名 + 对应 op 字面量）。"""
+        rows = {
+            row[0]: (row[1], row[2] or "")
+            for row in self._conn.execute(
+                "SELECT name, tbl_name, sql FROM sqlite_master"
+                " WHERE type='trigger'")
+        }
+        for op in self._OBS_OPS:
+            entry = rows.get(f"trg_team_tasks_obs_{op}")
+            if entry is None or entry[0] != "team_tasks":
+                return False
+            sql = entry[1].lower()
+            if ("team_task_write_obs" not in sql
+                    or f"'{op}'" not in sql
+                    or "write_count" not in sql):
+                return False
+        return True
+
     def _begin_observation_if_absent_locked(self) -> None:
         row = self._conn.execute(
             "SELECT epoch FROM team_task_write_obs_meta WHERE id=1"
         ).fetchone()
         if row is not None and row[0] is not None:
+            return
+        if not self._obs_triggers_valid_locked():
+            # 触发器缺失/空转时开窗是假观察：不开，gate 保持失效。
             return
         counts = {
             r[0]: int(r[1]) for r in self._conn.execute(
@@ -399,20 +444,28 @@ class TeamStore(SqliteCloseMixin):
         if not self._legacy_present:
             return self.task_write_observation()
         with self._lock:
-            counts = {
-                row[0]: int(row[1])
-                for row in self._conn.execute(
-                    "SELECT op, write_count FROM team_task_write_obs"
+            try:
+                if not self._obs_triggers_valid_locked():
+                    # 触发器缺失/空转：重置 epoch 也只是假观察，
+                    # 不重置、不掩盖，gate 保持失效。
+                    return self.task_write_observation()
+                counts = {
+                    row[0]: int(row[1])
+                    for row in self._conn.execute(
+                        "SELECT op, write_count FROM team_task_write_obs"
+                    )
+                }
+                self._conn.execute(
+                    "INSERT INTO team_task_write_obs_meta"
+                    "(id, epoch, baseline_json)"
+                    " VALUES (1, ?, ?)"
+                    " ON CONFLICT(id) DO UPDATE SET epoch=excluded.epoch,"
+                    " baseline_json=excluded.baseline_json",
+                    (time.time(), json.dumps(counts)),
                 )
-            }
-            self._conn.execute(
-                "INSERT INTO team_task_write_obs_meta(id, epoch, baseline_json)"
-                " VALUES (1, ?, ?)"
-                " ON CONFLICT(id) DO UPDATE SET epoch=excluded.epoch,"
-                " baseline_json=excluded.baseline_json",
-                (time.time(), json.dumps(counts)),
-            )
-            self._conn.commit()
+                self._conn.commit()
+            except Exception:  # noqa: BLE001 - 账本损坏 fail-closed
+                logger.exception("begin observation failed")
         return self.task_write_observation()
 
     def task_write_observation(self) -> Dict[str, Any]:
@@ -432,13 +485,22 @@ class TeamStore(SqliteCloseMixin):
         }
         try:
             with self._lock:
-                triggers = {
-                    row[0] for row in self._conn.execute(
-                        "SELECT name FROM sqlite_master WHERE type='trigger'"
-                    )
-                }
-                if not set(self._OBS_TRIGGERS) <= triggers:
-                    out["reason"] = "observation triggers missing"
+                # 他进程已删旧表：同步在位状态，报已删不报 gate 失效。
+                present = self._conn.execute(
+                    "SELECT 1 FROM sqlite_master"
+                    " WHERE type='table' AND name='team_tasks'"
+                ).fetchone()
+                if present is None:
+                    self._legacy_present = False
+                    return {
+                        "gate_valid": True, "zero_writes": True,
+                        "dropped": True, "epoch": None,
+                        "writes_since_epoch": 0,
+                        "by_op": {"insert": 0, "update": 0, "delete": 0},
+                        "reason": "legacy team_tasks dropped",
+                    }
+                if not self._obs_triggers_valid_locked():
+                    out["reason"] = "observation triggers missing or inert"
                     return out
                 meta = self._conn.execute(
                     "SELECT epoch, baseline_json"
@@ -447,19 +509,45 @@ class TeamStore(SqliteCloseMixin):
                 if meta is None or meta[0] is None:
                     out["reason"] = "observation epoch not started"
                     return out
+                epoch = meta[0]
+                if (not isinstance(epoch, (int, float))
+                        or isinstance(epoch, bool)
+                        or not math.isfinite(epoch) or epoch <= 0
+                        or epoch > time.time() + 300):
+                    # 非数/非正/远未来 epoch 不是真观察窗起点。
+                    out["reason"] = "observation epoch corrupt"
+                    return out
                 baseline = json.loads(meta[1] or "{}")
                 if not isinstance(baseline, dict):
                     out["reason"] = "observation baseline corrupt"
                     return out
                 counts = {
-                    row[0]: int(row[1])
+                    row[0]: row[1]
                     for row in self._conn.execute(
                         "SELECT op, write_count FROM team_task_write_obs"
                     )
                 }
+            # 账本一致性：计数只增不减。counts<baseline（账本行被清/
+            # 基线被抬高）、负数、非整数、未知 op 一律账本损坏
+            # fail-closed，绝不用 max(0, 差分) 把窗内写入掩盖成零。
+
+            def _valid_counts(values: Dict[Any, Any]) -> bool:
+                return all(
+                    op in self._OBS_OPS
+                    and isinstance(value, int)
+                    and not isinstance(value, bool) and value >= 0
+                    for op, value in values.items())
+
+            if not _valid_counts(baseline) or not _valid_counts(counts):
+                out["reason"] = "observation ledger corrupt"
+                return out
+            if any(counts.get(op, 0) < baseline.get(op, 0)
+                   for op in self._OBS_OPS):
+                out["reason"] = "observation ledger inconsistent"
+                return out
             by_op = {
-                op: max(0, counts.get(op, 0) - int(baseline.get(op, 0)))
-                for op in ("insert", "update", "delete")
+                op: counts.get(op, 0) - baseline.get(op, 0)
+                for op in self._OBS_OPS
             }
             total = sum(by_op.values())
             out.update(
@@ -482,16 +570,39 @@ class TeamStore(SqliteCloseMixin):
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def _backup_legacy_db(self, rows_hash: str, row_count: int) -> str:
-        """删表前整库备份到同目录并校验存量行数+哈希。
+        """删表前整库备份到同目录并校验。
 
         文件名按存量哈希定名：同存量重试复用已校验备份，不堆
-        副本；校验不过抛错，调用方 fail-closed 不删表。"""
+        副本。校验是整库的：普通文件（非符号链接）、
+        integrity_check 通过、members/messages/team_tasks 三表
+        齐全、存量行数+哈希一致；复用时强制 0600。既有备份
+        校验不过不永久阻断重试：隔离改名留底后重建新备份，
+        重建再失败才抛错（调用方 fail-closed 不删表）。"""
         backup = f"{self._db_path}.team-tasks-backup-{rows_hash[:16]}.db"
 
         def verify(path: str) -> bool:
-            conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                info = os.lstat(path)
+            except OSError:
+                return False
+            if not stat.S_ISREG(info.st_mode):
+                return False
+            conn = sqlite3.connect(
+                f"file:{pathname2url(path)}?mode=ro", uri=True)
             conn.row_factory = sqlite3.Row
             try:
+                integrity = [row[0] for row in conn.execute(
+                    "PRAGMA integrity_check")]
+                if integrity != ["ok"]:
+                    return False
+                tables = {
+                    row[0] for row in conn.execute(
+                        "SELECT name FROM sqlite_master"
+                        " WHERE type='table'")
+                }
+                if not {"team_tasks", "team_members",
+                        "team_messages"} <= tables:
+                    return False
                 rows = conn.execute(
                     "SELECT * FROM team_tasks"
                     " ORDER BY created_at ASC, task_id ASC").fetchall()
@@ -501,14 +612,42 @@ class TeamStore(SqliteCloseMixin):
             return (len(records) == row_count
                     and self._legacy_rows_hash(records) == rows_hash)
 
-        if os.path.exists(backup):
-            if verify(backup):
+        def fsync_dir(path: str) -> None:
+            try:
+                fd = os.open(os.path.dirname(os.path.abspath(path)),
+                             os.O_RDONLY)
+            except OSError:
+                return  # Windows 等平台无目录 fd，文件 fsync 已做
+            try:
+                os.fsync(fd)
+            except OSError:
+                pass
+            finally:
+                os.close(fd)
+
+        if os.path.lexists(backup):
+            try:
+                reusable = verify(backup)
+            except Exception:  # noqa: BLE001 - 坏备份隔离重建
+                reusable = False
+            if reusable:
+                if stat.S_IMODE(os.lstat(backup).st_mode) != 0o600:
+                    os.chmod(backup, 0o600)
+                with open(backup, "rb") as fh:
+                    os.fsync(fh.fileno())
+                fsync_dir(backup)
                 return backup
-            raise OSError("existing legacy backup failed verification")
-        tmp = f"{backup}.tmp-{os.getpid()}"
+            quarantine = (
+                f"{backup}.corrupt-{int(time.time())}"
+                f"-{secrets.token_hex(3)}")
+            os.replace(backup, quarantine)
+            logger.warning(
+                "legacy backup failed verification; quarantined to %s",
+                quarantine)
+        tmp = f"{backup}.tmp-{os.getpid()}-{secrets.token_hex(4)}"
         try:
-            if os.path.exists(tmp):
-                os.remove(tmp)
+            fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(fd)
             dest = sqlite3.connect(tmp)
             try:
                 self._conn.backup(dest)
@@ -516,12 +655,13 @@ class TeamStore(SqliteCloseMixin):
                 dest.close()
             if not verify(tmp):
                 raise OSError("legacy backup verification failed")
+            os.chmod(tmp, 0o600)
             with open(tmp, "rb") as fh:
                 os.fsync(fh.fileno())
-            os.chmod(tmp, 0o600)
             os.replace(tmp, backup)
+            fsync_dir(backup)
         except BaseException:
-            if os.path.exists(tmp):
+            if os.path.lexists(tmp):
                 os.remove(tmp)
             raise
         return backup
@@ -543,6 +683,15 @@ class TeamStore(SqliteCloseMixin):
             "observation": None, "reconcile": None,
         }
         with self._lock:
+            if self._legacy_present:
+                # 他进程可能已删表：起手复核在位，不把已删报成
+                # gate 失效（重试也永远报不出 already_dropped）。
+                present = self._conn.execute(
+                    "SELECT 1 FROM sqlite_master"
+                    " WHERE type='table' AND name='team_tasks'"
+                ).fetchone()
+                if present is None:
+                    self._legacy_present = False
             if not self._legacy_present:
                 report.update(dropped=True, already_dropped=True,
                               reason="legacy team_tasks already absent")
@@ -558,7 +707,13 @@ class TeamStore(SqliteCloseMixin):
             if not obs["gate_valid"] or not obs["zero_writes"]:
                 report["reason"] = obs["reason"] or "observation gate closed"
                 return report
-            legacy = self._legacy_all_tasks()
+            try:
+                legacy = self._legacy_all_tasks()
+            except Exception as exc:  # noqa: BLE001 - 存量坏行不删不抛
+                logger.exception("legacy rows unreadable")
+                report["reason"] = (
+                    f"legacy rows unreadable: {type(exc).__name__}")
+                return report
             report["legacy_rows"] = len(legacy)
             try:
                 from src.ai.team_reconcile import reconcile_team_tasks

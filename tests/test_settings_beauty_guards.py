@@ -44,7 +44,7 @@ def test_row_form_unified_equal_controls():
     ctl = rule(".set-wrap .set-ctl>.set-btn,.set-wrap .set-ctl>.chip,"
                ".set-wrap .set-ctl>.set-sel,.set-wrap .set-ctl>input,"
                ".set-wrap .set-ctl>select,.set-wrap .set-ctl>.jf-select")
-    assert "flex:1 1 0" in ctl and "min-height:40px" in ctl
+    assert "flex:1 1 0" in ctl and "min-height:var(--ctl)" in ctl
     # 表单网格等宽（保险库/例行多输入不再挤右列竖排）
     grid = rule(".set-wrap .set-ctl-grid")
     assert "grid-template-columns:1fr 1fr" in grid

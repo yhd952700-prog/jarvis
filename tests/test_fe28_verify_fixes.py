@@ -63,7 +63,7 @@ def test_modal_foot_flush_no_peek_strip():
     # Foot-less modals keep the registered clearance; footed modals
     # (create/edit/profile/modal islands) sit flush so no content
     # peeks below the sticky footer.
-    assert ".modal{padding-bottom:var(--spx-96)}" in author
+    assert ".modal{padding-bottom:calc(var(--sp-10) * 2 + var(--sp-4))}" in author  # =96px, token-converged
     assert ".modal:has(.modal-foot){padding-bottom:0}" in author
     assert ".modal-foot{position:sticky;bottom:0" in author
 

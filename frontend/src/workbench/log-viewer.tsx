@@ -145,7 +145,7 @@ export function LogViewer({ lines, emptyText, height }: LogViewerProps) {
       {filtered.length ? (
         <div ref={scrollRef} role="log" aria-label="日志列表"
           style={{ height: height || 320, overflow: "auto",
-            border: "1px solid var(--line)", borderRadius: 10,
+            border: "1px solid var(--line)", borderRadius: "var(--rd-12)",
             background: "#101418", color: "#d6deeb",
             fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
             fontSize: 12.5, lineHeight: ROW_H + "px" }}>
@@ -163,11 +163,12 @@ export function LogViewer({ lines, emptyText, height }: LogViewerProps) {
           </div>
         </div>
       ) : (
-        <p className="bc-note">
-          {lines.length
-            ? "没有匹配当前搜索/分类的日志行。"
-            : (emptyText || "暂无日志。")}
-        </p>
+        <div className="jc-log-empty" data-jc-state="empty">
+          <b>{lines.length ? "没有匹配的审计日志" : "暂无审计日志"}</b>
+          <p>{lines.length
+            ? "换个关键词或分类看看。"
+            : (emptyText || "连接后端并产生记录后，审计日志会按行显示在这里。")}</p>
+        </div>
       )}
     </div>
   );

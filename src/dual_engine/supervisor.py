@@ -15303,6 +15303,21 @@ class SidecarSupervisor:
                     held_candidates = [
                         self._child, self._spawning_child,
                         *self._survivors]
+                    # Pre-verdict held snapshot (286B),
+                    # taken in the same lock segment as
+                    # the registry snapshot so the
+                    # confirm below can tell a held
+                    # candidate whose captured set
+                    # gained entries in the window
+                    # from one that stood unchanged;
+                    # the crashed dead child stands
+                    # held too. The descendant lock is
+                    # a leaf under this lock.
+                    held_sets = {
+                        id(c): frozenset(
+                            self._descendant_snapshot(c.proc))
+                        for c in (dead, *held_candidates)
+                        if c is not None}
                 # Group-aware, not poll-only (83B, 81B truth):
                 # a failed respawn whose own process died while
                 # its captured setsid grandchild survived the
@@ -15406,6 +15421,64 @@ class SidecarSupervisor:
                     # never a reason to land blocked
                     # beside it. BaseException
                     # propagates.
+                    # Held-candidate confirm (286B):
+                    # 263B-285B held-confirmed the
+                    # other gates, but this second
+                    # read judged only the candidates
+                    # it alone showed: every held
+                    # candidate -- the reported
+                    # failed candidate, the spawning
+                    # child and the survivors -- was
+                    # excluded by the held set, and
+                    # the crashed dead child never
+                    # entered the confirm set at all.
+                    # A dead candidate's tree cannot
+                    # spawn, yet descendant capture
+                    # registration runs concurrently
+                    # on its own lock, so a live
+                    # setsid descendant could
+                    # register in a held candidate's
+                    # captured set after the
+                    # candidate snapshot and before
+                    # the clean answer landed; the
+                    # confirm read excluded that
+                    # candidate, no survivor-blocked
+                    # FAILED landing owned the
+                    # descendant, and the attempt
+                    # loop respawned (or refunded a
+                    # spawn abort) beside it (the
+                    # 263B-285B held shape). Audit of
+                    # the same ring: the restart
+                    # owner tick (247B) reaps
+                    # whenever its held set is
+                    # non-empty, and the entry sweep
+                    # (256B) is a double read of the
+                    # one dead proc, so this verdict
+                    # was the only restart face still
+                    # excluding held candidates. The
+                    # confirm verdict therefore also
+                    # judges held candidates whose
+                    # captured set gained entries
+                    # since the pre-verdict snapshot
+                    # (an unchanged held tree keeps
+                    # its owner-tick reap semantics),
+                    # on the same terms: a proven
+                    # live late descendant lands the
+                    # blocked FAILED truth below for
+                    # the successor reap, a failed
+                    # confirm verdict is doubt on
+                    # the 176B terms, and a dead or
+                    # reused-pid late entry doubts
+                    # nothing. A serving child
+                    # promoted into the reported
+                    # slot is the superseding
+                    # actor's ownership: it never
+                    # enters the confirm set, and
+                    # held candidates are not
+                    # re-judged beside it, while
+                    # confirm-only candidates keep
+                    # the 248B terms. BaseException
+                    # propagates.
                     with self._lock:
                         if (generation
                                 != self._generation
@@ -15413,19 +15486,32 @@ class SidecarSupervisor:
                                 is SupervisorState
                                 .STOPPING):
                             confirm = []
+                            serving = None
                         else:
+                            serving = (
+                                self._child
+                                if self._child is not None
+                                and self._child is not dead
+                                and self._child
+                                is not candidate
+                                else None)
                             confirm = [
-                                c for c in (
-                                    self._spawning_child,
-                                    *self._survivors)
-                                if c is not None
-                                and c is not dead
-                                and c is not self._child]
-                    held = {
-                        id(c) for c in held_candidates
-                        if c is not None}
+                                dead, candidate,
+                                self._spawning_child,
+                                *self._survivors]
+                    seen: set[int] = set()
                     for c in confirm:
-                        if id(c) in held:
+                        if c is None or id(c) in seen \
+                                or c is serving:
+                            continue
+                        seen.add(id(c))
+                        if id(c) in held_sets and (
+                                serving is not None
+                                or frozenset(
+                                    self
+                                    ._descendant_snapshot(
+                                        c.proc))
+                                == held_sets[id(c)]):
                             continue
                         if self._survivor_standing(c):
                             survivor = True

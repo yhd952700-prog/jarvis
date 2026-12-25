@@ -58,7 +58,7 @@ export function MobileHeadView({ snap, bridge }: { snap: MobileSnapshot; bridge:
         onClick={(e) => bridge.onSpaceMenu(e.currentTarget)}>{snap.spaceLabel} ▾</button>
       <button type="button" className="jc-search-btn" aria-label="全局搜索" title="搜索"
         onClick={() => bridge.onSearch()}><SearchIcon /></button>
-      <button type="button" className="create-plus" aria-label="创建 Bot" title="创建 Bot"
+      <button type="button" className="create-plus" aria-label="创建员工" title="创建员工"
         onClick={() => bridge.onCreate()}>＋</button>
     </>
   );

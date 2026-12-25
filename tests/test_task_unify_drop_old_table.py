@@ -234,3 +234,152 @@ def test_backup_failure_keeps_table_then_retry_drops(tmp_path, monkeypatch):
     report = store.drop_legacy_team_tasks_if_safe()
     assert report["dropped"] is True and "team_tasks" not in _tables(path)
     assert store.get_task("team_task_legacy")["result_text"] == "干完了"
+
+
+# ── DROP 门核查 2026-12-24：账本损坏/绕过面 fail-closed 守卫 ──
+
+def _ext(path, sql):
+    conn = sqlite3.connect(str(path))
+    conn.execute(sql)
+    conn.commit()
+    conn.close()
+
+
+def test_obs_rows_cleared_after_window_write_blocks_drop(tmp_path):
+    path = tmp_path / "team.db"
+    _seed_legacy(path)
+    _ext(path, "UPDATE team_tasks SET title='窗内改'")
+    _ext(path, "DELETE FROM team_task_write_obs")  # 账本行被清
+    store = TeamStore(str(path))
+    obs = store.task_write_observation()
+    assert obs["gate_valid"] is False and obs["zero_writes"] is False
+    assert "team_tasks" in _tables(path)
+
+
+def test_inflated_baseline_blocks_drop(tmp_path):
+    path = tmp_path / "team.db"
+    _seed_legacy(path, baseline={"insert": 999, "update": 999})
+    _ext(path, "UPDATE team_tasks SET title='窗内改'")
+    store = TeamStore(str(path))
+    assert store.task_write_observation()["gate_valid"] is False
+    assert "team_tasks" in _tables(path)
+
+
+def test_inert_trigger_same_name_blocks_drop(tmp_path):
+    path = tmp_path / "team.db"
+    _seed_legacy(path)
+    _ext(path, "DROP TRIGGER trg_team_tasks_obs_update")
+    _ext(path, "CREATE TRIGGER trg_team_tasks_obs_update"
+               " AFTER UPDATE ON team_tasks BEGIN SELECT 1; END")
+    _ext(path, "UPDATE team_tasks SET title='窗内改'")
+    store = TeamStore(str(path))
+    assert store.task_write_observation()["gate_valid"] is False
+    assert "team_tasks" in _tables(path)
+
+
+def test_negative_write_count_blocks_drop(tmp_path):
+    path = tmp_path / "team.db"
+    _seed_legacy(path)
+    _ext(path, "UPDATE team_tasks SET title='窗内改'")
+    _ext(path, "UPDATE team_task_write_obs SET write_count=-5"
+               " WHERE op='update'")
+    store = TeamStore(str(path))
+    assert store.task_write_observation()["gate_valid"] is False
+    assert "team_tasks" in _tables(path)
+
+
+def test_future_epoch_blocks_drop(tmp_path):
+    path = tmp_path / "team.db"
+    _seed_legacy(path, epoch=99999999999.0)
+    store = TeamStore(str(path))
+    assert store.task_write_observation()["gate_valid"] is False
+    assert "team_tasks" in _tables(path)
+
+
+def test_corrupt_obs_ledger_does_not_crash_construction(tmp_path):
+    path = tmp_path / "team.db"
+    _seed_legacy(path)
+    _ext(path, "UPDATE team_task_write_obs_meta SET epoch='abc'")
+    store = TeamStore(str(path))  # 不抛错，fail-closed 留表
+    assert store.task_write_observation()["gate_valid"] is False
+    assert "team_tasks" in _tables(path)
+
+    path2 = tmp_path / "team2.db"
+    _seed_legacy(path2)
+    _ext(path2, "DROP TABLE team_task_write_obs")
+    _ext(path2, "UPDATE team_task_write_obs_meta SET epoch=NULL")
+    store2 = TeamStore(str(path2))
+    assert store2.task_write_observation()["zero_writes"] is False
+    assert "team_tasks" in _tables(path2)
+
+
+def test_corrupt_existing_backup_quarantined_and_retry_drops(tmp_path):
+    # 先在同内容库上生成真备份名，再往目标目录预置同名垃圾。
+    donor = tmp_path / "donor"
+    donor.mkdir()
+    _seed_legacy(donor / "team.db")
+    TeamStore(str(donor / "team.db"))
+    backup_name = next(donor.glob("team.db.team-tasks-backup-*.db")).name
+    path = tmp_path / "team.db"
+    _seed_legacy(path)
+    (tmp_path / backup_name).write_bytes(b"garbage")
+    store = TeamStore(str(path))
+    assert "team_tasks" not in _tables(path)  # 隔离坏备份后重建并删
+    quarantined = list(tmp_path.glob(backup_name + ".corrupt-*"))
+    assert len(quarantined) == 1
+    assert quarantined[0].read_bytes() == b"garbage"  # 留底不删
+    conn = sqlite3.connect(str(tmp_path / backup_name))
+    assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    assert conn.execute(
+        "SELECT title FROM team_tasks").fetchone()[0] == "旧活"
+    conn.close()
+
+
+def test_reused_backup_forced_0600(tmp_path):
+    import os
+    import shutil
+    import stat as stat_mod
+    donor = tmp_path / "donor"
+    donor.mkdir()
+    _seed_legacy(donor / "team.db")
+    TeamStore(str(donor / "team.db"))
+    backup = next(donor.glob("team.db.team-tasks-backup-*.db"))
+    path = tmp_path / "team.db"
+    _seed_legacy(path)
+    reused = tmp_path / backup.name
+    shutil.copyfile(backup, reused)
+    os.chmod(reused, 0o644)
+    TeamStore(str(path))
+    assert "team_tasks" not in _tables(path)
+    assert stat_mod.S_IMODE(os.stat(reused).st_mode) == 0o600
+
+
+def test_bad_json_legacy_row_reports_not_raises(tmp_path):
+    path = tmp_path / "team.db"
+    _seed_legacy(path)
+    _ext(path, "UPDATE team_tasks SET artifacts_json='{bad'")
+    _ext(path, "UPDATE team_task_write_obs_meta"
+               " SET baseline_json='{\"insert\":1,\"update\":1}'")
+    store = TeamStore(str(path))
+    report = store.drop_legacy_team_tasks_if_safe()
+    assert report["dropped"] is False
+    assert "unreadable" in report["reason"]
+    assert "team_tasks" in _tables(path)
+
+
+def test_external_drop_reports_already_dropped(tmp_path):
+    path = tmp_path / "team.db"
+    _seed_legacy(path, baseline={})  # 窗内写入，本进程不删
+    store = TeamStore(str(path))
+    assert "team_tasks" in _tables(path)
+    conn = sqlite3.connect(str(path))
+    for trigger in ("trg_team_tasks_obs_insert",
+                    "trg_team_tasks_obs_update",
+                    "trg_team_tasks_obs_delete"):
+        conn.execute(f"DROP TRIGGER {trigger}")
+    conn.execute("DROP TABLE team_tasks")
+    conn.execute("DROP TABLE team_task_write_obs")
+    conn.execute("DROP TABLE team_task_write_obs_meta")
+    conn.commit(); conn.close()
+    report = store.drop_legacy_team_tasks_if_safe()
+    assert report["dropped"] is True and report["already_dropped"] is True

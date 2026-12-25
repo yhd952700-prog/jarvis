@@ -65,7 +65,7 @@ def test_cancel_confirm_symmetric():
     g = rule(".jc-create .modal-foot .btn-g")
     p = rule(".jc-create .modal-foot .btn-p")
     assert "flex:1 1 0" in g and "flex:1 1 0" in p
-    assert "min-height:48px" in g and "min-height:48px" in p
+    assert "min-height:var(--ctl-modal)" in g and "min-height:var(--ctl-modal)" in p  # =48px
     assert "border:1px solid var(--border-strong)" in g  # 描边键
 
 
@@ -88,7 +88,7 @@ def test_scroll_area_separated_from_foot():
 def test_advanced_full_row_with_chevron():
     s = rule(".jc-create details.adv>summary")
     assert "justify-content:space-between" in s
-    assert "min-height:48px" in s
+    assert "min-height:var(--ctl-modal)" in s  # =48px
     after = rule(".jc-create details.adv>summary::after")
     assert "›" in after
 

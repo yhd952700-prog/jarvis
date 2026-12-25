@@ -350,7 +350,9 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
         onAction={bridge.onOrgAction} />
     ) : null}
     {bridge.onIAction ? (
-      <ActionPanel title="空间办公室管理" actions={I_ORG_ACTIONS}
+      <ActionPanel title="空间办公室管理"
+        sub="空间办公室的成员、任务与记录都走后端真调用；移除与删除类动作执行前先确认。"
+        actions={I_ORG_ACTIONS}
         className="jc-adv-org"
         spaces={snap.spaces} onAction={bridge.onIAction} />
     ) : null}
@@ -529,10 +531,10 @@ export function StageView({ snap, bridge }:
   return (
     <div className="ls-stage" data-company={snap.id} ref={ref}>
       <div className="ls-stage-h"><b>🏠 {snap.name}</b>{" "}
-        <small>Bot 在工位活动，状态来自{snap.stageNote}；点 Bot 进它的独立聊天</small></div>
+        <small>员工在工位活动，状态来自{snap.stageNote}；点员工进它的独立聊天</small></div>
       {!snap.memberCount ? (
-        <EmptyState className="ls-empty"
-          text="这个空间还没有 Bot。创建员工时选这个空间，吉祥物会自动出现在舞台上。" />
+        <EmptyState className="ls-empty" title="这个空间还没有员工"
+          text="创建员工时选这个空间，吉祥物会自动出现在舞台上。" />
       ) : snap.zones.map((z) => (
         <div className="ls-zone" key={z.dept}>
           <span className="ls-zone-h">{z.dept}</span>
@@ -561,8 +563,6 @@ export function StageView({ snap, bridge }:
   );
 }
 
-const muted: React.CSSProperties = { color: "var(--ink3)", fontSize: "var(--fs-13)" };
-
 export function CompanyView({ snap, bridge }:
   { snap: CompanySnapshot; bridge: CompanyBridge }) {
   const [taskDraft, setTaskDraft] = useState("");
@@ -573,7 +573,7 @@ export function CompanyView({ snap, bridge }:
     <div className="sp-wrap">
       <button type="button" className="chip" onClick={() => bridge.onBack()}>‹ 返回</button>
       <h2 className="sp-title">{snap.name}</h2>
-      <p className="sub">空间 · Bot 在这里干活，部门分组、状态可见。
+      <p className="sub">空间 · 员工在这里干活，部门分组、状态可见。
         {snap.live
           ? "成员归属与状态为真实后端数据；任务/动态/成果/空间聊天仍为本机数据。"
           : "本机数据。"}</p>
@@ -581,22 +581,19 @@ export function CompanyView({ snap, bridge }:
       <div className="sp-grid">
         <div className="sp-card"><h3>部门与成员状态</h3>
           {!snap.groups.length && (
-            <p style={muted}>这个空间还没有部门成员。创建员工并归到这个空间后，部门与状态会出现在这里。</p>
+            <p className="sp-empty">这个空间还没有部门成员。创建员工并归到这个空间后，部门与状态会出现在这里。</p>
           )}
           {snap.groups.map((g) => (
             <React.Fragment key={g.dept}>
               <div className="sp-dept">{g.dept}</div>
               {g.members.map((m) => (
                 <button type="button" className="sp-member" key={m.id}
-                  style={{ width: "100%", background: "none", border: 0,
-                    cursor: "pointer", textAlign: "left", font: "inherit",
-                    color: "inherit" }}
                   aria-label={`${m.name}，点开独立聊天`}
                   onClick={() => bridge.onPick(m.id)}>
                   <span className="face">
                     <img loading="lazy" decoding="async" src={m.avatarSrc} alt={m.avatarAlt} />
                   </span>
-                  <span style={{ flex: 1 }}>{m.name}</span>
+                  <span className="sp-member-name">{m.name}</span>
                   <span className="sp-badge">
                     <i style={{ background: m.badgeColor }}></i>{m.badgeLabel}</span>
                 </button>
@@ -613,7 +610,7 @@ export function CompanyView({ snap, bridge }:
                 ? <> <small style={{ color: "var(--ink3)" }}>· {t.ownerName}</small></>
                 : null}</span>
             </label>
-          )) : <p style={muted}>还没有任务，在下面派第一个活。</p>}
+          )) : <p className="sp-empty">还没有任务，在下面派第一个活。</p>}
           <div className="sp-row">
             <input className="spTaskIn" aria-label="派个活" placeholder="派个活，例如：调研竞品价格"
               value={taskDraft} onChange={(e) => setTaskDraft(e.target.value)} />
@@ -623,21 +620,21 @@ export function CompanyView({ snap, bridge }:
         <div className="sp-card"><h3>协作动态</h3>
           {snap.acts.length ? snap.acts.map((a, i) => (
             <div className="sp-act" key={i}>{a.t} · {a.text}</div>
-          )) : <p style={muted}>协作动态会出现在这里。</p>}
+          )) : <p className="sp-empty">协作动态会出现在这里。</p>}
         </div>
         <div className="sp-card"><h3>成果区</h3>
           {snap.outputs.length ? snap.outputs.map((o, i) => (
             <div className="sp-act" key={i}>📄 {o}</div>
-          )) : <p style={muted}>成果会沉淀在这里。</p>}
+          )) : <p className="sp-empty">成果会沉淀在这里。</p>}
         </div>
       </div>
-      <div className="sp-card" style={{ marginTop: "var(--sp-3)" }}><h3>空间聊天</h3>
+      <div className="sp-card sp-chat-card"><h3>空间聊天</h3>
         {snap.msgs.length ? snap.msgs.map((m, i) => (
           <div className={"sp-msg" + (m.me ? " me" : "")} key={i}>
-            <b>{m.fromName}</b> <small style={{ color: "var(--ink3)" }}>{m.t}</small>
+            <b>{m.fromName}</b> <small className="sp-msg-t">{m.t}</small>
             <div className="bub">{m.text}</div>
           </div>
-        )) : <p style={muted}>在空间里说话，成员 Bot 都看得见。</p>}
+        )) : <p className="sp-empty">在空间里说话，成员员工都看得见。</p>}
         <div className="sp-row">
           <input className="spMsgIn" aria-label="空间聊天输入" placeholder="在空间里说点什么…"
             value={msgDraft} onChange={(e) => setMsgDraft(e.target.value)}
@@ -787,9 +784,9 @@ export interface OrgAction {
 export type OrgActionFn = (
   action: string, payload: Record<string, unknown>) => Promise<unknown>;
 
-export function ActionPanel({ title, actions, defaults, spaces, onAction,
-  className }: {
-  title: string; actions: OrgAction[];
+export function ActionPanel({ title, sub, actions, defaults, spaces,
+  onAction, className }: {
+  title: string; sub?: string; actions: OrgAction[];
   defaults?: Record<string, string>;
   spaces?: { id: string; name: string }[];
   onAction: OrgActionFn;
@@ -855,7 +852,12 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction,
       } else payload[f.k] = v;
     }
     if (hasBody && payload.body === undefined) payload.body = body;
-    if (action.confirm && !window.confirm(action.confirm)) return;
+    if (action.confirm) {
+      const confirmFn = (window as unknown as {
+        inlineConfirm?: (msg: string) => Promise<boolean>;
+      }).inlineConfirm;
+      if (!confirmFn || !(await confirmFn(action.confirm))) return;
+    }
     setBusy(true); setErr(""); setResult("");
     try {
       const d = await onAction(action.id, payload);
@@ -866,11 +868,10 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction,
   }
   if (!action) return null;
   return (
-    <details className={"jc-adv" + (className ? " " + className : "")}
-      style={{ marginTop: "var(--sp-3)" }}>
+    <details className={"jc-adv" + (className ? " " + className : "")}>
       <summary>{title}</summary>
-      <div style={{ display: "flex", flexDirection: "column",
-        gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+      {sub ? <p className="jc-adv-sub">{sub}</p> : null}
+      <div className="jc-adv-body">
         <label>操作
           <FormSelect value={action.id} aria-label={title + "操作"}
             onValueChange={(v) => { setActionId(v);
@@ -955,8 +956,7 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction,
         </div>
         {err && <p className="sub" role="alert">{err}</p>}
         {result && (
-          <pre style={{ whiteSpace: "pre-wrap", wordBreak: "break-word",
-            maxHeight: 320, overflow: "auto", fontSize: "var(--fs-13)" }}>
+          <pre className="jc-adv-result">
             {result}
           </pre>
         )}

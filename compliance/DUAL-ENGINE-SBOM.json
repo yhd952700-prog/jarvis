@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/desktop/about.py Python judgement deleted (parse_desktop_about extension dispatch/missing/unsupported refusal, WAV error mapping/duration, MP3 ID3v2 tag/frame walk and text decoding); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-desktop-about-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS desktop about judgement preserved (metadata/path/git/json probes, values refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/desktop-about-judgement.ts (IPC desktop.about; Python adapter src/dual_engine/desktop_about_judgement.py + src/desktop/about.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-desktop-about-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/music/metadata.py Python judgement deleted (parse_audio_metadata extension dispatch/missing/unsupported refusal, WAV error mapping/duration, MP3 ID3v2 tag/frame walk and text decoding); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

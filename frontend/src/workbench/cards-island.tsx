@@ -186,8 +186,8 @@ export interface CardBridge {
 
 export function OwnPick({ snap }: { snap: OwnPickSnapshot }) {
   return (
-    <FormSelect className={snap.cls + " set-sel"} aria-label={snap.label}
-      style={{ maxWidth: 230, minHeight: 44 }} defaultValue={snap.selected} searchable>
+    <FormSelect className={snap.cls + " set-sel jc-mw230 jc-ctl-h"}
+      aria-label={snap.label} defaultValue={snap.selected} searchable>
       {snap.options.map((o) => (
         <option key={o.value} value={o.value}>{o.label}</option>
       ))}
@@ -265,7 +265,7 @@ function PluginCard({ snap, bridge }: { snap: PluginSnapshot; bridge: CardBridge
 function PushRow({ snap, bridge }: { snap: PushSnapshot; bridge: CardBridge }) {
   return (
     <>
-      <div className="set-line" style={{ flexWrap: "wrap" }}>
+      <div className="set-line jc-wrap">
         <div>
           <b>系统推送（这台设备）</b> <span className="set-state-badge">{snap.label}</span>
           <span>{snap.detail}{snap.counts ? " " + snap.counts : ""}</span>
@@ -280,8 +280,8 @@ function PushRow({ snap, bridge }: { snap: PushSnapshot; bridge: CardBridge }) {
           ))}
         </div>
       </div>
-      {snap.msg && <p className="sub" style={{ marginTop: "var(--sp-2)" }}>{snap.msg}</p>}
-      {snap.error && <p className="sub" style={{ marginTop: "var(--sp-2)" }}>{snap.error}</p>}
+      {snap.msg && <p className="sub jc-mt2">{snap.msg}</p>}
+      {snap.error && <p className="sub jc-mt2">{snap.error}</p>}
     </>
   );
 }
@@ -300,7 +300,7 @@ function ReminderList({ rows, kind, snap, bridge }:
   return (
     <>
       {rows.map((r) => (
-        <div className="set-line" key={kind + r.id} style={{ flexWrap: "wrap" }}>
+        <div className="set-line jc-wrap" key={kind + r.id}>
           <div><b>{r.name}</b><span>{r.sub}</span></div>
           <div className="set-ctl">
             {kind === "reminder" && editId !== r.id && (
@@ -308,13 +308,14 @@ function ReminderList({ rows, kind, snap, bridge }:
                 setEditId(r.id); setEditText("");
               }}>编辑</button>
             )}
-            <button className="chip" onClick={() => bridge.onAct("rrDelete", kind, r.id)}>
+            <button className="chip chip-danger"
+              onClick={() => bridge.onAct("rrDelete", kind, r.id)}>
               删除
             </button>
           </div>
           {kind === "reminder" && editId === r.id && (
-            <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-              <input className="set-sel" style={{ maxWidth: 260 }}
+            <span className="jc-inline-acts">
+              <input className="set-sel jc-mw260 jc-ctl-h"
                 aria-label="改提醒：重说一遍时间和内容"
                 placeholder="重说一遍，如「明天下午4点提醒我开会」"
                 value={editText}
@@ -338,8 +339,8 @@ function ReminderList({ rows, kind, snap, bridge }:
 function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBridge }) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const inp = (k: string, ph: string) => (
-    <input className="set-in" id={"rr" + k[0].toUpperCase() + k.slice(1)}
-      aria-label={ph} placeholder={ph} style={{ minHeight: 44 }}
+    <input className="set-in jc-ctl-h" id={"rr" + k[0].toUpperCase() + k.slice(1)}
+      aria-label={ph} placeholder={ph}
       value={vals[k] ?? ""}
       onChange={(e) => setVals({ ...vals, [k]: e.target.value })} />
   );
@@ -387,7 +388,7 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
           )}
         </div>
       )}
-      <div className="set-line" style={{ flexWrap: "wrap" }}>
+      <div className="set-line jc-wrap">
         <div><b>新建提醒</b><span>例如「明天下午3点提醒我开会」</span></div>
         <div className="set-ctl">
           {inp("reminderText", "提醒内容")}
@@ -398,7 +399,7 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
         </div>
       </div>
       <ReminderList rows={snap.reminders} kind="reminder" snap={snap} bridge={bridge} />
-      <div className="set-line" style={{ flexWrap: "wrap" }}>
+      <div className="set-line jc-wrap">
         <div><b>新建例行</b><span>名字、时间、要做的事</span></div>
         <div className="set-ctl set-ctl-grid">
           {inp("routineName", "例行名字")}
@@ -425,7 +426,7 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
       ) : !snap.teach?.drafts.length ? (
         <EmptyState text="暂无待确认的示教草案。录制需桌面端示教录制产生（真机输入钩子），草案会出现在这里待你确认。" />
       ) : snap.teach.drafts.map((d) => (
-        <div className="set-line" key={"teach" + d.id} style={{ flexWrap: "wrap" }}>
+        <div className="set-line jc-wrap" key={"teach" + d.id}>
           <div>
             <b>{d.name}</b>
             <span>{d.steps.length} 步：{d.steps.join(" → ")}</span>
@@ -436,7 +437,7 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
               title="确认成例行：每天 09:00 运行，归属当前空间（全部空间为全局），首跑必审"
               onClick={() => bridge.onAct("teachConfirm", d.id)}>
               {snap.teach?.busy === d.id ? "处理中…" : "确认成例行"}</button>
-            <button className="chip" disabled={!!snap.teach?.busy}
+            <button className="chip chip-danger" disabled={!!snap.teach?.busy}
               onClick={() => bridge.onAct("teachDiscard", d.id)}>
               丢弃草案</button>
           </div>
@@ -451,7 +452,7 @@ function FileRow({ row, busy, bridge }:
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState("");
   return (
-    <div className="set-row" style={{ flexWrap: "wrap" }}>
+    <div className="set-row jc-wrap">
       <div className="tx"><b>{row.label}</b><small>{row.sub}</small></div>
       {row.kind === "hit" ? null : row.kind === "file" ? (
         <>
@@ -473,8 +474,8 @@ function FileRow({ row, busy, bridge }:
         </button>
       )}
       {renaming && (
-        <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-          <input className="set-sel" style={{ maxWidth: 220 }}
+        <span className="jc-inline-acts">
+          <input className="set-sel jc-mw220 jc-ctl-h"
             aria-label="新名字（只要名，不要路径）" value={newName}
             onChange={(e) => setNewName(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") {
@@ -505,7 +506,7 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
       {snap.spaceRows.map((r, i) => <FileRow key={i} row={r} busy={busy} bridge={bridge} />)}
       {snap.loaded && (
         <>
-          <div className="set-row" style={{ flexWrap: "wrap" }}>
+          <div className="set-row jc-wrap">
             <div className="tx">
               <b>{snap.path || "根目录"}</b><small>共 {snap.entryCount} 项</small>
             </div>
@@ -516,9 +517,9 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
             {snap.viewerShared
               ? <span className="vault-badge">只读成员，不能上传</span>
               : (
-                <label className="chip" style={{ cursor: "pointer" }}>
+                <label className="chip jc-file-chip">
                   上传到当前目录
-                  <input type="file" data-file-upload="1" style={{ display: "none" }}
+                  <input type="file" data-file-upload="1" className="jc-hidden-input"
                     onChange={(e) => {
                       bridge.onFileUpload(e.target.files && e.target.files[0]);
                       e.target.value = "";
@@ -546,21 +547,19 @@ function FileCard({ snap, bridge }: { snap: FileSnapshot; bridge: CardBridge }) 
                   关闭预览
                 </button>
               </div>
-              <pre className="sub" style={{
-                whiteSpace: "pre-wrap", wordBreak: "break-word",
-                maxHeight: 320, overflow: "auto",
-              }}>{snap.preview.content.slice(0, 8000)}</pre>
+              <pre className="sub jc-pre-scroll">{
+                snap.preview.content.slice(0, 8000)}</pre>
             </>
           )}
         </>
       )}
       {snap.noSpaces && <p className="sub p35-note">无空间文件区，旧账号区口径</p>}
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx">
           <b>搜索文件</b><small>按文件名搜索；三库搜索一次查工作区文件、知识库、企业知识库，带当前空间提示由后端验成员</small>
         </div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-          <input className="set-sel" style={{ maxWidth: 170 }} aria-label="搜索文件"
+        <span className="jc-inline-acts">
+          <input className="set-sel jc-mw170 jc-ctl-h" aria-label="搜索文件"
             placeholder="文件名关键词" defaultValue={snap.searchQ}
             onInput={(e) => bridge.onFileSearchInput((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Enter") bridge.onFileSearch(); }} />
@@ -617,12 +616,12 @@ function FileToolsSection({ snap, bridge }:
   return (
     <>
       {snap.loaded && !snap.viewerShared && (
-        <div className="set-row" style={{ flexWrap: "wrap" }}>
+        <div className="set-row jc-wrap">
           <div className="tx">
             <b>新建文件夹</b><small>建在当前目录下；同名已存在时后端如实返回未新建</small>
           </div>
-          <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-            <input className="set-sel" style={{ maxWidth: 200 }}
+          <span className="jc-inline-acts">
+            <input className="set-sel jc-mw200 jc-ctl-h"
               aria-label="新文件夹名字" placeholder="文件夹名字" value={dirName}
               onChange={(e) => setDirName(e.target.value)} />
             <button className="chip" disabled={!!busy || !dirName.trim()}
@@ -632,12 +631,12 @@ function FileToolsSection({ snap, bridge }:
           </span>
         </div>
       )}
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx">
           <b>回收站</b>
           <small>删除经审批执行后文件先移进回收站；恢复回原位置，彻底删除不可恢复</small>
         </div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="jc-inline-acts">
           <button className="chip" disabled={!!busy}
             onClick={() => bridge.onAct("trashToggle")}>
             {trash && trash.open ? "收起回收站" : "打开回收站"}
@@ -659,7 +658,7 @@ function FileToolsSection({ snap, bridge }:
           <EmptyState className="sub p35-note"
             text="回收站是空的（后端真列表为空）。" />
         ) : trash.entries.map((entry) => (
-          <div className="set-row" key={entry.backupId} style={{ flexWrap: "wrap" }}>
+          <div className="set-row jc-wrap" key={entry.backupId}>
             <div className="tx"><b>{entry.label}</b><small>{entry.sub}</small></div>
             {confirm === "restore:" + entry.backupId ? (
               <>
@@ -671,7 +670,7 @@ function FileToolsSection({ snap, bridge }:
               </>
             ) : confirm === "purge:" + entry.backupId ? (
               <>
-                <button className="chip" disabled={!!busy || !!trash.busyId}
+                <button className="chip chip-danger" disabled={!!busy || !!trash.busyId}
                   onClick={() => { setConfirm(""); bridge.onAct("trashPurge", entry.backupId); }}>
                   确认彻底删除（不可恢复）
                 </button>
@@ -681,66 +680,66 @@ function FileToolsSection({ snap, bridge }:
               <>
                 <button className="chip" disabled={!!busy || !!trash.busyId}
                   onClick={() => setConfirm("restore:" + entry.backupId)}>恢复</button>
-                <button className="chip" disabled={!!busy || !!trash.busyId}
+                <button className="chip chip-danger" disabled={!!busy || !!trash.busyId}
                   onClick={() => setConfirm("purge:" + entry.backupId)}>彻底删除</button>
               </>
             )}
           </div>
         ))
       )}
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx">
           <b>执行已批准的删除</b>
           <small>填删除审批编号；未批准或不是删除审批后端会拒绝，不会误删</small>
         </div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-          <input className="set-sel" style={{ maxWidth: 220 }}
+        <span className="jc-inline-acts">
+          <input className="set-sel jc-mw220 jc-ctl-h"
             aria-label="删除审批编号" placeholder="审批编号" value={approvalId}
             onChange={(e) => setApprovalId(e.target.value)} />
           {confirm === "execDel" ? (
             <>
-              <button className="chip" disabled={!!busy || !approvalId.trim()}
+              <button className="chip chip-danger" disabled={!!busy || !approvalId.trim()}
                 onClick={() => { setConfirm(""); bridge.onAct("fileExecDeletion", approvalId); }}>
                 确认执行（移进回收站）
               </button>
               <button className="chip" onClick={() => setConfirm("")}>取消</button>
             </>
           ) : (
-            <button className="chip" disabled={!!busy || !approvalId.trim()}
+            <button className="chip chip-danger" disabled={!!busy || !approvalId.trim()}
               onClick={() => setConfirm("execDel")}>执行删除</button>
           )}
         </span>
       </div>
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx">
           <b>图片 / PDF 识别</b>
           <small>选一个文件后点动作；OCR 结果请核对，引擎未装时后端如实报安装提示</small>
         </div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-          <label className="chip" style={{ cursor: "pointer" }}>
+        <span className="jc-inline-acts">
+          <label className="chip jc-file-chip">
             {toolFile ? toolFile.name : "选择文件"}
-            <input type="file" style={{ display: "none" }}
+            <input type="file" className="jc-hidden-input"
               onChange={(e) => setToolFile(e.target.files && e.target.files[0])} />
           </label>
           {toolBtn("ocr", "OCR 识字")}
           {toolBtn("barcode", "扫条码/二维码")}
           {toolBtn("pdfInfo", "PDF 信息")}
-          <input className="set-sel" style={{ maxWidth: 80 }} type="number" min="0"
+          <input className="set-sel jc-mw80 jc-ctl-h" type="number" min="0"
             aria-label="PDF 页码（从 0 开始）" value={pdfPage}
             onChange={(e) => setPdfPage(e.target.value)} />
           {toolBtn("pdfRender", "渲染该页为图片")}
         </span>
       </div>
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx">
           <b>生成文档</b>
           <small>标题 + 每行一段/一行表格（逗号分列）/一张幻灯片，生成后直接下载</small>
         </div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
-          <input className="set-sel" style={{ maxWidth: 200 }}
+        <span className="jc-inline-acts">
+          <input className="set-sel jc-mw200 jc-ctl-h"
             aria-label="文档标题" placeholder="文档标题" value={docTitle}
             onChange={(e) => setDocTitle(e.target.value)} />
-          <textarea className="set-sel" style={{ maxWidth: 320, minHeight: 44 }}
+          <textarea className="set-sel jc-mw320 jc-ctl-h"
             aria-label="文档内容，每行一段" placeholder="每行一段内容"
             value={docText} onChange={(e) => setDocText(e.target.value)} />
           {(["pdf", "xlsx", "pptx"] as const).map((kind) => (
@@ -758,15 +757,15 @@ function FileToolsSection({ snap, bridge }:
 
 function OwnQuickCard({ snap, bridge }: { snap: OwnQuickSnapshot; bridge: CardBridge }) {
   const secret = (id: string, ph: string) => (
-    <input className="set-in" id={id} type="password" placeholder={ph}
-      autoComplete="off" style={{ minHeight: 44 }} />
+    <input className="set-in jc-ctl-h" id={id} type="password"
+      placeholder={ph} autoComplete="off" />
   );
   const text = (id: string, ph: string) => (
-    <input className="set-in" id={id} placeholder={ph} style={{ minHeight: 44 }} />
+    <input className="set-in jc-ctl-h" id={id} placeholder={ph} />
   );
   return (
     <div className="set-card">
-      <div className="set-line" style={{ flexWrap: "wrap" }}>
+      <div className="set-line jc-wrap">
         <div>
           <b>后端保险库条目</b>
           <span>新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）</span>
@@ -869,7 +868,7 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
 // ifaceC 知识簇卡（工作页「知识」二级页）：个人知识库 / 企业知识库 /
 // 企业记忆。只渲染宿主快照 + 发意图，宿主经 JarvisAdapter 单通道
 // 真调后端并带当前 Space；危险动作（删除分类/记忆、撤销授权、
-// 重建索引、执行迁移）二次确认；原型模式明示未连接不摆假数据。
+// 重建索引、执行迁移）二次确认；未连接明示不摆假数据。
 function KnowledgeCard({ snap, bridge }:
   { snap: KnowledgeSnapshot; bridge: CardBridge }) {
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -878,12 +877,12 @@ function KnowledgeCard({ snap, bridge }:
   const set = (k: string, value: string) => setVals({ ...vals, [k]: value });
   const busy = !!snap.busy;
   const inp = (k: string, ph: string, wide?: boolean) => (
-    <input className="set-sel" style={{ maxWidth: wide ? 320 : 200, minHeight: 44 }}
+    <input className={"set-sel jc-ctl-h " + (wide ? "jc-mw320" : "jc-mw200")}
       aria-label={ph} placeholder={ph} value={v(k)}
       onChange={(e) => set(k, e.target.value)} />
   );
   const area = (k: string, ph: string) => (
-    <textarea className="set-sel" style={{ maxWidth: 360, minHeight: 44 }}
+    <textarea className="set-sel jc-mw360 jc-ctl-h"
       aria-label={ph} placeholder={ph} value={v(k)}
       onChange={(e) => set(k, e.target.value)} />
   );
@@ -897,20 +896,20 @@ function KnowledgeCard({ snap, bridge }:
   const dangerBtn = (label: string, key: string, act: string,
     a?: string, b?: string) => confirm === key ? (
       <>
-        <button className="chip" disabled={busy}
+        <button className="chip chip-danger" disabled={busy}
           onClick={() => { setConfirm(""); bridge.onAct(act, a, b); }}>
           确认{label}
         </button>
         <button className="chip" onClick={() => setConfirm("")}>取消</button>
       </>
     ) : (
-      <button className="chip" disabled={busy}
+      <button className="chip chip-danger" disabled={busy}
         onClick={() => setConfirm(key)}>{label}</button>
     );
   const fileBtn = (label: string, mode: string) => (
-    <label className="chip" style={{ cursor: "pointer" }}>
+    <label className="chip jc-file-chip">
       {label}
-      <input type="file" style={{ display: "none" }}
+      <input type="file" className="jc-hidden-input"
         onChange={(e) => {
           bridge.onKnowledgeFile && bridge.onKnowledgeFile(
             e.target.files && e.target.files[0], mode);
@@ -919,7 +918,7 @@ function KnowledgeCard({ snap, bridge }:
     </label>
   );
   const rowLine = (r: KnowledgeRow, acts: React.ReactNode) => (
-    <div className="set-row" key={r.id + r.label} style={{ flexWrap: "wrap" }}>
+    <div className="set-row jc-wrap" key={r.id + r.label}>
       <div className="tx"><b>{r.label}</b><small>{r.sub}</small></div>
       {acts}
     </div>
@@ -928,7 +927,8 @@ function KnowledgeCard({ snap, bridge }:
     return (
       <div className="card" data-knowledge-area="1">
         <div className="k">知识库</div>
-        <p className="sub">原型模式未连接后端，连接后在这里管理个人与企业知识库，不显示假数据。</p>
+        <EmptyState className="sub p35-note" title="未连接后端"
+          text="连接后在这里管理个人与企业知识库，不显示假数据。" />
       </div>
     );
   return (
@@ -937,26 +937,26 @@ function KnowledgeCard({ snap, bridge }:
       {snap.msg && <p className="sub" role="status">{snap.msg}</p>}
       {snap.busy && <p className="sub">正在{snap.busy}…</p>}
 
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx"><b>个人知识库 · 入库</b>
           <small>文件同步入库或排队异步入库；文本也可排队入库，任务可查可取消</small></div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="jc-inline-acts">
           {fileBtn("上传文件入库", "upload")}
           {fileBtn("排队上传入库", "uploadJob")}
         </span>
       </div>
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         {area("ingestText", "要入库的文本")}
         {btn("排队文本入库", "knIngestJob", v("ingestText"), undefined, undefined, "ingestText")}
       </div>
       {snap.jobId && (
-        <div className="set-row" style={{ flexWrap: "wrap" }}>
+        <div className="set-row jc-wrap">
           <div className="tx"><b>入库任务</b><small>{snap.jobId}</small></div>
           {btn("查进度", "knJobStatus", snap.jobId)}
           {btn("取消任务", "knJobCancel", snap.jobId)}
         </div>
       )}
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         {inp("query", "检索问题（仅检索，不生成回答）", true)}
         {btn("检索", "knQuery", v("query"), undefined, undefined, "query")}
         {btn("导出知识库 JSON", "knExport")}
@@ -965,20 +965,20 @@ function KnowledgeCard({ snap, bridge }:
       {snap.docs.length ? snap.docs.map((r) => rowLine(r, (
         <>{btn("看分块", "knChunks", r.id)}</>
       ))) : <EmptyState className="sub p35-note" text="个人知识库暂无文档（后端真列表为空）。" />}
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx"><b>维护</b>
           <small>无归属历史文档只读查看；重建索引按当前向量模型重算；迁移旧文档编号先预览再执行</small></div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="jc-inline-acts">
           {btn("看无归属文档", "knUnassigned")}
           {dangerBtn("重建索引", "reindex", "knReindex")}
           {btn("预览编号迁移", "knMigrateDry")}
           {dangerBtn("执行编号迁移", "migrate", "knMigrate")}
         </span>
       </div>
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx"><b>导出授权</b>
           <small>把自己知识库的导出权授给本账号树内的人，可随时撤销</small></div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="jc-inline-acts">
           {inp("grantee", "被授权人账号")}
           {btn("授予导出权", "knGrantCreate", v("grantee"), undefined, undefined, "grantee")}
           {btn("刷新授权列表", "knGrantList")}
@@ -988,10 +988,10 @@ function KnowledgeCard({ snap, bridge }:
         <>{dangerBtn("撤销授权", "grant:" + r.id, "knGrantRevoke", r.id)}</>
       )))}
 
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx"><b>企业知识库 · 分类</b>
           <small>分类按当前账号可见范围由后端裁定</small></div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="jc-inline-acts">
           {inp("catName", "新分类名字")}
           {btn("新建分类", "entCatCreate", v("catName"), undefined, undefined, "catName")}
         </span>
@@ -1002,19 +1002,19 @@ function KnowledgeCard({ snap, bridge }:
           {dangerBtn("删除分类", "cat:" + r.id, "entCatDelete", r.id)}
         </>
       ))) : <EmptyState className="sub p35-note" text="暂无企业分类（后端真列表为空）。" />}
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx"><b>企业文档入库</b>
           <small>上传文件或粘贴文本，归当前空间</small></div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="jc-inline-acts">
           {inp("entTitle", "文档标题")}
           {fileBtn("上传企业文档", "entUpload")}
         </span>
       </div>
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         {area("entText", "企业文档正文")}
         {btn("文本入库", "entTextIngest", v("entTitle"), v("entText"), undefined, "entText")}
       </div>
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         {inp("entQuery", "企业知识检索", true)}
         {btn("检索企业知识", "entSearch", v("entQuery"), undefined, undefined, "entQuery")}
         {inp("verFrom", "起始版本")}
@@ -1028,15 +1028,15 @@ function KnowledgeCard({ snap, bridge }:
         </>
       ))) : <EmptyState className="sub p35-note" text="暂无企业文档（后端真列表为空）。" />}
 
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx"><b>企业记忆</b>
           <small>归当前空间；可看视图汇总、详情、修改与删除</small></div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="jc-inline-acts">
           {btn("看记忆视图", "entMemViews")}
           {inp("memTitle", "记忆标题")}
         </span>
       </div>
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         {area("memText", "要记住的内容")}
         {btn("新增记忆", "entMemCreate", v("memTitle"), v("memText"), undefined, "memText")}
       </div>
@@ -1048,10 +1048,7 @@ function KnowledgeCard({ snap, bridge }:
         </>
       ))) : <EmptyState className="sub p35-note" text="暂无企业记忆（后端真列表为空）。" />}
       {snap.detail && (
-        <pre className="sub" style={{
-          whiteSpace: "pre-wrap", wordBreak: "break-word",
-          maxHeight: 360, overflow: "auto",
-        }}>{snap.detail}</pre>
+        <pre className="sub jc-pre-scroll-lg">{snap.detail}</pre>
       )}
     </div>
   );

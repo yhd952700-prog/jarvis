@@ -196,7 +196,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
         try:
-            return {"session": _svc().pause_session(session_id, (payload.reason if payload else "manual"))}
+            # Owner pause = takeover: a bot/remote resume must not
+            # clear it; only this owner face resumes it.
+            return {"session": _svc().pause_session(
+                session_id, (payload.reason if payload else "manual"),
+                origin="takeover")}
         except Exception as exc:  # noqa: BLE001
             raise _map_error(exc)
 
@@ -204,7 +208,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
     def resume_session(session_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
         try:
-            return {"session": _svc().resume_session(session_id)}
+            return {"session": _svc().resume_session(session_id,
+                                                     by_owner=True)}
         except Exception as exc:  # noqa: BLE001
             raise _map_error(exc)
 

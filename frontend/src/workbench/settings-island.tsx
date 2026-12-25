@@ -250,7 +250,7 @@ function AuditLogPanel({ rows }: { rows: AuditLineSnap[] }) {
       .then((mod) => {
         if (alive && hostRef.current) {
           unmount = mod.mount(hostRef.current,
-            { lines, emptyText: "暂无审计记录。", height: 320 });
+            { lines, emptyText: "连接后端并产生记录后，审计日志会按行显示在这里。", height: 320 });
         }
       })
       .catch(() => { if (alive) setLoadErr("日志组件加载失败"); });
@@ -263,7 +263,7 @@ function AuditLogPanel({ rows }: { rows: AuditLineSnap[] }) {
     {lines.length
       ? <pre style={{ whiteSpace: "pre-wrap", fontSize: 12.5 }}>
           {lines.map((l) => l.plain).join("\n")}</pre>
-      : <p className="bc-note">暂无审计记录。</p>}
+      : <p className="bc-note">暂无审计日志。</p>}
   </>);
   return <div ref={hostRef} />;
 }
@@ -722,16 +722,16 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
             : btn("revoke-ask", "撤销", d.id)}
         </Line>
       ))}
-      <Line t="审计记录" d={o.audit} state={o.auditState}>
+      <Line t="审计日志" d={o.audit} state={o.auditState}>
         <Tag t={o.auditTag} />
         <button className="set-btn" aria-expanded={auditLogOpen}
           onClick={() => setAuditLogOpen(!auditLogOpen)}>
-          {auditLogOpen ? "收起日志" : "查看日志"}</button>
+          {auditLogOpen ? "收起审计日志" : "查看审计日志"}</button>
         {btn("refresh", "刷新")}
       </Line>
       {(o.auditRows || []).length > 0 && (
-        <DataTable ariaLabel="审计记录表" data={o.auditRows}
-          getRowId={(r) => r.id} filterPlaceholder="筛选审计动作…"
+        <DataTable ariaLabel="审计日志表" data={o.auditRows}
+          getRowId={(r) => r.id} filterPlaceholder="筛选审计日志…"
           pageSize={5}
           columns={[
             { accessorKey: "at", header: "时间" },
@@ -1062,8 +1062,10 @@ function P35OpsFold({ group, snap, bridge }: {
       (r as Promise<void>).finally(clear);
     else clear();
   };
-  const btn = (label: string, a: string, kind: string, idx?: number) => (
-    <button className="chip" disabled={busy}
+  const btn = (label: string, a: string, kind: string, idx?: number,
+    danger = false) => (
+    <button className={"chip" + (danger ? " chip-danger" : "")}
+      disabled={busy}
       onClick={() => act(a, kind, idx)}>{label}</button>
   );
   const inp = (k: string, ph: string, maxWidth = 220) => (
@@ -1359,7 +1361,7 @@ function P35OpsFold({ group, snap, bridge }: {
         {row("删除我的数据（两段）", "先预览（不删除），再打字+双确认才真删；建议先导出备份", <>
           {btn("删除预览", "fdo", "mydata-delete-preview")}
           {inp("mydataDeleteType", "打字：删除我的数据", 170)}
-          {btn("删除我的数据", "fdo", "mydata-delete")}</>)}
+          {btn("删除我的数据", "fdo", "mydata-delete", undefined, true)}</>)}
         {row("备份迁移包", "口令只发后端不留存，导出文件下载到本机", <>
           {sec("bundlePass", "迁移包口令")}
           {btn("导出迁移包", "fdo", "backup-bundle")}</>)}
@@ -1805,9 +1807,15 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <ExportClaimFold snap={snap} bridge={bridge} />
       <PairFold snap={snap} bridge={bridge} />
       <PwaFold snap={snap} bridge={bridge} />
-      {snap.live && bridge.onOwnerAction && (
+      {snap.live && bridge.onOwnerAction ? (
         <ActionPanel title="语音管理"
+          sub="语音调参、声纹与唤醒都走后端真调用；录入与删除声纹执行前先确认。"
           actions={VOICE_ACTIONS} onAction={bridge.onOwnerAction} />
+      ) : (
+        <div className="card">
+          <Line t="语音、声纹与唤醒" d="还没连接后端：语音调参、声纹与唤醒状态连接后在这里显示真实情况">
+            <Tag t="未连接" /></Line>
+        </div>
       )}
       <Fold id="data" summary="数据与隐私" snap={snap} bridge={bridge}>
         <div className="card">
@@ -1815,7 +1823,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
             <button className="set-btn" onClick={() => bridge.onSimple("export")}>导出</button>
           </Line>
           <Line t="清除本机数据" d="清掉这台设备上的员工名单与偏好，后端数据不受影响">
-            <button className="set-btn" onClick={() => bridge.onSimple("clear-local")}>清除</button>
+            <button className="set-btn set-btn-danger" onClick={() => bridge.onSimple("clear-local")}>清除</button>
           </Line>
         </div>
       </Fold>
@@ -1915,32 +1923,53 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
         {snap.cur === "perm" && (
           <div className="set-card">
             <div className="k">审批与权限</div>
-            <Line t="审批" d={snap.apprDesc}><span id="apprTierIsland" /></Line>
+            <Line t="审批档位" d={snap.apprDesc}><span id="apprTierIsland" /></Line>
+            <Line t="待审批" d="和左栏待审批数字同一份清单，批准或拒绝都在那里处理">
+              <button className="set-btn"
+                onClick={() => bridge.onSimple("approvals")}>查看待审批</button>
+            </Line>
             <Line t="例外名单" d="对外发送与发布、付款、购买、合同、支出、API Key，无论哪一档都先经你批准">
               <span className="set-state-badge on">始终先问你</span></Line>
             <Line t="应用权限" d="已连接应用能访问什么、能做到哪一步">
               <button className="set-btn" onClick={() => bridge.onGo("apps")}>连接应用</button>
             </Line>
-            {snap.live && bridge.onOwnerAction && (
+            {snap.live && bridge.onOwnerAction ? (
               <ActionPanel title="主人隐私与保险库"
+                sub="主人画像、隐私出站与保险库使用申请都走后端真调用；清空画像与删除类动作执行前先确认。"
                 actions={OWNER_ACTIONS} onAction={bridge.onOwnerAction} />
+            ) : (
+              <Line t="主人画像与隐私" d="还没连接后端：画像、隐私出站与保险库状态连接后在这里显示真实情况">
+                <Tag t="未连接" /></Line>
             )}
             <Line t="设备" d="手机与手表等设备的配对、绑定与撤销">
               <button className="set-btn"
                 onClick={() => bridge.onSimple("devices")}>设备管理</button>
             </Line>
-            {snap.live && bridge.onFAction && (
-              <ActionPanel title="网络设备与记忆管理" actions={F_SETTINGS_ACTIONS}
+            {snap.live && bridge.onFAction ? (
+              <ActionPanel title="网络设备与记忆"
+                sub="设备配对与记忆管理都走后端真调用；撤销与关闭类动作执行前先确认。"
+                actions={F_SETTINGS_ACTIONS}
                 onAction={bridge.onFAction} />
+             ) : (
+              <Line t="网络设备与记忆" d="还没连接后端：设备与记忆状态连接后在这里显示真实情况">
+                <Tag t="未连接" /></Line>
              )}
-            {snap.live && bridge.onHAction && (
-              <ActionPanel title="权限策略与收件箱"
+            {snap.live && bridge.onHAction ? (
+              <ActionPanel title="全局权限策略、聊天扩展与收件箱"
+                sub="权限策略改动记入审计日志；收件箱未接通时后端如实返回未连接。"
                 actions={H_SETTINGS_ACTIONS} onAction={bridge.onHAction} />
+             ) : (
+              <Line t="全局权限策略、聊天扩展与收件箱" d="还没连接后端：策略与收件箱连接后在这里显示真实情况">
+                <Tag t="未连接" /></Line>
              )}
             <Line t="说明" d="档位只影响日常操作；例外名单里的事永远先经你批准，后端也会拦下未批的执行" />
-            {snap.live && bridge.onIAction && (
-              <ActionPanel title="升级、备份与通知"
+            {snap.live && bridge.onIAction ? (
+              <ActionPanel title="备份、升级、通知与代码图谱"
+                sub="备份与升级都走后端真调用；恢复与回滚执行前先确认，未勾选确认只做预检。"
                 actions={I_SETTINGS_ACTIONS} onAction={bridge.onIAction} />
+            ) : (
+              <Line t="备份、升级、通知与代码图谱" d="还没连接后端：备份与升级状态连接后在这里显示真实情况">
+                <Tag t="未连接" /></Line>
             )}
           </div>
         )}

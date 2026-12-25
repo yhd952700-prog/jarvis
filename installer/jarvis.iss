@@ -4713,6 +4713,28 @@ begin
       '\Labcenter Electronics\Proteus 9 Professional') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\SIMetrix Technologies\SIMetrix800') or
+    { 化学结构与分子建模软件数据根精确同拒
+      （第二百八十六批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\OpenChemistry\Avogadro
+      （Avogadro 用户插件与数据）、%USERPROFILE%\
+      chemaxon（MarvinSketch 配置、模板与同源
+      基团定义）、%PROGRAMDATA%\
+      PerkinElmerInformatics（ChemDraw Items
+      偏好、模板、昵称与热键）与
+      %LOCALAPPDATA%\UCSF\ChimeraX（ChimeraX
+      偏好、历史与用户束）本身三面零覆盖——卸载
+      递归删连带删插件、模板、偏好、昵称与束，
+      再无恢复。精确相等即危险；专用子目录照常
+      放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\OpenChemistry\Avogadro') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\chemaxon') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\PerkinElmerInformatics') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\UCSF\ChimeraX') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7626,6 +7648,28 @@ begin
       '\Labcenter Electronics\Proteus 9 Professional') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\SIMetrix Technologies\SIMetrix800') or
+    { 化学结构与分子建模软件数据根精确同拒
+      （第二百八十六批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\OpenChemistry\Avogadro
+      （Avogadro 用户插件与数据）、%USERPROFILE%\
+      chemaxon（MarvinSketch 配置、模板与同源
+      基团定义）、%PROGRAMDATA%\
+      PerkinElmerInformatics（ChemDraw Items
+      偏好、模板、昵称与热键）与
+      %LOCALAPPDATA%\UCSF\ChimeraX（ChimeraX
+      偏好、历史与用户束）本身三面零覆盖——卸载
+      递归删连带删插件、模板、偏好、昵称与束，
+      再无恢复。精确相等即危险；专用子目录照常
+      放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\OpenChemistry\Avogadro') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\chemaxon') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\PerkinElmerInformatics') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\UCSF\ChimeraX') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

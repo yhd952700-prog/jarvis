@@ -41,11 +41,11 @@ LEGACY_FALLBACK_HEX_MAX = 0  # ci-ar 2026-12-23: 14->0
 LEGACY_FRONTEND_LITERAL_MAX = {
     "frontend/src/lazy/monaco-editor.ts": 12,
     "frontend/src/workbench/avatar-editor.tsx": 1,
-    "frontend/src/workbench/connect-island.tsx": 2,
+    "frontend/src/workbench/connect-island.tsx": 0,
     "frontend/src/workbench/living3d-chunk.ts": 2,
     "frontend/src/workbench/log-viewer.tsx": 9,
     "frontend/src/workbench/modal-island.tsx": 1,
-    "frontend/src/workbench/model-usage-island.tsx": 18,
+    "frontend/src/workbench/model-usage-island.tsx": 5,
     "frontend/src/workbench/org-stage-island.tsx": 2,
     "frontend/src/workbench/settings-island.tsx": 4,
     "frontend/src/workbench/task-island.tsx": 2,

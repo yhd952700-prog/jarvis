@@ -1231,9 +1231,21 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
         <ActionPanel title="简报雷达与任务台账管理" actions={F_TASK_ACTIONS}
           onAction={bridge.onFAction} />
        )}
-      {snap.live && bridge.onGAction && (
-        <ActionPanel title="审批中心管理" actions={G_TASK_ACTIONS}
+      {snap.live && bridge.onGAction ? (
+        <ActionPanel title="审批中心管理"
+          sub="待批清单与左栏待审批同一口径；批准、拒绝与常驻规则都走后端真调用，执行前先确认。"
+          actions={G_TASK_ACTIONS}
           onAction={bridge.onGAction} />
+       ) : (
+        <div className="card">
+          <div className="work-row">
+            <div>
+              <b>审批中心管理</b>
+              <small>还没连接后端：待审批清单连接后在这里显示真实情况，不显示假数据。</small>
+            </div>
+            <span className="set-tag">未连接</span>
+          </div>
+        </div>
        )}
       {snap.live && bridge.onHAction && (
         <ActionPanel title="计划目标、项目与证据管理" actions={H_TASK_ACTIONS}

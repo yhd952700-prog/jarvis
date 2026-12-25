@@ -45432,3 +45432,474 @@ def test_monitor_held_candidate_confirms_registry(
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_restart_spawn_failure_held_candidate_confirms(
+        monkeypatch):
+    # 286B: 263B-285B held-confirmed the other
+    # gates (monitor faces last), but the restart
+    # spawn-failure survivor verdict (248B) still
+    # judged only the candidates its confirm read
+    # alone showed: every held candidate -- the
+    # reported failed candidate, the spawning
+    # child and the survivors -- was excluded by
+    # the held set, and the crashed dead child
+    # never entered the confirm set at all, on
+    # the premise a dead candidate cannot revive
+    # and held candidates keep their owner-tick
+    # reap semantics. A dead candidate's tree
+    # cannot spawn, yet descendant capture
+    # registration runs concurrently on its own
+    # lock, so a live setsid descendant could
+    # register in a held candidate's captured
+    # set after the candidate snapshot and
+    # before the clean answer landed; the
+    # confirm read excluded that candidate, no
+    # survivor-blocked FAILED landing owned the
+    # descendant, and the attempt loop respawned
+    # (or refunded a spawn abort) beside it.
+    # Audit of the same ring: the restart owner
+    # tick (247B) reaps whenever its held set is
+    # non-empty, and the entry sweep (256B) is a
+    # double read of the one dead proc, so the
+    # spawn-failure verdict is the only restart
+    # face still excluding held candidates. A
+    # clean candidate confirms with a second
+    # verdict judging the confirm-only
+    # candidates and the held candidates whose
+    # captured set gained entries since the
+    # pre-verdict snapshot (an unchanged held
+    # tree keeps its owner-tick semantics), on
+    # the same terms as the first: a proven live
+    # late descendant lands the blocked FAILED
+    # truth for the successor reap without
+    # touching a serving child promoted into
+    # the reported slot, a failed confirm
+    # verdict is doubt and reads standing on
+    # the 176B terms, and a dead or reused-pid
+    # late entry doubts nothing, so the attempt
+    # loop still finishes once the tree is
+    # truly dead and an innocent reused pid is
+    # never signalled. The confirm read
+    # re-checks the fence: a generation /
+    # STOPPING fence that moved meanwhile is
+    # the superseding actor's ownership, never
+    # a reason to land blocked beside it.
+    # BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import (
+        _Child,
+        _SpawnAbortedByStop,
+    )
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    verdict_failures: dict[int, list] = {}
+    hook: dict = {}
+
+    def register_late():
+        if hook.get("registered"):
+            return
+        hook["registered"] = True
+        held = hook["held"]
+        with SidecarSupervisor._descendant_lock:
+            held_set = set(getattr(
+                held.proc, "_descendants", ()))
+            held.proc._descendants = (
+                held_set | set(hook["late"]))
+        restore = hook.get("restore")
+        if restore is not None:
+            restore()
+
+    def flaky_alive(cls, proc):
+        failure = verdict_failures.get(proc.pid)
+        if failure is not None:
+            exc, remaining = failure
+            if remaining > 0:
+                failure[1] = remaining - 1
+                raise exc
+        held = hook.get("held")
+        if held is not None and proc is held.proc \
+                and hook.get("late") \
+                and not hook.get("registered") \
+                and hook.get("trigger") == "alive":
+            # The first verdict on the held
+            # candidate reads truly dead; the
+            # concurrent capture registration
+            # lands in its captured set right
+            # after, in the snapshot-to-confirm
+            # window.
+            result = real_alive(cls, proc)
+            register_late()
+            return result
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(flaky_alive))
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        SidecarSupervisor._pin_root_identity(proc)
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    innocent = spawn()
+
+    class SnapshotLock:
+        """RLock that lands a scripted registration
+        the moment the armed candidate snapshot
+        releases: the spawn stub arms it, and the
+        except handler's snapshot segment is the
+        next release."""
+
+        def __init__(self):
+            self._real = threading.RLock()
+            self.armed = False
+            self.script = None
+
+        def __enter__(self):
+            self._real.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self._real.release()
+            if self.armed and self.script:
+                self.armed = False
+                script, self.script = self.script, None
+                script()
+            return False
+
+    def make_sup(surface, abort_first=False):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=1,
+            restart_window_s=30.0, backoff_base_s=0.01,
+            backoff_max_s=0.01,
+            health_probe_interval_s=5.0,
+            health_probe_timeout_s=2.0))
+        sups.append(sup)
+        dead = _Child(proc=dead_proc(), token="")
+        held = _Child(proc=dead_proc(), token="")
+        if surface == "dead":
+            held = dead
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RESTARTING
+            sup._child = held if surface == "candidate" \
+                else dead
+            sup._survivors = [held] \
+                if surface == "survivor" else []
+            sup._spawning_child = held \
+                if surface == "spawning" else None
+            sup._monitor = threading.current_thread()
+            sup._recovery_blocked_by_survivor = False
+            generation = sup._generation
+        sup._capture_supervised_trees = lambda: None
+        # The backoff reap tick would prune the
+        # held dead candidate before the spawn;
+        # hold it off until the registration
+        # lands, then the blocked successor reaps
+        # on the real pass.
+        real_reap = sup._reap_orphans
+        sup._reap_orphans = lambda gen: None
+        sup._lock = SnapshotLock()  # type: ignore[assignment]
+        spawn_calls: list = []
+
+        def fail_spawn():
+            spawn_calls.append(1)
+            sup._lock.armed = True
+            if abort_first and len(spawn_calls) == 1:
+                raise _SpawnAbortedByStop(
+                    ErrorCode.SIDECAR_STARTUP_FAILED,
+                    "injected spawn abort")
+            raise SidecarError(
+                ErrorCode.SIDECAR_STARTUP_FAILED,
+                "injected spawn failure")
+
+        sup._spawn_and_handshake = fail_spawn
+        hook.clear()
+        hook.update(
+            sup=sup, held=held,
+            restore=lambda: setattr(
+                sup, "_reap_orphans", real_reap))
+        return sup, dead, held, generation, spawn_calls
+
+    def script(sup, fence=False, stopping=False,
+               promote=None):
+        def land():
+            register_late()
+            with sup._lock:
+                if promote is not None:
+                    sup._child = promote
+                if stopping:
+                    sup._state = SupervisorState.STOPPING
+                if fence:
+                    sup._generation += 1
+        return land
+
+    try:
+        # Held-survivor face: a live descendant
+        # registers in the held dead survivor
+        # after the candidate snapshot; the
+        # verdict must land blocked FAILED and
+        # the successor reap it, not respawn
+        # beside it.
+        sup, dead, held, generation, calls = make_sup(
+            "survivor")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._lock.script = script(sup)
+        assert sup._restart(dead, generation) is False
+        assert sup._recovery_blocked_by_survivor, (
+            "restart spawn-failure verdict read "
+            "clean over a live descendant "
+            "registered in a held survivor after "
+            "its candidate snapshot")
+        assert len(calls) == 1
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=5.0), (
+            "blocked FAILED successor left the "
+            "held survivor's late descendant "
+            "unreaped")
+        assert innocent.poll() is None
+
+        # Held-spawning face: the same window on
+        # the spawning child.
+        sup, dead, held, generation, calls = make_sup(
+            "spawning")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._lock.script = script(sup)
+        assert sup._restart(dead, generation) is False
+        assert sup._recovery_blocked_by_survivor, (
+            "restart spawn-failure verdict read "
+            "clean over a live descendant "
+            "registered in the held spawning "
+            "child after its candidate snapshot")
+        assert len(calls) == 1
+        assert innocent.poll() is None
+
+        # Crashed-dead face: the dead child never
+        # entered the confirm set at all; a live
+        # descendant registering in its captured
+        # set after the snapshot must still land
+        # the blocked truth.
+        sup, dead, held, generation, calls = make_sup(
+            "dead")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._lock.script = script(sup)
+        assert sup._restart(dead, generation) is False
+        assert sup._recovery_blocked_by_survivor, (
+            "restart spawn-failure verdict read "
+            "clean over a live descendant "
+            "registered in the crashed dead "
+            "child after its candidate snapshot")
+        assert len(calls) == 1
+        assert innocent.poll() is None
+
+        # Held-candidate face: the reported
+        # failed candidate reads truly dead on
+        # the first verdict and the registration
+        # lands right after it.
+        sup, dead, held, generation, calls = make_sup(
+            "candidate")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        hook["trigger"] = "alive"
+        assert sup._restart(dead, generation) is False
+        assert sup._recovery_blocked_by_survivor, (
+            "restart spawn-failure verdict read "
+            "clean over a live descendant "
+            "registered in the held reported "
+            "candidate after its first verdict")
+        assert len(calls) == 1
+        assert innocent.poll() is None
+
+        # Spawn-abort face: the same verdict
+        # gates the abort refund; a held late
+        # descendant lands blocked instead of
+        # refunding and respawning beside it.
+        sup, dead, held, generation, calls = make_sup(
+            "survivor", abort_first=True)
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._lock.script = script(sup)
+        assert sup._restart(dead, generation) is False
+        assert sup._recovery_blocked_by_survivor, (
+            "restart spawn-abort refund read "
+            "clean over a live descendant "
+            "registered in a held survivor")
+        assert len(calls) == 1
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=5.0)
+        assert innocent.poll() is None
+
+        # Clean face: nothing registers late;
+        # the attempt loop still finishes on
+        # budget instead of wedging on the
+        # extra read.
+        sup, dead, held, generation, calls = make_sup(
+            "survivor")
+        hook["late"] = ()
+        assert sup._restart(dead, generation) is False
+        assert not sup._recovery_blocked_by_survivor
+
+        # Dead / reused late-entry face: a dead
+        # entry and an innocent pid under a
+        # wrong starttime doubt nothing, never
+        # signal the innocent and do not wedge
+        # the loop.
+        sup, dead, held, generation, calls = make_sup(
+            "survivor")
+        gone = spawn()
+        gone_entry = entry(gone)
+        gone.kill()
+        assert gone.wait(timeout=5) == -signal.SIGKILL
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook["late"] = (gone_entry, reused)
+        sup._lock.script = script(sup)
+        assert sup._restart(dead, generation) is False
+        assert not sup._recovery_blocked_by_survivor, (
+            "restart spawn-failure verdict wedged "
+            "over a dead/reused late entry in a "
+            "held survivor")
+        assert innocent.poll() is None
+
+        # Confirm-failure face: a held confirm
+        # verdict that fails is doubt on the
+        # 176B terms; blocked FAILED lands and
+        # the successor reaps once it heals.
+        sup, dead, held, generation, calls = make_sup(
+            "survivor")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        verdict_failures[held.proc.pid] = [
+            RuntimeError(
+                "injected confirm verdict failure"), 1]
+        sup._lock.script = script(sup)
+        assert sup._restart(dead, generation) is False
+        assert sup._recovery_blocked_by_survivor, (
+            "restart spawn-failure verdict read "
+            "clean over a failed held confirm "
+            "verdict")
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=5.0)
+        verdict_failures.clear()
+        assert innocent.poll() is None
+
+        # Fence-moved face: the generation fence
+        # moves with the registration; the
+        # superseding actor owns the descendant
+        # and this verdict must not land blocked
+        # beside it.
+        sup, dead, held, generation, calls = make_sup(
+            "survivor")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._lock.script = script(sup, fence=True)
+        assert sup._restart(dead, generation) is False
+        assert not sup._recovery_blocked_by_survivor
+        assert late.poll() is None
+
+        # STOPPING face: a stop lands with the
+        # registration; the stop, not this
+        # verdict, owns it.
+        sup, dead, held, generation, calls = make_sup(
+            "survivor")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._lock.script = script(sup, stopping=True)
+        assert sup._restart(dead, generation) is False
+        assert not sup._recovery_blocked_by_survivor
+        assert late.poll() is None
+
+        # Serving face: a serving child promoted
+        # into the reported slot with the
+        # registration is never judged, and the
+        # superseding actor owns the held late
+        # descendant; neither is harmed.
+        sup, dead, held, generation, calls = make_sup(
+            "survivor")
+        late = spawn()
+        serving = spawn()
+        promoted = _Child(proc=serving, token="")
+        hook["late"] = (entry(late),)
+        sup._lock.script = script(
+            sup, promote=promoted)
+        assert sup._restart(dead, generation) is False
+        assert not sup._recovery_blocked_by_survivor
+        assert serving.poll() is None, (
+            "restart spawn-failure confirm harmed "
+            "the promoted serving child")
+        assert late.poll() is None
+        assert innocent.poll() is None
+
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to
+        # swallow.
+        sup, dead, held, generation, calls = make_sup(
+            "survivor")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        verdict_failures[held.proc.pid] = [
+            _ConfirmKill(
+                "injected confirm interruption"), 1]
+        sup._lock.script = script(sup)
+        with pytest.raises(_ConfirmKill):
+            sup._restart(dead, generation)
+        verdict_failures.clear()
+        assert not sup._recovery_blocked_by_survivor
+        assert late.poll() is None
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        verdict_failures.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception), sup._lock:
+                sup._child = None
+                sup._survivors = []
+                sup._spawning_child = None
+                sup._monitor = None
+                sup._state = SupervisorState.STOPPED
+                sup._recovery_blocked_by_survivor = False
+            with contextlib.suppress(Exception):
+                sup.stop()

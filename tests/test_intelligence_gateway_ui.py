@@ -348,6 +348,6 @@ def test_ui_adapter_and_host_card_present_no_new_entry():
     assert 'st.tab==="tasks"||st.tab==="memory")frag.appendChild(intelBody())' \
         in html
     # 菜单不变：工作页 tab 清单仍为六项，无智能一级入口
-    assert ('[["tasks","任务"],["calendar","日历"],["routines","定时任务"],'
+    assert ('[["tasks","任务"],["calendar","日历"],["routines","例行"],'
             '["memory","记忆"],["knowledge","知识"],["files","文件与成果"]]'
             ) in html

@@ -59,6 +59,7 @@ class DesktopController:
         self._holder: Optional[str] = None
         self._paused = False
         self._pause_reason = ""
+        self._pause_origin = ""
         self._clock = clock
         # Latest issued click observation {epoch, sha256, issued_at};
         # only this epoch may authorise a coordinate click.
@@ -93,15 +94,58 @@ class DesktopController:
         return self._holder
 
     # ---- pause semantics (explicit resume only; no auto-resume path exists) ----
-    def pause(self, reason: str = "manual"):
-        self._paused, self._pause_reason = True, reason
+    #: Pause origins a remote/bot resume may NOT clear.  "owner" /
+    #: "takeover" (the owner stepped in) and "safety" (captcha /
+    #: login wall / verification failure) need an explicit owner
+    #: resume; "physical" (local physical stop) cannot be cleared
+    #: remotely at all -- only clear_physical_pause(), which no
+    #: gateway/chat surface exposes.
+    _STICKY_ORIGINS = frozenset({"owner", "takeover", "safety"})
+    _PHYSICAL_ORIGIN = "physical"
 
-    def resume(self):
-        self._paused, self._pause_reason = False, ""  # ONLY explicit call clears pause
+    def pause(self, reason: str = "manual", origin: str = "manual"):
+        # A sticky/physical pause is never downgraded by a later
+        # weaker pause call.
+        new_origin = str(origin or "manual").strip().lower()
+        if self._paused and self._pause_origin == self._PHYSICAL_ORIGIN:
+            return
+        if (self._paused and self._pause_origin in self._STICKY_ORIGINS
+                and new_origin not in self._STICKY_ORIGINS
+                and new_origin != self._PHYSICAL_ORIGIN):
+            return
+        self._paused, self._pause_reason = True, reason
+        self._pause_origin = new_origin
+
+    def resume(self, *, by_owner: bool = False):
+        if not self._paused:
+            return
+        if self._pause_origin == self._PHYSICAL_ORIGIN:
+            raise DesktopPausedError(
+                "physical pause cannot be cleared remotely; "
+                "local clear_physical_pause() required")
+        if self._pause_origin in self._STICKY_ORIGINS and not by_owner:
+            raise DesktopPausedError(
+                f"paused ({self._pause_origin}: {self._pause_reason}); "
+                "explicit owner resume required")
+        self._paused, self._pause_reason, self._pause_origin = False, "", ""
+
+    def clear_physical_pause(self):
+        """Local-only clear for a physical pause.  Deliberately not
+        wired to any gateway/chat/tool surface."""
+        if self._pause_origin == self._PHYSICAL_ORIGIN:
+            self._paused, self._pause_reason, self._pause_origin = False, "", ""
 
     @property
     def paused(self):
         return self._paused
+
+    @property
+    def pause_origin(self):
+        return self._pause_origin if self._paused else ""
+
+    @property
+    def pause_reason(self):
+        return self._pause_reason if self._paused else ""
 
     # ---- internals ----
     def _gate(self, kind, params):
@@ -138,7 +182,7 @@ class DesktopController:
 
     def _fail_verify(self, kind, params, msg):
         self._log(kind, params, False, False, msg)
-        self.pause(f"verification_failed: {msg}")
+        self.pause(f"verification_failed: {msg}", origin="safety")
         raise VerificationFailedError(msg)
 
     def _done(self, kind, params, detail=None):
@@ -345,7 +389,7 @@ class DesktopController:
         try:
             guard.check_url(url)
         except BlockedError as e:
-            self.pause(e.reason)
+            self.pause(e.reason, origin="safety")
             self._log("browser_navigate", p, False, False, e.reason)
             raise
         self._browser.navigate(url)
@@ -353,7 +397,7 @@ class DesktopController:
         try:
             guard.check_page_state(st)
         except BlockedError as e:
-            self.pause(e.reason)
+            self.pause(e.reason, origin="safety")
             self._log("browser_navigate", p, False, False, e.reason)
             raise
         if st.get("url") != url:

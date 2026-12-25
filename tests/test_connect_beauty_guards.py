@@ -37,7 +37,7 @@ def test_key_three_steps_first_one_screen():
     assert "获取可用模型" in actions and "jc-connect-go" in actions
     assert "添加供应商\"" not in PANEL
     go = rule(".jc-connect-go")
-    assert "flex:1" in go and "min-height:48px" in go
+    assert "flex:1" in go and "min-height:var(--ctl-modal)" in go
 
 
 def test_subscription_name_and_dot_only_one_note():

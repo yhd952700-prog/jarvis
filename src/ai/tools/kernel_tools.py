@@ -2431,14 +2431,20 @@ def make_tools(
         sid = str(session_id or kwargs.get('session') or '')
         try:
             if act == 'start':
-                sess = svc.start_session(bot_key=str(bot_key or kwargs.get('bot') or ''),
-                                         actor=principal, owner_account_id=principal)
+                sess = svc.start_session(
+                    bot_key=str(bot_key or kwargs.get('bot') or ''),
+                    actor=principal, owner_account_id=principal,
+                    space_id=str(kwargs.get('space_id') or ''),
+                    company_id=str(kwargs.get('company_id') or ''))
                 return _serialize({'status': 'ok', 'session': sess})
             if not sid:
                 return _serialize({'status': 'failed', 'error': '需要 session_id（先 action=start 发起会话）。'})
             if act == 'execute':
-                return _serialize(svc.execute(sid, str(kind or ''), dict(params or {}),
-                                              approval_id=str(approval_id or '')))
+                return _serialize(svc.execute(
+                    sid, str(kind or ''), dict(params or {}),
+                    approval_id=str(approval_id or ''),
+                    space_id=str(kwargs.get('space_id') or ''),
+                    bot_key=str(bot_key or '')))
             if act == 'pause':
                 return _serialize({'status': 'ok', 'session': svc.pause_session(sid)})
             if act == 'resume':
@@ -2470,7 +2476,7 @@ def make_tools(
                          'action=execute 执行一步动作（kind 如 mouse_move/mouse_click/key_text/browser_navigate，params 为动作参数；'
                          'mouse_click 前必须先 kind=screenshot 观察，params 带 expected_observation={epoch,sha256} 取自截图结果，'
                          '屏幕已变/观察过期会被拒绝、须重新观察再申请）；'
-                         '必批类动作（点击/浏览器动作）会先在既有待批面建单并返回 pending_approval+approval_id，未批不执行，'
+                         '必批类动作（点击/键盘输入/浏览器动作）会先在既有待批面建单并返回 pending_approval+approval_id，未批不执行，'
                          '机主批准后带 approval_id 再调 execute 执行一次；action=pause 暂停（不会自动恢复）、resume 显式恢复、close 关闭会话。'),
             capability='desktop_control.control',
             schema={'type': 'object', 'properties': {
@@ -2480,6 +2486,8 @@ def make_tools(
                 'params': {'type': 'object'},
                 'approval_id': {'type': 'string', 'default': ''},
                 'bot_key': {'type': 'string', 'default': ''},
+                'space_id': {'type': 'string', 'default': ''},
+                'company_id': {'type': 'string', 'default': ''},
             }, 'required': ['action']},
             fn=control_desktop,
             risk='HIGH',

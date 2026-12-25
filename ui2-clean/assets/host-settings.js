@@ -214,6 +214,7 @@ var settingsBridge={
  onSimple:function(act){
   if(act==="search"&&window.jcGlobalSearch)jcGlobalSearch();
   else if(act==="notify"&&window.jcOpenNotify)jcOpenNotify();
+  else if(act==="approvals"&&window.JarvisClean&&JarvisClean.ownerSummary&&JarvisClean.ownerSummary.openApprovals)JarvisClean.ownerSummary.openApprovals();
   else if(act==="point-open")window.pointChatOpen();
   else if(act==="export")window.setExport();
   else if(act==="clear-local")window.setClearLocal();

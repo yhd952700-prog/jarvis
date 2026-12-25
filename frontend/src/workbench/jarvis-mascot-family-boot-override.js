@@ -65,6 +65,9 @@
       style = document.createElement("style");
       style.id = "jarvis-mascot-boot-style";
       style.textContent = `
+        /* --jm-* 启动屏专用命名空间登记（design-system P2-12）：
+           只在 #jarvis-boot.jm-boot 内定义/使用，不进全局令牌层，
+           与工作台 --amber 等令牌互不覆盖；跳过键高 44px。 */
         #jarvis-boot.jm-boot {
           --jm-gold:#e9c98a; --jm-gold-soft:#b89055; --jm-green:#65c79a;
           --jm-ink:#f8f4e9; --jm-muted:rgba(238,235,220,.68);
@@ -154,6 +157,7 @@
           cursor:pointer;backdrop-filter:blur(12px)
         }
         #jarvis-boot.jm-boot .jm-skip:hover{background:rgba(255,255,255,.12);border-color:rgba(233,201,138,.5)}
+        #jarvis-boot.jm-boot .jm-skip:focus-visible{outline:2px solid var(--jm-gold);outline-offset:2px}
         @keyframes jm-brand-in{to{opacity:1;transform:translateY(0) scale(1)}}
         @keyframes jm-fade-in{to{opacity:1}}
         @keyframes jm-fade-up{to{opacity:1;transform:translateY(0)}}

@@ -90,6 +90,10 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         self._approval_tier = approval_tier
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._consumed_approvals: set = set()
+        # In-flight reservations: verify reserves atomically so two
+        # concurrent callers with one approval_id cannot both run;
+        # released only when vault resolution fails before consume.
+        self._reserved_approvals: set = set()
         self._guard = threading.RLock()
 
     # -- state ---------------------------------------------------------
@@ -247,6 +251,7 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         injected = {}
         if names:
             if self._secret_provider is None:
+                self._release_reservation(str(approval_id))
                 raise TerminalBlockedError(
                     "vault_unavailable: secret injection requested but no "
                     "vault provider is wired; command not executed")
@@ -254,6 +259,7 @@ class BotTerminalService(WorkflowStoreLazyMixin):
                 provided = self._secret_provider(
                     sess["space_id"], names, bot_key=sess["bot_key"])
             except PermissionError as exc:
+                self._release_reservation(str(approval_id))
                 raise TerminalBlockedError(str(exc)) from exc
             if hasattr(provided, "env"):
                 lease = provided
@@ -264,11 +270,13 @@ class BotTerminalService(WorkflowStoreLazyMixin):
             if set(injected) != set(names):
                 if lease is not None:
                     lease.close()
+                self._release_reservation(str(approval_id))
                 raise TerminalBlockedError(
                     "vault_unavailable: secret provider returned incomplete "
                     "injection; command not executed")
         with self._guard:
             self._consumed_approvals.add(str(approval_id))
+            self._reserved_approvals.discard(str(approval_id))
             sess["pending"].pop(str(approval_id), None)
         try:
             if self._runner is not None:
@@ -315,7 +323,9 @@ class BotTerminalService(WorkflowStoreLazyMixin):
             owner_account_id=sess["owner_account_id"],
             timeout_seconds=self._approval_timeout,
             kind=APPROVAL_KIND, ref_id=sess["session_id"],
-            proposer=sess["bot_key"], action_text=operation)
+            proposer=sess["bot_key"], action_text=operation,
+            space_id=sess.get("space_id", ""),
+            agent_id=sess.get("bot_key", ""))
         aid = str(approval["approval_id"])
         with self._guard:
             sess["pending"][aid] = digest
@@ -328,24 +338,45 @@ class BotTerminalService(WorkflowStoreLazyMixin):
                 "timeout_seconds": timeout,
                 "message": "已在既有待批面建单，机主批准后凭 approval_id 执行一次；未批不执行。"}
 
+    def _release_reservation(self, approval_id: str) -> None:
+        with self._guard:
+            self._reserved_approvals.discard(approval_id)
+
     def _verify_approved(self, sess, approval_id: str, digest: str) -> None:
         store = self._store()
         if store is None:
             raise TerminalBlockedError("审批面未接通，命令不执行（fail-closed）")
-        if approval_id in self._consumed_approvals:
-            raise TerminalBlockedError("approval_already_consumed：批准已用过，不重复执行")
-        if sess["pending"].get(approval_id) != digest:
-            raise TerminalBlockedError(
-                "approval_not_for_this_command：批准与本会话/本命令不匹配，不执行")
-        approval = store.get_approval(approval_id)
-        if approval is None:
-            raise TerminalBlockedError("approval_not_found：批准单不存在，不执行")
-        if str(approval.get("kind") or "") != APPROVAL_KIND or \
-                str(approval.get("ref_id") or "") != sess["session_id"]:
-            raise TerminalBlockedError("approval_not_for_this_session，不执行")
-        if str(approval.get("status") or "") != "approved":
-            raise TerminalBlockedError(
-                f"approval_not_approved:{approval.get('status')}，未批不执行")
+        # Reserve atomically with the consumed check: a concurrent
+        # second caller with the same approval_id is refused here,
+        # not after both have executed.
+        with self._guard:
+            if approval_id in self._consumed_approvals or \
+                    approval_id in self._reserved_approvals:
+                raise TerminalBlockedError(
+                    "approval_already_consumed：批准已用过，不重复执行")
+            self._reserved_approvals.add(approval_id)
+        try:
+            if sess["pending"].get(approval_id) != digest:
+                raise TerminalBlockedError(
+                    "approval_not_for_this_command：批准与本会话/本命令不匹配，不执行")
+            approval = store.get_approval(approval_id)
+            if approval is None:
+                raise TerminalBlockedError("approval_not_found：批准单不存在，不执行")
+            if str(approval.get("kind") or "") != APPROVAL_KIND or \
+                    str(approval.get("ref_id") or "") != sess["session_id"]:
+                raise TerminalBlockedError("approval_not_for_this_session，不执行")
+            approval_space = str(approval.get("space_id") or "")
+            if approval_space and approval_space != sess.get("space_id", ""):
+                raise TerminalBlockedError("approval_cross_space，不执行")
+            if str(approval.get("status") or "") != "approved":
+                raise TerminalBlockedError(
+                    f"approval_not_approved:{approval.get('status')}，未批不执行")
+            expires_at = approval.get("expires_at")
+            if expires_at is not None and float(expires_at) <= time.time():
+                raise TerminalBlockedError("approval_expired：批准已过期，不执行")
+        except Exception:
+            self._release_reservation(approval_id)
+            raise
 
 
 def _make_default_terminal_service() -> BotTerminalService:

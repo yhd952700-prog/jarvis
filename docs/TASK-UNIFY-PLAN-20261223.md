@@ -77,3 +77,35 @@ test_task_authority_b08.py）。
 
 - 第二期删被淘汰团队库表、第五期删 legacy 数据面、第六期删旧文件本体：
   均为破坏性数据动作，执行前逐项报批（方案已批，删数据单独批）。
+
+## 残留盘点（2026-12-24，integration b120aafa0 实盘）
+
+只读对账入口：`src/gateway/task_unify_residual.py::residual_report`
+（五节 + alarms + structural_gaps；mode=ro，缺失不建库）。
+1. 空间墙仍双存：写先落 company_space.db space_records(kind=space_task)
+   JSON（spaces/adapter.py add/update/delete_task），网关再
+   sync_view_task 同步台账 source=space_wall（失败只记日志）；
+   墙读面仍读 space_records，GET 空间时全量幂等补同步。删空间不删
+   台账 space_wall 行（孤儿来源，对账报警）。第三期未动。
+2. goal 仍双存且冲突 goal 胜：jarvis_goals.json 存全实体（state/
+   tasks/artifacts/owner/space），sync_goal 全量覆盖台账，仅
+   human_hold 与无 priority 时台账保留。第四期「冲突台账胜」未动。
+3. legacy：spaces.db 写面已无生产调用（adapter 恒只读、未回填
+   409 legacy_space_read_only），首次触达自动 migrate_legacy_spaces
+   回填权威 Space+legacy_space_map；但 src/spaces/store.py 写语句
+   本体仍在，legacy 读面仍在，无调用观察计数。第五期删面未动。
+4. 草稿确认仍经小队中转：POST /v1/connections/gmail/drafts/{id}/
+   confirm -> TeamStore.create_task（team_tasks.db），再由团队视图
+   同步台账；task_drafts 无 task_id 引用列，confirmed 无法对账；
+   WhatsApp 草稿只有列表面、无确认面。第五期直建台账未动。
+5. 队列：local_jobs 无 task_id 列（只有 space_id/priority，引用靠
+   payload 的 task_id/goal_id/routine_id）；routine_runs 以 run_id
+   作台账 task_id 同步（source=routine）但表内无 task_id 列；
+   终态对账/孤儿报警此前不存在，现由 residual_report 覆盖
+   （payload 引用孤儿、routine run 缺失/孤儿/状态不一致）。
+
+待 Hughes 批（破坏性，未执行）：第三期删 space_records 任务墙写
+路径与存量记录、第四期 goals_json 降执行句柄（数据面收缩）、
+第五期删 legacy 只读面+spaces.db 本体与 store.py 写本体、草稿
+确认改直建台账（行为变更+存量 confirmed 处置）、local_jobs 加
+task_id 列（schema 迁移）、第六期旧文件本体清除。

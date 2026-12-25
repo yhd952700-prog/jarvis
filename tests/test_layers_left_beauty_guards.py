@@ -49,7 +49,7 @@ def test_apps_pop_icons_row_height_selected_shallow():
     assert "background:var(--surface-selected)" in rule(
         ".apps-pop button.on,.apps-pop button:focus-visible")
     ico = rule(".apps-pop-ico svg")
-    assert "width:22px" in ico and "height:22px" in ico
+    assert "width:var(--ico-lg)" in ico and "height:var(--ico-lg)" in ico  # --ico-lg=24px
     # 宿主传当前视图，选中态是真状态不是装饰
     assert "mountAppsPop(appsPop,{current:mob?" in INDEX
 
@@ -62,7 +62,7 @@ def test_notify_empty_centered_and_panel_wider():
     assert "align-items:center" in empty
     assert "justify-content:center" in empty
     assert "text-align:center" in empty
-    assert "width:min(340px" in rule(".jc-npanel")
+    assert "width:min(var(--win-md),calc(100vw - 28px))" in rule(".jc-npanel")  # --win-md=560px
 
 
 def test_space_menu_visible_feedback():
@@ -75,7 +75,7 @@ def test_space_menu_visible_feedback():
         'aria-expanded="false"' in INDEX
     # 选中项浅底仍在
     assert ".jc-space-item:hover,.jc-space-item.on{" \
-        "background:var(--surface-selected-strong)}" in CSS
+        "background:var(--surface-selected)}" in CSS
 
 
 def test_owner_summary_offline_one_line_and_appr_anchored():
@@ -106,7 +106,7 @@ def test_top_bottom_bars_equal_size():
     assert "width:24px" in foot_img and "height:24px" in foot_img
     foot_svg = rule(".side-foot .jc-bell svg,.side-foot .apps-grid svg,"
                     ".ph-foot .jc-bell svg,.ph-foot .apps-grid svg")
-    assert "width:24px" in foot_svg and "height:24px" in foot_svg
+    assert "width:var(--ico-lg)" in foot_svg and "height:var(--ico-lg)" in foot_svg  # =24px
 
 
 def test_terminal_entry_and_search_routing_honest():

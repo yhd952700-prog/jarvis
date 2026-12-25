@@ -265,10 +265,10 @@ function ProfileView({ bridge, data, onEdit }: {
   const col = c.collaboration;
   const peerTxt = (col.peer_agent_ids || []).map((id: string) => {
     const p = bridge.peers.find((x) => x.id === id);
-    return p ? p.name : "已不在当前名单:" + String(id).slice(0, 13) + "…";
+    return p ? p.name : "已不在当前名单：" + String(id).slice(0, 13) + "…";
   }).join("、");
   const colTxt = col.mode === "none" ? "不协作"
-    : col.mode === "selected" ? "只与指定员工协作" + (peerTxt ? ":" + peerTxt : "(未指定)")
+    : col.mode === "selected" ? "只与指定员工协作" + (peerTxt ? "：" + peerTxt : "（未指定）")
     : "同空间员工可协作";
   const ntf = col.notifications || {};
   const ntfTxt = ([["completed", "任务完成"], ["blocked", "受阻"], ["approval", "待审批"],
@@ -294,14 +294,14 @@ function ProfileView({ bridge, data, onEdit }: {
     <div className="jc-profile">
       <button type="button" className="modal-close" aria-label="关闭"
         onClick={() => bridge.onClose()}>×</button>
-      <div style={{ textAlign: "center", padding: "var(--sp-2) 0 var(--spx-2)" }}>
-        <div className="jc-profile-av" style={{ width: 92, height: 92, margin: "0 auto" }}>
+      <div className="jc-profile-head">
+        <div className="jc-profile-av">
           <img loading="lazy" decoding="async" src={data.avatarSrc} alt={data.avatarAlt} />
         </div>
-        <h3 style={{ margin: "var(--sp-3) 0 var(--spx-2)" }}>{data.name}</h3>
-        <p style={{ color: "var(--ink2)", margin: 0 }}>{data.desc || data.role}</p>
+        <h3 className="jc-profile-name">{data.name}</h3>
+        <p className="jc-profile-desc">{data.desc || data.role}</p>
       </div>
-      <div className="set-card" style={{ marginTop: "var(--sp-4)" }}>
+      <div className="set-card jc-profile-card">
         <Row k="生日" v={data.birthday || "—"} />
         <Row k="性格" v={pers} />
         <Row k="职责" v={data.desc || data.role || "—"} />
@@ -312,7 +312,7 @@ function ProfileView({ bridge, data, onEdit }: {
         <Row k="模型" v={data.model || "继承全局默认"} />
         <Row k="用量" v="见设置 · 用量" />
       </div>
-      <p className="sub" style={{ margin: "var(--sp-3) 0 var(--sp-1)" }}>高级配置来源：{data.configSource}</p>
+      <p className="sub jc-profile-src">高级配置来源：{data.configSource}</p>
       <Group n={1} title="1 身份组织">
         <Row k="身份" v={roleLbl} />
         <Row k="岗位" v={data.role || roleLbl} />
@@ -329,9 +329,9 @@ function ProfileView({ bridge, data, onEdit }: {
         <Row k="记忆开关" v={memTxt} />
       </Group>
       <Group n={3} title="3 技能与应用">
-        <Row k="Skills" v={off.length ? "已关闭:" + off.join("、") : "全部可用"} />
+        <Row k="技能" v={off.length ? "已关闭：" + off.join("、") : "全部可用"} />
         <Row k="连接应用" v={(c.skills_tools.disabled_apps || []).length
-          ? "已关闭:" + (c.skills_tools.disabled_apps || []).join("、") : "全部默认可用"} />
+          ? "已关闭：" + (c.skills_tools.disabled_apps || []).join("、") : "全部默认可用"} />
         <Row k="插件 / 扩展" v={"插件 " + onOff(c.skills_tools.plugins_enabled) +
           " · 扩展 " + onOff(c.skills_tools.mcp_enabled)} />
         <Row k="工具" v={catTxt} />
@@ -353,7 +353,7 @@ function ProfileView({ bridge, data, onEdit }: {
       </Group>
       <Group n={7} title="7 记忆精选">
         {!bridge.live
-          ? <p className="sub">原型模式未连接后端，精选记忆不显示假数据。</p>
+          ? <p className="sub">还没连接后端，精选记忆连接后在这里显示，不显示假数据。</p>
           : !sections && !sectionsErr
             ? <LoadingSkeleton label="正在读取…" rows={2} />
             : (
@@ -363,10 +363,12 @@ function ProfileView({ bridge, data, onEdit }: {
                 {sections && sections.curated.length
                   ? sections.curated.map((t) => (
                     <div className="set-line" key={t}><div><span>{t}</span></div>
-                      <button type="button" className="chip" disabled={curBusy}
+                      <button type="button" className="chip chip-danger" disabled={curBusy}
                         onClick={() => void curatedAct(() => bridge.removeCurated(t))}>删除</button>
                     </div>))
-                  : sections && !sections.curatedError && <EmptyState text="暂无精选记忆。" />}
+                  : sections && !sections.curatedError && (
+                    <EmptyState title="暂无精选记忆"
+                      text="在下面记一条，之后会一直带着。" />)}
                 <label>新增精选记忆
                   <input value={curInput} placeholder="记一条精选记忆（有界，超限拒绝）"
                     onChange={(e) => setCurInput(e.target.value)} />
@@ -384,13 +386,14 @@ function ProfileView({ bridge, data, onEdit }: {
       ) : (
         <p className="sub">员工管理需连接后端后使用，演示模式不显示假入口。</p>
       )}
-      <details className="jc-adv"><summary>危险操作</summary>
-        <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <button type="button" className="chip" onClick={() => bridge.onArchive()}>归档</button>
-          <button type="button" className="chip" style={{ color: "var(--comp-danger)" }}
-            onClick={() => bridge.onDelete()}>删除</button>
+      <div className="danger-zone">
+        <div className="dz-title">危险操作</div>
+        <div className="dz-note">归档保留记录、可恢复查看；删除会移除该员工及其聊天记录，操作前会再次确认。</div>
+        <div className="dz-btns">
+          <button type="button" onClick={() => bridge.onArchive()}>归档员工</button>
+          <button type="button" onClick={() => bridge.onDelete()}>删除员工</button>
         </div>
-      </details>
+      </div>
       <div className="modal-foot">
         <button type="button" className="btn-g"
           onClick={() => bridge.onClose()}>关闭</button>
@@ -575,7 +578,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           </button>
         ))}
       </div>
-      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", flexWrap: "wrap" }}>
+      <div className="jc-avatar-row">
         {f.customAvatar ? (
           <>
             <img className="jc-avatar-preview" src={f.customAvatar}
@@ -584,10 +587,10 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           </>
         ) : null}
         {bridge.onUploadAvatar ? (
-          <label className="chip" style={{ cursor: "pointer" }}>
+          <label className="chip jc-upload-chip">
             上传自定义头像
             <input type="file" accept="image/png,image/jpeg,image/webp"
-              aria-label="上传自定义头像" style={{ display: "none" }}
+              aria-label="上传自定义头像" className="jc-file-hidden"
               onChange={(ev) => {
                 const file = ev.target.files && ev.target.files[0];
                 ev.target.value = "";
@@ -655,7 +658,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           </label>
           {f.companyId === "__new" && (
             <input id="fCompanyNew" placeholder="新空间名称" value={f.companyNewName}
-              style={{ marginTop: "var(--sp-2)" }}
+              className="jc-field-gap"
               onChange={(e) => set({ companyNewName: e.target.value })} />
           )}
           <details className="adv dept-opt" id="fDeptWrap">
@@ -713,8 +716,8 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
         </>)}
         {sub(2, "技能与应用", <>
           <label>技能</label>
-          <div className="field-hint" style={{ fontSize: "var(--fs-14)", color: "var(--ink)" }}>全部技能默认可用。</div>
-          <details className="adv" style={{ marginTop: "var(--sp-2)" }}>
+          <div className="field-hint jc-field-strong">全部技能默认可用。</div>
+          <details className="adv jc-field-gap">
             <summary>关闭个别技能（可选）</summary>
             <div className="skill-chips">
               {bridge.allSkills.map((sk) => (

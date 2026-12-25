@@ -106,7 +106,7 @@ def test_create_and_leader_bridges_use_staged_flow_not_direct():
 
 def test_modal_island_staged_kinds_snapshot_only():
     assert '"staged-confirm"' in MODAL and '"staged-result"' in MODAL
-    assert "暂存技能" in MODAL and "暂存定时任务" in MODAL
+    assert "暂存技能" in MODAL and "暂存例行" in MODAL
     assert "取消并丢弃草稿" in MODAL
     assert "待审" in MODAL and "Webhook 密钥" in MODAL
     for src in (MODAL, SESSION, SKILLS, CREATE):

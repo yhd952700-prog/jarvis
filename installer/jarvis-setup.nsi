@@ -2704,6 +2704,25 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\SIMetrix Technologies\SIMetrix800"
     StrCpy $R0 1
   ${EndIf}
+  ; 化学结构与分子建模软件数据根精确同拒
+  ; （第二百八十六批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R4\OpenChemistry\Avogadro（Avogadro 用户
+  ; 插件与数据）、$PROFILE\chemaxon
+  ; （MarvinSketch 配置、模板与同源基团定义）、
+  ; $R7\PerkinElmerInformatics（ChemDraw Items
+  ; 偏好、模板、昵称与热键）与
+  ; $R4\UCSF\ChimeraX（ChimeraX 偏好、历史与
+  ; 用户束）本身三面零覆盖——卸载 RMDir /r 连带
+  ; 删插件、模板、偏好、昵称与束，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R4\OpenChemistry\Avogadro"
+  ${OrIf} ${DIR} == "$PROFILE\chemaxon"
+  ${OrIf} ${DIR} == "$R7\PerkinElmerInformatics"
+  ${OrIf} ${DIR} == "$R4\UCSF\ChimeraX"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

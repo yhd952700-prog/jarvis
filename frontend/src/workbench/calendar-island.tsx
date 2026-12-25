@@ -62,32 +62,32 @@ function CalendarControls({ snap, bridge }:
   const v = (k: string) => vals[k] ?? "";
   const set = (k: string, value: string) => setVals({ ...vals, [k]: value });
   const inp = (k: string, ph: string, type?: string) => (
-    <input className="set-sel" style={{ maxWidth: 220, minHeight: 44 }}
+    <input className="set-sel jc-mw220 jc-ctl-h"
       type={type || "text"} aria-label={ph} placeholder={ph} value={v(k)}
       onChange={(e) => set(k, e.target.value)} />
   );
   const rows = (list: CalendarRow[] | undefined, empty: string,
     acts: (r: CalendarRow) => React.ReactNode) => (
     list && list.length ? list.map((r) => (
-      <div className="set-row" key={r.id + r.label} style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap" key={r.id + r.label}>
         <div className="tx"><b>{r.label}</b><small>{r.sub}</small></div>
         {acts(r)}
       </div>
-    )) : <p className="sub">{empty}</p>
+    )) : <div className="jc-empty-line">{empty}</div>
   );
   if (!snap.live)
     return (
       <p className="sub">
-        演示模式：日程与会议连接后端后在这里新建、导入与整理，不显示假日程。
+        还没连接后端：日程与会议连接后在这里新建、导入与整理，不显示假日程。
       </p>
     );
   return (
     <>
       {snap.msg && <p className="sub" role="status">{snap.msg}</p>}
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx"><b>新建日程</b>
           <small>保存到本机日历；与已有日程撞时间时后端会如实提示冲突</small></div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="jc-inline-acts">
           {inp("title", "日程标题")}
           {inp("start", "开始时间", "datetime-local")}
           {inp("end", "结束时间（可空）", "datetime-local")}
@@ -99,16 +99,16 @@ function CalendarControls({ snap, bridge }:
           </button>
         </span>
       </div>
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
         <div className="tx"><b>日程导入导出</b>
           <small>导出 .ics 文件；导入 .ics 把外部日程并入本机日历</small></div>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        <span className="jc-inline-acts">
           <button className="chip" onClick={() => bridge.onAct("calExport")}>
             导出 .ics
           </button>
-          <label className="chip" style={{ cursor: "pointer" }}>
+          <label className="chip jc-file-chip">
             导入 .ics
-            <input type="file" accept=".ics" style={{ display: "none" }}
+            <input type="file" accept=".ics" className="jc-hidden-input"
               onChange={(e) => {
                 bridge.onImportIcs(e.target.files && e.target.files[0]);
                 e.target.value = "";
@@ -121,13 +121,13 @@ function CalendarControls({ snap, bridge }:
       </div>
       <details className="adv-group">
         <summary>从 CalDAV 服务同步</summary>
-        <div className="set-row" style={{ flexWrap: "wrap" }}>
+        <div className="set-row jc-wrap">
           <div className="tx"><b>CalDAV 同步</b>
             <small>密码只用于本次连接拉取日程，不存储、不回显</small></div>
-          <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <span className="jc-inline-acts">
             {inp("davUrl", "CalDAV 地址")}
             {inp("davUser", "用户名")}
-            <input className="set-sel" style={{ maxWidth: 200, minHeight: 44 }}
+            <input className="set-sel jc-mw200 jc-ctl-h"
               type="password" autoComplete="off" aria-label="CalDAV 密码（只用本次）"
               placeholder="密码（只用本次）" value={v("davPw")}
               onChange={(e) => set("davPw", e.target.value)} />
@@ -142,36 +142,37 @@ function CalendarControls({ snap, bridge }:
           </span>
         </div>
       </details>
-      <div className="k">本机日程</div>
+      <h3 className="jc-sec-h">本机日程</h3>
       {rows(snap.calEvents, "暂无日程（后端真列表为空）。", (r) => (
         confirm === "del:" + r.id ? (
           <>
-            <button className="chip"
+            <button className="chip chip-danger"
               onClick={() => { setConfirm(""); bridge.onAct("calDelete", r.id); }}>
               确认删除
             </button>
             <button className="chip" onClick={() => setConfirm("")}>取消</button>
           </>
         ) : (
-          <button className="chip" onClick={() => setConfirm("del:" + r.id)}>
+          <button className="chip chip-danger"
+            onClick={() => setConfirm("del:" + r.id)}>
             删除
           </button>
         )
       ))}
       {!!(snap.due && snap.due.length) && (
         <>
-          <div className="k">未来 24 小时到期</div>
+          <h3 className="jc-sec-h">未来 24 小时到期</h3>
           {rows(snap.due, "", () => null)}
         </>
       )}
-      <div className="k">会议</div>
+      <h3 className="jc-sec-h">会议</h3>
       <p className="sub">
-        会议从本机日历识别（含 Meet/Teams/Zoom 链接）；Bot 不进会，
+        会议从本机日历识别（含 Meet/Teams/Zoom 链接）；员工不进会，
         会后整理依据你提交的记录，不伪造参会。
         {snap.platforms ? " 平台限制：" + snap.platforms : ""}
       </p>
-      <div className="set-row" style={{ flexWrap: "wrap" }}>
-        <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+      <div className="set-row jc-wrap">
+        <span className="jc-inline-acts">
           <button className="chip" onClick={() => bridge.onAct("meetUpcoming")}>
             查即将开始的会议
           </button>
@@ -199,27 +200,27 @@ function CalendarControls({ snap, bridge }:
       ))}
       {!!(snap.upcoming && snap.upcoming.length) && (
         <>
-          <div className="k">即将开始</div>
+          <h3 className="jc-sec-h">即将开始</h3>
           {rows(snap.upcoming, "", () => null)}
         </>
       )}
       {snap.googleNote && <p className="sub" role="status">{snap.googleNote}</p>}
       {!!(snap.google && snap.google.length) && (
         <>
-          <div className="k">Google 日历会议</div>
+          <h3 className="jc-sec-h">Google 日历会议</h3>
           {rows(snap.google, "", () => null)}
         </>
       )}
       {v("wrapFor") && (
-        <div className="set-row" style={{ flexWrap: "wrap" }}>
+        <div className="set-row jc-wrap">
           <div className="tx"><b>会后整理</b>
             <small>决策每行一条；跟进每行「标题」或「标题|负责人」，会建成真实小队任务</small></div>
-          <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            <textarea className="set-sel" style={{ maxWidth: 300, minHeight: 44 }}
+          <span className="jc-inline-acts">
+            <textarea className="set-sel jc-mw300 jc-ctl-h"
               aria-label="决策，每行一条" placeholder="决策，每行一条"
               value={v("decisions")}
               onChange={(e) => set("decisions", e.target.value)} />
-            <textarea className="set-sel" style={{ maxWidth: 300, minHeight: 44 }}
+            <textarea className="set-sel jc-mw300 jc-ctl-h"
               aria-label="跟进任务，每行一条" placeholder="跟进，每行一条"
               value={v("followUps")}
               onChange={(e) => set("followUps", e.target.value)} />
@@ -234,10 +235,7 @@ function CalendarControls({ snap, bridge }:
         </div>
       )}
       {snap.detail && (
-        <pre className="sub" style={{
-          whiteSpace: "pre-wrap", wordBreak: "break-word",
-          maxHeight: 320, overflow: "auto",
-        }}>{snap.detail}</pre>
+        <pre className="sub jc-pre-scroll">{snap.detail}</pre>
       )}
     </>
   );
@@ -251,7 +249,7 @@ function CalendarView({ snap, bridge }:
       <p className="sub">
         {snap.live
           ? "例行下次执行、任务创建与待审批到期，一图看清（后端数据）。"
-          : "演示模式：只显示本机演示例行与任务，不显示假审批。"}
+          : "还没连接后端：只显示本机例行与任务，不显示假审批。"}
       </p>
       {snap.err ? <p className="sub" role="alert">{snap.err}</p> : null}
       <FullCalendar

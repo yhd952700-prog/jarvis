@@ -49,6 +49,25 @@ _REF_RE = re.compile(r"^@[\w.-]+:e\d+$")
 _TIMEOUT_S = 30.0
 
 
+def _forbidden_param_keys(params: Any) -> set:
+    """Forbidden keys normalised (case/space/dashes: "--force",
+    " force ") and searched recursively -- a nested
+    {"opts": {"clipboard": ...}} is still the forbidden surface."""
+    found = set()
+    stack: list = [params]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                normalized = str(key).strip().lower().lstrip("-")
+                if normalized in FORBIDDEN_PARAMS:
+                    found.add(normalized)
+                stack.append(value)
+        elif isinstance(node, (list, tuple)):
+            stack.extend(node)
+    return found
+
+
 def _bundled_candidates() -> list:
     """随包 agent-desktop 候选（程序根 runtime-agent-desktop/，钉版校验）。"""
     from pathlib import Path
@@ -108,7 +127,11 @@ class AgentDesktopBackend:
         """跑一条白名单 CLI 命令，解析 JSON stdout；超时杀进程如实失败。"""
         binary = self._require_binary()
         argv: List[str] = [binary, *args, "--session", self._session]
-        if any(a in ("--headed", "--mcp", "clipboard", "sandbox") for a in argv):
+        if any(str(a).strip().lower() in (
+                "--headed", "--mcp", "--clipboard", "--sandbox",
+                "--eval", "--force", "--script",
+                "clipboard", "sandbox", "mcp", "eval", "script")
+               for a in argv):
             raise AutomationError("forbidden_surface", "永禁面不许进入 CLI 参数")
         if self._runner is not None:
             proc = self._runner(argv, input=stdin_text, timeout=self._timeout_s)
@@ -174,7 +197,7 @@ class AgentDesktopBackend:
         action = str(request.action or "").strip().lower()
         if action not in ALLOWED_ACTIONS:
             return self._failed(request, "unsupported_action")
-        bad = FORBIDDEN_PARAMS & {str(k).lower() for k in request.params}
+        bad = _forbidden_param_keys(request.params)
         if bad:
             return self._failed(request, f"forbidden_param:{sorted(bad)[0]}")
         try:

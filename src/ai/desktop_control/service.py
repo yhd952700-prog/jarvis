@@ -61,7 +61,44 @@ from src.computer import guard
 from src.computer.lease import LeaseError
 from .controller import DesktopController
 from .cross_process_lock import DesktopCrossProcessLock
-from .models import BlockedError
+from .models import BlockedError, DesktopPausedError
+
+#: Param keys that name a forbidden surface (physical-input mode,
+#: MCP exposure, clipboard, sandbox provider, script/eval, forced
+#: close).  Rejected at the service boundary for every kind instead
+#: of being silently ignored while the action runs.
+FORBIDDEN_PARAM_KEYS = frozenset({
+    "headed", "mcp", "clipboard", "sandbox", "eval", "force",
+    "script", "physical", "physical_input",
+})
+
+
+def _forbidden_param_key(params: Dict[str, Any]) -> str:
+    """First forbidden param key, normalised (case/space/dashes)
+    and searched recursively through nested dicts/lists."""
+    stack: list = [params]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                normalized = str(key).strip().lower().lstrip("-")
+                if normalized in FORBIDDEN_PARAM_KEYS:
+                    return normalized
+                stack.append(value)
+        elif isinstance(node, (list, tuple)):
+            stack.extend(node)
+    return ""
+
+
+def _params_fingerprint(kind: str, params: Dict[str, Any]) -> str:
+    import hashlib
+    import json
+
+    canonical = json.dumps({"kind": kind, "params": params},
+                           sort_keys=True, ensure_ascii=False,
+                           default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
 
 #: High-risk tool category label (GOV B3 whitelist category name).
 TOOL_CATEGORY = "电脑操控"
@@ -137,6 +174,11 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         self._teach_hook_factory = teach_record_hook_factory
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._consumed_approvals: set = set()
+        # approval_id -> (session_id, kind, params fingerprint).
+        # An approval is bound to the exact action proposed; a
+        # different kind/params (or an approval this process never
+        # proposed, e.g. after restart) fails closed.
+        self._approval_bindings: Dict[str, Any] = {}
         self._guard = threading.RLock()
 
     # -- whitelist seam -------------------------------------------------
@@ -165,9 +207,13 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
 
     def _assert_lease(self, sess: Dict[str, Any]) -> None:
         try:
+            # Fence (epoch) pinned at session start: if the lease
+            # was re-acquired since (fence bumped), this stale
+            # session/proposal must not act on the new lease.
             self._registry().assert_action_allowed(
                 sess["computer_id"], space_id=sess["space_id"],
-                bot_id=sess["bot_key"] or sess["actor"])
+                bot_id=sess["bot_key"] or sess["actor"],
+                fence=sess.get("lease_fence"))
         except LeaseError as exc:
             raise SpaceDesktopDisabledError(exc.reason, str(exc)) from exc
 
@@ -225,6 +271,7 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                 "session_id": session_id, "bot_key": str(bot_key or ""),
                 "space_id": space, "company_id": lease.company_id,
                 "computer_id": lease.computer_id,
+                "lease_fence": getattr(lease, "fence", None),
                 "actor": str(actor or ""), "owner_account_id": str(owner_account_id or ""),
                 "status": "active", "created_at": time.time(),
                 "controller": controller, "stack": stack,
@@ -246,6 +293,8 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             "session_id": sess["session_id"], "bot_key": sess["bot_key"],
             "actor": sess["actor"], "owner_account_id": sess["owner_account_id"],
             "status": sess["status"], "paused": bool(ctl.paused),
+            "pause_origin": ctl.pause_origin,
+            "pause_reason": ctl.pause_reason,
             "space_id": sess.get("space_id", ""),
             "company_id": sess.get("company_id", ""),
             "computer_id": sess.get("computer_id", ""),
@@ -273,6 +322,9 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         if sess["status"] == "closed":
             raise SessionClosedError(f"session closed: {session_id}")
         self._check_whitelist(sess["bot_key"])
+        # Observation is Space-scoped too: a disabled Space, expired
+        # lease or stale fence must not keep yielding screen frames.
+        self._assert_lease(sess)
         ctl: DesktopController = sess["controller"]
         if not ctl.desktop_backend_real:
             return {"available": False,
@@ -291,24 +343,32 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "desktop_backend": ctl.desktop_backend_name}
 
-    def list_sessions(self) -> list:
+    def list_sessions(self, space_id: str = "") -> list:
         with self._guard:
-            return [self.session_status(sid) for sid in list(self._sessions)]
+            return [self.session_status(sid) for sid, sess
+                    in list(self._sessions.items())
+                    if not space_id or sess.get("space_id") == space_id]
 
-    def pause_session(self, session_id: str, reason: str = "manual") -> Dict[str, Any]:
+    def pause_session(self, session_id: str, reason: str = "manual",
+                      origin: str = "manual") -> Dict[str, Any]:
         sess = self._session(session_id)
         if sess["status"] == "closed":
             raise SessionClosedError(f"session closed: {session_id}")
-        sess["controller"].pause(reason or "manual")
+        sess["controller"].pause(reason or "manual", origin=origin)
         sess["status"] = "paused"
         return self.session_status(session_id)
 
-    def resume_session(self, session_id: str) -> Dict[str, Any]:
-        """Explicit resume ONLY -- no code path calls this automatically."""
+    def resume_session(self, session_id: str, *,
+                       by_owner: bool = False) -> Dict[str, Any]:
+        """Explicit resume ONLY -- no code path calls this automatically.
+
+        A bot/remote resume (by_owner=False) cannot clear an
+        owner/takeover/safety pause, and no resume here can clear a
+        physical pause (controller enforces both)."""
         sess = self._session(session_id)
         if sess["status"] == "closed":
             raise SessionClosedError(f"session closed: {session_id}")
-        sess["controller"].resume()
+        sess["controller"].resume(by_owner=by_owner)
         if sess["status"] == "paused":
             sess["status"] = "active"
         return self.session_status(session_id)
@@ -358,14 +418,25 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
     }
 
     def execute(self, session_id: str, kind: str, params: Optional[Dict[str, Any]] = None,
-                *, approval_id: str = "") -> Dict[str, Any]:
+                *, approval_id: str = "", space_id: str = "",
+                bot_key: str = "") -> Dict[str, Any]:
         sess = self._session(session_id)
         if sess["status"] == "closed":
             raise SessionClosedError(f"session closed: {session_id}")
+        # Caller-asserted Space/Bot, when supplied, must match the
+        # session's own Space/Bot: a session minted in Space A is
+        # not usable as Space B's computer.
+        if space_id and str(space_id) != sess.get("space_id", ""):
+            raise BlockedError("cross_space_session", str(kind or ""))
+        if bot_key and str(bot_key) != sess.get("bot_key", ""):
+            raise BlockedError("cross_bot_session", str(kind or ""))
         self._check_whitelist(sess["bot_key"])
         self._assert_lease(sess)
-        kind = str(kind or "")
+        kind = str(kind or "").strip().lower()
         params = dict(params or {})
+        forbidden = _forbidden_param_key(params)
+        if forbidden:
+            raise BlockedError(f"forbidden_param:{forbidden}", kind)
         if guard.is_always_ask(kind):
             # Purchase / login-fill / sudo / host access: always-ask
             # semantics are registered, execution is never automated.
@@ -388,7 +459,19 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         if guard.requires_approval(kind, params):
             if not approval_id:
                 return self._request_approval(sess, kind, params)
-            self._verify_approved(sess, approval_id, kind, params)
+            if ctl.paused:
+                # Do not burn the one-shot approval on a paused
+                # session; it stays usable after a legitimate resume.
+                raise DesktopPausedError(
+                    f"paused ({ctl.pause_origin}: {ctl.pause_reason}); "
+                    "explicit resume required")
+            # Verify + consume atomically BEFORE executing: marking
+            # consumed only after fn() let concurrent callers with
+            # the same approval_id all execute (probe: 3 of 4 ran).
+            with self._guard:
+                self._verify_approved(sess, approval_id, kind, params)
+                self._consumed_approvals.add(str(approval_id))
+                self._approval_bindings.pop(str(approval_id), None)
             # One-shot execution: swap in an approver that approves THIS
             # action only (the canonical decision already happened in the
             # workflow approvals face), then restore fail-closed default.
@@ -398,8 +481,6 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                 result = fn(ctl, params)
             finally:
                 ctl._approver = original
-            with self._guard:
-                self._consumed_approvals.add(str(approval_id))
             if sess["pending_approval_id"] == str(approval_id):
                 sess["pending_approval_id"] = ""
                 if sess["status"] == "awaiting_approval":
@@ -429,7 +510,13 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             timeout_seconds=self._approval_timeout,
             kind=APPROVAL_KIND, ref_id=sess["session_id"],
             proposer=sess["bot_key"], action_text=operation,
+            space_id=sess.get("space_id", ""),
+            agent_id=sess.get("bot_key", ""),
         )
+        with self._guard:
+            self._approval_bindings[str(approval["approval_id"])] = (
+                sess["session_id"], kind,
+                _params_fingerprint(kind, params))
         sess["pending_approval_id"] = str(approval["approval_id"])
         sess["status"] = "awaiting_approval"
         return {"status": "pending_approval", "approval_id": approval["approval_id"],
@@ -453,21 +540,39 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         if str(approval.get("kind") or "") != APPROVAL_KIND or \
                 str(approval.get("ref_id") or "") != sess["session_id"]:
             raise BlockedError("approval_not_for_this_session", kind)
+        approval_space = str(approval.get("space_id") or "")
+        if approval_space and approval_space != sess.get("space_id", ""):
+            raise BlockedError("approval_cross_space", kind)
+        # The approval must be for THIS exact action: same session,
+        # same kind, same params fingerprint as proposed.  Approving
+        # a click at (5,6) never authorises (999,999) or a navigate.
+        # This fingerprint registry is the SOLE approval-binding
+        # authority (A/B merge): it hashes the full kind+params --
+        # coordinates AND observation token included -- with no
+        # truncation, and an approval this process never proposed
+        # (e.g. after a restart, when the consumed-set is also gone)
+        # fails closed instead of replaying.  The stored operation
+        # text is owner-facing display only, never re-compared as a
+        # second binding (its 500-char display truncation would
+        # leave a long-params tail unbound).
+        binding = self._approval_bindings.get(str(approval_id))
+        if binding != (sess["session_id"], kind,
+                       _params_fingerprint(kind, params)):
+            raise BlockedError("approval_action_mismatch", kind)
         if str(approval.get("status") or "") != "approved":
             raise BlockedError(f"approval_not_approved:{approval.get('status')}", kind)
-        # The approval covers exactly the kind+params the owner saw
-        # (coordinates AND observation token). Swapping either after
-        # approval -- e.g. re-aiming the click at a changed screen --
-        # is a new action and needs a new approval.
-        if str(approval.get("operation") or "") != \
-                _approval_operation(kind, params):
-            raise BlockedError("approval_params_mismatch", kind)
+        # Approved-but-stale proposals expire: the decision window
+        # (expires_at) bounds execution too, not just deciding.
+        expires_at = approval.get("expires_at")
+        if expires_at is not None and float(expires_at) <= time.time():
+            raise BlockedError("approval_expired", kind)
 
 
 def _approval_operation(kind: str, params: Dict[str, Any]) -> str:
-    """Canonical approval text binding kind+params (sorted keys, so
-    dict order never matters; the same text is recomputed at execute
-    time and compared with the stored record)."""
+    """Owner-facing approval text for kind+params (sorted keys, so
+    dict order never matters).  Display only: the binding authority
+    is the _params_fingerprint registry checked in _verify_approved,
+    which covers the full untruncated params."""
     import json
 
     return (f"电脑操控动作 {kind}："

@@ -128,7 +128,7 @@ function BuiltinCards({ title, items, bridge }:
   { title: string; items: BuiltinItem[]; bridge: SkillsBridge }) {
   if (!items.length) return null;
   return (<>
-    <h3>{title}</h3>
+    <h3 className="jc-sec-h">{title}</h3>
     <div className="cards">
       {items.map((it) => (
         <div className="card tap-card" key={it.kind + ":" + it.name}
@@ -234,7 +234,7 @@ function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
       <summary>{d.live ? d.head : "待审草稿"}</summary>
       {!d.live ? (
         <p className="sub jc-mt2">
-          原型模式未连接后端，连接后在这里审核员工自写的技能草稿。</p>
+          还没连接后端，连接后在这里审核员工自写的技能草稿。</p>
       ) : d.error ? (
         <ErrorRetry className="sub jc-mt2" text={"草稿队列读取失败：" + d.error}
           onRetry={() => bridge.onDraftRetry()} />
@@ -279,11 +279,11 @@ function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
               <button className="chip" disabled={c.busy}
                 onClick={() => bridge.onDraftCardDecide(c.approvalId, false)}>
                 拒绝</button>
-              <button className="chip" disabled={c.busy}
+              <button className="chip chip-danger" disabled={c.busy}
                 title="把这张待审卡置为失效终态（记录保留）"
                 onClick={() => bridge.onDraftCardDispose(
                   c.approvalId, "invalidate")}>失效</button>
-              <button className="chip" disabled={c.busy}
+              <button className="chip chip-danger" disabled={c.busy}
                 title="真删除这张待审卡（审计留痕）"
                 onClick={() => bridge.onDraftCardDispose(
                   c.approvalId, "delete")}>删除</button>
@@ -293,7 +293,7 @@ function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
       </>)}
     </details>
     {d.approved.length ? (<>
-      <h3>自写技能（已批准，默认可用）</h3>
+      <h3 className="jc-sec-h">自写技能（已批准，默认可用）</h3>
       <div className="cards">
         {d.approved.map((s) => (
           <div className="card" key={s.name}>
@@ -315,7 +315,9 @@ function SkillsPage({ snap, bridge }:
     {snap.tab !== "skills" ? (
       <div className="jc-card-acts jc-mb">
         {[["tools", "聊天工具"], ["mcp", "外部工具接口"]].map((t) => (
-          <button key={t[0]} className="chip" aria-pressed={snap.tab === t[0]}
+          <button key={t[0]}
+            className={"chip" + (snap.tab === t[0] ? " on" : "")}
+            aria-pressed={snap.tab === t[0]}
             onClick={() => bridge.onTab(t[0])}>{t[1]}</button>
         ))}
       </div>
@@ -344,10 +346,14 @@ function SkillsPage({ snap, bridge }:
             <SkillCard key={k.id} k={k} snap={snap} bridge={bridge} />))}
         </div>
       ) : q ? (
-        <EmptyState variant="page" title="没找到这个技能" />
+        <EmptyState variant="page" title="没找到这个技能"
+          text="换个关键词看看，或点上方新建技能。" />
+      ) : !snap.builtinSkills.length && !snap.library.length ? (
+        <EmptyState variant="page" title="还没有技能"
+          text="点上方新建技能；未连接后端时只显示本机内置目录。" />
       ) : null}
       {snap.live && snap.library.length ? (<>
-        <h3>本地技能库</h3>
+        <h3 className="jc-sec-h">本地技能库</h3>
         <div className="cards">
           {snap.library.map((s) => (
             <div className="app-card tap-card" key={s.name} tabIndex={0}
@@ -409,6 +415,10 @@ function SkillsPage({ snap, bridge }:
           ))}
         </div>
       ) : null}
+      {!snap.tools.length && !snap.builtinTools.length ? (
+        <EmptyState variant="page" title="还没有工具"
+          text="未连接后端时只显示本机内置目录；连接后这里显示真实工具与权限。" />
+      ) : null}
       <BuiltinCards title="内置工具" items={snap.builtinTools}
         bridge={bridge} />
     </>) : (<>
@@ -447,7 +457,7 @@ function SkillsPage({ snap, bridge }:
                   onClick={() => bridge.onMcpDiscover(sv.name)}>发现工具</button>
                 <button className="chip"
                   onClick={() => bridge.onMcpEdit(sv.name)}>编辑</button>
-                <button className="chip"
+                <button className="chip chip-danger"
                   onClick={() => bridge.onMcpDelete(sv.name)}>删除</button>
               </div>
             </div>
@@ -456,7 +466,7 @@ function SkillsPage({ snap, bridge }:
       )}
       {snap.presetsErr ? <p role="alert">{snap.presetsErr}</p> : null}
       {snap.presets.length ? (<>
-        <h3>常用服务</h3>
+        <h3 className="jc-sec-h">常用服务</h3>
         <div className="cards">
           {snap.presets.map((d) => (
             <div className="card" key={d.id} data-mcp-preset={d.id}>
@@ -488,15 +498,33 @@ function SkillsPage({ snap, bridge }:
           ))}
         </div>
       </>) : snap.live ? null : (
-        <p>演示模式未连接后端，常用服务目录不显示假数据。</p>)}
+        <p className="sub">还没连接后端，常用服务目录不显示假数据。</p>)}
     </>)}
-    {snap.live && bridge.onFAction && (
-      <ActionPanel title="外部插件与 MCP 管理" actions={F_SKILLS_ACTIONS}
-        onAction={bridge.onFAction} />
+    {snap.live && bridge.onFAction ? (
+      <ActionPanel title="外部插件与 MCP 管理"
+        sub="外部插件与 MCP 调用都走后端真调用；删除与停用类动作执行前先确认。"
+        actions={F_SKILLS_ACTIONS} onAction={bridge.onFAction} />
+    ) : (
+      <div className="card jc-honest">
+        <b className="jc-card-title">外部插件与 MCP 管理</b>
+        <p className="sub jc-card-sub">{snap.live
+          ? "外部插件与 MCP 管理入口暂未接通。"
+          : "还没连接后端：外部插件与 MCP 状态连接后在这里显示，不显示假数据。"}</p>
+        <span className="chip">未连接</span>
+      </div>
     )}
-    {snap.live && bridge.onGAction && (
-      <ActionPanel title="技能库管理" actions={G_SKILLS_ACTIONS}
-        onAction={bridge.onGAction} />
+    {snap.live && bridge.onGAction ? (
+      <ActionPanel title="技能库管理"
+        sub="技能库的安装、更新与审核都走后端真调用；删除类动作执行前先确认。"
+        actions={G_SKILLS_ACTIONS} onAction={bridge.onGAction} />
+    ) : (
+      <div className="card jc-honest">
+        <b className="jc-card-title">技能库管理</b>
+        <p className="sub jc-card-sub">{snap.live
+          ? "技能库管理入口暂未接通。"
+          : "还没连接后端：技能库状态连接后在这里显示，不显示假数据。"}</p>
+        <span className="chip">未连接</span>
+      </div>
     )}
   </>);
 }
@@ -514,7 +542,7 @@ function ModalShell({ title, err, children, acts }:
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
       tabIndex={-1}>
-      <h3>{title}</h3>
+      <h3 className="jc-sec-h">{title}</h3>
       {children}
       <p role="alert">{err}</p>
       <div className="acts jc-card-acts">{acts}</div>
@@ -634,7 +662,7 @@ function SkillsModalView({ modal, live, bridge }:
           新建</button>
       </>}>
         <p>{live ? "先登记名称与说明，启用与首跑另行审批。"
-          : "演示模式只留本地内存。"}</p>
+          : "还没连接后端，只留本地内存。"}</p>
         <label>名称</label>
         <input aria-label="名称" type="text" value={name}
           onChange={(e) => setName(e.target.value)} />

@@ -21801,3 +21801,115 @@ def test_circuit_simulation_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，电路仿真"
         "软件数据根数据目录被绕过")
+
+
+def test_chemistry_molecular_modeling_data_roots_rejected() -> None:
+    """286C: chemistry structure/molecular modeling roots.
+
+    %LOCALAPPDATA%\\OpenChemistry\\Avogadro (Avogadro
+    user plugins and data), %USERPROFILE%\\chemaxon
+    (MarvinSketch configuration, templates and homology
+    definitions), %PROGRAMDATA%\\PerkinElmerInformatics
+    (ChemDraw Items preferences, templates, nicknames
+    and hotkeys under ChemOffice) and
+    %LOCALAPPDATA%\\UCSF\\ChimeraX (ChimeraX
+    preferences, history and user bundles) are in no
+    exact set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes plugins,
+    templates, preferences, nicknames and bundles, with
+    no recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百八十六批 C" in text, (
+            f"{face} 化学结构与分子建模软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local"
+        "\\openchemistry\\avogadro",
+        "c:\\users\\u\\chemaxon",
+        "c:\\programdata\\perkinelmerinformatics",
+        "c:\\users\\u\\appdata\\local\\ucsf\\chimerax",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(local + "\\OpenChemistry\\Avogadro")
+    assert is_root("C:\\Users\\u\\chemaxon\\")
+    assert is_root("C:\\ProgramData\\PerkinElmerInformatics")
+    assert is_root(local + "\\UCSF\\ChimeraX")
+    assert not is_root(
+        local + "\\OpenChemistry\\Avogadro\\JarvisData")
+    assert not is_root("C:\\Users\\u\\chemaxon\\JarvisData")
+    assert not is_root(
+        "C:\\ProgramData\\PerkinElmerInformatics\\JarvisData")
+    assert not is_root(local + "\\UCSF\\ChimeraX\\JarvisData")
+    assert not is_root("D:\\Avogadro")
+    assert not is_root("D:\\chemaxon")
+    assert not is_root("D:\\PerkinElmerInformatics")
+    assert not is_root("D:\\ChimeraX")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "OpenChemistry\\Avogadro"),
+        ("{%USERPROFILE}", "chemaxon"),
+        ("{commonappdata}", "PerkinElmerInformatics"),
+        ("{localappdata}", "UCSF\\ChimeraX"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺化学结构与"
+                f"分子建模软件数据根 {const} {leaf}")
+        assert "化学结构与分子建模软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:LOCALAPPDATA "OpenChemistry'
+        '\\Avogadro"',
+        'Join-Path $env:USERPROFILE "chemaxon"',
+        'Join-Path $env:ProgramData '
+        '"PerkinElmerInformatics"',
+        'Join-Path $env:LOCALAPPDATA "UCSF\\ChimeraX"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺化学结构与"
+                f"分子建模软件数据根 {needle}")
+        assert "化学结构与分子建模软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百八十六批 C" in macro
+    for var, leaf in (
+            ("$R4", "OpenChemistry\\Avogadro"),
+            ("$PROFILE", "chemaxon"),
+            ("$R7", "PerkinElmerInformatics"),
+            ("$R4", "UCSF\\ChimeraX")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 化学结构与分子建模软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "化学结构与分子建模软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，化学结构与"
+        "分子建模软件数据根数据目录被绕过")

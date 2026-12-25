@@ -520,7 +520,7 @@ function TrashView({
         {trash.open && live && trash.entries.length > 0 &&
           (confirm === "empty" ? (
             <>
-              <button
+              <button className="bc-danger"
                 type="button"
                 disabled={busy}
                 onClick={() => {
@@ -541,7 +541,7 @@ function TrashView({
               </button>
             </>
           ) : (
-            <button
+            <button className="bc-danger"
               type="button"
               disabled={busy}
               onClick={() => setConfirm("empty")}
@@ -605,7 +605,7 @@ function TrashView({
                       </>
                     ) : confirmingPurge ? (
                       <>
-                        <button
+                        <button className="bc-danger"
                           type="button"
                           disabled={busy}
                           onClick={() => {
@@ -632,7 +632,7 @@ function TrashView({
                         >
                           {restoring ? "恢复中…" : "恢复"}
                         </button>
-                        <button
+                        <button className="bc-danger"
                           type="button"
                           disabled={busy}
                           onClick={() => setConfirm("purge:" + entry.backupId)}

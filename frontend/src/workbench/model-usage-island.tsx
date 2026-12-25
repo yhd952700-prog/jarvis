@@ -114,17 +114,13 @@ export function formatMoney(
   return fmt(cost) + (complete === false ? "（已知部分）" : "");
 }
 
-const lineStyle: React.CSSProperties = {
-  display: "flex", justifyContent: "space-between", gap: "var(--sp-3)", padding: "var(--sp-2) 0",
-  borderBottom: "1px solid var(--line)", fontSize: "var(--fs-13)",
-};
 function Line({ a, b }: { a: React.ReactNode; b: React.ReactNode }) {
-  return <div style={lineStyle}><span>{a}</span><b>{b}</b></div>;
+  return <div className="usage-line"><span>{a}</span><b>{b}</b></div>;
 }
 function Rows({ title, rows, bridge }: { title: string; rows: UsageRow[]; bridge: UsageBridge }) {
   if (!rows.length) return null;
   return (
-    <div className="card" style={{ marginTop: "var(--sp-3)" }}>
+    <div className="card usage-card-gap">
       <div className="k">{title}</div>
       <DataTable<UsageRow>
         ariaLabel={title + "用量表"}
@@ -151,10 +147,6 @@ function Rows({ title, rows, bridge }: { title: string; rows: UsageRow[]; bridge
 // Known cost of a row, or null when unpriced (unknown, never zero).
 const knownCost = (r: UsageRow) => (r.cost != null ? r.cost : r.costKnown ?? null);
 const shortLabel = (label: string) => label.split(" · ")[0];
-const srOnly: React.CSSProperties = {
-  position: "absolute", width: 1, height: 1, overflow: "hidden",
-  clip: "rect(0 0 0 0)", whiteSpace: "nowrap",
-};
 
 // Bar chart card replacing the old row lists for daily / by-model /
 // by-bot. The full data stays available as a screen-reader text summary
@@ -264,18 +256,18 @@ function ChartCard({ title, rows, bridge, daily }: {
 
   if (!rows.length) return null;
   return (
-    <div className="card" style={{ marginTop: 12 }}>
+    <div className="card usage-card-gap">
       <div className="k">{title}{byCost ? "（费用）" : "（Token）"}</div>
       {failed
         ? shown.map((r, i) => <Line key={i} a={r.label} b={fmtValue(r)} />)
-        : <div ref={hostRef} className="usage-chart" role="img"
-            aria-label={title + "柱状图，" + note} style={{ marginTop: 8 }} />}
-      <p style={{ fontSize: 12, color: "var(--ink2)", marginTop: 6 }}>
+        : <div ref={hostRef} className="usage-chart usage-chart-wrap" role="img"
+            aria-label={title + "柱状图，" + note} />}
+      <p className="usage-note">
         {readout || note}
         {!daily && ordered.length > shown.length
           ? "；只画前 " + shown.length + " 项，共 " + ordered.length + " 项" : ""}
       </p>
-      <ul style={srOnly}>
+      <ul className="usage-sr-only">
         {ordered.map((r, i) => <li key={i}>{r.label}：{fmtValue(r)}</li>)}
       </ul>
     </div>
@@ -288,10 +280,10 @@ function SoftCard({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge }
       <div className="k">预算软提醒</div>
       <div className="big">{g > 0 ? bridge.formatCents(Math.round(g * 100)).replace(/\.00$/, "") : "不提醒"}</div>
       <p>超了只提醒，继续干活不中断</p>
-      <label style={{ display: "block", marginTop: "var(--sp-3)", fontSize: "var(--fs-13)" }}>
+      <label className="usage-soft-label">
         提醒阈值（每月）
         <FormSelect value={String(g)} onValueChange={(v) => bridge.onSoftThreshold(Number(v))}
-          style={{ display: "block", width: "100%", marginTop: 6, minHeight: 44 }} aria-label="提醒阈值">
+          className="usage-soft-sel" aria-label="提醒阈值">
           {[0, 5, 10, 20, 50, 100].map((v) => (
             <option key={v} value={v}>{v === 0 ? "不提醒" : "$" + v}</option>
           ))}
@@ -331,7 +323,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
             onClick={() => bridge.onDays(v)}>{label}</button>
         ))}
         {snap.live && snap.companies.length > 0 && (
-          <FormSelect className="chip" aria-label="按空间筛选" style={{ minHeight: 44 }}
+          <FormSelect className="chip jc-ctl-h" aria-label="按空间筛选"
             value={snap.spaceId} onValueChange={(v) => bridge.onSpace(v)} searchable>
             <option value="">全部空间</option>
             {snap.companies.map((c) => (
@@ -364,7 +356,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                     <div className="big">{bridge.formatNumber(d.totalTokens)}</div>
                     <p>输入 {bridge.formatNumber(d.tokensIn)} · 输出 {bridge.formatNumber(d.tokensOut)}</p></div>
                   <div className="card"><div className="k">费用</div>
-                    <div className="big" style={{ fontSize: "var(--fs-20)" }}>
+                    <div className="big usage-big-money">
                       {formatMoney(bridge, d.cost, d.costComplete, d.costKnown)}
                     </div>
                     <p>{d.costComplete
@@ -372,29 +364,29 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                       : "未定价模型：" + (d.unknownModels.join("、") || "未知") + "，费用不完整"}</p></div>
                   <SoftCard snap={snap} bridge={bridge} />
                 </div>
-                {d.costMessage && <p className="sub" style={{ marginTop: "var(--sp-3)" }}>{d.costMessage}</p>}
+                {d.costMessage && <p className="sub usage-sub-mt">{d.costMessage}</p>}
                 {d.budgetNote && <p className="sub">{d.budgetNote}</p>}
-                <div className="card" style={{ marginTop: 12 }}>
+                <div className="card usage-card-gap">
                   <div className="k">LLM 评估（本地指标）</div>
                   {snap.llmEval?.unavailable
-                    ? <p style={{ fontSize: 13 }}>评估面暂不可用</p>
+                    ? <p className="usage-p13">评估面暂不可用</p>
                     : !snap.llmEval || !snap.llmEval.total
-                      ? <p style={{ fontSize: 13 }}>暂无评估记录</p>
+                      ? <p className="usage-p13">暂无评估记录</p>
                       : snap.llmEval.byMetric.map((m) => (
                         <Line key={m.metric}
                           a={`${m.metric} · ${bridge.formatNumber(m.count)} 次`}
                           b={"均分 " + Number(m.avg).toFixed(3)} />
                       ))}
                 </div>
-                <div className="card" style={{ marginTop: 12 }}>
+                <div className="card usage-card-gap">
                   <div className="k">分析报表（duckdb 只读聚合）</div>
                   {!snap.analytics || !snap.analytics.available
-                    ? <p style={{ fontSize: 13 }}>
+                    ? <p className="usage-p13">
                         {snap.analytics?.reason
                           || "分析引擎未启用（analytics extra 未安装），其余用量数字不受影响"}
                       </p>
                     : !snap.analytics.calls
-                      ? <p style={{ fontSize: 13 }}>暂无可分析的调用记录</p>
+                      ? <p className="usage-p13">暂无可分析的调用记录</p>
                       : (<>
                           <Line a="单次 Token p95"
                             b={snap.analytics.p95TotalTokens == null
@@ -406,7 +398,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                               a={`${r.date} · ${r.model} · ${bridge.formatNumber(r.calls)} 次`}
                               b={bridge.formatTokens(r.totalTokens) + " Token"} />
                           ))}
-                          <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
+                          <p className="usage-p12">
                             SQLite 用量账本为唯一真相，duckdb 只聚合不落账
                             {snap.analytics.costComplete
                               ? ""
@@ -414,10 +406,10 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                           </p>
                         </>)}
                 </div>
-                <div className="card" style={{ marginTop: 12 }}>
+                <div className="card usage-card-gap">
                   <div className="k">经营指标（口径可复算）</div>
                   {!snap.metrics || snap.metrics.unavailable
-                    ? <p style={{ fontSize: 13 }}>指标面暂不可用</p>
+                    ? <p className="usage-p13">指标面暂不可用</p>
                     : (<>
                       <Line a="任务完成率（终态口径）"
                         b={snap.metrics.completionRate == null
@@ -442,10 +434,10 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                       <Line a="负载异常员工"
                         b={snap.metrics.overloaded.length
                           ? snap.metrics.overloaded.join("、") : "无"} />
-                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
+                      <p className="usage-p12">
                         {snap.metrics.forecastNote}
                       </p>
-                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
+                      <p className="usage-p12">
                         {snap.metrics.scenarioNote}
                       </p>
                     </>)}
@@ -455,17 +447,17 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                 <Rows title="按任务/会话" rows={d.byTask} bridge={bridge} />
                 {snap.rep && (
                   <>
-                    <div className="card" style={{ marginTop: "var(--sp-3)" }}>
+                    <div className="card usage-card-gap">
                       <div className="k">趋势与预测（近{bridge.formatNumber(snap.rep.days)}天）</div>
                       <Line a="与上一周期调用差" b={bridge.formatNumber(snap.rep.callsDelta)} />
                       <Line a="与上一周期 Token 差" b={bridge.formatNumber(snap.rep.tokensDelta)} />
                       <Line a="未来30天已知费用预测"
                         b={"$" + Number(snap.rep.forecast30dKnown || 0).toFixed(4)} />
-                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>{snap.rep.forecastBasis}</p>
+                      <p className="usage-p12">{snap.rep.forecastBasis}</p>
                       {snap.rep.savingTips.map((t, i) => (
-                        <p key={i} style={{ fontSize: "var(--fs-13)", marginTop: "var(--sp-2)" }}>{t}</p>
+                        <p key={i} className="usage-p13-mt">{t}</p>
                       ))}
-                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)", marginTop: "var(--sp-2)" }}>
+                      <p className="usage-p12-mt">
                         {snap.rep.freeQuotaNote} {snap.rep.rechargeNote}
                       </p>
                     </div>
@@ -473,44 +465,53 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                   </>
                 )}
                 {snap.policy?.ownerCap && (
-                  <div className="card" style={{ marginTop: "var(--sp-3)" }}>
+                  <div className="card usage-card-gap">
                     <div className="k">后端每月总上限（硬上限）</div>
                     <Line a="上限" b={snap.policy.ownerCap.capUsd == null ? "未设置" : "$" + snap.policy.ownerCap.capUsd} />
                     <Line a="本月已花" b={formatMoney(bridge, snap.policy.ownerCap.cost,
                       snap.policy.ownerCap.costComplete, snap.policy.ownerCap.cost)} />
                     {snap.policy.ownerCap.message && (
-                      <p style={{ fontSize: "var(--fs-13)" }}>{snap.policy.ownerCap.message}</p>
+                      <p className="usage-p13">{snap.policy.ownerCap.message}</p>
                     )}
-                    <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
+                    <p className="usage-p12">
                       这是后端硬上限，到了会停；与上方软提醒不同，本页不新建硬上限。
                     </p>
                   </div>
                 )}
                 {snap.policy && !snap.policy.ownerCap && snap.policy.unlimited && (
-                  <p className="sub" style={{ marginTop: "var(--sp-3)" }}>{snap.policy.message || "不设上限"}</p>
+                  <p className="sub usage-sub-mt">{snap.policy.message || "不设上限"}</p>
                 )}
                 {snap.hardBudgets.length > 0 && (
-                  <div className="card" style={{ marginTop: "var(--sp-3)" }}>
+                  <div className="card usage-card-gap">
                     <div className="k">员工后端硬预算（已配置）</div>
                     {snap.hardBudgets.map((b) => (
                       <Line key={b.name}
                         a={`${b.name} · ${b.periodLabel} · 已用 ${bridge.formatNumber(b.calls)} 次${b.exceeded ? " · 已超限" : ""}`}
                         b={(
-                          <button className="chip" onClick={() => bridge.onRemoveBudget(b.name)}>
+                          <button className="chip chip-danger" onClick={() => bridge.onRemoveBudget(b.name)}>
                             {snap.confirmRemove === b.name ? "确认移除硬预算" : "移除硬预算"}
                           </button>
                         )} />
                     ))}
-                    <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>
+                    <p className="usage-p12">
                       硬预算超限会拦派活；软提醒定版下建议移除，只保留提醒。
                     </p>
                   </div>
                 )}
               </>
             )}
-      {snap.live && bridge.onEAction && (
+      {snap.live && bridge.onEAction ? (
         <ActionPanel title="用量成本与账本"
+          sub="账本、评估与花费硬闸都走后端真调用；删除一笔账执行前先确认。"
           actions={E_USAGE_ACTIONS} onAction={bridge.onEAction} />
+      ) : (
+        <div className="card jc-honest">
+          <b className="jc-card-title">用量成本与账本</b>
+          <p className="sub jc-card-sub">{snap.live
+            ? "用量成本与账本入口暂未接通。"
+            : "还没连接后端：账本、评估与花费硬闸连接后在这里显示，不显示假数据。"}</p>
+          <span className="chip">未连接</span>
+        </div>
       )}
     </>
   );
@@ -535,17 +536,19 @@ export interface ApprovalTierBridge {
 function ApprovalTier({ snap, bridge }: { snap: ApprovalTierSnapshot; bridge: ApprovalTierBridge }) {
   const disabled = snap.live && (!snap.loaded || snap.busy);
   return (
-    <>
+    <span className="appr-tier-wrap">
       <FormSelect className="set-sel" aria-label="审批档位" disabled={disabled}
         value={snap.tier} onValueChange={(v) => bridge.onChange(v)}>
         {snap.tiers.map(([code, label]) => (
           <option key={code} value={code}>{label}</option>
         ))}
       </FormSelect>
+      {!snap.live && (
+        <span className="set-state-badge">未连接 · 只存本机</span>)}
       {snap.live && snap.err && (
         <button className="set-btn" onClick={() => bridge.onRetry()}>重试读取</button>
       )}
-    </>
+    </span>
   );
 }
 export function mountApprovalTierIsland(
