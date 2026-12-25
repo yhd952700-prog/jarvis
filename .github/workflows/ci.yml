@@ -369,8 +369,10 @@ jobs:
           # 硬门（2026-12-20 转正）：命中未登记漏洞即 exit 1 阻断。
           # --disable-pip 必加：否则 pip-audit 试装全集、死在 av sdist 构建
           #（实测），|| true 曾把这个错误冒充成「扫过」。钉版清单直接审。
-          # 基线忽略 orjson 3.13.0 四条 PYSEC（无修复版；loads 两条不可达，
-          # 见 scripts/security_gate.py PIP_AUDIT_IGNORE），升级 orjson 时复查删除。
+          # 基线忽略 orjson 3.13.0 四条 PYSEC + pillow 13.0.0
+          # CVE-2026-137940（均无修复版；loads/ImageMath 不可达，见
+          # scripts/security_gate.py PIP_AUDIT_IGNORE），上游出修复版
+          # （orjson>3.13.0 / pillow>=13.1.0）升级时复查删除。
           # 注：pip-audit 2.10.1 **没有** --exit-code 参数（实测）。
           uv tool run --from "pip-audit==2.10.1" pip-audit -r /tmp/audit-requirements.txt \
             --no-deps --disable-pip --progress-spinner off \

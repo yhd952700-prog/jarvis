@@ -131,8 +131,9 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
     # 已导出且宿主真调用，非内部死定义；内部定义仍 79）。
     # ci-cj +1 = 643（takeoverTask，fe30 同登记）。
     # ci-cx +46 = 689 (first16/security6/stock16, fe30 同登记)。
-    assert len(defs) == 689, len(defs)
-    assert len({name for _, name, _ in defs}) == 689
+    # ci-dc -1 = 688 (requestVaultUse 定义删除, fe30 同登记)。
+    assert len(defs) == 688, len(defs)
+    assert len({name for _, name, _ in defs}) == 688
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)

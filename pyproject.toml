@@ -739,6 +739,17 @@ dev = [
     # 对自有/授权目标跑；不进运行期、不随包、不默认联网。钉版防探针集漂移，
     # 升级须重跑基线并更新 oss-registry.yaml。
     "garak==0.18.0",
+    # zizmor (MIT): dev/CI audit of own GitHub Actions workflows
+    # (template-injection / unpinned-uses / cache-poisoning).
+    # Offline only in gate use; not runtime, not shipped.
+    # Pinned 2026-12-25 after isolated POC on own workflows.
+    "zizmor==1.33.1",
+    # Schemathesis (MIT): dev/CI OpenAPI contract fuzzing of our own
+    # openapi.yaml via scripts/openapi_contract_fuzz.py. Case generation
+    # only (dry run, no network, no base URL); not runtime, not shipped.
+    # Pinned 2026-12-25 after isolated POC (1138 operations, 0 schema
+    # errors, sampled dry cases generated offline).
+    "schemathesis==4.36.5",
 ]
 # 第三个协调后端（etcd）：**不需要额外的 pip 包**。实现走 etcd v3 的 HTTP/JSON
 # gateway（src/distribution/coordination.py 的 _EtcdHttpAdapter，复用运行期已声明的

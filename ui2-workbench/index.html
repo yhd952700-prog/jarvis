@@ -173,6 +173,27 @@ input:not(:disabled):hover,select:not(:disabled):hover,textarea:not(:disabled):h
 .sp-chip{min-height:var(--ctl);display:inline-flex;align-items:center;box-sizing:border-box}
 #view-models input{min-height:var(--ctl);box-sizing:border-box}
 .jc-sub-other{min-height:var(--ctl);border-radius:var(--rd-pill);padding:0 var(--sp-3);box-sizing:border-box}
+/* 第二轮美化第4批·模型目录/用量/应用技能工具/知识文件日历/弹窗（2026-12-25，
+   行46-70）：形状不变、功能不删，只收敛不一致（before双端实拍量测）：
+   应用/技能/工具/保险库 chip 字号12→fs-13（第3批规格推广）；保险库与
+   弹窗输入浏览器默认字13.33→fs-14、文本域方角→rd-12；查看全部方角
+   文字键→药丸+悬停底；plain details摘要方角→rd-12；页内主/次键45→
+   ctl44与chip等高（弹窗48规格不变）；创建身份分段键36→44；日历
+   FullCalendar键方角→rd-12/fs-13、禁用透明度1→.55与全站一致；
+   订阅键fs-15→14；弹窗主键禁用→.55、弹窗整行次键45→ctl-modal48。无新令牌无新文案。 */
+#view-apps .chip,#view-skills .chip,#view-tools .chip,#view-vault .chip,#phAppsWrap .chip,#phSkillsWrap .chip,#phToolsWrap .chip,#phVaultWrap .chip{font-size:var(--fs-13);box-sizing:border-box}
+#view-vault input,#view-vault select,#view-vault textarea,#phVaultWrap input,#phVaultWrap select,#phVaultWrap textarea,#modal input,#modal select,#modal textarea{font-size:var(--fs-14)}
+#view-vault textarea,#modal textarea{border:1px solid var(--line);border-radius:var(--rd-12);background:var(--panel);padding:var(--sp-3);box-sizing:border-box}
+button.jc-apps-all{border-radius:var(--rd-pill);padding:0 var(--sp-3);box-sizing:border-box}
+button.jc-apps-all:hover{background:var(--surface-hover);color:var(--ink)}
+details>summary{border-radius:var(--rd-12)}
+#view-apps .btn-p,#view-skills .btn-p,#view-tools .btn-p,#view-vault .btn-p,#view-apps .btn-g,#view-vault .btn-g,#phAppsWrap .btn-p,#phSkillsWrap .btn-p,#phToolsWrap .btn-p,#phVaultWrap .btn-p,#phAppsWrap .btn-g,#phVaultWrap .btn-g{height:var(--ctl);min-height:var(--ctl);box-sizing:border-box;padding-top:0;padding-bottom:0}
+.jc-create .jc-identity-seg .chip{min-height:var(--ctl);box-sizing:border-box}
+.fc-button{border-radius:var(--rd-12);font-size:var(--fs-13);box-sizing:border-box}
+.fc-button:disabled{opacity:.55}
+#view-models .sub-btn{font-size:var(--fs-14)}
+#modal .btn-p:disabled{opacity:.55}
+#modal .jc-block-btn{height:var(--ctl-modal);min-height:var(--ctl-modal);box-sizing:border-box;padding-top:0;padding-bottom:0}
 .app{display:grid;grid-template-columns:272px minmax(0,1fr);height:100vh;transition:grid-template-columns var(--dur-slow) var(--ease-out)}
 .app.roster-off{grid-template-columns:0 minmax(0,1fr)}.app.roster-off .side{visibility:hidden;overflow:hidden;border-right:0}
 .app.roster-off .chat-top{padding-left:var(--layout-roster-pad)}.app.roster-off .page{padding-left:var(--layout-roster-pad)}

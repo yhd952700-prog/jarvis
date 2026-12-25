@@ -3415,6 +3415,11 @@ class AuditStore(Kernel):
         uri = pathlib.Path(os.path.abspath(self._db_path)).as_uri() \
             + "?mode=ro"
         conn = None
+        # nosemgrep: jarvis-swallow-exception-return-success
+        # 结辩：except 分支的 True 只表示「未证明分叉」（docstring 明示
+        # unprovable anchors do not block），已证明的分叉在上方显式
+        # return False；探针读不出不冒充连续性已验证，调用方另有
+        # backup_status 暴露探针状态。不是谎报成功。
         try:
             conn = sqlite3.connect(uri, uri=True, timeout=5.0)
             conn.execute("PRAGMA query_only = ON")

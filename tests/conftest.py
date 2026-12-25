@@ -681,6 +681,7 @@ def _isolate_knowledge_memory_dir(tmp_path, monkeypatch):
 # 给子进程 conftest 用（见 tests/test_cwd_delete_guard.py 的 _guard_source），
 # 块内自带import 才能独立成立。挪到文件头会切不出可用的子进程 conftest。
 import os as _guard_os  # noqa: E402
+import re as _guard_re  # noqa: E402
 import shutil as _guard_shutil  # noqa: E402
 import tempfile as _guard_tempfile  # noqa: E402
 import threading as _guard_threading  # noqa: E402
@@ -1135,6 +1136,19 @@ def _forbid_deleting_repository_files(tmp_path_factory):
 
         # 仓库之外：只有两侧都在声明的临时根内才放行；否则归属无法确认 → 拒绝。
         if _scratch(lexical) and _scratch(resolved):
+            return
+        # multiprocessing 共享内存 arena 的自有清理（2026-12-25 ci-dc，
+        # CI 51802115208 golden 跨进程锁用例）：CPython heap.Arena 在
+        # /dev/shm 建 ``pym-<pid>-<随机>`` 后立即 os.unlink 名字（fd
+        # 保留），Barrier/Event 首次创建即触发。名字里的 pid 必须等于
+        # 本进程 pid 且解析后与目录项完全一致（无链接跳转）才放行——
+        # 这是可证明的自有产物；他人 pid 的 pym-* 仍按归属不明拒绝。
+        if kind in ("os.unlink", "os.remove", "pathlib.Path.unlink") \
+                and lexical == resolved \
+                and lexical.parent == _GuardPath("/dev/shm") \
+                and _guard_re.fullmatch(
+                    r"pym-%d-[A-Za-z0-9_]+" % _guard_os.getpid(),
+                    lexical.name):
             return
         _guard_violation(kind, lexical, resolved, in_repo=False)
 

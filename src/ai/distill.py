@@ -151,7 +151,12 @@ _SECRET_PATTERNS: Sequence[Tuple[str, "re.Pattern[str]"]] = (
     ("credential_kv", re.compile(
         r"(?i)(password|passwd|pwd|api[_-]?key|secret|token|密码|密钥|口令)"
         r"\s*[:=：]\s*\S+")),
-    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
+    # local-part = RFC 5322 atext 全集（花括号形态 {@A.AC 不得漏）；
+    # 不加前导 \b：{ 是非词字符，\b 会挡住这类地址。见 redaction v6。
+    ("email", re.compile(
+        r"[\w!#$%&'*+\-/=?^`{|}~]+"
+        r"(?:\.[\w!#$%&'*+\-/=?^`{|}~]+)*"
+        r"@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
     ("id_card", re.compile(r"\b\d{17}[\dXx]\b")),
     ("bank_card", re.compile(r"\b\d{16,19}\b")),
     ("phone", re.compile(r"(?<!\d)(?:\+?86[\s-]?)?1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}(?!\d)")),

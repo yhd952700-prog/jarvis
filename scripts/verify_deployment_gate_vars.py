@@ -258,9 +258,9 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             # test job's os-console build steps (2026-12-08), and to :346/:936
             # when the workflow grew again (2026-12-08), and to :376/:966
             # when it grew again (2026-12-11, E24).
-            ".github/workflows/ci.yml:533",  # guardrails pin；2026-12-24 security-hardening 重指
-            ".github/workflows/ci.yml:1127",  # guardrails-extended pin；2026-12-24 security-hardening 重指
-            ".github/workflows/ci.yml:1757",  # console-readability pin；2026-12-24 security-hardening 重指
+            ".github/workflows/ci.yml:535",  # guardrails pin；2026-12-25 ci-dc 重指
+            ".github/workflows/ci.yml:1129",  # guardrails-extended pin；2026-12-25 ci-dc 重指
+            ".github/workflows/ci.yml:1759",  # console-readability pin；2026-12-25 ci-dc 重指
         ),
     },
     {
@@ -413,6 +413,13 @@ ALLOWLIST: Dict[str, str] = {
         "run_durable_steps() raises instead of running (fail-closed); "
         "only '1'/'true'/'yes'/'on' enables it, and nothing shipped "
         "selects it today."
+    ),
+    "JARVIS_GOLDEN_MAX_AGE_DAYS": (
+        "freshness threshold override for the golden-regression ledger "
+        "(src/evaluation/golden_regression.py). Unset, unparsable, or "
+        "non-positive falls back to the 7-day default and a stale last_run "
+        "blocks fail-closed; absence never extends the window or lets an "
+        "old pass through (ci-dc, CI 51802115208 Guardrails Extended)."
     ),
     "JARVIS_INTEL_ALLOW_NETWORK": (
         "opt-in for outbound GitHub calls in the intel scanner. Unset means "

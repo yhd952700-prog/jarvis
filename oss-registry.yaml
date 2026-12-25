@@ -3634,6 +3634,13 @@ non_python_components:
     shipped: false
     source: https://github.com/gitleaks/gitleaks
     evidence: 开发门禁密钥扫描 Go 二进制（CI security job 钉版下载先报不挡 + .gitleaks.toml + security_gate.py --redact，2026-12-20）；不随包分发。
+  - name: scancode-toolkit
+    version: 33.0.0
+    license: Apache-2.0
+    category: tooling
+    shipped: false
+    source: https://github.com/aboutcode-org/scancode-toolkit
+    evidence: 开发期源码级许可证扫描外部钉版工具（scripts/scancode_gate.py，2026-12-25 开源队列复核 A 片：补锁文件元数据 SBOM 查不到的文件级 license/copyright 检出，AGPL/SSPL/BUSL 等高风险硬挡、GPL 只报、未装 exit 2 不假装干净；代码 Apache-2.0、参考数据集 CC-BY-4.0，次级 copyleft 目录级扫描时以豁免清单逐项登记）；不进运行期依赖、不随包分发，SBOM 唯一权威仍 scripts/generate_sbom.py。真实二进制 POC 因主机磁盘配额未跑成，待配额清后隔离 venv 实跑基线。
   - name: graphifyy
     import_name: graphify
     license: Apache-2.0 AND MIT
@@ -3672,6 +3679,20 @@ non_python_components:
     shipped: false
     source: https://github.com/NVIDIA/garak
     evidence: "开发期 LLM 漏洞/红队扫描（Hughes 2026-12-23 批准现在给）；pyproject dev extra 钉版 garak==0.18.0，只在隔离开发环境对自有或明确授权目标运行，不进运行期 dependencies、不随包分发、不默认联网、不持有生产 Key。探针集随版本变化，升级须重跑基线。未在本机安装运行，未验 Windows 真机。"
+  - name: zizmor
+    version: 1.33.1
+    license: MIT
+    category: security
+    shipped: false
+    source: https://github.com/zizmorcore/zizmor
+    evidence: "whitehat suitable dev/CI (2026-12-23 audit); pyproject dev extra pinned zizmor==1.33.1, offline audit of own GitHub Actions workflows only, not runtime, not shipped. Isolated POC 2026-12-25 on own 11 workflows: 253 findings (115 unpinned-uses, 4 template-injection fixed via env passing, 7 cache-poisoning); unpinned-uses baseline remains open, gate not yet blocking."
+  - name: schemathesis
+    version: 4.36.5
+    license: MIT
+    category: testing
+    shipped: false
+    source: https://github.com/schemathesis/schemathesis
+    evidence: "whitehat suitable dev/CI (2026-12-23 audit); pyproject dev extra pinned schemathesis==4.36.5, harness scripts/openapi_contract_fuzz.py generates cases from own openapi.yaml only (dry run, no network, no base URL, Case.call never invoked), not runtime, not shipped. Isolated POC 2026-12-25: 1138 operations parsed, 0 schema errors, 5 sampled dry cases generated offline. Live-instance fuzzing (own localhost/staging) not done, separate authorised step."
   - name: jcode
     version: 1.11.7
     license: MIT
@@ -3679,3 +3700,38 @@ non_python_components:
     shipped: false
     source: https://github.com/1jehuang/jcode
     evidence: "员工编码工具位外部子进程（Hughes 2026-12-22 批真 Key 实测过、2026-12-23 派正式集成）；1jehuang/jcode v1.11.7 632b29e MIT © Jeremy Huang，vendor ratatui-jcode MIT，telemetry-worker 不部署。适配器 src/ai/tools/jcode_tool.py 写死：每 Space 独立 HOME/XDG/TMPDIR、JCODE_NO_TELEMETRY=1、--no-update、JCODE_CODEMODE=0、工具名单 bash/read/write/apply_patch 禁 gmail/browser/swarm、Key 只经 env 不落盘、proxy/SSL 透传、超时强杀清残留、按需下载核 sha256 b8188deb… 不捆绑、不在位诚实不可用。serve/ambient/cloud/mobile/account 永不启用，不作核心 Runtime。Windows 真机/长任务/多轮未验。"
+  - name: openssf-scorecard
+    version: 2.6.0
+    license: Apache-2.0
+    category: security
+    shipped: false
+    source: https://github.com/ossf/scorecard-action
+    evidence: "whitehat suitable-47 CI batch 2026-12-25; .github/workflows/scorecard.yml non-blocking (continue-on-error, SARIF to code scanning only, publish_results false), action SHA-pinned 23f22cd43608bae7a1f1fa2603d7314dee9538a5 (v2.6.0, gh api verified). Repo supply-chain hygiene baseline for triage, never a merge gate by itself. CI run not yet verified."
+  - name: codeql
+    version: 4.39.7
+    license: MIT
+    category: security
+    shipped: false
+    source: https://github.com/github/codeql-action
+    evidence: "whitehat suitable-47 CI batch 2026-12-25; .github/workflows/codeql.yml python+javascript-typescript build-mode none, non-blocking SARIF only, action SHA-pinned 536ab0cf61cdc964bbc218ac93b5274e7c297b2c (v4.39.7). Queries MIT; CLI terms rely on yhd952700-prog/jarvis being public (gh api verified private=false 2026-12-25) - re-review before running if repo goes private. semgrep/bandit in ci.yml remain blocking SAST; CodeQL adds interprocedural taint queries. CI run not yet verified."
+  - name: govulncheck
+    version: 1.1.4
+    license: BSD-3-Clause
+    category: security
+    shipped: false
+    source: https://github.com/golang/vuln
+    evidence: "whitehat suitable-47 CI batch 2026-12-25; .github/workflows/supply-chain-audit.yml non-blocking, go install golang.org/x/vuln/cmd/govulncheck@v1.1.4 over go-engine + sdk/go/jarvis (both pure stdlib at baseline 3b7cd9b23, no require lines). CI run not yet verified."
+  - name: cargo-audit
+    version: 0.21.0
+    license: MIT OR Apache-2.0
+    category: security
+    shipped: false
+    source: https://github.com/RustSec/rustsec
+    evidence: "whitehat suitable-47 CI batch 2026-12-25; .github/workflows/supply-chain-audit.yml non-blocking, cargo-audit@0.21.0 via taiki-e/install-action SHA-pinned f3a5dec8ce3745cc672898b7480dc5425573cb87. sdk/rust/jarvis-sdk has no committed Cargo.lock, job generates lockfile in CI and audits resolved set; committing a lockfile is an owner decision. CI run not yet verified."
+  - name: dependabot
+    version: hosted
+    license: MIT
+    category: security
+    shipped: false
+    source: https://github.com/dependabot/dependabot-core
+    evidence: "whitehat suitable-47 CI batch 2026-12-25; GitHub-hosted service configured by .github/dependabot.yml (pip/github-actions/npm frontend+sidecar+sdk-js/gomod go-engine+sdk-go/cargo sdk-rust, weekly, grouped minor/patch, open-PR limits 3-5). No code vendored or shipped; takes effect on default branch, first PR cycle unmeasured."

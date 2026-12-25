@@ -29,7 +29,7 @@ CURRENT_DOCS = [
 FORBIDDEN = [
     "console-src",
     "apps\\console",
-    "apps/console",
+    "apps/console",  # 已删除树：禁止现行文档引用（verify_no_os_console 同行标记）
     "--vite",
     "cd console",
     "补齐 `console`",

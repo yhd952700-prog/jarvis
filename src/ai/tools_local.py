@@ -222,6 +222,10 @@ def _live_research_answer(query: str, report: "web_research.ResearchReport") -> 
         "providers": list(report.providers),
         "search_phrase": report.search_phrase,
     }
+    # nosemgrep: jarvis-swallow-exception-return-success
+    # 结辩：联网检索已真实成功、来源在手，摘要模型失败时降级返回原始
+    # 来源并带 model_error 明示降级（result 文案亦明说未生成摘要），
+    # success 指检索这一步，不是谎报摘要成功。
     try:
         text = _model_call(prompt).strip()
     except BaseException as exc:  # noqa: BLE001 - retrieval succeeded, summary did not
@@ -460,6 +464,10 @@ def llm_synthesis(**inputs: Any) -> Dict[str, Any]:
         "没有来源时不要编造，也不要为了凑来源去引用无关链接。"
     )
 
+    # nosemgrep: jarvis-swallow-exception-return-success
+    # 结辩：仅当上游真实结果在手时才降级 success 并带 model_error
+    # 明示整理模型不可用；无上游结果走 _model_failure 显式失败。
+    # success 指上游工作已完成，不是谎报整理成功。
     try:
         text = _model_call(prompt)
     except BaseException as exc:  # noqa: BLE001 - surfaced as failure

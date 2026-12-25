@@ -171,6 +171,79 @@ C 登记对账 + 守卫。A/B 在途，本节只标本轮轮次与在途口径�
 `JARVIS-2.0-OPEN-SOURCE-REGISTER.md`（主目录权威）同步本轮节，
 本文件为仓库内镜像，两处同口径。
 
+## 开源队列复核 C 片：未建 4 + 架构触发逐项（2026-12-25）
+
+基线 integration/jarvis-2.0 `4d4775cc5` 实盘复核。口径：触发
+满足才隔离 POC/集成；Hughes 需求/账号/花费类触发未满足绝不
+假做；高风险许可证不擅自引入。计数不变 82+0+16+4=102。
+
+未建 4（触发均未满足，维持诚实登记、无假路由无假依赖）：
+1. 短视频剪辑：CAP-10 暂缓未解除（Hughes 未重开视频生产/
+   未明确短视频需求），ffmpeg 构建许可未核清。MoviePy MIT /
+   auto-editor Unlicense 均未引入，存量仅 Ken Burns 推镜。
+2. 直播助手：Hughes 未明确直播需求，推流目标/账号/Key 未
+   齐备。Owncast MIT 未引入，OBS GPL-2.0 外部形态不变。
+3. 作曲：生成式权重许可仍未逐件核清且 POC 未批准
+   （Magenta 旧 checkpoint 未写明、MusicGen CC-BY-NC 商用
+   拒绝、Demucs 逐版冲突），未下载未集成。
+4. 混音：真混音需求未立项，pedalboard GPL-3.0 拒绝嵌入
+   不变，未打包未自动下载；立项时只评估外部独立进程并报
+   Hughes。
+
+架构补强 16 + sqlite-vec（逐项触发结论）：
+- 离线同步 cr-sqlite MIT：多机同表写未批准，触发未满足；
+  SQLite 单权威 + pycrdt MIT 冲突合并已在位，不引入。
+- 插件沙箱 Extism BSD-3 / Wasmtime Apache-2.0：纯计算
+  第三方插件需求未立项，触发未满足；现有沙箱策略权威
+  （能力清单默认拒绝）不变，不引入第二沙箱运行时。
+- 链路追踪 OpenTelemetry Apache-2.0：B 已接线（api/sdk/
+  exporter 在依赖清单），Collector/Jaeger H 暂缓不变。
+- 消息队列 NATS JetStream Apache-2.0：单机本地优先，
+  多机/消息丢失实测证据无，触发未满足；EventBus +
+  LocalScheduler + SQLite outbox 唯一权威不变。
+- 灰度/热更新 Velopack MIT：正式包未过 Hughes 验收门，
+  通道 POC 触发未满足；signed updater 唯一权威不变，
+  替换不并存口径不变，不动 releases/latest。
+- 特性开关 OpenFeature Apache-2.0 语义 C：薄切片已落地
+  （Space 作用域、默认关、flag 不绕审批），不引第二开关库。
+- 容量规划 Locust MIT / 混沌 Toxiproxy MIT / 性能
+  hyperfine·py-spy·Lighthouse：B 开发期登记，未随包引入；
+  容量硬闸薄切片已落地。真压测/故障注入需求出现时开发期
+  隔离使用，不进运行期依赖。
+- 数据迁移 Atlas Community Apache-2.0：只读漂移 POC 触发
+  未满足（无漂移实测需求），标准二进制 H 禁用不变；
+  Alembic MIT 单权威不变。
+- 实时协作 Yjs MIT / Hocuspocus MIT：单用户本地优先，
+  多人同编需求未立项，触发未满足；版本向量判定薄切片
+  已落地，@y/redis AGPL 严禁不变。
+- 断点续传 tus MIT 语义 B：判定层薄切片已落地，HTTP 面
+  归网关排队（界面/网关单一负责人），tusd 独立进程 G 不变。
+- 国际化 i18next MIT：第二语言未立项，触发未满足；英文
+  词典 A 保留，不双维护目录。
+- 边缘/本地推理 llama.cpp MIT：已真集成（可选 extra
+  `local-model` 的 llama-cpp-python，不进运行期依赖；
+  GGUF 权重不进仓不随包、用户自备，未装/未下模型如实
+  分档 engine_missing/model_missing）。本机未装引擎、无
+  权重文件，真推理未验；云边缘花费/出境 H 不变。
+- 容灾 Litestream Apache-2.0：RPO 未明确，触发未满足；
+  restic+age 唯一备份权威不变，云目标转 H 须 Hughes 批准。
+- 向量搜索 sqlite-vec MIT/Apache-2.0：规模触发实测——
+  标量逐行打分 512 维合成基准 1000 chunk 约 0.8s、
+  5000 约 4.6s（共享 CPU 高载，相对值），p95>200ms 线
+  已越；但 chunk 规模未越 5 万且 sqlite-vec 仍 alpha、
+  Windows 打包未验。先在既有 numpy 余弦唯一权威内加
+  批量矩阵路径（逐行等价、损坏行 fail-closed，实测
+  1000 chunk 约 125ms），零新依赖不立第二检索权威；
+  规模真越 5 万再按登记触发隔离 POC。探针另查真缺陷：
+  标量余弦对超大 int 损坏行抛 OverflowError 崩检索，
+  已修 fail-closed。
+
+守卫：`tests/test_oss_queue_recheck_c_20261225.py` 断言
+未建 4 与未触发架构件不进依赖清单、llama-cpp-python 只在
+可选 extra、本节逐项登记在位、批量余弦与标量逐行等价
+（含损坏行/极值）且向量检索走批量路径。任一触发满足并
+真集成时，先更新登记表与守卫，再加依赖/路由。
+
 ## 纪律
 
 - 一职责一权威，存量权威保留，后端薄切片不重造。

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -356,6 +357,52 @@ def test_pins_and_config_present():
     assert "--baseline-path .gitleaks-baseline.json" in ci
     assert "--disable-pip" in ci
     assert "gitleaks" in ci.lower()
+
+
+# 无修复版存量登记的编号映射（2026-12-25 PyPI/OSV 实查）：orjson 3.13.0
+# 四条 PYSEC 与 CVE 一一对应——4403=CVE-2026-111182（loads 键缓存，
+# HIGH）、4404=CVE-2026-111186（dumps 缓冲，HIGH）、4405=CVE-2026-111189
+# （loads memoryview，MODERATE）、4406=CVE-2026-120506（dumps 嵌套数组，
+# CRITICAL）；pillow 13.0.0 CVE-2026-137940（ImageMath，MODERATE）。
+# pip-audit 面（ci.yml / ci-cd.yml / PIP_AUDIT_IGNORE）登记全部五条；
+# Trivy 面只阻断 HIGH/CRITICAL，故 .trivyignore 只登记三条 HIGH 以上，
+# 两条 MODERATE 不进 .trivyignore 不是漏登记。四处登记必须同批增删：
+# 上游出修复版（orjson>3.13.0 / pillow>=13.1.0）升级时本测试与登记同改。
+_TRIVY_IGNORE_IDS = {"CVE-2026-120506", "CVE-2026-111182",
+                     "CVE-2026-111186"}
+
+
+def test_ignore_registrations_consistent_across_surfaces():
+    for workflow in ("ci.yml", "ci-cd.yml"):
+        text = (REPO_ROOT / ".github/workflows" / workflow).read_text()
+        ids = re.findall(r"--ignore-vuln\s+(\S+)", text)
+        assert sorted(ids) == sorted(gate.PIP_AUDIT_IGNORE), workflow
+    entries = {}
+    for line in (REPO_ROOT / ".trivyignore").read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        entries[parts[0]] = parts[1:]
+    assert set(entries) == _TRIVY_IGNORE_IDS
+    for vuln_id, rest in entries.items():
+        assert any(re.fullmatch(r"exp:\d{4}-\d{2}-\d{2}", p) for p in rest), \
+            vuln_id
+
+
+def test_unreachable_claims_behind_ignores_hold():
+    # 登记理由的不可达面：orjson.loads 两条（4403/4405）靠「src 只调
+    # dumps」；pillow CVE 靠「从不调 ImageMath」。任一面被新代码打破，
+    # 本测试先红，登记理由必须重估，不许静默失效。
+    offenders = []
+    for base in ("src", "scripts"):
+        for path in sorted((REPO_ROOT / base).rglob("*.py")):
+            if path.name == "security_gate.py":
+                continue  # 登记注释本身提及 ImageMath
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            if "ImageMath" in text or "orjson.loads" in text:
+                offenders.append(str(path.relative_to(REPO_ROOT)))
+    assert offenders == []
 
 
 def test_missing_tool_is_honest_not_pass(monkeypatch):

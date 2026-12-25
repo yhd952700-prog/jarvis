@@ -95,6 +95,13 @@ GITLEAKS_PIN = "8.24.3"  # MIT, Go binary; CI installs this pinned release.
 # INT32_MIN/-1 overflow; fix 13.1.0 not yet on PyPI. JARVIS never
 # calls ImageMath (grep src/ scripts/ = 0), unreachable. Drop ignore
 # when pillow >=13.1.0 locks.
+# Rechecked 2026-12-25 against PyPI: latest orjson 3.13.0 and pillow
+# 13.0.0, so neither fix trigger (orjson>3.13.0, pillow>=13.1.0) is
+# met and these registrations stand. The same five IDs must appear in
+# ci.yml + ci-cd.yml --ignore-vuln; .trivyignore carries only the
+# three HIGH/CRITICAL CVE aliases (111189 + pillow are MODERATE).
+# tests/test_security_gate.py guards all four surfaces + the
+# unreachable claims (no orjson.loads / ImageMath in src/).
 PIP_AUDIT_IGNORE = ["PYSEC-2026-4403", "PYSEC-2026-4404",
                     "PYSEC-2026-4405", "PYSEC-2026-4406",
                     "CVE-2026-137940"]

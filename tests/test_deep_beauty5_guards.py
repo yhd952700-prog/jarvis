@@ -34,13 +34,13 @@ def test_vault_form_reveal_use():
     assert ".jc-detail-row{display:flex" in CSS
     assert "min-height:var(--ctl)" in CSS
     # 63 使用标题、员工 aria、空员工诚实 + 禁用提交
-    assert "<h3>使用保险库条目</h3>" in MODAL
+    assert "<h3>申请使用保险库条目</h3>" in MODAL
     assert 'aria-label="员工"' in MODAL
     assert "先创建一位员工，再申请使用这条凭据。" in MODAL
     assert "disabled={busy || !snap.employees.length}" in MODAL
     # 宿主演示确认同名同式
     assert 'title:"查看保险库条目"' in INDEX
-    assert 'title:"使用保险库条目"' in INDEX
+    assert 'title:"申请使用保险库条目"' in INDEX
     assert "演示条目已添加" not in INDEX
 
 

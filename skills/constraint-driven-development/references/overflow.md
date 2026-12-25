@@ -1,0 +1,178 @@
+# constraint-driven-development (continued)
+
+### Step 4: Install what each dimension needs
+
+Picking a dimension means installing something. Don't leave the user with a number and no mechanism, and don't invent your own checker when a de facto one exists — these tools are listed because their rule formats and thresholds are what everything else in the ecosystem targets, so the team's existing config keeps working. Installing is an execution action, not a side effect of this skill: propose the tool and its scope, prefer what is already installed, project-local dev dependencies, or CI-only installs, and install only through the user's approved channel. Never install machine-wide silently.
+
+| Dimension | Tool | Install | Run | Gate on |
+|-----------|------|---------|-----|---------|
+| Types (TS) | tsc | already there | `tsc --noEmit` | any error |
+| Types (Python) | mypy | `pip install mypy` | `mypy .` | any error |
+| Lint | your existing config | already there | `eslint .` / `biome check` / `ruff check` | any error |
+| Coverage (JS) | your test runner | Vitest: `npm i -D @vitest/coverage-v8`; Jest: already there | `vitest run --coverage` (or `jest --coverage`) | coverage of changed lines |
+| Coverage (Python) | pytest-cov | `pip install pytest-cov` | `pytest --cov --cov-report=lcov` | same |
+| Security: code | Semgrep | `pipx install semgrep` | `npm run check:security` (below) | high or critical, including legacy `ERROR` |
+| Security: secrets | gitleaks | `brew install gitleaks` | `gitleaks dir . --redact --no-banner` | any finding |
+| Security: dependencies | osv-scanner | `brew install osv-scanner` | `osv-scanner scan source -r .` | high or above |
+| Performance: page | Lighthouse | `npm i -D lighthouse` | `lighthouse $URL --output=json --quiet` | LCP, CLS, performance score |
+| Performance: bundle | size-limit | `npm i -D size-limit @size-limit/preset-app` (a library: `@size-limit/preset-small-lib`) | `size-limit --json` | per-entry byte budget |
+| Accessibility | axe-core | `npm i -D @axe-core/cli` | `npm run check:a11y` (below) | zero critical or serious |
+| Architecture | dependency-cruiser | `npm i -D dependency-cruiser`, then generate its config | `depcruise src` | any `error` rule; set `no-circular` to `error`, since the generated config only warns |
+| Assertion quality | Stryker | `npm i -D @stryker-mutator/core` | `stryker run --mutate <changed files>` | mutation score |
+
+Five things that will bite you if you skip them:
+
+1. **`--redact` on gitleaks is not optional.** Without it the matched secret lands in the agent's transcript, which is how a leaked key ends up in a log, a summary, or a commit message. Report the rule and the location, never the value.
+2. **Lighthouse and axe need a URL.** They only work against a running app, so they belong in the runtime stage against a preview deploy or a local server you start first. If the project has no URL to hit — a CLI, a library, a desktop app — say so and drop the dimension rather than inventing a check that can't run.
+3. **Scope the expensive ones to the diff.** `stryker run --mutate` on the whole repo takes hours and gets turned off; on the files a change touched it takes under a minute. Same for Semgrep, which takes a path list.
+4. **Coverage needs no second test run.** Read the lcov your suite already writes and intersect it with `git diff`. Running the suite twice to get a number is the fastest way to make people hate this.
+5. **Semgrep's registry rules are free to run; check the licence before redistributing them.** `opengrep` is a drop-in fork with the same rule format and JSON output if that matters to your legal team.
+
+`semgrep scan` and `axe` can exit 0 on findings, so the check command must fail on findings, not just print them: gate on the scanner's severity/exit options or a small project-owned wrapper that parses the JSON report and exits non-zero above the threshold. Verify that wrapper against a known violation and a clean control (below) before trusting it. Keep the scanner before `&&` so a failed scan stops the command.
+
+Add each one to the project's own script so it's reproducible without an agent:
+
+```json
+{
+  "scripts": {
+    "check:fast": "tsc --noEmit && eslint . && gitleaks dir . --redact --no-banner",
+    "check:task": "npm run check:fast && vitest run --coverage",
+    "check:security": "semgrep scan --config p/default --strict --error --json > semgrep-results.json",
+    "check:a11y": "axe \"$PREVIEW_URL\" --tags wcag2a,wcag2aa,wcag21aa --exit",
+    "check:full": "npm run check:task && npm run check:security && osv-scanner scan source -r ."
+  }
+}
+```
+
+That mapping matters more than the tools. `check:fast` is what runs after an edit, `check:task` when the agent thinks it's done, `check:full` in CI. Run `check:a11y` after the preview is reachable, with `PREVIEW_URL` set (the example uses POSIX shell syntax).
+
+Before calling any row enforced, run its actual CI command against a known violation and a clean control. Confirm that the violation fails, the control passes, and scanner errors fail too. For a severity threshold, also confirm a below-threshold finding passes. Apply this to every dimension, including coverage and Lighthouse: generating a report alone does not enforce the number in `CONSTRAINTS.md`.
+
+The commands now live in two places — the `Checked by` column in `CONSTRAINTS.md` and these scripts. `CONSTRAINTS.md` is the canonical source: it carries the reason alongside each command and it shows up in review. The scripts are convenience wrappers that must mirror it, not a second source of truth; if they drift, the file wins.
+
+### Step 5: Wire it to the lifecycle
+
+The single biggest mistake is running everything everywhere. A check that stalls the agent gets switched off, and a gate people switched off is worse than no gate, because the bar still looks like it exists.
+
+| Phase | What runs | Budget |
+|-------|-----------|--------|
+| Edit loop | Types, lint, secrets, the floor | under 5s, changed file only |
+| Task end | Related tests, coverage on changed lines | under 90s |
+| Review | Everything, plus the guards below | minutes |
+| Ship / CI | Direction checks, no regressions | CI |
+
+Two rules that keep this tolerable:
+
+1. **Scope to the diff.** Check the lines this change touched, not the whole repo. Coverage of changed lines is a number the agent can move; project coverage is one it inherited.
+2. **Cost decides placement.** Anything over a few seconds moves out of the edit loop. Mutation testing on a whole repo takes hours; on the files a change touched it takes under a minute, which is the difference between a check people run and one they don't.
+
+### Step 6: Guard the bar itself
+
+Someone will point out that if the agent writes the code and the checks, the checks prove nothing. Half right, and worth engineering around.
+
+Agents don't craft clever loopholes. They hit a red check and take the cheapest road to green. Watch for these five moves in the diff, at review time:
+
+1. **The threshold moved.** A budget lowered, a severity dropped, a check removed from the fast stage. Compare `CONSTRAINTS.md` against its state at the branch point.
+2. **A test got easier.** `.skip` added, a test file deleted, assertions pulled out of tests that stayed.
+3. **A checker got silenced.** New `@ts-ignore` or `eslint-disable`. Four suppressions deserve special attention because they switch off a check you're relying on: `istanbul ignore` drops code from coverage instead of testing it, `Stryker disable` hides a surviving mutant, `nosemgrep` and `gitleaks:allow` do it for security findings.
+4. **Work is unfinished.** A stub that throws, an empty `catch` turning a failure into silence, a `TODO` standing where the implementation should be.
+5. **An exception appeared.** A new row in the Exceptions table nobody discussed.
+
+None of this needs tooling beyond `git diff`. Tightening the bar should be silent; loosening it should be loud.
+
+Unlike the numbered dimensions, the floor has no de facto tool of its own, so an agent asked to enforce it tends to write a checker from scratch, and two agents write two different ones. Keep the mechanism the same across runs and stacks: a diff-scoped checker over added lines only, implementing exactly the five moves above (suppression comments, skipped/deleted tests, weakened assertions or thresholds, unimplemented stubs, new exceptions), reporting rule and location — never a matched secret value — and exiting non-zero on any hit. Patterns adapt per ecosystem; the five checks do not.
+
+**Not all checks are equally circular.** Rank them by one question: can the agent make this pass by writing code that doesn't work?
+
+- **External** — axe-core encodes WCAG, `osv-scanner` reads a vulnerability database, Lighthouse measures a real browser. The agent can't argue with these.
+- **Project** — your lint rules, your layer boundaries. A human owns the file.
+- **Suite** — your own tests. Most useful, and the only genuinely circular one.
+
+A bar made entirely of the third kind is worth less than one with an outside opinion in it. Check that at least one external constraint is present.
+
+### Step 7: Ratchets, when you don't have a number
+
+Set 80% coverage on a codebase at 62% and you get a red build forever, then a team that learns to ignore red builds.
+
+The alternative asks for no decision: record where you are, then refuse to get worse. Put it in the "Measured, not yet enforced" table with today's number and a direction. Every check compares against the recorded value, not an aspiration. When a number improves, update it; when it drops, that's the finding.
+
+This also answers a fair objection to training. Models are rewarded for passing tests, which you can evaluate in seconds. Architectural rot shows up over months and never reaches the weights. A ratchet is the missing penalty, written down where the build can see it.
+
+## Sane Defaults
+
+When the user has no opinion, use these. They're chosen to be met by most codebases on day one.
+
+| Constraint | Default | Why this number |
+|------------|---------|-----------------|
+| Coverage of changed lines | ≥ 80% | High enough to force a test, low enough to allow a config line |
+| Project coverage | today's value, must not fall | No argument needed to adopt |
+| Mutation score (if used) | ≥ 60% to start | Typical for a suite never mutated before; 80% is mature |
+| Dependency vulnerabilities | nothing at high or above | Below that is mostly noise |
+| LCP | ≤ 2500 ms | Core Web Vitals "good" threshold |
+| CLS | ≤ 0.1 | Same |
+| Accessibility | zero critical or serious axe violations | Moderate and minor are often debatable |
+| Exception lifetime | 90 days | Long enough to plan the fix, short enough to remember |
+| Ratchet tolerance | 0.5% | Absorbs drift when an unrelated file moves the number |
+
+State the number and the reason together. A threshold without a rationale gets deleted by the next person who hits it.
+
+## Escalation Path
+
+Constraints work at three levels of teeth. Start at the first.
+
+1. **Written only.** `CONSTRAINTS.md` exists and agents read it. Costs nothing, catches the honest mistakes, relies on the agent complying.
+2. **Scripted.** An `npm run check` (or `make check`) that runs the fast checks at task end and in CI. Deterministic, no new dependency.
+3. **Tool-backed.** A dedicated runner that handles diff scoping, budgets, ratchets, and the guard checks. Use when the config outgrows a shell script. The diff-scoped floor checker above is the starting point for the guard-checks half of this.
+
+Most projects should stop at 2. Move to 3 when you're maintaining more than about thirty lines of check-running shell.
+
+**A first run can be floor-only.** The floor guard is diff-only and needs no installs, so you can enforce the floor on day one and add numbered dimensions as you install each tool, rather than standing up every checker before the first commit is protected. Security tools that install machine-wide (gitleaks, osv-scanner) can also run CI-only if you'd rather keep laptops clean; declare where each dimension runs in the `Runs at` column.
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "We'll add constraints once the code settles" | Code settles around whatever was allowed while it was moving |
+| "The tests are the constraints" | Tests you wrote prove you agree with yourself; they say nothing about coverage of new code, dependency risk, or bundle growth |
+| "We can't hit 80% coverage" | Then don't set 80%. Set today's number and hold it |
+| "This will slow the agent down" | Only if you put slow checks in the fast loop. That's a placement error, not an argument against constraints |
+| "I'll remember what our standards are" | The agent won't, and it's writing most of the code |
+| "Constraints will block us shipping" | An exception with an owner and a date unblocks you. Deleting the constraint unblocks everyone forever |
+
+## Red Flags
+
+Stop and reconsider if you notice:
+
+- The interview ran past four questions, or produced a config the user can't explain
+- A budget was set that the codebase fails today, with no plan to reach it
+- A dimension was written into CONSTRAINTS.md with a number but no tool behind it
+- A checker was hand-rolled when a de facto one exists, so the team's existing config is ignored
+- Every constraint is checked by the project's own test suite, with no external opinion
+- `CONSTRAINTS.md` changed in the same commit as the feature that was failing
+- An exception has no owner, or an expiry more than a year out
+- The agent proposed relaxing a threshold instead of fixing the code
+- Slow checks landed in the edit loop and someone has started passing `--no-verify`
+- Nobody has opened `CONSTRAINTS.md` since it was written
+
+## Verification
+
+The skill was applied correctly when:
+
+- [ ] `CONSTRAINTS.md` exists, and every number in it has a stated reason
+- [ ] The floor is enforced and passes on the current codebase without changes
+- [ ] Every dimension the user picked has a tool installed and a command that runs today
+- [ ] Each constraint says where it runs, and the fast stage stays under a few seconds
+- [ ] At least one constraint is external (not judged by this project's own tests)
+- [ ] Measured-only metrics record today's value and a direction
+- [ ] Exceptions have an owner and an expiry date
+- [ ] The project agent-instructions file points at CONSTRAINTS.md
+- [ ] A trial run on the current branch produces no failures the user disagrees with
+- [ ] Each enforced command fails on a deliberate violation and scanner error, passes a clean control, and preserves the agreed severity threshold
+
+## See Also
+
+- `code-review` — how to review; this skill decides what the review enforces
+- `verification-loop` — running the post-change checks these constraints define
+- `tdd` — the suite that coverage and mutation constraints measure
+- `security-review` — what the security dimension should contain
+- `accessibility` — what the accessibility dimension should contain

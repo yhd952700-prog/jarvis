@@ -547,6 +547,10 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
 
     # -- physical pause triggers (local only) --------------------------
     def _estop_active(self) -> bool:
+        # 结辩：True 在此是「急停生效」，触发文件状态读不出按已急停处理是
+        # fail-closed（宁停勿动），不是谎报成功。抑制注释必须紧贴
+        # try 上一行才生效（ci-dc，CI 51802115208 唯一未抑制 finding）。
+        # nosemgrep: jarvis-swallow-exception-return-success
         try:
             return os.path.lexists(self._estop_file)
         except OSError:

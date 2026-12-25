@@ -56,8 +56,10 @@ jobs:
       - name: Run single-user + space acceptance
         # 固定端口 + 独立数据目录；退出码 0 = 全绿或仅已知项，1 = 有未知失败。
         shell: pwsh
+        env:
+          PORT_BASE_INPUT: ${{ github.event.inputs.port_base }}
         run: |
-          $portBase = "${{ github.event.inputs.port_base }}"
+          $portBase = "$env:PORT_BASE_INPUT"
           if (-not $portBase) { $portBase = "21680" }
           python scripts/acceptance/run_multiuser_acceptance.py `
             --port-base $portBase `

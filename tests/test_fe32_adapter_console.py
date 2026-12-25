@@ -97,7 +97,11 @@ def test_adapter_380_zero_call_including_host_settings():
     # /v1/tasks/ 12->13 已在 fe30 登记)。零引用仍 15。
     # ci-cx 登记 +42 = 966 (first16/security6/stock16 宿主
     # 真接; first16 重复导出两键删重; fe25/29/30 同登记)。
-    assert len(keys) == 966 and len(set(keys)) == 966
+    # ci-dc 登记 -1 = 965 (2026-12-25, CI 51802115208 shard6):
+    # ac483e9a0 删 requestVaultUse 顶层键, 申请使用改走 owner-action
+    # requestVaultEntryUse dispatch (同端点 /use-requests 单通道,
+    # 功能不删); 零引用仍 15。
+    assert len(keys) == 965 and len(set(keys)) == 965
     author = (HTML[:HTML.index("/*__JARVIS_ISLANDS_START__*/")]
               + HTML[HTML.index("/*__JARVIS_ISLANDS_END__*/"):])
     host = author + (ROOT / "ui2-workbench" / "assets"

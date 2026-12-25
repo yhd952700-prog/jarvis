@@ -66,6 +66,7 @@ from .abstention import (
     assess_confidence,
 )
 from ..common.cosine import cosine_similarity as _cosine_authority
+from ..common.cosine import cosine_similarity_batch as _cosine_batch
 from ..common.data_paths import resolve_store_path
 from ..common.input_guard import ensure_json_serializable
 from ..common.sqlite_store import SqliteCloseMixin
@@ -305,12 +306,19 @@ class VectorStore:
         with self._lock:
             snapshot = tuple(self._store.items())
 
-        results: List[Tuple[str, float, Dict[str, Any]]] = []
+        # 可见行先过滤再批量打分（2026-12-25 C 片：标量逐行打分
+        # 512 维千级 chunk 已越 p95 触发线；批量矩阵在余弦唯一
+        # 权威内逐行等价，损坏行仍 fail-closed 0.0）。
+        visible = [
+            (doc_id, stored_embedding, metadata)
+            for doc_id, (stored_embedding, metadata) in snapshot
+            if _owner_visible(metadata, owners, include_unowned, space_id)
+        ]
+        scores = _cosine_batch(
+            query_embedding, [emb for _, emb, _ in visible])
 
-        for doc_id, (stored_embedding, metadata) in snapshot:
-            if not _owner_visible(metadata, owners, include_unowned, space_id):
-                continue
-            similarity = cosine_similarity(query_embedding, stored_embedding)
+        results: List[Tuple[str, float, Dict[str, Any]]] = []
+        for (doc_id, _emb, metadata), similarity in zip(visible, scores):
             if threshold is None or similarity >= threshold:
                 results.append((doc_id, similarity, metadata))
 

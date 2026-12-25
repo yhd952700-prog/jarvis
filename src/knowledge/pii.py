@@ -58,8 +58,14 @@ class PIIResult:
 
 
 # --- patterns ---------------------------------------------------------------
-# Basic email shape (ASCII local part / domain, mirroring the previous rule).
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# Email shape: local part is RFC 5322 dot-atom (full atext set, incl.
+# braces -- "{@A.AC" / "{user}@example.com" must not slip through PII
+# detection; same widening as src/common/redaction.py v6, 2026-12-25).
+_EMAIL_RE = re.compile(
+    r"[\w!#$%&'*+\-/=?^`{|}~]+"
+    r"(?:\.[\w!#$%&'*+\-/=?^`{|}~]+)*"
+    r"@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+)
 
 # Mainland China mobile numbers, optionally prefixed by +86 / 0086 / 86.
 _CN_MOBILE_RE = re.compile(

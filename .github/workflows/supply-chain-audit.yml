@@ -1,0 +1,82 @@
+# govulncheck + cargo-audit (whitehat suitable-47 CI batch, 2026-12-25).
+# Non-blocking baseline: both jobs are continue-on-error; findings surface
+# in the job log for triage, nothing gates a merge yet. This complements
+# trivy/pip-audit (Python + image surface) with the Go and Rust surfaces
+# they do not cover.
+# Verified against integration/jarvis-2.0 3b7cd9b23:
+#   go-engine/go.mod and sdk/go/jarvis/go.mod have no require lines
+#   (pure stdlib today), so govulncheck mainly audits stdlib/toolchain
+#   vulnerabilities and any future dependency the moment it lands.
+#   sdk/rust/jarvis-sdk has Cargo.toml but NO committed Cargo.lock, so
+#   the audit job generates the lockfile in CI and audits the resolved
+#   set; committing a lockfile remains an owner decision (recorded in
+#   docs/OSS-WHITEHAT-CI-20261225.md).
+# Pins: govulncheck v1.1.4 via go install @version; cargo-audit 0.21.0
+# via taiki-e/install-action v2.91.8. All actions SHA-pinned (verified
+# via gh api 2026-12-25).
+name: Supply-chain audit (non-blocking)
+
+on:
+  schedule:
+    - cron: "7 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "go-engine/**"
+      - "sdk/go/**"
+      - "sdk/rust/**"
+      - ".github/workflows/supply-chain-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: govulncheck (go-engine + sdk/go)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go-engine/go.mod
+
+      - name: Install govulncheck (pinned)
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+
+      - name: govulncheck go-engine
+        working-directory: go-engine
+        run: govulncheck ./...
+
+      - name: govulncheck sdk/go/jarvis
+        if: always()
+        working-directory: sdk/go/jarvis
+        run: govulncheck ./...
+
+  cargo-audit:
+    name: cargo-audit (sdk/rust)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-audit (pinned)
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-audit@0.21.0
+
+      - name: Generate lockfile and audit sdk/rust/jarvis-sdk
+        working-directory: sdk/rust/jarvis-sdk
+        run: |
+          cargo generate-lockfile
+          cargo audit

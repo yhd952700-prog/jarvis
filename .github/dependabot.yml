@@ -1,0 +1,120 @@
+# Dependabot hosted updates (whitehat suitable-47 CI batch, 2026-12-25).
+# Directories verified against the tree at integration/jarvis-2.0 3b7cd9b23:
+#   pip             /                      pyproject.toml + requirements.txt
+#   github-actions  /                      .github/workflows/*.yml
+#   npm             /frontend              package.json + package-lock.json
+#   npm             /sidecar               package.json, zero third-party deps
+#                                          today (kept so a future dep is
+#                                          covered from day one; no PRs
+#                                          while the manifest stays empty)
+#   npm             /sdk/javascript/jarvis-sdk  package.json + lock
+#   gomod           /go-engine             go.mod (stdlib only today)
+#   gomod           /sdk/go/jarvis         go.mod (stdlib only today)
+#   cargo           /sdk/rust/jarvis-sdk   Cargo.toml (no Cargo.lock in repo;
+#                                          Dependabot resolves from manifest)
+# Grouping + open-PR limits keep this from flooding the heavy 12-shard CI:
+# minor/patch updates arrive as one grouped PR per ecosystem directory.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      python-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(ci)
+    groups:
+      actions-all:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      frontend-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /sidecar
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sidecar-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /sdk/javascript/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-js-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directory: /go-engine
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      go-engine-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directory: /sdk/go/jarvis
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-go-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /sdk/rust/jarvis-sdk
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      sdk-rust-minor-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]

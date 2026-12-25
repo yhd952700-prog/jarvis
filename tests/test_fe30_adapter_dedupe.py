@@ -186,8 +186,9 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-cj +1 = 643（takeoverTask 顶层定义，见模块头登记）。
     # ci-cx +46 = 689 (first16/security6/stock16 顶层定义,
     # 见 test_value_keys 登记; 无重名)。
-    assert len(defs) == 689, len(defs)
-    assert len({name for _, name, _ in defs}) == 689
+    # ci-dc -1 = 688 (requestVaultUse 定义随键删除, 见下登记)。
+    assert len(defs) == 688, len(defs)
+    assert len({name for _, name, _ in defs}) == 688
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -333,7 +334,13 @@ def test_value_keys_exactly_six_and_counts_held():
     # first16 重复导出 listSupportTickets/closeSupportTicket
     # 两键已删重, 单导出保留)。零引用仍 15, 无新增零引用。
     # 966 = 606 函数简写 + 356 内联 function + 4 值键。
-    assert len(keys) == 966 and len(set(keys)) == 966
+    # ci-dc 登记 -1 = 965 (2026-12-25, CI 51802115208 shard6):
+    # ac483e9a0 删 requestVaultUse 顶层简写键, 申请使用改走
+    # owner-action requestVaultEntryUse dispatch (同端点
+    # /v1/vault/entries/{id}/use-requests 单通道, 功能不删,
+    # 双通道重复字面随之消除)。965 = 605 简写 + 356 内联
+    # + 4 值键; 零引用仍 15。
+    assert len(keys) == 965 and len(set(keys)) == 965
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -356,10 +363,12 @@ def test_value_keys_exactly_six_and_counts_held():
     # B28 片C 实测 901；ci-cf-b +2 = 903；ci-cj takeoverTask
     # 宿主 onTakeover 真调用 +1 = 904。
     # ci-cx 宿主真调用 904 -> 946 (+42 新键均真调用)。
-    assert calls <= set(keys) and len(calls) == 946
+    # ci-dc -1 = 945 (JarvisAdapter.requestVaultUse 宿主调用
+    # 改 owner-action dispatch 字符串, 不再计 adapter 调用)。
+    assert calls <= set(keys) and len(calls) == 945
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 962  # 966 keys - 4 value keys (ci-cx)
+    assert len(exported) == 961  # 965 keys - 4 value keys (ci-dc)
     # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "gatewayReconnect", "live", "modeReason"]
@@ -503,6 +512,9 @@ def test_duplicate_path_literal_census_registered():
     # 通道均宿主真调用, takeover 先例登记不删; /cancel、
     # / 与 external-requests 计数随新通道增长)。逐条差异化
     # 已核, 无同方法同路径别名新增 (fe29 同签名组登记)。
+    # ci-dc 登记 189 -> 188 条: requestVaultUse 删除后
+    # /use-requests 只剩 owner-action 一处脱册,
+    # /v1/vault/entries/ 5 -> 4, 其余不变。
     assert census == {
         "/": 14, "/ack": 3, "/api/v2/agents/": 10,
         "/api/v2/model-hub/auto-pick/settings": 2, "/api/v2/model-hub/catalog": 2, "/api/v2/model-hub/catalog/": 7,
@@ -527,7 +539,7 @@ def test_duplicate_path_literal_census_registered():
         "/social-drafts/": 2, "/status": 2, "/stop": 2,
         "/subtasks/": 2, "/takeover": 3, "/tasks/": 2,
         "/terminal/sessions/": 3, "/test": 2, "/tracks": 2,
-        "/use-requests": 2, "/v1/a2a/notifications": 2, "/v1/a2a/notifications/": 2,
+        "/v1/a2a/notifications": 2, "/v1/a2a/notifications/": 2,
         "/v1/a2a/settings": 2, "/v1/accounts/delete-my-data": 2, "/v1/approvals-center/": 2,
         "/v1/approvals/": 4, "/v1/biz": 20, "/v1/briefing/broadcast/": 2,
         "/v1/calendar/events": 2, "/v1/channels/": 5, "/v1/chat/history?session_id=": 3,
@@ -560,7 +572,7 @@ def test_duplicate_path_literal_census_registered():
         "/v1/teach/drafts/": 4, "/v1/teach/recordings/": 3, "/v1/team/members": 2,
         "/v1/team/members/": 3, "/v1/team/members/tasks/": 5, "/v1/team/tasks": 2,
         "/v1/team/tasks/": 3, "/v1/tech-cluster/uploads/ledger/": 2, "/v1/threads/": 2,
-        "/v1/threads/shared": 2, "/v1/vault/entries": 2, "/v1/vault/entries/": 5,
+        "/v1/threads/shared": 2, "/v1/vault/entries": 2, "/v1/vault/entries/": 4,
         "/v1/voice/settings": 2, "/v1/voice/turns": 2, "/v1/voice/voiceprint/enroll": 2,
         "/v1/voice/voiceprint/model/download": 2, "/v1/voice/wake/kws-model/download": 2, "/v1/workbench/bots/": 16,
         "/v1/workbench/bots/creation-drafts/": 2, "/v1/workbench/group-chats": 2, "/v1/workbench/group-chats/": 9,

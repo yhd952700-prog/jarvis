@@ -89,12 +89,44 @@ EXTRACTED = {
     "nemotron-customize": "Apache-2.0",
     "nemotron-retrieval-recipes": "Apache-2.0",
     "nemotron-policy-generator": "Apache-2.0",
+    "backend-patterns": "MIT",
+    "coding-standards": "MIT",
+    "database-migrations": "MIT",
+    "deployment-patterns": "MIT",
+    "docker-patterns": "MIT",
+    "fastapi-patterns": "MIT",
+    # 2026-12-25 hacker-17 extraction batch.
+    "doubt-driven-development": "MIT",
+    "constraint-driven-development": "MIT",
+    "skill-creator": "Apache-2.0",
+    "mcp-builder": "Apache-2.0",
+    "humanizer": "MIT",
 }
 
 SUPERPOWERS = {
     "dispatching-parallel-agents",
     "receiving-code-review",
     "finishing-a-development-branch",
+}
+
+# 2026-12-25 ECC current-stack batch B: references scanned too.
+ECC_20261225_B = {
+    "frontend-patterns",
+    "git-workflow",
+    "github-ops",
+    "golang-patterns",
+    "golang-testing",
+    "mcp-server-patterns",
+    "python-patterns",
+}
+
+# 2026-12-25 hacker-17 batch: references scanned too.
+HACKER_20261225 = {
+    "doubt-driven-development",
+    "constraint-driven-development",
+    "skill-creator",
+    "mcp-builder",
+    "humanizer",
 }
 
 HOST_REFS = re.compile(
@@ -126,7 +158,7 @@ def test_extracted_skill_md_only_within_budget(name):
     text = (pkg / "SKILL.md").read_text(encoding="utf-8")
     assert len(text) <= 8000, (name, len(text))
     assert not HOST_REFS.search(text), name
-    if name in SUPERPOWERS:  # 2026-12-21 batch: references scanned too
+    if name in SUPERPOWERS or name in ECC_20261225_B or name in HACKER_20261225:  # references scanned too
         for ref in files:
             assert not HOST_REFS.search(ref.read_text(encoding="utf-8")), ref
     # Pinned provenance in frontmatter.
@@ -137,5 +169,5 @@ def test_notice_registers_every_extracted_skill():
     notice = (SKILLS_DIR / "NOTICE.md").read_text(encoding="utf-8")
     for name in EXTRACTED:
         assert f"| {name} |" in notice, name
-    assert notice.count("MIT ©") >= 67
+    assert notice.count("MIT ©") >= 90
     assert "CC0-1.0" in notice

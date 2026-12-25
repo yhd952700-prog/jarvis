@@ -1,0 +1,138 @@
+"""Whitehat suitable-47 CI batch guard (2026-12-25).
+
+Locks the invariants of the Dependabot / OpenSSF Scorecard / CodeQL /
+govulncheck / cargo-audit integration so it cannot silently drift:
+
+1. Dependabot covers pip, github-actions, npm (frontend, sidecar,
+   sdk/javascript), gomod (go-engine, sdk/go) and cargo (sdk/rust),
+   each directory really holding its manifest, grouped and PR-limited
+   so it cannot flood CI.
+2. The three new workflows are non-blocking baselines
+   (continue-on-error on every job), every action is SHA-pinned
+   (zizmor unpinned-uses baseline must not grow), permissions are
+   least-privilege (top level contents:read, no write-all, the only
+   write scope is security-events for SARIF upload), and none of them
+   triggers on pull_request_target.
+3. govulncheck / cargo-audit tool versions stay pinned, CodeQL keeps
+   the python + javascript-typescript languages.
+4. Every tool is registered in oss-registry.yaml with shipped=false
+   (dev/CI only, never in the product or the installer).
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOWS = ROOT / ".github" / "workflows"
+NEW_WORKFLOWS = ("scorecard.yml", "codeql.yml", "supply-chain-audit.yml")
+
+# (ecosystem, directory, manifest that must exist in that directory)
+DEPENDABOT_COVERAGE = (
+    ("pip", "/", "pyproject.toml"),
+    ("github-actions", "/", ".github/workflows/ci.yml"),
+    ("npm", "/frontend", "frontend/package.json"),
+    ("npm", "/sidecar", "sidecar/package.json"),
+    ("npm", "/sdk/javascript/jarvis-sdk",
+     "sdk/javascript/jarvis-sdk/package.json"),
+    ("gomod", "/go-engine", "go-engine/go.mod"),
+    ("gomod", "/sdk/go/jarvis", "sdk/go/jarvis/go.mod"),
+    ("cargo", "/sdk/rust/jarvis-sdk", "sdk/rust/jarvis-sdk/Cargo.toml"),
+)
+
+REGISTRY_NAMES = (
+    "openssf-scorecard",
+    "codeql",
+    "govulncheck",
+    "cargo-audit",
+    "dependabot",
+)
+
+SHA_PIN = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+
+
+def _load(path: Path) -> dict:
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict), f"{path} must parse to a mapping"
+    return data
+
+
+def _triggers(workflow: dict) -> dict:
+    # YAML 1.1 parses the bare key `on` as boolean True.
+    triggers = workflow.get("on", workflow.get(True))
+    assert isinstance(triggers, dict), "workflow triggers must be a mapping"
+    return triggers
+
+
+def test_dependabot_coverage_grouping_and_limits():
+    config = _load(ROOT / ".github" / "dependabot.yml")
+    assert config.get("version") == 2
+    updates = config.get("updates") or []
+    seen = {(u.get("package-ecosystem"), u.get("directory")) for u in updates}
+    for ecosystem, directory, manifest in DEPENDABOT_COVERAGE:
+        assert (ecosystem, directory) in seen, (
+            f"dependabot missing {ecosystem} {directory}")
+        assert (ROOT / manifest).exists(), (
+            f"dependabot directory {directory} has no {manifest}")
+    for update in updates:
+        assert update.get("schedule", {}).get("interval") == "weekly", update
+        limit = update.get("open-pull-requests-limit")
+        assert isinstance(limit, int) and 1 <= limit <= 5, update
+        assert update.get("groups"), f"ungrouped dependabot entry: {update}"
+
+
+def test_new_workflows_non_blocking_sha_pinned_least_privilege():
+    for name in NEW_WORKFLOWS:
+        workflow = _load(WORKFLOWS / name)
+        triggers = _triggers(workflow)
+        assert "pull_request_target" not in triggers, name
+        assert "schedule" in triggers and "workflow_dispatch" in triggers, name
+        assert workflow.get("permissions") == {"contents": "read"}, name
+        jobs = workflow.get("jobs") or {}
+        assert jobs, name
+        for job_name, job in jobs.items():
+            assert job.get("continue-on-error") is True, (
+                f"{name}:{job_name} must stay non-blocking until its "
+                "baseline is triaged")
+            for scope, level in (job.get("permissions") or {}).items():
+                assert level in ("read", "write"), (name, job_name, scope)
+                if level == "write":
+                    assert scope == "security-events", (
+                        f"{name}:{job_name} write scope {scope} is not "
+                        "least-privilege")
+            for step in job.get("steps") or []:
+                uses = step.get("uses")
+                if uses:
+                    assert SHA_PIN.match(uses), (
+                        f"{name}:{job_name} unpinned action {uses!r}; "
+                        "SHA-pin it (zizmor unpinned-uses baseline)")
+
+
+def test_tool_versions_pinned_and_codeql_languages():
+    supply = (WORKFLOWS / "supply-chain-audit.yml").read_text(encoding="utf-8")
+    assert "golang.org/x/vuln/cmd/govulncheck@v1.1.4" in supply
+    assert "cargo-audit@0.21.0" in supply
+    # No committed Cargo.lock today: the job must generate one before
+    # auditing, or cargo audit has nothing to audit.
+    assert "cargo generate-lockfile" in supply
+    codeql = _load(WORKFLOWS / "codeql.yml")
+    languages = codeql["jobs"]["analyze"]["strategy"]["matrix"]["language"]
+    assert set(languages) == {"python", "javascript-typescript"}
+    scorecard = (WORKFLOWS / "scorecard.yml").read_text(encoding="utf-8")
+    assert "publish_results: false" in scorecard
+
+
+def test_registry_entries_shipped_false():
+    registry = _load(ROOT / "oss-registry.yaml")
+    entries = {}
+    for section in ("components", "non_python_components"):
+        for comp in registry.get(section) or []:
+            entries[comp.get("name")] = comp
+    for name in REGISTRY_NAMES:
+        assert name in entries, f"{name} not registered in oss-registry.yaml"
+        assert entries[name].get("shipped") is False, (
+            f"{name} is dev/CI only and must stay shipped=false")
+        assert entries[name].get("license"), name
+        assert entries[name].get("source"), name

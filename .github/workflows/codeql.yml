@@ -1,0 +1,56 @@
+# CodeQL (whitehat suitable-47 CI batch, 2026-12-25).
+# Terms check: yhd952700-prog/jarvis is a public repository (verified via
+# gh api 2026-12-25: private=false, visibility=public), so CodeQL code
+# scanning is available under GitHub's public-repo terms. If the repo ever
+# goes private, this workflow must be re-reviewed against the CodeQL CLI
+# licence before it keeps running.
+# Dedup vs existing gates: semgrep (architecture gate) and bandit already
+# run in ci.yml and stay the blocking SAST layer. CodeQL adds
+# interprocedural taint-tracking queries neither covers; it starts
+# non-blocking (continue-on-error, SARIF only) so its baseline findings
+# can be triaged before anyone considers a gate. Overlap during the
+# baseline period is accepted and recorded in docs/OSS-WHITEHAT-CI-20261225.md.
+# All actions SHA-pinned: actions/checkout v7.0.1,
+# github/codeql-action v4.39.7 (SHAs verified via gh api 2026-12-25).
+name: CodeQL (non-blocking)
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

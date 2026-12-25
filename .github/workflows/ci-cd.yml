@@ -103,6 +103,9 @@ jobs:
           name: bandit-results
           path: bandit-results.json
           if-no-files-found: ignore
+      # ignore 登记与 ci.yml / scripts/security_gate.py
+      # PIP_AUDIT_IGNORE 同一批五条（无修复版存量），四处一致性由
+      # tests/test_security_gate.py 守住；上游出修复版升级时同批删除。
       - name: Run pip-audit (dependency CVE scan, locked set)
         run: |
           uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/audit-requirements.txt

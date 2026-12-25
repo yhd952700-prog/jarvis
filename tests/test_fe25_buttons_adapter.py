@@ -167,8 +167,12 @@ def test_adapter_keys_unique_and_zero_call_none():
     # (CI 基线 35776590 实测 951, 其后 security6/stock16 再 +15;
     # first16 重复导出 listSupportTickets/closeSupportTicket
     # 两键已删重, 单导出保留)。零引用仍 15, 无新增零引用。
-    assert len(keys) == 966, len(keys)
-    assert len(set(keys)) == 966
+    # ci-dc 登记 -1 = 965 (2026-12-25, CI 51802115208 shard6):
+    # ac483e9a0 删 requestVaultUse 顶层键, 申请使用改走 owner-action
+    # requestVaultEntryUse dispatch (同端点 /use-requests 单通道,
+    # 功能不删); 零引用仍 15。
+    assert len(keys) == 965, len(keys)
+    assert len(set(keys)) == 965
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys

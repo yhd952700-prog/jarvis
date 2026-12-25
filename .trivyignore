@@ -10,6 +10,14 @@
 # orjson 3.13.0 三条均无修复版（Trivy Fixed Version 为空），与
 # pip-audit 登记的 orjson 四条 PYSEC 同批；升级 orjson 时必须删除
 # 对应条目复查。exp 到期后条目失效、硬门重新阻断，强制复查。
+# 为何只有三条（2026-12-25 PyPI/OSV 实查）：PYSEC-2026-4406=
+# CVE-2026-120506（CRITICAL）、4403=CVE-2026-111182（HIGH）、
+# 4404=CVE-2026-111186（HIGH）进本文件；4405=CVE-2026-111189 与
+# pillow CVE-2026-137940 均为 MODERATE，低于本门 HIGH 阈值，只在
+# pip-audit 面登记，不进本文件不是漏登记。四处登记一致性由
+# tests/test_security_gate.py 机械守住。同日触发复核：PyPI 最新
+# orjson 3.13.0 / pillow 13.0.0，修复版（orjson>3.13.0、
+# pillow>=13.1.0）均未上架，登记维持。
 CVE-2026-120506 exp:2027-03-31
 CVE-2026-111182 exp:2027-03-31
 CVE-2026-111186 exp:2027-03-31

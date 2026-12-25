@@ -29,7 +29,10 @@ from typing import Any, Dict, List, Tuple
 #: 占位符变更或规则扩展时递增；诊断包的 manifest 会记录它。
 #: v5（0.4.6）：补 Grok ``xai-`` 与 Anthropic ``sk-ant-``（之前只有通用
 #: ``sk-`` 规则兜底；显式列出后自检与脱敏各自独立覆盖，漏一类能被发现）。
-REDACTION_VERSION = "5"
+#: v6（2026-12-25）：邮箱 local-part 扩到 RFC 5322 dot-atom/atext 全集
+#: （``{@A.AC``、``{user}@example.com`` 等花括号形态此前漏脱敏，
+#: hypothesis 属性测扩面复现）；升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "6"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -235,7 +238,12 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
 
 #: 邮箱地址本身也是可识别信息；放在密钥规则之后，避免先吃掉 URL userinfo
 #: （``https://user:pw@host`` 会先被 userinfo 规则处理成 ``***REDACTED***@host``）。
-_EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+# local-part 按 RFC 5322 dot-atom：atext 全集（含 {}|~^` 等）以点分段。
+# 只认 [A-Za-z0-9._%+-] 会漏掉合法的花括号等形态（{@A.AC）；脱敏方向
+# 宁可多吃相邻标点，也不让地址或域名残留。域名仍要求带点 + 字母 TLD，
+# 故 "meet @ noon. Tomorrow"、"@pytest.mark.parametrize" 等正常文本不误伤。
+_ATEXT = r"[\w!#$%&'*+\-/=?^`{|}~]"
+_EMAIL_PATTERN = re.compile(rf"{_ATEXT}+(?:\.{_ATEXT}+)*@[A-Za-z0-9.-]+\.[A-Za-z]{{2,}}")
 
 
 def redact_text(text: str) -> str:
@@ -389,10 +397,14 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         "密钥或令牌",
         re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]+:(?![\*<])[^@/\s]+@"),
     ),
-    # 邮箱（独立正则，不复用上面的脱敏规则）
+    # 邮箱（独立正则，不复用上面的脱敏规则；local-part 同样按
+    # RFC 5322 atext 全集独立写一遍，花括号形态不得只漏在自检层）
     (
         "邮箱地址",
-        re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+        re.compile(
+            r"[\w!#$%&'*+\-/=?^`{|}~]+(?:\.[\w!#$%&'*+\-/=?^`{|}~]+)*"
+            r"@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+        ),
     ),
 )
 

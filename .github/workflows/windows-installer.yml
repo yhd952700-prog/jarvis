@@ -188,9 +188,11 @@ jobs:
 
       - name: Build installer (payload + smoke + Inno Setup)
         shell: pwsh
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
         run: |
           $args = @("-PythonExe", "$env:RUNNER_TEMP\jarvis-release-venv\Scripts\python.exe", "-SkipSigning")
-          if ("${{ inputs.version }}") { $args += @("-Version", "${{ inputs.version }}") }
+          if ("$env:VERSION_INPUT") { $args += @("-Version", "$env:VERSION_INPUT") }
           powershell -ExecutionPolicy Bypass -File packaging\build_windows_installer.ps1 @args
 
       - name: Verify installer artifact exists
@@ -328,8 +330,10 @@ jobs:
       - name: Build old-version installer for upgrade lifecycle
         if: inputs.old_ref != ''
         shell: pwsh
+        env:
+          OLD_REF_INPUT: ${{ inputs.old_ref }}
         run: |
-          git worktree add -b integration/jarvis-2.0 "$env:RUNNER_TEMP\old-tree" "${{ inputs.old_ref }}"
+          git worktree add -b integration/jarvis-2.0 "$env:RUNNER_TEMP\old-tree" "$env:OLD_REF_INPUT"
           # Old tree installer script predates Inno compile fixes; use
           # current iss with old payload/version for upgrade testing.
           Copy-Item installer\jarvis.iss "$env:RUNNER_TEMP\old-tree\installer\jarvis.iss" -Force

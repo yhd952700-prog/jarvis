@@ -1,0 +1,49 @@
+# OpenSSF Scorecard (whitehat suitable-47 CI batch, 2026-12-25).
+# Non-blocking baseline first: job is continue-on-error and results are
+# only uploaded as SARIF to code scanning; no score gates a merge.
+# publish_results stays false (no OSSF public API publish, no id-token).
+# All actions SHA-pinned (zizmor unpinned-uses baseline must not grow):
+#   actions/checkout v7.0.1, ossf/scorecard-action v2.6.0,
+#   github/codeql-action/upload-sarif v4.39.7 (SHAs verified via gh api
+#   2026-12-25, annotated tags dereferenced to commit).
+name: OpenSSF Scorecard (non-blocking)
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  scorecard:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Scorecard
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: false
+
+      - name: Upload SARIF to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: results.sarif
+          category: openssf-scorecard

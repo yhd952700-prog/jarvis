@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-__all__ = ["cosine_similarity"]
+__all__ = ["cosine_similarity", "cosine_similarity_batch"]
 
 logger = logging.getLogger("jarvis.common.cosine")
 
@@ -52,7 +52,13 @@ def _as_finite_vector(np: Any, value: Any) -> Optional[Any]:
         if isinstance(item, (np.integer, np.floating)):
             continue
         return None
-    vector = raw.astype(np.float64)
+    try:
+        vector = raw.astype(np.float64)
+    except (OverflowError, ValueError):
+        # 超大 int（如 10**400，损坏行）转 float64 溢出抛错；
+        # fail-closed 返回 None，守「绝不抛」口径（2026-12-25
+        # C 片批量等价探针实测旧面在此崩整次检索）。
+        return None
     if not bool(np.all(np.isfinite(vector))):
         return None
     return vector
@@ -88,3 +94,90 @@ def cosine_similarity(left: Any, right: Any) -> float:
         return 0.0
     result = float(ua @ ub / denom)
     return max(-1.0, min(1.0, result))
+
+
+def cosine_similarity_batch(query: Any, vectors: Any) -> list:
+    """批量余弦：逐行与 ``cosine_similarity(query, row)`` 等价。
+
+    2026-12-25 开源队列复核 C 片实测（sqlite-vec 触发核查）：
+    标量路径逐行逐元素类型核查，512 维合成基准 1000 chunk 约
+    0.8s、5000 约 4.6s（共享 CPU 高载下，相对值可比），已越
+    登记册 p95>200ms 触发线。但 sqlite-vec 仍 alpha 且 Windows
+    打包未验，先在既有 numpy 唯一权威内做矩阵批量（零新依赖），
+    不为性能问题引入原生扩展第二检索权威；chunk 规模真越
+    5 万再按登记触发评估 sqlite-vec。
+
+    fail-closed 与标量逐行一致：query 不合规/空/零向量全行 0.0；
+    行维度不一致、含 NaN/Inf、数字字符串、None、dict、复数等
+    损坏行该行 0.0，绝不 NaN、绝不抛。快路径只在 numpy 推断
+    整批 dtype 为纯数值（float/int/uint/bool）时走矩阵运算——
+    任一元素是 str/None/dict/复数/超大 int，dtype 必为
+    object/str/complex，整批回退逐行标量判定，不静默转换。
+    """
+    global _NUMPY_MISSING_LOGGED
+    try:
+        rows = list(vectors)
+    except TypeError:
+        return []
+    if not rows:
+        return []
+    try:
+        import numpy as np
+    except ImportError:
+        if not _NUMPY_MISSING_LOGGED:
+            _NUMPY_MISSING_LOGGED = True
+            logger.error(
+                "evt=cosine.numpy_missing action=fail_closed_zero"
+            )
+        return [0.0] * len(rows)
+    vq = _as_finite_vector(np, query)
+    if vq is None or vq.size == 0:
+        return [0.0] * len(rows)
+    scale_q = float(np.max(np.abs(vq)))
+    if scale_q == 0.0:
+        return [0.0] * len(rows)
+    dim = int(vq.size)
+    # 候选行：有 len 且维度一致、非 str/bytes/dict。维度不一致或
+    # 无 len 的行标量判定恒 0.0，直接定值不进矩阵。
+    results = [0.0] * len(rows)
+    cand_idx = []
+    cand_rows = []
+    for i, row in enumerate(rows):
+        if row is None or isinstance(row, (str, bytes, dict)):
+            continue
+        try:
+            if len(row) != dim:
+                continue
+        except TypeError:
+            continue
+        cand_idx.append(i)
+        cand_rows.append(row)
+    if not cand_rows:
+        return results
+    try:
+        matrix = np.asarray(cand_rows)
+    except (TypeError, ValueError):
+        matrix = None
+    if matrix is None or matrix.ndim != 2 or matrix.shape[1] != dim \
+            or matrix.dtype.kind not in "fiub":
+        # 整批含损坏/异型元素：逐行标量判定（罕见路径，保等价）。
+        for i in cand_idx:
+            results[i] = cosine_similarity(query, rows[i])
+        return results
+    m = matrix.astype(np.float64)
+    finite = np.isfinite(m).all(axis=1)
+    row_scale = np.max(np.abs(np.where(np.isfinite(m), m, 0.0)), axis=1)
+    ok = finite & (row_scale > 0.0)
+    if not bool(ok.any()):
+        return results
+    uq = vq / scale_q
+    norm_q = float(np.linalg.norm(uq))
+    scaled = np.zeros_like(m)
+    scaled[ok] = m[ok] / row_scale[ok][:, None]
+    denom = np.linalg.norm(scaled, axis=1) * norm_q
+    with np.errstate(invalid="ignore", divide="ignore"):
+        scores = (scaled @ uq) / denom
+    for pos, i in enumerate(cand_idx):
+        if ok[pos] and denom[pos] > 0.0:
+            results[i] = max(-1.0, min(1.0, float(scores[pos])))
+    return results

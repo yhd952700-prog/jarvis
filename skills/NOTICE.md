@@ -78,8 +78,25 @@
 | seo | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/seo/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
 | article-writing | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/article-writing/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
 | content-engine | affaan-m/ECC | e742e243f7cd73ce93a1132b435853f3d35e076c | skills/content-engine/SKILL.md | MIT © Affaan Mustafa | 2026-12-23 下一批45件；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md |
+| backend-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/backend-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 安审A片；只文档，超8000预算移 references/overflow.md |
+| coding-standards | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/coding-standards/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 安审A片；去 rules/ 与未随包技能引用改通用表述，超8000预算移 references/overflow.md |
+| database-migrations | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/database-migrations/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 安审A片；examples/ 未随包，超8000预算移 references/overflow.md |
+| deployment-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/deployment-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 安审A片；只文档，超8000预算移 references/overflow.md |
+| docker-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/docker-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 安审A片；整段剔 Hardened CLI Installer Harnesses（ECC 宿主 harness + 凭证 relay），删 docker system prune 行，描述去 installer harness，超8000预算移 references/overflow.md |
+| fastapi-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/fastapi-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 安审A片；只文档，超8000预算移 references/overflow.md |
 
 ## 去重与分工（唯一权威）
+
+- ECC 现栈安审 A 片（2026-12-25，钉版 88e768f5）：抽 6 件——`backend-patterns`
+  管 Node/Express/Next 服务端架构（与 `api-design` 契约面、`error-handling`
+  错误面分工）；`coding-standards` 管跨项目命名/可读/不可变基线（`code-review`
+  管评审流程）；`database-migrations` 管可逆迁移；`deployment-patterns` 管
+  CI/CD/发布策略/回滚，`docker-patterns` 管 Compose/容器安全/网络/卷（前者
+  Dockerfile 示例与后者重叠时以后者为准）；`fastapi-patterns` 管 FastAPI。
+  执行权不转移：迁移/部署/容器命令仍走 Jarvis 审批与合并纪律。
+- `frontend-a11y`（ECC，同钉版）**不抽**：与已抽 `accessibility` 同为 WCAG
+  语义/ARIA/焦点/键盘/读屏，触发面高度重叠（建/审 UI 无障碍），入包必遮蔽；
+  维持「无障碍只取 accessibility 一件」，其 React 表单/弹窗细节不另建第二权威。
 
 - ECC 下一批 45 件（2026-12-23，Hughes 批准大胆干）：按 JOURNAL-ecc-all-skills-20261223 逐件裁定抽取，只文档剥脚本，执行权不转移——operator-approval-loop/safety-guard 只取清单，审批仍 Jarvis 唯一权威；seo/content-engine 发布仍审批门；documentation-lookup 改指 Jarvis 检索面。
 
@@ -131,3 +148,62 @@ SOFTWARE.
 | nemotron-customize | NVIDIA/skills | 6082b69f5fc93f713e7a5a59f6a54708e34bb82d | skills/nemotron-customize/SKILL.md | Apache-2.0 © NVIDIA | 2026-12-23 Hughes 批准英伟达三类；Jarvis 自有表述适配，只文档剥脚本/hook/assets，加 Space 隔离与证据门 |
 | nemotron-retrieval-recipes | NVIDIA/skills | 6082b69f5fc93f713e7a5a59f6a54708e34bb82d | skills/nemotron-retrieval-recipes/SKILL.md | Apache-2.0 © NVIDIA | 2026-12-23 Hughes 批准英伟达三类；Jarvis 自有表述适配，只文档剥脚本/hook/assets，加 Space 隔离与引用门 |
 | nemotron-policy-generator | NVIDIA/skills | 6082b69f5fc93f713e7a5a59f6a54708e34bb82d | skills/nemotron-policy-generator/SKILL.md | Apache-2.0 © NVIDIA | 2026-12-23 Hughes 批准英伟达三类；Jarvis 自有表述适配，只文档剥脚本/hook/assets，审批门不转移 |
+| frontend-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/frontend-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈B片安审；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md；React/Next.js 组件与性能模式；无障碍节与 accessibility 分工（本件只管组件形态） |
+| git-workflow | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/git-workflow/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈B片安审；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md；加 Jarvis 权威边界（push/force/删分支/tag/reset --hard/全局 config 均为用户授权动作）；hook 脚本 references/git-hooks.md 未随包 |
+| github-ops | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/github-ops/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈B片安审；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md；加 Jarvis 权威边界（gh 写操作须用户授权、stale 只提案不自动关、不碰 token）；剔 ECC 专属 release checklist 引用；上游已含不可信仓库内容防注入节，保留 |
+| golang-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/golang-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈B片安审；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md；Go 惯用法；与 golang-testing 分工（本件管代码形态） |
+| golang-testing | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/golang-testing/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈B片安审；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md；Go 测试模式；TDD 循环本身仍以 tdd 为准，本件管 Go 专属测试形态 |
+| mcp-server-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/mcp-server-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈B片安审；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md；加 Jarvis 权威边界（工具最小权限/HTTP 鉴权/凭证不入结果）；剔上游 docs 链接与宿主客户端名，Context7 改官方文档 |
+| python-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/python-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈B片安审；只文档剥脚本/hook/宿主引用，超8000预算移 references/overflow.md；Python 惯用法；与 systematic-code-development 分工（后者管阶段流程） |
+- ECC 现栈 B 片 7 件（2026-12-25，安审钉版 88e768f5）：frontend-patterns 管
+  React/Next.js 组件形态（accessibility 管 WCAG 审计）；git-workflow 管分支/
+  提交/冲突模式（finishing-a-development-branch 管分支收尾决策），push/force/
+  删分支/tag/reset --hard 只作模式文档，执行走 Jarvis 审批与仓库合并纪律；
+  github-ops 管 GitHub 运维面，gh 写操作须用户授权；golang-patterns/
+  golang-testing 管 Go 代码与测试形态（tdd 管 red-green 循环本身）；
+  mcp-server-patterns 管 MCP 服务端构建（mcp-dependency-review 管配置安审）；
+  python-patterns 管 Python 惯用法。执行权不因技能转移。
+| python-testing | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/python-testing/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈C片；只文档（上游仅SKILL.md，无脚本/hook/assets），超8000预算移 references/overflow.md；示例中 password/token/api_key 均为测试夹具假值 |
+| react-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/react-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈C片；剔 Related（rules/agents/宿主命令）与 rules 链接，交叉引用改指存量 accessibility/react-testing 技能名；超8000预算移 references/overflow.md |
+| react-testing | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/react-testing/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈C片；剔 Related（rules/agents/宿主命令），交叉引用改指存量 accessibility/e2e-testing 技能名；超8000预算移 references/overflow.md |
+| rust-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/rust-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈C片；只文档，超8000预算移 references/overflow.md |
+| rust-testing | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/rust-testing/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈C片；只文档，超8000预算移 references/overflow.md |
+| typescript-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/typescript-patterns/SKILL.md (+references/type-design.md, type-level-testing.md) | MIT © Affaan Mustafa | 2026-12-25 ECC现栈C片；剔 Related Skills（未随包邻居技能/rules）；超8000预算移 references/overflow.md |
+| vite-patterns | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/vite-patterns/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC现栈C片；剔 Related Skills；外发建议改写（profile 不上传外部服务、sourcemap 不入公开产物）；.env/secret 段为防护性指导保留；超8000预算移 references/overflow.md |
+- ECC现栈C片 7 件（2026-12-25）：`python-testing`/`react-testing`/`rust-testing` 管语言/框架级测试写法，与 `tdd`（red-green 循环）、`e2e-testing`（Playwright 全栈）、`ai-regression-testing` 分工；`react-patterns` 管组件模式，与 `accessibility`（WCAG）分工；`rust-patterns`/`typescript-patterns`/`vite-patterns` 为存量无同域技能，新增不重复。
+| doubt-driven-development | addyosmani/agent-skills | 702dac3bb2282d8c88c003acb15070e21331cd08 | skills/doubt-driven-development/SKILL.md | MIT © Addy Osmani | 2026-12-25 黑客17抽取批；只文档，references/shared/orchestration-patterns.md（宿主编排）与 evals 未随包；跨模型段改 Jarvis 模型权威+用户逐次授权、artifact 不出 Space、评审者无工具，删外部 CLI 调用；邻居技能引用改指存量 code-review/documentation-lookup/tdd/diagnosing-bugs/verification-loop；超8000预算移 references/overflow.md |
+| constraint-driven-development | addyosmani/agent-skills | 702dac3bb2282d8c88c003acb15070e21331cd08 | skills/constraint-driven-development/SKILL.md | MIT © Addy Osmani | 2026-12-25 黑客17抽取批；只文档，scripts/quality-gate.mjs、references/floor-guard.md（内嵌脚本实现）、commands/evals 未随包，五项 floor 检查改文字规格；安装改用户批准渠道/优先存量与项目本地/CI，删 post-edit hook 与宿主命令，邻居引用改指存量技能；超8000预算移 references/overflow.md |
+| skill-creator | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/skill-creator/SKILL.md (+LICENSE.txt 逐技能 Apache-2.0) | Apache-2.0 © Anthropic, PBC | 2026-12-25 黑客17抽取批；只文档，scripts/、eval-viewer/、assets/、agents/、references/schemas.md 未随包；评测/基准/描述优化改 Jarvis 委派+模型权威通用流程，删宿主专属段与打包脚本，成品走 skill-security-audit+inspect 安装通道；超8000预算移 references/overflow.md |
+| mcp-builder | anthropics/skills | 719bc4d770751e89b8937629f83a2f87bcdef070 | skills/mcp-builder/SKILL.md (+reference/mcp_best_practices.md, python_mcp_server.md, evaluation.md → references/；LICENSE.txt 逐技能 Apache-2.0) | Apache-2.0 © Anthropic, PBC | 2026-12-25 黑客17抽取批；只文档，scripts/ 未随包；Node 指南两件与存量 mcp-server-patterns 重复不取（改指该技能），删 @latest 可变包执行与宿主抓取工具，evaluation 脚本段改 Jarvis 任务面只读运行，Python 指南删 elicitation 索要 API key 示例改凭证走后端凭证库；超8000预算移 references/overflow.md |
+| humanizer | blader/humanizer | 772ddef05eaca885ea74a24eb3ff56c96a200a3b | skills/humanizer/SKILL.md | MIT © Siqi Chen | 2026-12-25 黑客17抽取批；只文档（26 类 AI 腔模式），scripts/插件清单/agents/assets 未随包；删「可加已知事实」许可，改只用原文与用户所供来源的事实、缺细节简化或询问；仅英文散文；超8000预算移 references/overflow.md |
+- 黑客17抽取批 5 件（2026-12-25，与存量 102 件逐名+语义去重，无同名）：
+  `doubt-driven-development` 管进行中决策的 fresh-context 对抗复核
+  （`code-review` 管成品双轴评审、`verification-loop` 管改后检查）；
+  `constraint-driven-development` 管书面质量契约与防降 bar 巡查
+  （`safety-guard` 管破坏性操作拦截，执行权不转移）；
+  `skill-creator` 管建/改技能的测试-基准-迭代环（`skill-scout` 管建前查重、
+  `writing-for-agents` 管指令写法、`eval-harness` 管通用评测框架）；
+  `mcp-builder` 管 MCP 服务端全流程+Python 指南+评估题创建
+  （`mcp-server-patterns` 为 Node/TypeScript 模式唯一权威、
+  `mcp-dependency-review` 管配置安审）；
+  `humanizer` 管英文散文 26 类 AI 腔模式（`article-writing` 管长文创作、
+  `taste-copywriting` 管界面文案），只用原文事实。
+
+## MIT License（黑客17抽取批 Addy Osmani / Siqi Chen 件适用）
+
+Copyright (c) 2025 Addy Osmani; Copyright (c) 2025 Siqi Chen. Each work is
+licensed under the MIT License, on the terms reproduced in the MIT section
+above.
+
+## Apache-2.0（skill-creator / mcp-builder）
+
+Copyright 2026 Anthropic, PBC. Licensed under the Apache License, Version
+2.0 (the "License"); you may not use this file except in compliance with the
+License. You may obtain a copy of the License at
+http://www.apache.org/licenses/LICENSE-2.0. Unless required by applicable
+law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied. See the License for the specific language
+governing permissions and limitations under the License. 上游逐技能
+`LICENSE.txt` 原文已核（两件均为 Apache-2.0 全文）；本批改动见上表
+「正文改动」列。

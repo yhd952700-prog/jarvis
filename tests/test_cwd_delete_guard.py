@@ -608,3 +608,30 @@ def test_repo_root_resolution_is_correct():
     assert REPO_ROOT == CONFTEST.resolve().parent.parent
     assert (REPO_ROOT / "tests" / "conftest.py").is_file()
     assert (REPO_ROOT / ".git").exists() or (REPO_ROOT / "src").is_dir()
+
+
+# ==================== multiprocessing 自有 shm arena 清理 ====================
+
+
+def test_own_multiprocessing_shm_arena_unlink_is_allowed():
+    """CPython heap.Arena 建 /dev/shm/pym-<本pid>-<随机> 后立即 unlink
+    名字；pid 等于本进程即可证明自有，护栏必须放行（ci-dc，
+    CI 51802115208 golden 跨进程锁 Barrier 创建即被拒）。"""
+    shm = Path("/dev/shm")
+    if not shm.is_dir():
+        pytest.skip("no /dev/shm on this platform")
+    probe = shm / ("pym-%d-cidcguardprobe" % os.getpid())
+    probe.write_bytes(b"x")
+    os.unlink(probe)
+    assert not probe.exists()
+
+
+def test_foreign_multiprocessing_shm_unlink_is_refused():
+    """他人 pid 的 pym-* 归属无法确认，仍须 fail-closed 拒绝；
+    探针路径不存在，护栏在真正 unlink 前拒绝，不留残留。"""
+    if not Path("/dev/shm").is_dir():
+        pytest.skip("no /dev/shm on this platform")
+    foreign = "/dev/shm/pym-%d-cidcguardprobe" % (os.getpid() + 1000000)
+    with pytest.raises(BaseException) as excinfo:
+        os.unlink(foreign)
+    assert "护栏拒绝" in str(excinfo.value)
