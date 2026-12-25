@@ -226,7 +226,12 @@ function applyTo(root: Node): void {
     if (root instanceof Element || root instanceof Document) {
       const scope = root instanceof Document ? root.body : root;
       scope?.querySelectorAll("[title],[placeholder],[aria-label]").forEach((el) => {
-        if (el.closest(SKIP)) return;
+        // A textarea's own aria-label/placeholder is UI copy, not user
+        // content: only skip when a SKIP ancestor wraps it (round3
+        // batch1: 文档内容 aria stayed Chinese in English mode).
+        const skipEl = el.closest(SKIP);
+        if (skipEl && skipEl !== el) return;
+        if (skipEl === el && el.tagName !== "TEXTAREA") return;
         for (const attr of ["title", "placeholder", "aria-label"]) {
           const v = el.getAttribute(attr);
           if (v) {

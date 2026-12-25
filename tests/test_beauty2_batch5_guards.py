@@ -57,8 +57,10 @@ def test_notify_keys_44():
 
 def test_msg_and_session_inputs():
     b = _block()
-    assert (".msg .msg-acts button{min-width:var(--ctl-sm);"
-            "height:var(--ctl-sm);box-sizing:border-box}") in b
+    # beauty3 batch2 supersedes the 36px compact desktop size:
+    # hover actions are 44px touch targets on both ends.
+    assert (".msg .msg-acts button{min-width:var(--ctl);"
+            "height:var(--ctl);box-sizing:border-box}") in b
     assert (".jc-sessions input,.jc-room input"
             "{font-size:var(--fs-14)}") in b
 

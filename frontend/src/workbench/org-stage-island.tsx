@@ -887,6 +887,7 @@ export function ActionPanel({ title, sub, actions, defaults, spaces,
   const [fileVals, setFileVals] = useState<Record<string, File[]>>({});
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
+  const [resultSummary, setResultSummary] = useState("");
   const [err, setErr] = useState("");
   const action = actions.find((a) => a.id === actionId) ?? actions[0];
   const groups = [...new Set(actions.map((a) => a.group))];
@@ -946,10 +947,17 @@ export function ActionPanel({ title, sub, actions, defaults, spaces,
       }).inlineConfirm;
       if (!confirmFn || !(await confirmFn(action.confirm))) return;
     }
-    setBusy(true); setErr(""); setResult("");
+    setBusy(true); setErr(""); setResult(""); setResultSummary("");
     try {
       const d = await onAction(action.id, payload);
-      setResult(JSON.stringify(d ?? {}, null, 2).slice(0, 8000));
+      const data = (d ?? {}) as Record<string, unknown>;
+      const msg = typeof data.message === "string" ? data.message
+        : typeof data.detail === "string" ? data.detail : "";
+      const total = typeof data.total === "number" ? data.total
+        : Array.isArray(data.items) ? data.items.length : null;
+      setResultSummary(msg || (total !== null ? "共 " + total + " 条"
+        : data.ok === true ? "已完成" : "后端已返回，详情见原始结果"));
+      setResult(JSON.stringify(data, null, 2).slice(0, 8000));
     } catch (e: any) {
       setErr(String(e?.message ?? e));
     } finally { setBusy(false); }
@@ -1047,9 +1055,16 @@ export function ActionPanel({ title, sub, actions, defaults, spaces,
         </div>
         {err && <p className="sub" role="alert">{err}</p>}
         {result && (
-          <pre className="jc-adv-result">
-            {result}
-          </pre>
+          <div className="jc-adv-result-wrap" role="status">
+            <p className="jc-adv-result-head">
+              <b>执行结果</b>
+              <span>{resultSummary}</span>
+            </p>
+            <details className="jc-adv-result-raw">
+              <summary>原始结果</summary>
+              <pre className="jc-adv-result">{result}</pre>
+            </details>
+          </div>
         )}
       </div>
     </details>

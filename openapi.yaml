@@ -1540,6 +1540,7 @@ components:
       title: BotArchiveRequest
       type: object
     BotCreateRequest:
+      additionalProperties: false
       properties:
         accessory:
           default: ''

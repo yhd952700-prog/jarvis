@@ -118,6 +118,13 @@ AVATAR_SHAPES = frozenset(
 
 
 class BotCreateRequest(BaseModel):
+    # B3（产品升级审计 2026-12-25）：extra=forbid——未知键一律 422
+    # 明示，不静默吞掉。调用方传 role/identity 以为身份生效、实际
+    # 201 假成功落「通用助手」即此因；身份唯一真源是
+    # advanced_config.identity.collaboration_role。与
+    # BotCreationDraftPatchRequest 的 extra=forbid 先例一致。
+    model_config = ConfigDict(extra="forbid")
+
     # 批1 零表单建 Bot：全部字段可空——空 body 即建一个默认 Bot
     # （自动起名/通用助手/默认颜色形状），一句话 sentence 即定岗位。
     name: str = Field(default="", max_length=64)

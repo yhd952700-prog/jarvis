@@ -86,7 +86,9 @@ class TestDefaultSource:
         ):
             monkeypatch.delenv(name, raising=False)
         assert update_check.effective_manifest_url() == update_check.DEFAULT_MANIFEST_URL
-        assert "github.com/yhd952700-prog/YHD" in update_check.DEFAULT_MANIFEST_URL
+        # B9（2026-12-25）：YHD 仓已删，默认源改指 jarvis 仓。
+        assert "github.com/yhd952700-prog/jarvis" in update_check.DEFAULT_MANIFEST_URL
+        assert "yhd952700-prog/YHD" not in update_check.DEFAULT_MANIFEST_URL
         assert update_check.source_configured() is True
         manager = update_check.build_manager_from_env()
         try:
