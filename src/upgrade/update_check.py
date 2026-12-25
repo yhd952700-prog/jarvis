@@ -101,7 +101,7 @@ def default_state_dir(app_root: Path | None = None) -> Path:
 #: ``release-manifest.json`` 作为 release 资产上传，这个固定地址即生效；
 #: 清单不存在时检查会如实记 error（不通知、不假报"已是最新"）。
 DEFAULT_MANIFEST_URL = (
-    "https://github.com/yhd952700-prog/YHD/releases/latest/download/"
+    "https://github.com/yhd952700-prog/jarvis/releases/latest/download/"
     "release-manifest.json"
 )
 

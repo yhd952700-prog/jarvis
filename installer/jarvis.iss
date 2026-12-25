@@ -5074,6 +5074,70 @@ begin
       '\UnfilteredAudio') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Two notes Audio Engineering') or
+    { 音频插件预设软件数据根精确同拒
+      （第三百零二批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\PositiveGrid（BIAS Amp2
+      设置文件，Positive Grid 官方 help
+      A 级）、%APPDATA%\Wavesfactory
+      （Equalizer 预设与手册，Wavesfactory
+      官方 user manual A 级）、%APPDATA%\
+      UnitedPlugins（插件预设，UnitedPlugins
+      官方 documentation A 级）与 %APPDATA%\
+      Audiaire（Zenith 预设，Audiaire 官方
+      user manual A 级）本身三面零覆盖——
+      卸载递归删连带删设置与预设，再无
+      恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PositiveGrid') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Wavesfactory') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\UnitedPlugins') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Audiaire') or
+    { 模块与插件预设软件数据根精确同拒
+      （第三百零三批 C，同 zip PS1 两 Assert
+      %APPDATA%\Kuassa（Amplifikation 设置
+      文件，Kuassa 用户手册 A 级）、%APPDATA%\
+      Voltage（Voltage Modular 模块预设，
+      Cherry Audio 官方 docs A 级）、%APPDATA%\
+      Cableguys（ShaperBox 预设，预设包指南
+      B 级）与 %APPDATA%\Sound Particles
+      （Space Controller 用户预设，用户手册
+      B 级）本身三面零覆盖——卸载递归删
+      连带删设置与预设，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Kuassa') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Voltage') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cableguys') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sound Particles') or
+    { 母带插件预设软件数据根精确同拒
+      （第三百零四批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Voxengo（插件设置与预设文件，
+      Voxengo 官方用户指南 A 级）、%APPDATA%\
+      Klanghelm（DC8C3 用户预设，Klanghelm
+      官方手册 A 级）、%APPDATA%\Acon Digital
+      （处理器用户预设，Acon Digital 官方指南
+      A 级）与 %APPDATA%\Tokyo Dawn Labs
+      （TDR SlickEQ M 配置文件，社区实测记录
+      B 级）本身三面零覆盖——卸载递归删
+      连带删设置与预设，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Voxengo') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Klanghelm') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Acon Digital') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Tokyo Dawn Labs') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8348,6 +8412,70 @@ begin
       '\UnfilteredAudio') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Two notes Audio Engineering') or
+    { 音频插件预设软件数据根精确同拒
+      （第三百零二批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\PositiveGrid（BIAS Amp2
+      设置文件，Positive Grid 官方 help
+      A 级）、%APPDATA%\Wavesfactory
+      （Equalizer 预设与手册，Wavesfactory
+      官方 user manual A 级）、%APPDATA%\
+      UnitedPlugins（插件预设，UnitedPlugins
+      官方 documentation A 级）与 %APPDATA%\
+      Audiaire（Zenith 预设，Audiaire 官方
+      user manual A 级）本身三面零覆盖——
+      卸载递归删连带删设置与预设，再无
+      恢复。精确相等即危险；专用子目录
+      照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PositiveGrid') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Wavesfactory') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\UnitedPlugins') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Audiaire') or
+    { 模块与插件预设软件数据根精确同拒
+      （第三百零三批 C，同 zip PS1 两 Assert
+      %APPDATA%\Kuassa（Amplifikation 设置
+      文件，Kuassa 用户手册 A 级）、%APPDATA%\
+      Voltage（Voltage Modular 模块预设，
+      Cherry Audio 官方 docs A 级）、%APPDATA%\
+      Cableguys（ShaperBox 预设，预设包指南
+      B 级）与 %APPDATA%\Sound Particles
+      （Space Controller 用户预设，用户手册
+      B 级）本身三面零覆盖——卸载递归删
+      连带删设置与预设，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Kuassa') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Voltage') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cableguys') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Sound Particles') or
+    { 母带插件预设软件数据根精确同拒
+      （第三百零四批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Voxengo（插件设置与预设文件，
+      Voxengo 官方用户指南 A 级）、%APPDATA%\
+      Klanghelm（DC8C3 用户预设，Klanghelm
+      官方手册 A 级）、%APPDATA%\Acon Digital
+      （处理器用户预设，Acon Digital 官方指南
+      A 级）与 %APPDATA%\Tokyo Dawn Labs
+      （TDR SlickEQ M 配置文件，社区实测记录
+      B 级）本身三面零覆盖——卸载递归删
+      连带删设置与预设，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Voxengo') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Klanghelm') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Acon Digital') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Tokyo Dawn Labs') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -10542,6 +10670,7 @@ begin
     RegQueryStringValue(RootKey, UninstallKeyPath,
       'UninstallString', UninstallStr);
     if (UninstallStr = '"' + ExpandConstant('{app}') +
+    SameDir(Full, ExpandConstant('{userappdata}') +
           '\unins000.exe"') or
        (UninstallStr = ExpandConstant('{app}') + '\unins000.exe') then
       TrackUninstallRegDelete(RegDeleteKeyIncludingSubkeys(RootKey, UninstallKeyPath),
@@ -10624,6 +10753,7 @@ begin
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
            'UninstallString', CrossRegDir) and
          ((CrossRegDir = '"' + ExpandConstant('{app}') +
+    SameDir(Full, ExpandConstant('{userappdata}') +
              '\Uninstall-Jarvis.exe"') or
           (CrossRegDir = ExpandConstant('{app}') +
              '\Uninstall-Jarvis.exe')) then
@@ -10652,6 +10782,7 @@ begin
            'Software\Microsoft\Windows\CurrentVersion\Uninstall\Jarvis',
            'UninstallString', CrossRegDir) and
          ((CrossRegDir = '"' + ExpandConstant('{app}') +
+    SameDir(Full, ExpandConstant('{userappdata}') +
              '\Uninstall-Jarvis.exe"') or
           (CrossRegDir = ExpandConstant('{app}') +
              '\Uninstall-Jarvis.exe')) then

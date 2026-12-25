@@ -517,7 +517,6 @@ def upload_snapshot(snapshot_id: str, *, provider: Any = None) -> Dict[str, Any]
 # 已登录接口：状态/清单/创建/恢复/删除/保留份数
 # --------------------------------------------------------------------------- #
 
-router = APIRouter(prefix="/v1/accounts/cloud-backup", tags=["accounts"], deprecated=True)
 owner_router = APIRouter(prefix="/v1/owner/cloud-backup", tags=["owner"])
 
 
@@ -537,7 +536,6 @@ class _RetentionRequest(BaseModel):
 
 
 @owner_router.get("")
-@router.get("")
 def cloud_backup_overview(
     context: AccountContext = Depends(_require_account_principal),
 ) -> Dict[str, Any]:

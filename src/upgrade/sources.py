@@ -13,7 +13,6 @@ import hashlib
 import ipaddress
 import json
 import re
-import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,7 +28,13 @@ from .channels import DEFAULT_CHANNEL, eligible_releases, infer_channel
 from .errors import ManifestError, PackageValidationError
 from .filemanifest import normalize_entries
 from .models import ReleaseInfo
-from src.ai.net_guard import coerce_ip_address as _coerce_address
+from src.ai.net_guard import (
+    RuntimeTargetRejected,
+    assert_safe_runtime_target,
+    classify_address,
+    coerce_ip_address as _coerce_address,
+    request_uses_proxy,
+)
 
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _MANIFEST_SCHEMA = "jarvis.release-manifest/1"
@@ -40,23 +45,36 @@ _MANIFEST_SEQUENCE_FIELD = "sequence"
 _MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 _USER_AGENT = "Jarvis-AI-OS-Updater/1.0"
 
-_PRIVATE_ADDRESS_FLAGS = (
-    "is_private",
-    "is_loopback",
-    "is_link_local",
-    "is_reserved",
-    "is_unspecified",
-    "is_multicast",
+#: 内置可信更新主机（精确匹配）：默认 manifest 所在的 GitHub 与其
+#: release 资产重定向目标。只影响 net_guard B 类（198.18/15 fake-IP
+#: 等保留段）放行口径——A 类（RFC1918/回环/链路本地含云元数据）
+#: 对这些主机同样永远拒绝，见 :func:`validate_remote_url`。
+TRUSTED_UPDATE_HOSTS = frozenset(
+    {
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+    }
 )
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """升级流量一律不跟随 30x：重定向可把已校验的 https 目标换到 http/内网。"""
+class _ValidatedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """有界重定向，逐跳复检：只许 https→https 且目标过私网守卫。
+
+    GitHub release 资产下载必 302 到
+    ``release-assets.githubusercontent.com``，一律禁重定向会让默认
+    manifest 永远取不到；但盲跟 30x 可把已校验目标换到 http/内网。
+    因此每跳都按 :func:`validate_remote_url` 全量复检（https 形状、
+    无内嵌凭据、A 类拒、B 类只对可信主机、代理层口径），降级或
+    私网目标当场拒绝；跳数上限 3，防重定向环。
+    """
+
+    max_redirections = 3
+    max_repeats = 3
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise ManifestError(
-            f"更新源禁止重定向（收到 HTTP {code}）；请直接在配置里填写最终地址。"
-        )
+        validate_remote_url(newurl, context="更新源重定向", resolve=True)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def validate_remote_url(
@@ -64,9 +82,18 @@ def validate_remote_url(
 ) -> str:
     """强制 https、禁止内嵌凭据、拒绝私网/回环/链路本地目标。
 
-    ``resolve=True`` 时会在发起请求前解析域名并逐地址拒绝私网（含
-    ``169.254.169.254``）。失败即 ``ManifestError``，调用方按“无法检查更新”
-    处理，而不是把它当成“已是最新”。
+    ``resolve=True`` 时地址判定复用 net_guard 唯一口径
+    （:func:`assert_safe_runtime_target`）：A 类（RFC1918/回环/
+    链路本地含 ``169.254.169.254``/组播/未指定）永远拒；B 类
+    （198.18/15 fake-IP、100.64/10 等保留段）只对可信主机放行
+    （内置更新主机 :data:`TRUSTED_UPDATE_HOSTS` + Owner 白名单）；
+    C 类公网放行。请求实际走代理时（urllib 默认 ProxyHandler 读
+    环境代理，与 :func:`request_uses_proxy` 同口径）本地解析结果
+    不是连接目标，跳过 DNS 层——代理/fake-IP 环境把 github.com
+    解析进 198.18/15 不再误拒。校验过的解析结果由 net_guard
+    线程级固定，建连不重新查询，消 DNS rebinding 窗口。
+    失败即 ``ManifestError``，调用方按“无法检查更新”处理，
+    而不是把它当成“已是最新”。
     """
     # URL 校验解析唯一权威 src/common/url_parse（yarl 单出口，
     # 第二十批分片 A）。策略与文案不变，坏端口/空格主机/非规范
@@ -85,15 +112,6 @@ def validate_remote_url(
         raise ManifestError(f"{context} URL 不合法：{exc}") from exc
     if parsed.has_userinfo:
         raise ManifestError(f"{context} URL 不能包含用户名或密码")
-    port = parsed.port or 443
-
-    def _reject(address, source: str) -> None:
-        normalized = _coerce_address(address)
-        if any(getattr(normalized, flag) for flag in _PRIVATE_ADDRESS_FLAGS):
-            raise ManifestError(
-                f"{context}指向私网/回环/链路本地地址，拒绝访问（{source}）。"
-            )
-
     host = parsed.host_ascii
     literal = None
     try:
@@ -101,26 +119,35 @@ def validate_remote_url(
     except ValueError:
         literal = None
     if literal is not None:
-        _reject(literal, host)
+        # IP 字面量没有主机身份：A/B 类一律拒（198.18/15、100.64/10
+        # 字面量同样拒），只有公网字面量放行。
+        ip_class, _segment = classify_address(_coerce_address(literal))
+        if ip_class != "C":
+            raise ManifestError(
+                f"{context}指向私网/回环/链路本地地址，拒绝访问（{host}）。"
+            )
         return url
     if not resolve:
         return url
     try:
-        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-    except (socket.gaierror, UnicodeError, ValueError) as exc:
-        raise ManifestError(f"{context}主机名无法解析：{host}（{exc}）") from exc
-    for info in infos:
-        try:
-            address = ipaddress.ip_address(info[4][0])
-        except ValueError as exc:
-            raise ManifestError(f"{context}解析结果异常：{host}") from exc
-        _reject(address, host)
+        assert_safe_runtime_target(
+            url,
+            context=context,
+            allowlist=TRUSTED_UPDATE_HOSTS,
+            proxied=request_uses_proxy(url),
+        )
+    except RuntimeTargetRejected as exc:
+        raise ManifestError(str(exc)) from None
     return url
 
 
-def open_no_redirect(request: urllib.request.Request, *, timeout: float):
-    """打开 URL，但不跟随任何 30x 重定向。"""
-    opener = urllib.request.build_opener(_NoRedirectHandler)
+def open_validated_redirect(request: urllib.request.Request, *, timeout: float):
+    """打开 URL：有界跟随 30x，每跳目标先过 :func:`validate_remote_url`。
+
+    opener 用 urllib 默认 ProxyHandler（读环境代理），与校验时的
+    :func:`request_uses_proxy` 判断同一传输口径。
+    """
+    opener = urllib.request.build_opener(_ValidatedRedirectHandler)
     return opener.open(request, timeout=timeout)
 
 
@@ -377,7 +404,7 @@ class LocalManifestFileSource(ReleaseSource):
 class HttpManifestSource(ReleaseSource):
     """An HTTPS manifest URL. Artifacts are resolved relative to it.
 
-    远端更新是供应链入口：强制 https、拒绝私网/回环、禁止 30x 跟随。清单的
+    远端更新是供应链入口：强制 https、拒绝私网/回环、30x 逐跳复检。清单的
     信任依据有两种：
 
     * **推荐**：清单自带 Ed25519 ``manifest_signature``，客户端只固定公钥，
@@ -407,7 +434,7 @@ class HttpManifestSource(ReleaseSource):
     def _fetch(self) -> bytes:
         validate_remote_url(self.url, context="更新清单", resolve=True)
         request = urllib.request.Request(self.url, headers={"User-Agent": _USER_AGENT})
-        with open_no_redirect(request, timeout=self.timeout) as response:
+        with open_validated_redirect(request, timeout=self.timeout) as response:
             status = getattr(response, "status", 200)
             if status != 200:
                 raise ManifestError(f"更新源返回 HTTP {status}")

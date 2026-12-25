@@ -33,7 +33,7 @@ from .errors import ChecksumMismatch, ManifestError, SignatureError
 from .models import DownloadResult, ReleaseInfo
 from .sources import (
     ReleaseSource,
-    open_no_redirect,
+    open_validated_redirect,
     validate_remote_url,
 )
 
@@ -74,12 +74,12 @@ def _copy_local(source: Path, target: Path, max_bytes: int) -> int:
 
 
 def _download_http(url: str, target: Path, timeout: float, max_bytes: int) -> int:
-    # 建连前再校验一次：强制 https、拒绝私网/回环，且不跟随 30x。
+    # 建连前再校验一次：强制 https、拒绝私网/回环，30x 逐跳复检。
     validate_remote_url(url, context="发布包", resolve=True)
     request = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     written = 0
     try:
-        with open_no_redirect(request, timeout=timeout) as response:
+        with open_validated_redirect(request, timeout=timeout) as response:
             status = getattr(response, "status", 200)
             if status != 200:
                 raise ManifestError(f"下载发布包返回 HTTP {status}")

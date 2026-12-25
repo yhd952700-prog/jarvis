@@ -211,6 +211,31 @@ body.mobile .jc-table{min-width:620px}
 .jc-task-status{display:block}
 .jc-task-err{display:block;margin-top:var(--spx-2);color:var(--kind-error);font-size:var(--fs-12);line-height:var(--lh-snug);overflow-wrap:anywhere}
 .bc-item .bc-task-err{color:var(--kind-error)}
+/* 第二轮美化第5批·弹窗尾段/抽屉面板/搜索分屏/3D/成果（2026-12-25，
+   行71-95）：形状不变、功能不删，只收敛不一致（before双端实拍量测）：
+   通知toast/中心键32高字16圆角8、关闭×21x19方角→ctl44药丸字13、
+   ×44圆角药丸+悬停底；消息悬浮键31x27不对称→ctl-sm36正方形
+   （手机已ctl44不动）；会话/共享话题搜索输入浏览器默认字13.33
+   →fs-14；聊天/右区/聊天面板/审批/分屏 chip 字12→fs-13（第3/4批
+   规格推广）；日历组键4px角→首尾rd-12、禁用今天opacity1→.55
+   （第4批被.fc高特异性覆盖）；组织缩放键方角→rd-12；左栏菜单/
+   手机返回44方角→rd-12+悬停底。无新令牌、无新文案。 */
+.nbtn{min-height:var(--ctl);border-radius:var(--rd-pill);padding:0 var(--sp-4);font-size:var(--fs-13);font-weight:var(--fw-med);box-sizing:border-box}
+.nbtn:hover{filter:brightness(1.05)}
+.nbtn:active{transform:scale(.97)}
+.nx{width:var(--ctl);height:var(--ctl);min-width:var(--ctl);border-radius:var(--rd-pill);display:grid;place-items:center;box-sizing:border-box;flex:none}
+.nx:hover{background:var(--surface-hover);color:var(--ink)}
+.msg .msg-acts button{min-width:var(--ctl-sm);height:var(--ctl-sm);box-sizing:border-box}
+.jc-sessions input,.jc-room input{font-size:var(--fs-14)}
+#view-chat .chip,#compPanel .chip,#phComp .chip,.jc-chat-panel .chip,.jc-appr .chip,.jc-splitprint-root .chip{font-size:var(--fs-13);box-sizing:border-box}
+body .fc .fc-button-group>.fc-button:first-child{border-radius:var(--rd-12) 0 0 var(--rd-12)!important}
+body .fc .fc-button-group>.fc-button:last-child{border-radius:0 var(--rd-12) var(--rd-12) 0!important}
+body .fc .fc-button:disabled{opacity:.55!important}
+.react-flow__controls-button{border-radius:var(--rd-12)}
+body .jc-npanel button{min-height:var(--ctl);box-sizing:border-box}
+body .jc-npanel .hd button{min-width:var(--ctl)}
+.side-brand,.ph-back{border-radius:var(--rd-12)}
+.side-brand:hover,.ph-back:hover{background:var(--surface-hover)}
 .app{display:grid;grid-template-columns:272px minmax(0,1fr);height:100vh;transition:grid-template-columns var(--dur-slow) var(--ease-out)}
 .app.roster-off{grid-template-columns:0 minmax(0,1fr)}.app.roster-off .side{visibility:hidden;overflow:hidden;border-right:0}
 .app.roster-off .chat-top{padding-left:var(--layout-roster-pad)}.app.roster-off .page{padding-left:var(--layout-roster-pad)}

@@ -23572,3 +23572,321 @@ def test_guitar_plugin_preset_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，吉他与插件预设"
         "软件数据根数据目录被绕过")
+
+
+def test_plugin_preset_vendor_data_roots_rejected() -> None:
+    """302C: audio plugin preset software data roots.
+
+    %APPDATA%\\PositiveGrid (BIAS Amp2 settings
+    file; official Positive Grid help, grade A),
+    %APPDATA%\\Wavesfactory (Equalizer presets and
+    manual; official Wavesfactory user manual,
+    grade A), %APPDATA%\\UnitedPlugins (plugin
+    presets; official UnitedPlugins documentation,
+    grade A) and %APPDATA%\\Audiaire (Zenith
+    presets; official Audiaire user manual, grade
+    A) are in no exact set on any face. Chosen as
+    program, data or backup dir, recursive deletion
+    removes settings and presets, with no recovery.
+    Reject exactly on all faces; dedicated subdirs
+    stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百零二批 C" in text, (
+            f"{face} 音频插件预设软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\positivegrid",
+        "c:\\users\\u\\appdata\\roaming\\wavesfactory",
+        "c:\\users\\u\\appdata\\roaming\\unitedplugins",
+        "c:\\users\\u\\appdata\\roaming\\audiaire",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\PositiveGrid")
+    assert is_root(roaming + "\\Wavesfactory\\")
+    assert is_root(roaming + "\\UnitedPlugins")
+    assert is_root(roaming + "\\Audiaire")
+    assert not is_root(roaming + "\\PositiveGrid\\JarvisData")
+    assert not is_root(roaming + "\\Wavesfactory\\JarvisData")
+    assert not is_root(roaming + "\\UnitedPlugins\\JarvisData")
+    assert not is_root(roaming + "\\Audiaire\\JarvisData")
+    assert not is_root("D:\\PositiveGrid")
+    assert not is_root("D:\\Wavesfactory")
+    assert not is_root("D:\\UnitedPlugins")
+    assert not is_root("D:\\Audiaire")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "PositiveGrid"),
+        ("{userappdata}", "Wavesfactory"),
+        ("{userappdata}", "UnitedPlugins"),
+        ("{userappdata}", "Audiaire"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺音频插件预设"
+                f"软件数据根 {const} {leaf}")
+        assert "音频插件预设软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA "PositiveGrid"',
+        'Join-Path $env:APPDATA "Wavesfactory"',
+        'Join-Path $env:APPDATA "UnitedPlugins"',
+        'Join-Path $env:APPDATA "Audiaire"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺音频插件预设"
+                f"软件数据根 {needle}")
+        assert "音频插件预设软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第三百零二批 C" in macro
+    for var, leaf in (
+            ("$R3", "PositiveGrid"),
+            ("$R3", "Wavesfactory"),
+            ("$R3", "UnitedPlugins"),
+            ("$R3", "Audiaire")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 音频插件预设软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "音频插件预设软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，音频插件预设"
+        "软件数据根数据目录被绕过")
+def test_modular_plugin_preset_data_roots_rejected() -> None:
+    """303C: modular/plugin preset software data roots.
+
+    %APPDATA%\\Kuassa (Amplifikation settings file;
+    Kuassa user manual, grade A), %APPDATA%\\Voltage
+    (Voltage Modular module presets; official Cherry
+    Audio docs, grade A), %APPDATA%\\Cableguys
+    (ShaperBox presets; preset-bank guide, grade B)
+    and %APPDATA%\\Sound Particles (Space Controller
+    user presets; user manual, grade B) are in no
+    exact set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes settings
+    and presets, with no recovery. Reject exactly on
+    all faces; dedicated subdirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百零三批 C" in text, (
+            f"{face} 模块与插件预设软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\kuassa",
+        "c:\\users\\u\\appdata\\roaming\\voltage",
+        "c:\\users\\u\\appdata\\roaming\\cableguys",
+        "c:\\users\\u\\appdata\\roaming\\sound particles",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\Kuassa")
+    assert is_root(roaming + "\\Voltage\\")
+    assert is_root(roaming + "\\Cableguys")
+    assert is_root(roaming + "\\Sound Particles")
+    assert not is_root(roaming + "\\Kuassa\\JarvisData")
+    assert not is_root(roaming + "\\Voltage\\JarvisData")
+    assert not is_root(roaming + "\\Cableguys\\JarvisData")
+    assert not is_root(roaming + "\\Sound Particles\\JarvisData")
+    assert not is_root("D:\\Kuassa")
+    assert not is_root("D:\\Voltage")
+    assert not is_root("D:\\Cableguys")
+    assert not is_root("D:\\Sound Particles")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Kuassa"),
+        ("{userappdata}", "Voltage"),
+        ("{userappdata}", "Cableguys"),
+        ("{userappdata}", "Sound Particles"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺模块与插件预设"
+                f"软件数据根 {const} {leaf}")
+        assert "模块与插件预设软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA "Kuassa"',
+        'Join-Path $env:APPDATA "Voltage"',
+        'Join-Path $env:APPDATA "Cableguys"',
+        'Join-Path $env:APPDATA "Sound Particles"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺模块与插件预设"
+                f"软件数据根 {needle}")
+        assert "模块与插件预设软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第三百零三批 C" in macro
+    for var, leaf in (
+            ("$R3", "Kuassa"),
+            ("$R3", "Voltage"),
+            ("$R3", "Cableguys"),
+            ("$R3", "Sound Particles")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 模块与插件预设软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "模块与插件预设软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，模块与插件预设"
+        "软件数据根数据目录被绕过")
+
+
+
+def test_mastering_plugin_preset_data_roots_rejected() -> None:
+    """304C: mastering plugin preset software data roots.
+
+    %APPDATA%\\Voxengo (plugin settings and preset
+    files; official Voxengo user guide, grade A),
+    %APPDATA%\\Klanghelm (DC8C3 user presets;
+    official Klanghelm manual, grade A),
+    %APPDATA%\\Acon Digital (processor user presets;
+    official Acon Digital guide, grade A) and
+    %APPDATA%\\Tokyo Dawn Labs (TDR SlickEQ M
+    config file; community record, grade B) are in
+    no exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion removes
+    settings and presets, with no recovery. Reject
+    exactly on all faces; dedicated subdirs stay
+    allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百零四批 C" in text, (
+            f"{face} 母带插件预设软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\voxengo",
+        "c:\\users\\u\\appdata\\roaming\\klanghelm",
+        "c:\\users\\u\\appdata\\roaming\\acon digital",
+        "c:\\users\\u\\appdata\\roaming\\tokyo dawn labs",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\Voxengo")
+    assert is_root(roaming + "\\Klanghelm\\")
+    assert is_root(roaming + "\\Acon Digital")
+    assert is_root(roaming + "\\Tokyo Dawn Labs")
+    assert not is_root(roaming + "\\Voxengo\\JarvisData")
+    assert not is_root(roaming + "\\Klanghelm\\JarvisData")
+    assert not is_root(roaming + "\\Acon Digital\\JarvisData")
+    assert not is_root(roaming + "\\Tokyo Dawn Labs\\JarvisData")
+    assert not is_root("D:\\Voxengo")
+    assert not is_root("D:\\Klanghelm")
+    assert not is_root("D:\\Acon Digital")
+    assert not is_root("D:\\Tokyo Dawn Labs")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Voxengo"),
+        ("{userappdata}", "Klanghelm"),
+        ("{userappdata}", "Acon Digital"),
+        ("{userappdata}", "Tokyo Dawn Labs"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺母带插件预设"
+                f"软件数据根 {const} {leaf}")
+        assert "母带插件预设软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA "Voxengo"',
+        'Join-Path $env:APPDATA "Klanghelm"',
+        'Join-Path $env:APPDATA "Acon Digital"',
+        'Join-Path $env:APPDATA "Tokyo Dawn Labs"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺母带插件预设"
+                f"软件数据根 {needle}")
+        assert "母带插件预设软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第三百零四批 C" in macro
+    for var, leaf in (
+            ("$R3", "Voxengo"),
+            ("$R3", "Klanghelm"),
+            ("$R3", "Acon Digital"),
+            ("$R3", "Tokyo Dawn Labs")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 母带插件预设软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "母带插件预设软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，母带插件预设"
+        "软件数据根数据目录被绕过")

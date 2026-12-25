@@ -4,7 +4,11 @@
 不建第二系统：身份/Space/审批仍归 Jarvis 唯一权威，本模块只存
 歌单与曲目元数据。每行带 space_id，所有读写都以 space_id 为
 作用域——跨 Space 读不到、加不进、删不掉（负测在
-tests/test_music_midi_playlist.py）。license_note 记录素材版权
+tests/test_music_midi_playlist.py）。判定唯一权威是 TS core
+sidecar/src/music-playlists-judgement.ts（IPC
+music.playlists，dual-engine 302批A）；本模块只按旧序探针
+typed facts 并本地回填原文，核心不可用 fail-closed。
+license_note 记录素材版权
 （CC-BY 署名、商用授权等），不替用户判定版权是否清白。
 """
 
@@ -39,9 +43,22 @@ class Track:
     license_note: str = ""
 
 
+def _judge(cleaned_space: str, phase: str, params: dict) -> dict:
+    from src.dual_engine import music_playlists_judgement as contract
+
+    return contract.judge(
+        "music_playlists",
+        contract.envelope_space_id(cleaned_space),
+        {"phase": phase, **params})
+
+
 def _require_space(space_id: str) -> str:
+    """Space gate verdict is the TS core's (IPC
+    music.playlists); Python only probes the
+    stripped length and refills the local text."""
     cleaned = (space_id or "").strip()
-    if not cleaned:
+    verdict = _judge(cleaned, "space", {"space_len": len(cleaned)})
+    if verdict.get("action") == "raise_space":
         raise ValueError("space_id is required (fail-closed, no global bucket)")
     return cleaned
 
@@ -84,9 +101,17 @@ class PlaylistStore:
         return conn
 
     def create_playlist(self, space_id: str, name: str) -> Playlist:
-        space_id = _require_space(space_id)
-        if not (name or "").strip():
+        cleaned = (space_id or "").strip()
+        verdict = _judge(cleaned, "create", {
+            "space_len": len(cleaned),
+            "name_len": len((name or "").strip()) if cleaned else 0,
+        })
+        if verdict.get("action") == "raise_space":
+            raise ValueError(
+                "space_id is required (fail-closed, no global bucket)")
+        if verdict.get("action") == "raise_name":
             raise ValueError("playlist name is required")
+        space_id = cleaned
         playlist = Playlist(
             id=uuid.uuid4().hex, space_id=space_id, name=name.strip(),
             created_at=datetime.now(timezone.utc).isoformat(),
@@ -124,12 +149,16 @@ class PlaylistStore:
                 "DELETE FROM music_playlists WHERE id = ? AND space_id = ?",
                 (playlist_id, space_id),
             )
-            if cur.rowcount:
+            verdict = _judge(space_id, "delete", {
+                "space_len": len(space_id),
+                "rowcount": int(cur.rowcount),
+            })
+            if verdict.get("cascade"):
                 conn.execute(
                     "DELETE FROM music_tracks WHERE playlist_id = ? "
                     "AND space_id = ?", (playlist_id, space_id),
                 )
-            return bool(cur.rowcount)
+            return bool(verdict.get("deleted"))
 
     def add_track(
         self, space_id: str, playlist_id: str, *, title: str,
@@ -137,11 +166,35 @@ class PlaylistStore:
         duration_seconds: Optional[float] = None,
         source_path: str = "", license_note: str = "",
     ) -> Track:
-        space_id = _require_space(space_id)
-        if not (title or "").strip():
+        cleaned = (space_id or "").strip()
+        exists = False
+        max_position = None
+        if cleaned:
+            with self._connect() as conn:
+                exists = conn.execute(
+                    "SELECT 1 FROM music_playlists "
+                    "WHERE id = ? AND space_id = ?",
+                    (playlist_id, cleaned),
+                ).fetchone() is not None
+                if exists:
+                    max_position = conn.execute(
+                        "SELECT MAX(position) FROM music_tracks "
+                        "WHERE playlist_id = ?", (playlist_id,),
+                    ).fetchone()[0]
+        verdict = _judge(cleaned, "add_track", {
+            "space_len": len(cleaned),
+            "title_len": len((title or "").strip()) if cleaned else 0,
+            "exists": exists,
+            "max_position": max_position,
+        })
+        if verdict.get("action") == "raise_space":
+            raise ValueError(
+                "space_id is required (fail-closed, no global bucket)")
+        if verdict.get("action") == "raise_title":
             raise ValueError("track title is required")
-        if self.get_playlist(space_id, playlist_id) is None:
+        if verdict.get("action") == "raise_missing":
             raise KeyError("playlist not found in this space")
+        space_id = cleaned
         track = Track(
             id=uuid.uuid4().hex, playlist_id=playlist_id, space_id=space_id,
             title=title.strip(), artist=artist, album=album,
@@ -149,10 +202,7 @@ class PlaylistStore:
             license_note=license_note,
         )
         with self._connect() as conn:
-            position = conn.execute(
-                "SELECT COALESCE(MAX(position), -1) + 1 FROM music_tracks "
-                "WHERE playlist_id = ?", (playlist_id,),
-            ).fetchone()[0]
+            position = verdict["position"]
             conn.execute(
                 "INSERT INTO music_tracks VALUES "
                 "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

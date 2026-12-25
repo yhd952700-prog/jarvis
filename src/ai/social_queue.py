@@ -9,40 +9,71 @@ G 拒绝嵌入、E 仅外部独立部署 POC 候选；Mixpost Lite（MIT，仅
 Facebook/X/Mastodon，Laravel 整包）F 参考其日历/队列形态，Pro/
 Enterprise 商业许可 H 不碰。一期借队列形态在 Jarvis 内薄实现，
 Space 隔离（仿 opinion_monitor 定式）。
+
+判定唯一权威是 TS core
+sidecar/src/social-queue-judgement.ts（IPC
+social.queue，dual-engine 303批A）：Space 门、平台
+白名单、正文非空、排期时间 ISO/时区门与 5000 字截断
+长、账本损坏分类、list/due 行纳入、申请发布状态门与
+取消迁移门，旧序不变。本模块只按旧序探针 typed facts
+并本地回填原文，核心不可用 fail-closed。
 """
 from __future__ import annotations
 
 import json
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 _lock = threading.Lock()
-_PLATFORMS = {"instagram", "facebook", "x", "tiktok", "youtube",
-              "linkedin", "threads", "mastodon", "bluesky", "pinterest"}
+# 探针编码序：平台名原文不进 IPC，只送 code（-1=不在表内）；
+# 白名单计数判定在 TS core。
+_PLATFORM_ORDER = ("instagram", "facebook", "x", "tiktok", "youtube",
+                   "linkedin", "threads", "mastodon", "bluesky",
+                   "pinterest")
+_PLATFORMS = set(_PLATFORM_ORDER)
+_STATUS_CODES = {"scheduled": 0, "pending_approval": 1, "cancelled": 2}
 
 
 class SocialQueueError(ValueError):
     """社媒草稿非法（fail-closed）。"""
 
 
+def _judge(cleaned_space: str, phase: str, params: dict) -> dict:
+    from src.dual_engine import social_queue_judgement as contract
+
+    return contract.judge(
+        "social_queue",
+        contract.envelope_space_id(cleaned_space),
+        {"phase": phase, **params})
+
+
 def _require_space(space_id: Any) -> str:
+    """Space gate verdict is the TS core's (IPC
+    social.queue); Python only probes the
+    stripped length and refills the local text."""
     space = str(space_id or "").strip()
-    if not space:
+    verdict = _judge(space, "space", {"space_len": len(space)})
+    if verdict.get("action") == "raise_space":
         raise SocialQueueError("必须带 space_id（Space 隔离，fail-closed）")
     return space
 
 
-def _parse_time(value: Any) -> datetime:
+def _probe_time(value: Any):
+    """ISO parse probe only: (dt|None, parse_ok, has_tz).
+
+    The format/tz verdict itself is the TS core's."""
     try:
         dt = datetime.fromisoformat(str(value or "").strip())
     except ValueError:
-        raise SocialQueueError(f"时间格式非法（须 ISO 8601）：{value!r}")
-    if dt.tzinfo is None:
-        raise SocialQueueError("排期时间必须带时区")
-    return dt
+        return None, False, False
+    return dt, True, dt.tzinfo is not None
+
+
+def _status_code(draft: Dict[str, Any]) -> int:
+    return _STATUS_CODES.get(draft.get("status"), 3)
 
 
 def _store_path(path: Optional[Path] = None) -> Path:
@@ -60,28 +91,55 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
     旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
     历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
     SocialQueueError 且原文件保留待人工恢复，绝不冒充空账本。
+    损坏分类判定在 TS core（load phase，global_legacy
+    信封）；本面只探针文件/JSON/形状 typed facts。
     """
     from src.common.atomic_write import read_text_with_retry
 
     target = _store_path(path)
+    facts: Dict[str, Any] = {"file_state": 2, "json_ok": False,
+                             "root_is_dict": False, "drafts_state": 2}
+    text = None
+    read_exc: Optional[BaseException] = None
     try:
         text = read_text_with_retry(target)
     except FileNotFoundError:
-        return {"drafts": []}
+        facts["file_state"] = 0
     except (OSError, UnicodeDecodeError) as exc:
+        facts["file_state"] = 1
+        read_exc = exc
+    raw = None
+    if text is not None:
+        try:
+            raw = json.loads(text)
+            facts["json_ok"] = True
+        except ValueError:
+            pass
+    if isinstance(raw, dict):
+        facts["root_is_dict"] = True
+        drafts = raw.get("drafts", None)
+        facts["drafts_state"] = (
+            0 if "drafts" not in raw
+            else 1 if isinstance(drafts, list) else 2)
+    verdict = _judge("", "load", facts)
+    action = verdict.get("action")
+    if action == "empty":
+        return {"drafts": []}
+    if action == "raise_unreadable":
         raise SocialQueueError(
-            f"社交队列账本不可读（{type(exc).__name__}），已停止操作，"
-            "原文件保留。") from exc
-    try:
-        raw = json.loads(text)
-    except ValueError as exc:
+            f"社交队列账本不可读（{type(read_exc).__name__}），已停止操作，"
+            "原文件保留。") from read_exc
+    if action == "raise_json":
         raise SocialQueueError(
             "社交队列账本已损坏（JSON 无法解析），已停止操作，"
-            "原文件保留待恢复。") from exc
-    if not isinstance(raw, dict):
-        raise SocialQueueError("社交队列账本已损坏（根节点不是对象），原文件保留。")
-    if not isinstance(raw.setdefault("drafts", []), list):
-        raise SocialQueueError("社交队列账本已损坏（drafts 形状非法），原文件保留。")
+            "原文件保留待恢复。")
+    if action == "raise_root":
+        raise SocialQueueError(
+            "社交队列账本已损坏（根节点不是对象），原文件保留。")
+    if action == "raise_drafts":
+        raise SocialQueueError(
+            "社交队列账本已损坏（drafts 形状非法），原文件保留。")
+    raw.setdefault("drafts", [])
     return raw
 
 
@@ -102,16 +160,33 @@ def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
 def add_draft(*, space_id: str, platform: str, text: str,
               scheduled_at: str,
               path: Optional[Path] = None) -> Dict[str, Any]:
-    space = _require_space(space_id)
+    space = str(space_id or "").strip()
     plat = str(platform or "").strip().lower()
-    if plat not in _PLATFORMS:
-        raise SocialQueueError(f"不支持的平台：{platform!r}")
     body = str(text or "").strip()
-    if not body:
+    when, parse_ok, has_tz = _probe_time(scheduled_at)
+    verdict = _judge(space, "add", {
+        "space_len": len(space),
+        "platform_code": (
+            _PLATFORM_ORDER.index(plat) if plat in _PLATFORMS else -1),
+        "body_len": len(body),
+        "parse_ok": parse_ok,
+        "has_tz": has_tz,
+    })
+    action = verdict.get("action")
+    if action == "raise_space":
+        raise SocialQueueError("必须带 space_id（Space 隔离，fail-closed）")
+    if action == "raise_platform":
+        raise SocialQueueError(f"不支持的平台：{platform!r}")
+    if action == "raise_body":
         raise SocialQueueError("草稿正文不能为空")
-    when = _parse_time(scheduled_at)
+    if action == "raise_time_format":
+        raise SocialQueueError(
+            f"时间格式非法（须 ISO 8601）：{scheduled_at!r}")
+    if action == "raise_time_tz":
+        raise SocialQueueError("排期时间必须带时区")
     draft = {"id": uuid4().hex[:12], "space_id": space, "platform": plat,
-             "text": body[:5000], "scheduled_at": when.isoformat(),
+             "text": body[:verdict["text_len"]],
+             "scheduled_at": when.isoformat(),
              "status": "scheduled"}
     with _txn(path):
         state = _load(path)
@@ -123,19 +198,51 @@ def add_draft(*, space_id: str, platform: str, text: str,
 def list_drafts(*, space_id: str,
                 path: Optional[Path] = None) -> List[Dict[str, Any]]:
     space = _require_space(space_id)
-    return [dict(d) for d in _load(path)["drafts"]
-            if d.get("space_id") == space]
+    drafts = _load(path)["drafts"]
+    verdict = _judge(space, "list", {
+        "space_len": len(space),
+        "rows": [{"space_match": d.get("space_id") == space}
+                 for d in drafts],
+    })
+    return [dict(drafts[i]) for i in verdict["indices"]]
 
 
 def due_drafts(*, space_id: str, now: str,
                path: Optional[Path] = None) -> List[Dict[str, Any]]:
     """到期草稿清单（只读）：到期不发布、不改状态，等审批。"""
     space = _require_space(space_id)
-    moment = _parse_time(now)
-    return [dict(d) for d in _load(path)["drafts"]
-            if d.get("space_id") == space
-            and d.get("status") == "scheduled"
-            and _parse_time(d["scheduled_at"]) <= moment]
+    moment, parse_ok, has_tz = _probe_time(now)
+    verdict = _judge(space, "due_gate", {
+        "space_len": len(space), "parse_ok": parse_ok, "has_tz": has_tz})
+    if verdict.get("action") == "raise_time_format":
+        raise SocialQueueError(f"时间格式非法（须 ISO 8601）：{now!r}")
+    if verdict.get("action") == "raise_time_tz":
+        raise SocialQueueError("排期时间必须带时区")
+    drafts = _load(path)["drafts"]
+    rows = []
+    for d in drafts:
+        space_match = d.get("space_id") == space
+        status_code = _status_code(d)
+        row = {"space_match": space_match, "status_code": status_code,
+               "parse_ok": False, "has_tz": False, "delta_us": 0}
+        if space_match and status_code == 0:
+            # 旧短路序：只对同 Space scheduled 行探针其
+            # scheduled_at（缺键 KeyError 与旧面一致）。
+            when, ok, tz = _probe_time(d["scheduled_at"])
+            row["parse_ok"] = ok
+            row["has_tz"] = tz
+            if ok and tz:
+                row["delta_us"] = (
+                    (moment - when) // timedelta(microseconds=1))
+        rows.append(row)
+    verdict = _judge(space, "due_rows", {"rows": rows})
+    action = verdict.get("action")
+    if action in ("raise_time_format", "raise_time_tz"):
+        bad = drafts[verdict["index"]]["scheduled_at"]
+        if action == "raise_time_format":
+            raise SocialQueueError(f"时间格式非法（须 ISO 8601）：{bad!r}")
+        raise SocialQueueError("排期时间必须带时区")
+    return [dict(drafts[i]) for i in verdict["indices"]]
 
 
 def request_publish(*, space_id: str, draft_id: str,
@@ -145,18 +252,27 @@ def request_publish(*, space_id: str, draft_id: str,
     space = _require_space(space_id)
     with _txn(path):
         state = _load(path)
-        for d in state["drafts"]:
-            if d.get("id") == draft_id and d.get("space_id") == space:
-                if d.get("status") != "scheduled":
-                    raise SocialQueueError(
-                        f"草稿状态 {d.get('status')} 不可申请发布")
-                d["status"] = "pending_approval"
-                _save(state, path)
-                return {"action": "social_publish",
-                        "requires_approval": True,
-                        "space_id": space, "draft_id": draft_id,
-                        "platform": d["platform"], "text": d["text"],
-                        "scheduled_at": d["scheduled_at"]}
+        drafts = state["drafts"]
+        verdict = _judge(space, "request", {
+            "space_len": len(space),
+            "rows": [{"match": d.get("id") == draft_id
+                      and d.get("space_id") == space,
+                      "status_code": _status_code(d)} for d in drafts],
+        })
+        action = verdict.get("action")
+        if action == "raise_status":
+            bad = drafts[verdict["index"]]
+            raise SocialQueueError(
+                f"草稿状态 {bad.get('status')} 不可申请发布")
+        if action == "ok":
+            d = drafts[verdict["index"]]
+            d["status"] = "pending_approval"
+            _save(state, path)
+            return {"action": "social_publish",
+                    "requires_approval": True,
+                    "space_id": space, "draft_id": draft_id,
+                    "platform": d["platform"], "text": d["text"],
+                    "scheduled_at": d["scheduled_at"]}
     raise SocialQueueError("草稿不存在或不属于本 Space")
 
 
@@ -165,11 +281,15 @@ def cancel_draft(draft_id: str, *, space_id: str,
     space = _require_space(space_id)
     with _txn(path):
         state = _load(path)
-        for d in state["drafts"]:
-            if d.get("id") == draft_id and d.get("space_id") == space:
-                if d.get("status") in ("scheduled", "pending_approval"):
-                    d["status"] = "cancelled"
-                    _save(state, path)
-                    return True
-                return False
+        drafts = state["drafts"]
+        verdict = _judge(space, "cancel", {
+            "space_len": len(space),
+            "rows": [{"match": d.get("id") == draft_id
+                      and d.get("space_id") == space,
+                      "status_code": _status_code(d)} for d in drafts],
+        })
+        if verdict.get("action") == "cancel":
+            drafts[verdict["index"]]["status"] = "cancelled"
+            _save(state, path)
+            return True
     return False

@@ -11241,11 +11241,27 @@ class SidecarSupervisor:
         never respawns. False when nothing survives or a monitor
         already owns recovery.
         """
-        with self._lock:
-            candidates = [self._child, *self._survivors]
-            if (self._monitor is not None
-                    and self._monitor.is_alive()):
-                return False
+        def read_candidates() -> list | None:
+            with self._lock:
+                if (self._monitor is not None
+                        and self._monitor.is_alive()):
+                    return None
+                raw = [self._child,
+                       self._spawning_child,
+                       *self._survivors]
+            seen: set[int] = set()
+            candidates = []
+            for candidate in raw:
+                if candidate is None \
+                        or id(candidate) in seen:
+                    continue
+                seen.add(id(candidate))
+                candidates.append(candidate)
+            return candidates
+
+        candidates = read_candidates()
+        if candidates is None:
+            return False
         if not any(self._survivor_alive(c)
                    for c in candidates):
             # Clean-candidate confirm (236B): 212B-235B
@@ -11347,16 +11363,57 @@ class SidecarSupervisor:
             # tree is truly dead and an innocent
             # reused pid is never signalled.
             # BaseException propagates.
+            # Spawning held candidate (304B): the
+            # 236B/273B reads still omitted
+            # _spawning_child, the registry
+            # 297B-303B had to add to the status /
+            # kill-child / shutdown drain sweep /
+            # capture loop exit / capture pass /
+            # survivors-all-dead / failed-orphan
+            # held sets for the same reason. Audit
+            # of the spawning ring's remaining
+            # stations (orphan reaper start/pass,
+            # blocked-survivor reap, successor,
+            # monitor faces, survivor prune /
+            # containment clear/stand / install
+            # fence): this start gate is the first
+            # still-uncovered one. A live spawning
+            # tree, a descendant registering in a
+            # held spawning candidate's captured
+            # set after the first verdict, or a
+            # spawning candidate installing
+            # between the two registry reads all
+            # read clean here, no cleanup reaper
+            # stood, and the descendant was owned
+            # by nobody once the spawn thread
+            # retired (the 263B-303B held shape).
+            # The gate therefore judges and
+            # confirms the spawning candidate with
+            # the child and survivors,
+            # deduplicated, fence re-checked on
+            # the confirm read, on the same terms:
+            # a proven live spawning tree stands
+            # the cleanup reaper below, which
+            # reaps it without touching a serving
+            # sibling, a failed confirm verdict is
+            # doubt and reads standing on the 176B
+            # terms, a moved fence reads
+            # no-standing (the superseding actor
+            # owns it), and a dead or reused-pid
+            # entry doubts nothing, so the gate
+            # still stands down once the tree is
+            # truly dead and an innocent reused
+            # pid is never signalled.
+            # BaseException propagates.
             with self._lock:
-                if (generation != self._generation
-                        or (self._monitor is not None
-                            and self._monitor.is_alive())):
+                if generation != self._generation:
                     return False
-                confirm = [self._child, *self._survivors]
+            confirm = read_candidates()
+            if confirm is None:
+                return False
             if not any(
                     self._survivor_standing(candidate)
-                    for candidate in confirm
-                    if candidate is not None):
+                    for candidate in confirm):
                 return False
         # Registration and start share the cleanup try
         # (113B): the pointer/flags landed under the lock
@@ -11372,6 +11429,18 @@ class SidecarSupervisor:
                 if (self._monitor is not None
                         and self._monitor.is_alive()):
                     return False
+                spawning = self._spawning_child
+                if (spawning is not None
+                        and spawning is not self._child
+                        and spawning
+                        not in self._survivors):
+                    # The cleanup loop reads child +
+                    # survivors; promote the standing
+                    # spawning candidate into its
+                    # registry (the handoff stand's
+                    # terms) so the reaper this gate
+                    # stands actually owns it.
+                    self._survivors.append(spawning)
                 self._stop_event.clear()
                 self._cleanup_survivor_only = True
                 self._cleanup_preserve_failed = preserve_failed
@@ -13390,8 +13459,21 @@ class SidecarSupervisor:
                 self._last_error = None
 
     def _survivors_all_dead(self, child: _Child | None) -> bool:
-        with self._lock:
-            candidates = [child, *self._survivors]
+        def read_candidates() -> list:
+            with self._lock:
+                raw = [child, self._spawning_child,
+                       *self._survivors]
+            seen: set[int] = set()
+            candidates = []
+            for candidate in raw:
+                if candidate is None \
+                        or id(candidate) in seen:
+                    continue
+                seen.add(id(candidate))
+                candidates.append(candidate)
+            return candidates
+
+        candidates = read_candidates()
         try:
             if any(
                     c is not None
@@ -13487,11 +13569,49 @@ class SidecarSupervisor:
             # tree is truly dead and an innocent reused
             # pid is never signalled. BaseException
             # propagates.
-            with self._lock:
-                confirm = [child, *self._survivors]
+            # Spawning held candidate (302B): the
+            # 264B held set still omitted
+            # _spawning_child, the registry 297B-301B
+            # had to add to the status / kill-child /
+            # shutdown drain sweep / capture loop
+            # exit / capture pass held sets for the
+            # same reason. Audit of the spawning
+            # ring's remaining stations
+            # (failed-orphan, cleanup monitor start,
+            # orphan reaper start/pass,
+            # blocked-survivor reap, successor,
+            # monitor faces, survivor prune /
+            # containment clear/stand / install
+            # fence): this verdict is the first
+            # still-uncovered one, and the cleanup
+            # landing / blocked-recovery resume
+            # behind it cleared the registry and
+            # landed STOPPED, or respawned, beside a
+            # live spawning descendant this verdict
+            # never judged, owned by nobody once the
+            # spawn thread retired (the 263B-301B
+            # held shape). The verdict therefore
+            # judges and confirms the spawning
+            # candidate with the child and
+            # survivors, deduplicated, on the same
+            # terms: a proven live spawning tree
+            # reads not-all-dead, a standing
+            # spawning candidate stays registered
+            # and is never signalled here and never
+            # wedges the verdict (the spawn thread
+            # owns its containment, the 136B terms;
+            # the caller re-measures on its next
+            # cadence), a failed confirm verdict is
+            # doubt and reads not-all-dead on the
+            # 161B/175B terms below, and a dead or
+            # reused-pid entry doubts nothing, so a
+            # truly dead tree still reads all-dead
+            # and an innocent reused pid is never
+            # signalled. A BaseException propagates
+            # with the registry untouched.
+            confirm = read_candidates()
             return not any(
-                c is not None
-                and self._process_group_alive(c.proc)
+                self._process_group_alive(c.proc)
                 for c in confirm)
         except Exception:
             # A transient verdict failure must not read
@@ -13703,12 +13823,28 @@ class SidecarSupervisor:
         monitor) is the superseding actor's ownership, and
         a non-FAILED state keeps its own monitor semantics,
         so neither continues here."""
-        with self._lock:
-            if generation != self._generation \
-                    or self._state is not SupervisorState.FAILED \
-                    or self._emergency_stopped:
-                return False
-            survivors = list(self._survivors)
+        def read_candidates() -> list | None:
+            with self._lock:
+                if generation != self._generation \
+                        or self._state \
+                        is not SupervisorState.FAILED \
+                        or self._emergency_stopped:
+                    return None
+                raw = [self._spawning_child,
+                       *self._survivors]
+            seen: set[int] = set()
+            candidates = []
+            for candidate in raw:
+                if candidate is None \
+                        or id(candidate) in seen:
+                    continue
+                seen.add(id(candidate))
+                candidates.append(candidate)
+            return candidates
+
+        survivors = read_candidates()
+        if survivors is None:
+            return False
         # Doubt reads standing (176B): a transient verdict
         # failure must not retire the reap or kill the
         # monitor asking.
@@ -13806,12 +13942,50 @@ class SidecarSupervisor:
         # truly dead and an innocent reused pid is
         # never signalled. BaseException
         # propagates.
-        with self._lock:
-            if generation != self._generation \
-                    or self._state is not SupervisorState.FAILED \
-                    or self._emergency_stopped:
-                return False
-            confirm = list(self._survivors)
+        # Spawning held candidate (303B): the
+        # 266B held set still omitted
+        # _spawning_child, the registry 297B-302B
+        # had to add to the status / kill-child /
+        # shutdown drain sweep / capture loop
+        # exit / capture pass / survivors-all-dead
+        # held sets for the same reason. Audit of
+        # the spawning ring's remaining stations
+        # (cleanup monitor start, orphan reaper
+        # start/pass, blocked-survivor reap,
+        # successor, monitor faces, survivor
+        # prune / containment clear/stand /
+        # install fence): this verdict is the
+        # first still-uncovered one, and both
+        # monitor call sites returned over the
+        # budget-exhausted FAILED truth beside a
+        # live spawning descendant this verdict
+        # never judged, dropping the orphan reap
+        # owner with the descendant owned by
+        # nobody once the spawn thread retired
+        # (the 263B-302B held shape). The verdict
+        # therefore judges and confirms the
+        # spawning candidate with the survivors,
+        # deduplicated, fence re-checked on the
+        # confirm read, on the same terms: a
+        # proven live spawning tree reads
+        # standing, a standing spawning candidate
+        # stays registered and is never signalled
+        # here and never wedges the verdict (the
+        # spawn thread owns its containment, the
+        # 136B terms; the monitor re-measures on
+        # its next cadence), a failed confirm
+        # verdict is doubt and reads standing on
+        # the 176B terms, a moved fence reads
+        # no-standing (the superseding actor owns
+        # it), and a dead or reused-pid entry
+        # doubts nothing, so the monitor still
+        # retires once the tree is truly dead and
+        # an innocent reused pid is never
+        # signalled. A BaseException propagates
+        # with the registry untouched.
+        confirm = read_candidates()
+        if confirm is None:
+            return False
         return self._any_survivor_standing(confirm)
 
     def _land_failed_monitor_owned(self, generation: int) -> None:

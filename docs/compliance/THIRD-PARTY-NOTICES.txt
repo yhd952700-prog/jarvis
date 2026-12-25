@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 328 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 331 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -4131,6 +4131,59 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   自 Python gateway/skill_library.py 移入本核
   （Python 适配 src/dual_engine/skill_library_judgement.py，
   仅 typed facts 进 IPC，技能名/说明/作者/分类/能力/路径/id 不进，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine simultaneous judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/simultaneous-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  句级同传判定（翻译引擎/目标语言初始化门旧序、partial
+  只显示、提交门（空句、段界序）、译文空门与播报判定、
+  双行字幕行纳入、stats 计数/模式）
+  自 Python ai/simultaneous.py 移入本核
+  （Python 适配 src/dual_engine/simultaneous_judgement.py，
+  仅 typed facts 进 IPC，source/translation/target/tier 原文不进，
+  探针只提取存在布尔、strip 后长度、段界比较结果、
+  committed/spoken 计数，
+  translate/speak callable 与 committed 账本留 Python，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine social queue judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/social-queue-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  社媒排期队列判定（Space 必填门、平台白名单与正文非空门、
+  排期时间 ISO/时区门与 5000 字截断长、账本损坏分类、
+  list/due 行纳入、申请发布状态门、取消迁移门，旧序不变）
+  自 Python ai/social_queue.py 移入本核
+  （Python 适配 src/dual_engine/social_queue_judgement.py，
+  仅 typed facts 进 IPC，space/platform/body/draft id/
+  status/scheduled_at 原文不进，
+  探针只提取 strip 后长度、平台/状态码、parse/tz 布尔、
+  行匹配布尔、due delta 微秒、账本形状码，
+  文件 IO/uuid/时钟留 Python，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine music playlists judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/music-playlists-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  音乐歌单判定（Space 必填门、歌单名/曲目标题非空门、
+  add_track 歌单存在门、delete 级联删曲目门、
+  add_track position=max+1）
+  自 Python music/playlists.py 移入本核
+  （Python 适配 src/dual_engine/music_playlists_judgement.py，
+  仅 typed facts 进 IPC，space/name/title/id/artist/
+  album/source_path/license_note 原文不进，
+  探针只提取 strip 后长度、存在布尔、rowcount、
+  max_position 整数或空，
+  SQLite/uuid/时钟留 Python，
   核心不可用 fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

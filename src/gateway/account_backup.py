@@ -5160,7 +5160,6 @@ def import_bundle_for_account(
 # /backup/import；这里绝不碰它）
 # --------------------------------------------------------------------------- #
 
-router = APIRouter(prefix="/v1/accounts", tags=["accounts"], deprecated=True)
 owner_router = APIRouter(prefix="/v1/owner", tags=["owner"])
 
 
@@ -5170,7 +5169,6 @@ class _ExistingImportRequest(BaseModel):
 
 
 @owner_router.post("/backup/import-existing")
-@router.post("/backup/import-existing")
 def import_existing_backup(
     payload: _ExistingImportRequest,
     context: AccountContext = Depends(_require_account_principal),

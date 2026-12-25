@@ -3021,6 +3021,58 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Two notes Audio Engineering"
     StrCpy $R0 1
   ${EndIf}
+  ; 音频插件预设软件数据根精确同拒
+  ; （第三百零二批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\PositiveGrid（BIAS Amp2 设置文件，
+  ; Positive Grid 官方 help A 级）、
+  ; $R3\Wavesfactory（Equalizer 预设与手册，
+  ; Wavesfactory 官方 user manual A 级）、
+  ; $R3\UnitedPlugins（插件预设，
+  ; UnitedPlugins 官方 documentation A 级）
+  ; 与 $R3\Audiaire（Zenith 预设，Audiaire
+  ; 官方 user manual A 级）本身三面零
+  ; 覆盖——卸载 RMDir /r 连带删设置与
+  ; 预设，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\PositiveGrid"
+  ${OrIf} ${DIR} == "$R3\Wavesfactory"
+  ${OrIf} ${DIR} == "$R3\UnitedPlugins"
+  ${OrIf} ${DIR} == "$R3\Audiaire"
+  ; 模块与插件预设软件数据根精确同拒
+  ; （第三百零三批 C，同 ISS 两危险根判定、
+  ; $R3\Kuassa（Amplifikation 设置文件，
+  ; Kuassa 用户手册 A 级）、$R3\Voltage
+  ; （Voltage Modular 模块预设，Cherry Audio
+  ; 官方 docs A 级）、$R3\Cableguys
+  ; （ShaperBox 预设，预设包指南 B 级）与
+  ; $R3\Sound Particles（Space Controller
+  ; 用户预设，用户手册 B 级）本身三面零
+  ${OrIf} ${DIR} == "$R3\Kuassa"
+  ${OrIf} ${DIR} == "$R3\Voltage"
+  ${OrIf} ${DIR} == "$R3\Cableguys"
+  ${OrIf} ${DIR} == "$R3\Sound Particles"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 母带插件预设软件数据根精确同拒
+  ; （第三百零四批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\Voxengo（插件设置与预设文件，
+  ; Voxengo 官方用户指南 A 级）、$R3\Klanghelm
+  ; （DC8C3 用户预设，Klanghelm 官方手册
+  ; A 级）、$R3\Acon Digital（处理器用户
+  ; 预设，Acon Digital 官方指南 A 级）与
+  ; $R3\Tokyo Dawn Labs（TDR SlickEQ M
+  ; 配置文件，社区实测记录 B 级）本身三面
+  ; 零覆盖——卸载 RMDir /r 连带删设置与
+  ; 预设，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Voxengo"
+  ${OrIf} ${DIR} == "$R3\Klanghelm"
+  ${OrIf} ${DIR} == "$R3\Acon Digital"
+  ${OrIf} ${DIR} == "$R3\Tokyo Dawn Labs"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

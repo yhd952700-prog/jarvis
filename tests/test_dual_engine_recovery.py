@@ -50888,3 +50888,1096 @@ def test_capture_pass_spawning_held_candidate_confirms(
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_survivors_all_dead_spawning_held_candidate_confirms(
+        monkeypatch):
+    # 302B: 216B/264B confirmed the survivors-all-dead
+    # registry and held candidates, but its candidates
+    # and confirm reads still took only
+    # [child, *survivors] and omitted _spawning_child,
+    # the registry 297B-301B had to add to the status /
+    # kill-child / shutdown drain sweep / capture loop
+    # exit / capture pass held sets for the same
+    # reason. Audit of the spawning ring's remaining
+    # stations (failed-orphan, cleanup monitor start,
+    # orphan reaper start/pass, blocked-survivor reap,
+    # successor, monitor faces, survivor prune /
+    # containment clear/stand / install fence): this
+    # verdict is the first still-uncovered one, and
+    # the cleanup landing / blocked-recovery resume
+    # behind it cleared the registry and landed
+    # STOPPED, or respawned, beside a live spawning
+    # descendant this verdict never judged, owned by
+    # nobody once the spawn thread retired (the
+    # 263B-301B held shape). The verdict therefore
+    # judges and confirms the spawning candidate with
+    # the child and survivors, deduplicated, on the
+    # same terms: a proven live spawning tree reads
+    # not-all-dead, a standing spawning candidate
+    # stays registered and is never signalled here
+    # and never wedges the verdict (the spawn thread
+    # owns its containment, the 136B terms; the
+    # caller re-measures on its next cadence), a
+    # failed confirm verdict is doubt and reads
+    # not-all-dead on the 161B/175B terms, and a dead
+    # or reused-pid entry doubts nothing, so a truly
+    # dead tree still reads all-dead and an innocent
+    # reused pid is never signalled. A BaseException
+    # propagates with the registry untouched.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc verdict only")
+
+    class _ConfirmAllDeadSpawning(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sups: list = []
+    grandchildren: list[int] = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def spawn_tree():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "g = subprocess.Popen("
+             "[sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(g.pid, flush=True);"
+             "time.sleep(60)"],
+            start_new_session=True,
+            stdout=subprocess.PIPE, text=True)
+        procs.append(proc)
+        grandchild = int(proc.stdout.readline())
+        grandchildren.append(grandchild)
+        return proc, grandchild
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def register(proc, entries):
+        with SidecarSupervisor._descendant_lock:
+            held = set(getattr(proc, "_descendants", ()))
+            proc._descendants = held | set(entries)
+
+    def hooked_alive(cls, proc):
+        if proc is not hook.get("trigger"):
+            return real_alive(cls, proc)
+        counts = hook.setdefault("counts", {})
+        counts[id(proc)] = counts.get(id(proc), 0) + 1
+        call = counts[id(proc)]
+        if hook.get("error_on") == call:
+            raise hook["error"]
+        pending = hook.get("register_spawning_on")
+        if pending is not None and pending[0] == call:
+            sup, child = pending[1], pending[2]
+            with sup._lock:
+                sup._spawning_child = child
+        for on_call, root, entries in hook.get("late", ()):
+            if on_call == call:
+                register(root, entries)
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    innocent = spawn()
+
+    def make_sup(child=None, spawning=None, survivors=()):
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RUNNING
+            sup._child = child
+            sup._spawning_child = spawning
+            sup._survivors = list(survivors)
+        return sup
+
+    try:
+        # Standing-spawning face: a live spawning
+        # candidate reads not-all-dead beside dead
+        # child/survivor candidates, stays registered
+        # and is never signalled here.
+        child = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=spawn(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        sup = make_sup(child=child, spawning=spawning,
+                       survivors=[survivor])
+        assert sup._survivors_all_dead(child) is False, (
+            "all-dead verdict answered clean beside a "
+            "standing spawning candidate")
+        assert spawning.proc.poll() is None
+        with sup._lock:
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [survivor]
+
+        # Spawning-tree face: the spawning root is
+        # dead but its captured setsid descendant
+        # stands; the verdict reads not-all-dead and
+        # signals neither tree.
+        child = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        late, _grandchild = spawn_tree()
+        register(spawning.proc, [entry(late)])
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        sup = make_sup(child=child, spawning=spawning,
+                       survivors=[survivor])
+        assert sup._survivors_all_dead(child) is False, (
+            "all-dead verdict answered clean beside a "
+            "live spawning descendant")
+        assert late.poll() is None
+        with sup._lock:
+            assert sup._spawning_child is spawning
+
+        # Confirm-window face: the spawning candidate
+        # registers only after the verdict snapshot;
+        # the confirm read judges it in this same
+        # verdict.
+        child = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=spawn(), token="")
+        hook.clear()
+        sup = make_sup(child=child)
+        hook.update(
+            trigger=child.proc,
+            register_spawning_on=(1, sup, spawning))
+        assert sup._survivors_all_dead(child) is False, (
+            "all-dead verdict answered clean over a "
+            "spawning candidate registered after its "
+            "snapshot")
+        assert spawning.proc.poll() is None
+
+        # Held-spawning face: a live descendant
+        # registers in a held survivor's captured set
+        # while the spawning candidate is judged in
+        # the confirm; the survivor judged after it
+        # reads standing in this same verdict.
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        late, _grandchild = spawn_tree()
+        hook.clear()
+        hook.update(trigger=spawning.proc, late=[
+            (2, survivor.proc, [entry(late)])])
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._survivors_all_dead(None) is False, (
+            "all-dead verdict answered clean over a "
+            "descendant registered in a held survivor "
+            "during the spawning confirm")
+        assert late.poll() is None
+
+        # Late-spawning-descendant face: a live
+        # descendant registers in the held spawning
+        # candidate's captured set during the
+        # confirm; the spawning candidate judged
+        # after the child reads standing.
+        child = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        late, _grandchild = spawn_tree()
+        hook.clear()
+        hook.update(trigger=child.proc, late=[
+            (2, spawning.proc, [entry(late)])])
+        sup = make_sup(child=child, spawning=spawning)
+        assert sup._survivors_all_dead(child) is False, (
+            "all-dead verdict answered clean over a "
+            "descendant registered in the held "
+            "spawning candidate during its confirm")
+        assert late.poll() is None
+
+        # Clean face: child, spawning candidate and
+        # survivor all truly dead reads all-dead, so
+        # no landing wedges.
+        child = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        sup = make_sup(child=child, spawning=spawning,
+                       survivors=[survivor])
+        assert sup._survivors_all_dead(child) is True
+
+        # Dead/reused face: a reused-pid entry in
+        # the dead spawning candidate's captured set
+        # doubts nothing and the innocent owner is
+        # never signalled.
+        child = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        parsed = real_stat(innocent.pid)
+        assert parsed is not None
+        register(spawning.proc,
+                 [(innocent.pid, parsed[3] + 999999)])
+        hook.clear()
+        sup = make_sup(child=child, spawning=spawning)
+        assert sup._survivors_all_dead(child) is True, (
+            "reused-pid spawning entry wedged the "
+            "all-dead verdict")
+        assert innocent.poll() is None
+
+        # Confirm-failure face: a failed confirm
+        # verdict on the spawning candidate is doubt
+        # and reads not-all-dead, registry untouched,
+        # nothing signalled.
+        child = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        hook.update(trigger=spawning.proc, error_on=2,
+                    error=RuntimeError("confirm failed"))
+        sup = make_sup(child=child, spawning=spawning,
+                       survivors=[survivor])
+        assert sup._survivors_all_dead(child) is False, (
+            "failed spawning confirm read all-dead")
+        with sup._lock:
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [survivor]
+        assert innocent.poll() is None
+
+        # Interrupt face: a BaseException during the
+        # spawning judgement propagates with the
+        # registry untouched.
+        child = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        hook.update(
+            trigger=spawning.proc, error_on=1,
+            error=_ConfirmAllDeadSpawning())
+        sup = make_sup(child=child, spawning=spawning,
+                       survivors=[survivor])
+        with pytest.raises(_ConfirmAllDeadSpawning):
+            sup._survivors_all_dead(child)
+        with sup._lock:
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [survivor]
+
+        # Second-registry face: spawning and survivor
+        # trees both standing read not-all-dead with
+        # neither signalled; both dead read all-dead.
+        spawning = _Child(proc=spawn(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        late, _grandchild = spawn_tree()
+        register(survivor.proc, [entry(late)])
+        hook.clear()
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._survivors_all_dead(None) is False
+        assert spawning.proc.poll() is None
+        assert late.poll() is None
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._survivors_all_dead(None) is True
+
+        # Dedup face: one candidate standing as
+        # child, spawning candidate and survivor is
+        # judged once per read, never once per
+        # registry it stands in.
+        shared = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        hook.update(trigger=shared.proc)
+        sup = make_sup(child=shared, spawning=shared,
+                       survivors=[shared])
+        assert sup._survivors_all_dead(shared) is True
+        assert hook["counts"][id(shared.proc)] == 2, (
+            "all-dead verdict judged the deduplicated "
+            "spawning candidate per registry")
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for pid in grandchildren:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
+def test_failed_orphan_spawning_held_candidate_confirms(
+        monkeypatch):
+    # 303B: 219B/266B confirmed the failed-orphan
+    # registry and held candidates, but both reads
+    # still took only list(self._survivors) and
+    # omitted _spawning_child, the registry
+    # 297B-302B had to add to the status /
+    # kill-child / shutdown drain sweep / capture
+    # loop exit / capture pass / survivors-all-dead
+    # held sets for the same reason. Audit of the
+    # spawning ring's remaining stations (cleanup
+    # monitor start, orphan reaper start/pass,
+    # blocked-survivor reap, successor, monitor
+    # faces, survivor prune / containment
+    # clear/stand / install fence): this verdict
+    # is the first still-uncovered one, and both
+    # monitor call sites returned over the
+    # budget-exhausted FAILED truth beside a live
+    # spawning descendant this verdict never
+    # judged, dropping the orphan reap owner with
+    # the descendant owned by nobody once the
+    # spawn thread retired (the 263B-302B held
+    # shape). The verdict therefore judges and
+    # confirms the spawning candidate with the
+    # survivors, deduplicated, fence re-checked
+    # on the confirm read, on the same terms: a
+    # proven live spawning tree reads standing, a
+    # standing spawning candidate stays registered
+    # and is never signalled here and never wedges
+    # the verdict (the spawn thread owns its
+    # containment, the 136B terms; the monitor
+    # re-measures on its next cadence), a failed
+    # confirm verdict is doubt and reads standing
+    # on the 176B terms, a moved fence reads
+    # no-standing (the superseding actor owns it),
+    # and a dead or reused-pid entry doubts
+    # nothing, so the monitor still retires once
+    # the tree is truly dead and an innocent
+    # reused pid is never signalled. A
+    # BaseException propagates with the registry
+    # untouched.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc verdict only")
+
+    class _ConfirmFailedOrphanSpawning(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sups: list = []
+    grandchildren: list[int] = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def spawn_tree():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import subprocess, sys, time;"
+             "g = subprocess.Popen("
+             "[sys.executable, '-c',"
+             " 'import time; time.sleep(60)'],"
+             " start_new_session=True);"
+             "print(g.pid, flush=True);"
+             "time.sleep(60)"],
+            start_new_session=True,
+            stdout=subprocess.PIPE, text=True)
+        procs.append(proc)
+        grandchild = int(proc.stdout.readline())
+        grandchildren.append(grandchild)
+        return proc, grandchild
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def register(proc, entries):
+        with SidecarSupervisor._descendant_lock:
+            held = set(getattr(proc, "_descendants", ()))
+            proc._descendants = held | set(entries)
+
+    def hooked_alive(cls, proc):
+        if proc is not hook.get("trigger"):
+            return real_alive(cls, proc)
+        counts = hook.setdefault("counts", {})
+        counts[id(proc)] = counts.get(id(proc), 0) + 1
+        call = counts[id(proc)]
+        if hook.get("error_on") == call:
+            raise hook["error"]
+        pending = hook.get("register_spawning_on")
+        if pending is not None and pending[0] == call:
+            sup, child = pending[1], pending[2]
+            with sup._lock:
+                sup._spawning_child = child
+        move = hook.get("move_fence_on")
+        if move is not None and move[0] == call:
+            sup = move[1]
+            with sup._lock:
+                sup._state = SupervisorState.STOPPED
+        for on_call, root, entries in hook.get("late", ()):
+            if on_call == call:
+                register(root, entries)
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    innocent = spawn()
+
+    def make_sup(spawning=None, survivors=()):
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.FAILED
+            sup._generation = 7
+            sup._spawning_child = spawning
+            sup._survivors = list(survivors)
+        return sup
+
+    try:
+        # Standing-spawning face: a live spawning
+        # candidate reads standing beside a dead
+        # survivor, stays registered and is never
+        # signalled here.
+        spawning = _Child(proc=spawn(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._failed_orphan_standing(7) is True, (
+            "failed-orphan verdict answered clean "
+            "beside a standing spawning candidate")
+        assert spawning.proc.poll() is None
+        with sup._lock:
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [survivor]
+
+        # Spawning-tree face: the spawning root is
+        # dead but its captured setsid descendant
+        # stands; the verdict reads standing and
+        # signals neither tree.
+        spawning = _Child(proc=dead_proc(), token="")
+        late, _grandchild = spawn_tree()
+        register(spawning.proc, [entry(late)])
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._failed_orphan_standing(7) is True, (
+            "failed-orphan verdict answered clean "
+            "beside a live spawning descendant")
+        assert late.poll() is None
+        with sup._lock:
+            assert sup._spawning_child is spawning
+
+        # Confirm-window face: the spawning
+        # candidate registers only after the
+        # verdict snapshot; the confirm read judges
+        # it in this same verdict.
+        survivor = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=spawn(), token="")
+        hook.clear()
+        sup = make_sup(survivors=[survivor])
+        hook.update(
+            trigger=survivor.proc,
+            register_spawning_on=(1, sup, spawning))
+        assert sup._failed_orphan_standing(7) is True, (
+            "failed-orphan verdict answered clean "
+            "over a spawning candidate registered "
+            "after its snapshot")
+        assert spawning.proc.poll() is None
+
+        # Held-survivor face: a live descendant
+        # registers in a held survivor's captured
+        # set while the spawning candidate is
+        # judged in the confirm; the survivor
+        # judged after it reads standing in this
+        # same verdict.
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        late, _grandchild = spawn_tree()
+        hook.clear()
+        hook.update(trigger=spawning.proc, late=[
+            (2, survivor.proc, [entry(late)])])
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._failed_orphan_standing(7) is True, (
+            "failed-orphan verdict answered clean "
+            "over a descendant registered in a held "
+            "survivor during the spawning confirm")
+        assert late.poll() is None
+
+        # Late-spawning-descendant face: a live
+        # descendant registers in the held spawning
+        # candidate's captured set during its
+        # confirm judgement; the confirm re-judges
+        # the spawning candidate in this verdict.
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        late, _grandchild = spawn_tree()
+        hook.clear()
+        hook.update(trigger=spawning.proc, late=[
+            (2, spawning.proc, [entry(late)])])
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._failed_orphan_standing(7) is True, (
+            "failed-orphan verdict answered clean "
+            "over a descendant registered in the "
+            "held spawning candidate during its "
+            "confirm")
+        assert late.poll() is None
+
+        # Clean face: spawning candidate and
+        # survivor all truly dead reads
+        # no-standing, so the monitor still
+        # retires.
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._failed_orphan_standing(7) is False
+
+        # Dead/reused face: a reused-pid entry in
+        # the dead spawning candidate's captured
+        # set doubts nothing and the innocent
+        # owner is never signalled.
+        spawning = _Child(proc=dead_proc(), token="")
+        parsed = real_stat(innocent.pid)
+        assert parsed is not None
+        register(spawning.proc,
+                 [(innocent.pid, parsed[3] + 999999)])
+        hook.clear()
+        sup = make_sup(spawning=spawning)
+        assert sup._failed_orphan_standing(7) is False, (
+            "reused-pid spawning entry wedged the "
+            "failed-orphan verdict")
+        assert innocent.poll() is None
+
+        # Confirm-failure face: a failed confirm
+        # verdict on the spawning candidate is
+        # doubt and reads standing, registry
+        # untouched, nothing signalled.
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        hook.update(trigger=spawning.proc, error_on=2,
+                    error=RuntimeError("confirm failed"))
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._failed_orphan_standing(7) is True, (
+            "failed spawning confirm read clean")
+        with sup._lock:
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [survivor]
+        assert innocent.poll() is None
+
+        # Fence face: a fenced generation reads
+        # no-standing beside a live spawning
+        # candidate, and a fence that moves during
+        # the first read is re-checked on the
+        # confirm read, never a reason to keep
+        # this monitor reaping beside the
+        # superseding actor.
+        spawning = _Child(proc=spawn(), token="")
+        hook.clear()
+        sup = make_sup(spawning=spawning)
+        assert sup._failed_orphan_standing(8) is False
+        assert spawning.proc.poll() is None
+        survivor = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=spawn(), token="")
+        hook.clear()
+        sup = make_sup(survivors=[survivor])
+        hook.update(
+            trigger=survivor.proc,
+            register_spawning_on=(1, sup, spawning),
+            move_fence_on=(1, sup))
+        assert sup._failed_orphan_standing(7) is False, (
+            "moved fence kept the failed-orphan "
+            "verdict standing beside a spawning "
+            "candidate")
+        assert spawning.proc.poll() is None
+
+        # Interrupt face: a BaseException during
+        # the spawning judgement propagates with
+        # the registry untouched.
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        hook.update(
+            trigger=spawning.proc, error_on=1,
+            error=_ConfirmFailedOrphanSpawning())
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        with pytest.raises(
+                _ConfirmFailedOrphanSpawning):
+            sup._failed_orphan_standing(7)
+        with sup._lock:
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [survivor]
+
+        # Second-registry face: spawning and
+        # survivor trees both standing read
+        # standing with neither signalled; both
+        # dead read no-standing.
+        spawning = _Child(proc=spawn(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        late, _grandchild = spawn_tree()
+        register(survivor.proc, [entry(late)])
+        hook.clear()
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._failed_orphan_standing(7) is True
+        assert spawning.proc.poll() is None
+        assert late.poll() is None
+        spawning = _Child(proc=dead_proc(), token="")
+        survivor = _Child(proc=dead_proc(), token="")
+        sup = make_sup(spawning=spawning,
+                       survivors=[survivor])
+        assert sup._failed_orphan_standing(7) is False
+
+        # Dedup face: one candidate standing as
+        # spawning candidate and survivor is judged
+        # once per read, never once per registry
+        # it stands in.
+        shared = _Child(proc=dead_proc(), token="")
+        hook.clear()
+        hook.update(trigger=shared.proc)
+        sup = make_sup(spawning=shared,
+                       survivors=[shared])
+        assert sup._failed_orphan_standing(7) is False
+        assert hook["counts"][id(shared.proc)] == 2, (
+            "failed-orphan verdict judged the "
+            "deduplicated spawning candidate per "
+            "registry")
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for pid in grandchildren:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
+
+
+def test_cleanup_monitor_start_spawning_held_candidate_confirms(
+        monkeypatch):
+    # 304B: 236B/273B confirmed the cleanup
+    # monitor start registry and held candidates,
+    # but both reads still took only
+    # [self._child, *self._survivors] and omitted
+    # _spawning_child, the registry 297B-303B had
+    # to add to the status / kill-child / shutdown
+    # drain sweep / capture loop exit / capture
+    # pass / survivors-all-dead / failed-orphan
+    # held sets for the same reason. Audit of the
+    # spawning ring's remaining stations (orphan
+    # reaper start/pass, blocked-survivor reap,
+    # successor, monitor faces, survivor prune /
+    # containment clear/stand / install fence):
+    # this start gate is the first still-uncovered
+    # one. A live spawning tree, a descendant
+    # registering in a held spawning candidate's
+    # captured set after the first verdict, or a
+    # spawning candidate installing between the
+    # two registry reads all read clean here, no
+    # cleanup reaper stood, and the descendant
+    # was owned by nobody once the spawn thread
+    # retired (the 263B-303B held shape). The gate
+    # therefore judges and confirms the spawning
+    # candidate with the child and survivors,
+    # deduplicated, fence re-checked on the
+    # confirm read, on the same terms: a proven
+    # live spawning tree stands the cleanup
+    # reaper, which reaps it without touching a
+    # serving sibling (the standing spawning
+    # candidate is promoted into _survivors at
+    # registration, the handoff stand's terms, so
+    # the cleanup loop owns it), a failed confirm
+    # verdict is doubt and reads standing on the
+    # 176B terms until it heals, a moved fence
+    # reads no-standing (the superseding actor
+    # owns it), and a dead or reused-pid entry
+    # doubts nothing, so the gate still stands
+    # down once the tree is truly dead and an
+    # innocent reused pid is never signalled.
+    # BaseException propagates.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def hooked_alive(cls, proc):
+        if hook.get("root") is not proc:
+            return real_alive(cls, proc)
+        calls = hook.get("calls", 0) + 1
+        hook["calls"] = calls
+        kill_at = hook.get("kill_at")
+        if calls == kill_at and proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        confirm_error = hook.get("confirm_error")
+        if (confirm_error is not None
+                and kill_at is not None
+                and calls > kill_at):
+            raise confirm_error
+        result = real_alive(cls, proc)
+        if calls == kill_at and not result:
+            if hook.get("late"):
+                with SidecarSupervisor._descendant_lock:
+                    held = set(getattr(
+                        proc, "_descendants", ()))
+                    proc._descendants = held | set(
+                        hook["late"])
+            if hook.get("install") is not None:
+                sup, child = hook["install"]
+                with sup._lock:
+                    sup._spawning_child = child
+            if hook.get("move_fence"):
+                sup = hook["sup"]
+                with sup._lock:
+                    sup._generation += 1
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+
+    serving = spawn()
+
+    def live_root():
+        root = spawn()
+        SidecarSupervisor._pin_root_identity(root)
+        return root
+
+    def make_sup(root, *, spawning=True, survivors=()):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01,
+            shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.05,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        child = _Child(proc=root, token="")
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.FAILED
+            sup._child = None
+            sup._spawning_child = child if spawning else None
+            sup._survivors = [
+                child if item == "self" else item
+                for item in survivors]
+            sup._monitor = None
+            generation = sup._generation
+        return sup, generation, child
+
+    def gate(sup, generation):
+        return sup._maybe_start_cleanup_monitor(
+            generation, preserve_failed=False)
+
+    try:
+        # Concurrent-registration face: the held
+        # spawning root dies during the gate's
+        # first verdict while a live descendant
+        # registers in its captured set. The
+        # confirm verdict reads standing, the
+        # cleanup reaper stands and reaps it,
+        # serving untouched.
+        root = live_root()
+        sup, generation, _ = make_sup(root)
+        late = spawn()
+        hook.clear()
+        hook.update(
+            root=root, kill_at=1, late=[entry(late)])
+        assert gate(sup, generation) is True, (
+            "cleanup monitor start gate read clean "
+            "over a live descendant registered in "
+            "a held spawning candidate")
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup reaper did not reap the "
+            "spawning confirm-only descendant")
+        assert serving.poll() is None, (
+            "cleanup reaper killed the serving "
+            "sibling")
+        # Second-registry face: no spawning
+        # candidate stands at the first read; a
+        # live spawning tree installs while the
+        # held survivor root dies in that verdict.
+        # Only the confirm read can see it.
+        root = live_root()
+        sup, generation, root_child = make_sup(
+            root, spawning=False, survivors=("self",))
+        late = live_root()
+        hook.clear()
+        hook.update(
+            root=root, kill_at=1,
+            install=(sup, _Child(proc=late, token="")))
+        assert gate(sup, generation) is True, (
+            "cleanup monitor start gate read clean "
+            "over a spawning candidate installed "
+            "between its registry reads")
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup reaper did not reap the "
+            "second-registry spawning tree")
+        assert serving.poll() is None, (
+            "cleanup reaper killed the serving "
+            "sibling")
+        # Healed clean face: the held spawning
+        # root dies during the first verdict and
+        # nothing registers; the gate stands down.
+        root = live_root()
+        sup, generation, _ = make_sup(root)
+        hook.clear()
+        hook.update(root=root, kill_at=1)
+        assert gate(sup, generation) is False, (
+            "cleanup monitor start gate wedged "
+            "over a truly dead spawning tree")
+        assert sup._monitor is None, (
+            "cleanup monitor start gate stood a "
+            "monitor over a truly dead spawning "
+            "tree")
+        # Dead confirm-only face.
+        root = live_root()
+        sup, generation, _ = make_sup(root)
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        hook.clear()
+        hook.update(
+            root=root, kill_at=1, late=[dead_entry])
+        assert gate(sup, generation) is False, (
+            "cleanup monitor start gate wedged "
+            "over a dead spawning confirm-only "
+            "descendant")
+        assert sup._monitor is None
+        # Reused-pid confirm-only face.
+        root = live_root()
+        sup, generation, _ = make_sup(root)
+        reused = (serving.pid, entry(serving)[1] + 10 ** 9)
+        hook.clear()
+        hook.update(
+            root=root, kill_at=1, late=[reused])
+        assert gate(sup, generation) is False, (
+            "cleanup monitor start gate wedged "
+            "over a reused-pid spawning "
+            "confirm-only descendant")
+        assert sup._monitor is None
+        assert serving.poll() is None, (
+            "cleanup monitor start gate signalled "
+            "a reused pid")
+        # Confirm-failure face: doubt on the
+        # 176B terms until it heals, then reap.
+        root = live_root()
+        sup, generation, _ = make_sup(root)
+        late = spawn()
+        hook.clear()
+        hook.update(
+            root=root, kill_at=1, late=[entry(late)],
+            confirm_error=RuntimeError(
+                "injected confirm verdict failure"))
+        assert gate(sup, generation) is True, (
+            "cleanup monitor start gate read clean "
+            "over a failed spawning confirm verdict")
+        time.sleep(1.0)
+        assert sup._monitor is not None
+        assert sup._monitor.is_alive(), (
+            "cleanup reaper retired over a failed "
+            "spawning confirm verdict")
+        assert late.poll() is None, (
+            "cleanup reaper reaped over a failed "
+            "spawning confirm verdict")
+        hook.pop("confirm_error")
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=15.0), (
+            "cleanup reaper read clean over the "
+            "live descendant once the spawning "
+            "confirm verdict healed")
+        assert serving.poll() is None
+        # Fence face: generation moves while the
+        # descendant registers; no reaper beside
+        # the superseding actor. Restoring the
+        # fence reaps the same descendant.
+        root = live_root()
+        sup, generation, _ = make_sup(root)
+        late = spawn()
+        hook.clear()
+        hook.update(
+            root=root, kill_at=1, late=[entry(late)],
+            move_fence=True, sup=sup)
+        assert gate(sup, generation) is False, (
+            "cleanup monitor start gate stood a "
+            "reaper beside the superseding actor")
+        assert late.poll() is None
+        assert sup._monitor is None
+        with sup._lock:
+            sup._generation = generation
+        hook.clear()
+        hook.update(root=root)
+        assert gate(sup, generation) is True, (
+            "cleanup monitor start gate read clean "
+            "over the live descendant once the "
+            "fence restored")
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup reaper did not reap the "
+            "descendant once the fence restored")
+        assert serving.poll() is None
+        # Interruption face: BaseException
+        # confirm failure propagates; healed gate
+        # stands the reaper.
+        root = live_root()
+        sup, generation, _ = make_sup(root)
+        late = spawn()
+        hook.clear()
+        hook.update(
+            root=root, kill_at=1, late=[entry(late)],
+            confirm_error=KeyboardInterrupt(
+                "injected confirm interruption"))
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                gate(sup, generation)
+        finally:
+            hook.clear()
+        assert late.poll() is None
+        assert sup._monitor is None
+        hook.update(root=root)
+        assert gate(sup, generation) is True, (
+            "cleanup monitor start gate read clean "
+            "over the live descendant once the "
+            "interruption healed")
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup reaper did not reap the "
+            "descendant once the interruption "
+            "healed")
+        assert serving.poll() is None
+        # Live spawning root face: standing root
+        # with a captured descendant stands the
+        # reaper on the first verdict; both reaped.
+        root = live_root()
+        sup, generation, _ = make_sup(root)
+        late = spawn()
+        with SidecarSupervisor._descendant_lock:
+            root._descendants = {entry(late)}
+        hook.clear()
+        hook.update(root=root)
+        assert gate(sup, generation) is True, (
+            "cleanup monitor start gate read clean "
+            "over a live spawning root")
+        assert wait_until(
+            lambda: root.poll() is not None
+            and late.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup reaper did not reap the live "
+            "spawning root and its descendant")
+        assert serving.poll() is None
+        # Deduplication face: the same candidate
+        # registered as spawning and survivor is
+        # judged and promoted once, never twice.
+        root = live_root()
+        sup, generation, child = make_sup(
+            root, survivors=("self",))
+        hook.clear()
+        hook.update(root=root)
+        assert gate(sup, generation) is True, (
+            "cleanup monitor start gate read clean "
+            "over a deduplicated spawning candidate")
+        assert wait_until(
+            lambda: root.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup reaper did not reap the "
+            "deduplicated spawning candidate")
+        with sup._lock:
+            registrations = sum(
+                1 for item in sup._survivors
+                if item is child)
+        assert registrations <= 1, (
+            "cleanup monitor start gate promoted "
+            "the spawning candidate twice")
+        assert serving.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

@@ -160,7 +160,10 @@ POST /v1/knowledge/query：deprecated=True 但不在 196 登记内、
 
 ## Hughes 一次批准栏
 
-- [ ] 批 R1a（2 ops，删除就绪）
+- [x] 批 R1a（2 ops，Hughes 2026-12-25 已批准并执行删除：
+  POST /v1/accounts/backup/import-existing、
+  GET /v1/accounts/cloud-backup 旧面已删，owner 新面保留；
+  openapi 972 paths / 1134 ops、deprecated 35，生成客户端已重生）
 - R1b/R1c/R2/R3/R4 不报批（备面/保留待裁/retain 在用，
   见分批表；旧骨架 R1 四条打包报批口径作废）
 - 批准即接受证据栏实态（含运行时计数积累情况如实标注）；

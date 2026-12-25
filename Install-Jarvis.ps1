@@ -3119,7 +3119,68 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Neural DSP" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Overloud" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "UnfilteredAudio" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Two notes Audio Engineering" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Two notes Audio Engineering" }),
+  # 音频插件预设软件数据根精确同拒
+  # （第三百零二批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：301C 拒吉他
+  # 与插件预设软件数据根，但音频插件预设
+  # 软件数据根 %APPDATA%\PositiveGrid（BIAS
+  # Amp2 设置文件，Positive Grid 官方 help
+  # A 级）、%APPDATA%\Wavesfactory（Equalizer
+  # 预设与手册，Wavesfactory 官方 user manual
+  # A 级）、%APPDATA%\UnitedPlugins（插件
+  # 预设，UnitedPlugins 官方 documentation
+  # A 级）与 %APPDATA%\Audiaire（Zenith 预设，
+  # Audiaire 官方 user manual A 级）本身三面
+  # 零覆盖——选作程序/数据/备份目录，卸载
+  # 递归删连带删设置与预设，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （PositiveGrid\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PositiveGrid" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wavesfactory" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "UnitedPlugins" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Audiaire" }),
+  # 模块与插件预设软件数据根精确同拒
+  # （第三百零三批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：301C/302C 拒
+  # 吉他与音频插件预设软件数据根，但模块与
+  # 插件预设软件数据根 %APPDATA%\Kuassa
+  # （Amplifikation 设置文件，Kuassa 用户手册
+  # A 级）、%APPDATA%\Voltage（Voltage Modular
+  # 模块预设，Cherry Audio 官方 docs A 级）、
+  # %APPDATA%\Cableguys（ShaperBox 预设，
+  # 预设包指南 B 级）与 %APPDATA%\Sound
+  # Particles（Space Controller 用户预设，
+  # 用户手册 B 级）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删
+  # 设置与预设，再无恢复。精确相等即拒；
+  # 专用子目录（Kuassa\JarvisData）与普通
+  # 同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kuassa" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Voltage" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cableguys" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sound Particles" }),
+  # 母带插件预设软件数据根精确同拒
+  # （第三百零四批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：303C 拒模块与
+  # 插件预设软件数据根，但母带插件预设软件
+  # 数据根 %APPDATA%\Voxengo（插件设置与预设
+  # 文件，Voxengo 官方用户指南 A 级）、
+  # %APPDATA%\Klanghelm（DC8C3 用户预设，
+  # Klanghelm 官方手册 A 级）、%APPDATA%\Acon
+  # Digital（处理器用户预设，Acon Digital 官方
+  # 指南 A 级）与 %APPDATA%\Tokyo Dawn Labs
+  # （TDR SlickEQ M 配置文件，社区实测记录
+  # B 级）本身三面零覆盖——选作程序/数据/
+  # 备份目录，卸载递归删连带删设置与预设，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （Voxengo\JarvisData）与普通同名目录照常
+  # 放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Voxengo" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Klanghelm" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Acon Digital" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tokyo Dawn Labs" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6286,7 +6347,68 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "Neural DSP" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Overloud" }),
     $(if ($env:ProgramData) { Join-Path $env:ProgramData "UnfilteredAudio" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Two notes Audio Engineering" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Two notes Audio Engineering" }),
+  # 音频插件预设软件数据根精确同拒
+  # （第三百零二批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：301C 拒吉他
+  # 与插件预设软件数据根，但音频插件预设
+  # 软件数据根 %APPDATA%\PositiveGrid（BIAS
+  # Amp2 设置文件，Positive Grid 官方 help
+  # A 级）、%APPDATA%\Wavesfactory（Equalizer
+  # 预设与手册，Wavesfactory 官方 user manual
+  # A 级）、%APPDATA%\UnitedPlugins（插件
+  # 预设，UnitedPlugins 官方 documentation
+  # A 级）与 %APPDATA%\Audiaire（Zenith 预设，
+  # Audiaire 官方 user manual A 级）本身三面
+  # 零覆盖——选作程序/数据/备份目录，卸载
+  # 递归删连带删设置与预设，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （PositiveGrid\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PositiveGrid" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wavesfactory" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "UnitedPlugins" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Audiaire" }),
+  # 模块与插件预设软件数据根精确同拒
+  # （第三百零三批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：301C/302C 拒
+  # 吉他与音频插件预设软件数据根，但模块与
+  # 插件预设软件数据根 %APPDATA%\Kuassa
+  # （Amplifikation 设置文件，Kuassa 用户手册
+  # A 级）、%APPDATA%\Voltage（Voltage Modular
+  # 模块预设，Cherry Audio 官方 docs A 级）、
+  # %APPDATA%\Cableguys（ShaperBox 预设，
+  # 预设包指南 B 级）与 %APPDATA%\Sound
+  # Particles（Space Controller 用户预设，
+  # 用户手册 B 级）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删
+  # 设置与预设，再无恢复。精确相等即拒；
+  # 专用子目录（Kuassa\JarvisData）与普通
+  # 同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kuassa" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Voltage" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cableguys" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Sound Particles" }),
+  # 母带插件预设软件数据根精确同拒
+  # （第三百零四批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：303C 拒模块与
+  # 插件预设软件数据根，但母带插件预设软件
+  # 数据根 %APPDATA%\Voxengo（插件设置与预设
+  # 文件，Voxengo 官方用户指南 A 级）、
+  # %APPDATA%\Klanghelm（DC8C3 用户预设，
+  # Klanghelm 官方手册 A 级）、%APPDATA%\Acon
+  # Digital（处理器用户预设，Acon Digital 官方
+  # 指南 A 级）与 %APPDATA%\Tokyo Dawn Labs
+  # （TDR SlickEQ M 配置文件，社区实测记录
+  # B 级）本身三面零覆盖——选作程序/数据/
+  # 备份目录，卸载递归删连带删设置与预设，
+  # 再无恢复。精确相等即拒；专用子目录
+  # （Voxengo\JarvisData）与普通同名目录照常
+  # 放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Voxengo" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Klanghelm" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Acon Digital" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Tokyo Dawn Labs" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -267,6 +267,9 @@ import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
 import { dispatchPathRewrite } from "./path-rewrite-judgement.ts";
 import { dispatchMemoryCli } from "./memory-cli-judgement.ts";
+import { dispatchSimultaneous } from "./simultaneous-judgement.ts";
+import { dispatchSocialQueue } from "./social-queue-judgement.ts";
+import { dispatchMusicPlaylists } from "./music-playlists-judgement.ts";
 import { dispatchAgentCli } from "./agent-cli-judgement.ts";
 import { dispatchSkillBinding } from "./skill-binding-judgement.ts";
 import { dispatchRssSubscription } from "./rss-subscription-judgement.ts";
@@ -844,6 +847,9 @@ async function dispatch(
     case "security.phishing":
     case "backup.path_rewrite":
     case "memory.cli":
+    case "voice.simultaneous":
+    case "social.queue":
+    case "music.playlists":
     case "agent.cli":
     case "skill.binding":
     case "rss.subscription":
@@ -2239,6 +2245,24 @@ async function dispatch(
                                               })
                                           : method === "memory.cli"
                                             ? dispatchMemoryCli({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "voice.simultaneous"
+                                            ? dispatchSimultaneous({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "social.queue"
+                                            ? dispatchSocialQueue({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "music.playlists"
+                                            ? dispatchMusicPlaylists({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

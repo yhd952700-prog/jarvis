@@ -99,8 +99,6 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   aboutv1aboutget: { method: "GET", path: "/v1/about" },
   backupexportv1accountsbackupexportpost: { method: "POST", path: "/v1/accounts/backup/export" },
   backupimportv1accountsbackupimportpost: { method: "POST", path: "/v1/accounts/backup/import" },
-  importexistingbackupv1accountsbackupimportexistingpost: { method: "POST", path: "/v1/accounts/backup/import-existing" },
-  cloudbackupoverviewv1accountscloudbackupget: { method: "GET", path: "/v1/accounts/cloud-backup" },
   deletemydatav1accountsdeletemydatapost: { method: "POST", path: "/v1/accounts/delete-my-data" },
   exportallv1accountsexportallpost: { method: "POST", path: "/v1/accounts/export/all" },
   recoverylocalhandoffv1accountsrecoverylocalpost: { method: "POST", path: "/v1/accounts/recovery/local" },
@@ -1140,4 +1138,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1138;
+export const API_OPERATION_COUNT = 1136;

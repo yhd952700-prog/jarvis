@@ -1520,7 +1520,6 @@ def _isolate_tailscale_probe():
     from unittest import mock
 
     import scripts.gen_local_cert as gen_local_cert_module
-    import scripts.start_jarvis as start_jarvis_module
     import src.gateway.remote_access as remote_access_module
 
     patchers = [
@@ -1530,8 +1529,14 @@ def _isolate_tailscale_probe():
         mock.patch.object(
             gen_local_cert_module, "tailscale_ipv4_addresses", return_value=[]
         ),
-        mock.patch.object(start_jarvis_module, "_tailscale_ipv4", return_value=None),
     ]
+    try:
+        import scripts.start_jarvis as start_jarvis_module
+    except ModuleNotFoundError:
+        start_jarvis_module = None  # 启动器已删，探针随之不存在
+    if start_jarvis_module is not None:
+        patchers.append(mock.patch.object(
+            start_jarvis_module, "_tailscale_ipv4", return_value=None))
     for patcher in patchers:
         patcher.start()
     yield
@@ -5326,6 +5331,78 @@ def _text_table_ts_core(monkeypatch):
         yield
         return
     import src.dual_engine.text_table_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _simultaneous_ts_core(monkeypatch):
+    """Simultaneous judgement sole
+    authority is the TS core (dual304 A):
+    inject the explicit resident test
+    transport so simultaneous tests judge
+    through
+    sidecar/src/simultaneous-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.simultaneous_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _social_queue_ts_core(monkeypatch):
+    """Social queue judgement sole
+    authority is the TS core (dual303 A):
+    inject the explicit resident test
+    transport so social queue tests judge
+    through
+    sidecar/src/social-queue-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.social_queue_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _music_playlists_ts_core(monkeypatch):
+    """Music playlists judgement sole
+    authority is the TS core (dual302 A):
+    inject the explicit resident test
+    transport so music playlists tests judge
+    through
+    sidecar/src/music-playlists-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own
+    injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.music_playlists_judgement \
+        as contract
 
     client = contract.resident_test_client()
     monkeypatch.setattr(contract, "default_client", lambda: client)
