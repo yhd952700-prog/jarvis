@@ -60,6 +60,16 @@ test("ready when no spike, no unknown, all sufficient", () => {
   assert.deepEqual(out.anomalies, []);
 });
 
+test("truncated input window never reads ready", () => {
+  const out = scan({
+    ...base,
+    rows_truncated: true,
+    bots: [{ index: 0, series: [1, 1.1, 0.9, 1, 1.05, 1, 1.02] }],
+  });
+  assert.equal(out.tier, "degraded");
+  assert.deepEqual(out.anomalies, []);
+});
+
 test("last-day drop is not a spike", () => {
   const out = scan({
     ...base,

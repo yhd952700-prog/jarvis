@@ -4776,6 +4776,26 @@ begin
       '\GlobalMapper') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\ESRI\ArcGISPro') or
+    { 动作捕捉与运动分析软件数据根精确同拒
+      （第二百八十九批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Kinovea（Kinovea 偏好、插件与
+      镜头标定）、%APPDATA%\Vicon（Vicon Nexus
+      私有配置）、%APPDATA%\Qualisys（Qualisys
+      QTM 项目预设）与
+      %ProgramData%\OptiTrack\Motive（OptiTrack
+      Motive 预设与设备配置）本身三面零覆盖——
+      卸载递归删连带删偏好、配置、预设与设备
+      配置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Kinovea') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Vicon') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Qualisys') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\OptiTrack\Motive') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7752,6 +7772,26 @@ begin
       '\GlobalMapper') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\ESRI\ArcGISPro') or
+    { 动作捕捉与运动分析软件数据根精确同拒
+      （第二百八十九批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Kinovea（Kinovea 偏好、插件与
+      镜头标定）、%APPDATA%\Vicon（Vicon Nexus
+      私有配置）、%APPDATA%\Qualisys（Qualisys
+      QTM 项目预设）与
+      %ProgramData%\OptiTrack\Motive（OptiTrack
+      Motive 预设与设备配置）本身三面零覆盖——
+      卸载递归删连带删偏好、配置、预设与设备
+      配置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Kinovea') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Vicon') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Qualisys') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\OptiTrack\Motive') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

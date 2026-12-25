@@ -294,7 +294,11 @@ function ReminderList({ rows, kind, snap, bridge }:
     if (snap.live && snap.loading)
       return <LoadingSkeleton label="正在从后端读取…" rows={2} />;
     return (
-      <EmptyState text="暂无" />
+      <p className="jc-empty-line">
+        {kind === "reminder"
+          ? "暂无提醒，在上方写一句就能新建。"
+          : "暂无例行，在上方填名字、时间和要做的事就能新建。"}
+      </p>
     );
   }
   return (
@@ -392,7 +396,7 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
         <div><b>新建提醒</b><span>例如「明天下午3点提醒我开会」</span></div>
         <div className="set-ctl">
           {inp("reminderText", "提醒内容")}
-          <button className="set-btn"
+          <button className="set-btn" disabled={!(vals.reminderText ?? "").trim()}
             onClick={() => bridge.onAct("rrCreateReminder", vals.reminderText ?? "")}>
             新建提醒
           </button>
@@ -405,9 +409,13 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
           {inp("routineName", "例行名字")}
           {inp("routineWhen", "每天早上8点")}
           {inp("routineAction", "要做的事")}
-          <button className="set-btn" onClick={() => bridge.onAct(
-            "rrCreateRoutine", vals.routineName ?? "",
-            vals.routineWhen ?? "", vals.routineAction ?? "")}>
+          <button className="set-btn"
+            disabled={!(vals.routineName ?? "").trim()
+              || !(vals.routineWhen ?? "").trim()
+              || !(vals.routineAction ?? "").trim()}
+            onClick={() => bridge.onAct(
+              "rrCreateRoutine", vals.routineName ?? "",
+              vals.routineWhen ?? "", vals.routineAction ?? "")}>
             新建例行
           </button>
         </div>
@@ -638,6 +646,7 @@ function FileToolsSection({ snap, bridge }:
         </div>
         <span className="jc-inline-acts">
           <button className="chip" disabled={!!busy}
+            aria-expanded={!!(trash && trash.open)}
             onClick={() => bridge.onAct("trashToggle")}>
             {trash && trash.open ? "收起回收站" : "打开回收站"}
           </button>
@@ -655,8 +664,11 @@ function FileToolsSection({ snap, bridge }:
         ) : trash.loading && !trash.entries.length ? (
           <LoadingSkeleton label="正在读取回收站…" rows={2} />
         ) : !trash.entries.length ? (
-          <EmptyState className="sub p35-note"
-            text="回收站是空的（后端真列表为空）。" />
+          <p className="jc-empty-line">
+            {snap.loaded
+              ? "回收站是空的。删除经审批执行后，文件会先移进回收站，可在这里恢复。"
+              : "还没连接后端：回收站连接后显示真实列表，不显示假文件。"}
+          </p>
         ) : trash.entries.map((entry) => (
           <div className="set-row jc-wrap" key={entry.backupId}>
             <div className="tx"><b>{entry.label}</b><small>{entry.sub}</small></div>

@@ -108,11 +108,24 @@ def _create_approval_card(req: Dict[str, Any], principal: str) -> str:
     return str(card["approval_id"])
 
 
-def _approval_status(approval_id: str) -> Optional[str]:
+def _approval_status(approval_id: str,
+                     space_id: Optional[str] = None) -> Optional[str]:
+    """审批状态只认本 Space、本来源的卡。
+
+    只按 approval_id 查状态时，账本里被换成他 Space/他来源已批准
+    卡的 id 也能把请求同步成 ready_to_send（审批伪造面）。
+    """
     from src.workflow.store import get_workflow_store
 
     row = get_workflow_store().get_approval(approval_id)
-    return str(row["status"]) if row else None
+    if not row:
+        return None
+    if space_id is not None and str(
+            row.get("space_id") or "") != space_id:
+        return None
+    if str(row.get("source") or "") != "external_request":
+        return None
+    return str(row["status"])
 
 
 @router.put("/profile")
@@ -163,11 +176,18 @@ def get_request(
         request_id: str, space_id: str = Query(...),
         ctx: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    require_space_context(ctx, space_id)
-    req = _call(ext.sync_approval_status, request_id,
-                space_id=space_id, approval_lookup=_approval_status) \
-        if _call(ext.get_request, request_id, space_id=space_id) \
-        else None
+    space_ctx = require_space_context(ctx, space_id)
+    existing = _call(ext.get_request, request_id, space_id=space_id)
+    if existing is None:
+        req = None
+    elif getattr(space_ctx, "role", None) in SPACE_WRITE_ROLES:
+        # 同步审批状态是写操作：viewer 只读 GET 不得推进状态。
+        req = _call(
+            ext.sync_approval_status, request_id, space_id=space_id,
+            approval_lookup=lambda aid: _approval_status(
+                aid, space_id))
+    else:
+        req = existing
     if req is None:
         raise HTTPException(status_code=404,
                             detail="请求不存在")

@@ -14,16 +14,26 @@
 标 ``insufficient_data``；异常 = 最近一日 z-score 异常且高于中位
 （突增非突降）；自动暂停只经 ops 既有单账本 ``control_bot(pause)``
 执行并审计，本模块不另造暂停状态。
+
+完整性修复（2026-12-24 探查实证）：``MIN_DAYS=7``——含突增日本身
+的 sample-z 上限为 ``(n-1)/sqrt(n)``，n=5 时上限 1.79 < 阈值 2.0，
+[1,1,1,1,1000] 曾被判 ``normal``/整档 ``ready``（假保证）；n=7
+上限 2.27，判定域非空。坏账行（cost 非数值/bool/NaN/Inf/负数）
+按未知价行计数（整档 degraded、绝不作 0、绝不掩盖突增），一行
+坏账不再整扫抛错使保护失效；无 actor/日期的不可归属行同样计数
+并单列 ``unattributed_rows``，不再静默消失。输入窗口被调用方
+行数上限截断时经 ``rows_truncated`` 事实送 TS，整档不得 ``ready``。
 """
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("jarvis.ai.cost_anomaly")
 
 SCHEMA = "jarvis.cost-anomaly/v1"
-MIN_DAYS = 5
+MIN_DAYS = 7
 Z_THRESHOLD = 2.0
 
 
@@ -31,28 +41,53 @@ def _day(row: Dict[str, Any]) -> str:
     return str(row.get("created_at") or "")[:10]
 
 
+def _known_cost(value: Any) -> float | None:
+    """Finite non-negative numeric cost, else None (unknown price).
+
+    Corrupt ledger values (text/bool/NaN/Inf/negative) are
+    unknown-price rows: counted and degrading, never 0, never
+    offsetting a spike, never crashing the whole scan.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    cost = float(value)
+    if not math.isfinite(cost) or cost < 0:
+        return None
+    return cost
+
+
 def scan_cost_anomaly(
     rows: List[Dict[str, Any]],
     *,
     min_days: int = MIN_DAYS,
     threshold: float = Z_THRESHOLD,
+    rows_truncated: bool = False,
 ) -> Dict[str, Any]:
     """按员工日花费序列判突增；只读判定，不执行暂停。"""
     per_bot: Dict[str, Dict[str, float]] = {}
     unknown_rows = 0
+    unattributed_rows = 0
     known_rows = 0
     for row in rows:
+        if not isinstance(row, dict):
+            unknown_rows += 1
+            unattributed_rows += 1
+            continue
         bot = str(row.get("actor") or "")
         day = _day(row)
         if not bot or not day:
+            # Spend that cannot be attributed to a bot/day must
+            # not vanish from the scan (it degrades the tier).
+            unknown_rows += 1
+            unattributed_rows += 1
             continue
-        cost = row.get("cost")
+        cost = _known_cost(row.get("cost"))
         if cost is None:
             unknown_rows += 1
             continue
         known_rows += 1
         per_bot.setdefault(bot, {})[day] = (
-            per_bot.setdefault(bot, {}).get(day, 0.0) + float(cost)
+            per_bot.setdefault(bot, {}).get(day, 0.0) + cost
         )
     ordered = sorted(per_bot)
     series_by_bot = {
@@ -71,6 +106,7 @@ def scan_cost_anomaly(
             "threshold": float(threshold),
             "known_rows": known_rows,
             "unknown_rows": unknown_rows,
+            "rows_truncated": bool(rows_truncated),
             "bots": [
                 {"index": index, "series": series_by_bot[bot]}
                 for index, bot in enumerate(ordered)
@@ -115,8 +151,11 @@ def scan_cost_anomaly(
             "anomalies": len(anomalies),
             "known_price_rows": known_rows,
             "unknown_price_rows": unknown_rows,
+            "unattributed_rows": unattributed_rows,
         },
         "unknown_price_rows": unknown_rows,
+        "unattributed_rows": unattributed_rows,
+        "rows_truncated": bool(rows_truncated),
         "judgement": (
             "z-score outlier on per-bot daily known-price cost "
             "(descriptive-stats core); unknown price never counted as 0"

@@ -2842,7 +2842,25 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SNAP" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".idl" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "GlobalMapper" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ESRI\ArcGISPro" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ESRI\ArcGISPro" }),
+  # 动作捕捉与运动分析软件数据根精确同拒
+  # （第二百八十九批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：288C 拒遥感与
+  # 地理空间影像处理软件数据根，但动作捕捉与
+  # 运动分析软件数据根 %APPDATA%\Kinovea
+  # （Kinovea 偏好、插件与镜头标定）、
+  # %APPDATA%\Vicon（Vicon Nexus 私有配置）、
+  # %APPDATA%\Qualisys（Qualisys QTM 项目预设）
+  # 与 %ProgramData%\OptiTrack\Motive
+  # （OptiTrack Motive 预设与设备配置）本身三面
+  # 零覆盖——选作程序/数据/备份目录，卸载递归
+  # 删连带删偏好、配置、预设与设备配置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Kinovea\JarvisData）与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kinovea" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Vicon" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Qualisys" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "OptiTrack\Motive" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5732,7 +5750,25 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SNAP" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".idl" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "GlobalMapper" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ESRI\ArcGISPro" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ESRI\ArcGISPro" }),
+  # 动作捕捉与运动分析软件数据根精确同拒
+  # （第二百八十九批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：288C 拒遥感与
+  # 地理空间影像处理软件数据根，但动作捕捉与
+  # 运动分析软件数据根 %APPDATA%\Kinovea
+  # （Kinovea 偏好、插件与镜头标定）、
+  # %APPDATA%\Vicon（Vicon Nexus 私有配置）、
+  # %APPDATA%\Qualisys（Qualisys QTM 项目预设）
+  # 与 %ProgramData%\OptiTrack\Motive
+  # （OptiTrack Motive 预设与设备配置）本身三面
+  # 零覆盖——选作程序/数据/备份目录，卸载递归
+  # 删连带删偏好、配置、预设与设备配置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Kinovea\JarvisData）与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kinovea" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Vicon" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Qualisys" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "OptiTrack\Motive" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

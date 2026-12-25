@@ -23,7 +23,9 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import math
 import re
+import string
 import threading
 import time
 import uuid
@@ -59,15 +61,52 @@ def _store_path(path: Optional[Path] = None) -> Path:
         env_var="JARVIS_EXTERNAL_REQUESTS_STORE"))
 
 
+_REQ_KEYS = ("id", "space_id", "status", "lines", "contact",
+             "draft", "followup_due_at", "below_floor")
+
+
 def _load(path: Optional[Path] = None) -> Dict[str, Any]:
+    """账本不存在=空账本；损坏/形状非法 fail-closed，绝不吞空覆写。
+
+    旧实现任何异常都返回空状态，下一次 _save 即把损坏账本整体
+    覆写成空账本（全部 profile/请求静默丢失）。现在损坏即报错、
+    原文件不动，交负责人处置。
+    """
+    store = _store_path(path)
     try:
-        raw = json.loads(_store_path(path).read_text(encoding="utf-8"))
-    except Exception:
+        text = store.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {"profiles": {}, "requests": []}
-    if not isinstance(raw, dict):
-        return {"profiles": {}, "requests": []}
+    except OSError as exc:
+        raise ExternalRequestError(f"账本读取失败：{exc}") from exc
+    try:
+        raw = json.loads(text)
+    except ValueError as exc:
+        raise ExternalRequestError(
+            "账本损坏（JSON 解析失败），拒绝吞空覆写，请人工处置。"
+        ) from exc
+    if not isinstance(raw, dict) \
+            or not isinstance(raw.get("profiles", {}), dict) \
+            or not isinstance(raw.get("requests", []), list):
+        raise ExternalRequestError("账本形状非法，拒绝继续（fail-closed）")
     raw.setdefault("profiles", {})
     raw.setdefault("requests", [])
+    for prof in raw["profiles"].values():
+        if not isinstance(prof, dict) \
+                or not isinstance(prof.get("catalog"), list) \
+                or "floor_margin" not in prof:
+            raise ExternalRequestError(
+                "账本 profile 形状非法，拒绝继续（fail-closed）")
+    for req in raw["requests"]:
+        if not isinstance(req, dict) or any(
+                k not in req for k in _REQ_KEYS) \
+                or not isinstance(req["lines"], list) \
+                or not isinstance(req["contact"], dict) \
+                or not isinstance(req["draft"], dict) \
+                or not isinstance(req["followup_due_at"], (int, float)) \
+                or not math.isfinite(float(req["followup_due_at"])):
+            raise ExternalRequestError(
+                "账本请求条目形状非法，拒绝继续（fail-closed）")
     return raw
 
 
@@ -87,10 +126,14 @@ def _require_space(space_id: Any) -> str:
 
 def _decimal(value: Any, what: str) -> Decimal:
     try:
-        return Decimal(str(value))
+        out = Decimal(str(value))
     except (InvalidOperation, ValueError) as exc:
         raise ExternalRequestError(f"{what} 不是合法数字：{value!r}") \
             from exc
+    if not out.is_finite() or abs(out) > Decimal("1e15"):
+        # 1e999 这类有限但天文数字会在 quantize 时溢出炸掉请求
+        raise ExternalRequestError(f"{what} 不是有限数字：{value!r}")
+    return out
 
 
 def _money(value: Decimal) -> str:
@@ -100,6 +143,30 @@ def _money(value: Decimal) -> str:
 # ---------------------------------------------------------------------------
 # profile 配置（目录/底线/适配器全是数据，核心不认具体业务）
 # ---------------------------------------------------------------------------
+
+def _validate_template(template: str) -> None:
+    """草稿模板只许 {greeting}/{lines}/{name} 纯占位。
+
+    str.format 的属性/下标访问（{name.__class__}）会把对象信息
+    漏进对外草稿，未知占位会在登记时 KeyError 炸掉请求——配置
+    时 fail-closed 校验。
+    """
+    if len(template) > 5000:
+        raise ExternalRequestError("draft_template 过长")
+    try:
+        parsed = list(string.Formatter().parse(template))
+    except ValueError as exc:
+        raise ExternalRequestError(
+            f"draft_template 格式非法：{exc}") from exc
+    for _lit, field, spec, conversion in parsed:
+        if field is None:
+            continue
+        if field not in ("greeting", "lines", "name") \
+                or conversion or "{" in (spec or ""):
+            raise ExternalRequestError(
+                "draft_template 只许 {greeting}/{lines}/{name} "
+                f"纯占位，拒绝：{{{field}}}")
+
 
 def configure_profile(*, space_id: str, name: str,
                       catalog: List[Dict[str, Any]],
@@ -116,32 +183,65 @@ def configure_profile(*, space_id: str, name: str,
         raise ExternalRequestError("floor_margin 须在 [0,1) 内")
     if pricing_adapter:
         _load_adapter(pricing_adapter)  # 配置即验，坏路径 fail-closed
+    if draft_template is not None:
+        _validate_template(str(draft_template))
+    try:
+        follow_days = int(followup_days)
+    except (TypeError, ValueError) as exc:
+        raise ExternalRequestError("followup_days 须为整数") from exc
+    if isinstance(followup_days, bool) or not 1 <= follow_days <= 3650:
+        raise ExternalRequestError("followup_days 须在 1..3650 内")
     items = []
+    seen_sku = set()
     for raw in catalog:
         if not isinstance(raw, dict) or not str(
                 raw.get("sku") or "").strip():
             raise ExternalRequestError("目录条目须带 sku")
+        sku = str(raw["sku"]).strip()
+        if sku in seen_sku:
+            raise ExternalRequestError(f"目录 sku 重复：{sku}")
+        seen_sku.add(sku)
+        for field in ("keywords", "flags"):
+            val = raw.get(field)
+            if val is not None and (not isinstance(val, list)
+                                    or not all(isinstance(x, str)
+                                               for x in val)):
+                raise ExternalRequestError(
+                    f"目录 {field} 须为字符串列表")
+        unit_cost = raw.get("unit_cost")
+        if unit_cost is not None and _decimal(
+                unit_cost, "unit_cost") < 0:
+            raise ExternalRequestError("unit_cost 不得为负")
+        list_price = raw.get("list_price")
+        if list_price is not None and _decimal(
+                list_price, "list_price") <= 0:
+            raise ExternalRequestError("list_price 须 > 0")
+        try:
+            moq = int(raw.get("moq") or 1)
+        except (TypeError, ValueError) as exc:
+            raise ExternalRequestError("moq 须为整数") from exc
+        if isinstance(raw.get("moq"), bool) or moq < 1:
+            raise ExternalRequestError("moq 须 >= 1")
         items.append({
-            "sku": str(raw["sku"]).strip(),
+            "sku": sku,
             "name": str(raw.get("name") or raw["sku"]).strip(),
-            "keywords": [str(k).strip().lower()
+            "keywords": [k.strip().lower()
                          for k in (raw.get("keywords") or [])
-                         if str(k).strip()],
+                         if k.strip()],
             "supplier": str(raw.get("supplier") or ""),
-            "unit_cost": (str(raw["unit_cost"])
-                          if raw.get("unit_cost") is not None else None),
-            "list_price": (str(raw["list_price"])
-                           if raw.get("list_price") is not None
-                           else None),
-            "moq": max(1, int(raw.get("moq") or 1)),
+            "unit_cost": (str(unit_cost)
+                          if unit_cost is not None else None),
+            "list_price": (str(list_price)
+                           if list_price is not None else None),
+            "moq": moq,
             "unit": str(raw.get("unit") or "pc"),
-            "flags": [str(f) for f in (raw.get("flags") or [])],
+            "flags": list(raw.get("flags") or []),
         })
     profile = {
         "space_id": space, "name": str(name or space),
         "catalog": items, "pricing_adapter": pricing_adapter,
         "floor_margin": str(floor),
-        "followup_days": max(1, int(followup_days or 3)),
+        "followup_days": follow_days,
         "draft_template": draft_template,
     }
     with _LOCK:
@@ -165,10 +265,15 @@ def _load_adapter(adapter_path: str):
     if target is None:
         raise ExternalRequestError(
             f"定价适配器不存在（配置路径）：{adapter_path}")
-    repo_root = Path(__file__).resolve().parents[2]
-    if repo_root not in target.resolve().parents:
+    skills_root = Path(__file__).resolve().parents[2] / "skills"
+    resolved = target.resolve()
+    if skills_root not in resolved.parents \
+            or resolved.suffix != ".py":
+        # 旧实现只查仓库内：配置任意仓库 .py 都会先 exec_module
+        # 执行其顶层代码、后查 price_line，等于任意代码执行面。
         raise ExternalRequestError(
-            "定价适配器只允许仓库内技能层路径，拒绝仓库外代码。")
+            "定价适配器只允许仓库 skills/ 技能层路径，"
+            "拒绝其余代码。")
     key = str(target)
     if key not in _ADAPTER_CACHE:
         spec = importlib.util.spec_from_file_location(
@@ -186,8 +291,27 @@ def _price_line(profile: Dict[str, Any], item: Dict[str, Any],
                 qty: int, target_price: Optional[str]) -> Dict[str, Any]:
     adapter_path = profile.get("pricing_adapter")
     if adapter_path:
-        return _load_adapter(adapter_path).price_line(
-            item, qty, target_price)
+        try:
+            priced = _load_adapter(adapter_path).price_line(
+                item, qty, target_price)
+        except ExternalRequestError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - 适配器坏=配置坏
+            raise ExternalRequestError(
+                f"定价适配器执行失败：{exc}") from exc
+        if not isinstance(priced, dict):
+            raise ExternalRequestError("定价适配器返回形状非法")
+        for field, positive in (("unit_price", True),
+                                ("floor_price", True),
+                                ("margin", False),
+                                ("target_margin", False)):
+            val = priced.get(field)
+            if val is not None:
+                num = _decimal(val, f"适配器 {field}")
+                if positive and num <= 0:
+                    raise ExternalRequestError(
+                        f"适配器 {field} 须 > 0：{val!r}")
+        return priced
     # 通用口径：目录价为报价，毛利=(价-成本)/价，底线价反解。
     floor = Decimal(profile["floor_margin"])
     if item.get("list_price") is None:
@@ -246,13 +370,45 @@ def _margin_at(profile: Dict[str, Any], item: Dict[str, Any],
 
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _QTY_RE = re.compile(
-    r"(\d[\d,]*)\s*(?:pcs?|pieces?|units?|sets?|packs?|hours?|件|个|套)",
+    r"(?<![\d.])(\d[\d,]*)\s*"
+    r"(?:pcs?|pieces?|units?|sets?|packs?|hours?|件|个|套)",
     re.IGNORECASE)
 _QTY_LABEL_RE = re.compile(
-    r"(?:quantity|qty|数量)\s*[:：]?\s*(\d[\d,]*)", re.IGNORECASE)
-_TARGET_RE = re.compile(
-    r"(?:target price|our price|at|price of)?\s*"
-    r"(?:USD|US\$|\$)\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
+    r"(?:quantity|qty|数量)\s*[:：]?\s*(?<![\d.])(\d[\d,]*)",
+    re.IGNORECASE)
+_AMOUNT = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
+_CUR = r"(USD|US\$|\$|EUR|€|GBP|£|CNY|RMB|¥|JPY|AUD|CAD|SGD|HKD)"
+_CUR_NORM = {"$": "USD", "US$": "USD", "€": "EUR", "£": "GBP",
+             "¥": "CNY", "RMB": "CNY"}
+_TARGET_EXPLICIT_RE = re.compile(
+    r"(?:target\s+price|target|our\s+price|price\s+of|at)\b"
+    r"[^0-9$€£¥]{0,24}?(?:" + _CUR + r"\s*)?" + _AMOUNT +
+    r"(?:\s*" + _CUR + r")?", re.IGNORECASE)
+_TARGET_ANY_USD_RE = re.compile(
+    r"(?:USD|US\$|\$)\s*" + _AMOUNT + r"|" + _AMOUNT +
+    r"\s*(?:USD|US\$)", re.IGNORECASE)
+
+
+def _parse_target(text: str):
+    """客户目标价：显式 target 短语优先，币种如实带出。
+
+    旧实现取文本里第一个 $ 金额：budget $10000 / shipping $5 会
+    掩盖真目标价；45 USD（后缀）、$.45、EUR 45 全部漏检，
+    破底线目标价静默放行。非 USD 目标价不换算、不猜汇率，
+    由 _refresh_flags 标红拦截交负责人。
+    """
+    match = _TARGET_EXPLICIT_RE.search(text)
+    if match:
+        cur = match.group(1) or match.group(3)
+        amount = match.group(2).replace(",", "")
+        if cur:
+            return amount, _CUR_NORM.get(cur.upper(), cur.upper())
+        return amount, "USD"
+    match = _TARGET_ANY_USD_RE.search(text)
+    if match:
+        amount = (match.group(1) or match.group(2)).replace(",", "")
+        return amount, "USD"
+    return None, None
 
 
 def _parse_contact(text: str) -> Dict[str, Optional[str]]:
@@ -290,8 +446,8 @@ def _qty_near(text_low: str, keyword: str) -> Optional[int]:
 def _match_catalog(profile: Dict[str, Any],
                    text: str) -> List[Dict[str, Any]]:
     text_low = text.lower()
-    target_match = _TARGET_RE.search(text)
-    target_price = target_match.group(1) if target_match else None
+    target_price, target_currency = _parse_target(text)
+    priced_target = target_price if target_currency == "USD" else None
     lines = []
     for item in profile["catalog"]:
         keywords = item["keywords"] or [item["name"].lower()]
@@ -301,20 +457,27 @@ def _match_catalog(profile: Dict[str, Any],
         if hit is None:
             continue
         qty = _qty_near(text_low, hit)
+        if qty == 0:
+            qty = None  # 0 件不是数量，按未写处理并标 assumed
         qty_assumed = qty is None
         if qty is None:
             global_qty = _QTY_LABEL_RE.search(text) or \
                 _QTY_RE.search(text)
             qty = (int(global_qty.group(1).replace(",", ""))
                    if global_qty else item["moq"])
-            qty_assumed = global_qty is None
-        priced = _price_line(profile, item, qty, target_price)
+            if qty == 0:
+                qty = item["moq"]
+                qty_assumed = True
+            else:
+                qty_assumed = global_qty is None
+        priced = _price_line(profile, item, qty, priced_target)
         lines.append({
             "sku": item["sku"], "name": item["name"], "qty": qty,
             "qty_assumed": qty_assumed, "unit": item["unit"],
             "moq": item["moq"],
             "moq_ok": qty >= item["moq"],
             "target_price": target_price,
+            "target_currency": target_currency,
             "unit_price": priced.get("unit_price"),
             "floor_price": priced.get("floor_price"),
             "margin": priced.get("margin"),
@@ -348,6 +511,7 @@ def _draft_body(profile: Dict[str, Any], contact: Dict[str, Any],
             "We are checking the details on our side and will come "
             "back to you shortly.\n\nBest regards")
     rows = []
+    unpriced = [ln for ln in lines if ln["unit_price"] is None]
     for ln in priced:
         rows.append(
             f"- {ln['name']}: USD {ln['unit_price']} per {ln['unit']} "
@@ -357,20 +521,63 @@ def _draft_body(profile: Dict[str, Any], contact: Dict[str, Any],
         return template.format(
             greeting=greeting, lines="\n".join(rows),
             name=contact.get("name") or "")
+    extra = ""
+    if unpriced:
+        extra = ("\n\nWe are still checking: "
+                 + ", ".join(ln["name"] for ln in unpriced)
+                 + " and will confirm separately.")
     return (
         f"{greeting}\n\nThank you for your inquiry. Our quotation:\n"
-        + "\n".join(rows)
+        + "\n".join(rows) + extra
         + "\n\nPlease let us know if the quantity or specification "
           "changes, and we will update the quotation accordingly.\n\n"
           "Best regards")
 
 
+def _recompute_margin(profile, item, qty, unit_price):
+    """按当前 profile 重算净利率；适配器无 margin_at 时不猜。"""
+    adapter_path = profile.get("pricing_adapter")
+    if adapter_path and not hasattr(
+            _load_adapter(adapter_path), "margin_at"):
+        return None
+    return _margin_at(profile, item, qty, unit_price)
+
+
 def _refresh_flags(profile: Dict[str, Any],
                    req: Dict[str, Any]) -> None:
+    """按当前 profile（底线/目录成本/MOQ）重算标红，不信旧快照。
+
+    旧实现只看登记时算好的 below_floor：登记后抬高底线、改目录
+    成本，旧草稿照样建审批。审批/同步前必须先过这里。
+    """
     floor = Decimal(profile["floor_margin"])
+    catalog = {i["sku"]: i for i in profile["catalog"]}
     flags: List[str] = []
     below = False
     for ln in req["lines"]:
+        item = catalog.get(ln["sku"])
+        if item is not None:
+            ln["moq"] = item["moq"]
+            ln["moq_ok"] = ln["qty"] >= item["moq"]
+            if ln.get("unit_price") is not None:
+                margin = _recompute_margin(
+                    profile, item, ln["qty"], ln["unit_price"])
+                if margin is not None:
+                    ln["margin"] = margin
+            if ln.get("target_price") and ln.get(
+                    "target_currency", "USD") == "USD":
+                tm = _recompute_margin(
+                    profile, item, ln["qty"], ln["target_price"])
+                if tm is not None:
+                    ln["target_margin"] = tm
+                    ln["target_below_floor"] = \
+                        Decimal(tm) < floor
+        if ln.get("target_currency") not in (None, "USD"):
+            below = True
+            flags.append(
+                f"{ln['name']}：客户目标价币种 "
+                f"{ln['target_currency']} 非 USD，未换算，标红交"
+                "负责人，审批拦截。")
         if ln.get("excluded_reason"):
             flags.append(f"{ln['name']}：{ln['excluded_reason']}")
         if ln.get("raised_to_floor"):
@@ -485,7 +692,16 @@ def update_draft_price(request_id: str, *, space_id: str, sku: str,
         req = _find(state, request_id, space)
         if req is None:
             raise ExternalRequestError("请求不存在")
-        profile = state["profiles"][space]
+        if req["status"] not in ("drafted", "unmatched"):
+            # 审批卡上是旧草稿；待审批/待发送后改价等于绕过审批
+            # 内容（批准后降价仍 ready_to_send）。先拒绝/过期回
+            # 草稿态再改。
+            raise ExternalRequestBlocked(
+                f"该请求已是 {req['status']}，审批内容已锁定，"
+                "不得改价。")
+        profile = state["profiles"].get(space)
+        if profile is None:
+            raise ExternalRequestError("该 Space profile 不存在")
         item = next((i for i in profile["catalog"]
                      if i["sku"] == sku), None)
         line = next((ln for ln in req["lines"]
@@ -517,10 +733,21 @@ def request_send_approval(
         req = _find(state, request_id, space)
         if req is None:
             raise ExternalRequestError("请求不存在")
+        profile = state["profiles"].get(space)
+        if profile is None:
+            raise ExternalRequestError("该 Space profile 不存在")
+        _refresh_flags(profile, req)
         if req["below_floor"]:
+            _save(state, path)
             raise ExternalRequestBlocked(
                 "草稿破毛利底线（标红），审批拦截：先改价或由 "
                 "负责人裁定，不建发送审批。")
+        if any(not ln.get("moq_ok", True) or ln["qty"] <= 0
+               for ln in req["lines"]):
+            _save(state, path)
+            raise ExternalRequestBlocked(
+                "草稿数量低于起订量，审批拦截：确认数量或调整 "
+                "目录 MOQ 后再申请。")
         if req["status"] in ("pending_approval", "ready_to_send"):
             raise ExternalRequestBlocked(
                 f"该请求已是 {req['status']}，不重复建审批。")
@@ -547,9 +774,26 @@ def sync_approval_status(
             raise ExternalRequestError("请求不存在")
         if req["status"] == "pending_approval" and req["approval_id"]:
             decision = approval_lookup(req["approval_id"])
-            if decision == "approved":
+            profile = state["profiles"].get(space)
+            if profile is not None:
+                _refresh_flags(profile, req)
+            if decision == "approved" and not req["below_floor"] \
+                    and all(ln.get("moq_ok", True)
+                            for ln in req["lines"]):
                 req["status"] = "ready_to_send"
-            elif decision in ("rejected", "expired"):
+            elif decision == "approved":
+                # 批准的是旧草稿；当前口径已破底线/破 MOQ，
+                # 不得标待发送，回草稿重新申请。
+                req["status"] = "drafted" if req["lines"] \
+                    else "unmatched"
+                req["approval_id"] = None
+                req["flags"] = list(req["flags"]) + [
+                    "审批通过后按当前底线复核未过，已回草稿，"
+                    "请改价后重新申请。"]
+            elif decision in ("rejected", "expired",
+                              "superseded", "invalidated"):
+                # superseded/invalidated 是审批中心终态，旧实现
+                # 不处理会让请求永久卡在 pending_approval。
                 req["status"] = "drafted" if req["lines"] \
                     else "unmatched"
                 req["approval_id"] = None
@@ -574,12 +818,19 @@ def reschedule_followup(request_id: str, *, space_id: str,
                         due_at: float,
                         path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
+    try:
+        due = float(due_at)
+    except (TypeError, ValueError) as exc:
+        raise ExternalRequestError("due_at 须为时间戳") from exc
+    if not math.isfinite(due) or due <= 0:
+        # NaN 到期时间永远不触发提醒（跟进静默丢失）
+        raise ExternalRequestError("due_at 须为有限正时间戳")
     with _LOCK:
         state = _load(path)
         req = _find(state, request_id, space)
         if req is None:
             raise ExternalRequestError("请求不存在")
-        req["followup_due_at"] = float(due_at)
+        req["followup_due_at"] = due
         req["followup_notified_for"] = None
         req["updated_at"] = time.time()
         _save(state, path)
@@ -629,12 +880,13 @@ def poll_followups(*, now: Optional[float] = None,
 def status(*, space_id: str,
            path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
-    rows = [r for r in _load(path)["requests"]
+    state = _load(path)
+    rows = [r for r in state["requests"]
             if r["space_id"] == space]
     now = time.time()
     return {
         "space_id": space,
-        "configured": space in _load(path)["profiles"],
+        "configured": space in state["profiles"],
         "total": len(rows),
         "drafted": sum(1 for r in rows if r["status"] == "drafted"),
         "unmatched": sum(1 for r in rows

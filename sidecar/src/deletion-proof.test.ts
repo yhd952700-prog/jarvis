@@ -35,7 +35,7 @@ test("tier: absent or unmeasured residual is unknown, never irrecoverable", () =
   );
 });
 
-test("tier: positive is present, zero/negative/empty is zero", () => {
+test("tier: positive is present; empty/negative measured nothing honest", () => {
   assert.deepEqual(
     call("tier", {
       residual_present: true,
@@ -43,16 +43,25 @@ test("tier: positive is present, zero/negative/empty is zero", () => {
     }),
     { tier: "residual_present", irrecoverable_claim: false },
   );
+  // 2026-12-24 closeout: negative/empty residual is a corrupt
+  // or absent measurement -- unknown, never irrecoverable.
   assert.deepEqual(
     call("tier", {
       residual_present: true,
       residual_values: [num(0), num(-3)],
     }),
-    { tier: "residual_zero", irrecoverable_claim: true },
+    { tier: "residual_unknown", irrecoverable_claim: false },
   );
-  assert.equal(
-    call("tier", { residual_present: true, residual_values: [] }).tier,
-    "residual_zero",
+  assert.deepEqual(
+    call("tier", { residual_present: true, residual_values: [] }),
+    { tier: "residual_unknown", irrecoverable_claim: false },
+  );
+  assert.deepEqual(
+    call("tier", {
+      residual_present: true,
+      residual_values: [num(0), num(0)],
+    }),
+    { tier: "residual_zero", irrecoverable_claim: true },
   );
 });
 
@@ -64,12 +73,13 @@ test("tier: Python int() semantics for bool/float/text, malformed refuses", () =
     }).tier,
     "residual_present",
   );
+  // Fractional residual is corrupt, not a truncatable zero.
   assert.equal(
     call("tier", {
       residual_present: true,
       residual_values: [num(0.9)],
     }).tier,
-    "residual_zero",
+    "residual_unknown",
   );
   assert.equal(
     call("tier", {
@@ -182,6 +192,13 @@ test("status: proof filter, tier counts, latest tier, scanned", () => {
     last_tier: "",
     scanned_events: 0,
   });
+  // Ledger-wide total fact wins over the windowed count.
+  const totalled = call("status", {
+    events: [{ action: "data.deletion_proof", tier: "residual_zero" }],
+    total_count: 42,
+  });
+  assert.equal(totalled.proof_count, 42);
+  assert.equal(totalled.scanned_events, 1);
 });
 
 test("cross-space payload claim refused", () => {

@@ -265,6 +265,7 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchReasoningDeductive } from "./reasoning-deductive-judgement.ts";
 import { dispatchImageFormat } from "./image-format-judgement.ts";
 import { dispatchDesktopFirewall } from "./desktop-firewall-judgement.ts";
 import { dispatchDesktopAbout } from "./desktop-about-judgement.ts";
@@ -829,6 +830,7 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "reasoning.deductive":
     case "media.image_format":
     case "desktop.firewall":
     case "desktop.about":
@@ -2201,6 +2203,12 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "reasoning.deductive"
+                                            ? dispatchReasoningDeductive({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

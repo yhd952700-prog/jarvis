@@ -46409,3 +46409,254 @@ def test_survivor_prune_held_candidate_confirms_registry(
                 proc.wait(timeout=5)
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+
+def test_containment_clear_held_candidate_confirms_registry(
+        monkeypatch):
+    # 289B: 251B confirmed a clean containment-clear
+    # candidate with a second standing read, but the
+    # clear still judged the contained child alone --
+    # first read and confirm read back to back --
+    # without ever judging the held registry
+    # candidates around it. Descendant capture
+    # registration runs concurrently on its own lock
+    # (cadence loop, verdict refresh), so a live
+    # setsid descendant could register in the held
+    # child's captured set while a later held
+    # candidate was being judged by the surrounding
+    # landing, after the clear's confirm had already
+    # answered dead and before the removal landed;
+    # the child then left the registry and the
+    # descendant stood alive owned by nobody (the
+    # 263B-288B held shape). Audit of the same ring:
+    # the install fence (252B), containment stand
+    # (253B), stop prune (258B) and status orphaned
+    # list (261B) are separate surfaces with their
+    # own candidates, not this clear. The clear
+    # therefore takes the first verdict on every
+    # held registry candidate before confirming any
+    # clean one, and the confirm re-judges every
+    # clean held candidate with the contained child
+    # last, on the same terms: a proven live late
+    # descendant keeps the child registered and
+    # reports not-cleared without touching the
+    # serving child (the clear never signals, and
+    # the serving slot never enters the clear set),
+    # other held candidates stay registered in
+    # registry order for their own reap / prune, a
+    # failed confirm verdict is doubt and keeps the
+    # child standing on the 176B terms, and a dead
+    # or reused-pid late entry doubts nothing, so
+    # no clear wedges once the tree is truly dead.
+    # BaseException propagates with the registry
+    # untouched.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_root():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def register(proc, entries):
+        with SidecarSupervisor._descendant_lock:
+            held = set(getattr(proc, "_descendants", ()))
+            proc._descendants = held | set(entries)
+
+    def hooked_alive(cls, proc):
+        counts = hook.setdefault("counts", {})
+        counts[proc.pid] = counts.get(proc.pid, 0) + 1
+        if hook.get("fail_root") is proc \
+                and counts[proc.pid] >= 2 \
+                and hook.get("confirm_error") is not None:
+            raise hook["confirm_error"]
+        result = real_alive(cls, proc)
+        if hook.get("trigger") is proc \
+                and counts[proc.pid] == 1 \
+                and hook.get("late"):
+            # Concurrent capture lands the entries in
+            # the held child's captured set just after
+            # this verdict answered.
+            register(hook["held_root"], hook["late"])
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    sup = SidecarSupervisor(FAST)
+    serving = spawn()
+    with sup._lock:
+        sup._child = _Child(proc=serving, token="")
+
+    def run_clear(children, child, **options):
+        with sup._lock:
+            sup._survivors = list(children)
+        hook.clear()
+        hook.update(**options)
+        cleared = sup._clear_containment_survivor(child)
+        assert serving.poll() is None
+        with sup._lock:
+            return cleared, list(sup._survivors)
+
+    try:
+        # Held face: the live descendant registers
+        # in the held child's captured set while the
+        # later held candidate is judged; the
+        # confirm pass after the whole first pass
+        # keeps the child registered and reports
+        # not-cleared, registry order untouched,
+        # serving untouched.
+        held_root = dead_root()
+        held = _Child(proc=held_root, token="")
+        other_root = dead_root()
+        other = _Child(proc=other_root, token="")
+        late = spawn()
+        cleared, retained = run_clear(
+            [held, other], held, trigger=other_root,
+            held_root=held_root, late=[entry(late)])
+        assert (cleared, retained) == (
+            False, [held, other]), (
+            "containment clear dropped the held child "
+            "over a live descendant registered while a "
+            "later held candidate was judged")
+        late.kill()
+        assert late.wait(timeout=5) == -signal.SIGKILL
+
+        # Own-verdict face (251B terms kept): the
+        # live descendant registers in the held
+        # child's own first verdict; its confirm
+        # still keeps it registered.
+        held_root = dead_root()
+        held = _Child(proc=held_root, token="")
+        other_root = dead_root()
+        other = _Child(proc=other_root, token="")
+        late = spawn()
+        cleared, retained = run_clear(
+            [held, other], held, trigger=held_root,
+            held_root=held_root, late=[entry(late)])
+        assert (cleared, retained) == (
+            False, [held, other])
+        late.kill()
+        assert late.wait(timeout=5) == -signal.SIGKILL
+
+        # Clean face: nothing registers late; the
+        # dead child still clears and the other held
+        # candidate stays for its own prune, no
+        # wedge.
+        held = _Child(proc=dead_root(), token="")
+        other = _Child(proc=dead_root(), token="")
+        assert run_clear([held, other], held) == (
+            True, [other])
+
+        # Dead / reused late face: a dead entry and
+        # a serving pid under a wrong starttime
+        # registering during the later verdict doubt
+        # nothing and keep nobody.
+        held_root = dead_root()
+        held = _Child(proc=held_root, token="")
+        other_root = dead_root()
+        other = _Child(proc=other_root, token="")
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        reused = (serving.pid, entry(serving)[1] + 1)
+        assert run_clear(
+            [held, other], held, trigger=other_root,
+            held_root=held_root,
+            late=[dead_entry, reused]) == (True, [other])
+        assert serving.poll() is None
+
+        # Standing face: live held candidates keep
+        # their registry order around the cleared
+        # dead child, serving untouched; their own
+        # reap / prune owns them, not this clear.
+        live_first_root = spawn()
+        live_first = _Child(proc=live_first_root, token="")
+        held = _Child(proc=dead_root(), token="")
+        live_last_root = spawn()
+        live_last = _Child(proc=live_last_root, token="")
+        assert run_clear(
+            [live_first, held, live_last], held) == (
+                True, [live_first, live_last])
+        live_first_root.kill()
+        live_last_root.kill()
+        assert live_first_root.wait(
+            timeout=5) == -signal.SIGKILL
+        assert live_last_root.wait(
+            timeout=5) == -signal.SIGKILL
+
+        # Confirm-failure face: the held confirm
+        # verdict fails, doubt keeps the child
+        # standing (176B); healed over a truly dead
+        # tree the same clear drops it.
+        held_root = dead_root()
+        held = _Child(proc=held_root, token="")
+        other = _Child(proc=dead_root(), token="")
+        assert run_clear(
+            [held, other], held, fail_root=held_root,
+            confirm_error=RuntimeError(
+                "injected confirm failure")) == (
+                    False, [held, other])
+        assert run_clear([held, other], held) == (
+            True, [other])
+
+        # Interruption face: a BaseException confirm
+        # failure is not doubt to swallow, and the
+        # registry stays untouched.
+        held_root = dead_root()
+        held = _Child(proc=held_root, token="")
+        other = _Child(proc=dead_root(), token="")
+        with sup._lock:
+            sup._survivors = [held, other]
+        hook.clear()
+        hook.update(
+            fail_root=held_root,
+            confirm_error=_ConfirmKill(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmKill):
+            sup._clear_containment_survivor(held)
+        with sup._lock:
+            assert sup._survivors == [held, other]
+        assert serving.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        with contextlib.suppress(Exception):
+            sup.stop()

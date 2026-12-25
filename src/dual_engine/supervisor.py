@@ -8367,10 +8367,70 @@ class SidecarSupervisor:
         standing on the 176B terms, and a dead or
         reused-pid confirm-only entry doubts
         nothing, so no clear wedges once the tree is
-        truly dead. BaseException propagates."""
-        if (self._survivor_standing(child)
-                or self._survivor_standing(child)):
+        truly dead. BaseException propagates.
+
+        Held-candidate confirm (289B): that confirm
+        still judged the contained child alone --
+        first read and confirm read back to back --
+        without ever judging the held registry
+        candidates around it, so a live setsid
+        descendant registering in the held child's
+        captured set while a later held candidate
+        was being judged by the surrounding landing
+        landed after the clear's confirm had
+        answered dead and before the removal; the
+        child left the registry and the descendant
+        stood alive owned by nobody (the 263B-288B
+        held shape). Audit of the same ring: the
+        install fence (252B), containment stand
+        (253B), stop prune (258B) and status
+        orphaned list (261B) are separate surfaces
+        with their own candidates, not this clear.
+        The clear therefore takes the first verdict
+        on every held registry candidate before
+        confirming any clean one, and the confirm
+        re-judges every clean held candidate with
+        the contained child last, on the same terms:
+        a proven live late descendant keeps the
+        child registered and reports not-cleared
+        without touching the serving child (the
+        clear never signals, and the serving slot
+        never enters the clear set), other held
+        candidates stay registered in registry
+        order for their own reap / prune, a failed
+        confirm verdict is doubt and keeps the
+        child standing on the 176B terms, and a
+        dead or reused-pid late entry doubts
+        nothing, so no clear wedges once the tree
+        is truly dead. Registry order is preserved,
+        and a BaseException propagates with the
+        registry untouched."""
+        with self._lock:
+            serving = self._child
+            candidates = list(self._survivors)
+        if all(candidate is not child
+               for candidate in candidates):
+            candidates.append(child)
+        clean = []
+        child_standing = False
+        for candidate in candidates:
+            if candidate is serving:
+                continue
+            if self._survivor_standing(candidate):
+                if candidate is child:
+                    child_standing = True
+            else:
+                clean.append(candidate)
+        if child_standing:
             return False
+        for candidate in (
+                *(candidate for candidate in clean
+                  if candidate is not child),
+                *(candidate for candidate in clean
+                  if candidate is child)):
+            if self._survivor_standing(candidate) \
+                    and candidate is child:
+                return False
         with self._lock:
             self._survivors = [
                 candidate for candidate in self._survivors

@@ -198,6 +198,19 @@ export function LiveBannerView({ snap, bridge, hostEl }: {
   useEffect(() => {
     hostEl.className = shown.text ? "on " + shown.cls : "";
     hostEl.dataset.jcState = !online ? "offline" : shown.text ? "banner" : "";
+    // 双横幅叠放：健康/安装横幅在上时本横幅按其实测高度下移，
+    // 手机换行变高也不重叠（第八批 110）。
+    const place = () => {
+      const pwa = document.getElementById("pwaBanner");
+      hostEl.style.top = pwa && pwa.classList.contains("on")
+        ? 16 + pwa.offsetHeight + 8 + "px" : "";
+    };
+    place();
+    const pwa = document.getElementById("pwaBanner");
+    const mo = pwa ? new MutationObserver(place) : null;
+    if (pwa && mo) mo.observe(pwa, { attributes: true, attributeFilter: ["class"] });
+    window.addEventListener("resize", place);
+    return () => { mo?.disconnect(); window.removeEventListener("resize", place); };
   }, [hostEl, shown.cls, shown.text, online]);
   if (!shown.text) return null;
   return (

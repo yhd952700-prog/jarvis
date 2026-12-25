@@ -4813,6 +4813,7 @@ class AuditStore(Kernel):
         correlation_id: Optional[str] = None,
         limit: Optional[int] = None,
         reverse: bool = False,
+        details_action: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Query audit events with filter support.
 
@@ -4844,6 +4845,7 @@ class AuditStore(Kernel):
                 correlation_id=correlation_id,
                 limit=cap,
                 reverse=reverse,
+                details_action=details_action,
             )
         )
 
@@ -4856,6 +4858,7 @@ class AuditStore(Kernel):
         outcome: Optional[str] = None,
         event_type: Optional[AuditEventType] = None,
         correlation_id: Optional[str] = None,
+        details_action: Optional[str] = None,
     ) -> int:
         """Count events matching the same filters as ``query_events``.
 
@@ -4873,6 +4876,7 @@ class AuditStore(Kernel):
             outcome=outcome,
             event_type=event_type,
             correlation_id=correlation_id,
+            details_action=details_action,
         )
         return int(
             self._read_only(
@@ -4891,6 +4895,7 @@ class AuditStore(Kernel):
         outcome: Optional[str] = None,
         event_type: Optional[AuditEventType] = None,
         correlation_id: Optional[str] = None,
+        details_action: Optional[str] = None,
     ):
         """Build the shared ``AND ...`` filter clause for event queries/counts."""
         where = ""
@@ -4924,6 +4929,14 @@ class AuditStore(Kernel):
             where += " AND correlation_id = ?"
             params.append(correlation_id)
 
+        if details_action:
+            # Action lives inside the details JSON; push the
+            # filter into SQL (same json_extract form as
+            # gateway/audit) so action-scoped counts do not
+            # decay with unrelated ledger traffic.
+            where += " AND json_extract(details, '$.action') = ?"
+            params.append(details_action)
+
         return where, params
 
     def _query_events_on(
@@ -4938,6 +4951,7 @@ class AuditStore(Kernel):
         correlation_id: Optional[str] = None,
         limit: Optional[int] = None,
         reverse: bool = False,
+        details_action: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         query = """SELECT event_id, event_type, principal_id, scope,
                    timestamp, correlation_id, outcome, details,
@@ -4951,6 +4965,7 @@ class AuditStore(Kernel):
             outcome=outcome,
             event_type=event_type,
             correlation_id=correlation_id,
+            details_action=details_action,
         )
         query += where
 
@@ -5567,6 +5582,7 @@ def audit_query(
     correlation_id: Optional[str] = None,
     limit: Optional[int] = None,
     reverse: bool = False,
+    details_action: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Query audit events."""
     return get_audit_store().query_events(
@@ -5579,6 +5595,7 @@ def audit_query(
         correlation_id=correlation_id,
         limit=limit,
         reverse=reverse,
+        details_action=details_action,
     )
 
 
@@ -5590,6 +5607,7 @@ def audit_count(
     outcome: Optional[str] = None,
     event_type: Optional[AuditEventType] = None,
     correlation_id: Optional[str] = None,
+    details_action: Optional[str] = None,
 ) -> int:
     """Count audit events matching the same filters as ``audit_query``."""
     return get_audit_store().count_events(
@@ -5600,6 +5618,7 @@ def audit_count(
         outcome=outcome,
         event_type=event_type,
         correlation_id=correlation_id,
+        details_action=details_action,
     )
 
 

@@ -2758,6 +2758,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\ESRI\ArcGISPro"
     StrCpy $R0 1
   ${EndIf}
+  ; 动作捕捉与运动分析软件数据根精确同拒
+  ; （第二百八十九批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\Kinovea（Kinovea 偏好、插件与镜头
+  ; 标定）、$R3\Vicon（Vicon Nexus 私有配置）、
+  ; $R3\Qualisys（Qualisys QTM 项目预设）与
+  ; $R7\OptiTrack\Motive（OptiTrack Motive
+  ; 预设与设备配置）本身三面零覆盖——卸载
+  ; RMDir /r 连带删偏好、配置、预设与设备
+  ; 配置，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Kinovea"
+  ${OrIf} ${DIR} == "$R3\Vicon"
+  ${OrIf} ${DIR} == "$R3\Qualisys"
+  ${OrIf} ${DIR} == "$R7\OptiTrack\Motive"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -338,10 +338,45 @@ def _default_usage_rows() -> List[Dict[str, Any]]:
         # usage_events caps a page at 200; the ops plane only needs
         # recent rows for today/weekly windows, which this covers in
         # practice; totals for layer-0 use the summary path below.
+        # Cost-anomaly scans must NOT use this truncated window
+        # (see _cost_anomaly_usage_rows).
         return rows
     except Exception:  # noqa: BLE001
         logger.warning("ops: usage rows unavailable", exc_info=True)
         return []
+
+
+def _cost_anomaly_usage_rows(
+    *, days: int = 30, cap: int = 10000,
+) -> Any:
+    """Full recent usage window for cost-anomaly scans.
+
+    The 200-row ops window starved the scan: with more than a
+    couple of active bots no per-bot daily series reached
+    MIN_DAYS, so spikes were structurally undetectable. Page
+    through ``usage_events`` (200/page) over the last ``days``
+    UTC days instead; hitting ``cap`` is reported as truncated
+    so the scan tier degrades instead of reading ready.
+    Returns ``(rows, truncated)``; ledger failure raises
+    (fail-closed: no fabricated empty scan).
+    """
+    from src.gateway.account_usage import usage_events
+
+    since = (
+        datetime.now(timezone.utc).date() - timedelta(days=max(1, days) - 1)
+    ).isoformat()
+    rows: List[Dict[str, Any]] = []
+    offset = 0
+    while len(rows) <= cap:
+        result = usage_events(
+            "", include_callers=True, owners=None,
+            since=since, limit=200, offset=offset)
+        page = list(result.get("events") or [])
+        rows.extend(page)
+        if len(page) < 200:
+            return rows, False
+        offset += len(page)
+    return rows[:cap], True
 
 
 def _default_bots() -> List[Dict[str, Any]]:
@@ -1576,7 +1611,8 @@ def _facts_cost_anomaly(store: OpsStateStore) -> Dict[str, Any]:
     from src.ai.cost_anomaly import scan_cost_anomaly
 
     view = balance_alerts(store=store)
-    scan = scan_cost_anomaly(_default_usage_rows())
+    rows, truncated = _cost_anomaly_usage_rows()
+    scan = scan_cost_anomaly(rows, rows_truncated=truncated)
     anomalies = scan["anomalies"]
     latest = (max(anomalies,
                   key=lambda a: (str(a.get("day") or ""),

@@ -34,7 +34,9 @@ def test_host_mounts_both_panels():
 def test_island_states_and_badges():
     for marker in ("有来源支持", "来源冲突", "查不到", "未核实",
                    "一手来源", "权威来源", "二手来源", "社区来源",
-                   "证据链未接通或无权读取", "未选择 Space", "查不到证据记录",
+                   # deep-beauty7 (ec324fd96) 文案定版：证据链→结论证据，
+                   # 与 test_deep_beauty7_guards 及编译产物 secondary-islands 同步
+                   "结论证据未接通或无权读取", "未选择 Space", "查不到证据记录",
                    "jc-ev-compare", "展开原文摘录", "查看文件版本",
                    "查看截图引用"):
         assert marker in ISLAND, marker

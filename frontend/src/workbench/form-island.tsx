@@ -123,7 +123,7 @@ export function FormSelect(props: FormSelectProps) {
               <Command.Input className="jf-search-input" autoFocus
                 placeholder={props.searchPlaceholder ?? "搜索…"} />
               <Command.List className="jf-search-list">
-                <Command.Empty className="jf-search-empty">无匹配项</Command.Empty>
+                <Command.Empty className="jf-search-empty">没有找到匹配项，换个关键词试试</Command.Empty>
                 {groups.map((g, gi) => (
                   <Command.Group key={gi} heading={g.label}
                     className="jf-select-group">

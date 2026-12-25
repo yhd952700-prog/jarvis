@@ -173,6 +173,9 @@ function scan(params: Obj, envelopeSpace: string): Record<string, unknown> {
   else if (anomalies.length > 0) tier = "degraded";
   else if (unknownRows > 0) tier = "degraded";
   else if (anyInsufficient) tier = "degraded";
+  // A truncated input window (adapter hit its row cap) must
+  // never read as a clean ready scan.
+  else if (params.rows_truncated === true) tier = "degraded";
   else tier = "ready";
   return { tier, bots, anomalies };
 }

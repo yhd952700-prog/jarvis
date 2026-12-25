@@ -35,13 +35,15 @@
 // src/reliability/deletion_proof.py): the rules are
 // JARVIS's own judgement, moved here verbatim so deletion
 // receipts have ONE authority; the Python copy is deleted.
-// Quirks preserved: a negative residual value is not
-// positive, so an all-negative/zero residual map still
-// tiers residual_zero; an empty residual map tiers
-// residual_zero; residual values keep Python int()
-// semantics (bool counts 1/0, floats cut toward
-// zero, integer text parses, non-integer text and
-// nan/inf refuse instead of tiering); verification
+// Honesty fix (2026-12-24 closeout probe): an empty
+// residual map measured nothing and a negative or
+// non-integer residual value is a corrupt measurement,
+// so both tier residual_unknown -- neither may carry the
+// irrecoverable claim (the earlier verbatim quirk tiered
+// both residual_zero). Residual values otherwise keep
+// Python int() semantics (bool counts 1/0, integer text
+// parses, non-integer text and nan/inf refuse instead
+// of tiering); verification
 // reasons aggregate in the deleted Python order and a
 // schema mismatch short-circuits every other reason; an
 // unchecked Space/principal binding adds no reason; the
@@ -138,10 +140,29 @@ function tierVerdict(params: Obj): Record<string, unknown> {
   const values = Array.isArray(params.residual_values)
     ? params.residual_values
     : [];
-  if (values.some((value) => value === null)) {
+  // Nothing measured (empty map) or any category unmeasured:
+  // unknown, never an irrecoverable claim on no evidence.
+  if (values.length === 0 || values.some((value) => value === null)) {
     return { tier: "residual_unknown", irrecoverable_claim: false };
   }
-  const present = values.some((value) => intFact(value) > 0);
+  const measured = values.map((value) => {
+    const fact = asObj(value);
+    // A fractional count is a corrupt measurement, not a
+    // truncatable zero (0.9 residual must not claim zero).
+    if (
+      typeof fact.value === "number" &&
+      Number.isFinite(fact.value) &&
+      !Number.isInteger(fact.value)
+    ) {
+      return -1;
+    }
+    return intFact(value);
+  });
+  // A negative count is likewise corrupt, not zero.
+  if (measured.some((value) => value < 0)) {
+    return { tier: "residual_unknown", irrecoverable_claim: false };
+  }
+  const present = measured.some((value) => value > 0);
   return present
     ? { tier: "residual_present", irrecoverable_claim: false }
     : { tier: "residual_zero", irrecoverable_claim: true };
@@ -194,8 +215,18 @@ function statusVerdict(params: Obj): Record<string, unknown> {
     const key = tier || "unknown";
     tierCounts.set(key, (tierCounts.get(key) ?? 0) + 1);
   }
+  // The adapter may pass the ledger-wide proof total as a
+  // typed fact (counted in SQL, not by scanning a window);
+  // the windowed count is only the fallback when no total
+  // was measured. Tiers/last tier stay window facts.
+  const total = params.total_count;
   return {
-    proof_count: proofCount,
+    proof_count:
+      typeof total === "number" &&
+      Number.isInteger(total) &&
+      total >= 0
+        ? total
+        : proofCount,
     tiers: Object.fromEntries(tierCounts),
     last_tier: lastTier,
     scanned_events: events.length,

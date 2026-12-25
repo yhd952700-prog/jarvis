@@ -170,8 +170,9 @@ def test_ops_endpoints_owner_gated(tmp_path, monkeypatch, ts_core):
     monkeypatch.setattr(ops, "_audit", lambda *a, **k: None)
     store = OpsStateStore(tmp_path / "ops.json")
     monkeypatch.setattr(
-        ops, "_default_usage_rows",
-        lambda: _rows("bot-a", [1.0, 1.1, 0.9, 1.0, 1.05, 1.0, 40.0]))
+        ops, "_cost_anomaly_usage_rows",
+        lambda: (_rows("bot-a", [1.0, 1.1, 0.9, 1.0, 1.05, 1.0, 40.0]),
+                 False))
 
     from src.gateway.ai_management import GoalViewer
 

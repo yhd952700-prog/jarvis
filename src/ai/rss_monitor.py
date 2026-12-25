@@ -12,11 +12,14 @@
   守卫（私网/环回/链路本地默认拒，DNS 解析后逐地址分类、解析结果
   线程级固定防 rebinding）；重定向逐跳复检；订阅登记时先做形状+
   字面地址校验，拉取时再走完整守卫。登记校验不做 DNS（离线可登
-  记、拉取时守卫兜底），字面私网地址登记即拒。
+  记、拉取时守卫兜底），字面私网地址登记即拒。模型服务的本地推理
+  回环端口豁免不适用于 RSS：localhost/回环字面量任何端口、任何
+  重定向跳一律拒（2026-12-24 closeout 收窄）。
 * 账本：单一 ``rss-monitor.json``（atomic_write_json 原子落盘）；
-  订阅与条目必带 ``space_id``，条目去重键 =
-  sha256(space_id + guid|link|title+published)，同 Space 跨源去重、
-  跨 Space 独立不串。
+  账本损坏/形状非法 fail-closed 抛错且原文件保留，绝不吞成空账本
+  后被下一次写入覆盖。订阅与条目必带 ``space_id``；条目去重键
+  v2 域分离（guid 按订阅源作用域、链接跨源去重、旧键仍识别），
+  跨 Space 独立不串；上限淘汰条目留墓碑键防重拉重复提醒。
 * 通知：新条目经既有 ``alert_push.emit_patrol_event`` 台账去重
   呈现（不碰 observability/alerts sink 面）；只提醒不代执行，
   对外发送恒走审批，本模块不发送任何对外内容。
@@ -34,6 +37,7 @@ import ipaddress
 import json
 import logging
 import re
+import socket
 import threading
 import time
 import urllib.error
@@ -42,7 +46,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 logger = logging.getLogger("jarvis.rss_monitor")
 
@@ -50,7 +54,15 @@ MIN_INTERVAL_SECONDS = 300
 MAX_INTERVAL_SECONDS = 7 * 24 * 3600
 DEFAULT_INTERVAL_SECONDS = 3600
 _MAX_ENTRIES_PER_SPACE = 2000
+_MAX_SEEN_KEYS_PER_SPACE = 10000
+_MAX_SUBSCRIPTIONS_PER_SPACE = 200
+_MAX_ENTRIES_PER_FETCH = 500
+_MAX_ITEM_TAGS = 5000
 _MAX_BODY_BYTES = 5 * 1024 * 1024
+_MAX_URL_LENGTH = 2048
+_MAX_LINK_LENGTH = 2048
+_MAX_VALIDATOR_LENGTH = 512
+_MAX_POLL_PER_ROUND = 50
 _FETCH_TIMEOUT = 15.0
 _USER_AGENT = "JarvisRSSMonitor/1.0 (+https://liuhaoglobal.com)"
 _LOCK = threading.Lock()
@@ -72,6 +84,7 @@ class FetchResult:
     status: int
     body: bytes = b""
     headers: Dict[str, str] = field(default_factory=dict)
+    truncated: bool = False
 
 
 def _store_path(path: Optional[Path] = None) -> Path:
@@ -83,31 +96,94 @@ def _store_path(path: Optional[Path] = None) -> Path:
         "rss-monitor.json", env_var="JARVIS_RSS_STORE"))
 
 
+def _safe_float(value: Any) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if number == number and abs(number) != float("inf") \
+        else 0.0
+
+
+def _safe_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _load(path: Optional[Path] = None) -> Dict[str, Any]:
+    """读账本：文件不存在=空账本；损坏/形状非法 fail-closed。
+
+    旧实现把一切异常吞成空账本，下一次写入即覆盖损坏文件，
+    订阅与条目静默全丢。现在抛 RssError 且原文件原样保留，
+    待人工恢复；绝不冒充空账本继续运行。
+    """
     target = _store_path(path)
     try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except Exception:
-        return {"subscriptions": [], "entries": []}
+        text = target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {"subscriptions": [], "entries": [], "seen_keys": []}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise RssError(
+            f"RSS 账本不可读（{type(exc).__name__}），已停止操作，"
+            "原文件保留。") from exc
+    try:
+        raw = json.loads(text)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise RssError(
+            "RSS 账本已损坏（JSON 无法解析），已停止操作，"
+            "原文件保留待恢复。") from exc
     if not isinstance(raw, dict):
-        return {"subscriptions": [], "entries": []}
-    raw.setdefault("subscriptions", [])
-    raw.setdefault("entries", [])
+        raise RssError("RSS 账本已损坏（根节点不是对象），原文件保留。")
+    for key in ("subscriptions", "entries", "seen_keys"):
+        rows = raw.setdefault(key, [])
+        if not isinstance(rows, list) or any(
+                not isinstance(row, dict) for row in rows):
+            raise RssError(
+                f"RSS 账本已损坏（{key} 形状非法），原文件保留。")
     return raw
 
 
 def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
     from src.common.atomic_write import atomic_write_json
 
-    # 每 Space 条目封顶，防账本无限膨胀；按 fetched_at 留最新。
+    # 每 Space 条目封顶，防账本无限膨胀；按 fetched_at（同批以
+    # published_at 次序）留最新。被淘汰条目留墓碑键（seen_keys），
+    # 否则下轮重拉会被当新条目重复入账+重复提醒（churn）。
+    seen: List[Dict[str, Any]] = list(state.setdefault("seen_keys", []))
+    seen_known = {(str(r.get("space_id")), r.get("key")) for r in seen}
     by_space: Dict[str, List[Dict[str, Any]]] = {}
     for entry in state["entries"]:
         by_space.setdefault(str(entry.get("space_id")), []).append(entry)
     kept: List[Dict[str, Any]] = []
-    for rows in by_space.values():
-        rows.sort(key=lambda e: float(e.get("fetched_at") or 0))
+    for space, rows in by_space.items():
+        rows.sort(key=lambda e: (_safe_float(e.get("fetched_at")),
+                                 _safe_float(e.get("published_at"))))
+        evicted = rows[:-_MAX_ENTRIES_PER_SPACE] \
+            if len(rows) > _MAX_ENTRIES_PER_SPACE else []
         kept.extend(rows[-_MAX_ENTRIES_PER_SPACE:])
+        for entry in evicted:
+            key = entry.get("key")
+            if not isinstance(key, str) or (space, key) in seen_known:
+                continue
+            seen_known.add((space, key))
+            seen.append({
+                "space_id": entry.get("space_id"),
+                "subscription_id": entry.get("subscription_id"),
+                "key": key,
+                "link_key": entry.get("link_key") or _link_key(
+                    str(entry.get("space_id")), str(entry.get("link") or "")),
+            })
     state["entries"] = kept
+    seen_by_space: Dict[str, List[Dict[str, Any]]] = {}
+    for row in seen:
+        seen_by_space.setdefault(str(row.get("space_id")), []).append(row)
+    state["seen_keys"] = [
+        row for rows in seen_by_space.values()
+        for row in rows[-_MAX_SEEN_KEYS_PER_SPACE:]]
     atomic_write_json(_store_path(path), state)
 
 
@@ -118,11 +194,42 @@ def _require_space(space_id: Any) -> str:
     return space
 
 
+def _literal_address(host: str):
+    """字面 IP（含 inet_aton 数字形态）解析；非字面主机名返回 None。
+
+    ``2130706433`` / ``0x7f000001`` / ``0177.0.0.1`` 等形态
+    ipaddress 不认，但系统解析器会当 127.0.0.1——登记与守卫
+    必须同口径识别，否则是 SSRF 绕过面。
+    """
+    value = host.strip("[]").lower().rstrip(".")
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        address = None
+    if address is None and re.fullmatch(
+            r"\d+(\.\d+)*|0x[0-9a-f]+(\.(0x[0-9a-f]+|\d+))*", value):
+        try:
+            address = ipaddress.ip_address(socket.inet_aton(value))
+        except OSError:
+            raise RssError("订阅源地址主机名不合法，已拒绝。") from None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return address
+
+
 def validate_feed_url(url: Any) -> str:
-    """登记时形状+字面地址校验（不做 DNS；拉取时 net_guard 全验）。"""
+    """登记时形状+字面地址校验（不做 DNS；拉取时 net_guard 全验）。
+
+    localhost/回环/私网字面量任何端口一律拒：本地推理端口豁免
+    是模型服务的口径，RSS 订阅（含重定向跳）不适用。
+    """
     value = str(url or "").strip()
     if not value:
         raise RssError("订阅源 URL 不能为空")
+    if len(value) > _MAX_URL_LENGTH:
+        raise RssError("订阅源地址过长，已拒绝。")
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in value):
+        raise RssError("订阅源地址包含非法空白/控制字符，已拒绝。")
     parsed = urlparse(value)
     if parsed.scheme not in ("http", "https"):
         raise RssError("订阅源只支持 http/https 地址，已拒绝。")
@@ -132,14 +239,18 @@ def validate_feed_url(url: Any) -> str:
     if not host:
         raise RssError("订阅源地址缺少合法主机名，已拒绝。")
     try:
-        address = ipaddress.ip_address(host.strip("[]"))
+        parsed.port
     except ValueError:
-        address = None
+        raise RssError("订阅源地址端口不合法，已拒绝。") from None
+    normalized = host.lower().rstrip(".")
+    if normalized == "localhost" or normalized.endswith(".localhost"):
+        raise RssBlocked("订阅源指向本机地址，已按安全策略拒绝。")
+    address = _literal_address(host)
     if address is not None:
         from src.ai.net_guard import classify_address
 
         ip_class, segment = classify_address(address)
-        if ip_class == "A":
+        if ip_class != "C":
             raise RssBlocked(
                 f"订阅源指向私网/本机地址（{segment}），已按安全策略拒绝。")
     return value
@@ -161,7 +272,7 @@ def add_subscription(*, space_id: str, name: str, url: str,
                      enabled: bool = True,
                      path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
-    name = str(name or "").strip()
+    name = " ".join(str(name or "").split())
     if not name:
         raise RssError("订阅源必须有名称")
     clean_url = validate_feed_url(url)
@@ -183,7 +294,16 @@ def add_subscription(*, space_id: str, name: str, url: str,
     }
     with _LOCK:
         state = _load(path)
-        state["subscriptions"].append(sub)
+        existing = state["subscriptions"]
+        if sum(1 for s in existing
+               if s.get("space_id") == space) \
+                >= _MAX_SUBSCRIPTIONS_PER_SPACE:
+            raise RssError(
+                f"该 Space 订阅源已达上限 "
+                f"{_MAX_SUBSCRIPTIONS_PER_SPACE} 个，请先删除不再需要的源。")
+        while any(s.get("id") == sub["id"] for s in existing):
+            sub["id"] = uuid.uuid4().hex[:16]
+        existing.append(sub)
         _save(state, path)
     _audit("rss.subscription.add", "ok",
            {"subscription_id": sub["id"], "space_id": space})
@@ -218,7 +338,7 @@ def update_subscription(sub_id: str, *, space_id: str,
         state = _load(path)
         sub = _find_sub(state, sub_id, space)
         if name is not None:
-            cleaned = str(name).strip()
+            cleaned = " ".join(str(name).split())
             if not cleaned:
                 raise RssError("订阅源必须有名称")
             sub["name"] = cleaned[:80]
@@ -241,10 +361,18 @@ def delete_subscription(sub_id: str, *, space_id: str,
         state = _load(path)
         sub = _find_sub(state, sub_id, space)
         state["subscriptions"] = [
-            s for s in state["subscriptions"] if s.get("id") != sub_id]
+            s for s in state["subscriptions"]
+            if not (s.get("id") == sub_id
+                    and s.get("space_id") == space)]
+        # 条目/墓碑只删本 Space 本源的，绝不连带他 Space 同 id 行
         state["entries"] = [
             e for e in state["entries"]
-            if e.get("subscription_id") != sub_id]
+            if not (e.get("subscription_id") == sub_id
+                    and e.get("space_id") == space)]
+        state["seen_keys"] = [
+            r for r in state.get("seen_keys", [])
+            if not (r.get("subscription_id") == sub_id
+                    and r.get("space_id") == space)]
         _save(state, path)
     _audit("rss.subscription.delete", "ok",
            {"subscription_id": sub_id, "space_id": space})
@@ -412,23 +540,47 @@ def status(*, space_id: str,
 # --------------------------------------------------------------------- #
 
 def _guard(url: str) -> None:
+    """拉取/重定向逐跳全验：形状+字面地址（validate_feed_url，
+    含 localhost/回环任何端口一律拒，不借本地推理豁免）再走
+    net_guard DNS 逐地址分类+解析固定。DNS 解析失败是网络
+    故障不是 SSRF，分档 network_error 不冒充 ssrf_blocked。"""
     from src.ai.net_guard import (
         RuntimeTargetRejected, assert_safe_runtime_target,
         request_uses_proxy)
 
     try:
+        validate_feed_url(url)
+    except RssBlocked:
+        raise
+    except RssError as exc:
+        raise RssBlocked(str(exc)) from exc
+    try:
         assert_safe_runtime_target(
             url, context="RSS订阅源", proxied=request_uses_proxy(url))
     except RuntimeTargetRejected as exc:
+        if getattr(exc, "kind", "") == "dns_failed":
+            raise ConnectionError(str(exc)) from exc
         raise RssBlocked(str(exc)) from exc
 
 
 class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """重定向逐跳复检，防 302 跳私网（同 web_research 口径）。"""
+    """重定向逐跳复检，防 302 跳私网（同 web_research 口径）。
+
+    跨主机跳剥条件 GET 头：ETag/Last-Modified 是原源的校验器，
+    不得随重定向泄给第三方主机。
+    """
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         _guard(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        new_req = super().redirect_request(
+            req, fp, code, msg, headers, newurl)
+        if new_req is not None:
+            old_host = (urlparse(req.full_url).hostname or "").lower()
+            new_host = (urlparse(newurl).hostname or "").lower()
+            if old_host != new_host:
+                new_req.remove_header("If-none-match")
+                new_req.remove_header("If-modified-since")
+        return new_req
 
 
 def _default_fetcher(url: str, *, etag: Optional[str] = None,
@@ -444,16 +596,43 @@ def _default_fetcher(url: str, *, etag: Optional[str] = None,
         headers["If-Modified-Since"] = modified
     request = urllib.request.Request(url, headers=headers)
     opener = urllib.request.build_opener(_CheckedRedirectHandler())
+    deadline = time.monotonic() + timeout
     try:
         with opener.open(request, timeout=timeout) as response:
-            body = response.read(_MAX_BODY_BYTES + 1)
+            # 分块读+总时限：socket timeout 只管单次 recv，慢滴
+            # body 可无限拖住巡检线程；超上限标记 truncated，
+            # 绝不静默截断后当完整 feed 入账落校验器。
+            chunks: List[bytes] = []
+            total = 0
+            truncated = False
+            while True:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("RSS 拉取超过总时限")
+                chunk = response.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _MAX_BODY_BYTES:
+                    truncated = True
+                    chunks.append(
+                        chunk[:_MAX_BODY_BYTES - (total - len(chunk))])
+                    break
+                chunks.append(chunk)
             return FetchResult(
-                status=int(response.status), body=body[:_MAX_BODY_BYTES],
-                headers={k: v for k, v in response.headers.items()})
+                status=int(response.status), body=b"".join(chunks),
+                headers={k: v for k, v in response.headers.items()},
+                truncated=truncated)
     except urllib.error.HTTPError as exc:
-        if exc.code == 304:
-            return FetchResult(status=304, body=b"", headers={})
-        return FetchResult(status=int(exc.code), body=b"", headers={})
+        try:
+            headers_out = {k: v for k, v in exc.headers.items()} \
+                if exc.headers else {}
+            if exc.code == 304:
+                # 304 可带新校验器，必须回传更新，防校验器陈旧
+                return FetchResult(status=304, body=b"",
+                                   headers=headers_out)
+            return FetchResult(status=int(exc.code), body=b"", headers={})
+        finally:
+            exc.close()
 
 
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -464,15 +643,45 @@ def _plain_text(value: Any, limit: int = 500) -> str:
     return " ".join(text.split())[:limit]
 
 
-def _entry_key(space_id: str, entry: Any) -> str:
+def _key_of(parts: List[Any]) -> str:
+    return hashlib.sha256(json.dumps(
+        parts, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")).hexdigest()
+
+
+def _link_key(space_id: str, link: str) -> Optional[str]:
+    if not link:
+        return None
+    return _key_of(["rss2", space_id, "link", link])
+
+
+def _entry_keys(space_id: str, subscription_id: str, entry: Any,
+                link: str):
+    """去重键 v2（域分离 JSON 元组，防拼接歧义碰撞）。
+
+    返回 (primary, link_key, legacy)：
+    * guid 只在所属 feed 内唯一（RSS 规范），故 primary 按
+      订阅源作用域——两源同为通用 guid "1" 不再互相吞条目；
+    * link_key 跨源：同文转载/换源同链接仍去重；
+    * legacy 是旧版键，升级后识别存量条目不重复入账。
+    """
     guid = str(getattr(entry, "id", "") or "").strip()
-    link = str(getattr(entry, "link", "") or "").strip()
+    raw_link = str(getattr(entry, "link", "") or "").strip()
     title = str(getattr(entry, "title", "") or "").strip()
     published = str(getattr(entry, "published", "")
                     or getattr(entry, "updated", "") or "")
-    identity = guid or link or f"{title}|{published}"
-    return hashlib.sha256(
-        f"{space_id}\n{identity}".encode("utf-8")).hexdigest()
+    link_key = _link_key(space_id, link)
+    if guid:
+        primary = _key_of(["rss2", space_id, "guid",
+                           subscription_id, guid])
+    elif link_key:
+        primary = link_key
+    else:
+        primary = _key_of(["rss2", space_id, "title", title, published])
+    legacy_identity = guid or raw_link or f"{title}|{published}"
+    legacy = hashlib.sha256(
+        f"{space_id}\n{legacy_identity}".encode("utf-8")).hexdigest()
+    return primary, link_key, legacy
 
 
 def _published_at(entry: Any) -> Optional[float]:
@@ -480,26 +689,78 @@ def _published_at(entry: Any) -> Optional[float]:
         entry, "updated_parsed", None)
     if parsed:
         try:
-            return float(calendar.timegm(parsed))
+            stamp = float(calendar.timegm(parsed))
         except (TypeError, ValueError, OverflowError):
             return None
+        # 荒谬时间戳（负数/2100 年后）不入账，防排序被毒化
+        return stamp if 0 < stamp < 4102444800 else None
     return None
 
 
-def parse_feed(body: bytes) -> List[Dict[str, Any]]:
-    """feedparser 唯一解析出口；坏 feed/无条目 fail-closed 抛错。"""
+_ENTITY_DECL_RE = re.compile(rb"<!ENTITY[^>]*>", re.IGNORECASE | re.DOTALL)
+_ENTITY_REF_RE = re.compile(rb"&(?!#)[A-Za-z_][\w.-]*;")
+_DOCTYPE_EXTERNAL_RE = re.compile(
+    rb"<!DOCTYPE[^>\[]*\b(SYSTEM|PUBLIC)\b", re.IGNORECASE)
+_ITEM_TAG_RE = re.compile(rb"<(item|entry)[\s>]", re.IGNORECASE)
+
+
+def _reject_entity_bomb(body: bytes) -> None:
+    """XML 炸弹前置守卫（feedparser 仍是唯一解析权威）。
+
+    expat 自带放大限幅、外部实体不取（实测），但嵌套实体
+    feed 会以 bozo 残条目形态被吞入账；外部/参数/嵌套实体
+    声明一律 parse_error。简单字面实体（如 &nbsp;）放行。
+    """
+    if _DOCTYPE_EXTERNAL_RE.search(body):
+        raise RssError("feed 含外部 DTD 声明，已按安全策略拒绝解析。")
+    for decl in _ENTITY_DECL_RE.findall(body):
+        upper = decl.upper()
+        if b"SYSTEM" in upper or b"PUBLIC" in upper \
+                or decl[8:].lstrip().startswith(b"%") \
+                or _ENTITY_REF_RE.search(decl):
+            raise RssError(
+                "feed 含嵌套/外部实体声明，已按安全策略拒绝解析。")
+
+
+def _clean_link(raw: Any, base_url: Optional[str]) -> str:
+    link = str(raw or "").strip()
+    if link and base_url:
+        link = urljoin(base_url, link)
+    if urlparse(link).scheme not in ("http", "https"):
+        return ""
+    return link[:_MAX_LINK_LENGTH]
+
+
+def parse_feed(body: bytes,
+               base_url: Optional[str] = None) -> List[Dict[str, Any]]:
+    """feedparser 唯一解析出口；坏 feed fail-closed 抛错。
+
+    合法空 feed（有版本、无条目、非 bozo）返回 []，由调用方
+    按 ok/0 新条目落账，不冒充 parse_error 永久计失败。
+    条目预计数封顶防 CPU 放大（2 万条目实测解析约 6 秒）；
+    单次入账最多取前 _MAX_ENTRIES_PER_FETCH 条（feed 惯例
+    最新在前）。
+    """
     try:
         import feedparser
     except ImportError as exc:  # 缺库不回落手写解析
         raise RssError("feedparser 未安装，RSS 解析不可用") from exc
+    if len(_ITEM_TAG_RE.findall(body)) > _MAX_ITEM_TAGS:
+        raise RssError("feed 条目数超过上限，已拒绝解析。")
+    _reject_entity_bomb(body)
     parsed = feedparser.parse(body)
     entries = list(getattr(parsed, "entries", []) or [])
     if not entries:
+        if getattr(parsed, "version", "") \
+                and not getattr(parsed, "bozo", 0):
+            return []
         raise RssError("feed 无可解析条目（格式错误或空 feed）")
     rows = []
     for entry in entries:
+        if len(rows) >= _MAX_ENTRIES_PER_FETCH:
+            break
         title = _plain_text(getattr(entry, "title", ""), 200)
-        link = str(getattr(entry, "link", "") or "").strip()
+        link = _clean_link(getattr(entry, "link", ""), base_url)
         if not title and not link:
             continue
         rows.append({
@@ -517,6 +778,20 @@ def parse_feed(body: bytes) -> List[Dict[str, Any]]:
     return rows
 
 
+def _clean_validator(value: Any) -> Optional[str]:
+    cleaned = str(value or "").strip()[:_MAX_VALIDATOR_LENGTH]
+    return cleaned or None
+
+
+def _snapshot_space_url(snapshot: Dict[str, Any]):
+    space = snapshot.get("space_id")
+    url = snapshot.get("url")
+    if not isinstance(space, str) or not space \
+            or not isinstance(url, str) or not url:
+        raise RssError("RSS 账本订阅行损坏（缺 space_id/url），已停止拉取。")
+    return space, url
+
+
 def fetch_subscription(sub_id: str, *, space_id: Optional[str] = None,
                        path: Optional[Path] = None,
                        fetcher: Optional[Callable[..., FetchResult]] = None,
@@ -529,65 +804,104 @@ def fetch_subscription(sub_id: str, *, space_id: Optional[str] = None,
         state = _load(path)
         sub = _find_sub(state, sub_id, space_id)
         snapshot = dict(sub)
+    snap_space, snap_url = _snapshot_space_url(snapshot)
     result: Dict[str, Any] = {
-        "subscription_id": sub_id, "space_id": snapshot["space_id"],
+        "subscription_id": sub_id, "space_id": snap_space,
         "status": "ok", "new_entries": 0, "total_entries": 0,
         "http_status": None, "error": None,
     }
     try:
         if guard is not None:
-            guard(snapshot["url"])
+            guard(snap_url)
         # 默认 fetcher 内含 net_guard 全验+重定向复检；注入 fetcher
         # 的测试路径由注入方负责（生产恒走默认 fetcher）。
-        fetched = fetch(snapshot["url"], etag=snapshot.get("etag"),
-                        modified=snapshot.get("last_modified"),
+        fetched = fetch(snap_url,
+                        etag=_clean_validator(snapshot.get("etag")),
+                        modified=_clean_validator(
+                            snapshot.get("last_modified")),
                         timeout=_FETCH_TIMEOUT)
     except RssBlocked as exc:
         return _record_failure(state, sub_id, path, ts, result,
-                               "ssrf_blocked", str(exc))
+                               "ssrf_blocked", str(exc), snapshot)
     except Exception as exc:  # noqa: BLE001 - 网络层失败分档不抛
         return _record_failure(state, sub_id, path, ts, result,
-                               "network_error", type(exc).__name__)
+                               "network_error", type(exc).__name__,
+                               snapshot)
     result["http_status"] = fetched.status
+    headers = {str(k).lower(): v
+               for k, v in (fetched.headers or {}).items()}
     if fetched.status == 304:
         result["status"] = "not_modified"
         with _LOCK:
             state = _load(path)
-            sub = _find_sub(state, sub_id, space_id)
+            sub = _find_sub(state, sub_id, snap_space)
+            if sub.get("url") != snap_url:
+                result["error"] = "订阅地址已变更，本次拉取结果已丢弃"
+                result["total_entries"] = _space_entry_count(
+                    state, snap_space)
+                return result
             sub["last_fetch_at"] = ts
             sub["last_status"] = "not_modified"
             sub["last_error"] = None
             sub["consecutive_failures"] = 0
-            result["total_entries"] = _space_entry_count(
-                state, snapshot["space_id"])
+            if headers.get("etag"):
+                sub["etag"] = _clean_validator(headers["etag"])
+            if headers.get("last-modified"):
+                sub["last_modified"] = _clean_validator(
+                    headers["last-modified"])
+            result["total_entries"] = _space_entry_count(state, snap_space)
             _save(state, path)
         return result
     if fetched.status != 200:
         return _record_failure(
             state, sub_id, path, ts, result, "http_error",
-            f"HTTP {fetched.status}")
+            f"HTTP {fetched.status}", snapshot)
+    if getattr(fetched, "truncated", False) \
+            or not isinstance(fetched.body, (bytes, bytearray)) \
+            or len(fetched.body) > _MAX_BODY_BYTES:
+        return _record_failure(
+            state, sub_id, path, ts, result, "parse_error",
+            "feed 超过大小上限，已拒绝入账（不截断冒充完整）", snapshot)
     try:
-        rows = parse_feed(fetched.body)
+        rows = parse_feed(fetched.body, base_url=snap_url)
     except RssError as exc:
         return _record_failure(state, sub_id, path, ts, result,
-                               "parse_error", str(exc))
+                               "parse_error", str(exc), snapshot)
     with _LOCK:
         state = _load(path)
-        sub = _find_sub(state, sub_id, space_id)
-        known = {e.get("key") for e in state["entries"]
-                 if e.get("space_id") == snapshot["space_id"]}
+        sub = _find_sub(state, sub_id, snap_space)
+        if sub.get("url") != snap_url:
+            # 拉取期间地址被改：旧源结果（条目/校验器/状态）绝不
+            # 写到新源名下，整批丢弃并明示。
+            result["error"] = "订阅地址已变更，本次拉取结果已丢弃"
+            result["total_entries"] = _space_entry_count(state, snap_space)
+            return result
+        known = set()
+        for entry in state["entries"]:
+            if entry.get("space_id") != snap_space:
+                continue
+            known.add(entry.get("key"))
+            known.add(entry.get("link_key") or _link_key(
+                snap_space, str(entry.get("link") or "")))
+        for row_seen in state.get("seen_keys", []):
+            if row_seen.get("space_id") == snap_space:
+                known.add(row_seen.get("key"))
+                known.add(row_seen.get("link_key"))
+        known.discard(None)
         fresh = []
         for row in rows:
-            key = _entry_key(snapshot["space_id"],
-                             row.pop("_identity_entry"))
-            if key in known:
+            key, link_key, legacy = _entry_keys(
+                snap_space, sub_id, row.pop("_identity_entry"),
+                row["link"])
+            if key in known or legacy in known \
+                    or (link_key and link_key in known):
                 continue
-            known.add(key)
+            known.update(k for k in (key, link_key, legacy) if k)
             fresh.append({
-                "id": key[:16], "key": key,
-                "space_id": snapshot["space_id"],
+                "id": key[:16], "key": key, "link_key": link_key,
+                "space_id": snap_space,
                 "subscription_id": sub_id,
-                "source_name": snapshot["name"],
+                "source_name": snapshot.get("name"),
                 "title": row["title"], "link": row["link"],
                 "summary": row["summary"],
                 "published_at": row["published_at"],
@@ -598,18 +912,19 @@ def fetch_subscription(sub_id: str, *, space_id: Optional[str] = None,
         sub["last_status"] = "ok"
         sub["last_error"] = None
         sub["consecutive_failures"] = 0
-        headers = {k.lower(): v for k, v in (fetched.headers or {}).items()}
-        if headers.get("etag"):
-            sub["etag"] = headers["etag"]
-        if headers.get("last-modified"):
-            sub["last_modified"] = headers["last-modified"]
+        # 200 校验器整体替换：服务端不再发就清除旧的，防陈旧
+        # ETag 让后续条件 GET 永久 304 漏掉更新。
+        sub["etag"] = _clean_validator(headers.get("etag"))
+        sub["last_modified"] = _clean_validator(
+            headers.get("last-modified"))
         result["new_entries"] = len(fresh)
-        result["total_entries"] = _space_entry_count(
-            state, snapshot["space_id"])
         result["fresh_titles"] = [e["title"] for e in fresh[:5]]
         _save(state, path)
+        # 上限淘汰后总数以落盘账本为准，不报淘汰前数字
+        result["total_entries"] = _space_entry_count(
+            _load(path), snap_space)
     _audit("rss.fetch", "ok", {
-        "subscription_id": sub_id, "space_id": snapshot["space_id"],
+        "subscription_id": sub_id, "space_id": snap_space,
         "new_entries": result["new_entries"]})
     return result
 
@@ -622,21 +937,27 @@ def _space_entry_count(state: Dict[str, Any], space_id: str) -> int:
 def _record_failure(state: Dict[str, Any], sub_id: str,
                     path: Optional[Path], ts: float,
                     result: Dict[str, Any], status: str,
-                    error: str) -> Dict[str, Any]:
+                    error: str,
+                    snapshot: Optional[Dict[str, Any]] = None,
+                    ) -> Dict[str, Any]:
     with _LOCK:
         state = _load(path)
+        snap_space = (snapshot or {}).get("space_id")
         try:
-            sub = _find_sub(state, sub_id, None)
+            sub = _find_sub(state, sub_id, snap_space)
         except RssError:
             sub = None
+        if sub is not None and snapshot is not None \
+                and sub.get("url") != snapshot.get("url"):
+            sub = None  # 地址已变更：旧源失败不记到新源名下
         if sub is not None:
             sub["last_fetch_at"] = ts
             sub["last_status"] = status
             sub["last_error"] = error[:200]
-            sub["consecutive_failures"] = int(
-                sub.get("consecutive_failures") or 0) + 1
+            sub["consecutive_failures"] = (
+                _safe_int(sub.get("consecutive_failures")) or 0) + 1
             result["total_entries"] = _space_entry_count(
-                state, sub["space_id"])
+                state, str(sub.get("space_id")))
             _save(state, path)
     result["status"] = status
     result["error"] = error
@@ -650,24 +971,48 @@ def poll_due(*, path: Optional[Path] = None,
              now: Optional[float] = None) -> Dict[str, Any]:
     """巡检链每轮调用：只拉到期且启用的源，新条目经既有通知面呈现。
 
-    不自带调度（挂 jarvis.bot.patrol）；通知 best-effort，失败不
-    拖垮拉取；对外发送不在本模块发生，恒走审批面。
+    不自带调度（挂 jarvis.bot.patrol）；单源故障隔离不拖垮整轮；
+    连续失败指数退避（上限 7 天）不锤坏源；每轮最多拉
+    _MAX_POLL_PER_ROUND 个到期源，其余 deferred 下轮（最久未
+    拉优先）。对外发送不在本模块发生，恒走审批面。
     """
     ts = float(now if now is not None else time.time())
     state = _load(path)
+    report: Dict[str, Any] = {"polled": 0, "new_entries": 0,
+                              "errors": 0, "deferred": 0, "results": []}
     due = []
     for sub in state["subscriptions"]:
         if not sub.get("enabled"):
             continue
+        interval = _safe_int(sub.get("interval_seconds"))
+        if interval is None or not (
+                MIN_INTERVAL_SECONDS <= interval <= MAX_INTERVAL_SECONDS):
+            report["errors"] += 1
+            report["results"].append({
+                "subscription_id": sub.get("id"),
+                "status": "ledger_error", "new_entries": 0})
+            continue
+        failures = max(_safe_int(sub.get("consecutive_failures")) or 0, 0)
+        effective = min(interval * (2 ** min(failures, 5)),
+                        MAX_INTERVAL_SECONDS)
         last = sub.get("last_fetch_at")
-        if last is None or ts - float(last) >= int(
-                sub.get("interval_seconds") or DEFAULT_INTERVAL_SECONDS):
-            due.append(sub)
-    report = {"polled": 0, "new_entries": 0, "errors": 0, "results": []}
-    for sub in due:
-        out = fetch_subscription(sub["id"], path=path, fetcher=fetcher,
-                                 now=ts)
+        last_ts = _safe_float(last) if last is not None else None
+        if last_ts is None or ts - last_ts >= effective:
+            due.append((last_ts or 0.0, sub))
+    due.sort(key=lambda item: item[0])
+    report["deferred"] = max(len(due) - _MAX_POLL_PER_ROUND, 0)
+    for _last_ts, sub in due[:_MAX_POLL_PER_ROUND]:
         report["polled"] += 1
+        try:
+            out = fetch_subscription(sub["id"], path=path,
+                                     fetcher=fetcher, now=ts)
+        except Exception:  # noqa: BLE001 - 单源隔离，不拖垮整轮巡检
+            logger.warning("rss poll subscription failed", exc_info=True)
+            report["errors"] += 1
+            report["results"].append({
+                "subscription_id": sub.get("id"), "status": "error",
+                "new_entries": 0})
+            continue
         report["new_entries"] += int(out.get("new_entries") or 0)
         if out.get("status") in FAILURE_STATUSES:
             report["errors"] += 1

@@ -16,6 +16,33 @@
 历史说明：本模块即原 ``src/ai/reasoning.py``；多策略推理包
 （chain_of_thought / reflection / react）并入 ``src/ai/reasoning/`` 后，
 演绎引擎迁移于此，包级导出的 ``Reasoner`` 保持不变。
+
+Judgement (forward-chaining closure: known set,
+rule order per pass, already-known conclusion
+skip, premise-subset firing, firing order,
+confidence/justification picks; reason branch:
+provider present with generate vs no-provider
+fallback, confidence/justification picks) sole
+authority is the TS core
+``sidecar/src/reasoning-deductive-judgement.ts``
+(IPC ``reasoning.deductive``, global_legacy
+envelope -- this module does not touch
+account/Space); the former Python judgement was
+deleted (dual-engine 289A). This module is a
+thin adapter probing only (container/element
+shape, equality-id assignment, sorted premise
+order, context list copy, provider presence,
+hasattr generate, the generate call itself),
+typed facts (equality ids, sorted id order,
+probe outcomes, branch booleans) cross IPC,
+premise/rule/conclusion/question/context/answer
+text never crosses IPC and is refilled locally,
+and a core outage fails closed. Narrowing
+registered: deduce accepts only list/tuple
+containers of exact str elements (the annotated
+shape; arbitrary iterables/hashables with evil
+eq/hash/lt probe order are refused, no
+production caller passes them).
 """
 
 from __future__ import annotations
@@ -27,6 +54,15 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..observability import observe
 from .chain_of_thought import ReasoningStep as _ChainStep
 from .chain_of_thought import StepType
+
+
+def _judge(method: str, facts: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import (
+        reasoning_deductive_judgement as contract,
+    )
+
+    return contract.judge(
+        method, contract.GLOBAL_SPACE, facts)
 
 
 @dataclass
@@ -78,27 +114,75 @@ class Reasoner:
         rules: List[Tuple[List[str], str]],
     ) -> List[ReasoningStep]:
         """确定性演绎：返回所有可推出的结论（含推导顺序）。"""
-        known: set = set(premises)
-        steps: List[ReasoningStep] = []
+        # Probe only: shape, equality ids and the
+        # sorted premise order stay Python; the
+        # closure verdict is the TS core's.
+        local_rules: list[tuple[list[str], str]] = []
+        try:
+            if type(premises) not in (list, tuple):
+                raise TypeError(
+                    "premises must be a list or tuple of str")
+            ids: dict[str, int] = {}
 
-        changed = True
-        while changed:
-            changed = False
-            for conds, conclusion in rules:
-                if conclusion in known:
-                    continue
-                if set(conds).issubset(known):
-                    steps.append(
-                        _make_step(
-                            premises=sorted(conds),
-                            conclusion=conclusion,
-                            confidence=1.0,
-                            justification="deduction",
-                        )
-                    )
-                    known.add(conclusion)
-                    changed = True
+            def assign(value: Any) -> int:
+                if type(value) is not str:
+                    raise TypeError(
+                        "premises, conditions and "
+                        "conclusions must be str")
+                if value not in ids:
+                    ids[value] = len(ids)
+                return ids[value]
 
+            premise_ids = [assign(v) for v in premises]
+            if type(rules) not in (list, tuple):
+                raise TypeError(
+                    "rules must be a list or tuple")
+            rule_facts: list[dict[str, Any]] = []
+            for rule in rules:
+                if type(rule) not in (list, tuple) \
+                        or len(rule) != 2:
+                    raise TypeError(
+                        "each rule must be a "
+                        "(conditions, conclusion) pair")
+                conds, conclusion = rule
+                if type(conds) not in (list, tuple):
+                    raise TypeError(
+                        "rule conditions must be a "
+                        "list or tuple of str")
+                for cond in conds:
+                    assign(cond)
+                sorted_conds = sorted(conds)
+                conclusion_id = assign(conclusion)
+                local_rules.append(
+                    (sorted_conds, conclusion))
+                rule_facts.append({
+                    "cond_ids": [ids[v]
+                                 for v in sorted_conds],
+                    "conclusion_id": conclusion_id,
+                })
+            facts: dict[str, Any] = {
+                "probe_outcome": "value",
+                "distinct_count": len(ids),
+                "premise_ids": premise_ids,
+                "rules": rule_facts,
+            }
+        except Exception as exc:
+            verdict = _judge(
+                "deduce", {"probe_outcome": "error"})
+            if verdict.get("pick") == "raise_probe":
+                raise exc
+            raise
+        verdict = _judge("deduce", facts)
+        steps: list[ReasoningStep] = []
+        for step in verdict["steps"]:
+            sorted_conds, conclusion = \
+                local_rules[step["rule"]]
+            steps.append(_make_step(
+                premises=sorted_conds,
+                conclusion=conclusion,
+                confidence=step["confidence"],
+                justification=step["justification"],
+            ))
         return steps
 
     @observe("Reasoner.reason")
@@ -113,21 +197,39 @@ class Reasoner:
         未注入真实 provider 时诚实降级为确定性回显（confidence=0.0），
         绝不伪造「智能」结论。
         """
-        ctx = list(context or [])
-        if provider is not None and hasattr(provider, "generate"):
-            answer = provider.generate(
+        # Probe only, in the old order: context
+        # list copy, provider presence, hasattr
+        # generate. The branch verdict (and its
+        # confidence/justification) is the TS
+        # core's; the generate call itself and
+        # all text stay Python.
+        try:
+            ctx = list(context or [])
+        except Exception as exc:
+            verdict = _judge(
+                "reason", {"ctx_outcome": "error"})
+            if verdict.get("pick") == "raise_probe":
+                raise exc
+            raise
+        provider_present = provider is not None
+        has_generate = (
+            hasattr(provider, "generate")
+            if provider_present else None)
+        verdict = _judge("reason", {
+            "ctx_outcome": "value",
+            "provider_present": provider_present,
+            "has_generate": has_generate,
+        })
+        if verdict.get("pick") == "generate":
+            conclusion = provider.generate(
                 f"Question: {question}\nContext: {ctx}",
             )
-            return _make_step(
-                premises=ctx,
-                conclusion=answer,
-                confidence=0.5,  # 生成式推理的置信度由 provider 能力决定，此处为占位
-                justification="generative",
-            )
-        # 无真实 provider：诚实降级。
+        else:
+            # 无真实 provider：诚实降级。
+            conclusion = f"<no-provider> {question}"
         return _make_step(
             premises=ctx,
-            conclusion=f"<no-provider> {question}",
-            confidence=0.0,
-            justification="no-provider-fallback",
+            conclusion=conclusion,
+            confidence=verdict["confidence"],
+            justification=verdict["justification"],
         )

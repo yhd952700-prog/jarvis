@@ -5319,6 +5319,27 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _reasoning_deductive_ts_core(monkeypatch):
+    """Deductive reasoning judgement sole authority
+    is the TS core (dual289 A): inject the explicit
+    resident test transport so reasoning-deductive
+    tests judge through
+    sidecar/src/reasoning-deductive-judgement.ts,
+    never a Python copy. Scoped to this core only;
+    other cores keep their own injection points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.reasoning_deductive_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _image_format_ts_core(monkeypatch):
     """Image format judgement sole authority is
     the TS core (dual288 A): inject the explicit

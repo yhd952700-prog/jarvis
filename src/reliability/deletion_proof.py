@@ -92,6 +92,27 @@ def _tier_verdict(
     })
 
 
+def _count_map(values: dict[str, Any], name: str,
+               *, allow_none: bool = False) -> dict[str, Any]:
+    """Validate a count map: non-negative ints only (None = unmeasured).
+
+    Corrupt counts (negative/fractional/bool/text) refuse
+    issuance instead of being truncated into a clean-looking
+    receipt (2026-12-24 closeout probe).
+    """
+    out: dict[str, Any] = {}
+    for key, value in dict(values).items():
+        if value is None and allow_none:
+            out[str(key)] = None
+            continue
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or value < 0:
+            raise ValueError(
+                f"{name}[{key!r}] must be a non-negative int count")
+        out[str(key)] = value
+    return out
+
+
 def issue_deletion_proof(
     *,
     source: str,
@@ -104,7 +125,11 @@ def issue_deletion_proof(
     audit_log: Optional[Callable[..., Any]] = None,
 ) -> Dict[str, Any]:
     """签发删除回执并写入审计单账本；审计写失败上抛（不发假回执）。"""
-    verdict = _tier_verdict(residual)
+    clean_counts = _count_map(counts, "counts")
+    clean_residual = (
+        None if residual is None
+        else _count_map(residual, "residual", allow_none=True))
+    verdict = _tier_verdict(clean_residual)
     tier = str(verdict["tier"])
     body: Dict[str, Any] = {
         "schema": SCHEMA,
@@ -113,13 +138,9 @@ def issue_deletion_proof(
         "actor": str(actor or ""),
         "principal": str(principal or ""),
         "space_id": str(space_id or ""),
-        "counts": {str(k): int(v) for k, v in dict(counts).items()},
+        "counts": clean_counts,
         "retained": dict(retained or {}),
-        "residual": (
-            None if residual is None
-            else {str(k): (None if v is None else int(v))
-                  for k, v in dict(residual).items()}
-        ),
+        "residual": clean_residual,
         "tier": tier,
         "irrecoverable_claim": bool(verdict["irrecoverable_claim"]),
         "issued_at": time.time(),
@@ -201,8 +222,12 @@ def verify_deletion_proof(
                     str(details.get("proof_id") or "")
                     == str(proof.get("proof_id")))
                 event_hash = str(proof.get("audit_event_hash") or "")
-                if event_hash and str(event.get("event_hash") or "") \
-                        not in ("", event_hash):
+                stored_hash = str(event.get("event_hash") or "")
+                # Issued proofs always carry the audit hash; a
+                # proof missing it (or carrying another) does not
+                # match a stored hash. Only a legacy event with
+                # no stored hash leaves the check unchecked.
+                if stored_hash and event_hash != stored_hash:
                     audit_hash_state = "mismatch"
     try:
         verdict = _judge("verify", {
@@ -231,26 +256,48 @@ def verify_deletion_proof(
             "tier": str(proof.get("tier") or ""),
             "irrecoverable_claim": False,
         }
-    if not verdict["ok"] and verdict["reasons"] == ["schema_mismatch"]:
-        return {"ok": False, "reasons": ["schema_mismatch"]}
+    ok = bool(verdict["ok"])
     return {
-        "ok": bool(verdict["ok"]),
+        "ok": ok,
         "reasons": list(verdict["reasons"]),
         "proof_id": str(proof.get("proof_id") or ""),
         "tier": str(proof.get("tier") or ""),
-        "irrecoverable_claim": bool(proof.get("irrecoverable_claim")),
+        # A failed verification must never carry the claim:
+        # consumers reading only this field were misled by
+        # tampered proofs (2026-12-24 closeout probe).
+        "irrecoverable_claim": bool(
+            ok and proof.get("irrecoverable_claim")),
     }
 
 
 def deletion_proof_status(
     *, audit_query_fn: Optional[Callable[..., Any]] = None,
+    audit_count_fn: Optional[Callable[..., Any]] = None,
     limit: int = 200,
 ) -> Dict[str, Any]:
-    """探针面：审计单账本里删除回执的计数与最近分档（只读）。"""
-    query = audit_query_fn
-    if query is None:
-        from src.kernels.audit import audit_query as query  # type: ignore
-    events = list(query(reverse=True, limit=int(limit)))
+    """探针面：审计单账本里删除回执的计数与最近分档（只读）。
+
+    Production reads filter the ledger by proof action in SQL
+    and count the true total: scanning only the newest 200
+    events of any kind made proof_count decay to 0 on a busy
+    ledger while the probe presented it as the total
+    (2026-12-24 closeout probe). Injected query fakes keep
+    the windowed semantics (total unknown).
+    """
+    total_count: int | None = None
+    if audit_query_fn is None:
+        from src.kernels.audit import audit_count, audit_query
+
+        events = list(audit_query(
+            reverse=True, limit=int(limit),
+            details_action="data.deletion_proof"))
+        count = audit_count_fn or audit_count
+        total_count = int(count(details_action="data.deletion_proof"))
+    else:
+        events = list(audit_query_fn(reverse=True, limit=int(limit)))
+        if audit_count_fn is not None:
+            total_count = int(audit_count_fn(
+                details_action="data.deletion_proof"))
     facts = []
     for event in events:
         details = event.get("details") or {}
@@ -258,7 +305,8 @@ def deletion_proof_status(
             "action": str(details.get("action") or ""),
             "tier": str(details.get("tier") or ""),
         })
-    verdict = _judge("status", {"events": facts})
+    verdict = _judge("status", {
+        "events": facts, "total_count": total_count})
     return {
         "proof_count": int(verdict["proof_count"]),
         "tiers": dict(verdict["tiers"]),

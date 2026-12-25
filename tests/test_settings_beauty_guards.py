@@ -86,7 +86,7 @@ def test_no_prototype_wording_honest_offline_kept():
     assert "未连接后端" in HOST
     # 员工组提醒/例行未连接只说一遍（卡头一处，列表空态不再重复）
     assert CARDS.count("还没连接后端：提醒与例行") == 1
-    assert 'EmptyState text="暂无"' in CARDS
+    assert "暂无提醒，在上方写一句就能新建。" in CARDS
 
 
 def test_naming_converged():

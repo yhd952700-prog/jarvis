@@ -65,7 +65,7 @@ def test_stage_space_naming_and_rows():
     assert ".sp-member{width:100%" in CSS
     assert ".sp-member{width:100%;background:none;border:0;cursor:pointer;text-align:left;font:inherit;color:inherit;min-height:var(--ctl)" in CSS
     assert ".sp-row input{min-height:var(--ctl)" in CSS
-    assert 'sub="空间办公室的成员、任务与记录' in ORG
+    assert 'sub="3D 办公室的成员、任务与记录' in ORG
 
 
 def test_profile_groups_danger_and_tokens():

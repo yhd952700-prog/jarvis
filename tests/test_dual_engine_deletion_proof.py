@@ -86,7 +86,9 @@ def test_verify_through_ts_core(ts_core):
     assert missing["reasons"] == ["audit_event_not_found"]
 
     schema = verify_deletion_proof({"schema": "nope"})
-    assert schema == {"ok": False, "reasons": ["schema_mismatch"]}
+    assert schema == {
+        "ok": False, "reasons": ["schema_mismatch"],
+        "proof_id": "", "tier": "", "irrecoverable_claim": False}
 
 
 def test_status_through_ts_core(ts_core):

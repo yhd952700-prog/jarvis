@@ -48,7 +48,7 @@ def _client(monkeypatch, tmp_path, *, member=True, write_ok=True):
     monkeypatch.setattr(api, "_create_approval_card", fake_create_card)
     monkeypatch.setattr(
         api, "_approval_status",
-        lambda aid: cards.get("decision", "pending"))
+        lambda aid, space_id=None: cards.get("decision", "pending"))
 
     def fake_space_context(context, space_id, required_roles=None):
         if not member:
@@ -59,7 +59,10 @@ def _client(monkeypatch, tmp_path, *, member=True, write_ok=True):
             raise HTTPException(403, detail={
                 "code": "space_role_required",
                 "message": "该操作需要更高的 Space 角色。"})
-        return object()
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            role="owner" if write_ok else "viewer")
 
     monkeypatch.setattr(api, "require_space_context",
                         fake_space_context)

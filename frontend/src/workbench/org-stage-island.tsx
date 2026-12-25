@@ -351,7 +351,7 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
     ) : null}
     {bridge.onIAction ? (
       <ActionPanel title="空间办公室管理"
-        sub="空间办公室的成员、任务与记录都走后端真调用；移除与删除类动作执行前先确认。"
+        sub="3D 办公室的成员、任务与记录都走后端真调用；先选一个具体空间（全部空间不能执行），移除与删除类动作执行前先确认。"
         actions={I_ORG_ACTIONS}
         className="jc-adv-org"
         spaces={snap.spaces} onAction={bridge.onIAction} />
@@ -905,7 +905,7 @@ export function ActionPanel({ title, sub, actions, defaults, spaces,
             </label>
           );
           if (f.type === "space") return (
-            <label key={f.k}>{f.label}
+            <label key={f.k}><span>{f.label}{f.req ? <span className="jc-adv-req" aria-hidden="true"> *</span> : null}</span>
               <FormSelect value={valOf(f)} aria-label={f.label}
                 onValueChange={(v) => set(v)}>
                 <option value="">请选择空间</option>
@@ -913,10 +913,13 @@ export function ActionPanel({ title, sub, actions, defaults, spaces,
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </FormSelect>
+              {!valOf(f) ? (
+                <small className="jc-adv-hint">必须选一个具体空间，全部空间不能执行这一步。</small>
+              ) : null}
             </label>
           );
           if (f.type === "select" || f.type === "boolselect") return (
-            <label key={f.k}>{f.label}
+            <label key={f.k}><span>{f.label}{f.req ? <span className="jc-adv-req" aria-hidden="true"> *</span> : null}</span>
               <FormSelect value={valOf(f)} aria-label={f.label}
                 onValueChange={(v) => set(v)}>
                 {f.type === "boolselect" ? (<>
@@ -933,13 +936,13 @@ export function ActionPanel({ title, sub, actions, defaults, spaces,
             </label>
           );
           if (f.type === "textarea" || f.type === "json") return (
-            <label key={f.k}>{f.label}
+            <label key={f.k}><span>{f.label}{f.req ? <span className="jc-adv-req" aria-hidden="true"> *</span> : null}</span>
               <textarea value={valOf(f)} aria-label={f.label} rows={4}
                 onChange={(e) => set(e.target.value)} />
             </label>
           );
           return (
-            <label key={f.k}>{f.label}
+            <label key={f.k}><span>{f.label}{f.req ? <span className="jc-adv-req" aria-hidden="true"> *</span> : null}</span>
               <input value={valOf(f)} aria-label={f.label}
                 inputMode={f.type === "number" ? "decimal" : undefined}
                 onChange={(e) => set(e.target.value)} />

@@ -462,12 +462,14 @@ function LogModal({ snap, bridge }:
   return (<>
     <h3>{snap.title}</h3>
     {loadErr ? (<>
-      <p className="bc-note">{loadErr}，以下为同一后端记录的纯文本行。</p>
-      {lines.length
-        ? <pre style={{ whiteSpace: "pre-wrap", fontSize: 12.5 }}>
-            {lines.map((l) => l.plain).join("\n")}</pre>
-        : <p>{snap.emptyText}</p>}
-    </>) : <div ref={hostRef} />}
+      {lines.length ? (<>
+        <p className="bc-note">{loadErr}，以下为同一后端记录的纯文本行。</p>
+        <pre className="jc-log-plain">
+          {lines.map((l) => l.plain).join("\n")}</pre>
+      </>) : <p className="jc-empty-line">{snap.emptyText}</p>}
+    </>) : lines.length
+      ? <div ref={hostRef} />
+      : <p className="jc-empty-line">{snap.emptyText}</p>}
     <div className="modal-foot">
       <button type="button" className="btn-g"
         onClick={() => bridge.onClose()}>关闭</button>

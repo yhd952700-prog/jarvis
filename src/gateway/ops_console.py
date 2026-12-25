@@ -264,7 +264,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         _guard(viewer)
         from src.ai.cost_anomaly import scan_cost_anomaly
 
-        return scan_cost_anomaly(ops._default_usage_rows())
+        rows, truncated = ops._cost_anomaly_usage_rows()
+        return scan_cost_anomaly(rows, rows_truncated=truncated)
 
     @router.post("/cost-anomaly/scan-and-pause")
     def post_cost_anomaly_pause(
@@ -272,8 +273,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         _guard(viewer)
         from src.ai.cost_anomaly import scan_and_pause
 
+        rows, truncated = ops._cost_anomaly_usage_rows()
         return scan_and_pause(
-            ops._default_usage_rows(),
+            rows, rows_truncated=truncated,
             actor=_actor(viewer), store=_get_store())
 
     # Deletion proof verification: recompute digest + audit-ledger

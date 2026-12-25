@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/ai/reasoning/deductive.py Python judgement deleted (forward-chaining closure known set/rule order/already-known skip/premise-subset firing/firing order/confidence-justification picks, reason provider-generate vs no-provider fallback branch); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-reasoning-deductive-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS deductive reasoning judgement preserved (shape/equality-id/sorted-order/context/provider probes, premise/rule/conclusion/question/context/answer text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/reasoning-deductive-judgement.ts (IPC reasoning.deductive; Python adapter src/dual_engine/reasoning_deductive_judgement.py + src/ai/reasoning/deductive.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-reasoning-deductive-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/image_format.py Python judgement deleted (allowed-formats unknown-name refusal, bytes-like/empty data refusal, Pillow structure/verify failure fail-closed, format/dimension gates, allowed membership gate, media-type/extension/int picks); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -346,8 +346,9 @@ def test_cost_spike_surfaces_in_settings_row(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ops, "_audit", lambda *a, **k: None)
     monkeypatch.setattr(
-        ops, "_default_usage_rows",
-        lambda: _rows("bot-a", [1.0, 1.1, 0.9, 1.0, 1.05, 1.0, 40.0]))
+        ops, "_cost_anomaly_usage_rows",
+        lambda: (_rows("bot-a", [1.0, 1.1, 0.9, 1.0, 1.05, 1.0, 40.0]),
+                 False))
     monkeypatch.setattr(
         "src.common.descriptive_stats.zscore_outlier_indices", _outliers)
     monkeypatch.setattr(

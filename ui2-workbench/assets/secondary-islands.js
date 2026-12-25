@@ -11414,7 +11414,7 @@ function Q(e) {
               }
             ),
             /* @__PURE__ */ l.jsxs(dl.List, { className: "jf-search-list", children: [
-              /* @__PURE__ */ l.jsx(dl.Empty, { className: "jf-search-empty", children: "无匹配项" }),
+              /* @__PURE__ */ l.jsx(dl.Empty, { className: "jf-search-empty", children: "没有找到匹配项，换个关键词试试" }),
               f.map((d, y) => /* @__PURE__ */ l.jsx(
                 dl.Group,
                 {
@@ -17150,7 +17150,7 @@ function q1({ snap: e, bridge: t }) {
       Fe,
       {
         title: "空间办公室管理",
-        sub: "空间办公室的成员、任务与记录都走后端真调用；移除与删除类动作执行前先确认。",
+        sub: "3D 办公室的成员、任务与记录都走后端真调用；先选一个具体空间（全部空间不能执行），移除与删除类动作执行前先确认。",
         actions: L1,
         className: "jc-adv-org",
         spaces: e.spaces,
@@ -17789,7 +17789,10 @@ function Fe({
           " ",
           I.label
         ] }, I.k) : I.type === "space" ? /* @__PURE__ */ l.jsxs("label", { children: [
-          I.label,
+          /* @__PURE__ */ l.jsxs("span", { children: [
+            I.label,
+            I.req ? /* @__PURE__ */ l.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
+          ] }),
           /* @__PURE__ */ l.jsxs(
             Q,
             {
@@ -17801,9 +17804,13 @@ function Fe({
                 (o ?? []).map((D) => /* @__PURE__ */ l.jsx("option", { value: D.id, children: D.name }, D.id))
               ]
             }
-          )
+          ),
+          N(I) ? null : /* @__PURE__ */ l.jsx("small", { className: "jc-adv-hint", children: "必须选一个具体空间，全部空间不能执行这一步。" })
         ] }, I.k) : I.type === "select" || I.type === "boolselect" ? /* @__PURE__ */ l.jsxs("label", { children: [
-          I.label,
+          /* @__PURE__ */ l.jsxs("span", { children: [
+            I.label,
+            I.req ? /* @__PURE__ */ l.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
+          ] }),
           /* @__PURE__ */ l.jsx(
             Q,
             {
@@ -17821,7 +17828,10 @@ function Fe({
             }
           )
         ] }, I.k) : I.type === "textarea" || I.type === "json" ? /* @__PURE__ */ l.jsxs("label", { children: [
-          I.label,
+          /* @__PURE__ */ l.jsxs("span", { children: [
+            I.label,
+            I.req ? /* @__PURE__ */ l.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
+          ] }),
           /* @__PURE__ */ l.jsx(
             "textarea",
             {
@@ -17832,7 +17842,10 @@ function Fe({
             }
           )
         ] }, I.k) : /* @__PURE__ */ l.jsxs("label", { children: [
-          I.label,
+          /* @__PURE__ */ l.jsxs("span", { children: [
+            I.label,
+            I.req ? /* @__PURE__ */ l.jsx("span", { className: "jc-adv-req", "aria-hidden": "true", children: " *" }) : null
+          ] }),
           /* @__PURE__ */ l.jsx(
             "input",
             {
@@ -21316,7 +21329,7 @@ function ZP({ file: e, onCancel: t, onConfirm: n }) {
         }
       )
     ] }),
-    d ? /* @__PURE__ */ l.jsx("div", { className: "mh-note", role: "alert", children: d }) : null,
+    d ? /* @__PURE__ */ l.jsx("div", { className: "jc-modal-err", role: "alert", children: d }) : null,
     /* @__PURE__ */ l.jsxs("div", { className: "jc-avatar-actions", children: [
       /* @__PURE__ */ l.jsx(
         "button",

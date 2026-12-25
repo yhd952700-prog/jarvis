@@ -152,7 +152,7 @@ export function AvatarEditor({ file, onCancel, onConfirm }: {
           重置
         </button>
       </div>
-      {err ? <div className="mh-note" role="alert">{err}</div> : null}
+      {err ? <div className="jc-modal-err" role="alert">{err}</div> : null}
       <div className="jc-avatar-actions">
         <button type="button" className="btn-g" disabled={busy}
           onClick={onCancel}>取消</button>

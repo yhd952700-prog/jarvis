@@ -240,13 +240,18 @@ def _next_slot(now: datetime) -> tuple[int, datetime]:
 
 
 def _usage_rows():
-    from src.ai.ops_console import _default_usage_rows
-    return _default_usage_rows()
+    # Full 30-day paged window, not the 200-row ops window:
+    # the truncated window starved per-bot series below
+    # MIN_DAYS and made spikes undetectable (2026-12-24).
+    from src.ai.ops_console import _cost_anomaly_usage_rows
+    return _cost_anomaly_usage_rows()
 
 
-def _scan_and_pause(rows):
+def _scan_and_pause(rows_and_truncated):
     from src.ai.cost_anomaly import scan_and_pause
-    return scan_and_pause(rows, actor="cost_anomaly_daily")
+    rows, truncated = rows_and_truncated
+    return scan_and_pause(
+        rows, rows_truncated=truncated, actor="cost_anomaly_daily")
 
 
 def _cost_chain(now):
