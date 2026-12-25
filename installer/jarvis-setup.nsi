@@ -2792,6 +2792,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\NA-MIC"
     StrCpy $R0 1
   ${EndIf}
+  ; 水文与水动力模拟软件数据根精确同拒
+  ; （第二百九十一批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\EPASWMM（EPA SWMM 个人设置）、
+  ; $R3\DHI\MIKE+（MIKE+ 用户偏好与背景地图
+  ; 缓存）、$R4\HEC（HEC-RAS Mapper 地图设置
+  ; 与网络地图定义）与 $R3\Deltares（Deltares
+  ; CoDeS/Delft3D 模型工作目录与设置）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删设置、
+  ; 偏好、缓存与模型工作目录，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\EPASWMM"
+  ${OrIf} ${DIR} == "$R3\DHI\MIKE+"
+  ${OrIf} ${DIR} == "$R4\HEC"
+  ${OrIf} ${DIR} == "$R3\Deltares"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

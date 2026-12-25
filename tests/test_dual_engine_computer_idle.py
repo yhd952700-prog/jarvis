@@ -130,3 +130,75 @@ def test_sidecar_unavailable_fails_closed(tmp_path: Path) -> None:
         assert exc.value.reason == "sidecar_unavailable"
     finally:
         registry.close()
+
+
+def _counting_core(tmp_path: Path, body: str) -> tuple[Path, Path]:
+    """A real Node one-shot core whose invocations are counted on disk.
+
+    This stubs only the transport peer to reproduce the CI stdin race
+    deterministically; no judgement logic is mocked -- the retry under
+    test is ``node_oneshot_transport`` itself.
+    """
+    counter = tmp_path / "invocations.txt"
+    core = tmp_path / "counting-core.ts"
+    core.write_text(
+        'import { appendFileSync, readFileSync } from "node:fs";\n'
+        f'appendFileSync({str(counter)!r}, "x");\n'
+        'const n = readFileSync(' + repr(str(counter)) + ', "utf8").length;\n'
+        + body
+    )
+    return core, counter
+
+
+def test_oneshot_transport_retries_stdin_eagain(tmp_path: Path) -> None:
+    # CI shard5 (run 51749104852): the core's readFileSync(0) raced a
+    # non-blocking stdin pipe and returned this exact envelope before
+    # ever seeing the request. The pure one-shot call must be retried.
+    core, counter = _counting_core(
+        tmp_path,
+        'if (n === 1) {\n'
+        '  process.stdout.write(JSON.stringify({ ok: false, error: {\n'
+        '    name: "Error",\n'
+        '    message: "EAGAIN: resource temporarily unavailable, read",\n'
+        '  } }));\n'
+        '  process.exitCode = 1;\n'
+        '} else {\n'
+        '  process.stdout.write(JSON.stringify({ ok: true, result: { n } }));\n'
+        '}\n',
+    )
+    transport = node_oneshot_transport(core)
+    assert transport({"method": "sleep_decision"}) == {
+        "ok": True, "result": {"n": 2}}
+    assert counter.read_text() == "xx"
+
+
+def test_oneshot_transport_does_not_retry_domain_refusal(tmp_path: Path) -> None:
+    core, counter = _counting_core(
+        tmp_path,
+        'process.stdout.write(JSON.stringify({ ok: false, error: {\n'
+        '  name: "IllegalTransitionError", message: "illegal wake" } }));\n'
+        'process.exitCode = 1;\n',
+    )
+    transport = node_oneshot_transport(core)
+    response = transport({"method": "wake_decision"})
+    assert response["ok"] is False
+    assert response["error"]["name"] == "IllegalTransitionError"
+    assert counter.read_text() == "x"
+
+
+def test_oneshot_transport_persistent_eagain_fails_closed(tmp_path: Path) -> None:
+    core, counter = _counting_core(
+        tmp_path,
+        'process.stdout.write(JSON.stringify({ ok: false, error: {\n'
+        '  name: "Error",\n'
+        '  message: "EAGAIN: resource temporarily unavailable, read" } }));\n'
+        'process.exitCode = 1;\n',
+    )
+    transport = node_oneshot_transport(core)
+    response = transport({"method": "sleep_decision"})
+    # Budget spent: the EAGAIN envelope surfaces (unwrap raises
+    # ComputerContractError) instead of looping forever or deciding
+    # locally.
+    assert response["ok"] is False
+    assert "EAGAIN" in response["error"]["message"]
+    assert len(counter.read_text()) == 5

@@ -80,26 +80,62 @@ _SUMMARY_WORDS = ("摘要", "总结", "概括", "提炼", "归纳", "summarize",
                   "summary", "tl;dr", "tldr")
 
 
-def classify_text(text: str) -> str:
-    """按问题文本粗分任务类别（确定性关键词口径，与 cost_routing 同风格）。"""
+def _judge(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """判定唯一权威是双引擎 TS 核心（IPC
+    ai.distill_retrieval，291批 A）；本模块只探针
+    提取 typed facts，核心不可用 fail-closed。
+    分级/脱敏不在此核内，仍是 Python 安全面。"""
+    from src.dual_engine import ai_distill_retrieval_judgement as contract
+
+    return contract.default_client().call(
+        method, contract.GLOBAL_SPACE, params)
+
+
+def _classify_facts(text: Any) -> Dict[str, Any]:
     lowered = str(text or "").lower()
-    if any(w in lowered for w in _EMAIL_WORDS):
-        return CATEGORY_EMAIL_DRAFT
-    if any(w in lowered for w in _BRIEFING_WORDS):
-        return CATEGORY_BRIEFING
-    if any(w in lowered for w in _SUMMARY_WORDS):
-        return CATEGORY_SUMMARY
-    return CATEGORY_OTHER
+    return {
+        "email": [w in lowered for w in _EMAIL_WORDS],
+        "briefing": [w in lowered for w in _BRIEFING_WORDS],
+        "summary": [w in lowered for w in _SUMMARY_WORDS],
+    }
+
+
+def classify_text(text: str) -> str:
+    """按问题文本粗分任务类别（判定在 TS 核心）。"""
+    verdict = _judge("classify", {"classify": _classify_facts(text)})
+    return str(verdict["category"])
 
 
 def normalize_category(value: Any, *, fallback_text: str = "") -> str:
-    if value is not None and str(value).strip() in CATEGORY_LABELS:
-        return str(value).strip()
-    if value is not None:
-        for code, label in CATEGORY_LABELS.items():
-            if str(value).strip() == label:
-                return code
-    return classify_text(fallback_text)
+    if value is None:
+        verdict = _judge("normalize_category", {
+            "value_none": True, "code_index": -1, "label_eq": None,
+            "classify": _classify_facts(fallback_text),
+        })
+        return str(verdict["category"])
+    stripped = str(value).strip()
+    codes = list(CATEGORY_LABELS)
+    code_index = codes.index(stripped) if stripped in CATEGORY_LABELS else -1
+    if code_index >= 0:
+        str(value).strip()  # old return-value probe, same order
+        verdict = _judge("normalize_category", {
+            "value_none": False, "code_index": code_index,
+            "label_eq": None, "classify": None,
+        })
+        return str(verdict["category"])
+    label_eq: List[bool] = []
+    for label in CATEGORY_LABELS.values():
+        matched = str(value).strip() == label
+        label_eq.append(matched)
+        if matched:
+            break
+    label_eq.extend([False] * (len(codes) - len(label_eq)))
+    verdict = _judge("normalize_category", {
+        "value_none": False, "code_index": -1, "label_eq": label_eq,
+        "classify": None if any(label_eq)
+        else _classify_facts(fallback_text),
+    })
+    return str(verdict["category"])
 
 
 # ── 脱敏（第二道关） ─────────────────────────────────────────────
@@ -437,13 +473,18 @@ def _tokens(text: str) -> set:
     return tokens
 
 
-def score_example(query_tokens: set, example: Dict[str, Any], query_category: str) -> float:
+def _overlap(query_tokens: set, example: Dict[str, Any]) -> int:
     text_tokens = _tokens(example["question"]) | _tokens(example["answer"])
-    overlap = len(query_tokens & text_tokens)
-    score = float(overlap)
-    if example["category"] == query_category:
-        score += 10.0  # 同类别优先（类别是首要检索键，词重叠次之）
-    return score
+    return len(query_tokens & text_tokens)
+
+
+def score_example(query_tokens: set, example: Dict[str, Any], query_category: str) -> float:
+    overlap = _overlap(query_tokens, example)
+    verdict = _judge("score", {
+        "overlap": overlap,
+        "category_eq": example["category"] == query_category,
+    })
+    return float(verdict["score"])
 
 
 def retrieve_examples(
@@ -453,17 +494,53 @@ def retrieve_examples(
     category: Optional[str] = None,
     k: int = 3,
 ) -> List[Dict[str, Any]]:
-    """按任务类别 + 词重叠检索 Top-K 范例（同类别优先）。"""
-    query_category = category or classify_text(query)
+    """按任务类别 + 词重叠检索 Top-K 范例（判定在 TS 核心）。"""
+    category_truthy = bool(category)
+    classify = None if category_truthy else _classify_facts(query)
     query_tokens = _tokens(query)
     candidates = store.list_examples(limit=10000)
-    scored = [
-        (score_example(query_tokens, ex, query_category), ex)
-        for ex in candidates
+    items: List[Dict[str, Any]] = []
+    for example in candidates:
+        overlap = _overlap(query_tokens, example)
+        if category_truthy:
+            items.append({
+                "overlap": overlap,
+                "category_eq": example["category"] == category,
+                "category_matches": None,
+            })
+        else:
+            items.append({
+                "overlap": overlap,
+                "category_eq": None,
+                "category_matches": [
+                    example["category"] == code
+                    for code in CATEGORY_LABELS
+                ],
+            })
+    verdict = _judge("retrieve_scores", {
+        "category_truthy": category_truthy,
+        "classify": classify,
+        "items": items,
+    })
+    scores = [float(score) for score in verdict["scores"]]
+    positive = [i for i, score in enumerate(scores) if score > 0]
+    created = [candidates[i]["created_at"] for i in positive]
+    ids = [candidates[i]["example_id"] for i in positive]
+    created_ranks = {v: r for r, v in enumerate(sorted(set(created)))}
+    id_ranks = {v: r for r, v in enumerate(sorted(set(ids)))}
+    entries = [
+        {
+            "index": i,
+            "score": scores[i],
+            "created_rank": created_ranks[candidates[i]["created_at"]],
+            "id_rank": id_ranks[candidates[i]["example_id"]],
+        }
+        for i in positive
     ]
-    scored = [pair for pair in scored if pair[0] > 0]
-    scored.sort(key=lambda pair: (-pair[0], pair[1]["created_at"], pair[1]["example_id"]))
-    return [ex for _score, ex in scored[: max(0, int(k))]]
+    verdict = _judge("retrieve_order", {
+        "entries": entries, "k_int": str(int(k)),
+    })
+    return [candidates[index] for index in verdict["order"]]
 
 
 #: few-shot 注入默认值：开关默认开、Top-K=3、总长上限 4000 字符。
@@ -475,6 +552,23 @@ _FEWSHOT_HEADER = (
 )
 
 
+def _max_chars_fact(max_chars: Any) -> Dict[str, Any]:
+    if isinstance(max_chars, (bool, int)):
+        return {"kind": "finite", "value": float(max_chars),
+                "is_int": True}
+    if isinstance(max_chars, float):
+        if max_chars != max_chars:
+            return {"kind": "nan", "value": None, "is_int": False}
+        if max_chars == float("inf"):
+            return {"kind": "inf", "value": None, "is_int": False}
+        if max_chars == float("-inf"):
+            return {"kind": "-inf", "value": None, "is_int": False}
+        return {"kind": "finite", "value": max_chars, "is_int": False}
+    raise TypeError(
+        "max_chars must be int/float, got "
+        f"{type(max_chars).__name__}")
+
+
 def build_fewshot_block(
     store: ExampleStore,
     message: str,
@@ -484,47 +578,72 @@ def build_fewshot_block(
     max_chars: int = DEFAULT_FEWSHOT_MAX_CHARS,
     category: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """组装 few-shot 上下文块。
+    """组装 few-shot 上下文块（判定在 TS 核心）。
 
     返回 {used, context, example_ids, truncated, category}。超长时先
     丢整条范例（保持范例完整性），仍超限才对第一条做字符截断；
     两种截断都以 truncated=True 留痕。
     """
-    unused = {"used": False, "context": "", "example_ids": [],
-              "truncated": False, "category": category or classify_text(message)}
-    if not enabled:
-        return dict(unused, reason="disabled")
+    category_truthy = bool(category)
+    classify = None if category_truthy else _classify_facts(message)
+    enabled_truthy = bool(enabled)
+    if not enabled_truthy:
+        verdict = _judge("build_fewshot", {
+            "category_truthy": category_truthy,
+            "classify": classify,
+            "enabled_truthy": False,
+            "header_len": len(_FEWSHOT_HEADER),
+            "part_lens": None,
+            "max_chars": None,
+        })
+        return {
+            "used": False, "context": "", "example_ids": [],
+            "truncated": bool(verdict["was_cut"]),
+            "category": category if category_truthy
+            else str(verdict["category"]),
+            "reason": str(verdict["reason"]),
+        }
     examples = retrieve_examples(store, message, category=category, k=k)
-    if not examples:
-        return dict(unused, reason="no_examples")
-
-    parts: List[str] = []
+    parts = [
+        f"[范例]\n问：{ex['question']}\n答：{ex['answer']}"
+        for ex in examples
+    ]
+    verdict = _judge("build_fewshot", {
+        "category_truthy": category_truthy,
+        "classify": classify,
+        "enabled_truthy": True,
+        "header_len": len(_FEWSHOT_HEADER),
+        "part_lens": [len(part) for part in parts],
+        "max_chars": _max_chars_fact(max_chars) if parts else {
+            "kind": "finite", "value": 0, "is_int": True},
+    })
+    resolved_category = category if category_truthy else str(
+        verdict["category"])
+    if not verdict["used"]:
+        return {
+            "used": False, "context": "", "example_ids": [],
+            "truncated": bool(verdict["was_cut"]),
+            "category": resolved_category,
+            "reason": str(verdict["reason"]),
+        }
+    chosen: List[str] = []
     used_ids: List[str] = []
-    truncated = False
-    total = len(_FEWSHOT_HEADER)
-    for ex in examples:
-        part = f"[范例]\n问：{ex['question']}\n答：{ex['answer']}"
-        if total + len(part) + 2 > max_chars:
-            truncated = True
-            remaining = max_chars - total - 2
-            if remaining > 200 and not parts:
-                part = part[:remaining]
-                parts.append(part)
-                used_ids.append(ex["example_id"])
-            break
-        parts.append(part)
-        used_ids.append(ex["example_id"])
-        total += len(part) + 2
-    if not parts:
-        return dict(unused, reason="over_limit", truncated=True)
-    context = _FEWSHOT_HEADER + "\n\n" + "\n\n".join(parts)
+    for entry in verdict["included"]:
+        index = int(entry["index"])
+        part = parts[index]
+        if entry["slice"] is not None:
+            limit = int(entry["slice"]) if entry["slice_is_int"] \
+                else float(entry["slice"])
+            part = part[:limit]
+        chosen.append(part)
+        used_ids.append(examples[index]["example_id"])
     return {
         "used": True,
-        "context": context,
+        "context": _FEWSHOT_HEADER + "\n\n" + "\n\n".join(chosen),
         "example_ids": used_ids,
-        "truncated": truncated,
-        "category": category or classify_text(message),
-        "reason": "",
+        "truncated": bool(verdict["was_cut"]),
+        "category": resolved_category,
+        "reason": str(verdict["reason"]),
     }
 
 
@@ -551,10 +670,17 @@ def fewshot_prompt(assistant: Any, block: Dict[str, Any]):
 
 
 def fewshot_enabled_for(settings: Optional[Dict[str, Any]]) -> bool:
-    """账号设置口径：distill_fewshot_enabled 默认开（与 V9 成本路由同风格）。"""
-    if not settings:
-        return True
-    return bool(settings.get("distill_fewshot_enabled", True))
+    """账号设置口径：distill_fewshot_enabled 默认开（判定在 TS 核心）。"""
+    settings_truthy = bool(settings)
+    value_truthy = None
+    if settings_truthy:
+        value_truthy = bool(
+            settings.get("distill_fewshot_enabled", True))  # type: ignore[union-attr]
+    verdict = _judge("fewshot_enabled", {
+        "settings_truthy": settings_truthy,
+        "value_truthy": value_truthy,
+    })
+    return bool(verdict["enabled"])
 
 
 # ── 评测钩子（S3-4 接口位，本期空实现） ─────────────────────────

@@ -110,13 +110,20 @@ def _member_space_ids(real: Any) -> set:
 
 
 def _visible(real: Any, member_spaces: set, *, owner: str = "",
-             space_id: str = "") -> bool:
+             space_id: str = "",
+             ownerless_root_only: bool = False) -> bool:
     """收件箱条目可见性（backend-five10）：显式 owner 按 viewer 子树
     口径（sees），条目 Space 非空时非 root 须本人 membership——
     owner 命中不绕 Space 门（审批五六同口径）。无 owner/无 Space
-    的老条目按 global_legacy 全局可见，不伪造归属。"""
+    的老条目按 global_legacy 全局可见，不伪造归属；通知例外：
+    无主通知只归 root/standalone（与 a2a.list_notices 同口径，
+    不再全员共享）。"""
     if real is None:
         return True
+    if not owner and ownerless_root_only and not (
+            getattr(real, "is_root", False)
+            or getattr(real, "standalone", False)):
+        return False
     if owner and not real.sees({"owner_account_id": owner}):
         return False
     if space_id and not getattr(real, "is_root", False) \
@@ -150,9 +157,11 @@ def _collect_messages(viewer: Any = None,
     member_spaces = _member_space_ids(real)
     items: List[Dict[str, Any]] = []
 
-    def _keep(owner: str = "", space_id: str = "") -> bool:
+    def _keep(owner: str = "", space_id: str = "",
+              ownerless_root_only: bool = False) -> bool:
         if not _visible(real, member_spaces, owner=owner,
-                        space_id=space_id):
+                        space_id=space_id,
+                        ownerless_root_only=ownerless_root_only):
             return False
         if space_filter is None:
             return True
@@ -167,7 +176,8 @@ def _collect_messages(viewer: Any = None,
         if not notice_id:
             continue
         if not _keep(owner=str(notice.get("owner") or ""),
-                     space_id=_bot_space(str(notice.get("bot_id") or ""))):
+                     space_id=_bot_space(str(notice.get("bot_id") or "")),
+                     ownerless_root_only=True):
             continue
         body = str(notice.get("body") or "")
         title = str(notice.get("title") or "")

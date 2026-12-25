@@ -243,6 +243,7 @@ function CalendarControls({ snap, bridge }:
 
 function CalendarView({ snap, bridge }:
   { snap: CalendarSnapshot; bridge?: CalendarBridge }) {
+  const [sel, setSel] = useState<CalendarEvent | null>(null);
   return (
     <div className="card jc-cal">
       <div className="k">日历时间线</div>
@@ -268,7 +269,21 @@ function CalendarView({ snap, bridge }:
           title: KIND_LABEL[e.kind] + " · " + e.title,
           classNames: ["jc-cal-" + e.kind],
         }))}
+        eventClick={(info) => {
+          const hit = snap.events.find((e) => e.id === info.event.id);
+          if (hit) setSel(hit);
+        }}
       />
+      {sel ? (
+        <div className="jc-detail-rows" role="status">
+          <div className="jc-detail-row"><span>{KIND_LABEL[sel.kind]}</span>
+            <b>{sel.title}</b></div>
+          <div className="jc-detail-row"><span>时间</span>
+            <b>{sel.start.replace("T", " ").slice(0, 16)}</b></div>
+          <button type="button" className="chip"
+            onClick={() => setSel(null)}>关闭详情</button>
+        </div>
+      ) : null}
       {bridge && <CalendarControls snap={snap} bridge={bridge} />}
     </div>
   );

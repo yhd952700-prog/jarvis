@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `23cb383293412942f36ea719b3d38f82`, 205146 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `a0fc080792a7d111d048e62d8f9543d6`, 205736 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/ai-distill-retrieval-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC ai.distill_retrieval
+  under the global_legacy envelope (payload space_id/
+  distill_space_id cross-space claim
+  refused); JARVIS ai-distill-retrieval-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/reasoning-chain-of-thought-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5725,7 +5737,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `aa51c28a72059495a43d2665bcf7a0de`, 520644 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `06050be942960e64f70bb2900d94ae60`, 522442 bytes, verbatim)
 
 ````json
 {
@@ -10796,6 +10808,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated distill retrieval verdict)",
+      "jarvis_path": "src/dual_engine/ai_distill_retrieval_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/ai_distill_retrieval_judgement.py",
+        "sidecar/src/ai-distill-retrieval-judgement.ts",
+        "src/ai/distill.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 291st batch A (2026-12-24): distill category/retrieval/few-shot verdicts (classify_text keyword category order, normalize_category code/label/fallback pick, score_example overlap plus same-category bonus, retrieve_examples category pick/positive filter/ranking/Top-K slice, build_fewshot_block enabled/no-examples/over-limit truncation picks, fewshot_enabled_for default; normalize_level/sanitize_text security surfaces retained in Python) moved to TS sole authority (IPC ai.distill_retrieval, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes only, typed facts only in IPC, question/example/category text refilled locally; 80000-case differential parity vs deleted Python, 0 mismatches.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/ai-distill-retrieval-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/distill.py"
+      ],
+      "wiring_status": "wired default on: distill retrieval judgement"
     },
     {
       "dependencies_introduced": [],

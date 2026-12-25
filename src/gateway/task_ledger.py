@@ -239,37 +239,144 @@ def map_step_status(raw_state: Any, *, has_assignee: bool = True) -> LedgerStatu
     return mapped
 
 
+#: 审查子任务标记（自动派审查者落点）：capability_id / status_source /
+#: inputs.kind / kind 任一为此值即审查步骤——不是作者、不进步骤计数、
+#: 其 artifacts 不是交付物。旧版无标记审查子任务由 task_detail 按
+#: review_assigned 事件的 step_key 补标 kind 后再投影。
+PEER_REVIEW_KIND = "peer_review"
+
+
+def _is_review_step(step: Dict[str, Any]) -> bool:
+    inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) \
+        else {}
+    return PEER_REVIEW_KIND in (
+        str(step.get("kind") or "").strip(),
+        str(step.get("capability_id") or "").strip(),
+        str(step.get("status_source") or "").strip(),
+        str(inputs.get("kind") or "").strip(),
+    )
+
+
+def _artifact_key(item: Any) -> Optional[str]:
+    """交付物规范化身份：去空、字符串/dict 同名同件（去重合并用）。"""
+    if isinstance(item, str):
+        return item.strip() or None
+    if isinstance(item, dict):
+        for field in ("path", "url", "name", "id", "title"):
+            value = item.get(field)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        if not item or all(
+                value is None
+                or (isinstance(value, str) and not value.strip())
+                for value in item.values()):
+            return None
+        return json.dumps(item, ensure_ascii=False, sort_keys=True,
+                          default=str)
+    if isinstance(item, (int, float)) and not isinstance(item, bool):
+        return str(item)
+    return None
+
+
+def _artifact_keys(value: Any) -> List[str]:
+    if isinstance(value, (str, dict)):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    keys: List[str] = []
+    for item in value:
+        key = _artifact_key(item)
+        if key and key not in keys:
+            keys.append(key)
+    return keys
+
+
+def _person_id(value: Any) -> str:
+    if isinstance(value, dict):
+        return str(value.get("id") or "").strip()
+    return str(value or "").strip()
+
+
 def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
     """一句话验证结论（主人视角遗留，2026-12-24）。
 
     纯投影：只读任务详情既有字段（status / artifacts / steps /
-    reviews / error / attempt_count），不写第二份状态、不造证据。
+    reviews / attempt_count），不写第二份状态、不造证据。
+    ``reviews`` 新→旧，条目或为审查结论（verdict）或为 escalate
+    裁决（kind=escalation_decision + decision）——裁决参与投影：
+    批准接受交付不冒充独立审查通过，拒绝打回不再说等裁定。
     四态诚实口径——没有独立审查 pass 就绝不说「已验证通过」：
 
-    * ``verified_pass`` 已验证通过：已完成且最新审查结论 pass；
-    * ``verification_failed`` 验证失败：最新审查 fail 或任务失败；
+    * ``verified_pass`` 已验证通过：已完成、最新事件为 pass、
+      有交付证据（规范化交付物或已完成工作步骤）、且 pass 审查者
+      非空且与作者集（负责人/创建者/工作步执行者）不交；
+    * ``verification_failed`` 验证失败：最新审查 fail、裁决打回
+      或任务失败；
     * ``insufficient_evidence`` 证据不足：审查升级待裁定，或已完成
-      却无交付物/步骤/审查任何证据；
-    * ``unverified`` 未验证：未完成、待审核、已取消，或已完成但
-      未经独立审查。
+      却无交付证据；
+    * ``unverified`` 未验证：未完成、待审核、已取消、裁决接受
+      交付，或已完成但未经独立审查。
     """
-    status = str(task.get("status") or "")
-    artifacts = task.get("artifacts") or []
-    steps = task.get("steps") or []
-    reviews = task.get("reviews") or []
-    verdicts = [str(r.get("verdict") or "") for r in reviews]
+    status = str(task.get("status") or "").strip().lower()
+    raw_steps = task.get("steps") or []
+    steps = [st for st in raw_steps
+             if isinstance(st, dict) and not _is_review_step(st)] \
+        if isinstance(raw_steps, (list, tuple)) else []
+    # 交付物：任务级 + 工作步骤级合并，规范化去空去重。
+    artifact_keys = _artifact_keys(task.get("artifacts"))
+    for st in steps:
+        for key in _artifact_keys(st.get("artifacts")):
+            if key not in artifact_keys:
+                artifact_keys.append(key)
+    raw_reviews = task.get("reviews") or []
+    reviews = [r for r in raw_reviews if isinstance(r, dict)] \
+        if isinstance(raw_reviews, (list, tuple)) else []
+    verdicts: List[str] = []
+    decisions: List[str] = []
+    latest_kind = ""
+    latest_pass_reviewers: List[str] = []
+    seen_pass = False
+    for entry in reviews:
+        verdict = str(entry.get("verdict") or "").strip().lower()
+        decision = str(entry.get("decision") or "").strip().lower()
+        if decision in ("approved", "rejected") and (
+                str(entry.get("kind") or "") == "escalation_decision"
+                or not verdict):
+            decisions.append(decision)
+            if not latest_kind:
+                latest_kind = "decision"
+            continue
+        verdicts.append(verdict)
+        if not latest_kind:
+            latest_kind = "verdict"
+        if verdict == "pass" and not seen_pass:
+            seen_pass = True
+            raw_reviewers = entry.get("reviewers") or []
+            if isinstance(raw_reviewers, (list, tuple)):
+                for item in raw_reviewers:
+                    rid = _person_id(item)
+                    if rid and rid not in latest_pass_reviewers:
+                        latest_pass_reviewers.append(rid)
     latest = verdicts[0] if verdicts else ""
+    latest_decision = decisions[0] if decisions else ""
+    steps_completed = sum(
+        1 for st in steps
+        if str(st.get("status") or "").strip().lower() == "completed")
     counts = {
-        "artifacts": len(artifacts),
+        "artifacts": len(artifact_keys),
         "steps_total": len(steps),
-        "steps_completed": sum(
-            1 for st in steps if st.get("status") == "completed"),
+        "steps_completed": steps_completed,
         "steps_failed": sum(
-            1 for st in steps if st.get("status") == "failed"),
-        "reviews_total": len(reviews),
+            1 for st in steps
+            if str(st.get("status") or "").strip().lower() == "failed"),
+        "reviews_total": len(verdicts),
         "reviews_pass": verdicts.count("pass"),
         "reviews_fail": verdicts.count("fail"),
         "reviews_escalate": verdicts.count("escalate"),
+        "reviews_unknown": sum(
+            1 for v in verdicts
+            if v not in ("pass", "fail", "escalate")),
+        "escalation_decisions": len(decisions),
         "attempts": int(task.get("attempt_count") or 0),
     }
     basis = (
@@ -277,25 +384,64 @@ def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
         f"{counts['steps_completed']}/{counts['steps_total']} 完成、"
         f"审查 {counts['reviews_total']} 次"
         f"（通过 {counts['reviews_pass']} / 不通过 "
-        f"{counts['reviews_fail']} / 升级 {counts['reviews_escalate']}）"
+        f"{counts['reviews_fail']} / 升级 {counts['reviews_escalate']}"
     )
-    if status == "completed" and latest == "pass":
-        state, label = "verified_pass", "已验证通过"
-        sentence = f"已完成并经独立审查通过。依据：{basis}。"
-    elif latest == "fail" or status == "failed":
+    if counts["reviews_unknown"]:
+        basis += f" / 未知 {counts['reviews_unknown']}"
+    basis += "）"
+    if counts["escalation_decisions"]:
+        basis += f"、裁决 {counts['escalation_decisions']} 次"
+    authors = {_person_id(task.get("assignee")),
+               str(task.get("owner_account_id") or "").strip()}
+    authors.update(_person_id(st.get("assignee")) for st in steps)
+    authors.discard("")
+    has_evidence = bool(artifact_keys) or steps_completed > 0
+    independent_pass = (
+        latest_kind == "verdict" and latest == "pass"
+        and bool(latest_pass_reviewers)
+        and not (set(latest_pass_reviewers) & authors))
+    if latest_kind == "decision" and latest_decision == "approved":
+        state, label = "unverified", "未验证"
+        if status == "completed":
+            sentence = (
+                "已完成（经你裁决接受交付），但未经独立审查通过，"
+                f"不能说已验证通过。依据：{basis}。")
+        else:
+            sentence = (
+                f"已按你的裁决批准，但任务尚未完成，未验证。依据：{basis}。")
+    elif latest_kind == "decision" and latest_decision == "rejected" \
+            and status != "completed":
+        state, label = "verification_failed", "验证失败"
+        sentence = f"经你裁决打回重做，尚未交付。依据：{basis}。"
+    elif latest_kind == "verdict" and latest == "fail" \
+            or status == "failed":
         state, label = "verification_failed", "验证失败"
         why = "最新审查不通过" if latest == "fail" else "任务执行失败"
         sentence = f"{why}，尚未交付。依据：{basis}。"
-    elif latest == "escalate":
+    elif latest_kind == "verdict" and latest == "escalate":
         state, label = "insufficient_evidence", "证据不足"
         sentence = f"审查证据不足、已升级等你裁定。依据：{basis}。"
-    elif status == "completed" and not artifacts and not steps \
+    elif status == "completed" and latest_kind == "verdict" \
+            and latest == "pass" and not has_evidence:
+        state, label = "insufficient_evidence", "证据不足"
+        sentence = (
+            "审查结论为通过，但没有任何交付物或已完成步骤证据，"
+            f"不能确认真做完。依据：{basis}。")
+    elif status == "completed" and independent_pass and has_evidence:
+        state, label = "verified_pass", "已验证通过"
+        sentence = f"已完成并经独立审查通过。依据：{basis}。"
+    elif status == "completed" and not artifact_keys and not steps \
             and not reviews:
         state, label = "insufficient_evidence", "证据不足"
         sentence = "标记已完成，但没有任何交付物、步骤或审查证据，不能确认真做完。"
     elif status == "completed":
         state, label = "unverified", "未验证"
-        sentence = f"已完成，但未经独立审查验证。依据：{basis}。"
+        if latest_kind == "verdict" and latest == "pass":
+            sentence = (
+                "已完成且审查结论为通过，但审查者缺失或与作者重叠，"
+                f"不能确认是独立审查，未验证。依据：{basis}。")
+        else:
+            sentence = f"已完成，但未经独立审查验证。依据：{basis}。"
     elif status == "reviewing":
         state, label = "unverified", "未验证"
         sentence = f"已提交、待审核，还没验证。依据：{basis}。"
@@ -311,6 +457,7 @@ def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
         "sentence": sentence,
         "basis_counts": counts,
         "latest_verdict": latest or None,
+        "latest_decision": latest_decision or None,
     }
 
 
@@ -1262,21 +1409,37 @@ class TaskLedger(SqliteTxMixin):
 
     # ── 查询 ────────────────────────────────────────────────
 
+    # 审查子任务排除谓词（task_steps 别名 s）：标记列命中，或旧版
+    # 无标记但 review_assigned 事件 detail.step_key 指认。审查步骤
+    # 不是作者、不进步骤计数。
+    _REVIEW_STEP_SQL = (
+        "(COALESCE(s.capability_id, '') = 'peer_review' "
+        "OR s.status_source = 'peer_review' "
+        "OR s.inputs_json LIKE '%\"kind\":\"peer_review\"%' "
+        "OR s.inputs_json LIKE '%\"kind\": \"peer_review\"%' "
+        "OR s.step_key IN (SELECT json_extract(r.detail_json, "
+        "'$.step_key') FROM task_runs r WHERE r.task_id = s.task_id "
+        "AND r.event = 'review_assigned' "
+        "AND json_extract(r.detail_json, '$.step_key') IS NOT NULL))"
+    )
+
     def _subtask_progress_map(
         self, conn: sqlite3.Connection, task_ids: Sequence[str]
     ) -> Dict[str, Dict[str, int]]:
         """一批任务的子任务进度：{task_id: {total, completed}}，一次查询。
 
         列表页每行都要显示“2/3 完成”，不能每行再查一次。
+        审查子任务不进计数（只数真工作步骤）。
         """
         ids = list(dict.fromkeys(str(item) for item in task_ids))
         if not ids:
             return {}
         rows = conn.execute(
-            "SELECT task_id, COUNT(*) AS total, "
-            "SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS done "
-            "FROM task_steps WHERE task_id IN (%s) GROUP BY task_id"
-            % ",".join("?" for _ in ids),
+            "SELECT s.task_id AS task_id, COUNT(*) AS total, "
+            "SUM(CASE WHEN s.status='completed' THEN 1 ELSE 0 END) AS done "
+            "FROM task_steps s WHERE s.task_id IN ("
+            + ",".join("?" for _ in ids) + ") "
+            f"AND NOT {self._REVIEW_STEP_SQL} GROUP BY s.task_id",
             ids,
         ).fetchall()
         return {
@@ -1554,7 +1717,9 @@ class TaskLedger(SqliteTxMixin):
     def list_runs(self, task_id: str, *, limit: int = 50) -> List[Dict[str, Any]]:
         with self._lock:
             rows = self._connection().execute(
-                "SELECT * FROM task_runs WHERE task_id = ? ORDER BY at DESC LIMIT ?",
+                # 同刻事件以 rowid（插入序）定序，新→旧确定性。
+                "SELECT * FROM task_runs WHERE task_id = ? "
+                "ORDER BY at DESC, rowid DESC LIMIT ?",
                 (task_id, int(limit)),
             ).fetchall()
         return [self._run_row_to_dict(row) for row in rows]
@@ -1565,24 +1730,51 @@ class TaskLedger(SqliteTxMixin):
             return None
         task["steps"] = self.list_steps(task_id)
         task["runs"] = self.list_runs(task_id, limit=run_limit)
-        # Peer-review verdicts (V4): projection of review_verdict
-        # events on this one ledger; no second review store.
-        task["reviews"] = [
-            {
-                "verdict": (run.get("detail") or {}).get("verdict"),
-                "reviewers": (run.get("detail") or {}).get("reviewers", []),
-                "pass_rate": (run.get("detail") or {}).get("pass_rate"),
-                "avg_score": (run.get("detail") or {}).get("avg_score"),
-                "status_from": run.get("status_from"),
-                "status_to": run.get("status_to"),
-                "at": run.get("at"),
-            }
-            for run in task["runs"]
-            if run.get("event") == "review_verdict"
-        ]
+        # 审查投影独立全量查询：run_limit 只截 runs 展示，绝不截断
+        # reviews / review_assignment（普通事件再多也不丢审查史）。
+        with self._lock:
+            review_rows = self._connection().execute(
+                "SELECT * FROM task_runs WHERE task_id = ? AND event IN "
+                "('review_verdict', 'review_escalation_decided', "
+                "'review_assigned', 'review_assignment_unavailable') "
+                "ORDER BY at DESC, rowid DESC",
+                (task_id,),
+            ).fetchall()
+        review_runs = [self._run_row_to_dict(row) for row in review_rows]
+        # Peer-review verdicts + escalate decisions (V4): projection
+        # of review events on this one ledger; no second review store.
+        # 裁决条目 kind=escalation_decision，与 verdict 同序参与
+        # verification 投影（批准不冒充独立通过）。
+        task["reviews"] = []
+        for run in review_runs:
+            detail = run.get("detail") or {}
+            if run.get("event") == "review_verdict":
+                task["reviews"].append({
+                    "kind": "verdict",
+                    "verdict": str(detail.get("verdict") or "")
+                    .strip().lower() or None,
+                    "reviewers": detail.get("reviewers", []),
+                    "pass_rate": detail.get("pass_rate"),
+                    "avg_score": detail.get("avg_score"),
+                    "status_from": run.get("status_from"),
+                    "status_to": run.get("status_to"),
+                    "at": run.get("at"),
+                })
+            elif run.get("event") == "review_escalation_decided":
+                task["reviews"].append({
+                    "kind": "escalation_decision",
+                    "verdict": None,
+                    "decision": str(detail.get("decision") or "")
+                    .strip().lower() or None,
+                    "decided_by": (run.get("actor") or {}).get("id", ""),
+                    "approval_id": detail.get("approval_id", ""),
+                    "comment": detail.get("comment", ""),
+                    "status_from": run.get("status_from"),
+                    "status_to": run.get("status_to"),
+                    "at": run.get("at"),
+                })
         # Latest auto reviewer assignment (or honest unavailable)
         # for the current attempt; same one-ledger projection.
-        task["verification"] = verification_conclusion(task)
         task["review_assignment"] = next(
             (
                 {
@@ -1590,12 +1782,25 @@ class TaskLedger(SqliteTxMixin):
                     **(run.get("detail") or {}),
                     "at": run.get("at"),
                 }
-                for run in task["runs"]
+                for run in review_runs
                 if run.get("event") in (
                     "review_assigned", "review_assignment_unavailable")
             ),
             None,
         )
+        # 旧版无标记审查子任务按 assignment step_key 补标，投影
+        # 计数/作者集一律排除审查步骤。
+        assigned_step_keys = {
+            str((run.get("detail") or {}).get("step_key") or "")
+            for run in review_runs
+            if run.get("event") == "review_assigned"
+        }
+        assigned_step_keys.discard("")
+        for step in task["steps"]:
+            if _is_review_step(step) or str(
+                    step.get("step_key") or "") in assigned_step_keys:
+                step["kind"] = PEER_REVIEW_KIND
+        task["verification"] = verification_conclusion(task)
         return task
 
     # ── 人工动作 ────────────────────────────────────────────
@@ -1742,10 +1947,14 @@ class TaskLedger(SqliteTxMixin):
             str(row["assignee_id"] or "").strip(),
             str(row["owner_account_id"] or "").strip(),
         }
+        # 工作步执行者算作者；审查子任务（标记或 assignment 指认）
+        # 的 assignee 是审查者本人，绝不进作者集——否则自动派的
+        # 审查者落结论必被自审门拒。
         authors.update(
             str(r[0] or "").strip()
             for r in conn.execute(
-                "SELECT assignee_id FROM task_steps WHERE task_id=?",
+                "SELECT s.assignee_id FROM task_steps s "
+                f"WHERE s.task_id=? AND NOT {self._REVIEW_STEP_SQL}",
                 (row["task_id"],),
             )
         )
@@ -2679,10 +2888,17 @@ class TaskLedger(SqliteTxMixin):
         assignee_id: str = "",
         assignee_name: str = "",
         actor: str = "",
+        kind: str = "",
     ) -> Dict[str, Any]:
         name = str(name or "").strip()
         if not name:
             raise LedgerError(400, "subtask_name_required", "子任务名字不能为空")
+        kind_value = str(kind or "").strip()
+        if kind_value not in ("", PEER_REVIEW_KIND):
+            raise LedgerError(
+                400, "invalid_subtask_kind",
+                f"未知子任务标记：{kind_value}；可选 {PEER_REVIEW_KIND}")
+        is_review = kind_value == PEER_REVIEW_KIND
         status_value = str(status or "pending").strip().lower()
         if status_value not in ALL_STATUSES:
             raise LedgerError(
@@ -2700,7 +2916,11 @@ class TaskLedger(SqliteTxMixin):
             ).fetchone()[0]
             seq = int(max_seq or 0) + 1
             step_id = uuid.uuid4().hex
-            step_key = f"manual-{uuid.uuid4().hex[:12]}"
+            # 审查子任务三重标记（step_key 前缀 + status_source +
+            # capability_id + inputs.kind）：作者集/步骤计数排除
+            # 认标记不认名字，改状态也不丢标记（见 update_subtask）。
+            step_key = (f"review-{uuid.uuid4().hex[:12]}" if is_review
+                        else f"manual-{uuid.uuid4().hex[:12]}")
             conn.execute(
                 "INSERT INTO task_steps(step_id, task_id, step_key, seq, name, "
                 "description, status, status_source, capability_id, assignee_type, "
@@ -2710,8 +2930,14 @@ class TaskLedger(SqliteTxMixin):
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     step_id, task_id, step_key, seq, name, description,
-                    status_value, "manual", None, assignee_type, assignee_id,
-                    assignee_name, "[]", "{}", "[]", None, None, None,
+                    status_value,
+                    PEER_REVIEW_KIND if is_review else "manual",
+                    PEER_REVIEW_KIND if is_review else None,
+                    assignee_type, assignee_id,
+                    assignee_name, "[]",
+                    _json_dumps({"kind": PEER_REVIEW_KIND})
+                    if is_review else "{}",
+                    "[]", None, None, None,
                     now if status_value in TERMINAL_STATUSES else None,
                     0, 0, now,
                 ),
@@ -2720,7 +2946,10 @@ class TaskLedger(SqliteTxMixin):
                 conn, task_id=task_id, step_id=step_id, step_key=step_key,
                 event="created", status_from=None, status_to=status_value,
                 actor_type="human", actor_id=actor,
-                detail={"source": "manual"},
+                detail={"source": PEER_REVIEW_KIND if is_review
+                        else "manual",
+                        **({"kind": PEER_REVIEW_KIND} if is_review
+                           else {})},
             )
             # 新子任务默认未完成：父任务若曾因“子任务全完成”自动完成过，
             # 现在要回到待执行，对得上。
@@ -2780,6 +3009,10 @@ class TaskLedger(SqliteTxMixin):
             ).fetchone()
             if previous is None:
                 raise LedgerError(404, "step_not_found", f"任务 {task_id} 下不存在子任务 {step_key}")
+            if "status_source" in updates and _is_review_step(
+                    self._step_row_to_dict(previous)):
+                # 审查子任务改状态不丢标记（作者集/计数排除靠它）。
+                updates["status_source"] = PEER_REVIEW_KIND
             if status_value is not None and status_value in TERMINAL_STATUSES:
                 updates["completed_at"] = now
             elif status_value is not None:

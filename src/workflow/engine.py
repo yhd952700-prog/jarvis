@@ -1786,6 +1786,15 @@ class WorkflowRuntime:
                     "主机命令审批请走主机命令批准入口决定，"
                     "本面不直批（指纹/一次性消费不绕过）",
                 )
+            expires_at = current.get("expires_at")
+            if expires_at is not None and float(expires_at) <= time.time():
+                # 过期预检必须在写决定审计之前：旧顺序先落审计再由
+                # store 判过期，注定失败的决定留孤儿 decided 事件。
+                raise StoreError(
+                    409,
+                    "approval_expired",
+                    "该审批已超时自动失效，不能再处理",
+                )
             run_id = str(current["run_id"] or "")
             node_id = str(current["node_id"] or "")
             step_id = str(current["step_id"] or "")

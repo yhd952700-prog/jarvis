@@ -647,6 +647,13 @@ class Task:
     scope: str = "L1"
     max_retries: int = 3
     retry_count: int = 0
+    #: 真实尝试次数（每次真执行 +1；retry_count 是失败后计数，
+    #: 两者语义不同，任务卡 attempt_count 只认本字段）。
+    attempt_count: int = 0
+    #: 结构化失败分类（如 model_unavailable）；retryable=False 时
+    #: 内核停重试、原因原样上屏，不被「重试耗尽」覆盖。
+    error_code: Optional[str] = None
+    retryable: Optional[bool] = None
     timeout_seconds: int = 300
     assigned_agent: Optional[str] = None
     #: True when ``assigned_agent`` names an agent the caller EXPLICITLY injected
@@ -730,6 +737,9 @@ class ActionResult:
     error: Optional[str] = None
     duration_ms: int = 0
     retry_count: int = 0
+    #: 结构化失败分类与可重试性（执行器回包 code/retryable 原样带出）。
+    error_code: Optional[str] = None
+    retryable: Optional[bool] = None
     #: True when the capability was cut off by ``timeout_seconds``. Timeouts are
     #: NOT retried: retrying a hung tool multiplies the wall-clock cost.
     timed_out: bool = False
@@ -1352,6 +1362,8 @@ class ActionExecutor:
         try:
             simulated = False
             timed_out = False
+            error_code: Optional[str] = None
+            retryable: Optional[bool] = None
             # ARM1: when the action is attributed to an agent, the agent's own
             # executor performs the capability -- this is what makes the pool
             # causal instead of decorative. An unresolvable agent does NOT block
@@ -1465,6 +1477,14 @@ class ActionExecutor:
                         error = None if ok else str(
                             raw.get("error") or "capability reported failure"
                         )
+                        if not ok:
+                            # 结构化失败原样带出（未连模型停重试的依据）。
+                            error_code = str(
+                                raw.get("code") or raw.get("error_code")
+                                or "") or None
+                            retryable = raw.get("retryable") \
+                                if isinstance(raw.get("retryable"), bool) \
+                                else None
                 else:
                     output = {
                         "capability": action.capability_id,
@@ -1548,6 +1568,8 @@ class ActionExecutor:
                 error=error,
                 duration_ms=duration_ms,
                 timed_out=timed_out,
+                error_code=error_code,
+                retryable=retryable,
             )
 
         except Exception as e:
@@ -1577,6 +1599,10 @@ class ActionExecutor:
                 success=False,
                 error=human_error,
                 duration_ms=duration_ms,
+                error_code=str(getattr(e, "code", "") or "") or None,
+                retryable=getattr(e, "retryable", None)
+                if isinstance(getattr(e, "retryable", None), bool)
+                else None,
             )
 
     def _action_idempotency_key(self, action: Action) -> Optional[str]:
@@ -2812,6 +2838,9 @@ class ExecutionEngine(Kernel):
                 "inputs": _json_safe_inputs(t.inputs),
                 "dependencies": list(t.dependencies or []),
                 "max_retries": t.max_retries,
+                "attempt_count": int(getattr(t, "attempt_count", 0) or 0),
+                "error_code": getattr(t, "error_code", None),
+                "retryable": getattr(t, "retryable", None),
                 "timeout_seconds": t.timeout_seconds,
                 "result": task_result_text(t.result)[:500] if t.result else None,
                 "error": t.error,
@@ -3011,8 +3040,11 @@ class ExecutionEngine(Kernel):
                     exec_started_at=utc_now().isoformat(),
                 )
                 exec_started_marked = True
+            task.attempt_count += 1
             result = self.executor.execute(action)
             ctx.task_results[task.id] = result
+            task.error_code = getattr(result, "error_code", None)
+            task.retryable = getattr(result, "retryable", None)
 
             if result.success:
                 # ARM1 honesty: the side effects are real, but if the task was
@@ -3156,6 +3188,11 @@ class ExecutionEngine(Kernel):
                 # 超时不重试：重试只会把 1 次超时放大成 4 次。
                 break
 
+            if getattr(result, "retryable", None) is False:
+                # 结构化不可重试（如未连模型）：停重试，原因原样
+                # 上屏，绝不烧满次数再被「重试耗尽」覆盖。
+                break
+
             # Retry
             task.retry_count += 1
             if task.retry_count <= task.max_retries:
@@ -3181,14 +3218,20 @@ class ExecutionEngine(Kernel):
                      else "unknown error")
         root_cause = humanize_executor_error(raw_cause)
         task.status = TaskStatus.FAILED
-        # 人话在前；括号里只放真实发生过的尝试次数，不能把 max_retries 说成
-        # 「已重试 N 次」（超时不重试，实际只尝试了 1 次）。
-        attempts = min(task.retry_count + 1, task.max_retries + 1)
-        if task.retry_count >= task.max_retries:
-            tail = f"（重试耗尽：Max retries ({task.max_retries}) exceeded）"
+        if getattr(task, "retryable", None) is False:
+            # 不可重试失败：原因本身就是完整说明（如去连接模型），
+            # 不加尝试次数/重试耗尽尾巴覆盖它。
+            task.error = root_cause
         else:
-            tail = ""
-        task.error = f"任务执行失败（已尝试 {attempts} 次）：{root_cause}{tail}"
+            # 人话在前；括号里只放真实发生过的尝试次数，不能把
+            # max_retries 说成「已重试 N 次」（超时不重试，实际 1 次）。
+            attempts = task.attempt_count or min(
+                task.retry_count + 1, task.max_retries + 1)
+            if task.retry_count >= task.max_retries:
+                tail = f"（重试耗尽：Max retries ({task.max_retries}) exceeded）"
+            else:
+                tail = ""
+            task.error = f"任务执行失败（已尝试 {attempts} 次）：{root_cause}{tail}"
         logger.warning(
             "evt=task_failed task_id=%s capability=%s raw_error=%s",
             task.id, task.capability_id, raw_cause,

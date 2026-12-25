@@ -342,6 +342,19 @@ class TaskDispatchStore:
 
     # ── execution claim / admission ───────────────────────────
 
+    def settled_claim_count(
+        self, *, task_id: str, space_id: str = "",
+    ) -> int:
+        """已结算 claim 数 = 重试世代：幂等键编入它，结算后下一次
+        重试是新世代新键；同世代并发同键 coalesce 不双跑。"""
+        with self._lock:
+            conn = self._connection()
+            row = conn.execute(
+                "SELECT COUNT(*) FROM execution_claims WHERE "
+                "space_id=? AND task_id=? AND settled_at IS NOT NULL",
+                (_s(space_id), _s(task_id))).fetchone()
+            return int(row[0] or 0)
+
     def claim_dispatch(
         self, *, task_id: str, space_id: str = "", agent_id: str = "",
         wake_id: Optional[str] = None, run_id: Optional[str] = None,
@@ -396,6 +409,37 @@ class TaskDispatchStore:
                     return {"claimed": True, "reason": "already_claimed",
                             "wake": self._wake_view(wake) if wake else None,
                             "claim": self._claim_view(live)}
+                if live is not None and float(
+                        live["lease_expires_at"] or 0) <= ts:
+                    # 过期 lease 残留 claim 同事务回收：执行者已死/
+                    # 消失，旧 claim 结算 expired 后本次可重新认领，
+                    # 不得永久挡重试（watchdog 是兜底，不是唯一回收）。
+                    conn.execute(
+                        "UPDATE execution_claims SET settled_at=?, "
+                        "outcome='expired' WHERE claim_id=? AND "
+                        "settled_at IS NULL", (ts, live["claim_id"]))
+                    old_wake_id = live["wake_id"]
+                    if old_wake_id:
+                        if wake is not None and \
+                                wake["wake_id"] == old_wake_id:
+                            # 同一 wake 重新入队，本次接着认领它。
+                            conn.execute(
+                                "UPDATE wake_requests SET "
+                                "status='queued', run_id=NULL, "
+                                "claimed_at=NULL, updated_at=? WHERE "
+                                "wake_id=? AND status='claimed'",
+                                (ts, old_wake_id))
+                            wake = conn.execute(
+                                "SELECT * FROM wake_requests WHERE "
+                                "wake_id=?", (old_wake_id,)).fetchone()
+                        else:
+                            # 旧 wake 作废，防日后被重复派发。
+                            conn.execute(
+                                "UPDATE wake_requests SET "
+                                "status='skipped', updated_at=? WHERE "
+                                "wake_id=? AND status='claimed'",
+                                (ts, old_wake_id))
+                    live = None
                 if _s(approval_state).lower() not in APPROVAL_OK:
                     conn.execute("COMMIT")
                     return {"claimed": False,

@@ -223,6 +223,53 @@ def save_state(state: Dict[str, Any]) -> None:
     )
 
 
+_ORIGINAL_LOAD_STATE = load_state
+
+
+class NoticeStateCorruptError(RuntimeError):
+    """通知状态文件损坏：读数必须报故障，绝不装成未读 0。"""
+
+
+def _load_notice_state() -> Dict[str, Any]:
+    """通知面严格读：文件不存在=空；存在但损坏/形状不对=抛错。
+
+    通用 ``load_state`` 损坏回默认空状态（设置类可重建），但通知
+    未读数回 0 会把故障伪装成「没事」，且 push/ack 随后 save 还
+    会把损坏文件整份覆盖、真通知全丢。故通知读写一律走本严格
+    读：损坏时先停、先报，不读不写。
+    """
+    if load_state is not _ORIGINAL_LOAD_STATE:
+        # load_state 接缝被替换（测试内存态/备用后端）：以它为准，
+        # 只做形状校验，不绕过它直读文件。
+        raw = load_state()
+        if not isinstance(raw, dict):
+            raise NoticeStateCorruptError("通知状态格式不对，拒绝读写")
+        merged = _default_state()
+        merged.update(raw)
+        notices = merged.get("notifications")
+        if not isinstance(notices, list) or not all(
+                isinstance(item, dict) for item in notices):
+            raise NoticeStateCorruptError("通知记录格式不对，拒绝读写")
+        return merged
+    path = Path(_state_path())
+    if not path.is_file():
+        return _default_state()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise NoticeStateCorruptError(
+            f"通知状态文件损坏，拒绝读写：{exc}") from exc
+    if not isinstance(raw, dict):
+        raise NoticeStateCorruptError("通知状态文件格式不对，拒绝读写")
+    merged = _default_state()
+    merged.update(raw)
+    notices = merged.get("notifications")
+    if not isinstance(notices, list) or not all(
+            isinstance(item, dict) for item in notices):
+        raise NoticeStateCorruptError("通知记录格式不对，拒绝读写")
+    return merged
+
+
 # ---------------------------------------------------------------------------
 # 第 6 项：语言＋时区设置
 # ---------------------------------------------------------------------------
@@ -550,7 +597,7 @@ def push_notice(kind: str, title: str, body: str, *, owner: str = "",
         "created_at": _now_iso(),
         "acked": False,
     }
-    state = load_state()
+    state = _load_notice_state()
     state.setdefault("notifications", []).append(notice)
     save_state(state)
     try:
@@ -578,17 +625,30 @@ def report_needs_decision(what: str, *, owner: str = "",
                        owner=owner, bot_id=bot_id)
 
 
-def list_notices(owner: str = "", *, only_unacked: bool = False) -> List[Dict[str, Any]]:
-    items = load_state().get("notifications", [])
-    if owner:
-        items = [n for n in items if not n.get("owner") or n.get("owner") == owner]
+def _notice_belongs_to(notice: Dict[str, Any], owner: str,
+                       is_root: bool) -> bool:
+    """通知归属唯一判定：有主只归本人；无主旧通知只归 root。
+
+    无主通知此前对所有人可见、ack-all 还会被任何人顺手确认——
+    共享即泄漏+抹除。root 也只见自己+无主，不见他人通知。
+    """
+    notice_owner = str(notice.get("owner") or "")
+    if notice_owner:
+        return bool(owner) and notice_owner == owner
+    return bool(is_root)
+
+
+def list_notices(owner: str = "", *, only_unacked: bool = False,
+                 is_root: bool = False) -> List[Dict[str, Any]]:
+    items = [n for n in _load_notice_state().get("notifications", [])
+             if _notice_belongs_to(n, owner, is_root)]
     if only_unacked:
         items = [n for n in items if not n.get("acked")]
     return sorted(items, key=lambda n: n.get("created_at", ""), reverse=True)
 
 
 def ack_notice(notice_id: str) -> bool:
-    state = load_state()
+    state = _load_notice_state()
     for notice in state.get("notifications", []):
         if str(notice.get("id")) == str(notice_id):
             notice["acked"] = True
@@ -599,7 +659,7 @@ def ack_notice(notice_id: str) -> bool:
 
 def delete_notice(notice_id: str) -> bool:
     """E6 568 通知删除：从通知记录中移除一条（不存在返回 False）。"""
-    state = load_state()
+    state = _load_notice_state()
     items = state.get("notifications", [])
     kept = [n for n in items if str(n.get("id")) != str(notice_id)]
     if len(kept) == len(items):
@@ -609,13 +669,15 @@ def delete_notice(notice_id: str) -> bool:
     return True
 
 
-def ack_all_notices(owner: str = "") -> int:
-    """E6 569 通知全部已读：只确认自己的（及无主旧通知），返回条数。"""
-    state = load_state()
+def ack_all_notices(owner: str = "", *, is_root: bool = False) -> int:
+    """E6 569 通知全部已读：只确认自己的（root 另含无主），返回条数。
+
+    绝不顺手确认他人通知；owner 为空且非 root 时一条不动。
+    """
+    state = _load_notice_state()
     count = 0
     for notice in state.get("notifications", []):
-        notice_owner = str(notice.get("owner") or "")
-        if owner and notice_owner and notice_owner != owner:
+        if not _notice_belongs_to(notice, owner, is_root):
             continue
         if not notice.get("acked"):
             notice["acked"] = True
@@ -2366,7 +2428,8 @@ def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, in
     )
     approvals_pending = pending_approval_count(_owners_for(viewer), viewer)
 
-    notifications_unacked = len(list_notices(context.principal, only_unacked=True))
+    notifications_unacked = len(list_notices(
+        context.principal, only_unacked=True, is_root=bool(context.is_root)))
     return {
         "reminders_pending_ack": int(reminders_pending_ack),
         "approvals_pending": int(approvals_pending),
@@ -2378,7 +2441,9 @@ def todo_counts(context: Any, request: Optional[Request] = None) -> Dict[str, in
 @router.get("/notifications")
 def get_notifications(request: Request, only_unacked: bool = Query(False),
                       context=Depends(_principal)) -> Dict[str, Any]:
-    return {"notifications": list_notices(context.principal, only_unacked=only_unacked),
+    return {"notifications": list_notices(
+                context.principal, only_unacked=only_unacked,
+                is_root=bool(context.is_root)),
             "counts": todo_counts(context, request),
             "note": "只推三类：做完了 / 卡住了 / 要他拍板；过程流水不推。"}
 
@@ -2393,37 +2458,35 @@ def post_notice(body: NoticeBody, context=Depends(_principal)) -> Dict[str, Any]
 
 @router.post("/notifications/{notice_id}/ack")
 def post_ack_notice(notice_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
-    # R6 Fix-A (R6-2, C-0276): ack only one's own notice (owner-less legacy
-    # notices stay ackable by any write-capable account; root may ack any).
+    # ack only one's own notice; owner-less legacy notices belong
+    # to root only (not any write-capable account); root may ack any.
     notice = next(
-        (n for n in load_state().get("notifications", [])
+        (n for n in _load_notice_state().get("notifications", [])
          if str(n.get("id")) == str(notice_id)),
         None,
     )
-    if notice is not None:
-        owner = str(notice.get("owner") or "").strip()
-        if owner and owner != context.principal and not context.is_root:
-            raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能确认自己的通知")
+    if notice is not None and not context.is_root and not _notice_belongs_to(
+            notice, context.principal, False):
+        raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能确认自己的通知")
     return {"acked": ack_notice(notice_id)}
 
 
 @router.post("/notifications/ack-all")
 def post_ack_all_notices(context=Depends(_write_principal)) -> Dict[str, Any]:
-    """E6 569 通知全部已读（只确认自己的通知）。"""
-    owner = "" if context.is_root else context.principal
-    return {"acked_count": ack_all_notices(owner)}
+    """E6 569 通知全部已读（只确认自己的；root 另含无主，绝不抹他人）。"""
+    return {"acked_count": ack_all_notices(
+        context.principal, is_root=bool(context.is_root))}
 
 
 @router.delete("/notifications/{notice_id}")
 def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) -> Dict[str, Any]:
     """E6 568 通知删除（只能删自己的通知，口径同 ack）。"""
     notice = next(
-        (n for n in load_state().get("notifications", [])
+        (n for n in _load_notice_state().get("notifications", [])
          if str(n.get("id")) == str(notice_id)),
         None,
     )
-    if notice is not None:
-        owner = str(notice.get("owner") or "").strip()
-        if owner and owner != context.principal and not context.is_root:
-            raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能删除自己的通知")
+    if notice is not None and not context.is_root and not _notice_belongs_to(
+            notice, context.principal, False):
+        raise deny(403, "ACCOUNT_SCOPE_DENIED", "只能删除自己的通知")
     return {"deleted": delete_notice(notice_id)}

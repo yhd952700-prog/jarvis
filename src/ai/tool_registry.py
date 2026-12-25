@@ -670,6 +670,14 @@ class ToolRegistry:
             error = _scrub_sensitive(
                 str(exc) or type(exc).__name__,
                 safe_inputs, sensitive_input_keys)
+            # 结构化失败（code/retryable，如未连模型）必须原样带出：
+            # 只剩 error 文本时内核会盲目重试并用「重试耗尽」覆盖
+            # 真正原因。未连模型文案直达「连接模型」。
+            code = str(getattr(exc, "code", "") or "")
+            retryable = getattr(exc, "retryable", None)
+            if code == "model_unavailable" and retryable is False \
+                    and "连接模型" not in error:
+                error = f"{error}请到「连接模型」添加供应商并选择模型后再重试。"
             self._audit_execution(
                 tool=tool, tool_id=tool_id, principal=principal,
                 correlation_id=cid, outcome="failure", reason=error,
@@ -679,7 +687,15 @@ class ToolRegistry:
                 permission_checked=permission_checked,
                 permission_allowed=permission_allowed,
             )
-            return ActionResult(action_id=tool_id, success=False, error=error)
+            output: Dict[str, Any] = {
+                "success": False, "status": "failed", "error": error}
+            if code:
+                output["code"] = code
+            if isinstance(retryable, bool):
+                output["retryable"] = retryable
+            return ActionResult(
+                action_id=tool_id, success=False, error=error,
+                output=output)
         # In-band rejection: several tools (notably ``python_compute`` and
         # ``file_write``) report a refusal by RETURNING
         # ``{"success": False, "status": "rejected", "error": ...}`` instead of
@@ -702,6 +718,11 @@ class ToolRegistry:
             output = scrub_secrets(output, _secret_values)
         if isinstance(output, Mapping) and output.get("success", True) is False:
             reason = output.get("error") or output.get("status") or "tool reported failure"
+            if output.get("code") == "model_unavailable" \
+                    and output.get("retryable") is False \
+                    and "连接模型" not in str(reason):
+                reason = f"{reason}请到「连接模型」添加供应商并选择模型后再重试。"
+                output = dict(output, error=reason)
             self._audit_execution(
                 tool=tool, tool_id=tool_id, principal=principal,
                 correlation_id=cid, outcome="failure", reason=str(reason),
@@ -906,6 +927,18 @@ class ToolRouter:
                         f"{result.error}"
                         f"（approval_request_id="
                         f"{output.get('approval_request_id')}）")
+                if output.get("code") or isinstance(
+                        output.get("retryable"), bool):
+                    # 明确失败结构化直达内核（code/retryable 不丢）：
+                    # 抛 RuntimeError 只剩文本，内核既不知道不可
+                    # 重试、也无法把原因原样上屏。明确失败回包后
+                    # 内核按 success=False 结算并释放幂等占坑。
+                    envelope = dict(output)
+                    envelope["success"] = False
+                    envelope.setdefault("error", result.error)
+                    if action_id:
+                        envelope.setdefault("action_id", action_id)
+                    return envelope
                 raise RuntimeError(result.error)
             # 统一返回包：执行引擎按 ``success`` 判定成败，裸 dict 会被 fail-closed
             # 判成 "unconfirmed"。这里补上 success，同时保留工具原有字段。

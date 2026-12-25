@@ -609,6 +609,32 @@ def is_public_5xx_detail_safe(text: Any) -> bool:
     return not any(pattern.search(raw) for pattern in _FORBIDDEN_PUBLIC_5XX_RE)
 
 
+#: 未连模型标记：配置问题、重试不会自愈，分类必须压过「重试耗尽」
+#: （旧文案里两者同现时，上屏只剩多次重试、真正原因被覆盖）。
+_MODEL_UNAVAILABLE_MARKERS: Tuple[str, ...] = (
+    "model_unavailable", "默认模型未配置", "还没有可用的真实模型",
+    "还没有连接模型", "未连接模型", "连接模型",
+)
+
+_MODEL_UNAVAILABLE_COPY = (
+    "还没有连接模型，任务没有执行。请到「连接模型」添加供应商"
+    "并选择模型后再重试。"
+)
+
+
+def task_error_classification(error: Any) -> Dict[str, Any]:
+    """任务失败结构化分类：``code``/``retryable``（无分类时 None）。
+
+    未连模型恒 ``model_unavailable`` + ``retryable=False``，哪怕
+    原文同时带「重试耗尽」尾巴——那是旧链路烧满次数的残留，
+    不是原因。
+    """
+    raw = str(error or "")
+    if any(marker in raw for marker in _MODEL_UNAVAILABLE_MARKERS):
+        return {"code": "model_unavailable", "retryable": False}
+    return {"code": None, "retryable": None}
+
+
 #: 每个分类的"发生了什么 + 下一步"。英文原文（``Max retries`` /
 #: ``Execution timeout`` / ``Blocked:``）只作为 ``technical_detail`` 折叠展示。
 _TASK_ERROR_COPY: Tuple[Tuple[Tuple[str, ...], str], ...] = (
@@ -660,6 +686,9 @@ def task_error_copy(error: Any) -> Dict[str, str]:
     raw = str(error or "").strip()
     if not raw:
         return {"message": "", "technical_detail": ""}
+    if task_error_classification(raw)["code"] == "model_unavailable":
+        return {"message": _MODEL_UNAVAILABLE_COPY,
+                "technical_detail": _task_technical_copy(raw)}
     lowered = raw.lower()
     for tokens, message in _TASK_ERROR_COPY:
         if any(token in lowered for token in tokens):

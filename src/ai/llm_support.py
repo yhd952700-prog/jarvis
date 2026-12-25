@@ -41,7 +41,21 @@ _SUMMARY_STATUS_OK = {"completed", "completed_unattributed"}
 
 
 class ModelUnavailable(RuntimeError):
-    """The configured default model cannot be used right now."""
+    """The configured default model cannot be used right now.
+
+    结构化失败：``code``/``retryable`` 随异常走完整条链（工具注册表
+    → 执行内核 → 任务卡），未连模型是配置问题、重试多少次都不会
+    自愈，``retryable=False`` 必须让内核停重试、让上屏文案直达
+    「连接模型」，绝不被「重试耗尽」覆盖成看不懂的失败。
+    """
+
+    code = "model_unavailable"
+    retryable = False
+
+    def __init__(self, message: str = "", *, retryable: bool = False):
+        super().__init__(message)
+        # 空内容等瞬时形态可重试；未配置/未连接恒不可重试。
+        self.retryable = bool(retryable)
 
 
 def model_timeout_seconds() -> float:
@@ -105,8 +119,8 @@ def default_generate(prompt: str, *, requester: Optional[str] = None) -> str:
     provider = resolve_execution_provider(requester)
     if isinstance(provider, MockProvider):
         raise ModelUnavailable(
-            "默认模型未配置：还没有可用的真实模型。请到「设置 → 模型与 Key」"
-            "添加并启用一个默认模型后重试。"
+            "还没有连接模型：没有可用的真实模型。请到「连接模型」"
+            "添加供应商并选择模型后再重试。"
         )
     # 技能注入的唯一入口：只有调用方用 ``skill_prompt_scope(employee)`` 标明
     # "这次调用属于谁"时才有块可拼；聊天/普通调用不在作用域内，prompt 原样
@@ -114,7 +128,8 @@ def default_generate(prompt: str, *, requester: Optional[str] = None) -> str:
     text = provider.generate_with_retry(apply_skill_block(prompt))
     if not isinstance(text, str) or not text.strip():
         raise ModelUnavailable(
-            "默认模型返回了空内容，本次不视为成功；请检查模型服务后重试。"
+            "默认模型返回了空内容，本次不视为成功；请检查模型服务后重试。",
+            retryable=True,
         )
     return text
 
@@ -153,7 +168,8 @@ def generate_with_timeout(
         raise box["error"]
     text = box.get("value", "")
     if not isinstance(text, str) or not text.strip():
-        raise ModelUnavailable("模型返回了空内容，本次不视为成功。")
+        raise ModelUnavailable(
+            "模型返回了空内容，本次不视为成功。", retryable=True)
     return text
 
 

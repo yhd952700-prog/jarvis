@@ -170,10 +170,21 @@ def _model_call(prompt: str) -> str:
 
 
 def _model_failure(exc: BaseException) -> Dict[str, Any]:
-    """Turn a model failure into a readable, actionable tool failure."""
+    """Turn a model failure into a readable, actionable tool failure.
+
+    结构化 code/retryable 必须随失败一起返回：未连模型
+    （model_unavailable, retryable=False）若只剩 error 文本，
+    内核会盲目重试 4 次再用「重试耗尽」覆盖真正原因。
+    """
     if isinstance(exc, ModelUnavailable):
         error = str(exc)
-    elif isinstance(exc, TimeoutError):
+        if not exc.retryable and "连接模型" not in error:
+            error = f"{error}请到「连接模型」添加供应商并选择模型后再重试。"
+        return {
+            "success": False, "status": "failed", "error": error,
+            "code": exc.code, "retryable": bool(exc.retryable),
+        }
+    if isinstance(exc, TimeoutError):
         error = (
             f"默认模型调用超时：{exc}。请检查模型服务，或调大 "
             "JARVIS_LLM_TOOL_TIMEOUT_SECONDS 后重试。"
@@ -181,7 +192,7 @@ def _model_failure(exc: BaseException) -> Dict[str, Any]:
     else:
         error = (
             f"默认模型调用失败（{type(exc).__name__}）：{exc}。"
-            "请检查「设置 → 模型与 Key」里的模型服务与网络后重试。"
+            "请检查「连接模型」里的模型服务与网络后重试。"
         )
     return {"success": False, "status": "failed", "error": error}
 

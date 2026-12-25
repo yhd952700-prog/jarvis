@@ -24,10 +24,12 @@ Dates cross the wire as epoch milliseconds; ``None`` is JSON null.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import threading
 import subprocess
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -146,6 +148,29 @@ def unwrap_response(response: Mapping[str, Any]) -> Any:
     raise _ERROR_BY_NAME.get(name, ComputerContractError)(message)
 
 
+def _is_stdin_eagain_response(response: Any) -> bool:
+    """True only for the TS entry's transient stdin-read EAGAIN envelope.
+
+    Every one-shot core reads its request with ``readFileSync(0)``. When
+    fd 0 is a non-blocking pipe and the request bytes (or EOF) have not
+    landed yet -- a scheduling race under parallel CI load -- that read
+    raises ``EAGAIN: resource temporarily unavailable, read`` instead of
+    blocking, and the entry serialises it as ``{ok: false, error:
+    {name: "Error", message: "EAGAIN: ..."}}``. That is a transport
+    race, not a judgement: the core never saw the request. Domain
+    refusals carry their own error names and never match this shape.
+    """
+    if not isinstance(response, dict) or response.get("ok") is not False:
+        return False
+    error = response.get("error") or {}
+    return (
+        error.get("name") == "Error"
+        and str(error.get("message") or "").startswith(
+            "EAGAIN: resource temporarily unavailable, read"
+        )
+    )
+
+
 def node_oneshot_transport(
     module_path: str | Path, node: str = "node", timeout_s: float = 10.0
 ) -> Transport:
@@ -153,28 +178,57 @@ def node_oneshot_transport(
 
     Suitable for tests and pre-host integration. The persistent sidecar
     host replaces this with pooled IPC; the envelope does not change.
+
+    One-shot cores are pure judgement over the request snapshot (no
+    state between calls), so a transient EAGAIN -- spawn refused with
+    EAGAIN/EWOULDBLOCK under process pressure, or the core's stdin
+    read racing a non-blocking pipe (see ``_is_stdin_eagain_response``)
+    -- is retried a bounded number of times with backoff. Every other
+    failure (timeout, missing core, non-JSON, domain refusal envelope)
+    is returned/raised exactly as before: fail closed, never a local
+    decision, and a persistent EAGAIN still fails closed once the
+    retry budget is spent.
     """
     path = str(module_path)
+    max_attempts = 5
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        try:
-            proc = subprocess.run(
-                [node, path],
-                input=json.dumps(request),
-                capture_output=True,
-                text=True,
-                timeout=timeout_s,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise SidecarUnavailableError(f"computer sidecar unavailable: {exc}") from exc
-        try:
-            return json.loads(proc.stdout)
-        except json.JSONDecodeError as exc:
-            raise SidecarUnavailableError(
-                f"computer sidecar returned non-JSON (exit {proc.returncode}): "
-                f"{proc.stdout[:200]!r} {proc.stderr[:200]!r}"
-            ) from exc
+        payload = json.dumps(request)
+        for attempt in range(max_attempts):
+            last = attempt == max_attempts - 1
+            try:
+                proc = subprocess.run(
+                    [node, path],
+                    input=payload,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_s,
+                    check=False,
+                )
+            except OSError as exc:
+                if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK) and not last:
+                    time.sleep(0.05 * (2**attempt))
+                    continue
+                raise SidecarUnavailableError(
+                    f"computer sidecar unavailable: {exc}") from exc
+            except subprocess.TimeoutExpired as exc:
+                raise SidecarUnavailableError(
+                    f"computer sidecar unavailable: {exc}") from exc
+            try:
+                response = json.loads(proc.stdout)
+            except json.JSONDecodeError as exc:
+                if "EAGAIN" in proc.stderr and not last:
+                    time.sleep(0.05 * (2**attempt))
+                    continue
+                raise SidecarUnavailableError(
+                    f"computer sidecar returned non-JSON (exit {proc.returncode}): "
+                    f"{proc.stdout[:200]!r} {proc.stderr[:200]!r}"
+                ) from exc
+            if _is_stdin_eagain_response(response) and not last:
+                time.sleep(0.05 * (2**attempt))
+                continue
+            return response
+        raise AssertionError("unreachable: retry loop always returns or raises")
 
     return transport
 

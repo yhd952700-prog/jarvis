@@ -748,6 +748,10 @@ class AIStateManager(SingletonMixin):
             self._employee_pool_lock = threading.RLock()
             self._shared_capability_executor = None
             self._goal_lock = threading.Lock()
+            # retry/replan 原子认领集：同一 goal 同时只许一个重跑，
+            # 第二个 409 goal_running（状态检查与置 running 非原子，
+            # 并发双 retry 曾双跑）。
+            self._goal_run_claims: Set[str] = set()
             # 并发目标：记录仍在执行的 goal id。只有最后一个结束的目标才能把
             # 员工 agent 标回 idle，否则一个目标收尾会把另一个目标的 agent 说成空闲。
             self._active_goals: Set[str] = set()
@@ -1090,6 +1094,46 @@ class AIStateManager(SingletonMixin):
                 "释放接管后才能继续派工。" if taken else
                 f"员工「{name}」已被暂停（ops），派工已阻断；恢复后才能继续派工。",
             )
+
+    def _human_hold_gate(self, goal_id: str) -> None:
+        """人工接管门下沉：台账 human_hold 的目标，goal retry/replan
+        一律 409，绝不绕过接管重跑（此前只有 tasks-retry 端点拦，
+        goal 面直调可绕）。台账读不到时 fail-closed 503：无法证明
+        没被接管就不重跑。"""
+        ledger = self.task_ledger()
+        if ledger is None:
+            raise GoalWorkError(
+                503, "task_ledger_unavailable",
+                "任务台账暂时读不到，无法确认接管状态，本次不重试")
+        try:
+            task = ledger.get_task(goal_id)
+        except Exception as exc:  # noqa: BLE001 - 读不到不假装没接管
+            raise GoalWorkError(
+                503, "task_ledger_unavailable",
+                "任务台账暂时读不到，无法确认接管状态，本次不重试") from exc
+        if task is not None and task.get("human_hold"):
+            raise GoalWorkError(
+                409, "human_takeover_active",
+                "任务已被人工接管，自动重试不可用")
+
+    def _claim_goal_run(self, goal_id: str) -> None:
+        """原子认领一次 goal 重跑（retry/replan 共用）：并发第二个
+        直接 409 goal_running，不双跑。"""
+        with self._goal_lock:
+            claims = getattr(self, "_goal_run_claims", None)
+            if claims is None:
+                claims = self._goal_run_claims = set()
+            if goal_id in claims:
+                raise GoalWorkError(
+                    409, "goal_running",
+                    f"目标 {goal_id} 仍在运行，请等它结束后再重试")
+            claims.add(goal_id)
+
+    def _release_goal_run(self, goal_id: str) -> None:
+        with self._goal_lock:
+            claims = getattr(self, "_goal_run_claims", None)
+            if claims is not None:
+                claims.discard(goal_id)
 
     def _skill_scope_for(self, pinned_agent: Optional[str]):
         """本次目标所属员工的技能注入作用域。
@@ -2157,6 +2201,9 @@ class AIStateManager(SingletonMixin):
         """
         from src.common.task_priority import normalize_priority
 
+        # created_at = 派活时刻，在任何执行/等待之前捕获；完成时刻
+        # 另有 completed_at，绝不拿完成时间冒充创建时间。
+        dispatched_at = time.time()
         if priority is not None and normalize_priority(priority) is None:
             raise ValueError(
                 f"未知优先级：{priority}；可选 critical/high/medium/low")
@@ -2243,7 +2290,7 @@ class AIStateManager(SingletonMixin):
                 # 派活前的能力边界提示：执行没结束就已经能被 GET 读到。
                 "notices": [],
                 "evaluation": None,
-                "created_at": time.time(),
+                "created_at": dispatched_at,
                 "project_id": project_id,
                 "assigned_agent": pinned_agent,
                 "assigned_employee": self._employee_name_for_agent(pinned_agent),
@@ -2286,6 +2333,7 @@ class AIStateManager(SingletonMixin):
                     "notify_outcome": True,
                     "avatar_bot_id": avatar_id,
                     "priority": priority_value,
+                    "dispatched_at": dispatched_at,
                 },
                 name=f"goal-{goal_id}",
                 # 非 daemon：解释器退出时会等这条线程收尾落盘。daemon 线程在
@@ -2306,6 +2354,7 @@ class AIStateManager(SingletonMixin):
             goal_id, natural_language, scope, plan_mode, verification_criteria, True,
             project_id, pinned_agent, owner, raise_on_persist=True,
             avatar_bot_id=avatar_id, priority=priority_value,
+            dispatched_at=dispatched_at,
         )
         # Register the link once the goal exists (sync path).
         self._link_goal_to_project(project_id, goal_id)
@@ -2353,13 +2402,25 @@ class AIStateManager(SingletonMixin):
         notify_outcome: bool = False,
         avatar_bot_id: str = "",
         priority: Optional[str] = None,
+        dispatched_at: Optional[float] = None,
     ) -> Dict[str, Any]:
         """后台/同步执行单个 Goal 并维护 Employee 绑定状态（BUSY/IDLE + 计数）。
 
         ``raise_on_persist``：同步路径为 True（落盘失败必须让接口返回明确
         错误）；后台线程为 False（目标已真实执行完，结果写入内存并在 GET 里
         标记 ``persisted=False`` / ``persist_error``，不能让线程异常静默丢失）。
+        ``created_at`` 恒为派活时刻：原目标已有则保留（retry/replan
+        不改写），否则用调用方捕获的 ``dispatched_at``。
         """
+        with self._goal_lock:
+            _prior_created = (self._goals.get(goal_id) or {}).get(
+                "created_at")
+        created_at = (
+            float(_prior_created)
+            if isinstance(_prior_created, (int, float))
+            and not isinstance(_prior_created, bool)
+            else dispatched_at if dispatched_at is not None
+            else time.time())
         accounting_done = False
         final_state: Optional[str] = None
         employee = None
@@ -2446,12 +2507,15 @@ class AIStateManager(SingletonMixin):
                     "artifacts": [],
                     "notices": [],
                     "evaluation": None,
-                    "created_at": time.time(),
+                    "created_at": created_at,
                     "project_id": project_id,
                     "assigned_agent": pinned_agent,
                 }
             else:
                 entry = self._result_to_dict(result, natural_language, scope)
+                # 派活时刻覆写完成时刻（_result_to_dict 的 created_at
+                # 只是序列化时点，目标创建时间以派活为准）。
+                entry["created_at"] = created_at
                 entry["project_id"] = project_id
                 entry["assigned_agent"] = pinned_agent
             # 优先级随 entry 落盘并投影台账；没显式给就沿用既有
@@ -3063,6 +3127,21 @@ class AIStateManager(SingletonMixin):
         principal: str = "",
         viewer: Optional[GoalViewer] = None,
     ) -> Dict[str, Any]:
+        """retry 原子认领入口：并发双 retry 只跑一个，另一个 409。"""
+        self._claim_goal_run(goal_id)
+        try:
+            return self._retry_task_claimed(
+                goal_id, task_id, principal=principal, viewer=viewer)
+        finally:
+            self._release_goal_run(goal_id)
+
+    def _retry_task_claimed(
+        self,
+        goal_id: str,
+        task_id: str,
+        principal: str = "",
+        viewer: Optional[GoalViewer] = None,
+    ) -> Dict[str, Any]:
         """只重跑一个失败/中断任务，其余任务的结果原样保留。
 
         实现要点：
@@ -3103,6 +3182,8 @@ class AIStateManager(SingletonMixin):
                 "（或中断目标里的排队任务）可以重试",
             )
 
+        # 人工接管门（下沉到 goal 面）：接管后 retry 不得绕过。
+        self._human_hold_gate(goal_id)
         task_name = str(target.get("name") or "")
         original_agent = target.get("assigned_agent")
         # 接管阻断同理：被接管期间重试派工同样 423。
@@ -3154,7 +3235,15 @@ class AIStateManager(SingletonMixin):
                 # 保留原卡片 id：前端按 id 渲染，重跑不应换一张卡。
                 if name == task_name:
                     snap = dict(snap, id=task_id)
-                snap = dict(snap, owner_account_id=owner)
+                # 进度卡 attempt 同样累计（旧次数 + 本次快照次数），
+                # 运行中计数不倒退。
+                _base = next(
+                    (int(t.get("attempt_count") or 0) for t in tasks
+                     if str(t.get("name") or "") == name), 0)
+                snap = dict(
+                    snap, owner_account_id=owner,
+                    attempt_count=_base + int(
+                        snap.get("attempt_count") or 0))
                 self._attach_employee_attribution({"tasks": [snap]})
                 projection: Optional[Dict[str, Any]] = None
                 with self._goal_lock:
@@ -3259,6 +3348,16 @@ class AIStateManager(SingletonMixin):
                 if index is None:
                     merged.append(fresh)
                 else:
+                    # attempt_count 累计留痕：旧卡次数 + 本次真尝试，
+                    # 重跑不把计数清零（此前新卡覆盖旧卡，4 次变 1 次）。
+                    _old_attempt = int(
+                        merged[index].get("attempt_count") or 0)
+                    _fresh_attempt = int(fresh.get("attempt_count") or 0)
+                    if not _fresh_attempt and fresh.get("status") in (
+                            "completed", "completed_unattributed",
+                            "failed", "cancelled"):
+                        _fresh_attempt = 1
+                    fresh["attempt_count"] = _old_attempt + _fresh_attempt
                     merged[index] = fresh
             final_state = (
                 "completed"
@@ -3298,6 +3397,21 @@ class AIStateManager(SingletonMixin):
         final_entry["tasks"] = merged
         final_entry["state"] = final_state
         final_entry["error"] = final_error
+        # 结构化分类随合并结果走：成功清零，失败认阻断卡的
+        # code/retryable（未连模型不被旧分类/重试文案覆盖）。
+        if final_state == "completed":
+            final_entry["error_code"] = None
+            final_entry["retryable"] = None
+        else:
+            _blocker = next(
+                (item for item in merged
+                 if item.get("status") not in
+                 ("completed", "completed_unattributed", "skipped")
+                 and item.get("error_code")),
+                None)
+            if _blocker is not None:
+                final_entry["error_code"] = _blocker.get("error_code")
+                final_entry["retryable"] = _blocker.get("retryable")
         # 重试成功/再次失败都是一次真实的终态迁移：重新记录完成时间。
         self._stamp_goal_completed_at(final_entry)
         self._stamp_owner(final_entry, owner)
@@ -3441,6 +3555,16 @@ class AIStateManager(SingletonMixin):
     def replan_goal(
         self, goal_id: str, viewer: Optional[GoalViewer] = None
     ) -> Dict[str, Any]:
+        """replan 原子认领入口（与 retry 共用认领集，防双跑）。"""
+        self._claim_goal_run(goal_id)
+        try:
+            return self._replan_goal_claimed(goal_id, viewer=viewer)
+        finally:
+            self._release_goal_run(goal_id)
+
+    def _replan_goal_claimed(
+        self, goal_id: str, viewer: Optional[GoalViewer] = None
+    ) -> Dict[str, Any]:
         """对已失败的 Goal 执行 replan。"""
         prior_entry = self._lookup_goal(goal_id)
         if prior_entry is None:
@@ -3452,6 +3576,8 @@ class AIStateManager(SingletonMixin):
                 and self._goal_space_ok(prior_entry, viewer)):
             # 别人的目标：与不存在完全同一响应（404 + 同一文案）。
             raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
+        # 人工接管门（下沉到 goal 面）：接管后 replan 不得绕过。
+        self._human_hold_gate(goal_id)
 
         runtime = self._ensure_runtime()
         # 从存储的 dict 重建 AgentRunResult 的关键字段
@@ -3485,6 +3611,9 @@ class AIStateManager(SingletonMixin):
         # goal actually re-ran.
         # Keep the project association across a replan (honest continuity).
         entry["project_id"] = prior_entry.get("project_id")
+        # created_at 是原派活时刻，replan 不改写成完成时刻。
+        if prior_entry.get("created_at") is not None:
+            entry["created_at"] = prior_entry["created_at"]
         # A refused replan returns the prior result untouched; do not let that
         # erase how the original plan was decomposed.
         if entry.get("decomposition_source") is None:
@@ -4844,8 +4973,13 @@ class AIStateManager(SingletonMixin):
     # ── 内部工具 ──
 
     @staticmethod
-    def _result_to_dict(result, natural_language: str, scope: str) -> Dict[str, Any]:
-        """把 AgentRunResult 转为可序列化的 dict。"""
+    def _result_to_dict(result, natural_language: str, scope: str,
+                        created_at: Optional[float] = None) -> Dict[str, Any]:
+        """把 AgentRunResult 转为可序列化的 dict。
+
+        ``created_at`` 是派活时刻（调用方捕获/原目标保留），不是
+        完成时刻；不传时才回落现在（旧直调兼容）。
+        """
         # 提取 trace
         trace_entries = []
         if result.trace:
@@ -4871,7 +5005,7 @@ class AIStateManager(SingletonMixin):
         from ..kernels.execution import task_result_text
         # 任务失败文案的唯一映射点：``error`` 上屏（中文分类 + 下一步），
         # ``technical_detail`` 折叠展示（保留英文原因、任务 ID、依赖 ID）。
-        from .display import task_error_copy
+        from .display import task_error_classification, task_error_copy
 
         plan_tasks = None
         if result.context:
@@ -4889,6 +5023,24 @@ class AIStateManager(SingletonMixin):
             if ctx_tasks:
                 for t in ctx_tasks:
                     verified = verification_results.get(t.id)
+                    # attempt_count 留痕：内核真尝试数优先；旧形状只有
+                    # retry_count（失败后计数）时按终态推导——耗尽
+                    # retry_count=max+1 即尝试 max+1，成功/超时
+                    # retry_count+1，未执行（pending/skipped）为 0。
+                    _status = t.status.value if hasattr(
+                        t.status, 'value') else str(t.status)
+                    _attempt = int(getattr(t, "attempt_count", 0) or 0)
+                    if not _attempt and _status in (
+                            "completed", "completed_unattributed",
+                            "failed", "cancelled"):
+                        _retry = int(getattr(t, "retry_count", 0) or 0)
+                        _max = int(getattr(t, "max_retries", 0) or 0)
+                        _attempt = _retry if _retry > _max else _retry + 1
+                    _class = task_error_classification(t.error)
+                    _code = getattr(t, "error_code", None) or _class["code"]
+                    _retryable = getattr(t, "retryable", None)
+                    if not isinstance(_retryable, bool):
+                        _retryable = _class["retryable"]
                     tasks.append({
                         "id": t.id,
                         "name": t.name,
@@ -4916,6 +5068,9 @@ class AIStateManager(SingletonMixin):
                         "inputs": AIStateManager._json_safe_inputs(t.inputs),
                         "dependencies": list(t.dependencies or []),
                         "max_retries": t.max_retries,
+                        "attempt_count": _attempt,
+                        "error_code": _code,
+                        "retryable": _retryable,
                         "timeout_seconds": t.timeout_seconds,
                         # 不能 str(dict)：页面上会出现 {'key': 'value'} 原始结构。
                         # 统一走内核的可读渲染（含来源链接与抓取时间）。
@@ -4984,6 +5139,19 @@ class AIStateManager(SingletonMixin):
                     error_detail = task.get("technical_detail") or error_detail
                     break
 
+        # 目标层结构化分类与任务卡同源：先认卡上的 code/retryable，
+        # 再认原文分类（旧记录只有文本时未连模型也不被重试耗尽覆盖）。
+        _entry_class = task_error_classification(
+            result.error or error_message or "")
+        _entry_code = _entry_class["code"]
+        _entry_retryable = _entry_class["retryable"]
+        for task in tasks:
+            if task.get("error_code"):
+                _entry_code = task["error_code"]
+                if isinstance(task.get("retryable"), bool):
+                    _entry_retryable = task["retryable"]
+                break
+
         return {
             "goal_id": result.goal_id,
             "state": state_value,
@@ -4992,6 +5160,8 @@ class AIStateManager(SingletonMixin):
             "correlation_id": result.correlation_id,
             "error": error_message,
             "technical_detail": error_detail,
+            "error_code": _entry_code,
+            "retryable": _entry_retryable,
             "replan_count": result.replan_count,
             "replan_suggested": result.replan_suggested,
             "memory_keys": result.memory_keys,
@@ -5005,7 +5175,7 @@ class AIStateManager(SingletonMixin):
             # 老记录没有这个字段，读侧必须按 unknown 处理，不能默认成 model。
             "decomposition_source": getattr(result, "decomposition_source", None),
             "evaluation": evaluation,
-            "created_at": time.time(),
+            "created_at": created_at if created_at is not None else time.time(),
         }
 
     # 唯一权威 src.common.json_codec.json_safe_inputs（backend-five12 B）。

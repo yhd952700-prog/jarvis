@@ -5319,6 +5319,29 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _ai_distill_retrieval_ts_core(monkeypatch):
+    """Distill retrieval judgement sole authority
+    is the TS core (dual291 A): inject the
+    explicit resident test transport so distill
+    tests judge through
+    sidecar/src/ai-distill-retrieval-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own injection
+    points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ai_distill_retrieval_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reasoning_chain_of_thought_ts_core(monkeypatch):
     """Chain-of-thought reasoning judgement sole
     authority is the TS core (dual290 A): inject

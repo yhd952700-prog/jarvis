@@ -4816,6 +4816,26 @@ begin
       '\ITK-SNAP') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\NA-MIC') or
+    { 水文与水动力模拟软件数据根精确同拒
+      （第二百九十一批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\EPASWMM（EPA SWMM 个人设置）、
+      %APPDATA%\DHI\MIKE+（MIKE+ 用户偏好与
+      背景地图缓存）、%LOCALAPPDATA%\HEC
+      （HEC-RAS Mapper 地图设置与网络地图定义）
+      与 %APPDATA%\Deltares（Deltares
+      CoDeS/Delft3D 模型工作目录与设置）本身
+      三面零覆盖——卸载递归删连带删设置、偏好、
+      缓存与模型工作目录，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EPASWMM') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DHI\MIKE+') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\HEC') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Deltares') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7832,6 +7852,26 @@ begin
       '\ITK-SNAP') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\NA-MIC') or
+    { 水文与水动力模拟软件数据根精确同拒
+      （第二百九十一批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\EPASWMM（EPA SWMM 个人设置）、
+      %APPDATA%\DHI\MIKE+（MIKE+ 用户偏好与
+      背景地图缓存）、%LOCALAPPDATA%\HEC
+      （HEC-RAS Mapper 地图设置与网络地图定义）
+      与 %APPDATA%\Deltares（Deltares
+      CoDeS/Delft3D 模型工作目录与设置）本身
+      三面零覆盖——卸载递归删连带删设置、偏好、
+      缓存与模型工作目录，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EPASWMM') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DHI\MIKE+') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\HEC') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Deltares') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

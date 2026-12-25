@@ -1048,11 +1048,29 @@ class WorkflowStore(SqliteTxMixin):
             clauses.append("status = ?")
             params.append(status)
         if owners is not None:
-            if not owners:
+            if not owners and not approver:
                 return []
-            placeholders = ",".join("?" for _ in owners)
-            clauses.append(f"owner_account_id IN ({placeholders})")
-            params.extend(owners)
+            # 可见性 OR：owner 在子树内，或本人是 approvers 名单成员。
+            # approver 命中必须在 SQL 里与 owner 同级参与（旧写法先按
+            # owner 过滤、再在 Python 里筛 approver，approver 非 owner
+            # 时整行根本查不出来——审批人看不见要自己批的单）。
+            visibility = []
+            if owners:
+                placeholders = ",".join("?" for _ in owners)
+                visibility.append(
+                    f"owner_account_id IN ({placeholders})")
+                params.extend(owners)
+            if approver:
+                visibility.append(
+                    "EXISTS (SELECT 1 FROM json_each(approvers_json) "
+                    "WHERE value = ?)")
+                params.append(str(approver))
+            clauses.append(f"({' OR '.join(visibility)})")
+        elif approver:
+            clauses.append(
+                "EXISTS (SELECT 1 FROM json_each(approvers_json) "
+                "WHERE value = ?)")
+            params.append(str(approver))
         if run_id:
             clauses.append("run_id = ?")
             params.append(run_id)
@@ -1069,8 +1087,6 @@ class WorkflowStore(SqliteTxMixin):
             item = dict(row)
             item["approvers"] = _loads(item.pop("approvers_json"), [])
             item["targets"] = _loads(item.pop("targets_json"), [])
-            if approver and item["approvers"] and approver not in item["approvers"]:
-                continue
             items.append(item)
         return items
 

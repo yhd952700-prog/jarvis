@@ -417,6 +417,7 @@ export const METHOD_SCHEMAS: Record<
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
   "security.phishing": opMethod(1),
+  "ai.distill_retrieval": opMethod(1),
   "reasoning.chain_of_thought": opMethod(1),
   "reasoning.deductive": opMethod(1),
   "media.image_format": opMethod(1),

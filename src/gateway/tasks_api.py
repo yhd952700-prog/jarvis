@@ -222,6 +222,28 @@ def _http_from_goal(exc: BaseException) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"code": code, "message": detail})
 
 
+def _settle_retry_claim(task: Dict[str, Any], run_id: str,
+                        outcome: str, error: str) -> None:
+    """结算 tasks-retry 的 dispatch claim（成功/失败/异常全覆盖）。
+
+    claim 不结算会永久 live：挡下一次重试、只能等 watchdog 过期
+    回收。结算失败只记日志，不掩盖重试本身的结果。
+    """
+    if not run_id:
+        return
+    try:
+        from src.integrations.paperclip.task_dispatch import (
+            get_dispatch_store)
+
+        get_dispatch_store().settle(
+            run_id=run_id,
+            space_id=str(task.get("space_id") or ""),
+            outcome=outcome, error=error)
+    except Exception:  # noqa: BLE001 - 结算失败不掩盖原结果
+        logger.exception(
+            "dispatch settle failed %s", task.get("task_id"))
+
+
 def _owners_for(viewer: Any) -> Optional[List[str]]:
     """把请求视角翻译成 SQL 可见 owner 集合（与 ``GoalViewer.sees`` 同口径）。"""
     from .ai_management import _as_viewer, default_account_id
@@ -583,13 +605,19 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             store = get_dispatch_store()
             task_space = str(task.get("space_id") or "")
             assignee = task.get("assignee") or {}
+            # 幂等键世代 = 已结算 claim 数：同世代并发同键 coalesce
+            # 不双跑；上次结算后下一次是新世代新键。旧键只认台账
+            # step attempt_count（goal retry 不递增它），第二次重试
+            # 命中已终态 wake 永久 409。
+            generation = store.settled_claim_count(
+                task_id=task_id, space_id=task_space)
             wake = store.request_wake(
                 task_id=task_id, space_id=task_space,
                 agent_id=str(assignee.get("id") or ""),
                 source="task_retry", reason=body.reason or "",
                 idempotency_key=(
                     f"task-retry:{task_id}:{step['step_key']}:"
-                    f"{int(step.get('attempt_count') or 0)}"),
+                    f"{int(step.get('attempt_count') or 0)}:{generation}"),
                 actor=principal)
             claimed = store.claim_dispatch(
                 task_id=task_id, space_id=task_space,
@@ -619,17 +647,26 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 viewer=real,
             )
         except (LedgerError, GoalWorkError) as exc:
-            if dispatch_run_id:
-                try:
-                    get_dispatch_store().settle(
-                        run_id=dispatch_run_id,
-                        space_id=str(task.get("space_id") or ""),
-                        outcome="failed", error="retry dispatch failed")
-                except Exception:  # noqa: BLE001 - 结算失败不掩盖原错
-                    logger.exception("dispatch settle failed %s", task_id)
+            _settle_retry_claim(task, dispatch_run_id, "failed",
+                                "retry dispatch failed")
             if isinstance(exc, LedgerError):
                 raise _http_from_ledger(exc) from exc
             raise _http_from_goal(exc) from exc
+        except Exception:
+            _settle_retry_claim(task, dispatch_run_id, "failed",
+                                "retry dispatch failed")
+            raise
+        # 终态路径同样结算 claim：此前只在异常路径 settle，终态
+        # claim 永久 live 挡下一次重试、靠 watchdog 过期回收。
+        # 仍 running 时 claim 保持 live，防并发双提交双跑。
+        if entry.get("state") in (
+                "completed", "failed", "cancelled", "interrupted"):
+            _settle_retry_claim(
+                task, dispatch_run_id,
+                "completed" if entry.get("state") == "completed"
+                else "failed",
+                "" if entry.get("state") == "completed"
+                else str(entry.get("error") or "retry failed"))
         _emit_task_lifecycle(
             task_id, "running", title=str(task.get("title") or ""),
             assignee=step.get("assignee") or task.get("assignee"),

@@ -265,6 +265,7 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchAiDistillRetrieval } from "./ai-distill-retrieval-judgement.ts";
 import { dispatchReasoningChainOfThought } from "./reasoning-chain-of-thought-judgement.ts";
 import { dispatchReasoningDeductive } from "./reasoning-deductive-judgement.ts";
 import { dispatchImageFormat } from "./image-format-judgement.ts";
@@ -831,6 +832,7 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "ai.distill_retrieval":
     case "reasoning.chain_of_thought":
     case "reasoning.deductive":
     case "media.image_format":
@@ -2205,6 +2207,12 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ai.distill_retrieval"
+                                            ? dispatchAiDistillRetrieval({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

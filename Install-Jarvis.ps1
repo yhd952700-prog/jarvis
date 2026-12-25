@@ -2878,7 +2878,25 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "RadiAnt" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "MicroDicom" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "ITK-SNAP" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NA-MIC" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NA-MIC" }),
+  # 水文与水动力模拟软件数据根精确同拒
+  # （第二百九十一批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：290C 拒医学影像
+  # DICOM 查看与分割软件数据根，但水文与水动力
+  # 模拟软件数据根 %APPDATA%\EPASWMM（EPA SWMM
+  # 个人设置）、%APPDATA%\DHI\MIKE+（MIKE+ 用户
+  # 偏好与背景地图缓存）、%LOCALAPPDATA%\HEC
+  # （HEC-RAS Mapper 地图设置与网络地图定义）与
+  # %APPDATA%\Deltares（Deltares CoDeS/Delft3D
+  # 模型工作目录与设置）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删设置、
+  # 偏好、缓存与模型工作目录，再无恢复。精确
+  # 相等即拒；专用子目录（EPASWMM\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EPASWMM" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DHI\MIKE+" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "HEC" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Deltares" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5804,7 +5822,25 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "RadiAnt" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "MicroDicom" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "ITK-SNAP" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NA-MIC" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NA-MIC" }),
+  # 水文与水动力模拟软件数据根精确同拒
+  # （第二百九十一批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：290C 拒医学影像
+  # DICOM 查看与分割软件数据根，但水文与水动力
+  # 模拟软件数据根 %APPDATA%\EPASWMM（EPA SWMM
+  # 个人设置）、%APPDATA%\DHI\MIKE+（MIKE+ 用户
+  # 偏好与背景地图缓存）、%LOCALAPPDATA%\HEC
+  # （HEC-RAS Mapper 地图设置与网络地图定义）与
+  # %APPDATA%\Deltares（Deltares CoDeS/Delft3D
+  # 模型工作目录与设置）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删设置、
+  # 偏好、缓存与模型工作目录，再无恢复。精确
+  # 相等即拒；专用子目录（EPASWMM\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EPASWMM" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DHI\MIKE+" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "HEC" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Deltares" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

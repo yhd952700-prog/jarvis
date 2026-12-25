@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/ai/distill.py Python judgement deleted (classify_text keyword category order, normalize_category code/label/fallback pick, score_example overlap plus same-category bonus, retrieve_examples category pick/positive filter/ranking/Top-K slice, build_fewshot_block enabled/no-examples/over-limit truncation picks, fewshot_enabled_for default; normalize_level/sanitize_text security surfaces retained in Python); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-ai-distill-retrieval-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS distill retrieval judgement preserved (str/lower/substring/strip/equality/token-overlap/dict/len/rank/truthiness probes, question/example/category text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/ai-distill-retrieval-judgement.ts (IPC ai.distill_retrieval; Python adapter src/dual_engine/ai_distill_retrieval_judgement.py + src/ai/distill.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-ai-distill-retrieval-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/reasoning/chain_of_thought.py Python judgement deleted (confidence clamping, strategy/metadata picks, premise membership first-error, correction target gate, finalize default premise filtering and confidence picks with contradiction discount, contradiction severity, type-weighted auto-confidence, steps-by-type selection, trace premise numbering); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

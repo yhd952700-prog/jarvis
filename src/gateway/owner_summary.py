@@ -78,7 +78,12 @@ def _task_count(ledger: Any, status: str, owners, visible_space_ids,
         limit=1,
         offset=0,
     )
-    return int(result.get("total") or 0)
+    # total 必须是非负 int：缺失/非 int/负数/bool 都是数据源故障，
+    # 抛错让上层标 null+available=false，绝不 int() 强转装成 0/3。
+    total = result.get("total") if isinstance(result, dict) else None
+    if isinstance(total, bool) or not isinstance(total, int) or total < 0:
+        raise ValueError(f"task ledger total invalid: {total!r}")
+    return total
 
 
 def _generated_facts(generated_at: float) -> dict[str, Any]:
@@ -168,7 +173,10 @@ def owner_summary(viewer: Any = None, *, now: Optional[float] = None,
         from .a2a import list_notices
 
         principal = real.principal if real is not None else ""
-        return len(list_notices(principal, only_unacked=True))
+        is_root = bool(real is not None and (real.is_root or real.standalone))
+        # 损坏状态在此抛错 → 上层标 null，绝不装未读 0。
+        return len(list_notices(
+            principal, only_unacked=True, is_root=is_root))
 
     _record("unread_notifications", _unread)
 

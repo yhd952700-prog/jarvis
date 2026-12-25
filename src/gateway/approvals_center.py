@@ -72,12 +72,11 @@
 * **鉴权/owner 口径复用 ``approvals.py`` 的模块级函数**
   （``_owners_for``/``_principal``/``_is_root``/
   ``pending_approval_count``/``classify_reversibility``，import
-  引用）。注意：``_enrich`` 与 ``_can_decide`` 在 ``approvals.py``
-  里是 ``build_router`` 的闭包、模块级 import 不到，本面按同一
-  逻辑各写一份（``_enrich``/``_can_decide``），并以
-  ``classify_reversibility`` 与 ``_stamp_times`` 为共同底座，
-  字段含义与之一致；这不是第二套口径，是闭包不可 import 的
-  如实复刻。
+  引用）。可决性/可见性唯一权威是 ``approval_can_decide`` /
+  ``approval_visible_to``（approvers 非空为唯一名单、owner 不
+  自批、approver 可见、ai_gate/host_command 本面不直批、过期
+  不可决），本面不再复制判定；``_enrich`` 以
+  ``classify_reversibility`` 与 ``_stamp_times`` 为共同底座。
 
 挂载由收口员做；本模块只新建，不改任何已有文件。
 """
@@ -100,7 +99,6 @@ from .idempotency import idempotent_response
 from src.common.iso_time import parse_iso_datetime
 from src.workflow.store import (
     APPROVAL_STATUSES,
-    TERMINAL_APPROVAL_STATUSES,
     get_workflow_store,
 )
 from src.common.reserved_boundary import (
@@ -113,10 +111,14 @@ from .approvals import (
     _owners_for,
     _principal,
     approval_audit_event,
+    approval_can_decide,
+    approval_decide_precheck,
+    approval_effective_status,
     approval_space_gate_visible,
+    approval_visible_to,
     classify_reversibility,
-    filter_approvals_space_gate,
     pending_approval_count,
+    visible_approvals,
 )
 
 logger = logging.getLogger(__name__)
@@ -309,29 +311,15 @@ def build_router(
     def _rules() -> List[Dict[str, Any]]:
         return _load_rules(_rules_file)
 
-    # ── 鉴权/可见性：复用 approvals.py 的模块级口径 ──────────
-    # _can_decide 在 approvals.py 里是闭包、import 不到，按同一逻辑
-    # 复刻：root 可决；approvers 名单命中可决；否则归属账号可决。
+    # ── 鉴权/可见性：复用 approvals.py 的模块级唯一判定 ──────
+    # 可决性/可见性只此一份（approval_can_decide/approval_visible_to），
+    # 本面不再复制闭包逻辑——两份判定漂移正是自批/approver 不可见的根。
 
-    def _can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
-        if _is_root(viewer):
-            return True
-        if not approval_space_gate_visible(approval, viewer):
-            return False
-        principal = _principal(viewer)
-        if not principal:
-            return False
-        approvers = approval.get("approvers") or []
-        if approvers and principal in approvers:
-            return True
-        return principal == str(approval.get("owner_account_id") or "")
+    _can_decide = approval_can_decide
 
     def _require_approval(approval_id: str, viewer: Any) -> Dict[str, Any]:
         approval = _store().get_approval(approval_id)
-        owners = _owners_for(viewer)
-        if approval is None or (
-            owners is not None and approval.get("owner_account_id") not in owners
-        ) or not approval_space_gate_visible(approval, viewer, owners):
+        if approval is None or not approval_visible_to(approval, viewer):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "approval_not_found", "message": f"审批不存在：{approval_id}"},
@@ -574,8 +562,7 @@ def build_router(
                    if source not in ("gate", "permission_center") else None)
         item["matched_rule"] = matched
         item["can_decide"] = (
-            approval.get("status") == "pending"
-            and source not in ("gate", "permission_center")
+            source not in ("gate", "permission_center")
             and _can_decide(approval, viewer)
         )
         return item
@@ -596,14 +583,8 @@ def build_router(
         if readonly is not None:
             raise _readonly_decide_409(readonly)
         approval = _require_approval(approval_id, viewer)
-        if approval["status"] in TERMINAL_APPROVAL_STATUSES:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "approval_already_decided",
-                    "message": f"该审批已是 {approval['status']}，不能重复处理",
-                },
-            )
+        # 终态/特殊 kind/过期先于审计预检 409。
+        approval_decide_precheck(approval)
         if not _can_decide(approval, viewer):
             raise HTTPException(
                 status_code=403,
@@ -709,24 +690,35 @@ def build_router(
         )
         return {"rule": rule, "created": True}
 
-    # ── 汇总：pending 计数只准调 pending_approval_count ────────
-    # 其余分桶（by_status/by_kind/by_reversibility）复用同一
-    # list_approvals 查询（同库同方法，不另写 SQL）；每档上限 200，
-    # 与 pending_approval_count 的上限一致，超限时计数为“200+”语义
-    # 的下界——本面如实返回 200 档内的计数，不虚报全量。
+    # ── 汇总：与 approvals.summary 同一可见全集口径 ──────────
+    # visible_approvals 先过滤（owner∪approver + Space 门）后计数，
+    # pending/by_status 按有效状态分桶（过期 pending 进 expired），
+    # 跨 Space 单既不泄漏也不挤占；不再有 200 截断下界。
 
     @router.get("/summary")
     def center_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owners = _owners_for(viewer)
-        pending_count = pending_approval_count(owners, viewer)
-        pending = filter_approvals_space_gate(
-            _store().list_approvals(status="pending", owners=owners, limit=200),
-            viewer, owners)
+        rows = visible_approvals(viewer, owners, store=_store())
         now = time.time()
         overdue = 0
         soon = 0
-        for item in pending:
-            expires_at = item.get("expires_at")
+        by_status: Dict[str, int] = {s: 0 for s in APPROVAL_STATUSES}
+        by_kind: Dict[str, int] = {}
+        by_reversibility: Dict[str, int] = {}
+        pending: List[Dict[str, Any]] = []
+        for row in rows:
+            effective = approval_effective_status(row, now=now)
+            if effective in by_status:
+                by_status[effective] += 1
+            if effective == "pending":
+                pending.append(row)
+            kind = str(row.get("kind") or "workflow")
+            by_kind[kind] = by_kind.get(kind, 0) + 1
+            level = classify_reversibility(row).get("level", "irreversible")
+            by_reversibility[level] = by_reversibility.get(level, 0) + 1
+            if str(row.get("status") or "") != "pending":
+                continue
+            expires_at = row.get("expires_at")
             if expires_at is None:
                 continue
             remaining = float(expires_at) - now
@@ -734,19 +726,7 @@ def build_router(
                 overdue += 1
             elif remaining <= 300:
                 soon += 1
-        by_status: Dict[str, int] = {}
-        by_kind: Dict[str, int] = {}
-        by_reversibility: Dict[str, int] = {}
-        for status in APPROVAL_STATUSES:
-            rows = filter_approvals_space_gate(
-                _store().list_approvals(status=status, owners=owners, limit=200),
-                viewer, owners)
-            by_status[status] = len(rows)
-            for row in rows:
-                kind = str(row.get("kind") or "workflow")
-                by_kind[kind] = by_kind.get(kind, 0) + 1
-                level = classify_reversibility(row).get("level", "irreversible")
-                by_reversibility[level] = by_reversibility.get(level, 0) + 1
+        pending_count = by_status["pending"]
         rules = _rules()
         matched_pending = sum(
             1 for item in pending if _match_rule(rules, item) is not None
@@ -820,13 +800,11 @@ def build_router(
             except Exception:  # noqa: BLE001 - 过期扫描失败不阻断查看
                 logger.exception("approvals-center expire before list failed")
         owners = _owners_for(viewer)
-        approvals = filter_approvals_space_gate(
-            _store().list_approvals(
-                status=status, owners=owners, run_id=run_id,
-                limit=limit + offset, offset=0),
-            viewer, owners)[offset:offset + limit]
-        if kind:
-            approvals = [item for item in approvals if str(item.get("kind") or "") == kind]
+        # 先全集过滤（Space/有效状态/kind）后切片，跨 Space 与异
+        # kind 单都挤不掉目标单。
+        approvals = visible_approvals(
+            viewer, owners, status=status, run_id=run_id,
+            kind=kind or None, store=_store())[offset:offset + limit]
         rules = _rules()
         enriched = [_enrich(item, viewer, rules) for item in approvals]
         if (status is None or status == "pending") and not run_id and not kind:
@@ -871,10 +849,8 @@ def build_router(
         if not rules:
             return {"approved": [], "approved_ids": [], "skipped": [], "matched": 0}
         owners = _owners_for(viewer)
-        pending = filter_approvals_space_gate(
-            _store().list_approvals(
-                status="pending", owners=owners, limit=200),
-            viewer, owners)
+        pending = visible_approvals(
+            viewer, owners, status="pending", store=_store())
         approved: List[Dict[str, Any]] = []
         approved_ids: List[str] = []
         skipped: List[Dict[str, Any]] = []
@@ -967,14 +943,8 @@ def build_router(
         if readonly is not None:
             raise _readonly_decide_409(readonly)
         approval = _require_approval(approval_id, viewer)
-        if approval["status"] in TERMINAL_APPROVAL_STATUSES:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "approval_already_decided",
-                    "message": f"该审批已是 {approval['status']}，不能重复处理",
-                },
-            )
+        # 终态/特殊 kind/过期在建规则之前 409（不留孤儿规则/审计）。
+        approval_decide_precheck(approval)
         if not _can_decide(approval, viewer):
             raise HTTPException(
                 status_code=403,

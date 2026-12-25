@@ -61,6 +61,34 @@ def _latest_assignment(ledger: Any, task_id: str) -> Optional[Dict[str, Any]]:
     return detail.get("review_assignment")
 
 
+def _author_set(detail: Optional[Dict[str, Any]], author: str) -> set:
+    """自审门作者集同口径：负责人 + 创建者 + 工作步执行者。
+
+    审查步骤（kind/capability_id/status_source=peer_review）不算
+    作者；自动派活跳过全集，派到的人落结论不被自审门拒。
+    """
+    authors = {str(author or "").strip()}
+    if detail:
+        authors.add(str(detail.get("owner_account_id") or "").strip())
+        for step in detail.get("steps") or []:
+            if not isinstance(step, dict):
+                continue
+            inputs = step.get("inputs") if isinstance(
+                step.get("inputs"), dict) else {}
+            if "peer_review" in (
+                    str(step.get("kind") or "").strip(),
+                    str(step.get("capability_id") or "").strip(),
+                    str(step.get("status_source") or "").strip(),
+                    str(inputs.get("kind") or "").strip()):
+                continue
+            assignee = step.get("assignee") or {}
+            authors.add(str(assignee.get("id") or "").strip()
+                        if isinstance(assignee, dict)
+                        else str(assignee or "").strip())
+    authors.discard("")
+    return authors
+
+
 def assign_reviewer(
     task_id: str, *, ledger: Any, space_store: Any = None,
     registry: Any = None, author_id: str = "",
@@ -87,7 +115,8 @@ def assign_reviewer(
             detail={"reason": "task_space_missing"})
         return {"assigned": False, "reason": "task_space_missing",
                 "task_id": task_id}
-    existing = _latest_assignment(ledger, task_id)
+    detail = ledger.task_detail(task_id)
+    existing = (detail or {}).get("review_assignment")
     if existing and existing.get("assigned") and int(
             existing.get("attempt") or 0) == int(task.get("attempt_count") or 0):
         return {"assigned": True, "idempotent": True, "task_id": task_id,
@@ -107,8 +136,12 @@ def assign_reviewer(
     from ..ai.delegation_registry import REGISTRY, DelegationRejected, current_chain
 
     effective_chain = tuple(chain) if chain is not None else current_chain()
+    # 排除集 = 委派链 ∪ 作者集（负责人/创建者/工作步执行者，与
+    # 账本自审门同口径）：派到步作者头上落结论必被拒，等于白派。
+    excluded = tuple(effective_chain) + tuple(
+        sorted(_author_set(detail, author)))
     chosen = select_reviewer(
-        candidates, author_id=author, chain=effective_chain)
+        candidates, author_id=author, chain=excluded)
     if chosen is None:
         reason = "no_reviewer_available"
         if not (existing and not existing.get("assigned")
@@ -150,7 +183,7 @@ def assign_reviewer(
                 f"{task_id}/review）。自审禁止；分歧升级 Hughes 裁决。"),
             status="pending", assignee_type="employee",
             assignee_id=reviewer_id, assignee_name=reviewer_id,
-            actor="peer_review")
+            actor="peer_review", kind="peer_review")
     except Exception:
         registry.finish(record.delegation_id, status="failed",
                         error="review subtask create failed")

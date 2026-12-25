@@ -11,7 +11,9 @@ from src.gateway.task_ledger import TaskLedger, verification_conclusion
 
 def _task(**kw):
     base = {"status": "running", "artifacts": [], "steps": [],
-            "reviews": [], "attempt_count": 0}
+            "reviews": [], "attempt_count": 0,
+            "assignee": {"type": "employee", "id": "bot-author"},
+            "owner_account_id": "human-creator"}
     base.update(kw)
     return base
 
@@ -19,8 +21,10 @@ def _task(**kw):
 def test_verified_pass_requires_completed_and_latest_pass():
     out = verification_conclusion(_task(
         status="completed", artifacts=[{"name": "a.md"}],
-        steps=[{"status": "completed"}],
-        reviews=[{"verdict": "pass"}, {"verdict": "fail"}]))
+        steps=[{"status": "completed",
+                "assignee": {"id": "bot-author"}}],
+        reviews=[{"verdict": "pass", "reviewers": ["bot-b"]},
+                 {"verdict": "fail", "reviewers": ["bot-b"]}]))
     assert out["state"] == "verified_pass"
     assert out["label"] == "已验证通过"
     assert "独立审查通过" in out["sentence"]
@@ -74,9 +78,11 @@ def test_task_detail_carries_verification_projection(tmp_path):
         conn.execute(
             "INSERT INTO tasks(task_id, goal_id, title, status, space_id,"
             " assignee_type, assignee_id, owner_account_id,"
-            " updated_at, last_seen_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            " artifacts_json, updated_at, last_seen_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             ("task-1", "goal-1", "交付物", "reviewing", "space-a",
-             "employee", "bot-author", "human-creator", 1.0, 1.0),
+             "employee", "bot-author", "human-creator", '["a.md"]',
+             1.0, 1.0),
         )
     detail = ledger.task_detail("task-1")
     assert detail["verification"]["state"] == "unverified"

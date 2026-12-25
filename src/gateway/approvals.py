@@ -293,20 +293,183 @@ def filter_approvals_space_gate(
             if approval_space_gate_visible(row, viewer, owners)]
 
 
+#: 本面不直批的 kind：决定权威在各自专属入口（引擎/store 同口径拒直批）。
+SPECIAL_APPROVAL_KINDS = {
+    "ai_gate": (
+        "gate_approval_not_decidable_here",
+        "闸门审批（apr_*）请走 /v1/gate-approvals 决定，本面不直批",
+    ),
+    "host_command": (
+        "host_approval_not_decidable_here",
+        "主机命令审批请走主机命令批准入口决定，本面不直批",
+    ),
+}
+
+
+def approval_is_expired(
+    approval: Dict[str, Any], *, now: Optional[float] = None,
+) -> bool:
+    """pending 但已过 expires_at：有效状态已是 expired（落盘扫描前也算）。"""
+    if str(approval.get("status") or "") != "pending":
+        return False
+    expires_at = approval.get("expires_at")
+    if expires_at is None:
+        return False
+    try:
+        return float(expires_at) <= (time.time() if now is None else now)
+    except (TypeError, ValueError):
+        return False
+
+
+def approval_effective_status(
+    approval: Dict[str, Any], *, now: Optional[float] = None,
+) -> str:
+    """计数/列表同口径的有效状态：过期未落盘的 pending 按 expired 计。"""
+    if approval_is_expired(approval, now=now):
+        return "expired"
+    return str(approval.get("status") or "")
+
+
+def approval_visible_to(
+    approval: Dict[str, Any], viewer: Any = None,
+    owners: Optional[List[str]] = None,
+) -> bool:
+    """单条可见性唯一判定：root 全见；否则 (owner 在子树内 OR 本人
+    在 approvers 名单) 且过 Space 门。approver 可见不放行跨 Space。"""
+    if _is_root(viewer):
+        return True
+    if owners is None:
+        owners = _owners_for(viewer)
+    if owners is None:
+        return True
+    principal = _principal(viewer)
+    approvers = approval.get("approvers") or []
+    if str(approval.get("owner_account_id") or "") not in owners and not (
+            principal and principal in approvers):
+        return False
+    return approval_space_gate_visible(approval, viewer, owners)
+
+
+def approval_can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
+    """可决性唯一权威（两面共用，不再各写一份闭包）。
+
+    approvers 非空时名单是唯一权威：owner 不在名单就不能自批；
+    approvers 为空才回落 owner 本人。root 可决普通单；ai_gate /
+    host_command 本面永不直批（root 也不例外，专属入口才算数）；
+    已过期/已终态不可决；跨 Space 不可决。
+    """
+    if str(approval.get("kind") or "") in SPECIAL_APPROVAL_KINDS:
+        return False
+    if approval_effective_status(approval) != "pending":
+        return False
+    if _is_root(viewer):
+        return True
+    if not approval_space_gate_visible(approval, viewer):
+        return False
+    principal = _principal(viewer)
+    if not principal:
+        return False
+    approvers = approval.get("approvers") or []
+    if approvers:
+        return principal in approvers
+    return principal == str(approval.get("owner_account_id") or "")
+
+
+def approval_decide_precheck(approval: Dict[str, Any]) -> None:
+    """决定/处置前预检：特殊 kind 与过期在写审计/建规则之前 409。
+
+    顺序：已终态（already_decided，含已落盘 expired）→ 特殊 kind
+    → 过期未落盘。审计先行只对真决定成立，注定失败的决定不许
+    留孤儿审计事件、更不许先建常驻规则。
+    """
+    if str(approval.get("status") or "") in TERMINAL_APPROVAL_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "approval_already_decided",
+                "message": f"该审批已是 {approval.get('status')}，不能重复处理",
+            },
+        )
+    special = SPECIAL_APPROVAL_KINDS.get(str(approval.get("kind") or ""))
+    if special is not None:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": special[0], "message": special[1]},
+        )
+    if approval_is_expired(approval):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "approval_expired",
+                "message": "该审批已超时自动失效，不能再处理",
+            },
+        )
+
+
+_SCAN_BATCH = 500
+
+
+def visible_approvals(
+    viewer: Any = None,
+    owners: Optional[List[str]] = None,
+    *,
+    status: Optional[str] = None,
+    run_id: Optional[str] = None,
+    kind: Optional[str] = None,
+    store: Any = None,
+) -> List[Dict[str, Any]]:
+    """可见审批全集（created_at 倒序）：先过滤、后由调用方 limit。
+
+    旧写法先 ``limit`` 截断再过 Space 门：跨 Space 单把可见单挤出
+    窗口，计数与列表同时少报。此处分批扫完 owner∪approver 候选集，
+    逐行过 Space 门 + 有效状态 + kind 过滤，调用方再切片/计数，
+    挤占在结构上不可能。status 按有效状态匹配（过期 pending 只
+    进 expired 桶）；为此 pending/expired 两桶都扫原始 pending 行。
+    """
+    if owners is None:
+        owners = _owners_for(viewer)
+    approver = _principal(viewer) or None
+    # root 只放行 Space 门（approval_space_gate_visible 内），
+    # owner 子树口径不变：root 计数不吞他人单。owners=None 仅
+    # 内部无 viewer 调用才是全集。
+    raw_status = status
+    if status in ("pending", "expired"):
+        raw_status = None  # 两桶同源：原始 pending 行按有效状态分桶
+    store = store or get_workflow_store()
+    rows: List[Dict[str, Any]] = []
+    offset = 0
+    while True:
+        batch = store.list_approvals(
+            status=raw_status, owners=owners, approver=approver,
+            run_id=run_id, limit=_SCAN_BATCH, offset=offset)
+        if not batch:
+            break
+        for row in batch:
+            if not approval_space_gate_visible(row, viewer, owners):
+                continue
+            if status is not None and \
+                    approval_effective_status(row) != status:
+                continue
+            if kind is not None and str(row.get("kind") or "") != kind:
+                continue
+            rows.append(row)
+        if len(batch) < _SCAN_BATCH:
+            break
+        offset += len(batch)
+    return rows
+
+
 def pending_approval_count(
     owners: Optional[List[str]], viewer: Any = None,
 ) -> int:
-    """待批计数（F1 角标真值）：与 ``GET /v1/approvals/summary`` 同一查询口径。
+    """待批计数（F1 角标真值）：与 ``GET /v1/approvals/summary`` 同一口径。
 
-    唯一实现处：``get_workflow_store().list_approvals(status="pending",
-    owners=owners, limit=200)`` 经 Space 门过滤后的条数（计数不泄漏
-    跨 Space 单存在）。summary 端点、审批中心与 a2a 通知聚合面都只准
-    调用本函数，不许另写一份 SQL/查询口径。
+    唯一实现处：``visible_approvals(status="pending")`` 的条数——
+    owner∪approver 可见、过 Space 门、过期 pending 不计（计数不
+    泄漏跨 Space 单存在，也不被跨 Space 单挤占）。summary 端点、
+    审批中心、a2a 通知聚合与主人汇总都只准调用本函数。
     """
-    rows = get_workflow_store().list_approvals(
-        status="pending", owners=owners, limit=200
-    )
-    return len(filter_approvals_space_gate(rows, viewer, owners))
+    return len(visible_approvals(viewer, owners, status="pending"))
 
 
 def _stamp(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -327,28 +490,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     def _require_approval(approval_id: str, viewer: Any) -> Dict[str, Any]:
         approval = _store().get_approval(approval_id)
-        owners = _owners_for(viewer)
-        if approval is None or (
-            owners is not None and approval.get("owner_account_id") not in owners
-        ) or not approval_space_gate_visible(approval, viewer, owners):
+        if approval is None or not approval_visible_to(approval, viewer):
             raise HTTPException(
                 status_code=404,
                 detail={"code": "approval_not_found", "message": f"审批不存在：{approval_id}"},
             )
         return approval
 
-    def _can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
-        if _is_root(viewer):
-            return True
-        if not approval_space_gate_visible(approval, viewer):
-            return False
-        principal = _principal(viewer)
-        if not principal:
-            return False
-        approvers = approval.get("approvers") or []
-        if approvers and principal in approvers:
-            return True
-        return principal == str(approval.get("owner_account_id") or "")
+    _can_decide = approval_can_decide
 
     def _enrich(approval: Dict[str, Any]) -> Dict[str, Any]:
         item = _stamp(dict(approval))
@@ -379,14 +528,19 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.get("/summary")
     def approval_summary(viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owners = _owners_for(viewer)
-        pending_count = pending_approval_count(owners, viewer)
-        pending = filter_approvals_space_gate(
-            _store().list_approvals(status="pending", owners=owners, limit=200),
-            viewer, owners)
+        # 一次扫可见全集：pending/by_status/overdue 同源同口径，
+        # 先过滤后计数，跨 Space 单挤不掉可见单、过期单不进 pending。
+        rows = visible_approvals(viewer, owners, store=_store())
         now = time.time()
         overdue = 0
         soon = 0
-        for item in pending:
+        by_status = {status: 0 for status in APPROVAL_STATUSES}
+        for item in rows:
+            effective = approval_effective_status(item, now=now)
+            if effective in by_status:
+                by_status[effective] += 1
+            if str(item.get("status") or "") != "pending":
+                continue
             expires_at = item.get("expires_at")
             if expires_at is None:
                 continue
@@ -395,15 +549,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 overdue += 1
             elif remaining <= 300:
                 soon += 1
-        # by_status 与 pending 同过 Space 门：跨 Space 卡计数也不泄漏。
-        by_status = {
-            status: len(filter_approvals_space_gate(
-                _store().list_approvals(
-                    status=status, owners=owners, limit=1000),
-                viewer, owners))
-            for status in APPROVAL_STATUSES
-        }
-        return {"pending": pending_count, "overdue": overdue,
+        return {"pending": by_status["pending"], "overdue": overdue,
                 "due_within_5m": soon, "by_status": by_status}
 
     @router.get("")
@@ -421,18 +567,16 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             except Exception:  # noqa: BLE001 - 过期扫描失败不阻断查看
                 logger.exception("expire approvals before list failed")
         owners = _owners_for(viewer)
-        approvals = filter_approvals_space_gate(
-            _store().list_approvals(
-                status=status, owners=owners, run_id=run_id,
-                limit=limit + offset, offset=0),
-            viewer, owners)[offset:offset + limit]
+        approvals = visible_approvals(
+            viewer, owners, status=status, run_id=run_id,
+            store=_store())[offset:offset + limit]
         return {"approvals": [_enrich(item) for item in approvals]}
 
     @router.get("/{approval_id}")
     def get_approval(approval_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         approval = _require_approval(approval_id, viewer)
         item = _enrich(approval)
-        item["can_decide"] = approval["status"] == "pending" and _can_decide(approval, viewer)
+        item["can_decide"] = _can_decide(approval, viewer)
         run = _store().get_run(str(approval["run_id"]))
         if run is not None:
             item["steps"] = [_stamp(step) for step in _store().list_steps(str(run["run_id"]))]
@@ -622,14 +766,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         viewer: Any,
     ) -> Dict[str, Any]:
         approval = _require_approval(approval_id, viewer)
-        if approval["status"] in TERMINAL_APPROVAL_STATUSES:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "approval_already_decided",
-                    "message": f"该审批已是 {approval['status']}，不能重复处理",
-                },
-            )
+        # 终态/特殊 kind/过期先于审计预检 409（不留孤儿决定审计）。
+        approval_decide_precheck(approval)
         if not _can_decide(approval, viewer):
             raise HTTPException(
                 status_code=403,
@@ -719,6 +857,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "approval_already_decided",
                         "message": f"该审批已是 {approval['status']}，"
                         "不能删除或失效"},
+            )
+        if approval_is_expired(approval):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "approval_expired",
+                        "message": "该审批已超时自动失效，不能再处理"},
             )
         if str(approval.get("run_id") or ""):
             raise HTTPException(

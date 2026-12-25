@@ -22336,3 +22336,109 @@ def test_medical_imaging_dicom_viewer_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，医学影像 DICOM 查看"
         "与分割软件数据根数据目录被绕过")
+
+
+
+def test_hydrology_hydrodynamic_modelling_data_roots_rejected() -> None:
+    """291C: hydrology and hydrodynamic modelling roots.
+
+    %APPDATA%\\EPASWMM (EPA SWMM personal settings),
+    %APPDATA%\\DHI\\MIKE+ (MIKE+ user preferences and
+    background map cache), %LOCALAPPDATA%\\HEC (HEC-RAS
+    Mapper mapping settings and web map definitions) and
+    %APPDATA%\\Deltares (Deltares CoDeS/Delft3D model
+    workdir and settings) are in no exact set on any
+    face. Chosen as program, data or backup dir,
+    recursive deletion removes settings, preferences,
+    cache and model workdirs, with no recovery. Reject
+    exactly on all faces; dedicated subdirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百九十一批 C" in text, (
+            f"{face} 水文与水动力模拟软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\epaswmm",
+        "c:\\users\\u\\appdata\\roaming\\dhi\\mike+",
+        "c:\\users\\u\\appdata\\local\\hec",
+        "c:\\users\\u\\appdata\\roaming\\deltares",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root(roaming + "\\EPASWMM")
+    assert is_root(roaming + "\\DHI\\MIKE+\\")
+    assert is_root(local + "\\HEC")
+    assert is_root(roaming + "\\Deltares")
+    assert not is_root(roaming + "\\EPASWMM\\JarvisData")
+    assert not is_root(roaming + "\\DHI\\MIKE+\\JarvisData")
+    assert not is_root(local + "\\HEC\\JarvisData")
+    assert not is_root(roaming + "\\Deltares\\JarvisData")
+    assert not is_root("D:\\EPASWMM")
+    assert not is_root("D:\\DHI\\MIKE+")
+    assert not is_root("D:\\HEC")
+    assert not is_root("D:\\Deltares")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "EPASWMM"),
+        ("{userappdata}", "DHI\\MIKE+"),
+        ("{localappdata}", "HEC"),
+        ("{userappdata}", "Deltares"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺水文与水动力模拟"
+                f"软件数据根 {const} {leaf}")
+        assert "水文与水动力模拟软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA "EPASWMM"',
+        'Join-Path $env:APPDATA "DHI\\MIKE+"',
+        'Join-Path $env:LOCALAPPDATA "HEC"',
+        'Join-Path $env:APPDATA "Deltares"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺水文与水动力模拟"
+                f"软件数据根 {needle}")
+        assert "水文与水动力模拟软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百九十一批 C" in macro
+    for var, leaf in (
+            ("$R3", "EPASWMM"),
+            ("$R3", "DHI\\MIKE+"),
+            ("$R4", "HEC"),
+            ("$R3", "Deltares")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 水文与水动力模拟软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "水文与水动力模拟软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，水文与水动力模拟"
+        "软件数据根数据目录被绕过")

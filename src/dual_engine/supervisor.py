@@ -8370,9 +8370,74 @@ class SidecarSupervisor:
         that became the serving child, or already
         stands, is never duplicated beside it.
         BaseException propagates.
+
+        Held-candidate confirm (291B): that confirm
+        still judged the contained child alone --
+        first read and confirm read back to back --
+        without ever judging the held registry
+        candidates around it, so a live setsid
+        descendant registering in the contained
+        child's captured set while a later held
+        candidate was being judged by the
+        surrounding landing landed after the
+        stand's confirm had answered dead and
+        before the stand landed nowhere; on the
+        spawn finally face no clear confirm
+        follows, the spawning registry then clears,
+        and the descendant stood alive owned by
+        nobody under the clean landing (the
+        263B-290B held shape). Audit of the same
+        ring: stop prune (258B) and the status
+        orphaned list (261B) are separate surfaces
+        with their own candidates, not this stand.
+        The stand therefore takes the first verdict
+        on the contained child and every held
+        registry candidate before confirming any
+        clean one, and the confirm re-judges every
+        clean held candidate with the contained
+        child last, on the same terms: a proven
+        live late descendant registers the child
+        for the caller's kill / cleanup reaper
+        without signalling anything here and
+        without touching the serving child (the
+        serving slot never enters the stand set),
+        standing held candidates stay registered
+        in registry order for their own reap /
+        prune and never wedge the stand, a failed
+        confirm verdict is doubt and registers on
+        the 176B terms until it heals, and a dead
+        or reused-pid late entry doubts nothing,
+        so no stand wedges once the tree is truly
+        dead. Registry order is preserved, the
+        append fence re-check still lands last,
+        and a BaseException propagates with the
+        registry untouched.
         """
-        if (self._survivor_standing(child)
-                or self._survivor_standing(child)):
+        with self._lock:
+            serving = self._child
+            held = list(self._survivors)
+        candidates = [child, *(
+            candidate for candidate in held
+            if candidate is not child
+            and candidate is not serving)]
+        clean = []
+        child_standing = False
+        for candidate in candidates:
+            if self._survivor_standing(candidate):
+                if candidate is child:
+                    child_standing = True
+            else:
+                clean.append(candidate)
+        if not child_standing:
+            for candidate in (
+                    *(candidate for candidate in clean
+                      if candidate is not child),
+                    *(candidate for candidate in clean
+                      if candidate is child)):
+                if self._survivor_standing(candidate) \
+                        and candidate is child:
+                    child_standing = True
+        if child_standing:
             with self._lock:
                 if self._child is not child \
                         and child not in self._survivors:

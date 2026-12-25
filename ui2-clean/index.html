@@ -657,6 +657,7 @@ body.reduce-motion *,body.perf-reduced *{animation:none;transition:none}
 .jc-cal .fc-button-primary:not(:disabled).fc-button-active{background:var(--surface-selected);color:var(--ink)}
 .jc-cal .fc-list,.jc-cal .fc-scrollgrid{border-color:var(--line)}
 .jc-cal .fc-list-day-cushion{background:var(--panel)}
+.jc-cal .fc-list-event{cursor:pointer}.jc-cal .fc-list-event-title a,.jc-cal .fc-list-day-text,.jc-cal .fc-list-day-side-text{display:inline-flex;align-items:center;min-height:var(--ctl)}.jc-cal .fc-list-event td{padding-top:var(--sp-3);padding-bottom:var(--sp-3)}.jc-cal .fc-list-event:hover td{background:var(--surface-hover)}.jc-cal .fc-list-day-cushion{padding-top:var(--sp-3);padding-bottom:var(--sp-3)}.jc-cal .set-row .tx{flex:1 1 220px}.jc-cal .jc-inline-acts{flex:2 1 320px}.jc-cal .jc-inline-acts input{flex:1 1 160px;min-width:0}details.adv>summary{min-height:var(--ctl);display:flex;align-items:center}.jc-verify-basis>summary{min-height:var(--ctl);display:flex;align-items:center;cursor:pointer}
 .jc-cal .fc-header-toolbar{flex-wrap:wrap;gap:var(--sp-2)}
 .jc-cal .fc-toolbar-title{font-size:var(--fs-15)}
 .work-form input{flex:1;min-width:160px}.jc-card-mb{margin-bottom:var(--sp-3)}.jc-card-mt{margin-top:var(--sp-3)}.jc-wrap-flex{flex-wrap:wrap}
@@ -10752,7 +10753,7 @@ window.JarvisLivingSpace={
    +'<div class="jcL3Row"><span>显示模式</span><b id="jcL3CutName">室内剖切</b></div>'
    +'<div class="jcL3Row"><span>场景状态</span><b id="jcL3SceneState">加载中</b></div>'
    +'<div class="jcL3Row"><span>渲染性能</span><b id="jcL3Fps">-- FPS</b></div></div>'
-   +'<div class="jcL3Note">员工状态由后端真实事件驱动（演示模式如实标注）；空闲时渲染降为 1 FPS 心跳省电，移动或操作时恢复。没有模拟事件、没有随机走动。</div>'
+   +'<div class="jcL3Note">员工状态由后端真实事件驱动（未连接后端如实标注）；空闲时渲染降为 1 FPS 心跳省电，移动或操作时恢复。没有模拟事件、没有随机走动。</div>'
    +'</aside>'
    +'<nav id="jcL3Toolbar" aria-label="场景控制" style="display:none">'
    +'<button type="button" data-floor="all">全楼</button>'
@@ -10952,11 +10953,11 @@ window.JarvisLivingSpace={
  /* 入口按钮：空间页可见时显示，不改三区定版形态 */
  var btn=document.createElement("button");btn.type="button";btn.id="jcLiving3DBtn";
  btn.textContent="3D 办公室总览";
- btn.style.cssText="position:fixed;right:16px;bottom:16px;z-index:8000;display:none;border:0;border-radius:999px;padding:10px 16px;background:var(--amber-strong);color:var(--on-accent);font-weight:600;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.3)";
+ btn.style.cssText="position:fixed;right:16px;bottom:16px;z-index:8000;display:none;border:0;border-radius:999px;padding:10px 16px;min-height:44px;background:var(--amber-strong);color:var(--on-accent);font-weight:600;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.3)";
  btn.onclick=showOverview;document.body.appendChild(btn);
  setInterval(function(){
-  var vs=document.getElementById("view-space"),ps=document.getElementById("ph-space");
-  var on=(vs&&vs.classList.contains("on"))||(ps&&ps.classList.contains("on"));
+  var vs=document.getElementById("view-space"),ps=document.getElementById("ph-space"),vo=document.getElementById("view-org"),po=document.getElementById("ph-org");
+  var on=(vs&&vs.classList.contains("on"))||(ps&&ps.classList.contains("on"))||(vo&&vo.classList.contains("on"))||(po&&po.classList.contains("on"));
   btn.style.display=on?"":"none";
  },600);
 })();
