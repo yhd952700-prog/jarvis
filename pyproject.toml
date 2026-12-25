@@ -715,7 +715,7 @@ dependencies = [
 tests = [
     "fakeredis>=2.0.0",
     "lupa>=2.0",
-    "pytest-timeout>=2.3.0",
+    "pytest-timeout>=2.4.0",
     # scripts/run_tests.py --coverage 需要 pytest-cov，--parallel 需要
     # pytest-xdist：此前两者只在 [tool.uv] dev-dependencies，CI 的 test job
     # 只装 `pip install -e .[tests]`，按文档跑这两个开关会直接报错。
