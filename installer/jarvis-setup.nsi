@@ -2911,6 +2911,50 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Luxology"
     StrCpy $R0 1
   ${EndIf}
+  ; 音频插件与混音软件数据根精确同拒
+  ; （第二百九十七批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\FabFilter（Twin/Timeless/Saturn 等
+  ; 各插件 Component Presets 分段预设，
+  ; FabFilter 官方 help A 级）、
+  ; $R3\Universal Audio（UAD 偏好与 Console
+  ; Sessions 会话，Universal Audio 官方 help
+  ; A 级）、$R3\Waves Audio（Waves 插件
+  ; Preferences/Caches，Waves 官方 support
+  ; A 级）与 $R3\Valhalla DSP, LLC
+  ; （ValhallaRoom/ValhallaUberMod User
+  ; Presets 用户预设，Valhalla DSP 官方
+  ; support/FAQ A 级）本身三面零覆盖——卸载
+  ; RMDir /r 连带删预设、会话与设置，再无
+  ; 恢复。精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\FabFilter"
+  ${OrIf} ${DIR} == "$R3\Universal Audio"
+  ${OrIf} ${DIR} == "$R3\Waves Audio"
+  ${OrIf} ${DIR} == "$R3\Valhalla DSP, LLC"
+    StrCpy $R0 1
+  ${EndIf}
+  ; 母带效果与虚拟乐器软件数据根精确同拒
+  ; （第二百九十八批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\IK Multimedia（TONEX 等各产品 Settings
+  ; 设置与日志，IK Multimedia 官方
+  ; forum/support A 级）、$R3\iZotope（Ozone
+  ; Matching EQ 快照等各产品数据，iZotope 官方
+  ; support A 级）、$R3\Softube（Console 1 User
+  ; Presets 用户预设，Softube 官方 user manual
+  ; A 级）与 $R3\MeldaProduction（各插件
+  ; .presets 预设与设置/配置，MeldaProduction
+  ; 官方 documentation A 级）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删预设与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\IK Multimedia"
+  ${OrIf} ${DIR} == "$R3\iZotope"
+  ${OrIf} ${DIR} == "$R3\Softube"
+  ${OrIf} ${DIR} == "$R3\MeldaProduction"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

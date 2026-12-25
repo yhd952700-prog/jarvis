@@ -759,10 +759,27 @@ class TeamService:
         if outcome_box.get("status") != "completed":
             last_error = str(outcome_box.get("error") or "队员没有完成")
             if self._mark_final(task_id):
+                # ci-da (CI shard1 race): 草稿漏斗资格在终态落账前
+                # 定格。fail_task 一落盘，观察者即可见 failed 并可能
+                # 随即打开 AUTO flag；若资格等到 _feed 时才读 env，
+                # flag 关闭期间失败的任务会被晚归线程误产草稿
+                # (review_source_id 串到上一任务)。终态时 flag 关
+                # 则绝不喂漏斗；开则照旧在落账后喂。
+                _draft_eligible = False
+                try:
+                    from src.gateway.skill_draft_auto import auto_enabled
+                    from src.gateway.skill_draft_chain import (
+                        chain_enabled,
+                    )
+
+                    _draft_eligible = auto_enabled() and chain_enabled()
+                except Exception:  # noqa: BLE001 - 资格判定失败不产草稿
+                    _draft_eligible = False
                 _rec = _safe(store.fail_task, task_id, last_error)
                 if _rec:
                     _sync_team_task_to_ledger(_rec)
-                _feed_failure_retrospective(last_error)
+                if _draft_eligible:
+                    _feed_failure_retrospective(last_error)
             return
 
         if not self._mark_final(task_id):

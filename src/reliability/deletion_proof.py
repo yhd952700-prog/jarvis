@@ -15,6 +15,15 @@
   如留存清理单轮上限截断）或残留 > 0 时如实分档
   ``residual_unknown`` / ``residual_present``，绝不冒充删净。
 * 回执只记计数与类别，绝不记被删内容本身；审计 details 同口径。
+* 残留语义（2026-12-25 残留核查）：``irrecoverable_claim`` 只
+  覆盖残留已复核类别（``irrecoverable_claim_scope`` 明示），
+  ``retained`` 在位（工作区文件/导出备份/Space 数据等）与
+  claim 并存时 ``retained_categories`` 显式列出，绝不让读
+  claim 的消费者误读为全部数据不可恢复；残留复核必须覆盖
+  全部删除类别，缺类签发即拒、验证即败；``retained`` 只记
+  标量说明（类别/注记），嵌套内容拒绝进回执。验证重导
+  tier/claim 与残留事实比对，摘要/审计自洽但语义造假的
+  回执同样验证失败。
 * Space 门控：回执绑定 ``space_id``（账号擦除无 Space 上下文时
   绑定主体 ``principal``）；验证时调用方给出期望 Space/主体，
   不符即拒，跨 Space 回执不可冒用。
@@ -113,6 +122,30 @@ def _count_map(values: dict[str, Any], name: str,
     return out
 
 
+def _retained_map(values: Optional[Dict[str, Any]]) -> dict[str, Any]:
+    """Retained notes: scalar category notes only, never content.
+
+    A nested retained value would smuggle the deleted content
+    itself (or arbitrary structures) into the receipt, against
+    the counts-and-categories-only contract.
+    """
+    out: dict[str, Any] = {}
+    for key, value in dict(values or {}).items():
+        name = str(key).strip()
+        if not name:
+            raise ValueError("retained category name must not be empty")
+        if value is not None and not isinstance(
+                value, (str, bool, int, float)):
+            raise ValueError(
+                f"retained[{name!r}] must be a scalar note, "
+                "not nested content")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(
+                f"retained[{name!r}] must be a finite scalar note")
+        out[name] = value
+    return out
+
+
 def issue_deletion_proof(
     *,
     source: str,
@@ -126,9 +159,23 @@ def issue_deletion_proof(
 ) -> Dict[str, Any]:
     """签发删除回执并写入审计单账本；审计写失败上抛（不发假回执）。"""
     clean_counts = _count_map(counts, "counts")
+    clean_retained = _retained_map(retained)
     clean_residual = (
         None if residual is None
         else _count_map(residual, "residual", allow_none=True))
+    if clean_residual:
+        # An empty residual map measured nothing and tiers
+        # residual_unknown (honest receipt, no claim); a
+        # non-empty map that skips deleted categories is the
+        # misleading partial measurement refused here.
+        uncovered = sorted(set(clean_counts) - set(clean_residual))
+        if uncovered:
+            # Deleting memories but only re-checking
+            # conversations must not mint an irrecoverable
+            # claim over categories never measured.
+            raise ValueError(
+                "residual must cover every deleted category; "
+                f"uncovered: {uncovered}")
     verdict = _tier_verdict(clean_residual)
     tier = str(verdict["tier"])
     body: Dict[str, Any] = {
@@ -139,10 +186,13 @@ def issue_deletion_proof(
         "principal": str(principal or ""),
         "space_id": str(space_id or ""),
         "counts": clean_counts,
-        "retained": dict(retained or {}),
+        "retained": clean_retained,
+        "retained_categories": sorted(clean_retained),
         "residual": clean_residual,
         "tier": tier,
         "irrecoverable_claim": bool(verdict["irrecoverable_claim"]),
+        "irrecoverable_claim_scope": (
+            "residual_checked_categories_only"),
         "issued_at": time.time(),
     }
     body["digest"] = _digest({k: v for k, v in body.items()})
@@ -229,9 +279,25 @@ def verify_deletion_proof(
                 # no stored hash leaves the check unchecked.
                 if stored_hash and event_hash != stored_hash:
                     audit_hash_state = "mismatch"
+    residual = proof.get("residual")
+    counts = proof.get("counts")
+    uncovered = 0
+    if isinstance(residual, dict) and residual and isinstance(counts, dict):
+        uncovered = len(set(map(str, counts)) - set(map(str, residual)))
+    retained = proof.get("retained")
+    retained_present = bool(
+        isinstance(retained, dict) and retained)
     try:
         verdict = _judge("verify", {
             "schema": schema if isinstance(schema, str) else "",
+            "tier": str(proof.get("tier") or ""),
+            "irrecoverable_claim": bool(
+                proof.get("irrecoverable_claim")),
+            "residual_present": residual is not None,
+            "residual_values": (
+                [_residual_fact(v) for v in residual.values()]
+                if isinstance(residual, dict) else []),
+            "uncovered_categories": uncovered,
             "digest_match": digest_match,
             "space_checked": expected_space_id is not None,
             "space_match": (
@@ -255,6 +321,9 @@ def verify_deletion_proof(
             "proof_id": str(proof.get("proof_id") or ""),
             "tier": str(proof.get("tier") or ""),
             "irrecoverable_claim": False,
+            "irrecoverable_claim_scope": (
+                "residual_checked_categories_only"),
+            "retained_present": retained_present,
         }
     ok = bool(verdict["ok"])
     return {
@@ -267,6 +336,10 @@ def verify_deletion_proof(
         # tampered proofs (2026-12-24 closeout probe).
         "irrecoverable_claim": bool(
             ok and proof.get("irrecoverable_claim")),
+        "irrecoverable_claim_scope": str(
+            proof.get("irrecoverable_claim_scope")
+            or "residual_checked_categories_only"),
+        "retained_present": retained_present,
     }
 
 

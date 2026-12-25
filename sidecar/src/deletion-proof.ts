@@ -55,7 +55,13 @@
 // there are none). Sidecar unavailable fails closed in
 // Python: no proof is issued, verification reports
 // not-ok, and status raises instead of fabricating zero
-// counts.
+// counts. Residual-semantics fix (2026-12-25): verify also
+// re-derives the tier/claim from the residual facts and
+// refuses a proof whose stated tier/claim disagrees, or
+// whose residual map does not cover every deleted category
+// (uncovered count fact; category names never cross IPC) --
+// a digest/audit-consistent but semantically false claim
+// must not verify.
 //
 // Space guard layer + JSON dispatch are the JARVIS seam:
 // deletion-proof judgement is process-global judgement
@@ -174,6 +180,24 @@ function verifyVerdict(params: Obj): Record<string, unknown> {
   }
   const reasons: string[] = [];
   if (!boolFact(params, "digest_match")) reasons.push("digest_mismatch");
+  if (typeof params.residual_present === "boolean") {
+    const derived = tierVerdict(params);
+    if (
+      stringFact(params, "tier") !== derived.tier ||
+      boolFact(params, "irrecoverable_claim") !==
+        derived.irrecoverable_claim
+    ) {
+      reasons.push("tier_claim_mismatch");
+    }
+    const uncovered = params.uncovered_categories;
+    if (
+      typeof uncovered === "number" &&
+      Number.isInteger(uncovered) &&
+      uncovered > 0
+    ) {
+      reasons.push("residual_coverage_mismatch");
+    }
+  }
   if (boolFact(params, "space_checked") && !boolFact(params, "space_match")) {
     reasons.push("space_mismatch");
   }

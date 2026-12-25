@@ -1489,7 +1489,15 @@ def _readiness_payload_sync(
         # `checkpoint_count` is what separates "never verified" from "coverage
         # regressed". Both look identical in uncovered_events alone.
         checkpoints = cov.get("checkpoint_count")
-        incomplete = uncovered > 0 or (not rooted and not rooted_suffix)
+        # A checkpoint registration that does not bind to the events it
+        # claims (forged/future/wrong-count) is broken derived state,
+        # not tail lag: without this it classified as "pending" (the
+        # single uncovered range starts at the frontier) and ready
+        # stayed green over tampered content (residual-C probe).
+        invalid_checkpoints = cov.get("invalid_checkpoint_count") or 0
+        incomplete = (
+            uncovered > 0 or invalid_checkpoints > 0
+            or (not rooted and not rooted_suffix))
 
         # Distinguish "waiting for the next checkpoint" from "the chain broke".
         # `uncovered_ranges` is the shape of the gap, and the shape is what
@@ -1513,7 +1521,9 @@ def _readiness_payload_sync(
             except (TypeError, ValueError, IndexError):
                 tail_only = False
 
-        if not incomplete:
+        if invalid_checkpoints > 0:
+            evidence_status = "broken"
+        elif not incomplete:
             evidence_status = "verified"
         elif checkpoints is None:
             # Coverage reporter that does not publish checkpoint_count: we
@@ -1565,7 +1575,10 @@ def _readiness_payload_sync(
         )
         if store_evidence == "unavailable" or (write_failing and not write_retrying):
             audit_state = "unavailable"
-        elif store_evidence == "segmented" or evidence_status == "broken":
+        elif store_evidence in ("segmented", "evidence_gap") \
+                or evidence_status == "broken":
+            # store "evidence_gap": DB contradicts / lacks its out-of-DB
+            # retention anchor witness (retention_anchor.py).
             audit_state = "evidence_gap"
         elif (
             write_retrying
@@ -1622,6 +1635,7 @@ def _readiness_payload_sync(
             "rooted_at_genesis": rooted,
             "rooted_at_retention_floor": rooted_suffix,
             "retention_floor_seq": floor,
+            "invalid_checkpoint_count": invalid_checkpoints,
         }
         if write_failing and write_retrying:
             # Transient fault, retry in progress: degraded, not dead -- but

@@ -27644,6 +27644,119 @@ paths:
       summary: List Whatsapp Drafts
       tags:
       - connections
+  /v1/connections/whatsapp/drafts/{draft_id}/confirm:
+    post:
+      description: '确认一条 WhatsApp 待办草稿 → 正式建成小队任务。
+
+
+        此前 WhatsApp 草稿只有列表面、无确认面（只能借 Gmail 面
+
+        误确认）；与 Gmail 共用 _confirm_draft 唯一路径。'
+      operationId: confirm_whatsapp_draft_v1_connections_whatsapp_drafts__draft_id__confirm_post
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Confirm Whatsapp Draft V1 Connections Whatsapp Drafts  Draft Id  Confirm
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Confirm Whatsapp Draft
+      tags:
+      - connections
+  /v1/connections/whatsapp/drafts/{draft_id}/dismiss:
+    post:
+      description: 驳回一条 WhatsApp 待办草稿（不建任务）。
+      operationId: dismiss_whatsapp_draft_v1_connections_whatsapp_drafts__draft_id__dismiss_post
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Dismiss Whatsapp Draft V1 Connections Whatsapp Drafts  Draft Id  Dismiss
+                  Post
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Dismiss Whatsapp Draft
+      tags:
+      - connections
   /v1/connections/whatsapp/send:
     post:
       description: '给 WhatsApp 发消息（Twilio 官方 API）。

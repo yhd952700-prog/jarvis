@@ -77,14 +77,42 @@ def _store_path(path: Optional[Path] = None) -> Path:
 
 
 def _load(path: Optional[Path] = None) -> Dict[str, Any]:
+    """读账本：不存在=空账本；损坏/形状非法 fail-closed。
+
+    旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
+    历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
+    EvidenceError 且原文件保留待人工恢复，绝不冒充空账本。
+    """
+    from src.common.atomic_write import read_text_with_retry
+
     target = _store_path(path)
     try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except Exception:
+        text = read_text_with_retry(target)
+    except FileNotFoundError:
         return {"runs": []}
-    if not isinstance(raw, dict) or not isinstance(raw.get("runs"), list):
-        return {"runs": []}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise EvidenceError(
+            f"证据链账本不可读（{type(exc).__name__}），已停止操作，"
+            "原文件保留。") from exc
+    try:
+        raw = json.loads(text)
+    except ValueError as exc:
+        raise EvidenceError(
+            "证据链账本已损坏（JSON 无法解析），已停止操作，"
+            "原文件保留待恢复。") from exc
+    if not isinstance(raw, dict):
+        raise EvidenceError("证据链账本已损坏（根节点不是对象），原文件保留。")
+    if not isinstance(raw.setdefault("runs", []), list):
+        raise EvidenceError("证据链账本已损坏（runs 形状非法），原文件保留。")
     return raw
+
+
+def _txn(path=None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/_save 须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _store_path(path), lock=_LOCK, description="证据链账本")
 
 
 def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
@@ -312,7 +340,7 @@ def record_run(*, space_id: str, question: str,
         "created_at": now,
         "checked_at": now,
     }
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         state["runs"].append(run)
         _save(state, path)
@@ -487,6 +515,10 @@ def search_crossref(query: str, limit: int = 5,
 # ---------------------------------------------------------------- 深读
 class _GuardedRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # https 跳 http 静默降级丢 TLS 完整性，证据原文不得这样抓。
+        if (urllib.parse.urlsplit(req.full_url).scheme == "https"
+                and urllib.parse.urlsplit(newurl).scheme == "http"):
+            raise EvidenceError("来源链接重定向从 https 降级到 http，已拒绝抓取")
         _assert_fetchable(newurl)
         return super().redirect_request(req, fp, code, msg, headers,
                                         newurl)

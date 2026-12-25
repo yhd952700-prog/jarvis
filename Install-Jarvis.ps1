@@ -3003,7 +3003,53 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Maxon" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\3dsMax" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Reallusion" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Luxology" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Luxology" }),
+  # 音频插件与混音软件数据根精确同拒
+  # （第二百九十七批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：296C 拒3D动画
+  # 与影视制作软件数据根，但音频插件与混音软件
+  # 数据根 %APPDATA%\FabFilter（Twin/Timeless/
+  # Saturn 等各插件 Component Presets 分段
+  # 预设，FabFilter 官方 help A 级）、
+  # %APPDATA%\Universal Audio（UAD 偏好与
+  # Console Sessions 会话，Universal Audio
+  # 官方 help A 级）、%APPDATA%\Waves Audio
+  # （Waves 插件 Preferences/Caches，Waves
+  # 官方 support A 级）与
+  # %APPDATA%\Valhalla DSP, LLC（ValhallaRoom/
+  # ValhallaUberMod User Presets 用户预设，
+  # Valhalla DSP 官方 support/FAQ A 级）本身
+  # 三面零覆盖——选作程序/数据/备份目录，卸载
+  # 递归删连带删预设、会话与设置，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （FabFilter\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FabFilter" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Universal Audio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Waves Audio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Valhalla DSP, LLC" }),
+  # 母带效果与虚拟乐器软件数据根精确同拒
+  # （第二百九十八批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：297C 拒音频插件
+  # 与混音软件数据根，但母带效果与虚拟乐器软件
+  # 数据根 %APPDATA%\IK Multimedia（TONEX 等各
+  # 产品 Settings 设置与日志，IK Multimedia
+  # 官方 forum/support A 级）、
+  # %APPDATA%\iZotope（Ozone Matching EQ 快照等
+  # 各产品数据，iZotope 官方 support A 级）、
+  # %APPDATA%\Softube（Console 1 User Presets
+  # 用户预设，Softube 官方 user manual A 级）与
+  # %APPDATA%\MeldaProduction（各插件 .presets
+  # 预设与设置/配置，MeldaProduction 官方
+  # documentation A 级）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删预设与
+  # 设置，再无恢复。精确相等即拒；专用子目录
+  # （IK Multimedia\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IK Multimedia" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "iZotope" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Softube" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MeldaProduction" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6054,7 +6100,53 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Maxon" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\3dsMax" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Reallusion" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Luxology" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Luxology" }),
+  # 音频插件与混音软件数据根精确同拒
+  # （第二百九十七批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：296C 拒3D动画
+  # 与影视制作软件数据根，但音频插件与混音软件
+  # 数据根 %APPDATA%\FabFilter（Twin/Timeless/
+  # Saturn 等各插件 Component Presets 分段
+  # 预设，FabFilter 官方 help A 级）、
+  # %APPDATA%\Universal Audio（UAD 偏好与
+  # Console Sessions 会话，Universal Audio
+  # 官方 help A 级）、%APPDATA%\Waves Audio
+  # （Waves 插件 Preferences/Caches，Waves
+  # 官方 support A 级）与
+  # %APPDATA%\Valhalla DSP, LLC（ValhallaRoom/
+  # ValhallaUberMod User Presets 用户预设，
+  # Valhalla DSP 官方 support/FAQ A 级）本身
+  # 三面零覆盖——选作程序/数据/备份目录，卸载
+  # 递归删连带删预设、会话与设置，再无恢复。
+  # 精确相等即拒；专用子目录
+  # （FabFilter\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "FabFilter" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Universal Audio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Waves Audio" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Valhalla DSP, LLC" }),
+  # 母带效果与虚拟乐器软件数据根精确同拒
+  # （第二百九十八批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：297C 拒音频插件
+  # 与混音软件数据根，但母带效果与虚拟乐器软件
+  # 数据根 %APPDATA%\IK Multimedia（TONEX 等各
+  # 产品 Settings 设置与日志，IK Multimedia
+  # 官方 forum/support A 级）、
+  # %APPDATA%\iZotope（Ozone Matching EQ 快照等
+  # 各产品数据，iZotope 官方 support A 级）、
+  # %APPDATA%\Softube（Console 1 User Presets
+  # 用户预设，Softube 官方 user manual A 级）与
+  # %APPDATA%\MeldaProduction（各插件 .presets
+  # 预设与设置/配置，MeldaProduction 官方
+  # documentation A 级）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删预设与
+  # 设置，再无恢复。精确相等即拒；专用子目录
+  # （IK Multimedia\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "IK Multimedia" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "iZotope" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Softube" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MeldaProduction" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

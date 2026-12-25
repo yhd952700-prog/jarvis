@@ -41,12 +41,15 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("jarvis.opportunity_radar")
+
+_lock = threading.Lock()
 
 SIGNAL_KINDS = ("price", "inventory", "file", "schedule", "task")
 _SERIES_KINDS = ("price", "inventory")
@@ -69,17 +72,45 @@ def _store_path(path: Optional[Path] = None) -> Path:
 
 
 def _load(path: Optional[Path] = None) -> Dict[str, Any]:
+    """读账本：不存在=空账本；损坏/形状非法 fail-closed。
+
+    旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
+    历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
+    RadarError 且原文件保留待人工恢复，绝不冒充空账本。
+    """
+    from src.common.atomic_write import read_text_with_retry
+
     target = _store_path(path)
     try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-    except Exception:
+        text = read_text_with_retry(target)
+    except FileNotFoundError:
         return {"signals": [], "findings": [], "last_scan_at": None}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise RadarError(
+            f"雷达账本不可读（{type(exc).__name__}），已停止操作，"
+            "原文件保留。") from exc
+    try:
+        raw = json.loads(text)
+    except ValueError as exc:
+        raise RadarError(
+            "雷达账本已损坏（JSON 无法解析），已停止操作，"
+            "原文件保留待恢复。") from exc
     if not isinstance(raw, dict):
-        return {"signals": [], "findings": [], "last_scan_at": None}
-    raw.setdefault("signals", [])
-    raw.setdefault("findings", [])
+        raise RadarError("雷达账本已损坏（根节点不是对象），原文件保留。")
+    if not isinstance(raw.setdefault("signals", []), list):
+        raise RadarError("雷达账本已损坏（signals 形状非法），原文件保留。")
+    if not isinstance(raw.setdefault("findings", []), list):
+        raise RadarError("雷达账本已损坏（findings 形状非法），原文件保留。")
     raw.setdefault("last_scan_at", None)
     return raw
+
+
+def _txn(path=None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/_save 须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _store_path(path), lock=_lock, description="雷达账本")
 
 
 def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
@@ -347,9 +378,10 @@ def ingest_signal(
     elif kind_match == 2:
         signal["file_path"] = target
         signal["fingerprint"] = _fingerprint(target, space, hasher)
-    state = _load(path)
-    state["signals"].append(signal)
-    _save(state, path)
+    with _txn(path):
+        state = _load(path)
+        state["signals"].append(signal)
+        _save(state, path)
     return signal
 
 
@@ -690,8 +722,22 @@ async def scan_once(
                 signal, "error", f"信号判定失败：{type(exc).__name__}",
                 "已备方案：先修数据源/判定面，雷达不编造结论。"))
     findings.extend(goal_findings(goal_report or []))
-    known = {f.get("id") for f in state["findings"]}
-    fresh = [f for f in findings if f["id"] not in known]
+    # 判定/监听在锁外（慢 IO 不占跨进程写锁）；落账在写事务内
+    # 重读最新账本再合并：并发进程新加的信号/发现不被本轮快照
+    # 整份覆盖，去重按最新账本重算，指纹推进按信号 id 回填。
+    fingerprints = {s.get("id"): s.get("fingerprint")
+                    for s in state["signals"]
+                    if s.get("kind") == "file"}
+    with _txn(path):
+        state = _load(path)
+        known = {f.get("id") for f in state["findings"]}
+        fresh = [f for f in findings if f["id"] not in known]
+        for signal in state["signals"]:
+            if signal.get("id") in fingerprints:
+                signal["fingerprint"] = fingerprints[signal.get("id")]
+        state["findings"].extend(fresh)
+        state["last_scan_at"] = time.time()
+        _save(state, path)
     for finding in fresh:
         if finding["verdict"] in ("opportunity", "risk", "watch"):
             try:
@@ -702,9 +748,6 @@ async def scan_once(
             "finding_id": finding["id"], "kind": finding["kind"],
             "space_id": finding["space_id"],
             "requires_approval": finding["requires_approval"]})
-    state["findings"].extend(fresh)
-    state["last_scan_at"] = time.time()
-    _save(state, path)
     return {
         "signals": len(state["signals"]),
         "findings": findings,

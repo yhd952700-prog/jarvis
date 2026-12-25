@@ -438,8 +438,8 @@ def test_seed_local_jobs_twice_each_interval_chain_stays_one(tmp_path, monkeypat
     # 跑，跨 slot 会播新行，不在本任务范围）。
     clock.advance(100)
     second = seed_local_jobs(sched)
-    # 核心8(心跳/备份/清理/邮件/例程触发/巡检/记忆睡眠/成本异常) + 系统作业×3，id 全部稳定。
-    assert len(first) == 11
+    # 核心9(心跳/备份/清理/邮件/例程触发/巡检/记忆睡眠/成本异常/残留观察) + 系统作业×3，id 全部稳定。
+    assert len(first) == 12
     assert second == first
     for job_name in (
         "jarvis.local.heartbeat",

@@ -130,6 +130,14 @@ def _num_value(fact: dict[str, Any] | None) -> float | None:
     return float(fact.get("value") or 0.0)
 
 
+def _txn(path: str | None = None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/落盘须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _state_path(path), lock=_LOCK, description="路由质量账本")
+
+
 def record_outcome(
     grade: str,
     *,
@@ -139,7 +147,7 @@ def record_outcome(
     path: str | None = None,
 ) -> dict[str, Any]:
     """记一轮路由结果。escalated（轻档被迫升档）按轻档失败计。"""
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         verdict = _quality_call("record", {
             "grade_is_light": grade == "light",

@@ -686,7 +686,9 @@ console.log(JSON.stringify({ calls, gs, hb, dl, v1, v2, v3 }));
     hb = data["hb"]
     assert hb["cpuPercent"] == 12.4 and hb["memoryPercent"] is None
     assert hb["gatewayStatus"] == "ok" and hb["gatewayPort"] == 8993
-    assert data["dl"]["url"].endswith("/releases/latest")
+    # ci-da: 同 client_split，公开仓 jarvis releases 列表页（无 /latest）。
+    assert data["dl"]["url"] == \
+        "https://github.com/yhd952700-prog/jarvis/releases"
     assert data["v1"] == data["v2"] == data["v3"] == "validation_error"
 
 

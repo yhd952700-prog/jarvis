@@ -15,7 +15,10 @@
   记、拉取时守卫兜底），字面私网地址登记即拒。模型服务的本地推理
   回环端口豁免不适用于 RSS：localhost/回环字面量任何端口、任何
   重定向跳一律拒（2026-12-24 closeout 收窄）。
-* 账本：单一 ``rss-monitor.json``（atomic_write_json 原子落盘）；
+* 账本：单一 ``rss-monitor.json``（atomic_write_json 原子落盘，
+  整段 read-modify-write 在跨进程文件锁内
+  ``json_ledger_write_txn``，多进程并发不丢更新；拉取网络
+  IO 恒在锁外，锁内重读重核）；
   账本损坏/形状非法 fail-closed 抛错且原文件保留，绝不吞成空账本
   后被下一次写入覆盖。订阅与条目必带 ``space_id``；条目去重键
   v2 域分离（guid 按订阅源作用域、链接跨源去重、旧键仍识别），
@@ -27,6 +30,22 @@
   ``http_error`` / ``network_error`` / ``parse_error`` /
   ``ssrf_blocked``，逐源落 ``last_status`` 与连续失败计数，
   绝不把失败冒充成功或空 feed。
+* 订阅判定：订阅 CRUD 判定唯一权威是 TS 核心
+  ``sidecar/src/rss-subscription-judgement.ts``（双引擎 297A
+  真移植，判定形态 Paperclip MIT validators，IPC
+  ``rss.subscription``）：Space 必填门、add 名称/间隔/enabled
+  门与 80 截断、每 Space 200 上限、id 碰撞、list 按 Space
+  选取、find 首命中、update 字段门与改 URL 清校验器、delete
+  同 Space 同源级联选取。此前 Python 判定已删，本模块只做
+  旧序探针适配，typed facts 进 IPC（等值/真值布尔、文本
+  长度、钳制间隔值），space/name/url/id 原文不进 IPC 本地
+  回填；SSRF 字面地址校验（validate_feed_url）/feedparser
+  解析/net_guard/账本 IO/锁/时钟/uuid/审计留 Python。核心
+  不可用上抛 fail-closed，绝不本地编造判定。收窄登记：
+  网关有界 plain str/int/bool 输入与 JSON 形账本行。怪癖
+  保：名称门先于 URL 门先于间隔门、上限只数同 Space 且在
+  新行构建后查、改 URL 才清 etag/last_modified、delete 不
+  连带他 Space 同 id 行、find 无 Space 时任意 Space 命中。
 """
 from __future__ import annotations
 
@@ -87,6 +106,50 @@ class FetchResult:
     truncated: bool = False
 
 
+def _sub_judge(envelope: str, params: dict[str, Any],
+               errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.rss_subscription_judgement import judge
+
+    verdict = judge("rss_subscription", envelope, params)
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"rss subscription probe {source} failed "
+            "without a captured error")
+    return verdict
+
+
+def _interval_fact(value: Any,
+                   errors: dict[str, BaseException]) -> dict[str, Any]:
+    """Probe the legacy int() conversion; only the
+    clamped value fact crosses IPC (exact in range)."""
+    try:
+        interval = int(value)
+    except (TypeError, ValueError):
+        errors["interval_probe"] = RssError("拉取间隔必须是秒数")
+        return {"interval_error": True, "interval_value": 0}
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["interval_probe"] = exc
+        return {"interval_error": True, "interval_value": 0}
+    clamped = max(MIN_INTERVAL_SECONDS - 1,
+                  min(interval, MAX_INTERVAL_SECONDS + 1))
+    return {"interval_error": False, "interval_value": clamped}
+
+
+def _url_fact(url: Any,
+              errors: dict[str, BaseException]) -> tuple:
+    """Run the SSRF literal-address check in legacy
+    order (stays Python); capture its refusal for
+    the TS gate ordering."""
+    try:
+        return validate_feed_url(url), False
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["url_probe"] = exc
+        return "", True
+
+
 def _store_path(path: Optional[Path] = None) -> Path:
     if path is not None:
         return Path(path)
@@ -114,16 +177,18 @@ def _safe_int(value: Any) -> Optional[int]:
         return None
 
 
-def _load(path: Optional[Path] = None) -> Dict[str, Any]:
+def _load(path: Optional[Path] = None) -> dict[str, Any]:
     """读账本：文件不存在=空账本；损坏/形状非法 fail-closed。
 
     旧实现把一切异常吞成空账本，下一次写入即覆盖损坏文件，
     订阅与条目静默全丢。现在抛 RssError 且原文件原样保留，
     待人工恢复；绝不冒充空账本继续运行。
     """
+    from src.common.atomic_write import read_text_with_retry
+
     target = _store_path(path)
     try:
-        text = target.read_text(encoding="utf-8")
+        text = read_text_with_retry(target)
     except FileNotFoundError:
         return {"subscriptions": [], "entries": [], "seen_keys": []}
     except (OSError, UnicodeDecodeError) as exc:
@@ -147,18 +212,26 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
     return raw
 
 
-def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
+def _txn(path: Optional[Path] = None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/_save 须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _store_path(path), lock=_LOCK, description="RSS 账本")
+
+
+def _save(state: dict[str, Any], path: Optional[Path] = None) -> None:
     from src.common.atomic_write import atomic_write_json
 
     # 每 Space 条目封顶，防账本无限膨胀；按 fetched_at（同批以
     # published_at 次序）留最新。被淘汰条目留墓碑键（seen_keys），
     # 否则下轮重拉会被当新条目重复入账+重复提醒（churn）。
-    seen: List[Dict[str, Any]] = list(state.setdefault("seen_keys", []))
+    seen: list[dict[str, Any]] = list(state.setdefault("seen_keys", []))
     seen_known = {(str(r.get("space_id")), r.get("key")) for r in seen}
-    by_space: Dict[str, List[Dict[str, Any]]] = {}
+    by_space: dict[str, list[dict[str, Any]]] = {}
     for entry in state["entries"]:
         by_space.setdefault(str(entry.get("space_id")), []).append(entry)
-    kept: List[Dict[str, Any]] = []
+    kept: list[dict[str, Any]] = []
     for space, rows in by_space.items():
         rows.sort(key=lambda e: (_safe_float(e.get("fetched_at")),
                                  _safe_float(e.get("published_at"))))
@@ -178,7 +251,7 @@ def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
                     str(entry.get("space_id")), str(entry.get("link") or "")),
             })
     state["entries"] = kept
-    seen_by_space: Dict[str, List[Dict[str, Any]]] = {}
+    seen_by_space: dict[str, list[dict[str, Any]]] = {}
     for row in seen:
         seen_by_space.setdefault(str(row.get("space_id")), []).append(row)
     state["seen_keys"] = [
@@ -188,8 +261,20 @@ def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
 
 
 def _require_space(space_id: Any) -> str:
-    space = str(space_id or "").strip()
-    if not space:
+    errors: dict[str, BaseException] = {}
+    space = ""
+    try:
+        space = str(space_id or "").strip()
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["space_probe"] = exc
+    from src.dual_engine.rss_subscription_judgement import GLOBAL_SPACE
+
+    verdict = _sub_judge(
+        space or GLOBAL_SPACE,
+        {"phase": "space", "space_empty": not space,
+         "error_source": "space_probe" if errors else None},
+        errors)
+    if verdict.get("action") == "refuse_space":
         raise RssError("订阅必须带 space_id（Space 隔离，fail-closed）")
     return space
 
@@ -257,33 +342,49 @@ def validate_feed_url(url: Any) -> str:
 
 
 def _validate_interval(value: Any) -> int:
-    try:
-        interval = int(value)
-    except (TypeError, ValueError):
-        raise RssError("拉取间隔必须是秒数") from None
-    if interval < MIN_INTERVAL_SECONDS or interval > MAX_INTERVAL_SECONDS:
+    errors: dict[str, BaseException] = {}
+    fact = _interval_fact(value, errors)
+    from src.dual_engine.rss_subscription_judgement import GLOBAL_SPACE
+
+    verdict = _sub_judge(
+        GLOBAL_SPACE, {"phase": "interval", **fact}, errors)
+    if verdict.get("action") == "refuse_interval_range":
         raise RssError(
-            f"拉取间隔须在 {MIN_INTERVAL_SECONDS}–{MAX_INTERVAL_SECONDS} 秒之间")
-    return interval
+            f"拉取间隔须在 {MIN_INTERVAL_SECONDS}–"
+            f"{MAX_INTERVAL_SECONDS} 秒之间")
+    return int(verdict["interval"])
 
 
 def add_subscription(*, space_id: str, name: str, url: str,
                      interval_seconds: int = DEFAULT_INTERVAL_SECONDS,
                      enabled: bool = True,
-                     path: Optional[Path] = None) -> Dict[str, Any]:
+                     path: Optional[Path] = None) -> dict[str, Any]:
     space = _require_space(space_id)
-    name = " ".join(str(name or "").split())
-    if not name:
+    errors: dict[str, BaseException] = {}
+    cleaned_name = " ".join(str(name or "").split())
+    clean_url, url_error = _url_fact(url, errors)
+    fact = _interval_fact(interval_seconds, errors)
+    verdict = _sub_judge(space, {
+        "phase": "add_gate",
+        "name_empty": not cleaned_name,
+        "name_length": len(cleaned_name),
+        "url_error": url_error,
+        **fact,
+        "enabled": bool(enabled),
+    }, errors)
+    if verdict.get("action") == "refuse_name":
         raise RssError("订阅源必须有名称")
-    clean_url = validate_feed_url(url)
-    interval = _validate_interval(interval_seconds)
+    if verdict.get("action") == "refuse_interval_range":
+        raise RssError(
+            f"拉取间隔须在 {MIN_INTERVAL_SECONDS}–"
+            f"{MAX_INTERVAL_SECONDS} 秒之间")
     sub = {
         "id": uuid.uuid4().hex[:16],
         "space_id": space,
-        "name": name[:80],
+        "name": cleaned_name[:int(verdict["name_keep"])],
         "url": clean_url,
-        "interval_seconds": interval,
-        "enabled": bool(enabled),
+        "interval_seconds": int(verdict["interval"]),
+        "enabled": bool(verdict["enabled"]),
         "created_at": time.time(),
         "last_fetch_at": None,
         "last_status": None,
@@ -292,16 +393,23 @@ def add_subscription(*, space_id: str, name: str, url: str,
         "etag": None,
         "last_modified": None,
     }
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         existing = state["subscriptions"]
-        if sum(1 for s in existing
-               if s.get("space_id") == space) \
-                >= _MAX_SUBSCRIPTIONS_PER_SPACE:
+        cap = _sub_judge(space, {
+            "phase": "add_cap",
+            "space_eq": [bool(s.get("space_id") == space)
+                         for s in existing],
+        }, {})
+        if cap.get("action") == "refuse_cap":
             raise RssError(
                 f"该 Space 订阅源已达上限 "
                 f"{_MAX_SUBSCRIPTIONS_PER_SPACE} 个，请先删除不再需要的源。")
-        while any(s.get("id") == sub["id"] for s in existing):
+        while _sub_judge(space, {
+                "phase": "id_collision",
+                "matches": [bool(s.get("id") == sub["id"])
+                            for s in existing],
+        }, {}).get("collision"):
             sub["id"] = uuid.uuid4().hex[:16]
         existing.append(sub)
         _save(state, path)
@@ -311,20 +419,32 @@ def add_subscription(*, space_id: str, name: str, url: str,
 
 
 def list_subscriptions(*, space_id: str,
-                       path: Optional[Path] = None) -> List[Dict[str, Any]]:
+                       path: Optional[Path] = None) -> list[dict[str, Any]]:
     space = _require_space(space_id)
     state = _load(path)
-    return [dict(s) for s in state["subscriptions"]
-            if s.get("space_id") == space]
+    rows = state["subscriptions"]
+    verdict = _sub_judge(space, {
+        "phase": "list",
+        "space_eq": [bool(s.get("space_id") == space) for s in rows],
+    }, {})
+    return [dict(rows[index]) for index in verdict["indices"]]
 
 
-def _find_sub(state: Dict[str, Any], sub_id: str,
-              space_id: Optional[str]) -> Dict[str, Any]:
-    for sub in state["subscriptions"]:
-        if sub.get("id") == sub_id and (
-                space_id is None or sub.get("space_id") == space_id):
-            return sub
-    raise RssError("订阅源不存在")
+def _find_sub(state: dict[str, Any], sub_id: str,
+              space_id: Optional[str]) -> dict[str, Any]:
+    rows = state["subscriptions"]
+    from src.dual_engine.rss_subscription_judgement import envelope_space_id
+
+    verdict = _sub_judge(envelope_space_id(space_id), {
+        "phase": "find",
+        "space_present": space_id is not None,
+        "id_eq": [bool(s.get("id") == sub_id) for s in rows],
+        "space_eq": [bool(s.get("space_id") == space_id)
+                     for s in rows],
+    }, {})
+    if verdict.get("action") == "refuse_missing":
+        raise RssError("订阅源不存在")
+    return rows[int(verdict["index"])]
 
 
 def update_subscription(sub_id: str, *, space_id: str,
@@ -332,51 +452,91 @@ def update_subscription(sub_id: str, *, space_id: str,
                         name: Optional[str] = None,
                         url: Optional[str] = None,
                         interval_seconds: Optional[int] = None,
-                        enabled: Optional[bool] = None) -> Dict[str, Any]:
+                        enabled: Optional[bool] = None) -> dict[str, Any]:
     space = _require_space(space_id)
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         sub = _find_sub(state, sub_id, space)
-        if name is not None:
-            cleaned = " ".join(str(name).split())
-            if not cleaned:
-                raise RssError("订阅源必须有名称")
-            sub["name"] = cleaned[:80]
+        errors: dict[str, BaseException] = {}
+        cleaned_name = (
+            " ".join(str(name).split()) if name is not None else "")
+        clean_url, url_error = (
+            _url_fact(url, errors) if url is not None else ("", False))
+        fact = (
+            _interval_fact(interval_seconds, errors)
+            if interval_seconds is not None
+            else {"interval_error": False, "interval_value": 0})
+        verdict = _sub_judge(space, {
+            "phase": "update_gate",
+            "name_present": name is not None,
+            "name_empty": not cleaned_name,
+            "name_length": len(cleaned_name),
+            "url_present": url is not None,
+            "url_error": url_error,
+            "interval_present": interval_seconds is not None,
+            **fact,
+            "enabled_present": enabled is not None,
+            "enabled": bool(enabled) if enabled is not None else False,
+        }, errors)
+        if verdict.get("action") == "refuse_name":
+            raise RssError("订阅源必须有名称")
+        if verdict.get("action") == "refuse_interval_range":
+            raise RssError(
+                f"拉取间隔须在 {MIN_INTERVAL_SECONDS}–"
+                f"{MAX_INTERVAL_SECONDS} 秒之间")
+        if verdict.get("name_keep") is not None:
+            sub["name"] = cleaned_name[:int(verdict["name_keep"])]
         if url is not None:
-            sub["url"] = validate_feed_url(url)
-            sub["etag"] = None
-            sub["last_modified"] = None
-        if interval_seconds is not None:
-            sub["interval_seconds"] = _validate_interval(interval_seconds)
-        if enabled is not None:
-            sub["enabled"] = bool(enabled)
+            sub["url"] = clean_url
+            if verdict.get("clear_validators"):
+                sub["etag"] = None
+                sub["last_modified"] = None
+        if verdict.get("interval") is not None:
+            sub["interval_seconds"] = int(verdict["interval"])
+        if verdict.get("enabled") is not None:
+            sub["enabled"] = bool(verdict["enabled"])
         _save(state, path)
         return dict(sub)
 
 
 def delete_subscription(sub_id: str, *, space_id: str,
-                        path: Optional[Path] = None) -> Dict[str, Any]:
+                        path: Optional[Path] = None) -> dict[str, Any]:
     space = _require_space(space_id)
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
-        sub = _find_sub(state, sub_id, space)
-        state["subscriptions"] = [
-            s for s in state["subscriptions"]
-            if not (s.get("id") == sub_id
-                    and s.get("space_id") == space)]
+        subs = state["subscriptions"]
+        entries = state["entries"]
+        seen = state.get("seen_keys", [])
+        verdict = _sub_judge(space, {
+            "phase": "delete",
+            "sub_id_eq": [bool(s.get("id") == sub_id) for s in subs],
+            "sub_space_eq": [bool(s.get("space_id") == space)
+                             for s in subs],
+            "entry_id_eq": [
+                bool(e.get("subscription_id") == sub_id)
+                for e in entries],
+            "entry_space_eq": [bool(e.get("space_id") == space)
+                               for e in entries],
+            "seen_id_eq": [
+                bool(r.get("subscription_id") == sub_id)
+                for r in seen],
+            "seen_space_eq": [bool(r.get("space_id") == space)
+                              for r in seen],
+        }, {})
+        if verdict.get("action") == "refuse_missing":
+            raise RssError("订阅源不存在")
+        found_id = subs[int(verdict["index"])]["id"]
         # 条目/墓碑只删本 Space 本源的，绝不连带他 Space 同 id 行
+        state["subscriptions"] = [
+            subs[index] for index in verdict["keep_subscriptions"]]
         state["entries"] = [
-            e for e in state["entries"]
-            if not (e.get("subscription_id") == sub_id
-                    and e.get("space_id") == space)]
+            entries[index] for index in verdict["keep_entries"]]
         state["seen_keys"] = [
-            r for r in state.get("seen_keys", [])
-            if not (r.get("subscription_id") == sub_id
-                    and r.get("space_id") == space)]
+            seen[index] for index in verdict["keep_seen"]]
         _save(state, path)
     _audit("rss.subscription.delete", "ok",
            {"subscription_id": sub_id, "space_id": space})
-    return {"id": sub["id"], "deleted": True}
+    return {"id": found_id, "deleted": True}
 
 
 # ---------------------------------------------------------------------------
@@ -567,10 +727,15 @@ class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
     """重定向逐跳复检，防 302 跳私网（同 web_research 口径）。
 
     跨主机跳剥条件 GET 头：ETag/Last-Modified 是原源的校验器，
-    不得随重定向泄给第三方主机。
+    不得随重定向泄给第三方主机。https 跳 http 一律拒：订阅源是
+    https 时静默降级等于丢 TLS 完整性（初始 http 订阅是用户
+    自己的选择，不在此列）。
     """
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if (urlparse(req.full_url).scheme == "https"
+                and urlparse(newurl).scheme == "http"):
+            raise RssBlocked("订阅源重定向从 https 降级到 http，已拒绝。")
         _guard(newurl)
         new_req = super().redirect_request(
             req, fp, code, msg, headers, newurl)
@@ -832,7 +997,7 @@ def fetch_subscription(sub_id: str, *, space_id: Optional[str] = None,
                for k, v in (fetched.headers or {}).items()}
     if fetched.status == 304:
         result["status"] = "not_modified"
-        with _LOCK:
+        with _txn(path):
             state = _load(path)
             sub = _find_sub(state, sub_id, snap_space)
             if sub.get("url") != snap_url:
@@ -867,7 +1032,7 @@ def fetch_subscription(sub_id: str, *, space_id: Optional[str] = None,
     except RssError as exc:
         return _record_failure(state, sub_id, path, ts, result,
                                "parse_error", str(exc), snapshot)
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         sub = _find_sub(state, sub_id, snap_space)
         if sub.get("url") != snap_url:
@@ -940,7 +1105,7 @@ def _record_failure(state: Dict[str, Any], sub_id: str,
                     error: str,
                     snapshot: Optional[Dict[str, Any]] = None,
                     ) -> Dict[str, Any]:
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         snap_space = (snapshot or {}).get("space_id")
         try:

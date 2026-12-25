@@ -32,10 +32,12 @@
 
 DNS rebinding（TOCTOU）
 ----------------------
-校验通过后，解析结果会按线程固定下来；同一线程里 SDK 建连时再次调用
-``socket.getaddrinfo`` 只会拿到已经校验过的地址，而不是重新查询 DNS。这样
-"校验时公网、建连时私网"的切换窗口被消掉。异常消息保持中性中文，不携带
-上游响应体或解析到的内网 IP。
+校验通过后，解析结果会按线程固定下来（TTL 见 ``_PIN_TTL_SECONDS``）；
+同一线程里 SDK 建连时再次调用 ``socket.getaddrinfo`` 只会拿到已经校验过
+的地址，而不是重新查询 DNS。这样"校验时公网、建连时私网"的切换窗口被
+消掉。pin 过期后下一次校验重新解析并按本次策略复检，长驻线程池不会
+拿着陈旧解析永远放行。异常消息保持中性中文，不携带上游响应体或解析
+到的内网 IP。
 """
 from __future__ import annotations
 
@@ -45,6 +47,7 @@ import logging
 import os
 import socket
 import threading
+import time
 from datetime import date, datetime
 from pathlib import Path
 from typing import Collection, Dict, List, Optional, Set, Tuple
@@ -461,8 +464,15 @@ def request_uses_proxy(
 
     * 显式代理 → 走代理（回环与本机地址除外，代理绕过它们没有意义）；
     * 否则读环境代理（``urllib.request.getproxies()``，与 ``web_research`` 同款
-      先例）：有对应 scheme 的代理且主机不在 bypass 清单里 → 走代理；
+      先例）：有**对应 scheme** 的代理且主机不在 bypass 清单里 → 走代理。
+      不做跨 scheme 回退：urllib ``ProxyHandler`` 与 httpx ``trust_env``
+      都只按 scheme 取代理，只有 ``HTTP_PROXY`` 时 https 请求实际直连，
+      判成走代理会把 SSRF 的 DNS 层整层跳过。``ALL_PROXY`` 同理不计
+      （urllib 不用它；httpx 调用方至多多做一次 DNS 校验，fail-closed）；
     * 否则 → 不走代理。判断不出（配置含糊）时调用方应按不走代理处理。
+
+    ``NO_PROXY`` 按最宽口径判绕过（见 :func:`_no_proxy_bypasses`）：
+    任一客户端（urllib/httpx）会绕过的写法都算绕过，宁可多做 DNS 校验。
     """
     try:
         parsed = urlparse((url or "").strip())
@@ -482,16 +492,56 @@ def request_uses_proxy(
         import urllib.request
 
         proxies = urllib.request.getproxies()
-        proxy = proxies.get(scheme) or proxies.get("https" if scheme == "http" else "http")
-        if not proxy:
+        if not proxies.get(scheme):
             return False
-        return not urllib.request.proxy_bypass_environment(host)
+        return not _no_proxy_bypasses(host, proxies.get("no") or "")
     except Exception:  # noqa: BLE001 - 代理判断本身异常按不走代理处理
         return False
 
 
+def _no_proxy_bypasses(host: str, no_proxy: str) -> bool:
+    """``NO_PROXY`` 是否让任一在用客户端对 ``host`` 绕过代理。
+
+    urllib ``proxy_bypass_environment`` 只认后缀/整串 ``*``；httpx 还认
+    列表中的 ``*``、``*.example.com`` 通配与 ``example.com:443`` 带端口
+    条目（urllib 在请求主机带非默认端口时也认带端口条目）。两套口径
+    取并集：条目主机部分（剥端口/通配/前导点）与 ``host`` 相同或为其
+    后缀即算绕过——端口是否与本次请求一致不细究，fail-closed。
+    """
+    normalized = _normalize_host(host)
+    for raw in (no_proxy or "").split(","):
+        entry = raw.strip().lower()
+        if not entry:
+            continue
+        if entry == "*":
+            return True
+        # 带端口条目：example.com:443 / [::1]:443，只取主机部分。
+        if entry.startswith("["):
+            closing = entry.find("]")
+            entry_host = entry[1:closing] if closing > 0 else entry
+        elif entry.count(":") == 1:
+            entry_host = entry.split(":", 1)[0]
+        else:
+            entry_host = entry
+        entry_host = _normalize_host(entry_host.lstrip("*.").lstrip("."))
+        if not entry_host:
+            continue
+        if normalized == entry_host or normalized.endswith("." + entry_host):
+            return True
+    return False
+
+
 _PIN_STATE = threading.local()
 _REAL_GETADDRINFO = getattr(socket.getaddrinfo, "_jarvis_real", socket.getaddrinfo)
+
+#: pin 有效期。``getaddrinfo`` 不返回 DNS TTL，只能自定上限：60 秒足够
+#: 覆盖「校验 → 建连」的 TOCTOU 窗口（含重定向逐跳与连接回退），又不让
+#: 长驻线程池拿着陈旧解析跨请求永远放行——过期后下一次校验重新解析。
+_PIN_TTL_SECONDS = 60.0
+#: 每线程 pin 上限，防长驻线程无界累积；超限淘汰最早钉住的。
+_PIN_MAX_ENTRIES = 256
+#: pin 时钟（测试可注入假时钟）。
+_pin_clock = time.monotonic
 
 
 def _normalize(value: Optional[str]) -> str:
@@ -604,34 +654,64 @@ def is_local_service_target(raw: Optional[str]) -> bool:
     )
 
 
+def _pin_key(host) -> str:
+    """pin 键归一：与身份判定同口径（小写、去尾点、IDN 转 punycode）。
+
+    校验时 URL 里是 Unicode 主机名、建连时客户端按 punycode 查询（或
+    反之、或带尾点）都必须命中同一 pin，否则查不到 pin 就回落真实
+    DNS，校验过的地址形同虚设。
+    """
+    return _normalize_host(str(host).strip().strip("[]"))
+
+
+def _live_pin_entries(host) -> Optional[List[Tuple[int, str]]]:
+    """当前线程对 ``host`` 未过期的 pin 条目；无/已过期返回 ``None``。"""
+    pins = getattr(_PIN_STATE, "pins", None)
+    if not pins or host is None:
+        return None
+    record = pins.get(_pin_key(host))
+    if not record:
+        return None
+    expires_at, entries = record
+    if _pin_clock() >= expires_at:
+        return None
+    return list(entries)
+
+
 def _pinned_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
     """带线程级固定的 ``socket.getaddrinfo``。
 
-    只改写**已校验过**的主机名；其他查询与未经校验的线程走系统解析。
+    只改写**已校验过且未过期**的主机名；其他查询与未经校验的线程走
+    系统解析。已钉住的主机绝不回落真实 DNS——哪怕请求的地址族不在
+    pin 里（校验时只有 IPv4、建连时问 AF_INET6）：回落拿到的将是
+    未校验地址。无匹配地址族时按系统解析无此族答案的语义抛
+    ``gaierror``，fail-closed。
     """
-    pins = getattr(_PIN_STATE, "pins", None)
-    if pins and host is not None:
-        entries = pins.get(str(host).lower())
-        if entries:
-            results = []
-            for address_family, address_text in entries:
-                if family not in (0, socket.AF_UNSPEC, address_family):
-                    continue
-                if address_family == socket.AF_INET6:
-                    sockaddr = (address_text, port, 0, 0)
-                else:
-                    sockaddr = (address_text, port)
-                results.append(
-                    (
-                        address_family,
-                        type or socket.SOCK_STREAM,
-                        proto or socket.IPPROTO_TCP,
-                        "",
-                        sockaddr,
-                    )
+    entries = _live_pin_entries(host)
+    if entries:
+        results = []
+        for address_family, address_text in entries:
+            if family not in (0, socket.AF_UNSPEC, address_family):
+                continue
+            if address_family == socket.AF_INET6:
+                sockaddr = (address_text, port, 0, 0)
+            else:
+                sockaddr = (address_text, port)
+            results.append(
+                (
+                    address_family,
+                    type or socket.SOCK_STREAM,
+                    proto or socket.IPPROTO_TCP,
+                    "",
+                    sockaddr,
                 )
-            if results:
-                return results
+            )
+        if results:
+            return results
+        raise socket.gaierror(
+            socket.EAI_NONAME,
+            "pinned host has no validated address for requested family",
+        )
     return _REAL_GETADDRINFO(host, port, family, type, proto, flags)
 
 
@@ -642,7 +722,10 @@ if not getattr(socket.getaddrinfo, "_jarvis_pinned", False):
 
 
 def _pin_resolution(host: str, addresses) -> None:
-    """把本次校验过的地址固定到当前线程（覆盖该主机上次的固定）。"""
+    """把本次校验过的地址固定到当前线程（覆盖该主机上次的固定）。
+
+    顺手清掉已过期条目并封顶总数，长驻线程不无界累积。
+    """
     entries = []
     seen = set()
     for address in addresses:
@@ -651,8 +734,15 @@ def _pin_resolution(host: str, addresses) -> None:
         if key not in seen:
             seen.add(key)
             entries.append(key)
-    current = dict(getattr(_PIN_STATE, "pins", {}) or {})
-    current[str(host).lower()] = entries
+    now = _pin_clock()
+    current = {
+        name: record
+        for name, record in (getattr(_PIN_STATE, "pins", {}) or {}).items()
+        if record[0] > now
+    }
+    current[_pin_key(host)] = (now + _PIN_TTL_SECONDS, entries)
+    while len(current) > _PIN_MAX_ENTRIES:
+        current.pop(next(iter(current)))
     _PIN_STATE.pins = current
 
 
@@ -736,6 +826,10 @@ def assert_safe_runtime_target(
         return
     skip_private = allow_private_service and is_local_ollama(value)
     loopback_permitted = allow_loopback or is_local_inference_target(value)
+    # pin 命中时本次解析拿到的就是钉住地址集：按本次策略复检即可，
+    # 不刷新 TTL——否则请求间隔小于 TTL 的忙线程 pin 永不过期，
+    # DNS 变更永远不复检。
+    had_live_pin = _live_pin_entries(host) is not None
     try:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
@@ -825,7 +919,8 @@ def assert_safe_runtime_target(
             worst_class, worst_segment = "B", segment
             continue
         validated.append(address)
-    _pin_resolution(host, validated)
+    if not had_live_pin:
+        _pin_resolution(host, validated)
     _log_decision(
         host=normalized_host,
         layer=2,
@@ -852,10 +947,12 @@ def resolve_connection_target(
     让"守卫钉住/校验过的解析结果"成为唯一建连依据，而不是依赖 SDK 建连时
     恰好再次命中 ``socket.getaddrinfo`` 钉住：
 
-    * 当前线程已钉住该主机 → 直接返回钉住条目（与 getaddrinfo 钉住同源，
-      钉住期间不重新查询 DNS，同名漂移/校验后翻转都动不了连接目标）；
-    * 未钉住 → 走 :func:`assert_safe_runtime_target` 同一套策略校验并钉住
-      后返回。
+    * 每次都走 :func:`assert_safe_runtime_target` 按**本次**策略参数
+      （回环/私网放行、带 Key、allowlist）复检：pin 命中时复检对象是
+      钉住的地址集、不重新查询 DNS（同名漂移/校验后翻转都动不了连接
+      目标），但上一次校验的放行口径绝不串扰到这一次——例如本机推理
+      口径钉住的回环地址，换一个不允许回环的调用方必须被拒绝；
+    * pin 已过期/未钉住 → 重新解析、校验、钉住后返回。
 
     走代理时（``proxied=True`` 且主机是域名）：本地 DNS 不是连接目标，
     返回空列表——调用方保留主机名交由代理转发，不做 IP 改写。
@@ -888,10 +985,6 @@ def resolve_connection_target(
             proxied=True,
         )
         return []
-    pins = getattr(_PIN_STATE, "pins", None) or {}
-    entries = pins.get(str(host).lower())
-    if entries:
-        return list(entries)
     assert_safe_runtime_target(
         value,
         context=context,
@@ -901,7 +994,7 @@ def resolve_connection_target(
         allowlist=allowlist,
         proxied=proxied,
     )
-    entries = (getattr(_PIN_STATE, "pins", None) or {}).get(str(host).lower())
+    entries = _live_pin_entries(host)
     if not entries:
         # assert 成功后必已钉住；到不了这里，兜底按 fail-closed 处理。
         raise RuntimeTargetRejected(

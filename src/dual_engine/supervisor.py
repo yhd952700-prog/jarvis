@@ -1136,10 +1136,56 @@ class SidecarSupervisor:
             # reused pid is never listed. A
             # BaseException propagates with the
             # registry untouched.
+            # Spawning held candidate (297B): the
+            # 296B held set still omitted
+            # _spawning_child, the one registry
+            # every other candidate set in the
+            # supervisor already carries (child /
+            # spawning / survivors), so a live
+            # setsid descendant registering in an
+            # already-judged survivor's captured
+            # set while the spawning candidate
+            # stood unjudged beside it landed
+            # after that survivor's confirm had
+            # answered clean and before the
+            # snapshot landed; status then
+            # reported orphaned=[] and
+            # needs_manual_restart=False beside
+            # the live orphan, hiding it from
+            # every health surface and
+            # suppressing the manual-restart
+            # surface that is the only recovery
+            # when no monitor owns the reap (the
+            # 263B-296B held shape). The spawning
+            # candidate therefore takes its first
+            # verdict with the other held
+            # candidates before any clean one
+            # confirms, and a clean spawning
+            # candidate confirms with the clean
+            # held and clean survivors: a proven
+            # live late descendant keeps its
+            # survivor listed, a standing
+            # spawning candidate stays registered
+            # and is never listed or signalled
+            # here (the spawn thread owns its
+            # containment; listing it would invite
+            # a manual restart into an in-flight
+            # spawn, the 136B terms), a failed
+            # confirm verdict is doubt on the
+            # 182B terms and never wedges the
+            # snapshot, and a dead or reused-pid
+            # late entry doubts nothing, so a
+            # truly dead survivor still reports
+            # clean and an innocent reused pid is
+            # never listed. A BaseException
+            # propagates with the registry
+            # untouched.
             survivors = list(self._survivors)
             held: list[_Child] = []
             seen: set[int] = set()
-            for candidate in [self._child, *survivors]:
+            for candidate in [self._child,
+                              self._spawning_child,
+                              *survivors]:
                 if candidate is None \
                         or id(candidate) in seen:
                     continue
@@ -10626,10 +10672,53 @@ class SidecarSupervisor:
             # signalled. A BaseException
             # propagates with the registry
             # untouched.
+            # Spawning held candidate (298B): the
+            # 295B held set still omitted
+            # _spawning_child, the registry 297B
+            # had to add to the status held set
+            # for the same reason, so while a
+            # spawning candidate stood unjudged
+            # beside a kill target (a stop
+            # retained-set survivor kill, an
+            # orphan / blocked-survivor reap while
+            # the monitor respawns) a live setsid
+            # descendant registering in the
+            # target's captured set landed after
+            # the held confirm had answered clean
+            # and before the kill landed; the
+            # sweep was skipped (or the terminal
+            # verdict reported killed) and the
+            # caller could clear the child beside
+            # the live descendant (the 263B-297B
+            # held shape). The spawning candidate
+            # therefore takes its first verdict
+            # with the other held candidates
+            # before any clean one confirms, and
+            # a clean spawning candidate confirms
+            # with the clean held and the target
+            # last, at the sweep gate and the
+            # terminal verdict alike: a proven
+            # live late descendant enters the
+            # SIGKILL sweep and is killed in this
+            # same pass, a standing spawning
+            # candidate stays registered and is
+            # never signalled here and never
+            # wedges the kill (the spawn thread
+            # owns its containment, the 136B
+            # terms), a failed confirm verdict is
+            # doubt on the 176B terms and
+            # likewise never wedges, and a dead
+            # or reused-pid late entry doubts
+            # nothing, so a truly dead tree still
+            # reports killed and an innocent
+            # reused pid is never signalled. A
+            # BaseException propagates with the
+            # registry untouched.
             if self._process_group_standing(proc):
                 return True
             with self._lock:
                 registry = [self._child,
+                            self._spawning_child,
                             *self._survivors]
             held: list[_Child] = []
             seen: set[int] = set()

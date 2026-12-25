@@ -211,3 +211,27 @@ test("cross-space payload claim refused", () => {
     /space/,
   );
 });
+
+test("verify: tier/claim must match residual facts and coverage", () => {
+  const consistent = {
+    ...goodVerify,
+    tier: "residual_zero",
+    irrecoverable_claim: true,
+    residual_present: true,
+    residual_values: [{ value: 0 }],
+    uncovered_categories: 0,
+  };
+  assert.deepEqual(call("verify", consistent), { ok: true, reasons: [] });
+  // Semantically false claim with digest/audit facts all good.
+  assert.deepEqual(
+    call("verify", {
+      ...consistent,
+      residual_values: [{ value: 2 }],
+    }).reasons,
+    ["tier_claim_mismatch"],
+  );
+  assert.deepEqual(
+    call("verify", { ...consistent, uncovered_categories: 1 }).reasons,
+    ["residual_coverage_mismatch"],
+  );
+});

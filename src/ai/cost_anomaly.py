@@ -23,9 +23,16 @@
 坏账不再整扫抛错使保护失效；无 actor/日期的不可归属行同样计数
 并单列 ``unattributed_rows``，不再静默消失。输入窗口被调用方
 行数上限截断时经 ``rows_truncated`` 事实送 TS，整档不得 ``ready``。
+
+残留修复（2026-12-25）：单日历史突增污染基线掩盖最近一日突增
+（漏报）——TS 核 leave-one-out 复判（只移除基线内自身 outlier
+的单日，绝不挑删正常日制造误报），``judgement_basis`` 透传到
+报告/暂停理由；无效日期串/非字符串 actor 按不可归属行计数，
+不再冒充花费日进序列。
 """
 from __future__ import annotations
 
+import datetime
 import logging
 import math
 from typing import Any, Callable, Dict, List, Optional
@@ -38,7 +45,18 @@ Z_THRESHOLD = 2.0
 
 
 def _day(row: Dict[str, Any]) -> str:
-    return str(row.get("created_at") or "")[:10]
+    raw = row.get("created_at")
+    if not isinstance(raw, str):
+        return ""
+    day = raw[:10]
+    try:
+        datetime.date.fromisoformat(day)
+    except ValueError:
+        # A corrupt timestamp must not pose as a spend day in
+        # the series (it sorts as a fake latest day and can
+        # hide or fabricate the judged last day).
+        return ""
+    return day
 
 
 def _known_cost(value: Any) -> float | None:
@@ -73,7 +91,8 @@ def scan_cost_anomaly(
             unknown_rows += 1
             unattributed_rows += 1
             continue
-        bot = str(row.get("actor") or "")
+        actor = row.get("actor")
+        bot = actor.strip() if isinstance(actor, str) else ""
         day = _day(row)
         if not bot or not day:
             # Spend that cannot be attributed to a bot/day must
@@ -132,6 +151,8 @@ def scan_cost_anomaly(
             entry["mean_daily_cost"] = round(
                 float(item["mean_daily_cost"]), 6)
         entry["tier"] = item["tier"]
+        if "judgement_basis" in item:
+            entry["judgement_basis"] = str(item["judgement_basis"])
         bots.append(entry)
         if item["tier"] == "anomaly":
             anomalies.append({
@@ -140,6 +161,8 @@ def scan_cost_anomaly(
                 "cost": round(series[-1], 6),
                 "median_daily_cost": entry["median_daily_cost"],
                 "days": len(days),
+                "judgement_basis": entry.get(
+                    "judgement_basis", "full_series"),
             })
     return {
         "schema": SCHEMA,
@@ -158,7 +181,9 @@ def scan_cost_anomaly(
         "rows_truncated": bool(rows_truncated),
         "judgement": (
             "z-score outlier on per-bot daily known-price cost "
-            "(descriptive-stats core); unknown price never counted as 0"
+            "(descriptive-stats core, leave-one-out re-judgement "
+            "without a single baseline-outlier day); unknown "
+            "price never counted as 0"
         ),
     }
 

@@ -225,10 +225,18 @@ def record_usage(
         from src._time import utc_now
 
         with _lock, _connect() as connection:
+            # 跨进程幂等：查重与插入必须在同一写事务内。进程内
+            # ``_lock`` 只串行化同进程线程；两进程并发时各自 SELECT
+            # 都看不到对方未提交行、双双 INSERT 重复计费行
+            # （2026-12-25 双进程实测 2 行）。BEGIN IMMEDIATE 先取
+            # SQLite 写锁（busy timeout 10s 内排队），后到者在事务
+            # 内查重必然命中先到者已提交行。无 correlation 也走
+            # 同一事务，口径单一不分叉。
+            connection.execute("BEGIN IMMEDIATE")
             if correlation:
                 # 幂等写入：同一 correlation_id 只允许一行。重复记账会直接
-                # 多扣费，因此这里在**写入前**按 correlation 查重（进程内
-                # ``_lock`` 保证检查与插入原子），而不是把重复行留给上层去猜。
+                # 多扣费，因此这里在**写入前**按 correlation 查重，而不是
+                # 把重复行留给上层去猜。
                 exists = connection.execute(
                     "SELECT 1 FROM account_usage_events "
                     "WHERE correlation_id = ? LIMIT 1",

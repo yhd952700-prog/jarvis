@@ -5319,6 +5319,52 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _skill_binding_ts_core(monkeypatch):
+    """Skill binding judgement sole authority
+    is the TS core (dual298 A): inject the
+    explicit resident test transport so skill
+    binding tests judge through
+    sidecar/src/skill-binding-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own injection
+    points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.skill_binding_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _rss_subscription_ts_core(monkeypatch):
+    """RSS subscription judgement sole authority
+    is the TS core (dual297 A): inject the
+    explicit resident test transport so RSS
+    subscription tests judge through
+    sidecar/src/rss-subscription-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own injection
+    points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.rss_subscription_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _correction_rules_ts_core(monkeypatch):
     """Correction rules judgement sole authority
     is the TS core (dual296 A): inject the

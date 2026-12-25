@@ -9,7 +9,7 @@ export interface IconNode { tag: string; attrs: Record<string, string> }
 export function IconSvg({ nodes }: { nodes: IconNode[] }) {
   return (
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none"
-      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
+      stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"
       strokeLinejoin="round" aria-hidden="true">
       {nodes.map((n, i) => React.createElement(n.tag, { key: i, ...n.attrs }))}
     </svg>
@@ -18,7 +18,7 @@ export function IconSvg({ nodes }: { nodes: IconNode[] }) {
 
 export function SearchIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
       <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
     </svg>
   );

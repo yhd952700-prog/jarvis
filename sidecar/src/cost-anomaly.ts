@@ -36,6 +36,19 @@
 //   indices / counts / min_days, non-finite series or threshold
 //   numbers and duplicate bot indices are refused (that shaping
 //   stays Python-side, the judgement refuses anything else).
+// - Leave-one-out sensitivity (2026-12-25 residual probe): a
+//   single historical spike day inside the baseline inflates
+//   mean/std and masks a last-day spike (28x$1 + $100 baseline,
+//   last $20 = 20x median, full-sample z=0.82 read normal).
+//   When the full series does not flag, the last day is
+//   re-judged with exactly one baseline day removed -- but
+//   only a baseline day that is itself a z-outlier within the
+//   baseline, never an arbitrary day (cherry-picking a normal
+//   low day to manufacture a spike is refused by construction:
+//   the removal candidate set is the baseline outlier set).
+//   The verdict carries judgement_basis so a pause can say
+//   which basis flagged it. Median/mean reported stay the
+//   full-series facts.
 // - Space guard layer + JSON dispatch are the JARVIS seam: the
 //   signed envelope Space must match the params Space (enforced
 //   in server.ts), and a payload claiming a Space must claim
@@ -100,8 +113,52 @@ function facts(values: number[]): Obj[] {
   return values.map((value) => ({ t: "number", v: value }));
 }
 
+function judgeSeries(
+  series: number[],
+  threshold: number,
+  envelopeSpace: string,
+): { median: number; mean: number; spike: boolean; indices: number[] } {
+  let summary: Record<string, unknown>;
+  let outlierResult: Record<string, unknown>;
+  try {
+    summary = dispatchDescriptiveStats({
+      space_id: envelopeSpace,
+      method: "summary",
+      params: { values_kind: "sequence", values: facts(series) },
+    });
+    outlierResult = dispatchDescriptiveStats({
+      space_id: envelopeSpace,
+      method: "outliers",
+      params: {
+        values_kind: "sequence",
+        values: facts(series),
+        threshold: { t: "number", v: threshold },
+      },
+    });
+  } catch (error) {
+    const err = error as Error & { reason?: string };
+    return fail(err.reason ?? "cost_anomaly_invalid", err.message);
+  }
+  const median = summary.median as number;
+  const indices = outlierResult.indices as number[];
+  return {
+    median,
+    mean: summary.mean as number,
+    indices,
+    spike:
+      series.length > 0 &&
+      indices.includes(series.length - 1) &&
+      series[series.length - 1] > median,
+  };
+}
+
 function scan(params: Obj, envelopeSpace: string): Record<string, unknown> {
   const minDays = intValue(params.min_days, "min_days");
+  if (minDays < 2) {
+    // A one-day "series" has no dispersion: judgement would be
+    // vacuous (std 0, never flags) yet read normal/ready.
+    return fail("cost_anomaly_invalid", "min_days must be at least 2");
+  }
   const threshold = finiteValue(params.threshold, "threshold");
   const knownRows = countValue(params.known_rows, "known_rows");
   const unknownRows = countValue(params.unknown_rows, "unknown_rows");
@@ -109,6 +166,7 @@ function scan(params: Obj, envelopeSpace: string): Record<string, unknown> {
     return fail("cost_anomaly_invalid", "bots must be a list");
   }
   const seen = new Set<number>();
+  let totalSeriesDays = 0;
   const bots: Record<string, unknown>[] = [];
   const anomalies: number[] = [];
   let anyInsufficient = false;
@@ -125,6 +183,15 @@ function scan(params: Obj, envelopeSpace: string): Record<string, unknown> {
     const series = row.series.map((value) =>
       finiteValue(value, "bots.series"),
     );
+    if (series.some((value) => value < 0)) {
+      // Daily cost is a non-negative domain; a negative day is
+      // corrupt facts, not a baseline that offsets a spike.
+      return fail(
+        "cost_anomaly_invalid",
+        "bots.series values must not be negative",
+      );
+    }
+    totalSeriesDays += series.length;
     if (series.length < minDays) {
       anyInsufficient = true;
       bots.push({ index, tier: "insufficient_data" });
@@ -132,41 +199,43 @@ function scan(params: Obj, envelopeSpace: string): Record<string, unknown> {
     }
     // Statistics judgement stays with the descriptive-stats
     // core; this core only tiers its verdict.
-    let summary: Record<string, unknown>;
-    let outlierResult: Record<string, unknown>;
-    try {
-      summary = dispatchDescriptiveStats({
-      space_id: envelopeSpace,
-      method: "summary",
-      params: { values_kind: "sequence", values: facts(series) },
-    });
-      outlierResult = dispatchDescriptiveStats({
-      space_id: envelopeSpace,
-      method: "outliers",
-      params: {
-        values_kind: "sequence",
-        values: facts(series),
-        threshold: { t: "number", v: threshold },
-        },
-      });
-    } catch (error) {
-      const err = error as Error & { reason?: string };
-      return fail(err.reason ?? "cost_anomaly_invalid", err.message);
+    const judged = judgeSeries(series, threshold, envelopeSpace);
+    let spike = judged.spike;
+    let basis = "full_series";
+    if (!spike && series.length >= 3) {
+      // Leave-one-out: re-judge without a single baseline day
+      // that is itself an outlier within the baseline (the
+      // contaminating day), never an arbitrary day.
+      const baseline = series.slice(0, -1);
+      const baselineJudged = judgeSeries(
+        baseline, threshold, envelopeSpace);
+      for (const drop of baselineJudged.indices) {
+        const subset = series.filter((_, i) => i !== drop);
+        if (judgeSeries(subset, threshold, envelopeSpace).spike) {
+          spike = true;
+          basis = "leave_one_out_baseline_outlier";
+          break;
+        }
+      }
     }
-    const median = summary.median as number;
-    const mean = summary.mean as number;
-    const indices = outlierResult.indices as number[];
-    const spike =
-      series.length > 0 &&
-      indices.includes(series.length - 1) &&
-      series[series.length - 1] > median;
     bots.push({
       index,
       tier: spike ? "anomaly" : "normal",
-      median_daily_cost: median,
-      mean_daily_cost: mean,
+      median_daily_cost: judged.median,
+      mean_daily_cost: judged.mean,
+      judgement_basis: basis,
     });
     if (spike) anomalies.push(index);
+  }
+  if (knownRows < totalSeriesDays) {
+    // Inconsistent facts: every series day came from at least
+    // one known-price row. Refuse rather than tier
+    // not_configured while still listing (and pausing on)
+    // anomalies judged from those very series.
+    return fail(
+      "cost_anomaly_invalid",
+      "known_rows is less than the total series days",
+    );
   }
   let tier: string;
   if (knownRows === 0) tier = "not_configured";

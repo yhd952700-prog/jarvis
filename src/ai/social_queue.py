@@ -55,14 +55,42 @@ def _store_path(path: Optional[Path] = None) -> Path:
 
 
 def _load(path: Optional[Path] = None) -> Dict[str, Any]:
+    """读账本：不存在=空账本；损坏/形状非法 fail-closed。
+
+    旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
+    历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
+    SocialQueueError 且原文件保留待人工恢复，绝不冒充空账本。
+    """
+    from src.common.atomic_write import read_text_with_retry
+
+    target = _store_path(path)
     try:
-        raw = json.loads(_store_path(path).read_text(encoding="utf-8"))
-    except Exception:
+        text = read_text_with_retry(target)
+    except FileNotFoundError:
         return {"drafts": []}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SocialQueueError(
+            f"社交队列账本不可读（{type(exc).__name__}），已停止操作，"
+            "原文件保留。") from exc
+    try:
+        raw = json.loads(text)
+    except ValueError as exc:
+        raise SocialQueueError(
+            "社交队列账本已损坏（JSON 无法解析），已停止操作，"
+            "原文件保留待恢复。") from exc
     if not isinstance(raw, dict):
-        return {"drafts": []}
-    raw.setdefault("drafts", [])
+        raise SocialQueueError("社交队列账本已损坏（根节点不是对象），原文件保留。")
+    if not isinstance(raw.setdefault("drafts", []), list):
+        raise SocialQueueError("社交队列账本已损坏（drafts 形状非法），原文件保留。")
     return raw
+
+
+def _txn(path=None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/_save 须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _store_path(path), lock=_lock, description="社交队列账本")
 
 
 def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
@@ -85,7 +113,7 @@ def add_draft(*, space_id: str, platform: str, text: str,
     draft = {"id": uuid4().hex[:12], "space_id": space, "platform": plat,
              "text": body[:5000], "scheduled_at": when.isoformat(),
              "status": "scheduled"}
-    with _lock:
+    with _txn(path):
         state = _load(path)
         state["drafts"].append(draft)
         _save(state, path)
@@ -115,7 +143,7 @@ def request_publish(*, space_id: str, draft_id: str,
     """生成审批载荷并置 pending_approval；真正的发布由审批通过后
     的执行面完成，本模块不执行发布。"""
     space = _require_space(space_id)
-    with _lock:
+    with _txn(path):
         state = _load(path)
         for d in state["drafts"]:
             if d.get("id") == draft_id and d.get("space_id") == space:
@@ -135,7 +163,7 @@ def request_publish(*, space_id: str, draft_id: str,
 def cancel_draft(draft_id: str, *, space_id: str,
                  path: Optional[Path] = None) -> bool:
     space = _require_space(space_id)
-    with _lock:
+    with _txn(path):
         state = _load(path)
         for d in state["drafts"]:
             if d.get("id") == draft_id and d.get("space_id") == space:

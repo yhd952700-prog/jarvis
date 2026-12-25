@@ -520,6 +520,30 @@ def delete_principal_record(
     return True
 
 
+@contextmanager
+def json_ledger_write_txn(
+    path: str | os.PathLike[str],
+    *,
+    lock: Any,
+    description: str,
+) -> Iterator[None]:
+    """整份 JSON 账本 read-modify-write 的唯一写事务口径。
+
+    原子写只保证文件不写坏（读者见旧版或新版），进程内
+    ``threading.Lock`` 只串行化同进程线程；两个进程并发
+    「读全量 → 改 → 整份覆盖」时后写者仍静默覆盖先写者
+    （2026-12-25 双进程实测：外部请求 profile、RSS 失败计数
+    均丢更新）。调用方必须把 ``_load`` 放在本事务**内**、
+    ``_save`` 也在内，整段 RMW 才被跨进程串行化；只锁写
+    一步（旧 ``save_json_state`` 式）救不了读后被覆盖。
+    锁文件 ``<path>.lock`` 长期存在、内容无意义，进程退出
+    由内核释放；等待超时抛 ``TimeoutError`` 不静默续写。
+    """
+    with lock:
+        with exclusive_file_lock(f"{path}.lock", description=description):
+            yield
+
+
 def save_json_state(
     path: str | os.PathLike[str],
     state: Dict[str, Any],
@@ -528,12 +552,11 @@ def save_json_state(
     description: str,
 ) -> None:
     """JSON 状态落盘唯一权威：进程内锁 + 跨进程文件锁 + 原子写。"""
-    with lock:
-        with exclusive_file_lock(f"{path}.lock", description=description):
-            atomic_write_text(
-                path,
-                json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
-            )
+    with json_ledger_write_txn(path, lock=lock, description=description):
+        atomic_write_text(
+            path,
+            json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
+        )
 
 
 class JsonDocumentStoreMixin:

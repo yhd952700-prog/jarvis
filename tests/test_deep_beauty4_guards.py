@@ -82,7 +82,10 @@ def test_apps_skills_tools_partitions():
     assert SKILLS.count('className="jc-sec-h"') >= 4
     assert "原型模式" not in SKILLS and "演示模式" not in SKILLS
     assert SKILLS.count("chip chip-danger") >= 3
-    assert 'title="外部插件与 MCP 管理"' in SKILLS
+    # ci-da: 标题文案已收进 COPY 注册表（单一权威），岛内走
+    # COPY.externalPluginsMcp，注册表值仍须逐字为原标题。
+    assert 'title={COPY.externalPluginsMcp}' in SKILLS
+    assert '"externalPluginsMcp":"外部插件与 MCP 管理"' in INDEX
     assert 'title="技能库管理"' in SKILLS
     assert SKILLS.count('className="card jc-honest"') == 2
     assert ".jc-sec-h{font-size:var(--fs-17)" in CSS

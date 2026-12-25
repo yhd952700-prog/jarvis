@@ -16,6 +16,7 @@ const base = { min_days: 5, threshold: 2.0, known_rows: 7, unknown_rows: 0 };
 test("last-day spike above median is anomaly, scan degraded", () => {
   const out = scan({
     ...base,
+    known_rows: 14,
     unknown_rows: 1,
     bots: [
       { index: 0, series: [1, 1.1, 0.9, 1, 1.05, 1, 40] },
@@ -107,5 +108,71 @@ test("space mismatch and invalid facts fail closed", () => {
   assert.throws(
     () => scan({ ...base, threshold: -1, bots: [{ index: 0, series: [1, 2, 3, 4, 5] }] }),
     /阈值不能为负/,
+  );
+});
+
+test("single baseline spike does not mask last-day spike (LOO)", () => {
+  const out = scan({
+    min_days: 7,
+    threshold: 2.0,
+    known_rows: 30,
+    unknown_rows: 0,
+    bots: [
+      {
+        index: 0,
+        series: [...Array(28).fill(1), 100, 20],
+      },
+    ],
+  });
+  assert.deepEqual(out.anomalies, [0]);
+  const bot = (out.bots as Record<string, unknown>[])[0];
+  assert.equal(bot.tier, "anomaly");
+  assert.equal(bot.judgement_basis, "leave_one_out_baseline_outlier");
+});
+
+test("LOO never cherry-picks a non-outlier baseline day", () => {
+  const out = scan({
+    min_days: 7,
+    threshold: 2.0,
+    known_rows: 20,
+    unknown_rows: 0,
+    bots: [
+      {
+        index: 0,
+        series: [
+          4.6, 7.0, 4.3, 8.9, 8.0, 7.6, 1.8, 7.0, 2.0, 2.5,
+          8.6, 4.3, 7.6, 5.2, 3.8, 8.6, 6.5, 6.2, 6.8, 10.9,
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(out.anomalies, []);
+  assert.equal(
+    (out.bots as Record<string, unknown>[])[0].judgement_basis,
+    "full_series",
+  );
+});
+
+test("negative series, vacuous min_days, inconsistent rows refuse", () => {
+  assert.throws(
+    () =>
+      scan({
+        ...base,
+        bots: [{ index: 0, series: [1, 1, 1, 1, 1, -50, 40] }],
+      }),
+    /negative/,
+  );
+  assert.throws(
+    () => scan({ ...base, min_days: 1, bots: [] }),
+    /at least 2/,
+  );
+  assert.throws(
+    () =>
+      scan({
+        ...base,
+        known_rows: 0,
+        bots: [{ index: 0, series: [1, 1, 1, 1, 1, 1, 40] }],
+      }),
+    /known_rows/,
   );
 });

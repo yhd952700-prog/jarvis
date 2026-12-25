@@ -100,4 +100,7 @@ def test_download_link_points_to_release_page() -> None:
     host = (REPO_ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
     assert "function desktopDownloadLink()" in host
     assert "下载 Windows 桌面版" in host
-    assert "https://github.com/yhd952700-prog/YHD/releases/latest" in host
+    # ci-da: 公开仓为 jarvis（旧 YHD 仓已删），且尚无正式 Release，
+    # 下载入口指 releases 列表页而非不存在的 /latest。
+    assert "https://github.com/yhd952700-prog/jarvis/releases" in host
+    assert "yhd952700-prog/YHD" not in host

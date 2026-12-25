@@ -48894,3 +48894,772 @@ def test_status_orphaned_held_candidate_confirms_registry(
                 proc.wait(timeout=5)
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+def test_status_orphaned_spawning_held_candidate_confirms_registry(
+        monkeypatch):
+    # 297B: 296B confirmed the status orphaned
+    # list against every held registry candidate
+    # it knew -- the serving child and the
+    # survivors, deduplicated -- but the held
+    # set still omitted _spawning_child, the one
+    # registry every other candidate set in the
+    # supervisor already carries (child /
+    # spawning / survivors). Descendant capture
+    # registration runs concurrently on its own
+    # lock (cadence loop, verdict refresh,
+    # pre-signal capture), so a live setsid
+    # descendant could register in an
+    # already-judged survivor's captured set
+    # while the spawning candidate stood
+    # unjudged beside it, after that survivor's
+    # confirm had answered clean and before the
+    # snapshot landed; status then reported
+    # orphaned=[] and needs_manual_restart=False
+    # beside the live orphan, hiding it from
+    # every health surface and suppressing the
+    # manual-restart surface that is the only
+    # recovery when no monitor owns the reap
+    # (the 263B-296B held shape, audit point
+    # left by 296B). Status therefore takes the
+    # first verdict on the spawning candidate
+    # with the other held candidates before
+    # confirming any clean one, and the confirm
+    # re-judges a clean spawning candidate with
+    # the clean held and clean survivors: a
+    # proven live late descendant keeps its
+    # survivor listed in orphaned_pids with the
+    # manual-restart surface standing, a
+    # standing spawning candidate stays
+    # registered and is never listed or
+    # signalled here (the spawn thread owns its
+    # containment; listing it would invite a
+    # manual restart into an in-flight spawn,
+    # the 136B terms), a failed confirm verdict
+    # is doubt on the 182B terms and never
+    # wedges the snapshot, and a dead or
+    # reused-pid late entry doubts nothing, so
+    # a truly dead survivor still reports clean
+    # and an innocent reused pid is never listed
+    # or signalled. A BaseException propagates
+    # with the registry untouched.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmStatusSpawning(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_survivor_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sup = SidecarSupervisor(FAST)
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def register(proc, entries):
+        with SidecarSupervisor._descendant_lock:
+            held = set(getattr(proc, "_descendants", ()))
+            proc._descendants = held | set(entries)
+
+    def hooked_alive(cls, child):
+        if child is not hook.get("trigger"):
+            return real_alive(cls, child)
+        counts = hook.setdefault("counts", {})
+        counts[id(child)] = counts.get(id(child), 0) + 1
+        if counts[id(child)] >= 2 \
+                and hook.get("confirm_error") is not None:
+            # Persistent confirm failure (254B
+            # lesson): status is re-read on every
+            # health poll, so a one-shot failure
+            # would heal on the next poll and mask
+            # the doubt terms.
+            raise hook["confirm_error"]
+        result = real_alive(cls, child)
+        if counts[id(child)] == 1:
+            for root, entries in hook.get("late", ()):
+                register(root, entries)
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_survivor_alive",
+        classmethod(hooked_alive))
+    innocent = spawn()
+
+    def dead_root():
+        root = spawn()
+        sup._pin_root_identity(root)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        return root
+
+    def set_registry(held, serving=None, spawning=None):
+        with sup._lock:
+            sup._child = serving
+            sup._spawning_child = spawning
+            sup._survivors = list(held)
+
+    try:
+        # Held-spawning face: the live descendant
+        # registers in the survivor's captured
+        # set while the held spawning candidate
+        # is judged; the confirm keeps the
+        # survivor listed as orphaned with the
+        # manual-restart surface standing, the
+        # spawning candidate staying registered
+        # and unlisted, nobody signalled.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry([first], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [entry(late)])])
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid], (
+            "status reported orphaned=[] over a "
+            "live descendant registered while the "
+            "spawning candidate stood unjudged")
+        assert status["needs_manual_restart"] is True
+        assert status["survivor_auto_recovery"] is False
+        hook.clear()
+        with sup._lock:
+            assert sup._survivors == [first]
+            assert sup._spawning_child is spawning
+        assert late.poll() is None
+        assert innocent.poll() is None
+
+        # Heal face: once the late descendant
+        # dies, the same status reports clean
+        # again instead of wedging on the held
+        # registration.
+        late.kill()
+        assert late.wait(timeout=5) == -signal.SIGKILL
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+
+        # Clean face: nothing registers late; the
+        # dead survivor and dead spawning
+        # candidate still report clean.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        set_registry([first], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning)
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+        hook.clear()
+
+        # Dead / reused late face: a dead entry
+        # and an innocent pid under a wrong
+        # starttime registering during the
+        # spawning verdict doubt nothing, the
+        # survivor still reports clean and the
+        # innocent process is never listed or
+        # signalled.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        set_registry([first], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [dead_entry, reused])])
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+        hook.clear()
+        assert innocent.poll() is None
+
+        # Standing-spawning face: a spawning
+        # candidate standing over its own live
+        # captured descendant stays registered
+        # and unlisted (the spawn thread owns
+        # its containment), is never signalled
+        # here, and the late descendant in the
+        # survivor is still caught by its
+        # confirm.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        spawning_root = dead_root()
+        spawning = _Child(proc=spawning_root, token="")
+        spawning_descendant = spawn()
+        register(spawning_root, [entry(spawning_descendant)])
+        late = spawn()
+        set_registry([first], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [entry(late)])])
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid], (
+            "standing spawning candidate listed or "
+            "the survivor's late descendant missed")
+        assert status["needs_manual_restart"] is True
+        hook.clear()
+        assert spawning_descendant.poll() is None
+        assert late.poll() is None
+        with sup._lock:
+            assert sup._survivors == [first]
+            assert sup._spawning_child is spawning
+
+        # Spawning confirm-failure face: the
+        # spawning candidate's confirm verdict
+        # keeps failing, doubt on the held
+        # candidate never wedges the snapshot or
+        # lists it, and the dead survivor still
+        # reports clean on every poll; healed,
+        # the same status reports clean.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        set_registry([first], spawning=spawning)
+        hook.clear()
+        hook.update(
+            trigger=spawning,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+        status = sup.status()
+        assert status["orphaned_pids"] == [], (
+            "persistent confirm failure wedged or "
+            "listed the spawning candidate on "
+            "re-poll")
+        hook.clear()
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+
+        # Interruption face: a BaseException
+        # spawning confirm failure propagates
+        # with the registry untouched; a healed
+        # status then reports clean.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        set_registry([first], spawning=spawning)
+        hook.clear()
+        hook.update(
+            trigger=spawning,
+            confirm_error=_ConfirmStatusSpawning(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmStatusSpawning):
+            sup.status()
+        hook.clear()
+        with sup._lock:
+            assert sup._survivors == [first]
+            assert sup._spawning_child is spawning
+        assert sup.status()["orphaned_pids"] == []
+
+        # Serving face: a live serving child
+        # beside the dead survivor and the dead
+        # spawning candidate still confirms held
+        # candidates, the spawning-window late
+        # descendant keeps the survivor listed,
+        # and the serving child is never listed
+        # or touched.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        serving = _Child(proc=spawn(), token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry(
+            [first], serving=serving, spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [entry(late)])])
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid], (
+            "status reported orphaned=[] over a "
+            "live descendant registered while the "
+            "spawning candidate stood unjudged "
+            "beside the serving child")
+        assert status["pid"] == serving.proc.pid
+        assert status["needs_manual_restart"] is True
+        hook.clear()
+        assert serving.proc.poll() is None
+        assert late.poll() is None
+        with sup._lock:
+            assert sup._child is serving
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [first]
+        assert innocent.poll() is None
+
+        # Spawning-survivor dedup face: the
+        # spawning candidate also stands in
+        # _survivors (a held spawning survivor
+        # appended by containment); it is judged
+        # once in registry order, the late
+        # descendant in the first survivor is
+        # still caught, and the dead spawning
+        # survivor stays registered and unlisted.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry(
+            [first, spawning], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [entry(late)])])
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid]
+        assert status["needs_manual_restart"] is True
+        hook.clear()
+        with sup._lock:
+            assert sup._survivors == [first, spawning]
+            assert sup._spawning_child is spawning
+        assert late.poll() is None
+        assert innocent.poll() is None
+
+        # Child-and-spawning face: the late
+        # descendant registers while the second
+        # held candidate (spawning, after the
+        # serving child) is judged; the
+        # survivor's confirm still catches it
+        # and both held candidates stay
+        # registered, unlisted.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        held_child = _Child(proc=dead_proc(), token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry(
+            [first], serving=held_child,
+            spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [entry(late)])])
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid]
+        assert status["needs_manual_restart"] is True
+        hook.clear()
+        with sup._lock:
+            assert sup._child is held_child
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [first]
+        assert late.poll() is None
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        with contextlib.suppress(Exception):
+            sup.stop()
+
+
+def test_kill_child_spawning_held_candidate_confirms_registry(
+        monkeypatch):
+    # 298B: 295B confirmed the kill-child held
+    # registry candidates around the target --
+    # the serving child and the survivors,
+    # deduplicated -- but that held set still
+    # omitted _spawning_child, the registry
+    # 297B had to add to the status held set
+    # for the same reason. Descendant capture
+    # registration runs concurrently on its own
+    # lock (cadence loop, verdict refresh,
+    # pre-signal capture), so while a spawning
+    # candidate stood unjudged beside a kill
+    # target (a stop retained-set survivor
+    # kill, an orphan / blocked-survivor reap
+    # while the monitor respawns), a live
+    # setsid descendant could register in the
+    # target's captured set after the held
+    # confirm had answered clean and before
+    # the kill landed; the sweep was skipped
+    # (or the terminal verdict reported
+    # killed), nobody signalled that
+    # descendant in this pass and the caller
+    # could clear the child beside it (the
+    # 263B-297B held shape). The kill
+    # therefore takes the first verdict on the
+    # spawning candidate with the other held
+    # candidates before confirming any clean
+    # one, and the confirm re-judges a clean
+    # spawning candidate with the clean held
+    # and the target last, on the same terms
+    # at the sweep gate and the terminal
+    # verdict: a proven live late descendant
+    # enters the SIGKILL sweep and is killed
+    # in this same pass (identity-verified
+    # captured set only, so a serving sibling
+    # is never touched), a standing spawning
+    # candidate stays registered and is never
+    # signalled here and never wedges the
+    # kill (the spawn thread owns its
+    # containment, the 136B terms), a failed
+    # confirm verdict is doubt on the 176B
+    # terms and likewise never wedges, and a
+    # dead or reused-pid late entry doubts
+    # nothing, so a truly dead tree still
+    # reports killed and an innocent reused
+    # pid is never signalled. A BaseException
+    # propagates with the registry untouched.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKillSpawning(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_survivor_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sup = SidecarSupervisor(FAST)
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def register(proc, entries):
+        with SidecarSupervisor._descendant_lock:
+            held = set(getattr(proc, "_descendants", ()))
+            proc._descendants = held | set(entries)
+
+    def hooked_alive(cls, child):
+        if child is not hook.get("trigger"):
+            return real_alive(cls, child)
+        counts = hook.setdefault("counts", {})
+        counts[id(child)] = counts.get(id(child), 0) + 1
+        if counts[id(child)] >= 2 \
+                and hook.get("confirm_error") is not None:
+            raise hook["confirm_error"]
+        result = real_alive(cls, child)
+        if counts[id(child)] == 1:
+            for root, entries in hook.get("late", ()):
+                register(root, entries)
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_survivor_alive",
+        classmethod(hooked_alive))
+    innocent = spawn()
+
+    def dead_root():
+        root = spawn()
+        sup._pin_root_identity(root)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        return root
+
+    def set_registry(held, serving=None, spawning=None):
+        with sup._lock:
+            sup._child = serving
+            sup._spawning_child = spawning
+            sup._survivors = list(held)
+
+    try:
+        # Held-spawning face: the live descendant
+        # registers in the target's captured set
+        # while the held spawning candidate is
+        # judged; the target confirm last puts
+        # it in the SIGKILL sweep in this same
+        # pass, the spawning candidate staying
+        # registered and unsignalled.
+        root = dead_root()
+        target = _Child(proc=root, token="")
+        spawning = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry([target], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [entry(late)])])
+        killed = sup._kill_child(target, wait_s=2.0)
+        assert killed
+        assert late.poll() is not None, (
+            "kill reported killed over a live "
+            "descendant registered while the "
+            "spawning candidate stood unjudged; "
+            "the sweep never signalled it")
+        assert late.wait(timeout=5) == -signal.SIGKILL
+        hook.clear()
+        with sup._lock:
+            assert sup._survivors == [target]
+            assert sup._spawning_child is spawning
+        assert innocent.poll() is None
+
+        # Clean face: nothing registers late; the
+        # dead tree and dead spawning candidate
+        # still report killed.
+        root = dead_root()
+        spawning = _Child(proc=dead_proc(), token="")
+        set_registry([], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning)
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        hook.clear()
+
+        # Dead / reused late face: a dead entry
+        # and an innocent pid under a wrong
+        # starttime registering during the
+        # spawning verdict doubt nothing, the
+        # kill still reports killed and the
+        # innocent process is never signalled.
+        root = dead_root()
+        spawning = _Child(proc=dead_proc(), token="")
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        set_registry([], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [dead_entry, reused])])
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        hook.clear()
+        assert innocent.poll() is None
+
+        # Standing spawning face: a live spawning
+        # candidate stays registered, is never
+        # signalled by this kill and never
+        # wedges its clean verdict.
+        root = dead_root()
+        spawning = _Child(proc=spawn(), token="")
+        set_registry([], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning)
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        hook.clear()
+        assert spawning.proc.poll() is None
+        with sup._lock:
+            assert sup._spawning_child is spawning
+
+        # Confirm-failure face: the spawning
+        # confirm verdict keeps failing, doubt
+        # reads standing on the 176B terms, the
+        # spawning candidate stays registered
+        # and the kill still reports killed over
+        # its dead tree.
+        root = dead_root()
+        spawning = _Child(proc=dead_proc(), token="")
+        set_registry([], spawning=spawning)
+        hook.clear()
+        hook.update(
+            trigger=spawning,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        hook.clear()
+        with sup._lock:
+            assert sup._spawning_child is spawning
+
+        # Interruption face: a BaseException
+        # spawning confirm failure propagates
+        # with the registry untouched; a healed
+        # kill then reports killed.
+        root = dead_root()
+        spawning = _Child(proc=dead_proc(), token="")
+        set_registry([], spawning=spawning)
+        hook.clear()
+        hook.update(
+            trigger=spawning,
+            confirm_error=_ConfirmKillSpawning(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmKillSpawning):
+            sup._kill_child(
+                _Child(proc=root, token=""), wait_s=2.0)
+        hook.clear()
+        with sup._lock:
+            assert sup._spawning_child is spawning
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+
+        # Terminal face: a live target takes the
+        # sweep as before, but a descendant
+        # registering during the terminal
+        # spawning verdict reports not-killed
+        # instead of a false clean; a healed
+        # second kill then signals it and
+        # reports killed.
+        root = spawn()
+        sup._pin_root_identity(root)
+        spawning = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry([], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [entry(late)])])
+        killed = sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        assert not killed, (
+            "kill reported killed over a live "
+            "descendant registered during the "
+            "terminal spawning verdict")
+        assert late.poll() is None
+        hook.clear()
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        assert late.wait(timeout=5) == -signal.SIGKILL
+
+        # Serving face: a live serving child
+        # beside the dead target still confirms
+        # held candidates, the spawning-window
+        # late descendant is killed in this pass
+        # and the serving child is never
+        # touched.
+        root = dead_root()
+        spawning = _Child(proc=dead_proc(), token="")
+        serving = _Child(proc=spawn(), token="")
+        late = spawn()
+        set_registry([], serving=serving,
+                     spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [entry(late)])])
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        assert late.wait(timeout=5) == -signal.SIGKILL
+        hook.clear()
+        assert serving.proc.poll() is None
+        with sup._lock:
+            assert sup._child is serving
+            assert sup._spawning_child is spawning
+        assert innocent.poll() is None
+
+        # Spawning + survivor face: the late
+        # descendant registers while the second
+        # held candidate (the survivor, judged
+        # after the spawning candidate) is
+        # judged; the target confirm last still
+        # catches it and both held candidates
+        # stay registered in registry order.
+        root = dead_root()
+        spawning = _Child(proc=dead_proc(), token="")
+        held = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry([held], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=held, late=[
+            (root, [entry(late)])])
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        assert late.wait(timeout=5) == -signal.SIGKILL
+        hook.clear()
+        with sup._lock:
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [held]
+        assert innocent.poll() is None
+
+        # Dedup face: the spawning candidate
+        # also standing in the survivor registry
+        # is judged once in held order, the
+        # spawning-window late descendant is
+        # still killed in this pass and the
+        # registry is untouched.
+        root = dead_root()
+        spawning = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry([spawning], spawning=spawning)
+        hook.clear()
+        hook.update(trigger=spawning, late=[
+            (root, [entry(late)])])
+        assert sup._kill_child(
+            _Child(proc=root, token=""), wait_s=2.0)
+        assert late.wait(timeout=5) == -signal.SIGKILL
+        hook.clear()
+        with sup._lock:
+            assert sup._spawning_child is spawning
+            assert sup._survivors == [spawning]
+        assert innocent.poll() is None
+
+        # Target-is-spawning face: the kill
+        # target itself occupying the spawning
+        # slot is excluded from the held set as
+        # the target, and a descendant
+        # registering during the survivor held
+        # verdict still enters the sweep.
+        root = dead_root()
+        target = _Child(proc=root, token="")
+        held = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry([held], spawning=target)
+        hook.clear()
+        hook.update(trigger=held, late=[
+            (root, [entry(late)])])
+        assert sup._kill_child(target, wait_s=2.0)
+        assert late.wait(timeout=5) == -signal.SIGKILL
+        hook.clear()
+        with sup._lock:
+            assert sup._spawning_child is target
+            assert sup._survivors == [held]
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        with contextlib.suppress(Exception):
+            sup.stop()

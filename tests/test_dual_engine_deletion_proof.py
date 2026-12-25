@@ -88,7 +88,10 @@ def test_verify_through_ts_core(ts_core):
     schema = verify_deletion_proof({"schema": "nope"})
     assert schema == {
         "ok": False, "reasons": ["schema_mismatch"],
-        "proof_id": "", "tier": "", "irrecoverable_claim": False}
+        "proof_id": "", "tier": "", "irrecoverable_claim": False,
+        "irrecoverable_claim_scope":
+            "residual_checked_categories_only",
+        "retained_present": False}
 
 
 def test_status_through_ts_core(ts_core):

@@ -4953,6 +4953,54 @@ begin
       '\Reallusion') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Luxology') or
+    { 音频插件与混音软件数据根精确同拒
+      （第二百九十七批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\FabFilter（Twin/Timeless/Saturn
+      等各插件 Component Presets 分段预设，
+      FabFilter 官方 help A 级）、
+      %APPDATA%\Universal Audio（UAD 偏好与
+      Console Sessions 会话，Universal Audio
+      官方 help A 级）、%APPDATA%\Waves Audio
+      （Waves 插件 Preferences/Caches，Waves
+      官方 support A 级）与
+      %APPDATA%\Valhalla DSP, LLC（ValhallaRoom/
+      ValhallaUberMod User Presets 用户预设，
+      Valhalla DSP 官方 support/FAQ A 级）本身
+      三面零覆盖——卸载递归删连带删预设、会话
+      与设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FabFilter') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Universal Audio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Waves Audio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Valhalla DSP, LLC') or
+    { 母带效果与虚拟乐器软件数据根精确同拒
+      （第二百九十八批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\IK Multimedia（TONEX 等各产品
+      Settings 设置与日志，IK Multimedia 官方
+      forum/support A 级）、%APPDATA%\iZotope
+      （Ozone Matching EQ 快照等各产品数据，
+      iZotope 官方 support A 级）、
+      %APPDATA%\Softube（Console 1 User Presets
+      用户预设，Softube 官方 user manual A 级）与
+      %APPDATA%\MeldaProduction（各插件 .presets
+      预设与设置/配置，MeldaProduction 官方
+      documentation A 级）本身三面零覆盖——卸载
+      递归删连带删预设与设置，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IK Multimedia') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\iZotope') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Softube') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MeldaProduction') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8106,6 +8154,54 @@ begin
       '\Reallusion') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Luxology') or
+    { 音频插件与混音软件数据根精确同拒
+      （第二百九十七批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\FabFilter（Twin/Timeless/Saturn
+      等各插件 Component Presets 分段预设，
+      FabFilter 官方 help A 级）、
+      %APPDATA%\Universal Audio（UAD 偏好与
+      Console Sessions 会话，Universal Audio
+      官方 help A 级）、%APPDATA%\Waves Audio
+      （Waves 插件 Preferences/Caches，Waves
+      官方 support A 级）与
+      %APPDATA%\Valhalla DSP, LLC（ValhallaRoom/
+      ValhallaUberMod User Presets 用户预设，
+      Valhalla DSP 官方 support/FAQ A 级）本身
+      三面零覆盖——卸载递归删连带删预设、会话
+      与设置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\FabFilter') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Universal Audio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Waves Audio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Valhalla DSP, LLC') or
+    { 母带效果与虚拟乐器软件数据根精确同拒
+      （第二百九十八批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\IK Multimedia（TONEX 等各产品
+      Settings 设置与日志，IK Multimedia 官方
+      forum/support A 级）、%APPDATA%\iZotope
+      （Ozone Matching EQ 快照等各产品数据，
+      iZotope 官方 support A 级）、
+      %APPDATA%\Softube（Console 1 User Presets
+      用户预设，Softube 官方 user manual A 级）与
+      %APPDATA%\MeldaProduction（各插件 .presets
+      预设与设置/配置，MeldaProduction 官方
+      documentation A 级）本身三面零覆盖——卸载
+      递归删连带删预设与设置，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\IK Multimedia') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\iZotope') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Softube') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MeldaProduction') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

@@ -1619,5 +1619,8 @@ window.renderSettings=function(){
  if(window.opsHook)opsHook();
  if(cur==="perm"&&window.apprTierLoad)apprTierLoad();
  JarvisClean.runRenderHooks("renderSettings");
+ /* 同 work/skills render：异步 load 后 renderSettings 重绘，
+    触发 enhancer 使 en 模式渲染后 rAF 即应用，免节流竞态。 */
+ if(window.JarvisClean)JarvisClean.runEnhancers();
 };
 })();

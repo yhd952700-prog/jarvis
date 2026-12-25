@@ -159,12 +159,13 @@ def _assert_browsable(url: str) -> None:
     169.254.169.254/组播/未指定）一律拒绝；回环放行（本机控制台/
     本地开发页是正常浏览目标）；B 类保留段放行——公网浏览的目标
     本就是任意主机，且假 DNS/代理环境把公网域名解析进 198.18/15，
-    按模型厂商的可信名单拦会让浏览器在该环境整体不可用。走代理时
-    本地 DNS 不是连接目标，域名跳过解析判定；IP 字面量永远判定。
-    浏览器自行解析带来的 TOCTOU 残余风险靠无凭据的隔离上下文兜底，
-    提交动作另有审批闸。
+    按模型厂商的可信名单拦会让浏览器在该环境整体不可用。
+    浏览器启动未挂任何代理（Playwright/Chromium 不读环境代理），
+    域名解析判定不因 ``HTTP_PROXY`` 等环境变量跳过——跳过即等于
+    域名解析到私网也照样直连。浏览器自行解析带来的 TOCTOU 残余
+    风险靠无凭据的隔离上下文兜底，提交动作另有审批闸。
     """
-    from ..net_guard import classify_address, normalize_host, request_uses_proxy
+    from ..net_guard import classify_address, normalize_host
 
     parsed = urlparse(url)
     host = parsed.hostname or ""
@@ -173,8 +174,6 @@ def _assert_browsable(url: str) -> None:
         literal = ipaddress.ip_address(normalized.strip("[]"))
     except ValueError:
         literal = None
-    if literal is None and request_uses_proxy(url):
-        return
     if literal is not None:
         addresses = [literal]
     else:

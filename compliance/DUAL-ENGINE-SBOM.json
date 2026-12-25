@@ -1173,6 +1173,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/gateway/skill_bindings.py Python binding judgement deleted (list_all dict filtering with stable created_at ordering, employees_for_skill selection with name dedup/sort, skills_for_employee empty gate and row matching with id-exact priority/legacy no-id rows by name plus skill dedup, binding first-match, bind idempotent hit with legacy id backfill decision and employee_id/actor truncation limits, unbind empty gate with all-match removal, remove_skill clearing count, rename_employee gates with casefold hit selection); Python probes only (str/strip/casefold, equality/truthiness booleans, sort ranks, distinct-value codes, text lengths), employee/skill/actor text never cross IPC, name cleaning/ledger IO/locks/uuid/clocks/identity backfill stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-skill-binding-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS skill binding judgement preserved (equality/truthiness/rank/code/length probes, employee/skill/actor text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/skill-binding-judgement.ts (IPC skill.binding; Python adapter src/dual_engine/skill_binding_judgement.py + src/gateway/skill_bindings.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-skill-binding-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/rss_monitor.py Python judgement deleted (RSS view judgement (entries Space filter, descending stable sort by float(published_at or 0)/float(fetched_at or 0), rows[:max(int(limit),0)] if limit else []; status Space-filtered subscription/enabled/failing counts, first-load entry count, latest pick with title gate and published-or-fetched latest_at)); module is now an adapter over src/dual_engine/rss_status.py (the subscription/entry ledger stays Python single truth; only typed facts -- identity-encoded Space/last_status codes, enabled/has-title/published-truthiness booleans, float-conversion outcome facts, int(limit) conversion outcome -- cross IPC, never an entry title, url, guid, subscription name, Space id or credential), sidecar unavailable fails closed (call raises), never a fabricated RSS view",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
@@ -3422,6 +3437,21 @@
       "ported_into": "sidecar/src/life-study-judgement.ts (IPC life.study; Python adapter src/dual_engine/life_study_judgement.py + src/life/study.py)",
       "sbom_action": "append",
       "sbom_component_name": "paperclip/dual-engine-life-study-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/ai/rss_monitor.py Python subscription judgement deleted (Space-required gate, add name/interval/enabled gates with 80-character name truncation, per-Space 200 cap, id collision, list per-Space selection, find first-match, update field gates with validator clearing on URL change, delete cascade selection); Python probes only (str/split, equality/truthiness booleans, text lengths, clamped interval value), space/name/url/id text never cross IPC, SSRF literal-address check/feed parsing/ledger IO/locks/clocks/uuid/audit stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-rss-subscription-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS rss subscription judgement preserved (equality/truthiness/length probes, space/name/url/id text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/rss-subscription-judgement.ts (IPC rss.subscription; Python adapter src/dual_engine/rss_subscription_judgement.py + src/ai/rss_monitor.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-rss-subscription-judgement",
       "type": "upstream_core_port",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },

@@ -139,23 +139,52 @@ function ensureEnvironment(): void {
   (self as any).MonacoEnvironment = {
     getWorker: () => new EditorWorker(),
   };
-  // Workbench paper tokens (--paper #f4efe4, --ink #26231c,
-  // --line #e6ddc9): editor sits in the existing preview pane
-  // without importing an upstream theme.
-  monaco.editor.defineTheme("jarvis-paper", {
-    base: "vs",
-    inherit: true,
-    rules: [],
-    colors: {
-      "editor.background": "#f4efe4",
-      "editor.foreground": "#26231c",
-      "editorLineNumber.foreground": "#6f6958",
-      "editorLineNumber.activeForeground": "#26231c",
-      "editor.lineHighlightBackground": "#ece4d2",
-      "editorGutter.background": "#f4efe4",
-      "editorWidget.background": "#fffdf7",
-      "editorWidget.border": "#e6ddc9",
-    },
+}
+
+// Workbench paper themes, defined from the live design tokens
+// (--paper/--ink/--ink3/--surface-chip/--panel/--line on <html>)
+// so the editor sits in the existing preview pane in both modes
+// without importing an upstream theme or duplicating token values
+// as literals here. Dark mode gets jarvis-paper-dark on the
+// vs-dark base (syntax colors inherit from it); light keeps
+// jarvis-paper on vs. Reading the tokens at define time means a
+// theme switch redefines the incoming theme from the new token
+// values, so the two can never drift apart.
+function definePaperTheme(): string {
+  const dark = document.documentElement.dataset.theme === "dark";
+  const styles = getComputedStyle(document.documentElement);
+  const token = (name: string) => styles.getPropertyValue(name).trim();
+  const colors: Record<string, string> = {};
+  const put = (key: string, value: string) => {
+    if (value) colors[key] = value;
+  };
+  put("editor.background", token("--paper"));
+  put("editor.foreground", token("--ink"));
+  put("editorLineNumber.foreground", token("--ink3"));
+  put("editorLineNumber.activeForeground", token("--ink"));
+  put("editor.lineHighlightBackground", token("--surface-chip"));
+  put("editorGutter.background", token("--paper"));
+  put("editorWidget.background", token("--panel"));
+  put("editorWidget.border", token("--line"));
+  const name = dark ? "jarvis-paper-dark" : "jarvis-paper";
+  const base: "vs" | "vs-dark" = dark ? "vs-dark" : "vs";
+  monaco.editor.defineTheme(name, { base, inherit: true, rules: [], colors });
+  return name;
+}
+
+let themeObserver: MutationObserver | null = null;
+function ensureThemeSync(): void {
+  if (themeObserver) return;
+  // One observer for the chunk's lifetime, watching only the
+  // data-theme attribute on <html> (no subtree/childList), so an
+  // already-open editor follows a light/dark switch live.
+  // setTheme is global in Monaco: every open editor follows.
+  themeObserver = new MutationObserver(() => {
+    monaco.editor.setTheme(definePaperTheme());
+  });
+  themeObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
   });
 }
 
@@ -191,6 +220,7 @@ export async function mount(
   bridge: MonacoBridge = {},
 ): Promise<MonacoHandle> {
   ensureEnvironment();
+  ensureThemeSync();
   await ensureStylesheet();
   let content = props.content;
   if (content == null && bridge.loadContent) {
@@ -204,7 +234,7 @@ export async function mount(
   const editor = monaco.editor.create(el, {
     value: content ?? "",
     language,
-    theme: "jarvis-paper",
+    theme: definePaperTheme(),
     readOnly,
     automaticLayout: true,
     minimap: { enabled: false },

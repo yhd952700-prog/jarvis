@@ -39,6 +39,13 @@ goal 胜。六项破坏性未批，本片不执行删写路径、不反转冲突
   会把状态/负责人覆回墙面值。是否改守卫属行为变更，待主线
   裁定，本片只登记证据并让报告按 manual_override 计数、不误报
   状态漂移（标题/Space 漂移仍报）。
+  - 收口（2026-12-25 墙 sync human_hold 守卫片，主线派单裁定）：
+    `sync_view_task` 对 source=space_wall 且 human_hold 的行，
+    状态/负责人/owner/space/source/completed_at 以台账为准不
+    覆回，标题/描述/产物仍同步；非 hold 与其他来源不变；
+    hold 解除后下次墙 sync 恢复生效。墙记录本身仍可改，hold
+    期间墙面与台账分歧由报告 manual_override 计数。守卫测试
+    tests/gateway/test_wall_human_hold_20261225.py（先红后绿）。
 
 ## ② goals_json 现状证据
 

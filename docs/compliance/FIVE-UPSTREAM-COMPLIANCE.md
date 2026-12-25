@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6a8aaced49b15d4d05e53485ee8abfae`, 208729 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `7fe1caf1e0a43ed8b7a12db00a727643`, 209923 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,31 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/skill-binding-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC skill.binding
+  under the global_legacy envelope (payload space_id/
+  skill_binding_space_id cross-space claim
+  refused); JARVIS skill-binding-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
+- sidecar/src/rss-subscription-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC rss.subscription
+  under the real Space envelope (blank Space under
+  global_legacy; payload space_id/
+  rss_subscription_space_id cross-space claim
+  refused); JARVIS rss-subscription-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/correction-rules-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5800,7 +5825,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f9948f1827933519844519c3dd445987`, 531805 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `47a5d178d8fbc1867d119bc8bb2f24c8`, 535737 bytes, verbatim)
 
 ````json
 {
@@ -10871,6 +10896,52 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated skill binding verdict)",
+      "jarvis_path": "src/dual_engine/skill_binding_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/skill_binding_judgement.py",
+        "sidecar/src/skill-binding-judgement.ts",
+        "src/gateway/skill_bindings.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 298th batch A (2026-12-25): skill binding verdicts (list_all dict filtering with stable created_at ordering, employees_for_skill selection with name dedup/sort, skills_for_employee empty gate and row matching with id-exact priority/legacy no-id rows by name plus skill dedup, binding first-match, bind idempotent hit with legacy id backfill decision and employee_id/actor truncation limits, unbind empty gate with all-match removal, remove_skill clearing count, rename_employee gates with casefold hit selection) moved to the TS sole authority; Python old judgement deleted, probes only (str/strip/casefold, equality/truthiness booleans, sort ranks, distinct-value codes, text lengths), employee/skill/actor text never cross IPC, name cleaning/ledger IO/locks/uuid/clocks/identity backfill stay Python, global_legacy envelope with payload claim mismatch refused. Narrowing: gateway bounded plain str inputs and JSON-shaped ledger rows. 80000-case differential parity vs deleted Python, 0 mismatches, plus alt-seed 3000.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/skill-binding-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/skill_bindings.py"
+      ],
+      "wiring_status": "wired default on: skill binding judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated rss subscription verdict)",
+      "jarvis_path": "src/dual_engine/rss_subscription_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/rss_subscription_judgement.py",
+        "sidecar/src/rss-subscription-judgement.ts",
+        "src/ai/rss_monitor.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 297th batch A (2026-12-25): RSS subscription verdicts (Space-required gate, add name/interval/enabled gates with 80-character name truncation, per-Space 200 cap, id collision, list per-Space selection, find first-match, update field gates with validator clearing on URL change, delete cascade selection) moved to the TS sole authority; Python old judgement deleted, probes only (str/split, equality/truthiness booleans, text lengths, clamped interval value), space/name/url/id text never cross IPC, SSRF literal-address check/feed parsing/ledger IO/locks/clocks/uuid/audit stay Python, Space envelope with payload claim mismatch refused. Narrowing: gateway bounded plain str/int/bool inputs and JSON-shaped ledger rows. 80000-case differential parity vs deleted Python, 0 mismatches, plus alt-seed 3000.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/rss-subscription-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/rss_monitor.py"
+      ],
+      "wiring_status": "wired default on: rss subscription judgement"
     },
     {
       "dependencies_introduced": [],

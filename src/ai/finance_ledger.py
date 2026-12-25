@@ -55,15 +55,44 @@ def _store_path(path: Optional[Path] = None) -> Path:
 
 
 def _load(path: Optional[Path] = None) -> Dict[str, Any]:
+    """读账本：不存在=空账本；损坏/形状非法 fail-closed。
+
+    旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
+    历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
+    FinanceError 且原文件保留待人工恢复，绝不冒充空账本。
+    """
+    from src.common.atomic_write import read_text_with_retry
+
+    target = _store_path(path)
     try:
-        raw = json.loads(_store_path(path).read_text(encoding="utf-8"))
-    except Exception:
+        text = read_text_with_retry(target)
+    except FileNotFoundError:
         return {"accounts": [], "entries": []}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise FinanceError(
+            f"财务账本不可读（{type(exc).__name__}），已停止操作，"
+            "原文件保留。") from exc
+    try:
+        raw = json.loads(text)
+    except ValueError as exc:
+        raise FinanceError(
+            "财务账本已损坏（JSON 无法解析），已停止操作，"
+            "原文件保留待恢复。") from exc
     if not isinstance(raw, dict):
-        return {"accounts": [], "entries": []}
-    raw.setdefault("accounts", [])
-    raw.setdefault("entries", [])
+        raise FinanceError("财务账本已损坏（根节点不是对象），原文件保留。")
+    if not isinstance(raw.setdefault("accounts", []), list):
+        raise FinanceError("财务账本已损坏（accounts 形状非法），原文件保留。")
+    if not isinstance(raw.setdefault("entries", []), list):
+        raise FinanceError("财务账本已损坏（entries 形状非法），原文件保留。")
     return raw
+
+
+def _txn(path=None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/_save 须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _store_path(path), lock=_lock, description="财务账本")
 
 
 def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
@@ -81,7 +110,7 @@ def add_account(*, space_id: str, name: str, account_type: str,
     label = str(name or "").strip()
     if not label:
         raise FinanceError("科目名不能为空")
-    with _lock:
+    with _txn(path):
         state = _load(path)
         if any(a["space_id"] == space and a["name"] == label
                for a in state["accounts"]):
@@ -112,7 +141,7 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
         raise FinanceError(f"日期非法: {entry_date}")
     if not lines or len(lines) < 2:
         raise FinanceError("复式分录至少两行")
-    with _lock:
+    with _txn(path):
         state = _load(path)
         known = {a["name"] for a in state["accounts"]
                  if a["space_id"] == space}

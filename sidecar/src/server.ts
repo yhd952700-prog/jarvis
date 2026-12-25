@@ -265,6 +265,8 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchSkillBinding } from "./skill-binding-judgement.ts";
+import { dispatchRssSubscription } from "./rss-subscription-judgement.ts";
 import { dispatchCorrectionRules } from "./correction-rules-judgement.ts";
 import { dispatchHealthRemind } from "./life-health-remind-judgement.ts";
 import { dispatchSupplierCompare } from "./supplier-compare-judgement.ts";
@@ -837,6 +839,8 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "skill.binding":
+    case "rss.subscription":
     case "correction.rules":
     case "health.remind":
     case "supplier.compare":
@@ -2217,6 +2221,18 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "skill.binding"
+                                            ? dispatchSkillBinding({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "rss.subscription"
+                                            ? dispatchRssSubscription({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

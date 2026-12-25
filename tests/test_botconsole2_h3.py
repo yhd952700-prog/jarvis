@@ -100,8 +100,11 @@ def test_drawer_edit_path_unchanged():
     # mobile-island chip 经桥 onProfile，均真开 openDrawer。
     assert 'b.textContent="员工资料"' in INDEX
     assert "b.onclick=()=>openDrawer(e)" in INDEX
+    # ci-da: toast 文案已收进 JCOPY 注册表，入口走
+    # JCOPY.createFirstEmployee，注册表值仍须逐字为原文案。
     assert ('onProfile:()=>{const e=emp(sel);if(e)openDrawer(e);'
-            'else toast("先创建第一位员工")}') in INDEX
+            'else toast(JCOPY.createFirstEmployee)}') in INDEX
+    assert '"createFirstEmployee":"先创建第一位员工"' in INDEX
     mobile = (ROOT / "frontend/src/workbench/mobile-island.tsx").read_text(
         encoding="utf-8")
     assert 'onClick={() => bridge.onProfile()}>员工资料</button>' in mobile

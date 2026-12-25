@@ -50,14 +50,42 @@ def _store_path(path: Optional[Path] = None) -> Path:
 
 
 def _load(path: Optional[Path] = None) -> Dict[str, Any]:
+    """读账本：不存在=空账本；损坏/形状非法 fail-closed。
+
+    旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
+    历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
+    OpinionError 且原文件保留待人工恢复，绝不冒充空账本。
+    """
+    from src.common.atomic_write import read_text_with_retry
+
+    target = _store_path(path)
     try:
-        raw = json.loads(_store_path(path).read_text(encoding="utf-8"))
-    except Exception:
+        text = read_text_with_retry(target)
+    except FileNotFoundError:
         return {"rules": []}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise OpinionError(
+            f"舆情账本不可读（{type(exc).__name__}），已停止操作，"
+            "原文件保留。") from exc
+    try:
+        raw = json.loads(text)
+    except ValueError as exc:
+        raise OpinionError(
+            "舆情账本已损坏（JSON 无法解析），已停止操作，"
+            "原文件保留待恢复。") from exc
     if not isinstance(raw, dict):
-        return {"rules": []}
-    raw.setdefault("rules", [])
+        raise OpinionError("舆情账本已损坏（根节点不是对象），原文件保留。")
+    if not isinstance(raw.setdefault("rules", []), list):
+        raise OpinionError("舆情账本已损坏（rules 形状非法），原文件保留。")
     return raw
+
+
+def _txn(path=None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/_save 须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _store_path(path), lock=_lock, description="舆情账本")
 
 
 def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
@@ -74,7 +102,7 @@ def add_rule(*, space_id: str, name: str, keywords: List[str],
         raise OpinionError("watch 规则至少一个关键词")
     rule = {"id": uuid4().hex[:12], "space_id": space,
             "name": str(name or words[0])[:80], "keywords": words[:20]}
-    with _lock:
+    with _txn(path):
         state = _load(path)
         state["rules"].append(rule)
         _save(state, path)
@@ -91,7 +119,7 @@ def list_rules(*, space_id: str,
 def delete_rule(rule_id: str, *, space_id: str,
                 path: Optional[Path] = None) -> bool:
     space = _require_space(space_id)
-    with _lock:
+    with _txn(path):
         state = _load(path)
         before = len(state["rules"])
         state["rules"] = [r for r in state["rules"]

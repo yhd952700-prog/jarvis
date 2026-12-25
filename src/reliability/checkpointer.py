@@ -244,9 +244,17 @@ class BackgroundVerifier:
             if not inc.get("segment_verified", False) or (
                     out.get("rolling") or {}).get("failures"):
                 status = "failed"
-            elif (cov.get("uncovered_events") or 0) > 0 or not cov.get(
-                "rooted_at_genesis", False
-            ):
+            elif (cov.get("uncovered_events") or 0) > 0 \
+                    or (cov.get("invalid_checkpoint_count") or 0) > 0 \
+                    or not (
+                        cov.get("rooted_at_genesis", False)
+                        # After retention pruning genesis-rooting is
+                        # impossible by policy; the honest claim is
+                        # rooted at the retention floor. Requiring
+                        # genesis made every pruned store degraded
+                        # forever (false-red, residual-C probe).
+                        or cov.get("rooted_at_retention_floor", False)
+                    ):
                 status = "degraded"
             else:
                 status = "ok"

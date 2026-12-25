@@ -4,7 +4,8 @@
 ui2 是唯一前端权威（FRONTEND-CANON §0）：ui2-clean/index.html 必查
 fail-closed。ui2 English 已立项（fe28 词典 + global29 分片D 续批）：
 宿主可读段（islands bundle 是 frontend/src 生成物不重复扫）+
-frontend/src 字面量/JSX 文本 + HTML 文本/属性，对照
+懒加载宿主设置 chunk ui2-clean/assets/host-settings.js（present-only，
+在位才查、缺席跳过）+ frontend/src 字面量/JSX 文本 + HTML 文本/属性，对照
 frontend/src/workbench/locales/en.json 设门——静态串必须有词条、
 动态模板参数化后必须有词条、词条值不得含中文。旧 console 只作
 回滚面、在位才查（present-only，console 退役步3）：console-src 核心
@@ -162,11 +163,14 @@ def extract_cjk_literals(path: Path) -> set:
 
 #: --- ui2 English 守卫（global29 分片D） ---
 #: 唯一权威 ui2-clean/index.html 的 islands bundle 是 frontend/src 的
-#: 生成物（重复面不扫）；宿主可读段（JarvisClean 地基起）+ frontend/src
-#: 字面量/JSX 文本 + HTML 文本/属性，对照 locales/en.json 设门：
-#: 静态串必须有词条，动态模板参数化（${}→{{vN}}）后必须有词条。
-#: 压缩包/依赖里的假字面量（代码残片）按 _CODEISH 排除并计数登记。
+#: 生成物（重复面不扫）；宿主可读段（JarvisClean 地基起）+ 懒加载
+#: 宿主设置 chunk（host-settings.js，手写宿主面非生成物，present-only
+#: 在位才查）+ frontend/src 字面量/JSX 文本 + HTML 文本/属性，对照
+#: locales/en.json 设门：静态串必须有词条，动态模板参数化
+#: （${}→{{vN}}）后必须有词条。压缩包/依赖里的假字面量（代码残片）
+#: 按 _CODEISH 排除并计数登记。
 EN_JSON = "frontend/src/workbench/locales/en.json"
+HOST_SETTINGS_JS = "ui2-clean/assets/host-settings.js"
 _CODEISH = ("function", "=>", "const ", "return ", ".jsx(", "children:",
             "querySelector", "addEventListener")
 
@@ -251,6 +255,12 @@ def check_ui2_english(base: Path) -> dict:
     marker = host.find("JarvisClean 地基")
     host_src = host[marker:] if marker >= 0 else host
     literals |= _scan_strings(host_src)
+    # 懒加载宿主设置 chunk：present-only（稀疏检出缺席不挡门），
+    # 在位则其 CJK 字面量与宿主可读段同一 EN 门槛。
+    host_settings = base / HOST_SETTINGS_JS
+    if host_settings.is_file():
+        literals |= _scan_strings(
+            host_settings.read_text(encoding="utf-8"))
     fe_root = base / "frontend" / "src"
     for path in sorted(fe_root.rglob("*")):
         if path.suffix not in (".ts", ".tsx") or "locales" in path.parts:
@@ -311,7 +321,8 @@ def check(root: Path | None = None) -> dict:
         "unverified_dynamic": [],
         "checked_files": [],
         "surfaces": {"ui2": True, "legacy": False},
-        # ui2 English 守卫：宿主可读段+frontend/src 对 en.json 设门。
+        # ui2 English 守卫：宿主可读段+host-settings chunk（present-only）
+        # +frontend/src 对 en.json 设门。
         **check_ui2_english(base),
     }
     report["ui2_cjk_literals"] = report["ui2_literals"]

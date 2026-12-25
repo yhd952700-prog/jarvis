@@ -49,14 +49,42 @@ def _path(path):
 
 
 def _load(path):
+    """读账本：不存在=空账本；损坏/形状非法 fail-closed。
+
+    旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
+    历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
+    HealthError 且原文件保留待人工恢复，绝不冒充空账本。
+    """
+    from src.common.atomic_write import read_text_with_retry
+
+    target = _path(path)
     try:
-        raw = json.loads(_path(path).read_text(encoding="utf-8"))
-    except Exception:
+        text = read_text_with_retry(target)
+    except FileNotFoundError:
         return {"points": []}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise HealthError(
+            f"健康账本不可读（{type(exc).__name__}），已停止操作，"
+            "原文件保留。") from exc
+    try:
+        raw = json.loads(text)
+    except ValueError as exc:
+        raise HealthError(
+            "健康账本已损坏（JSON 无法解析），已停止操作，"
+            "原文件保留待恢复。") from exc
     if not isinstance(raw, dict):
-        return {"points": []}
-    raw.setdefault("points", [])
+        raise HealthError("健康账本已损坏（根节点不是对象），原文件保留。")
+    if not isinstance(raw.setdefault("points", []), list):
+        raise HealthError("健康账本已损坏（points 形状非法），原文件保留。")
     return raw
+
+
+def _txn(path=None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/_save 须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _path(path), lock=_lock, description="健康账本")
 
 
 def _save(state, path):
@@ -81,7 +109,7 @@ def add_point(*, space_id: str, metric: str, value: float,
              "metric": metric, "value": float(value), "unit": unit,
              "recorded_at": str(recorded_at), "source": source,
              "dedupe_key": key}
-    with _lock:
+    with _txn(path):
         state = _load(path)
         if any(p.get("dedupe_key") == key for p in state["points"]):
             return {**point, "duplicate": True}
@@ -151,7 +179,7 @@ def export_fhir(*, space_id: str,
 def delete_all(*, space_id: str,
                path: Optional[Path] = None) -> int:
     space = _space(space_id)
-    with _lock:
+    with _txn(path):
         state = _load(path)
         before = len(state["points"])
         state["points"] = [p for p in state["points"]

@@ -18,4 +18,10 @@ regexes = [
   # Pinned paperclip upstream commit hash in dual-engine registry rows (not a secret);
   # baseline fingerprints are line-based and shift every dual batch.
   '''76e93e69032b5e95ea6023fbfba7c8f02b5ffb77''',
+  # ci-da: localStorage key NAMES in ui2 index (not credentials) and
+  # the stock16 e2e doc_key fixture id. Exact-value anchored so a real
+  # key with any other value still blocks; line-based baseline entries
+  # for these shifted on every UI batch (2493->2711->2986->3022).
+  '''^jarvis-(idem-pending|companies)-v1$''',
+  '''^policy-stock16$''',
 ]

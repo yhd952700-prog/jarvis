@@ -13,6 +13,25 @@ created_by)``：``employee_id`` 是不可变 Agent ID（关联键），
 把"读不出来"当成"没人用"会误删正在被员工使用的技能。
 
 存储约定与 ``SkillStore`` 一致：``resolve_store_path`` + 原子写 + 进程内写锁。
+
+绑定判定唯一权威是 TS 核心
+``sidecar/src/skill-binding-judgement.ts``（双引擎 298A
+真移植，判定形态 Paperclip MIT validators，IPC
+``skill.binding``，global_legacy 信封）：list_all dict
+过滤+created_at 稳定排序、employees_for_skill 选取/去重/
+排序、skills_for_employee 空门+行匹配（id 精确优先、旧行
+按名兼容）+skill 去重、binding 首命中、bind 幂等命中与旧行
+补 id 决定+employee_id/actor 截断、unbind 空门+全匹配移除、
+remove_skill 清除计数、rename_employee 门+casefold 命中。
+此前 Python 判定已删，本模块只做旧序探针适配，typed facts
+进 IPC（等值/真值布尔、排序秩、去重编码、文本长度），
+employee/skill/actor 原文不进 IPC 本地回填；name_clean
+（name.clean 核心）/账本 IO/锁/uuid/时钟/身份回填与回滚
+留 Python。核心不可用上抛 fail-closed，绝不本地编造判定。
+收窄登记：网关有界 plain str 输入与 JSON 形账本行。怪癖
+保：bind 先清 skill 后清员工、unbind 全匹配移除取末命中且
+写盘丢非 dict 行、remove_skill 非 dict 行计入清除数、
+rename 不动非 dict 行。
 """
 
 from __future__ import annotations
@@ -22,10 +41,10 @@ import threading
 import uuid
 from typing import Any, Dict, List, Optional
 
-from src.common.name_clean import clean_required_name
-from src.common.data_paths import workspace_store_path
 from src._time import utc_now_iso_z as _now
 from src.common.atomic_write import JsonDocumentStoreMixin
+from src.common.data_paths import workspace_store_path
+from src.common.name_clean import clean_required_name
 
 logger = logging.getLogger(__name__)
 
@@ -47,23 +66,54 @@ def _clean_name(value: Any, label: str, limit: int) -> str:
                                error=SkillBindingConflict)
 
 
-def _row_matches_employee(
-    row: Dict[str, Any], employee: str, employee_id: str = ""
-) -> bool:
-    """绑定行是否属于该员工：id 精确优先，旧行（无 id）按名兼容。
+def _judge(params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine.skill_binding_judgement import GLOBAL_SPACE, judge
 
-    给了 employee_id 时，带 id 的行只认 id（同名另一位的绑定不
-    串）；没给 id 时按名或 id 任一命中（旧调用兼容）。
-    """
-    row_id = str(row.get("employee_id") or "").strip().casefold()
-    row_name = str(row.get("employee") or "").strip().casefold()
+    return judge("skill_binding", GLOBAL_SPACE, params)
+
+
+def _codes(values: list[str]) -> list[int]:
+    seen: dict[str, int] = {}
+    out = []
+    for value in values:
+        out.append(seen.setdefault(value, len(seen)))
+    return out
+
+
+def _ranks(values: list[str]) -> list[int]:
+    order = {value: rank for rank, value in
+             enumerate(sorted(set(values)))}
+    return [order[value] for value in values]
+
+
+def _match_facts(rows: list[Any], employee: str,
+                 employee_id: str) -> dict[str, Any]:
+    """Probe row-match inputs in legacy order; only
+    equality/truthiness facts cross IPC."""
     target_id = str(employee_id or "").strip().casefold()
     target = str(employee or "").strip().casefold()
-    if target_id and row_id:
-        return row_id == target_id
-    if target and row_name == target:
-        return True
-    return bool(target and row_id == target)
+    row_id_nonempty, id_eq, name_eq, row_id_eq_name = [], [], [], []
+    for row in rows:
+        if not isinstance(row, dict):
+            row_id_nonempty.append(False)
+            id_eq.append(False)
+            name_eq.append(False)
+            row_id_eq_name.append(False)
+            continue
+        row_id = str(row.get("employee_id") or "").strip().casefold()
+        row_name = str(row.get("employee") or "").strip().casefold()
+        row_id_nonempty.append(bool(row_id))
+        id_eq.append(row_id == target_id)
+        name_eq.append(row_name == target)
+        row_id_eq_name.append(row_id == target)
+    return {
+        "target_id_nonempty": bool(target_id),
+        "target_name_nonempty": bool(target),
+        "row_id_nonempty": row_id_nonempty,
+        "id_eq": id_eq,
+        "name_eq": name_eq,
+        "row_id_eq_name": row_id_eq_name,
+    }
 
 
 class SkillBindingStore(JsonDocumentStoreMixin):
@@ -85,50 +135,72 @@ class SkillBindingStore(JsonDocumentStoreMixin):
         return workspace_store_path("jarvis_skill_bindings.json")
 
     # ------------------------------------------------------------------ #
-    # Low-level IO
-    # ------------------------------------------------------------------ #
-    # ------------------------------------------------------------------ #
     # Queries
     # ------------------------------------------------------------------ #
     def list_all(self) -> List[Dict[str, Any]]:
         document = self._load_document()
-        rows = [row for row in document["bindings"] if isinstance(row, dict)]
-        rows.sort(key=lambda row: str(row.get("created_at") or ""))
-        return rows
+        rows = document["bindings"]
+        verdict = _judge({
+            "phase": "list_all",
+            "is_dict": [isinstance(row, dict) for row in rows],
+            "created_rank": _ranks([
+                str(row.get("created_at") or "")
+                if isinstance(row, dict) else ""
+                for row in rows]),
+        })
+        return [rows[index] for index in verdict["indices"]]
 
     def employees_for_skill(self, skill_id: str) -> List[str]:
-        names: List[str] = []
-        for row in self.list_all():
-            if str(row.get("skill_id") or "") != skill_id:
-                continue
-            employee = str(row.get("employee") or "").strip()
-            if employee and employee not in names:
-                names.append(employee)
-        return sorted(names)
+        rows = self.list_all()
+        names = [str(row.get("employee") or "").strip()
+                 for row in rows]
+        verdict = _judge({
+            "phase": "employees_for_skill",
+            "skill_eq": [
+                str(row.get("skill_id") or "") == skill_id
+                for row in rows],
+            "name_nonempty": [bool(name) for name in names],
+            "name_code": _codes(names),
+            "name_rank": _ranks(names),
+        })
+        return [names[index] for index in verdict["indices"]]
 
     def skills_for_employee(
         self, employee: str, employee_id: str = ""
     ) -> List[str]:
-        if not str(employee or "").strip() and not str(employee_id or "").strip():
+        gate = _judge({
+            "phase": "target_gate",
+            "target_name_nonempty": bool(
+                str(employee or "").strip()),
+            "target_id_nonempty": bool(
+                str(employee_id or "").strip()),
+        })
+        if gate.get("empty"):
             return []
-        ids: List[str] = []
-        for row in self.list_all():
-            if not _row_matches_employee(row, employee, employee_id):
-                continue
-            skill_id = str(row.get("skill_id") or "").strip()
-            if skill_id and skill_id not in ids:
-                ids.append(skill_id)
-        return ids
+        rows = self.list_all()
+        skills = [str(row.get("skill_id") or "").strip()
+                  for row in rows]
+        verdict = _judge({
+            "phase": "skills_for_employee",
+            **_match_facts(rows, employee, employee_id),
+            "skill_nonempty": [bool(skill) for skill in skills],
+            "skill_code": _codes(skills),
+        })
+        return [skills[index] for index in verdict["indices"]]
 
     def binding(
         self, skill_id: str, employee: str, employee_id: str = ""
     ) -> Optional[Dict[str, Any]]:
-        for row in self.list_all():
-            if str(row.get("skill_id") or "") == skill_id and _row_matches_employee(
-                row, employee, employee_id
-            ):
-                return row
-        return None
+        rows = self.list_all()
+        verdict = _judge({
+            "phase": "binding",
+            "skill_eq": [
+                str(row.get("skill_id") or "") == skill_id
+                for row in rows],
+            **_match_facts(rows, employee, employee_id),
+        })
+        index = int(verdict["index"])
+        return rows[index] if index >= 0 else None
 
     # ------------------------------------------------------------------ #
     # Mutations
@@ -148,33 +220,53 @@ class SkillBindingStore(JsonDocumentStoreMixin):
         """
         clean_skill = _clean_name(skill_id, "技能 id", 128)
         clean_employee = _clean_name(employee, "员工名", _EMPLOYEE_LIMIT)
-        clean_employee_id = str(employee_id or "").strip()[:128]
-        clean_actor = str(actor or "").strip()[:_ACTOR_LIMIT]
+        raw_id = str(employee_id or "").strip()
+        raw_actor = str(actor or "").strip()
+        gate = _judge({
+            "phase": "bind_gate",
+            "employee_id_length": len(raw_id),
+            "actor_length": len(raw_actor),
+        })
+        clean_employee_id = raw_id[:int(gate["employee_id_keep"])]
+        clean_actor = raw_actor[:int(gate["actor_keep"])]
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                for row in document["bindings"]:
-                    if not isinstance(row, dict):
-                        continue
-                    if str(row.get("skill_id") or "") == clean_skill and (
-                        _row_matches_employee(
-                            row, clean_employee, clean_employee_id
-                        )
-                    ):
-                        if clean_employee_id and not str(
-                            row.get("employee_id") or ""
-                        ).strip():
-                            row["employee_id"] = clean_employee_id
-                            row["updated_at"] = _now()
-                            self._write_document(document)
-                        return dict(row)
+                rows = document["bindings"]
+                verdict = _judge({
+                    "phase": "bind_match",
+                    "is_dict": [isinstance(row, dict) for row in rows],
+                    "skill_eq": [
+                        isinstance(row, dict)
+                        and str(row.get("skill_id") or "")
+                        == clean_skill
+                        for row in rows],
+                    **_match_facts(
+                        rows, clean_employee, clean_employee_id),
+                    "row_id_empty": [
+                        isinstance(row, dict)
+                        and not str(
+                            row.get("employee_id") or "").strip()
+                        for row in rows],
+                    "clean_id_nonempty": bool(clean_employee_id),
+                })
+                index = int(verdict["index"])
+                if index >= 0:
+                    row = rows[index]
+                    if verdict.get("backfill_id"):
+                        row["employee_id"] = clean_employee_id
+                        row["updated_at"] = _now()
+                        self._write_document(document)
+                    return dict(row)
                 record = {
                     "id": f"bind_{uuid.uuid4().hex[:12]}",
                     "skill_id": clean_skill,
                     "employee": clean_employee,
                     "employee_id": clean_employee_id,
                     "created_at": _now(),
-                    "created_by": clean_actor or "unknown",
+                    "created_by": (
+                        "unknown" if gate.get("actor_unknown")
+                        else clean_actor),
                 }
                 document["bindings"].append(record)
                 self._write_document(document)
@@ -183,25 +275,36 @@ class SkillBindingStore(JsonDocumentStoreMixin):
     def unbind(
         self, *, skill_id: str, employee: str, employee_id: str = ""
     ) -> Optional[Dict[str, Any]]:
-        if not str(employee or "").strip() and not str(employee_id or "").strip():
+        gate = _judge({
+            "phase": "target_gate",
+            "target_name_nonempty": bool(
+                str(employee or "").strip()),
+            "target_id_nonempty": bool(
+                str(employee_id or "").strip()),
+        })
+        if gate.get("empty"):
             return None
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                kept: List[Dict[str, Any]] = []
-                removed: Optional[Dict[str, Any]] = None
-                for row in document["bindings"]:
-                    if not isinstance(row, dict):
-                        continue
-                    if str(row.get("skill_id") or "") == skill_id and (
-                        _row_matches_employee(row, employee, employee_id)
-                    ):
-                        removed = dict(row)
-                        continue
-                    kept.append(row)
-                if removed is None:
+                rows = document["bindings"]
+                verdict = _judge({
+                    "phase": "unbind",
+                    "is_dict": [isinstance(row, dict) for row in rows],
+                    "skill_eq": [
+                        isinstance(row, dict)
+                        and str(row.get("skill_id") or "") == skill_id
+                        for row in rows],
+                    **_match_facts(rows, employee, employee_id),
+                })
+                if verdict.get("action") == "empty":
                     return None
-                document["bindings"] = kept
+                removed_index = int(verdict["removed"])
+                if removed_index < 0:
+                    return None
+                removed = dict(rows[removed_index])
+                document["bindings"] = [
+                    rows[index] for index in verdict["keep"]]
                 self._write_document(document)
                 return removed
 
@@ -210,15 +313,19 @@ class SkillBindingStore(JsonDocumentStoreMixin):
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                kept = [
-                    row
-                    for row in document["bindings"]
-                    if isinstance(row, dict)
-                    and str(row.get("skill_id") or "") != skill_id
-                ]
-                removed = len(document["bindings"]) - len(kept)
+                rows = document["bindings"]
+                verdict = _judge({
+                    "phase": "remove_skill",
+                    "is_dict": [isinstance(row, dict) for row in rows],
+                    "skill_eq": [
+                        isinstance(row, dict)
+                        and str(row.get("skill_id") or "") == skill_id
+                        for row in rows],
+                })
+                removed = int(verdict["removed"])
                 if removed:
-                    document["bindings"] = kept
+                    document["bindings"] = [
+                        rows[index] for index in verdict["keep"]]
                     self._write_document(document)
                 return removed
 
@@ -226,25 +333,40 @@ class SkillBindingStore(JsonDocumentStoreMixin):
         """员工改名后同步绑定，避免绑定指向一个不存在的名字。"""
         old = str(old_name or "").strip()
         new = str(new_name or "").strip()
-        if not old or not new or old == new:
+        gate = _judge({
+            "phase": "rename_gate",
+            "old_nonempty": bool(old),
+            "new_nonempty": bool(new),
+            "old_eq_new": old == new,
+        })
+        if not gate.get("proceed"):
             return 0
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 document = self._load_document()
-                changed = 0
-                for row in document["bindings"]:
-                    if not isinstance(row, dict):
-                        continue
-                    if str(row.get("employee") or "").strip().casefold() == old.casefold():
-                        row["employee"] = new
-                        row["updated_at"] = _now()
-                        changed += 1
-                if changed:
+                rows = document["bindings"]
+                verdict = _judge({
+                    "phase": "rename",
+                    "old_nonempty": bool(old),
+                    "new_nonempty": bool(new),
+                    "old_eq_new": old == new,
+                    "is_dict": [isinstance(row, dict) for row in rows],
+                    "name_eq": [
+                        isinstance(row, dict)
+                        and str(row.get("employee") or "")
+                        .strip().casefold() == old.casefold()
+                        for row in rows],
+                })
+                indices = verdict["indices"]
+                for index in indices:
+                    rows[index]["employee"] = new
+                    rows[index]["updated_at"] = _now()
+                if indices:
                     self._write_document(document)
-                return changed
+                return len(indices)
 
     # ------------------------------------------------------------------ #
-    # 身份回填 / 回滚
+    # 身份回填 / 回滚（身份面，留 Python）
     # ------------------------------------------------------------------ #
 
     def backfill_employee_ids(self, *, bots=(), employees=()) -> Dict[str, Any]:

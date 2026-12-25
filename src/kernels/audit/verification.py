@@ -244,8 +244,83 @@ def tail_seq(conn: sqlite3.Connection) -> int:
     return int(row[0]) if row and row[0] is not None else 0
 
 
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def valid_checkpoints(conn: sqlite3.Connection, floor_seq: int = 0,
+                      floor_link_hash: Optional[str] = None,
+                      ) -> Tuple[List[Tuple], int]:
+    """Checkpoint rows bound to the events they claim to cover.
+
+    A checkpoint row is derived data in a plain table: anyone with DB
+    write access can INSERT one. Coverage must therefore not trust the
+    registered range alone (2026-12-25 residual-C probe: a forged
+    (1, tail, bogus hashes) row rooted coverage over tampered content,
+    and a future (1, 999999) row suppressed incremental verification
+    forever). A row counts only when it is internally sane AND bound to
+    stored evidence: exact event_count, end event/link hashes matching
+    the event at end_seq, start anchor matching the previous event's
+    link (or the retention floor link), and a non-future verified_at.
+
+    This binds registration to stored hashes; it does not recompute
+    content. A forged row carrying the correct stored hashes over
+    tampered content is indistinguishable here -- rolling
+    re-verification (and the external anchor) is that mitigation.
+
+    Returns (valid_rows, invalid_count); rows keep the all_checkpoints
+    column order. Rows wholly at/below the floor cover nothing live and
+    are neither valid nor invalid.
+    """
+    floor = max(0, int(floor_seq or 0))
+    now = time.time()
+    valid: List[Tuple] = []
+    invalid = 0
+    for row in all_checkpoints(conn):
+        (_id, start, end, start_link, end_link, end_hash,
+         count, verified_at, _method) = row
+        if _is_int(end) and end <= floor:
+            continue
+        ok = (
+            _is_int(start) and _is_int(end) and _is_int(count)
+            and start >= 1 and end >= start
+            and count == end - start + 1
+            and isinstance(end_link, str) and bool(end_link)
+            and isinstance(end_hash, str) and bool(end_hash)
+            and (start_link is None or isinstance(start_link, str))
+            and isinstance(verified_at, (int, float))
+            and not isinstance(verified_at, bool)
+            and 0 <= float(verified_at) <= now + 300
+        )
+        if ok:
+            end_rows = conn.execute(
+                "SELECT event_hash, link_hash FROM audit_events "
+                "WHERE seq = ? LIMIT 2", (end,)).fetchall()
+            ok = (len(end_rows) == 1
+                  and end_rows[0][0] == end_hash
+                  and end_rows[0][1] == end_link)
+        if ok:
+            if start == 1:
+                ok = start_link is None
+            elif start - 1 == floor and floor_link_hash is not None:
+                ok = start_link == floor_link_hash
+            elif start - 1 > floor:
+                prev = conn.execute(
+                    "SELECT link_hash FROM audit_events WHERE seq = ? "
+                    "LIMIT 2", (start - 1,)).fetchall()
+                ok = len(prev) == 1 and prev[0][0] == start_link
+            # start - 1 < floor: anchor event pruned by policy; the
+            # surviving suffix is bound by the end-hash check above.
+        if ok:
+            valid.append(row)
+        else:
+            invalid += 1
+    return valid, invalid
+
+
 def coverage_frontier(conn: sqlite3.Connection, upto_seq: Optional[int] = None,
-                      floor_seq: int = 0) -> int:
+                      floor_seq: int = 0,
+                      floor_link_hash: Optional[str] = None) -> int:
     """Highest seq N such that (floor_seq, N] is covered by an unbroken chain.
 
     Checkpoints are only allowed to extend the frontier; a checkpoint that
@@ -261,14 +336,10 @@ def coverage_frontier(conn: sqlite3.Connection, upto_seq: Optional[int] = None,
     live events were checkpointed.
     """
     floor = max(0, int(floor_seq or 0))
-    rows = conn.execute(
-        "SELECT start_seq, end_seq FROM verification_checkpoints "
-        "ORDER BY start_seq ASC, end_seq ASC"
-    ).fetchall()
+    rows, _invalid = valid_checkpoints(conn, floor, floor_link_hash)
     frontier = floor
-    for start, end in rows:
-        if end <= floor:
-            continue
+    for row in rows:
+        start, end = row[1], row[2]
         if start > frontier + 1:
             break
         if end > frontier:
@@ -341,9 +412,23 @@ def verify_segment(
     else:
         provenance, rooted = anchor_provenance(conn, start_seq, start_link_hash)
 
-    if not rows:
+    if end_seq < start_seq:
+        # An empty range is vacuously verified; a non-empty range with
+        # missing rows is NOT (2026-12-25 residual-C probe: deleting the
+        # segment tail verified clean and incremental wrote a checkpoint
+        # covering the deleted seqs, rooted at genesis).
         return SegmentResult(start_seq, end_seq, True, 0, start_link_hash,
                              start_link_hash, None, [], provenance, rooted)
+    expected = end_seq - start_seq + 1
+    if len(rows) != expected or not rows or rows[-1][0] != end_seq:
+        failures.append(
+            f"segment incomplete: expected {expected} events "
+            f"[{start_seq}..{end_seq}], found {len(rows)}"
+            + (f" ending at seq={rows[-1][0]}" if rows else ""))
+    if not rows:
+        return SegmentResult(start_seq, end_seq, False, 0, start_link_hash,
+                             start_link_hash, None, failures, provenance,
+                             rooted)
 
     running_link = start_link_hash
     prev_event_hash = None
@@ -384,8 +469,16 @@ def verify_segment(
             break
 
         if stored_link is None:
-            # A row written before C2 existed. The accumulation cannot continue
-            # across it, exactly as in full verification.
+            # A row written before C2 existed. The accumulation cannot
+            # continue across it, exactly as in full verification. When
+            # the caller requires the cumulative link (the default), a
+            # missing link means this segment cannot prove itself --
+            # reporting verified rooted-at-genesis over stripped links
+            # (and crashing the checkpoint write on end_link=None) was
+            # the residual-C probe. Pinpoint callers pass
+            # require_link_hash=False for content-only diagnosis.
+            if require_link_hash:
+                failures.append(f"missing link_hash at seq={seq}")
             running_link = None
         else:
             if expected_link != stored_link:
@@ -437,7 +530,8 @@ def all_checkpoints(conn: sqlite3.Connection) -> List[Tuple]:
 
 def rooted_at_genesis(conn: sqlite3.Connection,
                       upto_seq: Optional[int] = None,
-                      floor_seq: int = 0) -> bool:
+                      floor_seq: int = 0,
+                      floor_link_hash: Optional[str] = None) -> bool:
     """True only if checkpoints form an unbroken cover from the chain floor.
 
     Without ``floor_seq`` this is seq 1 (genesis). With a retention floor it
@@ -462,7 +556,8 @@ def rooted_at_genesis(conn: sqlite3.Connection,
         # Nothing retained beyond the floor: vacuously rooted, no unverified
         # data.
         return True
-    return coverage_frontier(conn, upto_seq, floor) >= upto_seq
+    return coverage_frontier(
+        conn, upto_seq, floor, floor_link_hash) >= upto_seq
 
 
 def write_checkpoint(
@@ -476,15 +571,27 @@ def write_checkpoint(
     method: str,
 ) -> int:
     """Persist a DERIVED checkpoint. Caller must have verified the segment."""
+    # Upsert on the range: re-deriving a range whose stored row was
+    # forged/stale replaces the derived record with the recomputed one
+    # instead of crashing on UNIQUE(start_seq, end_seq).
     cur = conn.execute(
         """INSERT INTO verification_checkpoints
            (start_seq, end_seq, start_link_hash, end_link_hash, end_event_hash,
             event_count, verified_at, method)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(start_seq, end_seq) DO UPDATE SET
+             start_link_hash = excluded.start_link_hash,
+             end_link_hash = excluded.end_link_hash,
+             end_event_hash = excluded.end_event_hash,
+             event_count = excluded.event_count,
+             verified_at = excluded.verified_at,
+             method = excluded.method
+           RETURNING id""",
         (start_seq, end_seq, start_link_hash, end_link_hash, end_event_hash,
          event_count, time.time(), method),
     )
-    return cur.lastrowid
+    row = cur.fetchone()
+    return row[0] if row else cur.lastrowid
 
 
 def recompute_checkpoint(conn: sqlite3.Connection, checkpoint_id: int) -> bool:
@@ -502,6 +609,8 @@ def recompute_checkpoint(conn: sqlite3.Connection, checkpoint_id: int) -> bool:
         return False
     (_id, start_seq, end_seq, start_link_hash, end_link_hash,
      end_event_hash, event_count) = row
+    if not (_is_int(start_seq) and _is_int(end_seq) and _is_int(event_count)):
+        return False
     result = verify_segment(conn, start_seq, end_seq, start_link_hash)
     return (
         result.verified
@@ -525,7 +634,7 @@ def audit_checkpoints(conn: sqlite3.Connection,
     for row in conn.execute(
         "SELECT id, start_seq FROM verification_checkpoints ORDER BY id"
     ).fetchall():
-        if int(row[1] or 0) <= floor:
+        if _is_int(row[1]) and row[1] <= floor:
             continue
         if not recompute_checkpoint(conn, row[0]):
             bad.append(row[0])
@@ -547,18 +656,24 @@ def stale_checkpoints(conn: sqlite3.Connection,
     occupy the rolling budget forever.
     """
     floor = max(0, int(floor_seq or 0))
-    sql = ("SELECT id, start_seq, end_seq, start_link_hash, end_link_hash, "
-           "end_event_hash, event_count, verified_at, method "
-           "FROM verification_checkpoints WHERE start_seq > ?")
-    params: List = [floor]
+    rows = conn.execute(
+        "SELECT id, start_seq, end_seq, start_link_hash, end_link_hash, "
+        "end_event_hash, event_count, verified_at, method "
+        "FROM verification_checkpoints WHERE start_seq > ? "
+        "ORDER BY verified_at ASC, id ASC", (floor,)).fetchall()
     if max_age_sec is not None:
-        sql += " AND verified_at <= ?"
-        params.append(time.time() - max_age_sec)
-    sql += " ORDER BY verified_at ASC, id ASC"
+        now = time.time()
+        cutoff = now - max_age_sec
+        # A future/malformed verified_at is not freshness: it must enter
+        # the rolling queue, not exempt itself from re-verification
+        # forever (residual-C probe).
+        rows = [r for r in rows
+                if not (isinstance(r[7], (int, float))
+                        and not isinstance(r[7], bool))
+                or float(r[7]) <= cutoff or float(r[7]) > now + 300]
     if limit is not None:
-        sql += " LIMIT ?"
-        params.append(limit)
-    return conn.execute(sql, params).fetchall()
+        rows = rows[:limit]
+    return rows
 
 
 def refresh_checkpoint(conn: sqlite3.Connection, checkpoint_id: int,
@@ -578,7 +693,8 @@ def refresh_checkpoint(conn: sqlite3.Connection, checkpoint_id: int,
 
 
 def verification_coverage(conn: sqlite3.Connection,
-                          floor_seq: int = 0) -> dict:
+                          floor_seq: int = 0,
+                          floor_link_hash: Optional[str] = None) -> dict:
     """How much of the chain is currently covered by a floor-rooted cover.
 
     Reported as numbers, not as a verdict: an operator decides what staleness
@@ -591,28 +707,40 @@ def verification_coverage(conn: sqlite3.Connection,
     floor = max(0, int(floor_seq or 0))
     tail = tail_seq(conn)
     rows = all_checkpoints(conn)
-    frontier = coverage_frontier(conn, tail, floor)
-    verified_at = [r[7] for r in rows]
-    oldest = min(verified_at) if verified_at else None
+    valid, invalid = valid_checkpoints(conn, floor, floor_link_hash)
+    frontier = floor
+    for row in valid:
+        if row[1] > frontier + 1:
+            break
+        frontier = max(frontier, row[2])
+    frontier = min(frontier, tail) if tail else frontier
+    verified_at = [float(r[7]) for r in valid]
     uncovered = []
-    covers = sorted((max(int(r[1] or 0), floor + 1), int(r[2] or 0))
-                    for r in rows if int(r[2] or 0) > floor)
+    covers = sorted((max(r[1], floor + 1), min(r[2], tail))
+                    for r in valid if r[2] > floor and r[1] <= tail)
     expected = floor + 1
     for start, end in covers:
         if start > expected:
-            uncovered.append((expected, start - 1))
+            uncovered.append((expected, min(start - 1, tail)))
         expected = max(expected, end + 1)
     if expected <= tail:
         uncovered.append((expected, tail))
+    uncovered = [(a, b) for a, b in uncovered if a <= b]
+    retained = max(0, tail - floor)
     return {
         "tail_seq": tail,
         "retention_floor_seq": floor,
         "covered_through": frontier,
-        "uncovered_events": max(0, tail - frontier),
-        "coverage_ratio": (frontier / tail) if tail else 1.0,
+        "uncovered_events": sum(b - a + 1 for a, b in uncovered),
+        # Retained-suffix ratio: frontier/tail reads ~1.0 on a segmented
+        # chain (floor is a timestamp epoch) even with nothing covered.
+        "coverage_ratio": (
+            (min(frontier, tail) - floor) / retained if retained else 1.0),
         "checkpoint_count": len(rows),
+        "valid_checkpoint_count": len(valid),
+        "invalid_checkpoint_count": invalid,
         "uncovered_ranges": uncovered,
-        "oldest_verified_at": oldest,
+        "oldest_verified_at": min(verified_at) if verified_at else None,
         "newest_verified_at": max(verified_at) if verified_at else None,
         "rooted_at_genesis": floor == 0 and frontier >= tail,
         "rooted_at_retention_floor": frontier >= tail,

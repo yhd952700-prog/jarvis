@@ -39,6 +39,9 @@ audit_reconciliation，本体在 `src/tasks/system_jobs.py`）也归这里
 * `jarvis.content_patrol.daily` —— 内容巡检（S3-4 试点 Bot，
   `src/tasks/content_patrol.py`），每天只读巡检内容生产台账与进度，
   异常即报投递到默认聊天会话并按日存档；跑完自续排下一天。
+* `jarvis.task_residual.poll` —— 任务统一残留观察证据
+  （`src/tasks/task_residual_job.py`），每小时只读对账五项残留并
+  落盘观察窗证据（轮转有界）；无观察证据如实标，不伪造零调用。
 """
 
 from __future__ import annotations
@@ -74,6 +77,12 @@ from src.tasks.reminders import (
 )
 from src.tasks.routines import ROUTINE_FIRE_JOB
 from src.tasks.system_jobs import register_system_jobs, seed_system_jobs
+from src.tasks.task_residual_job import (
+    DEFAULT_TASK_RESIDUAL_SECONDS,
+    MIN_TASK_RESIDUAL_SECONDS,
+    TASK_RESIDUAL_JOB,
+    TASK_RESIDUAL_KEY_PREFIX,
+)
 from src.upgrade.update_check import register_update_check_job, seed_update_check_job
 
 # 清单（local_job_manifest/optional_job_group_manifest）以字符串名在
@@ -800,6 +809,18 @@ def seed_bot_patrol(scheduler: LocalScheduler) -> int:
     )
 
 
+def seed_task_residual(scheduler: LocalScheduler) -> int:
+    """播种残留观察链（下一 slot 起点）并收敛存量重复链。"""
+    return _seed_interval_chain(
+        scheduler,
+        job_name=TASK_RESIDUAL_JOB,
+        key_prefix=TASK_RESIDUAL_KEY_PREFIX,
+        interval=task_residual_interval_seconds(),
+        audit_action="local_scheduler.task_residual_converged",
+        label="task_residual",
+    )
+
+
 def _next_daily_run(hour: int, minute: int,
                     now: Optional[datetime] = None) -> datetime:
     """下一个本地时间 hour:minute（判定在 TS 核心，双引擎
@@ -1122,6 +1143,76 @@ async def bot_patrol(
     return {**result, "next_run_at": next_run_at.isoformat(), "slot": next_slot}
 
 
+def task_residual_interval_seconds() -> float:
+    """``JARVIS_TASK_RESIDUAL_INTERVAL`` in seconds (default 3600, min 300)."""
+    return env_interval_seconds("JARVIS_TASK_RESIDUAL_INTERVAL", DEFAULT_TASK_RESIDUAL_SECONDS, MIN_TASK_RESIDUAL_SECONDS)
+
+
+async def task_residual_poll(
+    scheduler: LocalScheduler,
+    interval_seconds: float | None = None,
+    **_: Any,
+) -> dict[str, Any]:
+    """跑一轮残留观察证据产出，并按间隔续排自己。
+
+    先续排下一 slot 再产出：产出失败进重试/死信也不断链（与
+    retention_daily 同口径）。报告 consistent=False（有报警或
+    无观察证据）不是作业失败；只有生成/落盘异常才标错审计并
+    上抛。审计单列 observation present/started_at/total/
+    by_kind/error 与 zero_call_evidence——started_at 缺失的
+    total=0、或 consistent=True，都不读成零调用。
+    """
+    from src.tasks.task_residual_job import produce_residual_evidence
+
+    interval = (
+        task_residual_interval_seconds()
+        if interval_seconds is None else float(interval_seconds)
+    )
+    await asyncio.to_thread(
+        _check_min_interval, interval, MIN_TASK_RESIDUAL_SECONDS,
+        suffix_s=True)
+    next_slot, next_run_at, job_key = await asyncio.to_thread(
+        _interval_chain_next, scheduler.now(),
+        TASK_RESIDUAL_KEY_PREFIX, interval)
+    await scheduler.enqueue_async(
+        TASK_RESIDUAL_JOB,
+        run_at=next_run_at,
+        job_key=job_key,
+        payload={"interval_seconds": interval, "slot": next_slot},
+    )
+    try:
+        result = await asyncio.to_thread(
+            produce_residual_evidence, scheduler_db=scheduler.db_path)
+    except Exception as exc:  # noqa: BLE001 - 标错审计后上抛重试
+        scheduler.audit_event(
+            "local_scheduler.task_residual",
+            "error",
+            {"error": f"{type(exc).__name__}: {exc}",
+             "scheduler_owner": scheduler.owner},
+        )
+        raise
+    scheduler.audit_event(
+        "local_scheduler.task_residual",
+        "success",
+        {
+            "consistent": result["consistent"],
+            "alarm_count": result["alarm_count"],
+            "observation_present": result["observation_present"],
+            "observation_started_at": result["observation_started_at"],
+            "observation_total": result["observation_total"],
+            "observation_by_kind": result["observation_by_kind"],
+            "observation_error": result["observation_error"],
+            "zero_call_evidence": result["zero_call_evidence"],
+            "evidence_path": result["path"],
+            "pruned": result["pruned"],
+            "rotation_error": result["rotation_error"],
+            "scheduler_owner": scheduler.owner,
+        },
+    )
+    return {**result, "next_run_at": next_run_at.isoformat(),
+            "slot": next_slot}
+
+
 def routine_triggers_interval_seconds() -> float:
     """``JARVIS_ROUTINE_TRIGGERS_INTERVAL`` in seconds (default 300, min 30)."""
     return env_interval_seconds("JARVIS_ROUTINE_TRIGGERS_INTERVAL", DEFAULT_ROUTINE_TRIGGERS_SECONDS, MIN_ROUTINE_TRIGGERS_SECONDS)
@@ -1304,6 +1395,10 @@ def local_job_manifest() -> tuple:
         # 本作业只补周期触发（低优先级，见 cost_anomaly_job）。
         LocalJobSpec(COST_ANOMALY_JOB, "_make_cost_anomaly_handler",
                      True, "seed_cost_anomaly", 9),
+        # 任务统一残留观察证据：每小时只读对账落盘，删旧门观察窗
+        # 靠它积累实盘（residual_report 此前生产零调用）。
+        LocalJobSpec(TASK_RESIDUAL_JOB, "_make_task_residual_handler",
+                     True, "seed_task_residual", 10),
     )
 
 
@@ -1626,6 +1721,13 @@ def _make_routine_triggers_handler(scheduler: LocalScheduler):
 def _make_bot_patrol_handler(scheduler: LocalScheduler):
     async def handler(interval_seconds: float | None = None, **_: Any) -> Dict[str, Any]:
         return await bot_patrol(scheduler, interval_seconds)
+
+    return handler
+
+
+def _make_task_residual_handler(scheduler: LocalScheduler):
+    async def handler(interval_seconds: float | None = None, **_: Any) -> dict[str, Any]:
+        return await task_residual_poll(scheduler, interval_seconds)
 
     return handler
 

@@ -3358,7 +3358,14 @@ class TaskLedger(SqliteTxMixin):
         artifacts: Optional[List[Any]] = None,
     ) -> Dict[str, Any]:
         """视图任务幂等写入台账：旧编号作 task_id，存量迁入与
-        日常同步同一条路；状态映射七态；归属字段服务端真值。"""
+        日常同步同一条路；状态映射七态；归属字段服务端真值。
+
+        墙 sync human_hold 守卫（2026-12-25）：source=space_wall
+        且台账行 human_hold 时，状态/负责人/owner/space/source/
+        completed_at 以台账为准不覆回——打开空间的全量补同步
+        不得静默撤销人工接管（与 sync_goal 的 hold 口径同向，
+        墙面无真实执行终态概念故不设终态例外）；标题/描述/
+        产物仍同步。其他来源行为不变。"""
         tid = str(task_id or "").strip()
         title = str(title or "").strip()
         if not tid or not title:
@@ -3396,6 +3403,36 @@ class TaskLedger(SqliteTxMixin):
                     detail={"source": source, "legacy_id": tid})
             else:
                 previous = str(row["status"])
+                hold_wall = (
+                    source == "space_wall"
+                    and "human_hold" in row.keys()
+                    and bool(row["human_hold"]))
+                if hold_wall:
+                    # 以台账为准：只让标题/描述/产物/时间戳走墙面，
+                    # 状态与归属整组保留接管后的台账值。
+                    status_value = previous
+                    eff_source = str(row["source"] or source)
+                    eff_status_source = str(
+                        row["status_source"] or eff_source)
+                    eff_assignee = (
+                        str(row["assignee_type"] or "none"),
+                        str(row["assignee_id"] or ""),
+                        str(row["assignee_name"] or ""))
+                    eff_owner = str(row["owner_account_id"] or "")
+                    eff_space = row["space_id"]
+                    eff_completed = row["completed_at"]
+                else:
+                    eff_source = source
+                    eff_status_source = source
+                    eff_assignee = (
+                        str(assignee_type or row["assignee_type"] or "none"),
+                        str(assignee_id or ""), str(assignee_name or ""))
+                    eff_owner = str(
+                        owner_account_id or row["owner_account_id"] or "")
+                    eff_space = (
+                        str(space_id) if space_id else row["space_id"])
+                    eff_completed = (
+                        now if status_value in TERMINAL_STATUSES else None)
                 conn.execute(
                     "UPDATE tasks SET title=?, description=?, status=?,"
                     " status_source=?, assignee_type=?, assignee_id=?,"
@@ -3403,15 +3440,12 @@ class TaskLedger(SqliteTxMixin):
                     " artifacts_json=?, completed_at=?, updated_at=?,"
                     " source=?, last_seen_at=? WHERE task_id=?",
                     (title, str(description or row["description"] or ""),
-                     status_value, source,
-                     str(assignee_type or row["assignee_type"] or "none"),
-                     str(assignee_id or ""), str(assignee_name or ""),
-                     str(owner_account_id or row["owner_account_id"] or ""),
-                     (str(space_id) if space_id else row["space_id"]),
+                     status_value, eff_status_source,
+                     eff_assignee[0], eff_assignee[1], eff_assignee[2],
+                     eff_owner, eff_space,
                      _json_dumps(artifacts) if artifacts is not None
                      else row["artifacts_json"],
-                     now if status_value in TERMINAL_STATUSES else None,
-                     now, source, now, tid))
+                     eff_completed, now, eff_source, now, tid))
                 if previous != status_value:
                     self._transition_runs(
                         conn, task_id=tid, step_id=None, step_key=None,

@@ -40,14 +40,42 @@ def _path(path: Optional[Path]) -> Path:
 
 
 def _load(path):
+    """读账本：不存在=空账本；损坏/形状非法 fail-closed。
+
+    旧实现吞一切异常回空账本，下一次写入即整份覆盖损坏文件、
+    历史静默全丢（2026-12-25 账本锁残留核查）。现在抛
+    SupportDraftError 且原文件保留待人工恢复，绝不冒充空账本。
+    """
+    from src.common.atomic_write import read_text_with_retry
+
+    target = _path(path)
     try:
-        raw = json.loads(_path(path).read_text(encoding="utf-8"))
-    except Exception:
+        text = read_text_with_retry(target)
+    except FileNotFoundError:
         return {"drafts": []}
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SupportDraftError(
+            f"客服草稿账本不可读（{type(exc).__name__}），已停止操作，"
+            "原文件保留。") from exc
+    try:
+        raw = json.loads(text)
+    except ValueError as exc:
+        raise SupportDraftError(
+            "客服草稿账本已损坏（JSON 无法解析），已停止操作，"
+            "原文件保留待恢复。") from exc
     if not isinstance(raw, dict):
-        return {"drafts": []}
-    raw.setdefault("drafts", [])
+        raise SupportDraftError("客服草稿账本已损坏（根节点不是对象），原文件保留。")
+    if not isinstance(raw.setdefault("drafts", []), list):
+        raise SupportDraftError("客服草稿账本已损坏（drafts 形状非法），原文件保留。")
     return raw
+
+
+def _txn(path=None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/_save 须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _path(path), lock=_lock, description="客服草稿账本")
 
 
 def _save(state, path):
@@ -76,7 +104,7 @@ def create_draft(*, space_id: str, channel: str, customer: str,
              "customer": str(customer or "")[:80],
              "message": msg[:4000], "draft": text[:4000], "tier": tier,
              "status": "pending_approval"}
-    with _lock:
+    with _txn(path):
         state = _load(path)
         state["drafts"].append(draft)
         _save(state, path)
@@ -93,7 +121,7 @@ def list_drafts(*, space_id: str, status: str = "",
 
 def _transition(draft_id, space_id, expect, target, path, edit=None):
     space = _space(space_id)
-    with _lock:
+    with _txn(path):
         state = _load(path)
         for d in state["drafts"]:
             if d.get("id") == draft_id and d.get("space_id") == space:

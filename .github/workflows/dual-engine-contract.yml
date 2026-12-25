@@ -153,6 +153,7 @@ on:
       - "src/ai/team_service.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
+      - "src/gateway/skill_bindings.py"
       - "src/ai/rss_monitor.py"
       - "src/ai/connectivity.py"
       - "src/ai/reasoning_params.py"
@@ -518,6 +519,7 @@ on:
       - "src/ai/team_service.py"
       - "src/evaluation/human_eval.py"
       - "src/ai/ops_console.py"
+      - "src/gateway/skill_bindings.py"
       - "src/ai/rss_monitor.py"
       - "src/ai/connectivity.py"
       - "src/ai/reasoning_params.py"
@@ -1027,6 +1029,8 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_skill_binding.py \
+            tests/test_dual_engine_rss_subscription.py \
             tests/test_dual_engine_correction_rules.py \
             tests/test_dual_engine_life_health_remind.py \
             tests/test_dual_engine_supplier_compare.py \

@@ -275,7 +275,7 @@ def test_patrol_job_registered_and_seeded_on_local_scheduler(tmp_path):
     jobs = register_local_jobs(scheduler)
     assert BOT_PATROL_JOB in jobs
     ids = seed_local_jobs(scheduler)
-    assert len(ids) == 11  # 核心8(心跳/备份/清理/邮件/例程触发/巡检/记忆睡眠/成本异常) + 系统作业×3(recovery/audit/redteam)
+    assert len(ids) == 12  # 核心9(心跳/备份/清理/邮件/例程触发/巡检/记忆睡眠/成本异常/残留观察) + 系统作业×3(recovery/audit/redteam)
     rows = scheduler.list_jobs() if hasattr(scheduler, "list_jobs") else None
     if rows is not None:
         assert any(r.get("job_name") == BOT_PATROL_JOB for r in rows)

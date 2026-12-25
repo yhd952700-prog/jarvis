@@ -22,6 +22,7 @@ from src.common.atomic_write import atomic_write_json, exclusive_file_lock
 from .hashutil import canonical_json, event_payload
 from . import verification as _verification
 from . import chain_key as _chain_key
+from . import retention_anchor as _retention_anchor
 from .fencing import (
     SqliteWriterLease,
     require_writer_lease,
@@ -334,14 +335,18 @@ def _backup_settings() -> Dict[str, Any]:
 
 
 def _verify_backup_snapshot(path: str) -> Dict[str, Any]:
-    """Verdict on a candidate restore source: integrity + tail reconciliation.
+    """Verdict on a candidate restore source: integrity + chain + tail.
 
     Extends :func:`_probe_db_file` (integrity_check + chain_state tail, the
     exact verdict corruption recovery trusts) with a cross-check that the
     chain_state anchor agrees with the events actually present, so a file
     whose anchor was torn away from its rows is never installed as the
-    restore source. Returns the probe dict plus ``verified`` (bool) and
-    ``verify_error`` (str | None). Read-only; never writes.
+    restore source. The retained chain is also fully re-derived
+    (``_verify_integrity_on``): integrity+tail alone read a
+    content-tampered backup as verified (2026-12-25 residual-C probe),
+    and ``verified`` is the word ready/recovery act on. Returns the probe
+    dict plus ``verified`` (bool) and ``verify_error`` (str | None).
+    Read-only; never writes.
     """
     probe = _probe_db_file(path)
     probe["verified"] = False
@@ -361,17 +366,24 @@ def _verify_backup_snapshot(path: str) -> Dict[str, Any]:
             "SELECT seq, event_hash, link_hash FROM audit_events "
             "ORDER BY seq DESC LIMIT 1").fetchone()
         floor = None
+        floor_hash = None
         try:
             frow = conn.execute(
-                "SELECT pruned_through_seq FROM retention_state "
-                "WHERE id = 1").fetchone()
+                "SELECT pruned_through_seq, pruned_through_hash "
+                "FROM retention_state WHERE id = 1").fetchone()
             if frow and frow[0] is not None:
                 if not isinstance(frow[0], int) or isinstance(frow[0], bool):
                     raise ValueError(
                         f"retention floor is not an integer: {frow[0]!r}")
                 floor = frow[0]
+                floor_hash = frow[1]
         except sqlite3.Error:
             floor = None
+        probe["floor_seq"] = floor
+        probe["floor_hash"] = floor_hash
+        chain_ok, chain_count = AuditStore._verify_integrity_on(conn)
+        probe["chain_verified"] = bool(chain_ok)
+        probe["chain_events"] = chain_count
     except (sqlite3.Error, ValueError, TypeError, OverflowError) as exc:
         probe["verify_error"] = f"tail reconciliation failed: {exc}"
         return probe
@@ -391,6 +403,9 @@ def _verify_backup_snapshot(path: str) -> Dict[str, Any]:
             probe["verify_error"] = (
                 f"chain_state tail {tail_seq} over empty audit_events "
                 f"without matching retention floor {floor!r}")
+            return probe
+        if not probe.get("chain_verified"):
+            probe["verify_error"] = "empty snapshot chain does not verify"
             return probe
         probe["verified"] = True
         return probe
@@ -432,8 +447,54 @@ def _verify_backup_snapshot(path: str) -> Dict[str, Any]:
             f"chain_state tail {tail_seq} ahead of max event seq {max_seq} "
             f"without matching retention floor {floor!r}")
         return probe
+    if not probe.get("chain_verified"):
+        probe["verify_error"] = (
+            "snapshot hash chain does not re-derive "
+            f"({probe.get('chain_events')} retained events checked)")
+        return probe
     probe["verified"] = True
     return probe
+
+
+def _snapshot_contains(path: str, seq, event_hash) -> Optional[bool]:
+    """Does the snapshot at ``path`` contain ``event_hash`` at ``seq``?
+
+    True/False when the snapshot can answer; None when it cannot (seq
+    pruned below its retention floor, file unreadable, malformed
+    anchor). Continuity checks must treat False as a fork and None as
+    unproven, never as agreement.
+    """
+    if not isinstance(seq, int) or isinstance(seq, bool) or seq <= 0 \
+            or not isinstance(event_hash, str) or not event_hash:
+        return None
+    uri = pathlib.Path(os.path.abspath(path)).as_uri() + "?mode=ro"
+    conn = None
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+        conn.execute("PRAGMA query_only = ON")
+        try:
+            frow = conn.execute(
+                "SELECT pruned_through_seq, pruned_through_hash "
+                "FROM retention_state WHERE id = 1").fetchone()
+        except sqlite3.Error:
+            frow = None
+        if frow and isinstance(frow[0], int) and not isinstance(frow[0], bool):
+            if seq < frow[0]:
+                return None
+            if seq == frow[0]:
+                return frow[1] == event_hash
+        rows = conn.execute(
+            "SELECT event_hash FROM audit_events WHERE seq = ? LIMIT 2",
+            (seq,)).fetchall()
+        if len(rows) != 1:
+            return False
+        return rows[0][0] == event_hash
+    except Exception:  # noqa: BLE001 - unproven, never agreement
+        return None
+    finally:
+        if conn is not None:
+            with contextlib.suppress(Exception):
+                conn.close()
 
 
 # --- storage-fault classification (see AuditStore._write_with_retry) --------
@@ -583,6 +644,7 @@ def _quarantine_and_maybe_restore(
     db_path: str, *, reason: Any, backup_path: Optional[str] = None,
     restore_backup: bool = True,
     restore_min_tail_seq: Optional[int] = None,
+    restore_anchor_hash: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Move the DB file SET aside for forensics; optionally restore a backup.
 
@@ -633,7 +695,14 @@ def _quarantine_and_maybe_restore(
             # caller segments instead of opening fake evidence.
             copied = _verify_backup_snapshot(db_path)
             copied_tail = copied.get("tail_seq")
-            if not copied["verified"] or (
+            # Continuity, not just seq: a forked backup with a higher
+            # tail must not replace the quarantined chain. When the
+            # quarantined tail hash is known, the copy must contain it
+            # at that seq (False = fork; None = pruned/unproven, which
+            # the caller's restore decision already weighed).
+            anchor_ok = _snapshot_contains(
+                db_path, restore_min_tail_seq, restore_anchor_hash)
+            if not copied["verified"] or anchor_ok is False or (
                     restore_min_tail_seq is not None and (
                         copied_tail is None
                         or copied_tail < restore_min_tail_seq)):
@@ -1004,6 +1073,11 @@ class AuditStore(Kernel):
         # Set when this DB is a post-quarantine segment / restored backup:
         # surfaced in get_stats so ready can say segmented, not fake-green.
         self._segmented_info: Optional[Dict[str, Any]] = None
+        # Last external retention-anchor append failure (see
+        # retention_anchor.py): surfaced via retention_anchor_status so a
+        # prune whose out-of-DB witness could not be written is visible,
+        # never silently unwitnessed.
+        self._retention_anchor_error: Optional[str] = None
         self._recovering = False
         self._writer_token: Optional[int] = None
         # NOTE: the "last fencing token this writer_id held" is process-global
@@ -1736,6 +1810,12 @@ class AuditStore(Kernel):
             with contextlib.suppress(Exception):
                 self._conn.rollback()
             raise
+        # The segment floor is a retention floor like any other: witness it
+        # outside the DB so this segment cannot later be swapped for a
+        # genesis chain without detection.
+        self._append_retention_anchor(
+            "segment_anchor", base_seq, base_hash, base_link,
+            base_seq, base_hash)
 
     def _append_segment_marker(self, seg: Dict[str, Any]) -> None:
         """Write the explicit gap/segment marker as the segment's first
@@ -1907,9 +1987,18 @@ class AuditStore(Kernel):
                 else {"status": "missing", "verified": False})
             q_tail = probe.get("tail_seq")
             b_tail = backup_probe.get("tail_seq")
+            # Seq non-rewind is not continuity: a forked chain can have
+            # a higher tail. When the quarantined tail hash is known,
+            # the backup must contain that exact event (None = pruned
+            # below the backup floor, unproven either way; the seq
+            # bound plus chain verification still applies).
+            continuity = (
+                _snapshot_contains(
+                    self._backup_path, q_tail, probe.get("tail_hash"))
+                if self._backup_path and q_tail else None)
             restore = bool(backup_probe.get("verified")) and (
                 q_tail is not None and b_tail is not None
-                and b_tail >= q_tail)
+                and b_tail >= q_tail and continuity is not False)
             stale_backup = (
                 bool(backup_probe.get("verified")) and not restore)
             try:
@@ -1917,7 +2006,8 @@ class AuditStore(Kernel):
                     self._db_path, reason=reason,
                     backup_path=self._backup_path,
                     restore_backup=restore,
-                    restore_min_tail_seq=q_tail)
+                    restore_min_tail_seq=q_tail,
+                    restore_anchor_hash=probe.get("tail_hash"))
             except OSError as qexc:
                 self._set_unavailable(f"quarantine failed: {qexc}")
                 raise AuditUnavailableError(
@@ -2786,6 +2876,102 @@ class AuditStore(Kernel):
             return 0, None, None
         return int(row[0] or 0), row[1], row[2]
 
+    def _append_retention_anchor(
+            self, kind: str, floor_seq: int,
+            floor_hash: Optional[str], floor_link: Optional[str],
+            tail_seq: int, tail_hash: Optional[str]) -> None:
+        """Append the out-of-DB retention-floor witness (retention_anchor.py).
+
+        Called AFTER the prune/checkpoint/segment transaction commits: the
+        DB is the authority for the floor, the anchor file is its external
+        witness. A crash in between leaves ``anchor_behind`` (visible
+        evidence gap), never a false mismatch. Append failure is recorded
+        and logged, not raised into the prune/append path -- the prune
+        already landed; what must not happen is it landing silently
+        unwitnessed. Identical consecutive records are de-duplicated so
+        checkpoint cadence cannot grow the file without new information.
+        """
+        record = {
+            "kind": kind,
+            "pruned_through_seq": int(floor_seq),
+            "pruned_through_hash": floor_hash,
+            "pruned_through_link_hash": floor_link,
+            "tail_seq": int(tail_seq),
+            "tail_hash": tail_hash,
+        }
+        try:
+            existing = _retention_anchor.read_anchors(
+                _retention_anchor.anchor_path_for(self._db_path))
+            if existing:
+                last = existing[-1]
+                if all(last.get(k) == v for k, v in record.items()
+                       if k != "kind"):
+                    return
+                if (record["pruned_through_seq"]
+                        < last["pruned_through_seq"]
+                        or record["tail_seq"] < last["tail_seq"]):
+                    # Never append a regressing record: the file must stay
+                    # monotone or every later read is corrupt. A checkpoint
+                    # behind the witnessed tail adds nothing (skip quietly);
+                    # a segment/prune behind it means the DB regressed
+                    # against its witness -- assess_anchor will report the
+                    # mismatch from the existing records.
+                    if kind != "checkpoint":
+                        self._retention_anchor_error = (
+                            f"{kind} floor/tail "
+                            f"{record['pruned_through_seq']}/"
+                            f"{record['tail_seq']} behind external anchor "
+                            f"{last['pruned_through_seq']}/{last['tail_seq']}")
+                    return
+            _retention_anchor.append_anchor(self._db_path, record)
+            self._retention_anchor_error = None
+        except Exception as exc:  # noqa: BLE001 - witness failure is surfaced
+            self._retention_anchor_error = f"{type(exc).__name__}: {exc}"
+            logger.warning(
+                "audit retention external anchor append failed on %s "
+                "(floor %s tail %s unwitnessed): %s",
+                self._db_path, floor_seq, tail_seq, exc)
+
+    def retention_anchor_status(self) -> Dict[str, Any]:
+        """External retention-anchor verdict for the live DB.
+
+        ``ok`` / ``unknown`` (no witness recorded -- honest unknown, never
+        verified) / ``anchor_behind`` / ``mismatch`` (rollback or swapped
+        DB) / ``corrupt`` (fail-closed). See retention_anchor.assess_anchor.
+        """
+        if self._conn is None:
+            return {
+                "status": "unknown",
+                "reason": "store unavailable; anchor not assessed",
+                "anchor_file": _retention_anchor.anchor_path_for(
+                    self._db_path),
+                "anchor": None,
+            }
+
+        def _read(conn):
+            floor, floor_hash, _link = self._retention_state(conn)
+            row = conn.execute(
+                "SELECT last_seq, last_hash FROM chain_state WHERE id = 1"
+            ).fetchone()
+            tail_seq = int(row[0]) if row else 0
+            tail_hash = row[1] if row else None
+
+            def hash_at_seq(seq: int) -> Optional[str]:
+                found = conn.execute(
+                    "SELECT event_hash FROM audit_events WHERE seq = ?",
+                    (seq,)).fetchone()
+                return found[0] if found else None
+
+            return _retention_anchor.assess_anchor(
+                self._db_path, floor_seq=floor, floor_hash=floor_hash,
+                tail_seq=tail_seq, tail_hash=tail_hash,
+                hash_at_seq=hash_at_seq)
+
+        status = self._read_only(_read)
+        if self._retention_anchor_error:
+            status["last_append_error"] = self._retention_anchor_error
+        return status
+
     def _audit_disk_bytes(self) -> int:
         """Bytes currently held by the audit DB family (db + wal + shm)."""
         total = 0
@@ -2813,8 +2999,36 @@ class AuditStore(Kernel):
         cut = floor
         retained = int(conn.execute(
             "SELECT COUNT(*) FROM audit_events").fetchone()[0])
+
+        def seq_at_position(position: int) -> Optional[int]:
+            """Seq of the ``position``-th oldest retained event (1-based).
+
+            Position-based, not floor+count arithmetic: a segmented
+            chain's seqs start far past the floor (timestamp-epoch
+            anchor) and a gapped chain's seqs are sparse, so
+            ``floor + n`` names a seq that does not exist and the
+            prune silently stalled forever (residual-C probe).
+            """
+            if position <= 0 or position > retained:
+                return None
+            # Scan from the nearer end so a huge backlog does not turn
+            # planning into a full index walk.
+            if position <= retained // 2:
+                row = conn.execute(
+                    "SELECT seq FROM audit_events "
+                    "ORDER BY seq ASC, rowid ASC LIMIT 1 OFFSET ?",
+                    (position - 1,)).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT seq FROM audit_events "
+                    "ORDER BY seq DESC, rowid DESC LIMIT 1 OFFSET ?",
+                    (retained - position,)).fetchone()
+            return int(row[0]) if row else None
+
         if cfg["max_rows"] and retained > cfg["max_rows"]:
-            cut = max(cut, floor + (retained - cfg["max_rows"]))
+            candidate = seq_at_position(retained - cfg["max_rows"])
+            if candidate is not None:
+                cut = max(cut, candidate)
         if cfg["days"]:
             # 用防跳变时钟：系统时间被前跳（手动改时间/VM 恢复）时不能把
             # 仍在保留期内的审计证据一次性当"过期"删掉。
@@ -2845,10 +3059,27 @@ class AuditStore(Kernel):
             if live > cfg["max_bytes"]:
                 avg = max(1, live // max(1, retained))
                 over = (live - cfg["max_bytes"] + avg - 1) // avg
-                cut = max(cut, floor + over)
-        keep_from = tail - cfg["min_keep"]
-        cut = min(cut, max(floor, keep_from))
-        cut = min(cut, floor + cfg["max_delete"])
+                candidate = seq_at_position(min(over, retained))
+                if candidate is not None:
+                    cut = max(cut, candidate)
+        # The newest min_keep events are untouchable -- by count, not
+        # by seq distance (sparse seqs near the tail would otherwise
+        # let an age cut delete into the kept window).
+        if retained <= cfg["min_keep"]:
+            return floor, floor, tail
+        keep_start = seq_at_position(retained - cfg["min_keep"] + 1)
+        if keep_start is not None:
+            cut = min(cut, keep_start - 1)
+        delete_cap = seq_at_position(min(cfg["max_delete"], retained))
+        if delete_cap is not None:
+            cut = min(cut, delete_cap)
+        if cut > floor:
+            # The cut must name a real event: _prune_once anchors the
+            # floor on that row, and a gap seq would stall the pass.
+            row = conn.execute(
+                "SELECT MAX(seq) FROM audit_events "
+                "WHERE seq <= ? AND seq > ?", (cut, floor)).fetchone()
+            cut = int(row[0]) if row and row[0] is not None else floor
         return cut, floor, tail
 
     def _maybe_prune(self) -> None:
@@ -3137,7 +3368,10 @@ class AuditStore(Kernel):
                 and probe.get("tail_seq") == status["last_backup_seq"]
                 and (status["last_backup_hash"] is None
                      or probe.get("tail_hash")
-                     == status["last_backup_hash"]))
+                     == status["last_backup_hash"])
+                and self._backup_continuity_ok(
+                    probe, status["last_backup_seq"],
+                    status["last_backup_hash"]))
             if proven:
                 self._backup_fingerprint = self._backup_fingerprint_now()
             else:
@@ -3155,7 +3389,7 @@ class AuditStore(Kernel):
             # (or a lost sidecar): report its real mtime/tail, verified by
             # the same probe recovery uses -- never invent freshness.
             probe = _verify_backup_snapshot(self._backup_path)
-            if probe["verified"]:
+            if probe["verified"] and self._backup_continuity_ok(probe):
                 mtime = None
                 with contextlib.suppress(OSError):
                     mtime = os.path.getmtime(self._backup_path)
@@ -3167,6 +3401,68 @@ class AuditStore(Kernel):
                     self._backup_fingerprint = \
                         self._backup_fingerprint_now()
         return status
+
+    def _backup_continuity_ok(self, probe, claimed_seq=None,
+                              claimed_hash=None) -> bool:
+        """False only on a proven fork between backup and known chain.
+
+        A verified snapshot of a DIFFERENT chain (higher tail, valid
+        hashes) was adopted as ok by seq comparison alone (residual-C
+        probe). Continuity anchors, when available: the previously
+        claimed backup tail event, and the live chain's event at the
+        overlapping seq. Unprovable anchors (pruned/corrupt live file)
+        do not block -- they also do not prove anything.
+        """
+        if not self._backup_path:
+            return True
+        if _snapshot_contains(
+                self._backup_path, claimed_seq, claimed_hash) is False:
+            return False
+        backup_tail = probe.get("tail_seq")
+        if not isinstance(backup_tail, int) or backup_tail <= 0:
+            return True
+        uri = pathlib.Path(os.path.abspath(self._db_path)).as_uri() \
+            + "?mode=ro"
+        conn = None
+        try:
+            conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+            conn.execute("PRAGMA query_only = ON")
+            state = conn.execute(
+                "SELECT last_seq, last_hash FROM chain_state "
+                "WHERE id = 1").fetchone()
+            if not state or not isinstance(state[0], int) or state[0] <= 0:
+                return True
+            overlap = min(backup_tail, state[0])
+            if overlap == state[0]:
+                live_hash = state[1]
+            else:
+                floor = 0
+                floor_hash = None
+                try:
+                    frow = conn.execute(
+                        "SELECT pruned_through_seq, pruned_through_hash "
+                        "FROM retention_state WHERE id = 1").fetchone()
+                    if frow and isinstance(frow[0], int):
+                        floor, floor_hash = frow[0], frow[1]
+                except sqlite3.Error:
+                    pass
+                if overlap == floor:
+                    live_hash = floor_hash
+                elif overlap > floor:
+                    row = conn.execute(
+                        "SELECT event_hash FROM audit_events "
+                        "WHERE seq = ? LIMIT 2", (overlap,)).fetchall()
+                    live_hash = row[0][0] if len(row) == 1 else None
+                else:
+                    live_hash = None
+            return _snapshot_contains(
+                self._backup_path, overlap, live_hash) is not False
+        except Exception:  # noqa: BLE001 - unproven, not a fork verdict
+            return True
+        finally:
+            if conn is not None:
+                with contextlib.suppress(Exception):
+                    conn.close()
 
     def backup_status(self) -> Dict[str, Any]:
         """Current periodic-backup status (see interface note above).
@@ -3201,7 +3497,11 @@ class AuditStore(Kernel):
                 if self._backup_fingerprint_now() == fingerprint:
                     claimed = status.get("last_backup_seq")
                     tail = probe.get("tail_seq")
-                    if probe["verified"] and (
+                    continuity_ok = probe["verified"] and \
+                        self._backup_continuity_ok(
+                            probe, claimed,
+                            status.get("last_backup_hash"))
+                    if continuity_ok and (
                             claimed is None
                             or (tail is not None and tail >= claimed)):
                         mtime = None
@@ -3228,12 +3528,18 @@ class AuditStore(Kernel):
                                     "consecutive_failures": 0,
                                 })
                             status = dict(self._backup_status)
-                    elif status.get("ok"):
+                    elif status.get("ok") or (
+                            probe["verified"] and not continuity_ok):
                         with self._backup_guard:
                             self._backup_status.update({
                                 "ok": False,
                                 "last_backup_at": None,
                                 "last_error": (
+                                    "backup file is a verified snapshot "
+                                    "of a different chain (continuity "
+                                    "check failed); not reporting ok"
+                                    if probe["verified"]
+                                    and not continuity_ok else
                                     "backup file changed and no longer "
                                     "verifies; not reporting ok"),
                                 "next_attempt_at": None,
@@ -3249,6 +3555,31 @@ class AuditStore(Kernel):
         status["generations"] = len(self._backup_generation_paths())
         return status
 
+    def _backup_generation_indexed(self) -> List[Tuple[int, str]]:
+        """(index, path) for rotated generations, ascending.
+
+        Scans the directory instead of stopping at the first missing
+        index: a gap (.1 deleted, .2 present) previously hid every
+        older generation from the count, age prune, and rotation --
+        unbounded retention behind a correct-looking count.
+        """
+        if not self._backup_path:
+            return []
+        directory = os.path.dirname(os.path.abspath(self._backup_path))
+        prefix = os.path.basename(self._backup_path) + "."
+        found = []
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            return []
+        for name in names:
+            if not name.startswith(prefix):
+                continue
+            suffix = name[len(prefix):]
+            if suffix.isdigit() and int(suffix) >= 1:
+                found.append((int(suffix), os.path.join(directory, name)))
+        return sorted(found)
+
     def _backup_generation_paths(self) -> List[str]:
         """Retained backup files, newest first: current, .1, .2, ..."""
         if not self._backup_path:
@@ -3256,10 +3587,8 @@ class AuditStore(Kernel):
         paths = []
         if os.path.exists(self._backup_path):
             paths.append(self._backup_path)
-        idx = 1
-        while os.path.exists(f"{self._backup_path}.{idx}"):
-            paths.append(f"{self._backup_path}.{idx}")
-            idx += 1
+        paths.extend(path for _idx, path
+                     in self._backup_generation_indexed())
         return paths
 
     def _persist_backup_status(self) -> None:
@@ -3434,12 +3763,12 @@ class AuditStore(Kernel):
         keep = self._backup_cfg["keep"]
         if keep <= 1:
             return
-        # Drop generations that would fall beyond the bound after rotation.
-        idx = keep - 1
-        while os.path.exists(f"{self._backup_path}.{idx}"):
-            with contextlib.suppress(OSError):
-                os.unlink(f"{self._backup_path}.{idx}")
-            idx += 1
+        # Drop generations that would fall beyond the bound after
+        # rotation, including any hidden behind a numbering gap.
+        for idx, path in self._backup_generation_indexed():
+            if idx >= keep - 1:
+                with contextlib.suppress(OSError):
+                    os.unlink(path)
         for idx in range(keep - 2, 0, -1):
             src = f"{self._backup_path}.{idx}"
             if os.path.exists(src):
@@ -3465,9 +3794,7 @@ class AuditStore(Kernel):
         max_age_days = self._backup_cfg["max_age_days"]
         cutoff = (
             time.time() - max_age_days * 86400 if max_age_days > 0 else None)
-        idx = 1
-        while os.path.exists(f"{self._backup_path}.{idx}"):
-            path = f"{self._backup_path}.{idx}"
+        for idx, path in self._backup_generation_indexed():
             too_many = idx >= keep
             too_old = False
             if cutoff is not None:
@@ -3476,7 +3803,6 @@ class AuditStore(Kernel):
             if too_many or too_old:
                 with contextlib.suppress(OSError):
                     os.unlink(path)
-            idx += 1
 
     # -- storage reclamation helpers ----------------------------------------
     def _wal_bytes(self) -> int:
@@ -3670,6 +3996,13 @@ class AuditStore(Kernel):
                         "SELECT event_hash, link_hash FROM audit_events "
                         "WHERE seq = ?", (cut,)).fetchone()
                     if anchor is None:
+                        # Never silent: a stalled prune is retained
+                        # evidence plus unbounded growth, and ready
+                        # must not be the only place it is invisible.
+                        logger.warning(
+                            "audit retention prune stalled on %s: cut "
+                            "seq %s has no anchor row; evidence retained",
+                            self._db_path, cut)
                         conn.rollback()
                         return
                     deleted = conn.execute(
@@ -3699,6 +4032,9 @@ class AuditStore(Kernel):
                            WHERE id = 1""",
                         (cut, anchor[0], anchor[1], int(deleted or 0),
                          time.time()))
+                    tail_row = conn.execute(
+                        "SELECT last_seq, last_hash FROM chain_state "
+                        "WHERE id = 1").fetchone()
                     conn.commit()
                 except Exception:
                     try:
@@ -3708,6 +4044,13 @@ class AuditStore(Kernel):
                     raise
             except Exception:
                 raise
+            # External witness: the floor just committed must also exist
+            # OUTSIDE the DB file set, or quarantine/replace/rollback of
+            # the DB takes the only copy of the anchor with it.
+            self._append_retention_anchor(
+                "retention_prune", cut, anchor[0], anchor[1],
+                int(tail_row[0]) if tail_row else cut,
+                tail_row[1] if tail_row else anchor[0])
             # Hand freed pages back to the filesystem.
             # On a legacy DB whose one-time VACUUM migration has not succeeded
             # yet, incremental_vacuum is a no-op: the file then stops growing
@@ -3748,14 +4091,15 @@ class AuditStore(Kernel):
             # fall back to the shared connection (correct, but blocking).
             with self._lock:
                 try:
-                    return self._verify_integrity_on(self._conn)
+                    result = self._verify_integrity_on(self._conn)
                 except sqlite3.ProgrammingError as exc:
                     if not _is_closed_connection_error(exc):
                         raise
                     self._reopen()
-                    return self._verify_integrity_on(self._conn)
+                    result = self._verify_integrity_on(self._conn)
+            return self._gate_on_external_anchor(result)
         try:
-            return self._verify_integrity_on(conn)
+            result = self._verify_integrity_on(conn)
         except sqlite3.DatabaseError as exc:
             # Clear classified error, never a silent ok: corruption codes
             # are AuditCorruptionError, transient I/O codes AuditIOError
@@ -3774,6 +4118,30 @@ class AuditStore(Kernel):
             raise
         finally:
             conn.close()
+        return self._gate_on_external_anchor(result)
+
+    def _gate_on_external_anchor(
+            self, result: Tuple[bool, int]) -> Tuple[bool, int]:
+        """Refuse fake-green when the DB contradicts its external anchor.
+
+        The in-DB chain can verify perfectly against itself after a
+        rollback/swap; the out-of-DB retention anchor is what catches it.
+        ``mismatch``/``corrupt`` therefore fail verification. ``unknown``
+        (no witness yet) and ``anchor_behind`` do not fail the chain check
+        itself -- they are surfaced as evidence gaps in get_stats, not
+        silently presented as verified.
+        """
+        ok, checked = result
+        if not ok:
+            return result
+        status = self.retention_anchor_status()
+        if status["status"] in ("mismatch", "corrupt"):
+            logger.warning(
+                "audit verify_integrity refused fake-green on %s: "
+                "external retention anchor %s: %s",
+                self._db_path, status["status"], status.get("reason"))
+            return False, checked
+        return result
 
     def chain_key_profile(self) -> Dict[str, Any]:
         """当前密钥状态 + 是否存在带密钥事件（不含密钥本身）。
@@ -3919,9 +4287,31 @@ class AuditStore(Kernel):
             conn.close()
 
     def retention_policy(self) -> Dict[str, Any]:
-        """当前生效的保留策略（供界面/文档如实展示，不猜默认值）。"""
+        """当前生效的保留策略（供界面/文档如实展示，不猜默认值）。
+
+        Includes the live floor state: a verify result over the
+        retained suffix must not read as a full-chain verdict, so the
+        pruned prefix size travels with the policy wherever the
+        gateway surfaces it.
+        """
         cfg = dict(self._retention)
         cfg["interval"] = int(cfg.get("interval") or 0)
+        cfg["pruned_through_seq"] = 0
+        cfg["pruned_events"] = 0
+        try:
+            def _floor(conn):
+                row = conn.execute(
+                    "SELECT pruned_through_seq, pruned_events "
+                    "FROM retention_state WHERE id = 1").fetchone()
+                return row
+            row = self._read_only(_floor)
+            if row:
+                cfg["pruned_through_seq"] = int(row[0] or 0)
+                cfg["pruned_events"] = int(row[1] or 0)
+        except Exception:  # noqa: BLE001 - policy display must not raise
+            logger.warning(
+                "audit retention floor unreadable on %s", self._db_path,
+                exc_info=True)
         return cfg
 
     def duplicate_seq_count(self) -> int:
@@ -4102,6 +4492,16 @@ class AuditStore(Kernel):
             if began:
                 AuditStore._end_read_transaction(conn)
 
+        # Malformed anchor/floor types fail closed as broken, never as
+        # a crash the caller might read as inconclusive-green.
+        if retention and retention[0] is not None and (
+                not isinstance(retention[0], int)
+                or isinstance(retention[0], bool) or retention[0] < 0):
+            return False, len(rows)
+        if state is not None and (
+                not isinstance(state[0], int)
+                or isinstance(state[0], bool) or state[0] < 0):
+            return False, len(rows)
         floor = int(retention[0] or 0) if retention else 0
         floor_hash = retention[1] if retention else None
         floor_link = retention[2] if retention else None
@@ -4238,8 +4638,13 @@ class AuditStore(Kernel):
                 # 结构模式：只推进链接指针，不做密码学校验。
                 running_link = stored_link
 
-        # 4. Tail integrity: the anchor must match the last stored event
-        if state is not None:
+        # 4. Tail integrity: the anchor must match the last stored event.
+        # A missing anchor over present rows is broken, not skipped:
+        # deleting chain_state plus the newest events otherwise
+        # verified clean (residual-C probe).
+        if state is None:
+            broken += 1
+        else:
             if state[0] != rows[-1][0] or state[1] != rows[-1][9]:
                 broken += 1
             # The anchor's cumulative hash must agree with the tail's. Without
@@ -4406,21 +4811,55 @@ class AuditStore(Kernel):
         """
         row = conn.execute(
             "SELECT last_seq FROM chain_state WHERE id = 1").fetchone()
+        if row and (not isinstance(row[0], int)
+                    or isinstance(row[0], bool)):
+            raise ValueError(
+                f"chain_state tail is not an integer: {row[0]!r}")
         tail_seq = row[0] if row else 0
 
         floor, floor_hash, floor_link = self._retention_state(conn)
         ckpt = _verification.latest_checkpoint(conn)
         # A checkpoint whose range sits at or below the retention floor cannot
         # anchor the retained suffix: its events were deleted by policy.
-        if ckpt is not None and int(ckpt[2] or 0) <= floor:
-            ckpt = None
+        # A future/malformed/forged registration must not anchor either:
+        # anchoring on (1, 999999) suppressed incremental verification
+        # forever. Ignoring it re-derives from the floor instead --
+        # recomputation, not trust. (A binding-valid imported
+        # checkpoint still anchors and stays unrooted, per prior ruling.)
+        if ckpt is not None:
+            valid_ids = {r[0] for r in _verification.valid_checkpoints(
+                conn, floor, floor_link)[0]}
+            if not isinstance(ckpt[2], int) or isinstance(ckpt[2], bool) \
+                    or ckpt[2] <= floor or ckpt[2] > tail_seq \
+                    or ckpt[0] not in valid_ids:
+                ckpt = None
         write_method = "incremental" if ckpt is not None else "full"
         if ckpt is None:
-            start_seq, start_link, anchor_id = floor + 1, (
-                floor_link if floor > 0 else None), None
-            anchor_source = (
-                _verification.ANCHOR_RETENTION if floor > 0
-                else _verification.ANCHOR_GENESIS)
+            # Anchor on the valid coverage frontier when one exists
+            # (e.g. an invalid future row is latest by end_seq, but a
+            # real checkpoint already covers the prefix): re-deriving
+            # from genesis every tick would make the forged row a
+            # permanent full-scan tax.
+            frontier = _verification.coverage_frontier(
+                conn, tail_seq, floor, floor_link)
+            anchor_row = None
+            if frontier > floor:
+                for valid_row in _verification.valid_checkpoints(
+                        conn, floor, floor_link)[0]:
+                    if valid_row[2] == frontier:
+                        anchor_row = (valid_row[0], valid_row[4])
+                        break
+            if anchor_row is not None:
+                anchor_id, start_seq, start_link = (
+                    anchor_row[0], frontier + 1, anchor_row[1])
+                anchor_source = _verification.ANCHOR_CHECKPOINT
+                write_method = "incremental"
+            else:
+                start_seq, start_link, anchor_id = floor + 1, (
+                    floor_link if floor > 0 else None), None
+                anchor_source = (
+                    _verification.ANCHOR_RETENTION if floor > 0
+                    else _verification.ANCHOR_GENESIS)
         else:
             anchor_id, start_seq, start_link = ckpt[0], ckpt[2] + 1, ckpt[4]
             # The anchor is only "proven" if the checkpoint it came from is
@@ -4429,7 +4868,7 @@ class AuditStore(Kernel):
             anchor_end = ckpt[2]
             rooted_anchor = (
                 _verification.coverage_frontier(
-                    conn, anchor_end, floor) >= anchor_end)
+                    conn, anchor_end, floor, floor_link) >= anchor_end)
             anchor_source = (
                 _verification.ANCHOR_CHECKPOINT if rooted_anchor
                 else _verification.ANCHOR_STORED)
@@ -4448,7 +4887,7 @@ class AuditStore(Kernel):
                 # which must stay unrooted -- only a policy-recorded floor
                 # anchor may re-root a gap.
                 frontier = _verification.coverage_frontier(
-                    conn, tail_seq, floor)
+                    conn, tail_seq, floor, floor_link)
                 if frontier == floor:
                     anchor_id, start_seq, start_link = (
                         None, floor + 1, floor_link)
@@ -4472,7 +4911,8 @@ class AuditStore(Kernel):
         pending = max(0, int(tail_seq) - int(end_seq))
 
         if end_seq < start_seq:
-            rooted_floor = _verification.rooted_at_genesis(conn, tail_seq, floor)
+            rooted_floor = _verification.rooted_at_genesis(
+                conn, tail_seq, floor, floor_link)
             return ("done", _verification.IncrementalResult(
                 segment_verified=True,
                 rooted_at_genesis=(floor == 0 and rooted_floor),
@@ -4634,11 +5074,13 @@ class AuditStore(Kernel):
         conn = self._open_snapshot()
         if conn is None:
             with self._lock:
-                floor = self._retention_state(self._conn)[0]
-                return _verification.verification_coverage(self._conn, floor)
+                floor, _h, floor_link = self._retention_state(self._conn)
+                return _verification.verification_coverage(
+                    self._conn, floor, floor_link)
         try:
-            floor = self._retention_state(conn)[0]
-            return _verification.verification_coverage(conn, floor)
+            floor, _h, floor_link = self._retention_state(conn)
+            return _verification.verification_coverage(
+                conn, floor, floor_link)
         finally:
             conn.close()
 
@@ -4653,10 +5095,16 @@ class AuditStore(Kernel):
         conn = self._open_snapshot()
         if conn is None:
             with self._lock:
+                state_floor, _h, floor_link = self._retention_state(
+                    self._conn)
                 return _verification.rooted_at_genesis(
-                    self._conn, upto_seq, floor_seq)
+                    self._conn, upto_seq, floor_seq,
+                    floor_link if state_floor == floor_seq else None)
         try:
-            return _verification.rooted_at_genesis(conn, upto_seq, floor_seq)
+            state_floor, _h, floor_link = self._retention_state(conn)
+            return _verification.rooted_at_genesis(
+                conn, upto_seq, floor_seq,
+                floor_link if state_floor == floor_seq else None)
         finally:
             conn.close()
 
@@ -4676,11 +5124,19 @@ class AuditStore(Kernel):
                     segment.start_link_hash, segment.end_link_hash,
                     segment.end_event_hash, segment.event_count, method,
                 )
+                floor, floor_hash, floor_link = self._retention_state(
+                    self._conn)
                 self._conn.commit()
-                return new_id
             except Exception:
                 self._conn.rollback()
                 raise
+            # Witness the verified checkpoint tail + current floor outside
+            # the DB, so a later DB swap is detectable even before any
+            # prune has happened.
+            self._append_retention_anchor(
+                "checkpoint", floor, floor_hash, floor_link,
+                segment.end_seq, segment.end_event_hash)
+            return new_id
         except Exception as exc:
             record_audit_failure(self._db_path, kind="write_checkpoint", error=exc)
             raise
@@ -5070,6 +5526,17 @@ class AuditStore(Kernel):
             return breakdown, total, writer_id, writer_epoch
 
         breakdown, total, writer_id, writer_epoch = self._read_only(_read)
+        anchor_status = self.retention_anchor_status()
+        # External-anchor evidence gap: DB contradicts its out-of-DB
+        # witness (mismatch/corrupt), the newest floor is unwitnessed
+        # (anchor_behind), or history was pruned with no witness at all
+        # (unknown + floor > 0). Unknown with nothing pruned is honest
+        # unknown in retention_anchor, not a downgrade.
+        anchor_gap = (
+            anchor_status["status"] in (
+                "mismatch", "corrupt", "anchor_behind")
+            or (anchor_status["status"] == "unknown"
+                and int(anchor_status.get("floor_seq") or 0) > 0))
 
         return {
             "total_events": total,
@@ -5091,8 +5558,12 @@ class AuditStore(Kernel):
             # as plain available/fake-green; unavailable carries the reason.
             "evidence_status": (
                 "unavailable" if self._conn is None
+                else "evidence_gap" if anchor_gap
                 else "segmented" if self._segmented_info
                 else "available"),
+            # Out-of-DB retention-floor witness verdict (retention_anchor):
+            # ok | unknown | anchor_behind | mismatch | corrupt.
+            "retention_anchor": anchor_status,
             "quarantine_dir": self._last_quarantine_dir,
             "segment": self._segmented_info,
             "unavailable_reason": self._unavailable_reason,

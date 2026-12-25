@@ -13,7 +13,9 @@ JARVIS 通用能力之一，与安全/续跑/备份/花费/证据并列，不以
 profile（目录 + skills/trade-sourcing 定价适配器，价格真相只有
 quote.py 一套）；无适配器时用通用目录价 + 通用毛利口径。
 
-账本：单一 ``external-requests.json`` 原子落盘；profile 与请求
+账本：单一 ``external-requests.json`` 原子落盘，整段
+read-modify-write 在跨进程文件锁内（``json_ledger_write_txn``，
+多网关/巡检进程并发不丢更新）；profile 与请求
 必带 ``space_id``，跨 Space 读/改/审批一律按不存在（隔离负测）。
 草稿生成面诚实分档：无模型接入时为模板草稿并明示
 ``generation_mode="template"``，绝不冒充模型生成。
@@ -72,9 +74,11 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
     覆写成空账本（全部 profile/请求静默丢失）。现在损坏即报错、
     原文件不动，交负责人处置。
     """
+    from src.common.atomic_write import read_text_with_retry
+
     store = _store_path(path)
     try:
-        text = store.read_text(encoding="utf-8")
+        text = read_text_with_retry(store)
     except FileNotFoundError:
         return {"profiles": {}, "requests": []}
     except OSError as exc:
@@ -108,6 +112,14 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
             raise ExternalRequestError(
                 "账本请求条目形状非法，拒绝继续（fail-closed）")
     return raw
+
+
+def _txn(path: Optional[Path] = None):
+    """账本写事务：进程内锁 + 跨进程文件锁，_load/_save 须在内。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _store_path(path), lock=_LOCK, description="外部请求账本")
 
 
 def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
@@ -244,7 +256,7 @@ def configure_profile(*, space_id: str, name: str,
         "followup_days": follow_days,
         "draft_template": draft_template,
     }
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         state["profiles"][space] = profile
         _save(state, path)
@@ -556,6 +568,15 @@ def _refresh_flags(profile: Dict[str, Any],
     below = False
     for ln in req["lines"]:
         item = catalog.get(ln["sku"])
+        if item is None:
+            # Catalog line removed since drafting: price/margin/
+            # MOQ can no longer be rechecked against the current
+            # profile, so the stale snapshot must not carry the
+            # draft into approval / ready_to_send (fail-closed).
+            below = True
+            flags.append(
+                f"{ln['name']}：目录行已不存在，草稿价无法按当前"
+                "目录复核，标红交负责人，审批拦截。")
         if item is not None:
             ln["moq"] = item["moq"]
             ln["moq_ok"] = ln["qty"] >= item["moq"]
@@ -564,6 +585,16 @@ def _refresh_flags(profile: Dict[str, Any],
                     profile, item, ln["qty"], ln["unit_price"])
                 if margin is not None:
                     ln["margin"] = margin
+                else:
+                    # Priced line whose margin cannot be
+                    # recomputed now (no cost / adapter without
+                    # margin_at): the floor gate is unverifiable,
+                    # never trust the drafting-time snapshot.
+                    below = True
+                    flags.append(
+                        f"{ln['name']}：草稿价毛利无法按当前目录"
+                        "复核（成本/适配器缺失），标红交负责人，"
+                        "审批拦截。")
             if ln.get("target_price") and ln.get(
                     "target_currency", "USD") == "USD":
                 tm = _recompute_margin(
@@ -626,7 +657,7 @@ def register_request(*, space_id: str, raw_text: str,
     if len(text) > _MAX_TEXT:
         raise ExternalRequestError("请求文本过长")
     ts = float(now if now is not None else time.time())
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         profile = state["profiles"].get(space)
         if profile is None:
@@ -687,7 +718,7 @@ def update_draft_price(request_id: str, *, space_id: str, sku: str,
     price = _decimal(unit_price, "unit_price")
     if price <= 0:
         raise ExternalRequestError("unit_price 须 > 0")
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         req = _find(state, request_id, space)
         if req is None:
@@ -728,7 +759,7 @@ def request_send_approval(
         card_creator: Callable[[Dict[str, Any]], str],
         path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         req = _find(state, request_id, space)
         if req is None:
@@ -767,7 +798,7 @@ def sync_approval_status(
         path: Optional[Path] = None) -> Dict[str, Any]:
     """把审批结果同步回请求：批准→待发送（绝不真发），拒绝→草稿。"""
     space = _require_space(space_id)
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         req = _find(state, request_id, space)
         if req is None:
@@ -777,12 +808,14 @@ def sync_approval_status(
             profile = state["profiles"].get(space)
             if profile is not None:
                 _refresh_flags(profile, req)
-            if decision == "approved" and not req["below_floor"] \
+            if decision == "approved" and profile is not None \
+                    and not req["below_floor"] \
                     and all(ln.get("moq_ok", True)
                             for ln in req["lines"]):
                 req["status"] = "ready_to_send"
             elif decision == "approved":
                 # 批准的是旧草稿；当前口径已破底线/破 MOQ，
+                # 或 profile 已不存在无法复核（fail-closed），
                 # 不得标待发送，回草稿重新申请。
                 req["status"] = "drafted" if req["lines"] \
                     else "unmatched"
@@ -825,7 +858,7 @@ def reschedule_followup(request_id: str, *, space_id: str,
     if not math.isfinite(due) or due <= 0:
         # NaN 到期时间永远不触发提醒（跟进静默丢失）
         raise ExternalRequestError("due_at 须为有限正时间戳")
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         req = _find(state, request_id, space)
         if req is None:
@@ -847,7 +880,7 @@ def poll_followups(*, now: Optional[float] = None,
 
         notifier = emit_patrol_event
     due = notified = errors = 0
-    with _LOCK:
+    with _txn(path):
         state = _load(path)
         for req in state["requests"]:
             if req["status"] not in OPEN_STATUSES:
