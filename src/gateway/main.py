@@ -4661,6 +4661,13 @@ def get_app() -> FastAPI:
     app.include_router(intelligence_router,
                        dependencies=[Depends(_require_human)])
 
+    # 经营/创作/音乐簇（2026-12-24）：合同到期/供应商比价/社媒排期/
+    # 批量修图/SEO/歌单/版权素材/编曲，路由内 Space 成员门
+    # fail-closed，不下单不发布不冒充排名/版权/作曲；未建四项无路由。
+    from .biz_api import router as biz_router
+
+    app.include_router(biz_router, dependencies=[Depends(_require_human)])
+
     # 大升级第二季 V2(b)：简报语音播报（生成→合成→控制台逐段播放）。
     from .briefing import router as v2_briefing_router
 

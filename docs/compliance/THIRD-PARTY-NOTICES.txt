@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 318 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 320 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -4131,6 +4131,41 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   自 Python gateway/skill_library.py 移入本核
   （Python 适配 src/dual_engine/skill_library_judgement.py，
   仅 typed facts 进 IPC，技能名/说明/作者/分类/能力/路径/id 不进，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine intel report judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/intel-report-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  开源技术雷达周报渲染判定（候选状态计数与标签/回落、
+  许可证 allowed 显示、公告生态包名与已查询空公告分支、
+  版本变更回落链、能力缺口 relevant 过滤与四态标签、
+  建议分区、未获取三源去重序、来源 history 分支、
+  空节分支与报告戳截断）
+  自 Python intel/report.py 移入本核
+  （Python 适配 src/dual_engine/intel_report_judgement.py，
+  仅 typed facts 进 IPC，仓库/名称/URL/文案原文不进，
+  探针只提取真值/状态等值/dict/等值 token 事实，
+  写文件 IO/时钟留 Python，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine model registry judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/model-registry-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  模型注册表查询/合并判定（get_by_provider/get_by_status
+  索引序在位选取、find_by_capability 能力名与 context
+  上下界过滤、_merge_disk_models 磁盘/内存合并序与
+  deleted 排除及 by_provider/by_status 分组）
+  自 Python model_gateway/model_registry.py 移入本核
+  （Python 适配 src/dual_engine/model_registry_judgement.py，
+  仅 typed facts 进 IPC，model id/provider/status/owner 文本不进，
+  探针只提取索引集序/在位/等值/能力真值/数值 context/dict/真值事实，
+  注册/注销/状态变更/落盘 IO/时钟留 Python，
   核心不可用 fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

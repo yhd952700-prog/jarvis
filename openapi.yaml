@@ -885,6 +885,34 @@ components:
           title: Title
       title: AssignmentPatchRequest
       type: object
+    AudioMetadataIn:
+      properties:
+        data_b64:
+          maxLength: 16000000
+          minLength: 1
+          title: Data B64
+          type: string
+        filename:
+          maxLength: 500
+          minLength: 1
+          title: Filename
+          type: string
+        license_note:
+          default: ''
+          maxLength: 1000
+          title: License Note
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - filename
+      - data_b64
+      title: AudioMetadataIn
+      type: object
     AuthorityModeRequest:
       description: 切换运行模式的请求。**没有** principal 字段：主体只来自身份令牌。
       properties:
@@ -2752,6 +2780,29 @@ components:
       - name
       title: CompanyPatch
       type: object
+    CompareIn:
+      properties:
+        qty:
+          exclusiveMinimum: 0.0
+          maximum: 100000000.0
+          title: Qty
+          type: integer
+        sku:
+          maxLength: 200
+          minLength: 1
+          title: Sku
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - sku
+      - qty
+      title: CompareIn
+      type: object
     ConflictsIn:
       properties:
         buffer_minutes:
@@ -2778,6 +2829,57 @@ components:
       - start
       - end
       title: ConflictsIn
+      type: object
+    ContractIn:
+      properties:
+        counterparty:
+          default: ''
+          maxLength: 200
+          title: Counterparty
+          type: string
+        expires_on:
+          maxLength: 32
+          minLength: 1
+          title: Expires On
+          type: string
+        lead_days:
+          default: 30
+          maximum: 3650.0
+          minimum: 0.0
+          title: Lead Days
+          type: integer
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        title:
+          maxLength: 200
+          minLength: 1
+          title: Title
+          type: string
+      required:
+      - space_id
+      - title
+      - expires_on
+      title: ContractIn
+      type: object
+    ContractRenewIn:
+      properties:
+        expires_on:
+          maxLength: 32
+          minLength: 1
+          title: Expires On
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - expires_on
+      title: ContractRenewIn
       type: object
     ControlIn:
       properties:
@@ -4631,6 +4733,63 @@ components:
       - idle_timeout_seconds
       title: IdleLockSettingsRequest
       type: object
+    ImageBatchIn:
+      properties:
+        images:
+          items:
+            $ref: '#/components/schemas/ImageItemIn'
+          maxItems: 100
+          title: Images
+          type: array
+        max_height:
+          anyOf:
+          - exclusiveMinimum: 0.0
+            maximum: 100000.0
+            type: integer
+          - type: 'null'
+          title: Max Height
+        max_width:
+          anyOf:
+          - exclusiveMinimum: 0.0
+            maximum: 100000.0
+            type: integer
+          - type: 'null'
+          title: Max Width
+        quality:
+          default: 85
+          maximum: 100.0
+          minimum: 1.0
+          title: Quality
+          type: integer
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        target_format:
+          maxLength: 16
+          minLength: 1
+          title: Target Format
+          type: string
+      required:
+      - space_id
+      - target_format
+      title: ImageBatchIn
+      type: object
+    ImageItemIn:
+      properties:
+        data_b64:
+          default: ''
+          maxLength: 16000000
+          title: Data B64
+          type: string
+        name:
+          default: image
+          maxLength: 200
+          title: Name
+          type: string
+      title: ImageItemIn
+      type: object
     ImpactRequest:
       properties:
         action:
@@ -5735,6 +5894,46 @@ components:
       - components
       title: MetricsResponse
       type: object
+    MidiIn:
+      properties:
+        data_b64:
+          maxLength: 16000000
+          minLength: 1
+          title: Data B64
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - data_b64
+      title: MidiIn
+      type: object
+    MidiTransposeIn:
+      properties:
+        data_b64:
+          maxLength: 16000000
+          minLength: 1
+          title: Data B64
+          type: string
+        semitones:
+          maximum: 127.0
+          minimum: -127.0
+          title: Semitones
+          type: integer
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - data_b64
+      - semitones
+      title: MidiTransposeIn
+      type: object
     MinutesAlignIn:
       properties:
         date:
@@ -6318,64 +6517,6 @@ components:
           type: string
       title: ObserveRequest
       type: object
-    OfferIn:
-      properties:
-        currency:
-          default: CNY
-          maxLength: 3
-          minLength: 3
-          title: Currency
-          type: string
-        item:
-          maxLength: 200
-          minLength: 1
-          title: Item
-          type: string
-        merchant:
-          maxLength: 200
-          minLength: 1
-          title: Merchant
-          type: string
-        price:
-          maxLength: 32
-          minLength: 1
-          title: Price
-          type: string
-        qty:
-          default: 1
-          maximum: 100000.0
-          minimum: 1.0
-          title: Qty
-          type: integer
-        recorded_at:
-          maxLength: 10
-          minLength: 10
-          title: Recorded At
-          type: string
-        shipping:
-          default: '0'
-          maxLength: 32
-          title: Shipping
-          type: string
-        source:
-          maxLength: 200
-          minLength: 1
-          title: Source
-          type: string
-        space_id:
-          maxLength: 128
-          minLength: 1
-          title: Space Id
-          type: string
-      required:
-      - space_id
-      - item
-      - merchant
-      - price
-      - source
-      - recorded_at
-      title: OfferIn
-      type: object
     OfficeLayoutUpdate:
       properties:
         expected_version:
@@ -6849,6 +6990,23 @@ components:
       required:
       - space_id
       title: PlanIn
+      type: object
+    PlaylistIn:
+      properties:
+        name:
+          maxLength: 200
+          minLength: 1
+          title: Name
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - name
+      title: PlaylistIn
       type: object
     PolicyCreate:
       properties:
@@ -8114,6 +8272,39 @@ components:
           title: Approval Id
       title: SendBody
       type: object
+    SeoAnalyzeIn:
+      properties:
+        body:
+          maxLength: 200000
+          minLength: 1
+          title: Body
+          type: string
+        keywords:
+          items:
+            type: string
+          maxItems: 20
+          title: Keywords
+          type: array
+        meta_description:
+          default: ''
+          maxLength: 1000
+          title: Meta Description
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        title:
+          default: ''
+          maxLength: 500
+          title: Title
+          type: string
+      required:
+      - space_id
+      - body
+      title: SeoAnalyzeIn
+      type: object
     SessionStartRequest:
       properties:
         actor:
@@ -8558,6 +8749,35 @@ components:
       required:
       - space_id
       title: SnapshotIn
+      type: object
+    SocialDraftIn:
+      properties:
+        platform:
+          maxLength: 32
+          minLength: 1
+          title: Platform
+          type: string
+        scheduled_at:
+          maxLength: 64
+          minLength: 1
+          title: Scheduled At
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        text:
+          maxLength: 5000
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - space_id
+      - platform
+      - text
+      - scheduled_at
+      title: SocialDraftIn
       type: object
     SourceIn:
       properties:
@@ -9410,6 +9630,49 @@ components:
       - agent_id
       - tool_id
       title: ToolGrantIn
+      type: object
+    TrackIn:
+      properties:
+        album:
+          default: ''
+          maxLength: 500
+          title: Album
+          type: string
+        artist:
+          default: ''
+          maxLength: 500
+          title: Artist
+          type: string
+        duration_seconds:
+          anyOf:
+          - minimum: 0.0
+            type: number
+          - type: 'null'
+          title: Duration Seconds
+        license_note:
+          default: ''
+          maxLength: 1000
+          title: License Note
+          type: string
+        source_path:
+          default: ''
+          maxLength: 2000
+          title: Source Path
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        title:
+          maxLength: 500
+          minLength: 1
+          title: Title
+          type: string
+      required:
+      - space_id
+      - title
+      title: TrackIn
       type: object
     TransmissionPreviewRequest:
       properties:
@@ -10637,6 +10900,57 @@ components:
       - query
       title: SearchRequest
       type: object
+    src__gateway__biz_api__OfferIn:
+      properties:
+        currency:
+          default: USD
+          maxLength: 3
+          title: Currency
+          type: string
+        freight_per_unit:
+          default: '0'
+          maxLength: 32
+          title: Freight Per Unit
+          type: string
+        lead_days:
+          default: 0
+          maximum: 3650.0
+          minimum: 0.0
+          title: Lead Days
+          type: integer
+        moq:
+          default: 1
+          maximum: 10000000.0
+          minimum: 1.0
+          title: Moq
+          type: integer
+        sku:
+          maxLength: 200
+          minLength: 1
+          title: Sku
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        supplier:
+          maxLength: 200
+          minLength: 1
+          title: Supplier
+          type: string
+        unit_cost:
+          maxLength: 32
+          minLength: 1
+          title: Unit Cost
+          type: string
+      required:
+      - space_id
+      - sku
+      - supplier
+      - unit_cost
+      title: OfferIn
+      type: object
     src__gateway__desktop_control__PauseRequest:
       properties:
         reason:
@@ -10834,6 +11148,64 @@ components:
           title: Confirm Risk
           type: boolean
       title: EnableRequest
+      type: object
+    src__gateway__life_api__OfferIn:
+      properties:
+        currency:
+          default: CNY
+          maxLength: 3
+          minLength: 3
+          title: Currency
+          type: string
+        item:
+          maxLength: 200
+          minLength: 1
+          title: Item
+          type: string
+        merchant:
+          maxLength: 200
+          minLength: 1
+          title: Merchant
+          type: string
+        price:
+          maxLength: 32
+          minLength: 1
+          title: Price
+          type: string
+        qty:
+          default: 1
+          maximum: 100000.0
+          minimum: 1.0
+          title: Qty
+          type: integer
+        recorded_at:
+          maxLength: 10
+          minLength: 10
+          title: Recorded At
+          type: string
+        shipping:
+          default: '0'
+          maxLength: 32
+          title: Shipping
+          type: string
+        source:
+          maxLength: 200
+          minLength: 1
+          title: Source
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - item
+      - merchant
+      - price
+      - source
+      - recorded_at
+      title: OfferIn
       type: object
     src__gateway__model_hub_api__GlobalDefaultPut:
       properties:
@@ -15927,7 +16299,7 @@ paths:
   /v1/a2a/notifications/ack-all:
     post:
       deprecated: true
-      description: E6 569 通知全部已读（只确认自己的通知）。
+      description: E6 569 通知全部已读（只确认自己的；root 另含无主，绝不抹他人）。
       operationId: post_ack_all_notices_v1_a2a_notifications_ack_all_post
       parameters:
       - in: header
@@ -19759,6 +20131,1332 @@ paths:
       summary: Be Suggest C Status
       tags:
       - be-suggest-c
+  /v1/biz/audio-metadata/parse:
+    post:
+      description: 音频元数据只读解析（WAV/MP3）；不落盘、不判定版权清白。
+      operationId: parse_audio_metadata_endpoint_v1_biz_audio_metadata_parse_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AudioMetadataIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Parse Audio Metadata Endpoint
+      tags:
+      - biz
+  /v1/biz/contracts:
+    get:
+      operationId: list_contracts_v1_biz_contracts_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Contracts
+      tags:
+      - biz
+    post:
+      operationId: register_contract_v1_biz_contracts_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContractIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Register Contract
+      tags:
+      - biz
+  /v1/biz/contracts/due:
+    get:
+      description: 到期窗内合同只读清单；提醒呈现归巡检 poll，本面不外发。
+      operationId: due_contracts_v1_biz_contracts_due_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: query
+        name: today
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 32
+            type: string
+          - type: 'null'
+          title: Today
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Due Contracts
+      tags:
+      - biz
+  /v1/biz/contracts/{contract_id}:
+    get:
+      operationId: get_contract_v1_biz_contracts__contract_id__get
+      parameters:
+      - in: path
+        name: contract_id
+        required: true
+        schema:
+          title: Contract Id
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Contract
+      tags:
+      - biz
+  /v1/biz/contracts/{contract_id}/renew:
+    post:
+      description: 续约只更新台账到期日；不代签、不外发。
+      operationId: renew_contract_v1_biz_contracts__contract_id__renew_post
+      parameters:
+      - in: path
+        name: contract_id
+        required: true
+        schema:
+          title: Contract Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContractRenewIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Renew Contract
+      tags:
+      - biz
+  /v1/biz/image-batch/convert:
+    post:
+      description: 字节进字节出只回结果不落盘；坏图逐项 fail-closed。
+      operationId: convert_image_batch_v1_biz_image_batch_convert_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImageBatchIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Convert Image Batch
+      tags:
+      - biz
+  /v1/biz/midi/parse:
+    post:
+      description: SMF 只读解析统计；垃圾数据 422 fail-closed。
+      operationId: midi_parse_v1_biz_midi_parse_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MidiIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Midi Parse
+      tags:
+      - biz
+  /v1/biz/midi/transpose:
+    post:
+      description: 移调既有 MIDI 并回字节；不冒充生成式作曲。
+      operationId: midi_transpose_v1_biz_midi_transpose_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MidiTransposeIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Midi Transpose
+      tags:
+      - biz
+  /v1/biz/playlists:
+    get:
+      operationId: list_playlists_v1_biz_playlists_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Playlists
+      tags:
+      - biz
+    post:
+      operationId: create_playlist_v1_biz_playlists_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Create Playlist
+      tags:
+      - biz
+  /v1/biz/playlists/{playlist_id}:
+    delete:
+      operationId: delete_playlist_v1_biz_playlists__playlist_id__delete
+      parameters:
+      - in: path
+        name: playlist_id
+        required: true
+        schema:
+          title: Playlist Id
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Delete Playlist
+      tags:
+      - biz
+    get:
+      operationId: get_playlist_v1_biz_playlists__playlist_id__get
+      parameters:
+      - in: path
+        name: playlist_id
+        required: true
+        schema:
+          title: Playlist Id
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Get Playlist
+      tags:
+      - biz
+  /v1/biz/playlists/{playlist_id}/tracks:
+    get:
+      operationId: list_tracks_v1_biz_playlists__playlist_id__tracks_get
+      parameters:
+      - in: path
+        name: playlist_id
+        required: true
+        schema:
+          title: Playlist Id
+          type: string
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Tracks
+      tags:
+      - biz
+    post:
+      description: license_note 随曲目保留；只记录版权备注不判定清白。
+      operationId: add_track_v1_biz_playlists__playlist_id__tracks_post
+      parameters:
+      - in: path
+        name: playlist_id
+        required: true
+        schema:
+          title: Playlist Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Track
+      tags:
+      - biz
+  /v1/biz/seo/analyze:
+    post:
+      description: 本地结构检查并按 Space 落报告；不冒充搜索引擎排名。
+      operationId: seo_analyze_v1_biz_seo_analyze_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeoAnalyzeIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Seo Analyze
+      tags:
+      - biz
+  /v1/biz/seo/reports:
+    get:
+      operationId: seo_reports_v1_biz_seo_reports_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Seo Reports
+      tags:
+      - biz
+  /v1/biz/social-drafts:
+    get:
+      operationId: list_social_drafts_v1_biz_social_drafts_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Social Drafts
+      tags:
+      - biz
+    post:
+      operationId: add_social_draft_v1_biz_social_drafts_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SocialDraftIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Add Social Draft
+      tags:
+      - biz
+  /v1/biz/social-drafts/due:
+    get:
+      description: 到期只列待审批清单；不发布、不改状态。
+      operationId: due_social_drafts_v1_biz_social_drafts_due_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: query
+        name: now
+        required: true
+        schema:
+          maxLength: 64
+          minLength: 1
+          title: Now
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Due Social Drafts
+      tags:
+      - biz
+  /v1/biz/social-drafts/{draft_id}/cancel:
+    post:
+      operationId: cancel_social_draft_v1_biz_social_drafts__draft_id__cancel_post
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Cancel Social Draft
+      tags:
+      - biz
+  /v1/biz/social-drafts/{draft_id}/request-publish:
+    post:
+      description: 只生成审批载荷并置 pending_approval；本面无 publish 入口。
+      operationId: request_social_publish_v1_biz_social_drafts__draft_id__request_publish_post
+      parameters:
+      - in: path
+        name: draft_id
+        required: true
+        schema:
+          title: Draft Id
+          type: string
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SpaceIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Request Social Publish
+      tags:
+      - biz
+  /v1/biz/supplier-compare:
+    post:
+      description: 只算到岸排名不下单；order_placed 恒 False（库层明示）。
+      operationId: supplier_compare_endpoint_v1_biz_supplier_compare_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompareIn'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Supplier Compare Endpoint
+      tags:
+      - biz
+  /v1/biz/supplier-offers:
+    get:
+      operationId: list_offers_v1_biz_supplier_offers_get
+      parameters:
+      - in: query
+        name: space_id
+        required: true
+        schema:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      - in: query
+        name: sku
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Sku
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: List Offers
+      tags:
+      - biz
+    post:
+      operationId: record_offer_v1_biz_supplier_offers_post
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/src__gateway__biz_api__OfferIn'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Record Offer
+      tags:
+      - biz
   /v1/briefing/broadcast:
     post:
       operationId: start_broadcast_v1_briefing_broadcast_post
@@ -41492,7 +43190,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/OfferIn'
+              $ref: '#/components/schemas/src__gateway__life_api__OfferIn'
         required: true
       responses:
         '201':

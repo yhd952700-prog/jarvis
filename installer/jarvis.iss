@@ -4836,6 +4836,50 @@ begin
       '\HEC') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Deltares') or
+    { 工业自动化 PLC 编程软件数据根精确同拒
+      （第二百九十二批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\CODESYS（CODESYS IDE 设置、配置
+      档案与编辑器布局）、
+      %APPDATA%\Siemens\Automation（TIA Portal
+      用户设置与用户 Add-In）、
+      %LOCALAPPDATA%\Rockwell Automation（Studio
+      5000 模板、启动器与激活数据）与
+      %APPDATA%\Beckhoff（TwinCAT 库仓库与
+      EtherCAT 缓存）本身三面零覆盖——卸载递归
+      删连带删设置、档案、库与激活数据，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\CODESYS') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Siemens\Automation') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Rockwell Automation') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Beckhoff') or
+    { CAE 工程仿真软件数据根精确同拒
+      （第二百九十三批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Ansys（Ansys 各版用户设置与 HPC
+      许可偏好，官方 Licensing Guide A 级）、
+      %USERPROFILE%\.comsol（COMSOL 各版偏好目录
+      与 Model Manager 服务器设置/日志，官方文档
+      A 级）、%LOCALAPPDATA%\CD-adapco（Simcenter
+      STAR-CCM+ 各版用户设置与已存服务器配置，
+      Siemens 官方社区支持文 B 级）与
+      %LOCALAPPDATA%\MSC\MSC_Apex（MSC Apex
+      配置，用户设置/调色板/日志指向，Cadence
+      厂商社区 B 级）本身三面零覆盖——卸载递归
+      删连带删设置、偏好与配置，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ansys') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.comsol') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\CD-adapco') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\MSC\MSC_Apex') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7872,6 +7916,50 @@ begin
       '\HEC') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Deltares') or
+    { 工业自动化 PLC 编程软件数据根精确同拒
+      （第二百九十二批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\CODESYS（CODESYS IDE 设置、配置
+      档案与编辑器布局）、
+      %APPDATA%\Siemens\Automation（TIA Portal
+      用户设置与用户 Add-In）、
+      %LOCALAPPDATA%\Rockwell Automation（Studio
+      5000 模板、启动器与激活数据）与
+      %APPDATA%\Beckhoff（TwinCAT 库仓库与
+      EtherCAT 缓存）本身三面零覆盖——卸载递归
+      删连带删设置、档案、库与激活数据，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\CODESYS') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Siemens\Automation') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Rockwell Automation') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Beckhoff') or
+    { CAE 工程仿真软件数据根精确同拒
+      （第二百九十三批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Ansys（Ansys 各版用户设置与 HPC
+      许可偏好，官方 Licensing Guide A 级）、
+      %USERPROFILE%\.comsol（COMSOL 各版偏好目录
+      与 Model Manager 服务器设置/日志，官方文档
+      A 级）、%LOCALAPPDATA%\CD-adapco（Simcenter
+      STAR-CCM+ 各版用户设置与已存服务器配置，
+      Siemens 官方社区支持文 B 级）与
+      %LOCALAPPDATA%\MSC\MSC_Apex（MSC Apex
+      配置，用户设置/调色板/日志指向，Cadence
+      厂商社区 B 级）本身三面零覆盖——卸载递归
+      删连带删设置、偏好与配置，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Ansys') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.comsol') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\CD-adapco') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\MSC\MSC_Apex') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

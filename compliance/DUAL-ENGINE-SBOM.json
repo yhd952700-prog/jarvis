@@ -3426,6 +3426,36 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/intel/report.py Python judgement deleted (candidate status counts and label/fallback selection, licence allowed display, advisory ecosystem/package and queried-empty branches, version-change fallback chains, capability-gap relevance filtering and four-state labels, adoptable/rejected partitioning, unfetched three-source de-duplication order, provenance history branches, empty-section branches and report stamp truncation; file writing/clocks retained in Python); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-intel-report-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS intel report judgement preserved (truthiness/status-equality/dict/equality-token probes, repo url/name/url/report text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/intel-report-judgement.ts (IPC intel.report; Python adapter src/dual_engine/intel_report_judgement.py + src/intel/report.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-intel-report-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
+      "delete_old": "src/model_gateway/model_registry.py Python judgement deleted (get_by_provider/get_by_status index-order presence selection behind list_active/list_deprecated/list_disabled/get_active, find_by_capability capability-name and context-bound filtering, _merge_disk_models disk/memory merge order, deleted exclusion and by_provider/by_status grouping; registration/unregistration/status mutation/persistence IO/clocks retained in Python); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-model-registry-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS model registry judgement preserved (index-set order/presence/equality/capability-truthiness/numeric-context/dict/truthiness probes, model id/provider/status/owner text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/model-registry-judgement.ts (IPC model.registry; Python adapter src/dual_engine/model_registry_judgement.py + src/model_gateway/model_registry.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-model-registry-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/distill.py Python judgement deleted (classify_text keyword category order, normalize_category code/label/fallback pick, score_example overlap plus same-category bonus, retrieve_examples category pick/positive filter/ranking/Top-K slice, build_fewshot_block enabled/no-examples/over-limit truncation picks, fewshot_enabled_for default; normalize_level/sanitize_text security surfaces retained in Python); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

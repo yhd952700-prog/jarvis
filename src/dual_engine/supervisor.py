@@ -4865,6 +4865,16 @@ class SidecarSupervisor:
                 pre_notify=notify_stopping)
             return
         with self._lock:
+            # The generation / STOPPING fence is
+            # re-checked before this prune lands
+            # (292B): a fence that moved since the
+            # clean confirm above is the superseding
+            # actor's ownership, and its serving
+            # child is never cleared beside it.
+            if (generation != self._generation
+                    or self._state
+                    is not SupervisorState.STOPPING):
+                return
             self._child = None
             self._monitor = None
             # No child is installed after a clean stop: its
@@ -4932,11 +4942,51 @@ class SidecarSupervisor:
             # innocent reused pid is never signalled.
             # BaseException propagates with the
             # registry untouched.
+            # Held-candidate confirm (292B): that
+            # confirm still judged each held survivor
+            # alone -- first read and confirm read
+            # back to back per candidate -- so a live
+            # setsid descendant registering in an
+            # earlier held survivor's captured set
+            # while a later held survivor was being
+            # judged landed after the earlier
+            # candidate's confirm had answered dead
+            # and before STOPPED landed; the earlier
+            # survivor left every registry, no cleanup
+            # reaper stood, and the descendant stood
+            # alive owned by nobody (the 263B-291B
+            # held shape). Audit of the same ring:
+            # shutdown drain sweep (259B) and capture
+            # loop exit (260B) are separate surfaces
+            # with their own candidates, not this
+            # prune. The prune therefore takes the
+            # first verdict on every held survivor
+            # before confirming any clean one, and
+            # the confirm re-judges every clean held
+            # candidate in registry order, on the
+            # same terms: a proven live late
+            # descendant retains its survivor for the
+            # FAILED landing below with the cleanup
+            # reaper owning and reaping it, a failed
+            # confirm verdict is doubt and retains on
+            # the 176B/178B terms until it heals, and
+            # a dead or reused-pid late entry doubts
+            # nothing, so the stop still lands clean
+            # once the tree is truly dead and an
+            # innocent reused pid is never signalled.
+            # The fence above is re-checked before
+            # anything is cleared or landed, and a
+            # BaseException propagates with the
+            # registry untouched.
+            candidates = list(self._survivors)
             prune_retained = []
-            for candidate in self._survivors:
+            clean = []
+            for candidate in candidates:
                 if self._survivor_alive(candidate):
                     prune_retained.append(candidate)
-                    continue
+                else:
+                    clean.append(candidate)
+            for candidate in clean:
                 try:
                     confirmed = self._survivor_alive(
                         candidate)
@@ -4944,6 +4994,16 @@ class SidecarSupervisor:
                     confirmed = True
                 if confirmed:
                     prune_retained.append(candidate)
+            if (generation != self._generation
+                    or self._state
+                    is not SupervisorState.STOPPING):
+                return
+            retained_ids = {
+                id(candidate)
+                for candidate in prune_retained}
+            prune_retained = [
+                candidate for candidate in candidates
+                if id(candidate) in retained_ids]
             self._survivors = prune_retained
             if prune_retained:
                 self._child = prune_retained[0]
@@ -10217,6 +10277,74 @@ class SidecarSupervisor:
         # instead of reporting a clean shutdown over an orphan.
         if self._estop_escalation_requested():
             return self._kill_child(child)
+
+        def sweep_clean() -> bool:
+            # Held-candidate confirm (293B): the 259B
+            # confirm below still judged the drain
+            # child alone -- first read and confirm
+            # read back to back -- without ever
+            # judging the held registry candidates
+            # around it, so a live setsid descendant
+            # registering in the drain child's
+            # captured set while a held candidate was
+            # being judged by the surrounding landing
+            # landed after the sweep confirm had
+            # answered clean and before the drain
+            # landed; the stop clean landing confirm
+            # judges only candidates its registry
+            # read alone shows, and this child is a
+            # held candidate there, so its captured
+            # set is never re-judged -- STOPPED
+            # landed, the child cleared and no
+            # cleanup reaper stood over the live
+            # descendant (the 263B-292B held shape).
+            # Audit of the same ring: capture loop
+            # exit (260B) is a separate surface with
+            # its own candidates, not this sweep.
+            # The sweep therefore takes the first
+            # verdict on the drain child and every
+            # held registry candidate before
+            # confirming any clean one, and the
+            # confirm re-judges every clean held
+            # candidate with the drain child last, on
+            # the same terms: a proven live late
+            # descendant continues the bounded sweep,
+            # which signals the identity-verified
+            # captured set, standing held candidates
+            # stay registered in registry order for
+            # their own reap / prune and never wedge
+            # the drain or get signalled here, a
+            # failed held confirm verdict is doubt
+            # on the 176B terms and likewise never
+            # wedges, and a dead or reused-pid late
+            # entry doubts nothing, so a truly dead
+            # tree still returns clean and an
+            # innocent reused pid is never
+            # signalled. The segment and terminal
+            # verdicts confirm the same way, and a
+            # BaseException propagates with the
+            # registry untouched.
+            if self._process_group_standing(proc):
+                return False
+            with self._lock:
+                registry = [self._child,
+                            *self._survivors]
+            held: list[_Child] = []
+            seen: set[int] = set()
+            for candidate in registry:
+                if candidate is None \
+                        or candidate is child \
+                        or id(candidate) in seen:
+                    continue
+                seen.add(id(candidate))
+                held.append(candidate)
+            clean = [
+                candidate for candidate in held
+                if not self._survivor_standing(candidate)]
+            for candidate in clean:
+                self._survivor_standing(candidate)
+            return not self._process_group_standing(proc)
+
         for sig, wait_s in ((signal.SIGTERM, 2),
                             (_SIGKILL, 5)):
             self._signal_process_group(proc, sig)
@@ -10302,16 +10430,13 @@ class SidecarSupervisor:
             # registration escalates to the force
             # kill instead of the next graceful
             # segment. BaseException propagates.
-            if not self._process_group_standing(proc) \
-                    and not self._process_group_standing(
-                        proc):
+            if sweep_clean():
                 return True
             if sig != _SIGKILL \
                     and self._estop_escalation_requested():
                 return self._kill_child(child)
         logger.error("sidecar pid=%s did not die after kill", proc.pid)
-        return not self._process_group_standing(proc) \
-            and not self._process_group_standing(proc)
+        return sweep_clean()
 
     def _kill_child(self, child: _Child,
                     wait_s: float = 5.0) -> bool:

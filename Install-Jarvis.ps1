@@ -2896,7 +2896,48 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "EPASWMM" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DHI\MIKE+" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "HEC" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Deltares" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Deltares" }),
+  # 工业自动化 PLC 编程软件数据根精确同拒
+  # （第二百九十二批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：291C 拒水文与
+  # 水动力模拟软件数据根，但工业自动化 PLC 编程
+  # 软件数据根 %APPDATA%\CODESYS（CODESYS IDE
+  # 设置、配置档案与编辑器布局）、
+  # %APPDATA%\Siemens\Automation（TIA Portal
+  # 用户设置与用户 Add-In）、
+  # %LOCALAPPDATA%\Rockwell Automation（Studio
+  # 5000 模板、启动器与激活数据）与
+  # %APPDATA%\Beckhoff（TwinCAT 库仓库与
+  # EtherCAT 缓存）本身三面零覆盖——选作程序/
+  # 数据/备份目录，卸载递归删连带删设置、档案、
+  # 库与激活数据，再无恢复。精确相等即拒；专用
+  # 子目录（CODESYS\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CODESYS" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Siemens\Automation" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Rockwell Automation" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Beckhoff" }),
+  # CAE 工程仿真软件数据根精确同拒
+  # （第二百九十三批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：292C 拒工业自动化
+  # PLC 编程软件数据根，但 CAE 工程仿真软件数据根
+  # %APPDATA%\Ansys（Ansys 各版用户设置与 HPC
+  # 许可偏好，官方 Licensing Guide A 级）、
+  # %USERPROFILE%\.comsol（COMSOL 各版偏好目录与
+  # Model Manager 服务器设置/日志，官方文档 A 级）、
+  # %LOCALAPPDATA%\CD-adapco（Simcenter STAR-CCM+
+  # 各版用户设置与已存服务器配置，Siemens 官方社区
+  # 支持文 B 级）与 %LOCALAPPDATA%\MSC\MSC_Apex
+  # （MSC Apex 配置，用户设置/调色板/日志指向，
+  # Cadence 厂商社区 B 级）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删设置、
+  # 偏好与配置，再无恢复。精确相等即拒；专用
+  # 子目录（Ansys\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ansys" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".comsol" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CD-adapco" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MSC\MSC_Apex" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5840,7 +5881,48 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "EPASWMM" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DHI\MIKE+" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "HEC" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Deltares" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Deltares" }),
+  # 工业自动化 PLC 编程软件数据根精确同拒
+  # （第二百九十二批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：291C 拒水文与
+  # 水动力模拟软件数据根，但工业自动化 PLC 编程
+  # 软件数据根 %APPDATA%\CODESYS（CODESYS IDE
+  # 设置、配置档案与编辑器布局）、
+  # %APPDATA%\Siemens\Automation（TIA Portal
+  # 用户设置与用户 Add-In）、
+  # %LOCALAPPDATA%\Rockwell Automation（Studio
+  # 5000 模板、启动器与激活数据）与
+  # %APPDATA%\Beckhoff（TwinCAT 库仓库与
+  # EtherCAT 缓存）本身三面零覆盖——选作程序/
+  # 数据/备份目录，卸载递归删连带删设置、档案、
+  # 库与激活数据，再无恢复。精确相等即拒；专用
+  # 子目录（CODESYS\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CODESYS" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Siemens\Automation" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Rockwell Automation" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Beckhoff" }),
+  # CAE 工程仿真软件数据根精确同拒
+  # （第二百九十三批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：292C 拒工业自动化
+  # PLC 编程软件数据根，但 CAE 工程仿真软件数据根
+  # %APPDATA%\Ansys（Ansys 各版用户设置与 HPC
+  # 许可偏好，官方 Licensing Guide A 级）、
+  # %USERPROFILE%\.comsol（COMSOL 各版偏好目录与
+  # Model Manager 服务器设置/日志，官方文档 A 级）、
+  # %LOCALAPPDATA%\CD-adapco（Simcenter STAR-CCM+
+  # 各版用户设置与已存服务器配置，Siemens 官方社区
+  # 支持文 B 级）与 %LOCALAPPDATA%\MSC\MSC_Apex
+  # （MSC Apex 配置，用户设置/调色板/日志指向，
+  # Cadence 厂商社区 B 级）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删设置、
+  # 偏好与配置，再无恢复。精确相等即拒；专用
+  # 子目录（Ansys\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Ansys" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".comsol" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "CD-adapco" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "MSC\MSC_Apex" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

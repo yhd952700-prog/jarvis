@@ -7031,6 +7031,121 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       { entries: entries || [] });
   }
 
+  /* 前16经营/创作/音乐（2026-12-24，路由已对齐网关实盘
+     src/gateway/biz_api.py）：报价/跟进走存量
+     /v1/external-requests、工单 /v1/support、渠道 /v1/channels；
+     合同到期/供应商比价/社媒排期/批量修图/SEO/歌单/版权素材/
+     编曲八项全走 /v1/biz/*（contracts、supplier-offers、
+     supplier-compare、social-drafts、image-batch/convert、
+     seo/analyze、seo/reports、playlists、audio-metadata/parse、
+     midi/parse、midi/transpose），全带当前 space_id、服务端验
+     成员。文件字节字段恒 data_b64（元数据另带 filename）。
+     发送/发布/下单恒走审批门不真发；后端未接通时 404 如实
+     上抛，页面显示未连接、不编造结果。未建四项（短视频剪辑/
+     直播助手/作曲/混音）无任何路由与按钮，只做诚实登记。 */
+  function f16Post(prefix, path, spaceId, body) {
+    var b = Object.assign({}, body || {});
+    b.space_id = needId(spaceId, "当前空间");
+    return request(prefix + path, { method: "POST", body: b });
+  }
+  function f16Get(prefix, path, spaceId, extra) {
+    return request(prefix + path + qsOf(
+      [["space_id", needId(spaceId, "当前空间")]].concat(extra || [])));
+  }
+  function bizListQuotes(spaceId) {
+    return f16Get("/v1/external-requests", "", spaceId);
+  }
+  function bizQuotePrice(spaceId, requestId, sku, unitPrice) {
+    return request("/v1/external-requests/" +
+      enc(needId(requestId, "报价单 ID")) + "/price",
+      { method: "PATCH", body: { space_id: needId(spaceId, "当前空间"),
+        sku: needId(sku, "SKU"), unit_price: needId(unitPrice, "单价") } });
+  }
+  function bizFollowup(spaceId, requestId, dueInDays) {
+    return f16Post("/v1/external-requests",
+      "/" + enc(needId(requestId, "报价单 ID")) + "/followup",
+      spaceId, { due_in_days: Number(dueInDays) || 3 });
+  }
+  function createSupportTicket(subject, body) {
+    return request("/v1/support/tickets", { method: "POST",
+      body: { subject: needId(subject, "工单标题"), body: body || "",
+        category: "after_sales" } });
+  }
+  function bizListContracts(spaceId) {
+    return f16Get("/v1/biz", "/contracts", spaceId);
+  }
+  function bizAddContract(spaceId, body) {
+    return f16Post("/v1/biz", "/contracts", spaceId, body);
+  }
+  function bizDueContracts(spaceId, today) {
+    return f16Get("/v1/biz", "/contracts/due", spaceId,
+      [["today", today || ""]]);
+  }
+  function bizSupplierOffer(spaceId, body) {
+    return f16Post("/v1/biz", "/supplier-offers", spaceId, body);
+  }
+  function bizSupplierCompare(spaceId, sku, qty) {
+    return f16Post("/v1/biz", "/supplier-compare", spaceId,
+      { sku: needId(sku, "SKU"), qty: Number(qty) || 0 });
+  }
+  function createSocialDrafts(spaceId) {
+    return f16Get("/v1/biz", "/social-drafts", spaceId);
+  }
+  function createSocialDue(spaceId, now) {
+    return f16Get("/v1/biz", "/social-drafts/due", spaceId,
+      [["now", now || ""]]);
+  }
+  function createSocialAdd(spaceId, body) {
+    return f16Post("/v1/biz", "/social-drafts", spaceId, body);
+  }
+  function createSocialPublishRequest(spaceId, draftId) {
+    return f16Post("/v1/biz", "/social-drafts/" +
+      enc(needId(draftId, "草稿 ID")) + "/request-publish", spaceId, {});
+  }
+  function createSocialCancel(spaceId, draftId) {
+    return f16Post("/v1/biz", "/social-drafts/" +
+      enc(needId(draftId, "草稿 ID")) + "/cancel", spaceId, {});
+  }
+  function createImageBatch(spaceId, body) {
+    return f16Post("/v1/biz", "/image-batch/convert", spaceId, body);
+  }
+  function createSeoCheck(spaceId, body) {
+    return f16Post("/v1/biz", "/seo/analyze", spaceId, body);
+  }
+  function createSeoReports(spaceId) {
+    return f16Get("/v1/biz", "/seo/reports", spaceId);
+  }
+  function musicPlaylists(spaceId) {
+    return f16Get("/v1/biz", "/playlists", spaceId);
+  }
+  function musicCreatePlaylist(spaceId, name) {
+    return f16Post("/v1/biz", "/playlists", spaceId,
+      { name: needId(name, "歌单名") });
+  }
+  function musicDeletePlaylist(spaceId, playlistId) {
+    return request("/v1/biz/playlists/" +
+      enc(needId(playlistId, "歌单 ID")) + qsOf(
+        [["space_id", needId(spaceId, "当前空间")]]),
+      { method: "DELETE" });
+  }
+  function musicTracks(spaceId, playlistId) {
+    return f16Get("/v1/biz", "/playlists/" +
+      enc(needId(playlistId, "歌单 ID")) + "/tracks", spaceId);
+  }
+  function musicAddTrack(spaceId, playlistId, body) {
+    return f16Post("/v1/biz", "/playlists/" +
+      enc(needId(playlistId, "歌单 ID")) + "/tracks", spaceId, body);
+  }
+  function musicMetadata(spaceId, body) {
+    return f16Post("/v1/biz", "/audio-metadata/parse", spaceId, body);
+  }
+  function musicMidiAnalyze(spaceId, body) {
+    return f16Post("/v1/biz", "/midi/parse", spaceId, body);
+  }
+  function musicMidiTranspose(spaceId, body) {
+    return f16Post("/v1/biz", "/midi/transpose", spaceId, body);
+  }
+
   window.JarvisAdapter = {
     live: live,
     createBotDraft: createBotDraft, confirmBotDraft: confirmBotDraft, discardBotDraft: discardBotDraft, checkMemberEmail: checkMemberEmail, routinesSummary: routinesSummary, teamFormation: teamFormation, proactiveGoalWatch: proactiveGoalWatch, pendingReminders: pendingReminders, ackReminderDelivery: ackReminderDelivery, updateReminder: updateReminder, toolWhitelist: toolWhitelist, skillLibraryCategories: skillLibraryCategories, skillLibraryUsage: skillLibraryUsage, skillBindings: skillBindings, skillAudit: skillAudit, listPlugins: listPlugins, listMemoryDecisions: listMemoryDecisions, knowledgeEnterpriseStatus: knowledgeEnterpriseStatus, listEnterpriseDocuments: listEnterpriseDocuments, expiringEnterpriseDocuments: expiringEnterpriseDocuments, networkEgress: networkEgress, identitySummary: identitySummary, identityPrincipals: identityPrincipals, identityPermissions: identityPermissions, opsFleet: opsFleet, opsInbox: opsInbox, opsRouting: opsRouting, setOpsBalanceAlert: setOpsBalanceAlert, opsLedgerDrilldown: opsLedgerDrilldown, opsDailySummary: opsDailySummary, opsTokenRanking: opsTokenRanking, getSupportTicket: getSupportTicket, dashboardAnalytics: dashboardAnalytics, readyCheck: readyCheck, testConnection: testConnection, listGlobalLegacy: listGlobalLegacy, claimGlobalLegacy: claimGlobalLegacy, listExportClaimItems: listExportClaimItems, claimExportUnassigned: claimExportUnassigned, 
@@ -7658,6 +7773,31 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     intelConflictScan: intelConflictScan,
     intelRuleRecommend: intelRuleRecommend,
     intelIntentGate: intelIntentGate,
+    bizListQuotes: bizListQuotes, bizQuotePrice: bizQuotePrice,
+    bizFollowup: bizFollowup,
+    createSupportTicket: createSupportTicket,
+    listSupportTickets: listSupportTickets,
+    closeSupportTicket: closeSupportTicket,
+    bizListContracts: bizListContracts,
+    bizAddContract: bizAddContract,
+    bizDueContracts: bizDueContracts,
+    bizSupplierOffer: bizSupplierOffer,
+    bizSupplierCompare: bizSupplierCompare,
+    createSocialDrafts: createSocialDrafts,
+    createSocialDue: createSocialDue,
+    createSocialAdd: createSocialAdd,
+    createSocialPublishRequest: createSocialPublishRequest,
+    createSocialCancel: createSocialCancel,
+    createImageBatch: createImageBatch,
+    createSeoCheck: createSeoCheck,
+    createSeoReports: createSeoReports,
+    musicPlaylists: musicPlaylists,
+    musicCreatePlaylist: musicCreatePlaylist,
+    musicDeletePlaylist: musicDeletePlaylist,
+    musicTracks: musicTracks, musicAddTrack: musicAddTrack,
+    musicMetadata: musicMetadata,
+    musicMidiAnalyze: musicMidiAnalyze,
+    musicMidiTranspose: musicMidiTranspose,
     intelEmotionTriage: intelEmotionTriage,
     intelMultimodalManifest: intelMultimodalManifest,
     intelGraphPathCheck: intelGraphPathCheck,
@@ -12461,7 +12601,10 @@ var st={tab:"tasks",err:"",loading:false,tasks:[],taskStatus:"",taskSort:"newest
  office:{msg:"",detail:"",comments:[],esign:[],card:null,docId:""},
  data:{msg:"",detail:"",watches:[]},
  life:{msg:"",detail:"",trips:[],cards:[],people:[],healthDue:[]},
- intel:{msg:"",detail:"",experience:[]}};
+ intel:{msg:"",detail:"",experience:[]},
+ biz:{msg:"",detail:"",quotes:[],tickets:[],channels:[],contracts:[]},
+ create:{msg:"",detail:"",drafts:[]},
+ music:{msg:"",detail:"",playlists:[],tracks:[],playlistId:""}};
 var TST={pending_assignment:"待指派",pending:"待执行",running:"执行中",
  reviewing:"复核中",completed:"已完成",failed:"失败",cancelled:"已取消",
  waiting_approval:"等待审批"};
@@ -13515,6 +13658,232 @@ function lifeRun(label,fn,ok){
   render()})}
 function lifeDetail(d){st.life.detail=JSON.stringify(d,null,2).slice(0,4000)}
 
+
+/* 前16经营/创作/音乐宿主卡（2026-12-24）：不新增一级入口，
+   经营进工作页任务内页、创作与音乐进文件与成果内页；全经
+   JarvisAdapter 真调后端，当前空间由服务端验成员。未连接时
+   入口与登记面照常可见并如实标注，按钮只报未执行、不显示
+   假数据；后端入口未接通（404）同样如实显示未连接。发送/
+   发布/下单恒走审批门。未建四项只有登记行、无按钮。 */
+function f16Head(card,key,title){
+ if(!live())card.appendChild(wkEl("p","sub",
+  "还没连接后端，下面是入口登记面，未读取、不显示假数据。"));
+ else if(!spaceId())card.appendChild(wkEl("p","sub",
+  "先在左栏选一个空间，工具按空间隔离（服务端验成员）。"));
+ if(st[key].msg)card.appendChild(wkEl("p","sub",st[key].msg))}
+function f16Detail(card,key){
+ if(st[key].detail){var pre=wkEl("pre","sub",st[key].detail);
+  pre.setAttribute("style","white-space:pre-wrap;word-break:break-all");
+  card.appendChild(pre)}}
+function f16Unbuilt(card,name,trigger){
+ var main=wkEl("div");
+ main.appendChild(wkEl("b",null,name+"（未建）"));
+ main.appendChild(wkEl("small",null,trigger));
+ card.appendChild(wkRow(main,[]))}
+function f16File(attr,label,accept,multiple){
+ var i=document.createElement("input");i.type="file";
+ i.setAttribute(attr,"");i.setAttribute("aria-label",label);
+ if(accept)i.accept=accept;if(multiple)i.multiple=true;
+ i.style.minHeight="var(--ctl)";return i}
+function f16ReadFiles(attr){
+ var n=vis("["+attr+"]");
+ var files=n&&n.files?Array.prototype.slice.call(n.files):[];
+ if(!files.length)return Promise.reject(new Error("先选文件再操作"));
+ return Promise.all(files.map(function(f){
+  return new Promise(function(res,rej){
+   var r=new FileReader();
+   r.onload=function(){res({name:f.name,
+    data_b64:String(r.result||"").split(",")[1]||""})};
+   r.onerror=function(){rej(new Error("文件读取失败："+f.name))};
+   r.readAsDataURL(f)})}))}
+function f16Run(key,label,fn,ok,needSpace){
+ var box=st[key];
+ if(!live()){box.msg="还没连接后端，「"+label+"」未执行。";render();return}
+ if(needSpace!==false&&!spaceId()){
+  box.msg="先选一个空间再用这个工具。";render();return}
+ Promise.resolve().then(function(){
+  return fn(JarvisAdapter,spaceId())}).then(function(d){
+  box.msg=typeof ok==="function"?ok(d):(ok||label+"完成（后端已确认）。");
+  render()}).catch(function(e){
+  if(e&&(e.status===404||e.status===405))
+   box.msg=label+"未连接：后端入口还没接通（HTTP "+e.status+
+    "），没有显示假数据。";
+  else box.msg=label+"失败："+JarvisAdapter.errorText(e)+"（未假装成功）";
+  render()})}
+function f16Json(key,d){
+ st[key].detail=JSON.stringify(d,function(k,v){
+  return k==="data_b64"?"<data_b64 omitted>":v},2).slice(0,4000)}
+function bizBody(){
+ var bz=st.biz;
+ var card=wkCard([wkEl("div","k","经营工具（当前空间）")],
+  "margin-top:12px");
+ f16Head(card,"biz");
+ card.appendChild(wkEl("div","k","报价单 / 客户跟进（只建草稿，发送走审批）"));
+ card.appendChild(officeTa("data-wk-biz-inquiry",
+  "粘贴客户询盘原文，系统按目录匹配生成报价草稿（不会直接发送）",
+  "客户询盘原文",3));
+ card.appendChild(wkForm(wkBtn("biz-quote-create","建报价草稿"),
+  wkBtn("biz-quote-list","刷新报价单")));
+ card.appendChild(wkForm(
+  wkInput("data-wk-biz-sku","SKU","改价 SKU"),
+  wkInput("data-wk-biz-price","新单价","改价单价"),
+  wkInput("data-wk-biz-follow-days","跟进天数，如 7","跟进天数","7")));
+ (bz.quotes||[]).forEach(function(q){
+  var main=wkEl("div");
+  main.appendChild(wkEl("b",null,"报价单 "+(q.id||"")));
+  main.appendChild(wkEl("small",null,"状态 "+(q.status||"")+
+   " · "+((q.lines||[]).length)+" 行 · "+
+   (q.sent_at?"已发送":"未发送（后端如实标记）")));
+  card.appendChild(wkRow(main,[
+   wkBtn("biz-quote-approve","申请发送审批",q.id),
+   wkBtn("biz-quote-price","改价",q.id),
+   wkBtn("biz-quote-follow","设跟进",q.id)]))});
+ card.appendChild(wkEl("div","k","售后工单"));
+ card.appendChild(wkForm(
+  wkInput("data-wk-biz-ticket-subject","工单标题","工单标题"),
+  wkInput("data-wk-biz-ticket-body","问题说明","工单说明"),
+  wkBtn("biz-ticket-create","建工单"),
+  wkBtn("biz-ticket-list","刷新工单")));
+ (bz.tickets||[]).forEach(function(t){
+  var main=wkEl("div");
+  main.appendChild(wkEl("b",null,t.subject||"未命名工单"));
+  main.appendChild(wkEl("small",null,"状态 "+(t.status||"")+
+   " · "+(t.category||"")));
+  card.appendChild(wkRow(main,t.status==="closed"?[]:
+   [wkBtn("biz-ticket-close","关闭工单",t.id)]))});
+ card.appendChild(wkEl("div","k","渠道分发（未配凭证不假装连上）"));
+ card.appendChild(wkForm(wkBtn("biz-channel-list","刷新渠道状态")));
+ (bz.channels||[]).forEach(function(c){
+  var main=wkEl("div");
+  main.appendChild(wkEl("b",null,c.name||"渠道"));
+  main.appendChild(wkEl("small",null,"状态 "+(c.status||"")+
+   " · "+(c.enabled?"已启用":"未启用")));
+  card.appendChild(wkRow(main,c.enabled?[]:
+   [wkBtn("biz-channel-enable","启用",c.name)]))});
+ card.appendChild(wkEl("div","k","合同到期提醒（只提醒，不自动续约）"));
+ card.appendChild(wkForm(
+  wkInput("data-wk-biz-contract-title","合同标题","合同标题"),
+  wkInput("data-wk-biz-contract-party","对方名称","合同对方"),
+  wkInput("data-wk-biz-contract-expires","到期日 2027-01-15","合同到期日"),
+  wkInput("data-wk-biz-contract-lead","提前天数，如 30","提醒提前天数","30")));
+ card.appendChild(wkForm(wkBtn("biz-contract-add","登记合同"),
+  wkBtn("biz-contract-list","看全部合同"),
+  wkBtn("biz-contract-due","看临期合同")));
+ (bz.contracts||[]).forEach(function(c){
+  var main=wkEl("div");
+  main.appendChild(wkEl("b",null,c.title||"未命名合同"));
+  main.appendChild(wkEl("small",null,(c.counterparty||"")+
+   " · 到期 "+(c.expires_on||"")));
+  card.appendChild(wkRow(main,[]))});
+ card.appendChild(wkEl("div","k","供应商比价（到岸价排名，不自动下单）"));
+ card.appendChild(wkForm(
+  wkInput("data-wk-biz-sup-sku","SKU","供应商 SKU"),
+  wkInput("data-wk-biz-sup-name","供应商","供应商名称"),
+  wkInput("data-wk-biz-sup-cost","单价","供应商单价"),
+  wkInput("data-wk-biz-sup-moq","起订量","起订量")));
+ card.appendChild(wkForm(
+  wkInput("data-wk-biz-sup-freight","单件运费","单件运费","0"),
+  wkInput("data-wk-biz-sup-lead","交期天数","交期天数"),
+  wkBtn("biz-sup-offer","录供应商报价")));
+ card.appendChild(wkForm(
+  wkInput("data-wk-biz-sup-qty","采购数量","采购数量"),
+  wkBtn("biz-sup-compare","比价")));
+ f16Detail(card,"biz");
+ return card}
+function createBody(){
+ var cr=st.create;
+ var card=wkCard([wkEl("div","k","创作工具（当前空间）")],
+  "margin-top:12px");
+ f16Head(card,"create");
+ card.appendChild(wkEl("div","k","社媒排期（到期只待审批，不直接发布）"));
+ card.appendChild(wkForm(
+  wkInput("data-wk-create-platform","平台，如 instagram","社媒平台"),
+  wkInput("data-wk-create-when","排期 2026-12-25T09:00+08:00","排期时间")));
+ card.appendChild(officeTa("data-wk-create-text",
+  "帖子文案（申请发布只生成审批，不会直接发出去）","社媒文案",3));
+ card.appendChild(wkForm(wkBtn("create-social-add","建排期草稿"),
+  wkBtn("create-social-list","刷新草稿"),
+  wkBtn("create-social-due","看到期草稿")));
+ (cr.drafts||[]).forEach(function(d){
+  var main=wkEl("div");
+  main.appendChild(wkEl("b",null,(d.platform||"")+" · "+(d.text||"")));
+  main.appendChild(wkEl("small",null,"状态 "+(d.status||"")+
+   " · 排期 "+(d.scheduled_at||"")));
+  var acts=[];
+  if(d.status==="scheduled")
+   acts.push(wkBtn("create-social-publish","申请发布审批",d.id));
+  if(d.status==="scheduled"||d.status==="pending_approval")
+   acts.push(wkBtn("create-social-cancel","取消草稿",d.id));
+  card.appendChild(wkRow(main,acts))});
+ card.appendChild(wkEl("div","k","批量修图（转换缩放，坏图逐项如实失败）"));
+ card.appendChild(wkForm(
+  f16File("data-wk-create-images","选择图片","image/*",true),
+  wkInput("data-wk-create-format","格式 JPEG/PNG/WEBP","目标格式","JPEG"),
+  wkInput("data-wk-create-maxw","最大宽，如 1200","最大宽"),
+  wkInput("data-wk-create-maxh","最大高，如 1200","最大高"),
+  wkBtn("create-image-batch","开始转换")));
+ card.appendChild(wkEl("div","k","SEO 文章检查（结构与密度，不冒充排名）"));
+ card.appendChild(wkForm(
+  wkInput("data-wk-create-seo-title","文章标题","SEO 标题"),
+  wkInput("data-wk-create-seo-keywords","关键词，逗号分隔","SEO 关键词"),
+  wkInput("data-wk-create-seo-meta","摘要说明","SEO 摘要")));
+ card.appendChild(officeTa("data-wk-create-seo-body",
+  "粘贴文章正文（Markdown）","SEO 正文",4));
+ card.appendChild(wkForm(wkBtn("create-seo-check","检查文章"),
+  wkBtn("create-seo-reports","看检查报告")));
+ card.appendChild(wkEl("div","k","未建登记（诚实标注，不假装可用）"));
+ f16Unbuilt(card,"短视频剪辑",
+  "未建：剪辑面暂缓；触发条件为剪辑引擎选型与许可核清后另行立项。");
+ f16Unbuilt(card,"直播助手",
+  "未建：等 Hughes 给出直播需求与平台账号后触发。");
+ f16Detail(card,"create");
+ return card}
+function musicBody(){
+ var mu=st.music;
+ var card=wkCard([wkEl("div","k","音乐工具（当前空间）")],
+  "margin-top:12px");
+ f16Head(card,"music");
+ card.appendChild(wkEl("div","k","歌单"));
+ card.appendChild(wkForm(
+  wkInput("data-wk-music-playlist-name","歌单名","歌单名"),
+  wkBtn("music-playlist-create","建歌单"),
+  wkBtn("music-playlist-list","刷新歌单")));
+ (mu.playlists||[]).forEach(function(pl){
+  var main=wkEl("div");
+  main.appendChild(wkEl("b",null,pl.name||"未命名歌单"));
+  main.appendChild(wkEl("small",null,"歌单 ID "+(pl.id||"")));
+  card.appendChild(wkRow(main,[
+   wkBtn("music-track-list","看曲目",pl.id),
+   wkBtn("music-playlist-delete","删除歌单",pl.id)]))});
+ card.appendChild(wkEl("div","k","曲目与版权素材（许可说明随曲目保留）"));
+ card.appendChild(wkForm(
+  wkInput("data-wk-music-track-playlist","歌单 ID","曲目歌单 ID",mu.playlistId),
+  wkInput("data-wk-music-track-title","曲名","曲名"),
+  wkInput("data-wk-music-track-artist","艺人","艺人"),
+  wkInput("data-wk-music-track-license","许可说明，如 CC-BY-4.0","许可说明"),
+  wkBtn("music-track-add","加曲目")));
+ (mu.tracks||[]).forEach(function(t){
+  var main=wkEl("div");
+  main.appendChild(wkEl("b",null,t.title||"未命名曲目"));
+  main.appendChild(wkEl("small",null,(t.artist||"")+
+   " · 许可 "+(t.license_note||"未填")));
+  card.appendChild(wkRow(main,[]))});
+ card.appendChild(wkForm(
+  f16File("data-wk-music-audio","选择音频文件",".wav,.mp3",false),
+  wkBtn("music-metadata","解析音频元数据")));
+ card.appendChild(wkEl("div","k","编曲（MIDI 分析与移调，不生成新曲）"));
+ card.appendChild(wkForm(
+  f16File("data-wk-music-midi","选择 MIDI 文件",".mid,.midi",false),
+  wkInput("data-wk-music-semitones","移调半音，如 2","移调半音","2"),
+  wkBtn("music-midi-analyze","分析 MIDI"),
+  wkBtn("music-midi-transpose","移调")));
+ card.appendChild(wkEl("div","k","未建登记（诚实标注，不假装可用）"));
+ f16Unbuilt(card,"作曲",
+  "未建：生成式作曲权重许可未核清、未集成；许可核清后触发。");
+ f16Unbuilt(card,"混音",
+  "未建：候选混音库许可不合规、拒绝嵌入；有合规引擎后触发。");
+ f16Detail(card,"music");
+ return card}
 /* 智能簇宿主卡（2026-12-23）：只进任务与记忆/员工内页，不新增
    一级入口；全经 JarvisAdapter 真调 /v1/intelligence/*，当前空间
    由服务端验成员。决策/评分/推荐只建议不自动执行，记忆整理只
@@ -13647,6 +14016,9 @@ function body(mountId){
  if(st.tab==="files")frag.appendChild(dataBody());
  if(st.tab==="calendar")frag.appendChild(lifeBody());
  if(st.tab==="tasks"||st.tab==="memory")frag.appendChild(intelBody());
+ if(st.tab==="tasks")frag.appendChild(bizBody());
+ if(st.tab==="files"){frag.appendChild(createBody());
+  frag.appendChild(musicBody())}
  return frag}
 function render(){
  [["workWrap","workTasksIsland"],["phWorkWrap","phWorkTasksIsland"]]
@@ -13960,6 +14332,219 @@ if(act==="rt-save"){
    return A.intelListExperience(sp)},
    function(d){it.experience=(d&&d.candidates)||[];
     return "候选共 "+it.experience.length+" 条（均未生效）。"});
+  return}
+ if(act.indexOf("biz-")===0){
+  var bz=st.biz;
+  if(act==="biz-quote-list")
+   f16Run("biz","刷新报价单",function(A,sp){
+    return A.bizListQuotes(sp)},function(d){
+    bz.quotes=(d&&(d.requests||d.items))||[];
+    return "共 "+bz.quotes.length+" 张报价单（后端真值）。"});
+  else if(act==="biz-quote-create")
+   f16Run("biz","建报价草稿",function(A,sp){
+    return A.createExternalRequest(sp,officeVal("data-wk-biz-inquiry"))
+     .then(function(){return A.bizListQuotes(sp)})},function(d){
+    bz.quotes=(d&&(d.requests||d.items))||[];
+    return "报价草稿已建（未发送，发送须先申请审批）。"});
+  else if(act==="biz-quote-approve")
+   f16Run("biz","申请发送审批",function(A,sp){
+    return A.requestExternalSendApproval(sp,id)
+     .then(function(){return A.bizListQuotes(sp)})},function(d){
+    bz.quotes=(d&&(d.requests||d.items))||[];
+    return "已申请发送审批（只待批，未发送）。"});
+  else if(act==="biz-quote-price")
+   f16Run("biz","改报价单价",function(A,sp){
+    return A.bizQuotePrice(sp,id,officeVal("data-wk-biz-sku"),
+     officeVal("data-wk-biz-price"))
+     .then(function(){return A.bizListQuotes(sp)})},function(d){
+    bz.quotes=(d&&(d.requests||d.items))||[];
+    return "单价已改（后端已确认；破毛利底线会被后端拦截）。"});
+  else if(act==="biz-quote-follow")
+   f16Run("biz","设客户跟进",function(A,sp){
+    return A.bizFollowup(sp,id,officeVal("data-wk-biz-follow-days"))},
+    function(d){f16Json("biz",d);
+     return "跟进已改期（后端已确认，见下方）。"});
+  else if(act==="biz-ticket-list")
+   f16Run("biz","刷新售后工单",function(A){
+    return A.listSupportTickets()},function(d){
+    bz.tickets=(d&&d.tickets)||[];
+    return "共 "+bz.tickets.length+" 张工单（后端真值）。"},false);
+  else if(act==="biz-ticket-create")
+   f16Run("biz","建售后工单",function(A){
+    return A.createSupportTicket(
+     officeVal("data-wk-biz-ticket-subject"),
+     officeVal("data-wk-biz-ticket-body"))
+     .then(function(){return A.listSupportTickets()})},function(d){
+    bz.tickets=(d&&d.tickets)||[];
+    return "工单已建（后端已确认）。"},false);
+  else if(act==="biz-ticket-close")
+   f16Run("biz","关闭售后工单",function(A){
+    return A.closeSupportTicket(id)
+     .then(function(){return A.listSupportTickets()})},function(d){
+    bz.tickets=(d&&d.tickets)||[];
+    return "工单已关闭（后端已确认）。"},false);
+  else if(act==="biz-channel-list")
+   f16Run("biz","刷新渠道状态",function(A){
+    return A.listChannels()},function(d){
+    bz.channels=(d&&d.channels)||[];
+    return "共 "+bz.channels.length+" 个渠道（后端真值，未配凭证不假装连上）。"},false);
+  else if(act==="biz-channel-enable")
+   f16Run("biz","启用渠道",function(A){
+    return A.enableChannel(id)
+     .then(function(){return A.listChannels()})},function(d){
+    bz.channels=(d&&d.channels)||[];
+    return "渠道已启用（后端已确认）。"},false);
+  else if(act==="biz-contract-list"||act==="biz-contract-due")
+   f16Run("biz",act==="biz-contract-due"?"看临期合同":"看全部合同",
+    function(A,sp){return act==="biz-contract-due"
+     ?A.bizDueContracts(sp,lifeToday()):A.bizListContracts(sp)},
+    function(d){bz.contracts=(d&&d.contracts)||[];
+     return "共 "+bz.contracts.length+" 份合同（后端真值，只提醒不自动续约）。"});
+  else if(act==="biz-contract-add")
+   f16Run("biz","登记合同",function(A,sp){
+    return A.bizAddContract(sp,{
+     title:officeVal("data-wk-biz-contract-title"),
+     counterparty:officeVal("data-wk-biz-contract-party"),
+     expires_on:officeVal("data-wk-biz-contract-expires"),
+     lead_days:officeVal("data-wk-biz-contract-lead")===""?30:
+      Number(officeVal("data-wk-biz-contract-lead"))})
+     .then(function(){return A.bizListContracts(sp)})},function(d){
+    bz.contracts=(d&&d.contracts)||[];
+    return "合同已登记（后端已确认）。"});
+  else if(act==="biz-sup-offer")
+   f16Run("biz","录供应商报价",function(A,sp){
+    return A.bizSupplierOffer(sp,{
+     sku:officeVal("data-wk-biz-sup-sku"),
+     supplier:officeVal("data-wk-biz-sup-name"),
+     unit_cost:officeVal("data-wk-biz-sup-cost"),
+     moq:Number(officeVal("data-wk-biz-sup-moq"))||1,
+     freight_per_unit:officeVal("data-wk-biz-sup-freight")||"0",
+     lead_days:Number(officeVal("data-wk-biz-sup-lead"))||0})},
+    function(d){f16Json("biz",d);
+     return "供应商报价已录（后端已确认，未下单）。"});
+  else if(act==="biz-sup-compare")
+   f16Run("biz","供应商比价",function(A,sp){
+    return A.bizSupplierCompare(sp,officeVal("data-wk-biz-sup-sku"),
+     officeVal("data-wk-biz-sup-qty"))},function(d){
+    f16Json("biz",d);
+    return d&&d.best?("到岸价最低："+(d.best.supplier||"")+
+     "（未自动下单，见下方）。"):"暂无可比报价（后端真值）。"});
+  return}
+ if(act.indexOf("create-")===0){
+  var cr=st.create;
+  if(act==="create-social-list"||act==="create-social-due")
+   f16Run("create",act==="create-social-due"?"看到期草稿":"刷新社媒草稿",
+    function(A,sp){return act==="create-social-due"
+     ?A.createSocialDue(sp,new Date().toISOString())
+     :A.createSocialDrafts(sp)},function(d){
+    cr.drafts=(d&&d.drafts)||[];
+    return "共 "+cr.drafts.length+" 条草稿（后端真值，未发布）。"});
+  else if(act==="create-social-add")
+   f16Run("create","建社媒排期草稿",function(A,sp){
+    return A.createSocialAdd(sp,{
+     platform:officeVal("data-wk-create-platform"),
+     text:officeVal("data-wk-create-text"),
+     scheduled_at:officeVal("data-wk-create-when")})
+     .then(function(){return A.createSocialDrafts(sp)})},function(d){
+    cr.drafts=(d&&d.drafts)||[];
+    return "排期草稿已建（未发布，发布须先申请审批）。"});
+  else if(act==="create-social-publish")
+   f16Run("create","申请发布审批",function(A,sp){
+    return A.createSocialPublishRequest(sp,id)
+     .then(function(){return A.createSocialDrafts(sp)})},function(d){
+    cr.drafts=(d&&d.drafts)||[];
+    return "已申请发布审批（只待批，未直接发布）。"});
+  else if(act==="create-social-cancel")
+   f16Run("create","取消社媒草稿",function(A,sp){
+    return A.createSocialCancel(sp,id)
+     .then(function(){return A.createSocialDrafts(sp)})},function(d){
+    cr.drafts=(d&&d.drafts)||[];
+    return "草稿已取消（未发布）。";});
+  else if(act==="create-image-batch")
+   f16Run("create","批量修图",function(A,sp){
+    return f16ReadFiles("data-wk-create-images").then(function(images){
+     return A.createImageBatch(sp,{images:images,
+      target_format:officeVal("data-wk-create-format")||"JPEG",
+      max_width:Number(officeVal("data-wk-create-maxw"))||null,
+      max_height:Number(officeVal("data-wk-create-maxh"))||null})})},
+    function(d){f16Json("create",d);
+     return "转换完成：成功 "+(d.ok||0)+" 张、失败 "+(d.failed||0)+
+      " 张（逐项结果见下方，坏图如实失败）。"});
+  else if(act==="create-seo-check")
+   f16Run("create","SEO 文章检查",function(A,sp){
+    return A.createSeoCheck(sp,{
+     title:officeVal("data-wk-create-seo-title"),
+     body:officeVal("data-wk-create-seo-body"),
+     keywords:officeVal("data-wk-create-seo-keywords").split(",")
+      .map(function(x){return x.trim()}).filter(Boolean),
+     meta_description:officeVal("data-wk-create-seo-meta")})},
+    function(d){f16Json("create",d);
+     return "检查完成（结构与密度报告见下方，不冒充搜索排名）。"});
+  else if(act==="create-seo-reports")
+   f16Run("create","看 SEO 检查报告",function(A,sp){
+    return A.createSeoReports(sp)},function(d){
+    f16Json("create",d);
+    return "共 "+(((d&&d.reports)||[]).length)+
+     " 份报告（后端真值，见下方）。"});
+  return}
+ if(act.indexOf("music-")===0){
+  var mu=st.music;
+  if(act==="music-playlist-list")
+   f16Run("music","刷新歌单",function(A,sp){
+    return A.musicPlaylists(sp)},function(d){
+    mu.playlists=(d&&d.playlists)||[];
+    return "共 "+mu.playlists.length+" 个歌单（后端真值）。"});
+  else if(act==="music-playlist-create")
+   f16Run("music","建歌单",function(A,sp){
+    return A.musicCreatePlaylist(sp,
+     officeVal("data-wk-music-playlist-name"))
+     .then(function(){return A.musicPlaylists(sp)})},function(d){
+    mu.playlists=(d&&d.playlists)||[];
+    return "歌单已建（后端已确认）。"});
+  else if(act==="music-playlist-delete")
+   f16Run("music","删除歌单",function(A,sp){
+    return A.musicDeletePlaylist(sp,id)
+     .then(function(){return A.musicPlaylists(sp)})},function(d){
+    mu.playlists=(d&&d.playlists)||[];mu.tracks=[];
+    return "歌单已删除（后端已确认）。"});
+  else if(act==="music-track-list")
+   f16Run("music","看歌单曲目",function(A,sp){
+    mu.playlistId=id;return A.musicTracks(sp,id)},function(d){
+    mu.tracks=(d&&d.tracks)||[];
+    return "共 "+mu.tracks.length+" 首曲目（许可说明随曲目保留）。"});
+  else if(act==="music-track-add")
+   f16Run("music","加曲目",function(A,sp){
+    var pid=officeVal("data-wk-music-track-playlist");
+    mu.playlistId=pid;
+    return A.musicAddTrack(sp,pid,{
+     title:officeVal("data-wk-music-track-title"),
+     artist:officeVal("data-wk-music-track-artist"),
+     license_note:officeVal("data-wk-music-track-license")})
+     .then(function(){return A.musicTracks(sp,pid)})},function(d){
+    mu.tracks=(d&&d.tracks)||[];
+    return "曲目已加（许可说明已随曲目保存）。"});
+  else if(act==="music-metadata")
+   f16Run("music","解析音频元数据",function(A,sp){
+    return f16ReadFiles("data-wk-music-audio").then(function(files){
+     return A.musicMetadata(sp,{filename:files[0].name,
+      data_b64:files[0].data_b64,
+      license_note:officeVal("data-wk-music-track-license")})})},
+    function(d){
+    f16Json("music",d);
+    return "元数据已解析（只读解析，见下方）。"});
+  else if(act==="music-midi-analyze"||act==="music-midi-transpose")
+   f16Run("music",act==="music-midi-analyze"?"分析 MIDI":"MIDI 移调",
+    function(A,sp){
+     return f16ReadFiles("data-wk-music-midi").then(function(files){
+      var body={data_b64:files[0].data_b64};
+      if(act==="music-midi-transpose"){
+       body.semitones=Number(officeVal("data-wk-music-semitones"))||0;
+       return A.musicMidiTranspose(sp,body)}
+      return A.musicMidiAnalyze(sp,body)})},function(d){
+    f16Json("music",d);
+    return act==="music-midi-analyze"
+     ?"MIDI 分析完成（音符统计见下方）。"
+     :"移调完成（结果见下方，不生成新曲）。"});
   return}
  if(act.indexOf("office-")===0){
   var of=st.office;

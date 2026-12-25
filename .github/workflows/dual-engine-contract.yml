@@ -86,6 +86,8 @@ on:
       - "src/kernels/_registry.py"
       - "src/gateway/kernels.py"
       - "src/gateway/events.py"
+      - "src/intel/report.py"
+      - "src/model_gateway/model_registry.py"
       - "src/ai/distill.py"
       - "src/ai/reasoning/chain_of_thought.py"
       - "src/ai/reasoning/deductive.py"
@@ -446,6 +448,8 @@ on:
       - "src/kernels/_registry.py"
       - "src/gateway/kernels.py"
       - "src/gateway/events.py"
+      - "src/intel/report.py"
+      - "src/model_gateway/model_registry.py"
       - "src/ai/distill.py"
       - "src/ai/reasoning/chain_of_thought.py"
       - "src/ai/reasoning/deductive.py"
@@ -1017,6 +1021,8 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_intel_report.py \
+            tests/test_dual_engine_model_registry.py \
             tests/test_dual_engine_ai_distill_retrieval.py \
             tests/test_dual_engine_reasoning_chain_of_thought.py \
             tests/test_dual_engine_reasoning_deductive.py \

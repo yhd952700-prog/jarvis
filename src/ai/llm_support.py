@@ -883,7 +883,11 @@ _MODEL_FAILURE_MARKERS = (
     ("key", ("401", "unauthorized", "invalid api key", "authentication", "鉴权", "密钥无效", "api key")),
     ("timeout", ("timeout", "timed out", "超时", "未返回", "connection reset", "read timed out")),
     ("rate_limit", ("429", "rate limit", "限流", "too many requests")),
-    ("not_configured", ("mockprovider", "未配置", "not configured", "no model")),
+    # 还没有连接模型/没有可用的真实模型: default_generate's current
+    # owner copy (59bcf78b4). Without these the classifier fell to
+    # "unknown" for the very error it must label not_configured.
+    ("not_configured", ("mockprovider", "未配置", "not configured", "no model",
+                        "还没有连接模型", "没有可用的真实模型")),
 )
 
 

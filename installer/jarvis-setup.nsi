@@ -2809,6 +2809,45 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Deltares"
     StrCpy $R0 1
   ${EndIf}
+  ; 工业自动化 PLC 编程软件数据根精确同拒
+  ; （第二百九十二批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\CODESYS（CODESYS IDE 设置、配置档案与
+  ; 编辑器布局）、$R3\Siemens\Automation
+  ; （TIA Portal 用户设置与用户 Add-In）、
+  ; $R4\Rockwell Automation（Studio 5000 模板、
+  ; 启动器与激活数据）与 $R3\Beckhoff（TwinCAT
+  ; 库仓库与 EtherCAT 缓存）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删设置、档案、库与激活
+  ; 数据，再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\CODESYS"
+  ${OrIf} ${DIR} == "$R3\Siemens\Automation"
+  ${OrIf} ${DIR} == "$R4\Rockwell Automation"
+  ${OrIf} ${DIR} == "$R3\Beckhoff"
+    StrCpy $R0 1
+  ${EndIf}
+  ; CAE 工程仿真软件数据根精确同拒
+  ; （第二百九十三批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\Ansys（Ansys 各版用户设置与 HPC 许可
+  ; 偏好，官方 Licensing Guide A 级）、
+  ; $PROFILE\.comsol（COMSOL 各版偏好目录与
+  ; Model Manager 服务器设置/日志，官方文档
+  ; A 级）、$R4\CD-adapco（Simcenter STAR-CCM+
+  ; 各版用户设置与已存服务器配置，Siemens 官方
+  ; 社区支持文 B 级）与 $R4\MSC\MSC_Apex
+  ; （MSC Apex 配置，用户设置/调色板/日志指向，
+  ; Cadence 厂商社区 B 级）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删设置、偏好与配置，再无
+  ; 恢复。精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Ansys"
+  ${OrIf} ${DIR} == "$PROFILE\.comsol"
+  ${OrIf} ${DIR} == "$R4\CD-adapco"
+  ${OrIf} ${DIR} == "$R4\MSC\MSC_Apex"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

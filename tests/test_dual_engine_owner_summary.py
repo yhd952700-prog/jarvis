@@ -30,9 +30,20 @@ def _patch_sources(monkeypatch, pending=3, notices=2):
     monkeypatch.setattr(
         approvals, "pending_approval_count",
         lambda owners, viewer: pending)
-    monkeypatch.setattr(
-        a2a, "list_notices",
-        lambda principal, only_unacked=True: [{}] * notices)
+    # Double must mirror the real a2a.list_notices signature
+    # (owner, *, only_unacked, is_root): owner_summary passes
+    # is_root explicitly (unowned notices belong to root only,
+    # 80f9cc50b). A stale double raised TypeError, which the
+    # per-source guard turned into unread_notifications=None
+    # (CI 51753760147/51753760175 shard5). Viewer is None in
+    # these tests, so is_root must arrive False.
+    def _list_notices(principal, *, only_unacked=True,
+                      is_root=False):
+        assert only_unacked is True
+        assert is_root is False
+        return [{}] * notices
+
+    monkeypatch.setattr(a2a, "list_notices", _list_notices)
 
 
 def test_five_counts_and_window(monkeypatch):

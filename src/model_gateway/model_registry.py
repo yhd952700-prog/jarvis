@@ -35,6 +35,59 @@ from .provider_adapter import ProviderCapabilities
 #: 同进程内多个 registry 实例（以及多 worker 进程）的写入串行锁。
 _PROCESS_WRITE_LOCK = threading.Lock()
 
+# --- dual-engine 292-A adapter probes ---
+# Query / merge judgement lives ONLY in the TS
+# core sidecar/src/model-registry-judgement.ts
+# (IPC model.registry); below are old-order
+# probes extracting typed facts. Model ids,
+# provider, status and owner text never cross
+# IPC; verdicts refill exact old values locally.
+_CAPABILITY_NAMES = (
+    "streaming", "structured_output",
+    "function_calling", "vision", "embeddings",
+)
+_CAPABILITY_ATTRS = (
+    "supports_streaming",
+    "supports_structured_output",
+    "supports_function_calling",
+    "supports_vision",
+    "supports_embeddings",
+)
+
+
+def _judge(method, params):
+    from src.dual_engine.model_registry_judgement import (
+        GLOBAL_SPACE,
+        judge,
+    )
+
+    return judge(method, GLOBAL_SPACE, params)
+
+
+def _num_fact(value):
+    import math
+
+    if isinstance(value, bool):
+        return {"kind": "finite", "value": float(value)}
+    if isinstance(value, int):
+        return {"kind": "finite", "value": float(value)}
+    if isinstance(value, float):
+        if math.isnan(value):
+            return {"kind": "nan"}
+        if math.isinf(value):
+            return {
+                "kind": "inf",
+                "sign": 1 if value > 0 else -1,
+            }
+        return {"kind": "finite", "value": value}
+    return {"kind": "other"}
+
+
+def _token(tokens, value):
+    if value not in tokens:
+        tokens[value] = len(tokens)
+    return tokens[value]
+
 
 class RegisteredModel:
     """A registered model in the Model Registry.
@@ -189,19 +242,31 @@ class ModelRegistry:
         """Get a model by model_id."""
         return self._models.get(model_id)
 
+    def _select_index(self, model_ids):
+        ordered = list(model_ids)
+        verdict = _judge("select_index", {
+            "present": [
+                mid in self._models for mid in ordered
+            ],
+        })
+        return [
+            self._models[ordered[i]]
+            for i in verdict["selected"]
+        ]
+
     def get_by_provider(
         self, provider: str
     ) -> List[RegisteredModel]:
         """Get all models from a specific provider."""
         model_ids = self._by_provider.get(provider, [])
-        return [self._models[mid] for mid in model_ids if mid in self._models]
+        return self._select_index(model_ids)
 
     def get_by_status(
         self, status: str
     ) -> List[RegisteredModel]:
         """Get all models with a specific status."""
         model_ids = self._by_status.get(status, set())
-        return [self._models[mid] for mid in model_ids if mid in self._models]
+        return self._select_index(model_ids)
 
     def list_all(self) -> List[RegisteredModel]:
         """List all registered models."""
@@ -256,33 +321,74 @@ class ModelRegistry:
         Returns:
             List of models matching the capability criteria
         """
-        results = []
-        for model in self._models.values():
+        models = list(self._models.values())
+        matches = [
+            capability == name
+            for name in _CAPABILITY_NAMES
+        ]
+        entries = []
+        for model in models:
             caps = model.capabilities
-            capability_ok = False
-            if capability == "streaming" and caps.supports_streaming:
-                capability_ok = True
-            elif capability == "structured_output" and caps.supports_structured_output:
-                capability_ok = True
-            elif capability == "function_calling" and caps.supports_function_calling:
-                capability_ok = True
-            elif capability == "vision" and caps.supports_vision:
-                capability_ok = True
-            elif capability == "embeddings" and caps.supports_embeddings:
-                capability_ok = True
-
-            if not capability_ok:
-                continue
-
-            # Context window filtering
-            if min_context is not None and caps.max_context_tokens < min_context:
-                continue
-            if max_context is not None and caps.max_context_tokens > max_context:
-                continue
-
-            results.append(model)
-
-        return results
+            context = caps.max_context_tokens
+            entry = {
+                "supports": [
+                    bool(getattr(caps, attr))
+                    for attr in _CAPABILITY_ATTRS
+                ],
+                "context": _num_fact(context),
+                "min_cmp": None,
+                "max_cmp": None,
+            }
+            if min_context is not None and (
+                    entry["context"]["kind"] == "other"
+                    or _num_fact(min_context)["kind"]
+                    == "other"):
+                try:
+                    entry["min_cmp"] = {
+                        "lt": bool(context < min_context),
+                        "error": False,
+                    }
+                except Exception:
+                    entry["min_cmp"] = {
+                        "lt": False, "error": True}
+            if max_context is not None and (
+                    entry["context"]["kind"] == "other"
+                    or _num_fact(max_context)["kind"]
+                    == "other"):
+                try:
+                    entry["max_cmp"] = {
+                        "gt": bool(context > max_context),
+                        "error": False,
+                    }
+                except Exception:
+                    entry["max_cmp"] = {
+                        "gt": False, "error": True}
+            entries.append(entry)
+        verdict = _judge("find_capability", {
+            "matches": matches,
+            "entries": entries,
+            "min": (
+                None if min_context is None
+                else _num_fact(min_context)
+            ),
+            "max": (
+                None if max_context is None
+                else _num_fact(max_context)
+            ),
+        })
+        error_index = verdict["compare_error_index"]
+        if error_index >= 0:
+            caps = models[error_index].capabilities
+            if min_context is not None and \
+                    caps.max_context_tokens < min_context:
+                pass
+            if max_context is not None and \
+                    caps.max_context_tokens > max_context:
+                pass
+            raise TypeError(
+                "model registry context comparison "
+                "could not be replayed")
+        return [models[i] for i in verdict["selected"]]
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert registry to dictionary for serialization."""
@@ -343,31 +449,120 @@ class ModelRegistry:
 
     def _merge_disk_models(self, memory_payload: Dict[str, Any]) -> Dict[str, Any]:
         """锁内重读磁盘模型字典；同 model_id 以内存为准。"""
-        by_id: Dict[str, Any] = {}
+        id_tokens: Dict[Any, int] = {}
+        label_tokens: Dict[Any, int] = {}
+        items: List[Any] = []
+        item_facts: List[Dict[str, Any]] = []
+        item_errors: Dict[int, Exception] = {}
+
+        def add_item(item):
+            index = len(items)
+            items.append(item)
+            try:
+                provider = item.get("provider")
+                status = item.get("status")
+            except Exception as exc:  # replayed per verdict
+                item_errors[index] = exc
+                item_facts.append({
+                    "provider_token": None,
+                    "provider_truthy": False,
+                    "status_token": None,
+                    "status_truthy": False,
+                    "item_error": True,
+                })
+                return index
+            item_facts.append({
+                "provider_token": (
+                    _token(label_tokens, provider)
+                    if provider else None
+                ),
+                "provider_truthy": bool(provider),
+                "status_token": (
+                    _token(label_tokens, status)
+                    if status else None
+                ),
+                "status_truthy": bool(status),
+                "item_error": False,
+            })
+            return index
+
+        disk_entries = []
+        disk_mode = "none"
         if os.path.exists(str(self._storage_path)):
-            disk = json.loads(read_text_with_retry(str(self._storage_path)))
+            disk = json.loads(
+                read_text_with_retry(str(self._storage_path)))
             if isinstance(disk, dict):
                 disk_models = disk.get("models") or {}
                 if isinstance(disk_models, dict):
-                    by_id.update(disk_models)
+                    disk_mode = "dict"
+                    for model_id, item in disk_models.items():
+                        disk_entries.append({
+                            "id_token": _token(
+                                id_tokens, model_id),
+                            "item_index": add_item(item),
+                            "included": True,
+                        })
                 else:  # 兼容历史列表格式
+                    disk_mode = "list"
                     for item in disk_models:
-                        if isinstance(item, dict) and item.get("model_id"):
-                            by_id[item["model_id"]] = item
-        for model_id in self._deleted_ids:
-            by_id.pop(model_id, None)
-        for model_id, item in (memory_payload.get("models") or {}).items():
-            by_id[model_id] = item
-
-        by_provider: Dict[str, List[str]] = {}
-        by_status: Dict[str, List[str]] = {}
-        for model_id, item in by_id.items():
-            provider = item.get("provider")
-            status = item.get("status")
-            if provider:
-                by_provider.setdefault(provider, []).append(model_id)
-            if status:
-                by_status.setdefault(status, []).append(model_id)
+                        included = isinstance(item, dict) \
+                            and bool(item.get("model_id"))
+                        model_id = (
+                            item["model_id"] if included
+                            else None
+                        )
+                        disk_entries.append({
+                            "id_token": _token(
+                                id_tokens, model_id),
+                            "item_index": add_item(item),
+                            "included": included,
+                        })
+        deleted = [
+            _token(id_tokens, model_id)
+            for model_id in self._deleted_ids
+        ]
+        memory_entries = []
+        for model_id, item in (
+                memory_payload.get("models") or {}).items():
+            memory_entries.append({
+                "id_token": _token(id_tokens, model_id),
+                "item_index": add_item(item),
+                "included": True,
+            })
+        verdict = _judge("merge", {
+            "disk_mode": disk_mode,
+            "disk": disk_entries,
+            "deleted": deleted,
+            "memory": memory_entries,
+            "items": item_facts,
+        })
+        group_error = verdict["group_error_item"]
+        if group_error >= 0:
+            raise item_errors[group_error]
+        id_by_token = {
+            token: value
+            for value, token in id_tokens.items()
+        }
+        label_by_token = {
+            token: value
+            for value, token in label_tokens.items()
+        }
+        by_id: Dict[str, Any] = {}
+        for entry in verdict["merged"]:
+            by_id[id_by_token[entry["id_token"]]] = \
+                items[entry["item_index"]]
+        by_provider = {
+            label_by_token[group["token"]]: [
+                id_by_token[i] for i in group["ids"]
+            ]
+            for group in verdict["by_provider"]
+        }
+        by_status = {
+            label_by_token[group["token"]]: [
+                id_by_token[i] for i in group["ids"]
+            ]
+            for group in verdict["by_status"]
+        }
         return dict(
             memory_payload,
             model_ids=list(by_id),
