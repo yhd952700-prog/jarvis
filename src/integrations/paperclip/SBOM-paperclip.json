@@ -5069,6 +5069,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated event json safe verdict)",
+      "jarvis_path": "src/dual_engine/event_json_safe_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/event_json_safe_judgement.py",
+        "sidecar/src/event-json-safe-judgement.ts",
+        "src/gateway/events.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 282nd batch A (2026-12-24): gateway event json-safe/summary verdicts (representation branch, summary-text branch) moved to TS sole authority (IPC ops.event_json_safe, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes in old order (is-None, scalar/datetime/dict/seq isinstance, json.dumps attempt; summary dict/str truthiness) and extracts typed facts only, event payload/keys/values never cross IPC, core unavailable fails closed. Validator judgement form only, no verbatim copy.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/event-json-safe-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/gateway/events.py"
+      ],
+      "wiring_status": "wired default on: event json safe judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated signal coalesce verdict)",
       "jarvis_path": "src/dual_engine/signal_coalesce_judgement.py",
       "jarvis_paths": [

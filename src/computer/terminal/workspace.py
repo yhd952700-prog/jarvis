@@ -19,9 +19,23 @@ class WorkspaceError(PermissionError):
 
 
 def default_workspace_root() -> Path:
-    raw = os.environ.get("JARVIS_TERMINAL_WORKSPACE_ROOT", "").strip()
+    """终端工作根：显式变量 > 数据目录隔离 > 历史默认。
+
+    只设 ``JARVIS_DATA_DIR`` 的隔离实例，终端目录随数据一起隔离，
+    不在家目录真根下建目录；未设任何变量时行为不变。
+    """
+    try:
+        from src.common.env_compat import get_env
+
+        raw = (get_env("JARVIS_TERMINAL_WORKSPACE_ROOT") or "").strip()
+        data_dir = (get_env("JARVIS_DATA_DIR") or "").strip()
+    except Exception:  # noqa: BLE001 - 导入面异常不阻断路径判定
+        raw = os.environ.get("JARVIS_TERMINAL_WORKSPACE_ROOT", "").strip()
+        data_dir = os.environ.get("JARVIS_DATA_DIR", "").strip()
     if raw:
         return Path(raw).expanduser()
+    if data_dir:
+        return Path(data_dir).expanduser() / "terminal-workspaces"
     return Path.home() / ".jarvis" / "terminal-workspaces"
 
 

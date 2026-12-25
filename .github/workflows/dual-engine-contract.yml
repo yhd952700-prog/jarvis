@@ -999,6 +999,7 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_event_json_safe.py \
             tests/test_dual_engine_signal_coalesce.py \
             tests/test_dual_engine_kernels_registry_lookup.py \
             tests/test_dual_engine_kernels_init_shutdown.py \

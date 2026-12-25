@@ -82,32 +82,119 @@ def _space_member_ok(event: Event, subject: str, sovereign: bool) -> bool:
         subject, event.space_id, is_root=principal_is_root(subject))
 
 
+def _json_safe_judge(method: str, **facts: Any) -> dict[str, Any]:
+    from src.dual_engine import (
+        event_json_safe_judgement as contract,
+    )
+
+    return contract.judge(
+        method, contract.GLOBAL_SPACE, facts)
+
+
 def _json_safe(value: Any) -> Any:
-    """把任意事件载荷变成 JSON 安全的表示；无法序列化时回落到 str/repr。"""
-    if value is None or isinstance(value, (str, int, float, bool, datetime)):
-        if isinstance(value, datetime):
-            return value.isoformat()
-        return value
-    if isinstance(value, dict):
-        return {str(k): _json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple, set)):
+    """把任意事件载荷变成 JSON 安全的表示；无法序列化时回落到 repr。
+
+    Representation judgement sole authority is the
+    TS core ``event-json-safe-judgement.ts``
+    (dual282 A): identity / datetime isoformat /
+    dict rebuild / sequence rebuild / JSON-
+    serializable identity / repr fallback are
+    decided there; the Python old judgement is
+    deleted. This adapter only probes in the old
+    order (is-None, scalar/datetime isinstance,
+    dict isinstance, list/tuple/set isinstance,
+    json.dumps attempt) and extracts typed boolean
+    facts. Payload keys/values never enter IPC;
+    they are refilled locally per verdict. Core
+    unavailable fails closed.
+    """
+    if value is None:
+        verdict = _json_safe_judge(
+            "node", phase="none", is_none=True)
+    elif isinstance(value, (str, int, float, bool, datetime)):
+        verdict = _json_safe_judge(
+            "node", phase="scalar", is_none=False,
+            is_scalar=True,
+            is_datetime=isinstance(value, datetime))
+    elif isinstance(value, dict):
+        verdict = _json_safe_judge(
+            "node", phase="dict", is_none=False,
+            is_scalar=False, is_dict=True)
+    elif isinstance(value, (list, tuple, set)):
+        verdict = _json_safe_judge(
+            "node", phase="seq", is_none=False,
+            is_scalar=False, is_dict=False, is_seq=True)
+    else:
+        try:
+            json.dumps(value)
+            dumps_ok = True
+        except (TypeError, ValueError):
+            dumps_ok = False
+        verdict = _json_safe_judge(
+            "node", phase="dumps", is_none=False,
+            is_scalar=False, is_dict=False, is_seq=False,
+            dumps_ok=dumps_ok)
+    outcome = verdict["outcome"]
+    if outcome == "isoformat":
+        return value.isoformat()
+    if outcome == "dict":
+        return {str(k): _json_safe(v)
+                for k, v in value.items()}
+    if outcome == "seq":
         return [_json_safe(v) for v in value]
-    try:
-        json.dumps(value)
-        return value
-    except (TypeError, ValueError):
+    if outcome == "repr":
         return repr(value)
+    return value
 
 
 def _event_summary_text(event: Event) -> str:
-    """人类可读的简短摘要，绝不声称更多信息。"""
+    """人类可读的简短摘要，绝不声称更多信息。
+
+    Summary-branch judgement sole authority is the
+    TS core ``event-json-safe-judgement.ts``
+    (dual282 A); the Python old judgement is
+    deleted. This adapter only probes in the old
+    order (dict isinstance + truthiness, str
+    isinstance + truthiness, is-None) and extracts
+    typed boolean facts. The payload never enters
+    IPC; it is refilled locally per verdict. Core
+    unavailable fails closed.
+    """
     data = event.data
-    if isinstance(data, dict) and data:
-        parts = [f"{k}={_json_safe(v)}" for k, v in list(data.items())[:3]]
+    is_dict = isinstance(data, dict)
+    dict_truthy = bool(data) if is_dict else False
+    if is_dict and dict_truthy:
+        verdict = _json_safe_judge(
+            "summary", phase="parts", is_dict=True,
+            dict_truthy=True)
+    else:
+        is_str = isinstance(data, str)
+        str_truthy = bool(data) if is_str else False
+        if is_str and str_truthy:
+            facts: dict[str, Any] = {
+                "phase": "text", "is_dict": is_dict,
+                "is_str": True, "str_truthy": True}
+            if is_dict:
+                facts["dict_truthy"] = dict_truthy
+            verdict = _json_safe_judge("summary", **facts)
+        else:
+            facts = {
+                "phase": "fallback", "is_dict": is_dict,
+                "is_str": is_str,
+                "is_none": data is None}
+            if is_dict:
+                facts["dict_truthy"] = dict_truthy
+            if is_str:
+                facts["str_truthy"] = str_truthy
+            verdict = _json_safe_judge("summary", **facts)
+    outcome = verdict["outcome"]
+    if outcome == "parts":
+        parts = [f"{k}={_json_safe(v)}"
+                 for k, v in list(data.items())[:3]]
         return "; ".join(parts)
-    if isinstance(data, str) and data:
+    if outcome == "text":
         return data
-    if data is None:
+    if outcome == "empty":
         return ""
     return repr(_json_safe(data))
 

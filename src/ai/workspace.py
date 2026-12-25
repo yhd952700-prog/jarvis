@@ -41,6 +41,7 @@ __all__ = [
 ]
 
 _ENV_KEY = "JARVIS_WORKSPACE_ROOT"
+_DATA_DIR_ENV_KEY = "JARVIS_DATA_DIR"
 _WINDOWS_PREFERRED = "D:\\Jarvis-Workspace"
 
 
@@ -59,10 +60,36 @@ def default_root() -> str:
     return os.path.join(os.path.expanduser("~"), "Jarvis-Workspace")
 
 
+def _env_value(name: str) -> str:
+    """读环境变量（新名优先、旧名回退，唯一权威 env_compat）。
+
+    延迟导入避免模块级耦合；导入失败时退回只读新名——隔离口径
+    （显式变量优先）不因此失效。
+    """
+    try:
+        from src.common.env_compat import get_env
+
+        return (get_env(name) or "").strip()
+    except Exception:  # noqa: BLE001 - 导入面异常不阻断路径判定
+        return (os.environ.get(name) or "").strip()
+
+
 def workspace_root() -> str:
-    """当前允许根（绝对路径）。环境变量 ``JARVIS_WORKSPACE_ROOT`` 优先。"""
-    raw = (os.environ.get(_ENV_KEY) or "").strip()
-    return os.path.abspath(raw) if raw else os.path.abspath(default_root())
+    """当前允许根（绝对路径）。
+
+    优先级：``JARVIS_WORKSPACE_ROOT``（显式配置，安装版启动器指向
+    ``<data>/workspace``）> ``JARVIS_DATA_DIR`` 下的 ``workspace``
+    （只设数据目录的隔离实例，文件根随数据一起隔离，不碰真文件根）
+    > 历史默认根（未设任何变量时行为不变）。
+    """
+    raw = _env_value(_ENV_KEY)
+    if raw:
+        return os.path.abspath(os.path.expanduser(raw))
+    data_dir = _env_value(_DATA_DIR_ENV_KEY)
+    if data_dir:
+        return os.path.abspath(
+            os.path.join(os.path.expanduser(data_dir), "workspace"))
+    return os.path.abspath(default_root())
 
 
 def _norm(path: str) -> str:

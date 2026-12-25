@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/gateway/events.py Python judgement deleted (_json_safe representation branch, _event_summary_text summary branch); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-event-json-safe-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS event json safe judgement preserved (old-order is-None/isinstance/json.dumps and summary truthiness probes).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/event-json-safe-judgement.ts (IPC ops.event_json_safe; Python adapter src/dual_engine/event_json_safe_judgement.py + src/gateway/events.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-event-json-safe-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/gateway/events.py Python judgement deleted (signal_kind prefix kind/fallback, coalesce_signals merge/append); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -21361,3 +21361,111 @@ def test_planetarium_star_chart_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，天文馆星图"
         "软件数据根数据目录被绕过")
+def test_acoustic_measurement_room_correction_data_roots_rejected_all_faces() -> None:
+    """282C: acoustic measurement/room correction data roots.
+
+    %USERPROFILE%\\REW (REW diagnostic logs, temporary
+    measurement copies and rewprefs.txt preferences),
+    Documents\\Smaart Suite (Smaart configuration and
+    microphone correction curves),
+    %LOCALAPPDATA%\\Sonarworks\\SoundID Reference
+    (speaker/headphone calibration profiles, microphone
+    profiles and Systemwide config) and
+    %LOCALAPPDATA%\\ARC Genesis (ARC Genesis microphone
+    calibration files) are in no exact set on any face.
+    Chosen as program, data or backup dir, recursive
+    deletion removes measurement logs, configuration,
+    calibration profiles and correction data, with no
+    recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百八十二批 C" in text, (
+            f"{face} 声学测量与房间校正软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\rew",
+        "c:\\users\\u\\documents\\smaart suite",
+        "c:\\users\\u\\appdata\\local\\sonarworks"
+        "\\soundid reference",
+        "c:\\users\\u\\appdata\\local\\arc genesis",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    assert is_root("C:\\Users\\u\\REW")
+    assert is_root("C:\\Users\\u\\Documents\\Smaart Suite\\")
+    assert is_root(local + "\\Sonarworks\\SoundID Reference")
+    assert is_root(local + "\\ARC Genesis")
+    assert not is_root("C:\\Users\\u\\REW\\JarvisData")
+    assert not is_root(
+        "C:\\Users\\u\\Documents\\Smaart Suite\\JarvisData")
+    assert not is_root("D:\\REW")
+    assert not is_root("D:\\Smaart Suite")
+    assert not is_root("D:\\Sonarworks\\SoundID Reference")
+    assert not is_root("D:\\ARC Genesis")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{%USERPROFILE}", "REW"),
+        ("{userdocs}", "Smaart Suite"),
+        ("{localappdata}", "Sonarworks\\SoundID Reference"),
+        ("{localappdata}", "ARC Genesis"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺声学测量与房间"
+                f"校正软件数据根 {const} {leaf}")
+        assert "声学测量与房间校正软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:USERPROFILE "REW"',
+        'Join-Path (Join-Path $env:USERPROFILE "Documents")'
+        ' "Smaart Suite"',
+        'Join-Path $env:LOCALAPPDATA'
+        ' "Sonarworks\\SoundID Reference"',
+        'Join-Path $env:LOCALAPPDATA "ARC Genesis"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺声学测量与房间"
+                f"校正软件数据根 {needle}")
+        assert "声学测量与房间校正软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百八十二批 C" in macro
+    for var, leaf in (
+            ("$PROFILE", "REW"),
+            ("$DOCUMENTS", "Smaart Suite"),
+            ("$R4", "Sonarworks\\SoundID Reference"),
+            ("$R4", "ARC Genesis")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 声学测量与房间校正软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "声学测量与房间校正软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，声学测量与房间"
+        "校正软件数据根数据目录被绕过")

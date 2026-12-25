@@ -61,14 +61,21 @@ export interface WorkflowEditorBridge {
   onChange(graph: WorkflowGraph): void;
 }
 
+/* Licence 登记：@xyflow/react 为 MIT；其免费版要求 attribution
+   署名保留可见（proOptions.hideAttribution:false，两处渲染点
+   均如此）。此处只弱化样式（小字/ink3/透明底/无边框），绝不
+   display:none 或删除署名。缩放键暖色圆角+阴影与定版一致。 */
 const OVERRIDES = `
 .jarvis-org-flow{position:relative;width:100%}
 .jarvis-org-flow .react-flow{background:transparent}
 .jarvis-org-flow .react-flow__edge-path{stroke:var(--border-strong);stroke-width:2}
 .jarvis-org-flow .react-flow__node{font:inherit}
-.jarvis-org-flow .react-flow__controls{box-shadow:var(--shadow-card)}
-.jarvis-org-flow .react-flow__controls-button{background:var(--raised);color:var(--ink);border-bottom:1px solid var(--line);fill:var(--ink)}
-.jarvis-org-flow .react-flow__attribution{background:transparent;color:var(--ink3);font-size:10px}
+.jarvis-org-flow .react-flow__controls{box-shadow:var(--shadow-card);border:1px solid var(--line);border-radius:var(--rd-12);overflow:hidden;background:var(--surface-card)}
+.jarvis-org-flow .react-flow__controls-button{background:var(--surface-card);color:var(--ink2);border-bottom:1px solid var(--line);fill:var(--ink2);width:32px;height:32px}
+.jarvis-org-flow .react-flow__controls-button:hover{background:var(--surface-hover);color:var(--ink);fill:var(--ink)}
+.jarvis-org-flow .react-flow__controls-button:last-child{border-bottom:none}
+.jarvis-org-flow .react-flow__attribution{background:transparent;color:var(--ink3);font-size:10px;padding:2px 6px;border:none}
+.jarvis-org-flow .react-flow__attribution a{color:var(--ink3)}
 .jarvis-org-flow .react-flow__handle{opacity:0;pointer-events:none}
 .jarvis-org-flow .node{cursor:pointer}
 .jarvis-org-flow .wf-node{width:200px;min-height:56px;text-align:left}
@@ -144,6 +151,8 @@ function FlowView({ props, bridge }: { props: FlowProps; bridge: FlowBridge }) {
       const chain = chainOfCommand(props.employees, n.id, props.jarvisId);
       return {
         id: n.id, type: "org", position: { x: n.x, y: n.y },
+        // 预告卡尺寸，fitView 首帧即按真边界居中（CEO 不偏右）。
+        initialWidth: 250, initialHeight: 88,
         data: {
           emp: n.emp, onPick: bridge.onPick,
           boss: chain.length
@@ -156,13 +165,15 @@ function FlowView({ props, bridge }: { props: FlowProps; bridge: FlowBridge }) {
       id: `${n.id}->${c.id}`, source: n.id, target: c.id, type: "step",
     })));
     const scale = Math.min(1, props.availWidth / Math.max(1, layout.width));
-    height = Math.round(Math.min(720, Math.max(300, layout.height * scale)));
+    // 画布高度按内容收拢：去掉 300px 下限撑出的大空白（单 CEO
+    // 内容高 184px），只留 16px 呼吸边；上限 720 防多层级过高。
+    height = Math.round(Math.min(720, layout.height * scale + 16));
   }
   return (
     <div className="jarvis-org-flow" data-org-flow="ready" style={{ height }}>
       <ReactFlow
         nodes={nodes} edges={edges} nodeTypes={nodeTypes}
-        fitView fitViewOptions={{ padding: 0.08, maxZoom: 1 }}
+        fitView fitViewOptions={{ padding: 0.04, maxZoom: 1 }}
         minZoom={0.2} maxZoom={1.5}
         nodesDraggable={false} nodesConnectable={false}
         elementsSelectable={false}

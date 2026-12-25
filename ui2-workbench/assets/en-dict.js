@@ -6763,7 +6763,8 @@ const e = {
   "📋 规划中": "📋 Planning",
   "🔧 工具运行": "🔧 Tool running",
   "🙋 等你输入": "🙋 Waiting for your input",
-  "🤝 协作中": "🤝 Collaborating"
+  "🤝 协作中": "🤝 Collaborating",
+  "所有者 · 最终决定": "Owner · final say"
 }, t = e;
 export {
   t as dict

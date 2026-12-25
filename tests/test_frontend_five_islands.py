@@ -674,7 +674,10 @@ def test_fe6_walkfix_enhancers_islandized():
         assert term in profile, term
     assert 'id="fToolPerm"' not in profile
     assert "mountChatPanel" in session and "jc-chat-panel" in session
-    assert "未接通真实测试" in connect
+    # connect beauty (f36f642b6) plain-language copy: simulated
+    # prototype honestly says not really tested / not connected.
+    assert "还没真测过：这只是形状校验通过，不代表已连接" in connect
+    assert "未接通真实测试" not in connect
     assert "模型编号（点选" not in connect
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]

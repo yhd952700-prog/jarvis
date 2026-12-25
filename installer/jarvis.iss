@@ -4627,6 +4627,27 @@ begin
       '\skychart') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Knightware\Deep-Sky Planner 9') or
+    { 声学测量与房间校正软件数据根精确同拒（第二百八十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %USERPROFILE%\REW（REW 诊断日志、测量临时
+      副本与 rewprefs.txt 偏好）、Documents\Smaart Suite
+      （Smaart 配置与麦克风校正曲线）、
+      %LOCALAPPDATA%\Sonarworks\SoundID Reference
+      （扬声器/耳机校准档案、麦克风档案与
+      Systemwide 配置）与 %LOCALAPPDATA%\ARC Genesis
+      （ARC Genesis 麦克风校准文件）本身三面
+      零覆盖——卸载递归删连带删测量日志、配置、
+      校准档案与校正数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\REW') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Smaart Suite') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Sonarworks\SoundID Reference') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\ARC Genesis') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7454,6 +7475,27 @@ begin
       '\skychart') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Knightware\Deep-Sky Planner 9') or
+    { 声学测量与房间校正软件数据根精确同拒（第二百八十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %USERPROFILE%\REW（REW 诊断日志、测量临时
+      副本与 rewprefs.txt 偏好）、Documents\Smaart Suite
+      （Smaart 配置与麦克风校正曲线）、
+      %LOCALAPPDATA%\Sonarworks\SoundID Reference
+      （扬声器/耳机校准档案、麦克风档案与
+      Systemwide 配置）与 %LOCALAPPDATA%\ARC Genesis
+      （ARC Genesis 麦克风校准文件）本身三面
+      零覆盖——卸载递归删连带删测量日志、配置、
+      校准档案与校正数据，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\REW') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Smaart Suite') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Sonarworks\SoundID Reference') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\ARC Genesis') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

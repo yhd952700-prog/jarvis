@@ -2706,7 +2706,28 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Simulation Curriculum\Starry Night Prefs" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Simulation Curriculum\Starry Night 8 Prefs" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "skychart" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Knightware\Deep-Sky Planner 9" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Knightware\Deep-Sky Planner 9" }),
+  # 声学测量与房间校正软件数据根精确同拒（第二百八十二批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：281C 拒天文馆
+  # 星图软件数据根，但声学测量与房间校正软件
+  # 数据根 %USERPROFILE%\REW（REW 诊断日志、
+  # 测量临时副本与 rewprefs.txt 偏好）、
+  # %USERPROFILE%\Documents\Smaart Suite
+  # （Smaart 配置与麦克风校正曲线）、
+  # %LOCALAPPDATA%\Sonarworks\SoundID Reference
+  # （扬声器/耳机校准档案、麦克风档案与
+  # Systemwide 配置）与 %LOCALAPPDATA%\ARC Genesis
+  # （ARC Genesis 麦克风校准文件）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删测量日志、配置、
+  # 校准档案与校正数据，再无恢复。精确相等即拒；
+  # 专用子目录（REW\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "REW" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Smaart Suite" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Sonarworks\SoundID Reference" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ARC Genesis" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5460,7 +5481,28 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Simulation Curriculum\Starry Night Prefs" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Simulation Curriculum\Starry Night 8 Prefs" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "skychart" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Knightware\Deep-Sky Planner 9" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Knightware\Deep-Sky Planner 9" }),
+  # 声学测量与房间校正软件数据根精确同拒（第二百八十二批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：281C 拒天文馆
+  # 星图软件数据根，但声学测量与房间校正软件
+  # 数据根 %USERPROFILE%\REW（REW 诊断日志、
+  # 测量临时副本与 rewprefs.txt 偏好）、
+  # %USERPROFILE%\Documents\Smaart Suite
+  # （Smaart 配置与麦克风校正曲线）、
+  # %LOCALAPPDATA%\Sonarworks\SoundID Reference
+  # （扬声器/耳机校准档案、麦克风档案与
+  # Systemwide 配置）与 %LOCALAPPDATA%\ARC Genesis
+  # （ARC Genesis 麦克风校准文件）本身三面
+  # 零覆盖——选作程序/数据/备份目录，文件散落
+  # 整树，卸载递归删连带删测量日志、配置、
+  # 校准档案与校正数据，再无恢复。精确相等即拒；
+  # 专用子目录（REW\JarvisData）
+  # 与普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "REW" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Smaart Suite" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Sonarworks\SoundID Reference" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "ARC Genesis" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

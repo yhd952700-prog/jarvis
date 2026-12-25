@@ -2487,6 +2487,11 @@ class SidecarSupervisor:
                 latched = self._emergency_stopped
                 candidates = [self._child, self._spawning_child,
                               *self._survivors]
+                held_sets = {
+                    id(c): frozenset(
+                        self._descendant_snapshot(c.proc))
+                    for c in candidates
+                    if c is not None}
             # Landing verdict guard (177B): a transient
             # verdict failure here propagated out of
             # start() in place of the true abort, landed
@@ -2533,25 +2538,55 @@ class SidecarSupervisor:
                 # on the 176B/177B terms above, and a
                 # dead new candidate doubts nothing, so
                 # the abort still lands STOPPED once
-                # the tree is truly dead. Held
-                # candidates cannot revive between the
-                # reads: a dead candidate's tree cannot
-                # spawn, and its pump handles were
-                # fixed before it could stand in any
-                # of these slots. BaseException
-                # propagates.
+                # the tree is truly dead.
+                # Held-candidate confirm (282B):
+                # 263B-281B held-confirmed the other
+                # gates, but this 234B second read
+                # judged only the candidates it alone
+                # showed: a held candidate was
+                # excluded by the held set, on the
+                # premise a dead candidate cannot
+                # revive. A dead candidate's tree
+                # cannot spawn, yet descendant capture
+                # registration runs concurrently on
+                # its own lock, so a live setsid
+                # descendant could register in a held
+                # dead candidate's captured set after
+                # the first verdict and before this
+                # landing; the confirm read excluded
+                # that candidate as held and STOPPED
+                # landed under the latch with the
+                # descendant ownerless. The confirm
+                # verdict therefore also judges held
+                # candidates whose captured set gained
+                # entries since the pre-verdict
+                # snapshot (an unchanged held tree was
+                # just measured), on the same terms:
+                # proven live or doubt takes the
+                # survivor landing below, a dead or
+                # reused-pid late entry doubts
+                # nothing and is never signalled.
+                # BaseException propagates.
                 with self._lock:
                     confirm = [self._child,
                                self._spawning_child,
                                *self._survivors]
-                held = {
-                    id(c) for c in candidates
-                    if c is not None}
-                survivor = next(
-                    (c for c in confirm
-                     if c is not None
-                     and id(c) not in held
-                     and self._survivor_standing(c)), None)
+                judged: set[int] = set()
+                survivor = None
+                for candidate in confirm:
+                    if candidate is None \
+                            or id(candidate) in judged:
+                        continue
+                    judged.add(id(candidate))
+                    if id(candidate) in held_sets \
+                            and frozenset(
+                                self._descendant_snapshot(
+                                    candidate.proc)) \
+                            == held_sets[id(candidate)]:
+                        continue
+                    if self._survivor_standing(candidate):
+                        survivor = candidate
+                        break
             if survivor is not None:
                 with self._lock:
                     self._child = survivor
@@ -2587,6 +2622,11 @@ class SidecarSupervisor:
             with self._lock:
                 candidates = [self._child, self._spawning_child,
                               *self._survivors]
+                held_sets = {
+                    id(c): frozenset(
+                        self._descendant_snapshot(c.proc))
+                    for c in candidates
+                    if c is not None}
             # Landing verdict guard (177B): a transient
             # verdict failure here propagated out of
             # start() in place of the true abort, landed
@@ -2614,22 +2654,41 @@ class SidecarSupervisor:
                 # survivor landing below, a failed
                 # confirm verdict is doubt and reads
                 # standing (176B/177B), a dead new
-                # candidate doubts nothing. Held
-                # candidates cannot revive between
-                # the reads. BaseException
-                # propagates.
+                # candidate doubts nothing.
+                # Held-candidate confirm (282B
+                # plain-stop twin): the estop face
+                # above held-confirms its clean
+                # candidate, but this face's second
+                # read still excluded held candidates
+                # by the held set, so a live setsid
+                # descendant registering in a held
+                # dead candidate's captured set after
+                # the first verdict stood ownerless
+                # under STOPPED. Judge held
+                # candidates whose captured set gained
+                # entries since the pre-verdict
+                # snapshot too, on the same terms.
+                # BaseException propagates.
                 with self._lock:
                     confirm = [self._child,
                                self._spawning_child,
                                *self._survivors]
-                held = {
-                    id(c) for c in candidates
-                    if c is not None}
-                survivor = next(
-                    (c for c in confirm
-                     if c is not None
-                     and id(c) not in held
-                     and self._survivor_standing(c)), None)
+                judged: set[int] = set()
+                survivor = None
+                for candidate in confirm:
+                    if candidate is None \
+                            or id(candidate) in judged:
+                        continue
+                    judged.add(id(candidate))
+                    if id(candidate) in held_sets \
+                            and frozenset(
+                                self._descendant_snapshot(
+                                    candidate.proc)) \
+                            == held_sets[id(candidate)]:
+                        continue
+                    if self._survivor_standing(candidate):
+                        survivor = candidate
+                        break
             if survivor is not None:
                 with self._lock:
                     self._child = survivor

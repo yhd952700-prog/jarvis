@@ -156,17 +156,34 @@ function OrgNode({
   );
 }
 
+/* Hughes 顶层卡（beauty-audit P0 组织架构）：与员工卡同宽同风格、
+   居中置顶，暖色描边区分顶层；汇报链小字只在此卡下出现一处
+   （空态由 guide 链条段说明，卡下不再重复）。chain=false 为空态。 */
+function HughesCard({ chain }: { chain: boolean }) {
+  return (
+    <div className="org-owner-wrap">
+      <div className="org-owner" role="img"
+        aria-label="Hughes，所有者，最终决定">
+        <span className="org-owner-face" aria-hidden="true">H</span>
+        <span className="org-owner-main">
+          <b>Hughes</b>
+          <span>所有者 · 最终决定</span>
+        </span>
+      </div>
+      {chain ? (<>
+        <div className="org-owner-link" aria-hidden="true" />
+        <div className="org-owner-chain">
+          汇报链：成员 → 空间负责人 → CEO → Hughes。CEO 管理所有空间负责人。
+        </div>
+      </>) : null}
+    </div>
+  );
+}
+
 function OrgStaticView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge }) {
   const sensors = useJarvisDndSensors();
   const [activeId, setActiveId] = useState("");
-  const root = (
-    <div className="org-root" style={{ textAlign: "center", margin: "var(--sp-2) 0 var(--sp-4)" }}>
-      <b>Hughes</b>
-      <div style={{ color: "var(--ink3)", fontSize: "var(--fs-13)" }}>
-        汇报链：成员 → 空间负责人 → CEO → Hughes。CEO 管理所有空间负责人。
-      </div>
-    </div>
-  );
+  const root = <HughesCard chain={snap.employees.length > 0} />;
   const formation = snap.formationText ? (
     <div className="next-steps" role="status">{snap.formationText}</div>
   ) : null;
@@ -328,24 +345,19 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
   const panel = (<>
     {bridge.onOrgAction ? (
       <ActionPanel title="组织管理（空间 / 节点 / 模板 / 群聊）"
+        className="jc-adv-org"
         actions={ORG_ACTIONS} spaces={snap.spaces}
         onAction={bridge.onOrgAction} />
     ) : null}
     {bridge.onIAction ? (
       <ActionPanel title="空间办公室管理" actions={I_ORG_ACTIONS}
+        className="jc-adv-org"
         spaces={snap.spaces} onAction={bridge.onIAction} />
     ) : null}
   </>);
   if (!hasEmployees) return (<>
     <OrgStaticView snap={snap} bridge={bridge} />{panel}</>);
-  const root = (
-    <div className="org-root" style={{ textAlign: "center", margin: "8px 0 16px" }}>
-      <b>Hughes</b>
-      <div style={{ color: "var(--ink3)", fontSize: 13 }}>
-        汇报链：成员 → 空间负责人 → CEO → Hughes。CEO 管理所有空间负责人。
-      </div>
-    </div>
-  );
+  const root = <HughesCard chain />;
   return (<>{flowState === "ready" ? root : null}
     <div ref={hostRef} className="org-flow-host" data-org-flow={flowState}
       style={{ display: flowState === "ready" ? undefined : "none" }} />
@@ -771,11 +783,15 @@ export interface OrgAction {
 export type OrgActionFn = (
   action: string, payload: Record<string, unknown>) => Promise<unknown>;
 
-export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
+export function ActionPanel({ title, actions, defaults, spaces, onAction,
+  className }: {
   title: string; actions: OrgAction[];
   defaults?: Record<string, string>;
   spaces?: { id: string; name: string }[];
   onAction: OrgActionFn;
+  /* 面板专属形态类（如组织页 jc-adv-org 收窄宽度）；通用行式对齐
+     在 CSS details.jc-adv 段，各引用面板共用同一对齐规则。 */
+  className?: string;
 }) {
   const [actionId, setActionId] = useState(actions[0]?.id ?? "");
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -846,7 +862,8 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
   }
   if (!action) return null;
   return (
-    <details className="jc-adv" style={{ marginTop: "var(--sp-3)" }}>
+    <details className={"jc-adv" + (className ? " " + className : "")}
+      style={{ marginTop: "var(--sp-3)" }}>
       <summary>{title}</summary>
       <div style={{ display: "flex", flexDirection: "column",
         gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
@@ -925,7 +942,9 @@ export function ActionPanel({ title, actions, defaults, spaces, onAction }: {
           );
         })}
         <div>
-          <button type="button" className="btn-p" disabled={busy}
+          {/* 执行键与控件列左对齐（jc-adv-run 定宽偏移），不再悬空；
+              下拉触发器同为 button，绝不吃这条偏移（CSS 已分开）。 */}
+          <button type="button" className="btn-p jc-adv-run" disabled={busy}
             onClick={() => void run()}>
             {busy ? "执行中…" : "执行：" + action.label}
           </button>

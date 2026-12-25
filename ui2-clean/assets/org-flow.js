@@ -12584,9 +12584,12 @@ const yC = {
 .jarvis-org-flow .react-flow{background:transparent}
 .jarvis-org-flow .react-flow__edge-path{stroke:var(--border-strong);stroke-width:2}
 .jarvis-org-flow .react-flow__node{font:inherit}
-.jarvis-org-flow .react-flow__controls{box-shadow:var(--shadow-card)}
-.jarvis-org-flow .react-flow__controls-button{background:var(--raised);color:var(--ink);border-bottom:1px solid var(--line);fill:var(--ink)}
-.jarvis-org-flow .react-flow__attribution{background:transparent;color:var(--ink3);font-size:10px}
+.jarvis-org-flow .react-flow__controls{box-shadow:var(--shadow-card);border:1px solid var(--line);border-radius:var(--rd-12);overflow:hidden;background:var(--surface-card)}
+.jarvis-org-flow .react-flow__controls-button{background:var(--surface-card);color:var(--ink2);border-bottom:1px solid var(--line);fill:var(--ink2);width:32px;height:32px}
+.jarvis-org-flow .react-flow__controls-button:hover{background:var(--surface-hover);color:var(--ink);fill:var(--ink)}
+.jarvis-org-flow .react-flow__controls-button:last-child{border-bottom:none}
+.jarvis-org-flow .react-flow__attribution{background:transparent;color:var(--ink3);font-size:10px;padding:2px 6px;border:none}
+.jarvis-org-flow .react-flow__attribution a{color:var(--ink3)}
 .jarvis-org-flow .react-flow__handle{opacity:0;pointer-events:none}
 .jarvis-org-flow .node{cursor:pointer}
 .jarvis-org-flow .wf-node{width:200px;min-height:56px;text-align:left}
@@ -12667,6 +12670,9 @@ function _C({ props: e, bridge: t }) {
         id: u.id,
         type: "org",
         position: { x: u.x, y: u.y },
+        // 预告卡尺寸，fitView 首帧即按真边界居中（CEO 不偏右）。
+        initialWidth: 250,
+        initialHeight: 88,
         data: {
           emp: u.emp,
           onPick: t.onPick,
@@ -12680,7 +12686,7 @@ function _C({ props: e, bridge: t }) {
       type: "step"
     })));
     const a = Math.min(1, e.availWidth / Math.max(1, l.width));
-    o = Math.round(Math.min(720, Math.max(300, l.height * a)));
+    o = Math.round(Math.min(720, l.height * a + 16));
   }
   return /* @__PURE__ */ P.jsx("div", { className: "jarvis-org-flow", "data-org-flow": "ready", style: { height: o }, children: /* @__PURE__ */ P.jsxs(
     om,
@@ -12689,7 +12695,7 @@ function _C({ props: e, bridge: t }) {
       edges: r,
       nodeTypes: dm,
       fitView: !0,
-      fitViewOptions: { padding: 0.08, maxZoom: 1 },
+      fitViewOptions: { padding: 0.04, maxZoom: 1 },
       minZoom: 0.2,
       maxZoom: 1.5,
       nodesDraggable: !1,

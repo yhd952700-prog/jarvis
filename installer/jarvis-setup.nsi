@@ -2631,6 +2631,24 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Knightware\Deep-Sky Planner 9"
     StrCpy $R0 1
   ${EndIf}
+  ; 声学测量与房间校正软件数据根精确同拒（第二百八十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $PROFILE\REW（REW 诊断日志、测量临时副本与
+  ; rewprefs.txt 偏好）、$DOCUMENTS\Smaart Suite
+  ; （Smaart 配置与麦克风校正曲线）、
+  ; $R4\Sonarworks\SoundID Reference（扬声器/耳机
+  ; 校准档案、麦克风档案与 Systemwide 配置）与
+  ; $R4\ARC Genesis（ARC Genesis 麦克风校准文件）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删测量
+  ; 日志、配置、校准档案与校正数据，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$PROFILE\REW"
+  ${OrIf} ${DIR} == "$DOCUMENTS\Smaart Suite"
+  ${OrIf} ${DIR} == "$R4\Sonarworks\SoundID Reference"
+  ${OrIf} ${DIR} == "$R4\ARC Genesis"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

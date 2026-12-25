@@ -180,7 +180,7 @@
 | pyobjc-framework-uniformtypeidentifiers | 13.0 | MIT | low |
 | pyobjc-framework-webkit | 13.0 | MIT | low |
 | pyotp | 2.10.0 | MIT | low |
-| pypdf | 7.0.1 | BSD-3-Clause | low |
+| pypdf | 7.4.2 | BSD-3-Clause | low |
 | pypdfium2 | 5.15.2 | BSD-3-Clause AND Apache-2.0 | low |
 | pyperclip | 1.11.0 | BSD License | low |
 | pyrage | 1.3.0 | MIT | low |
