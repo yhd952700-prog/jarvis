@@ -224,7 +224,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 310 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 311 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -4030,6 +4030,21 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   自 Python gateway/skill_library.py 移入本核
   （Python 适配 src/dual_engine/skill_library_judgement.py，
   仅 typed facts 进 IPC，技能名/说明/作者/分类/能力/路径/id 不进，
+  核心不可用 fail-closed（不编造本判定）
+  （80000 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine midi judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/midi-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  音乐 MIDI SMF 判定（头/轨接受、VLQ 与 running status
+  事件行走、note 配对、tempo 图时长、移调越界与鼓通道
+  豁免、音高统计）
+  自 Python music/midi.py 移入本核
+  （Python 适配 src/dual_engine/midi_judgement.py，
+  仅 typed facts 进 IPC，错误文案不进，
+  探针只提取字节/semitones/音高事实，
   核心不可用 fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。

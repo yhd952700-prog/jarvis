@@ -86,6 +86,7 @@ on:
       - "src/kernels/_registry.py"
       - "src/gateway/kernels.py"
       - "src/gateway/events.py"
+      - "src/music/midi.py"
       - "src/knowledge/ingest_jobs.py"
       - "src/gateway/observability.py"
       - "src/gateway/owner_summary.py"
@@ -438,6 +439,7 @@ on:
       - "src/kernels/_registry.py"
       - "src/gateway/kernels.py"
       - "src/gateway/events.py"
+      - "src/music/midi.py"
       - "src/knowledge/ingest_jobs.py"
       - "src/gateway/observability.py"
       - "src/gateway/owner_summary.py"
@@ -1001,6 +1003,7 @@ jobs:
             tests/test_dual_engine_skill_library.py \
             tests/test_dual_engine_market_intel.py \
             tests/test_dual_engine_phishing.py \
+            tests/test_dual_engine_midi.py \
             tests/test_dual_engine_ingest_job.py \
             tests/test_dual_engine_event_json_safe.py \
             tests/test_dual_engine_signal_coalesce.py \

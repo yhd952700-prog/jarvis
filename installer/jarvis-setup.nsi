@@ -2668,6 +2668,24 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\syntevo\SmartGit"
     StrCpy $R0 1
   ${EndIf}
+  ; 网络抓包与代理调试软件数据根精确同拒（第二百八十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R3\Wireshark（Wireshark 个人配置：profiles、
+  ; 偏好、过滤器与插件）、$DOCUMENTS\Fiddler2
+  ; （Fiddler Classic Captures 历史、Scripts 与
+  ; Inspectors）、$R3\Charles（Charles
+  ; charles.config）与 $PROFILE\.mitmproxy
+  ; （mitmproxy config.yaml 与 CA 证书文件）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删 profiles、
+  ; 抓包历史、脚本、配置与证书，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Wireshark"
+  ${OrIf} ${DIR} == "$DOCUMENTS\Fiddler2"
+  ${OrIf} ${DIR} == "$R3\Charles"
+  ${OrIf} ${DIR} == "$PROFILE\.mitmproxy"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

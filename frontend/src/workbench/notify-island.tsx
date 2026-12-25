@@ -14,7 +14,6 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { BellIcon } from "./icons";
-import { EmptyState } from "./state-island";
 
 export interface NotifyItem {
   id: string; kindLabel: string; title: string; body: string;
@@ -123,7 +122,11 @@ export function NotifyPanelView({ snap, bridge }: { snap: NotifySnapshot; bridge
         <button type="button" aria-label="关闭通知中心" onClick={() => bridge.onClose()}>×</button>
       </div>
       {snap.items.length === 0
-        ? <EmptyState className="jc-nempty" text="暂无通知" />
+        ? (<div className="jc-nempty" data-jc-state="empty">
+            <span className="jc-nempty-ico" aria-hidden="true"><BellIcon /></span>
+            <span>暂无通知</span>
+            <small>有新通知时会出现在这里</small>
+          </div>)
         : snap.items.map((n) => (
           <div className={"jc-nitem" + (n.acked ? "" : " unread")} key={n.id}>
             <span className="kind">{n.kindLabel}</span><b>{n.title}</b>

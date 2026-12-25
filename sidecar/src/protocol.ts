@@ -417,6 +417,7 @@ export const METHOD_SCHEMAS: Record<
   "skill.library": opMethod(1),
   "data.market_intel": opMethod(1),
   "security.phishing": opMethod(1),
+  "music.midi": opMethod(1),
   "ops.ingest_job": opMethod(1),
   "ops.event_json_safe": opMethod(1),
   "ops.signal_coalesce": opMethod(1),

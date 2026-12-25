@@ -43,7 +43,7 @@ import { FormSelect } from "./form-island";
 import { createRoot, type Root } from "react-dom/client";
 import { DataTable, type ColumnDef } from "./data-table";
 import { RichTextMount } from "./rich-text-mount";
-import { EmptyState } from "./state-island";
+import { EmptyState, VerificationLine, type VerificationSnap } from "./state-island";
 import { ActionPanel, type OrgAction, type OrgActionFn }
   from "./org-stage-island";
 import { F_TASK_ACTIONS } from "./iface-f-actions";
@@ -88,6 +88,9 @@ export interface IslandTaskDetail {
   // review_verdict events via GET /v1/tasks/{id} reviews[];
   // empty for tasks never reviewed (zero visual change).
   reviews: { verdictLabel: string; summary: string }[];
+  // Backend verification conclusion projection; null/absent when the
+  // detail payload carries no verification field (never fabricated).
+  verification?: VerificationSnap | null;
 }
 export interface IslandMarketCandidate {
   id: string;
@@ -1117,6 +1120,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       {snap.detail && (
         <div className="card" style={{ marginTop: "var(--sp-3)" }}>
           <div className="k">任务详情</div>
+          <VerificationLine snap={snap.detail.verification} />
           <div className="work-row">
             <div>
               <b>{snap.detail.title}</b>

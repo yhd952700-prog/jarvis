@@ -13074,6 +13074,10 @@ class SidecarSupervisor:
                     return False
                 candidates = [self._child, *self._survivors]
             if not recovery_owed:
+                held_sets = {
+                    id(c): frozenset(
+                        self._descendant_snapshot(c.proc))
+                    for c in candidates if c is not None}
                 try:
                     standing = any(
                         self._survivor_alive(candidate)
@@ -13120,12 +13124,43 @@ class SidecarSupervisor:
                         # superseding actor's ownership,
                         # never a reason to stand this
                         # landing's successor beside it.
-                        # Held candidates cannot revive
-                        # between the reads: a dead
+                        # Held-candidate confirm (284B):
+                        # 263B-283B held-confirmed the
+                        # other gates, but this second
+                        # read judged only the
+                        # candidates it alone showed: a
+                        # held candidate was excluded
+                        # by the held set, on the
+                        # premise a dead candidate
+                        # cannot revive. A dead
                         # candidate's tree cannot spawn,
-                        # and its pump handles were fixed
-                        # before it could stand in the
-                        # registry. BaseException
+                        # yet descendant capture
+                        # registration runs concurrently
+                        # on its own lock, so a live
+                        # setsid descendant could
+                        # register in a held dead
+                        # candidate's captured set after
+                        # the first verdict and before
+                        # the clean answer landed; the
+                        # confirm read excluded that
+                        # candidate as held, no
+                        # successor stood, and the
+                        # descendant stood alive with
+                        # no reap owner under the FAILED
+                        # truth (the 263B-283B held
+                        # shape). The confirm verdict
+                        # therefore also judges held
+                        # candidates whose captured set
+                        # gained entries since the
+                        # pre-verdict snapshot (an
+                        # unchanged held tree was just
+                        # measured), on the same terms:
+                        # a proven live late descendant
+                        # stands the successor, a failed
+                        # confirm verdict is doubt on
+                        # the 164B terms below, and a
+                        # dead or reused-pid late entry
+                        # doubts nothing. BaseException
                         # propagates.
                         with self._lock:
                             if (generation
@@ -13136,14 +13171,25 @@ class SidecarSupervisor:
                             confirm = [
                                 self._child,
                                 *self._survivors]
-                        held = {
-                            id(c) for c in candidates
-                            if c is not None}
-                        standing = any(
-                            self._survivor_alive(candidate)
-                            for candidate in confirm
-                            if candidate is not None
-                            and id(candidate) not in held)
+                        judged: set[int] = set()
+                        standing = False
+                        for candidate in confirm:
+                            if candidate is None \
+                                    or id(candidate) \
+                                    in judged:
+                                continue
+                            judged.add(id(candidate))
+                            if id(candidate) in held_sets \
+                                    and frozenset(
+                                        self._descendant_snapshot(
+                                            candidate.proc)) \
+                                    == held_sets[
+                                        id(candidate)]:
+                                continue
+                            if self._survivor_alive(
+                                    candidate):
+                                standing = True
+                                break
                 except Exception:
                     # A transient verdict failure must not
                     # retire the handoff either (164B twin):

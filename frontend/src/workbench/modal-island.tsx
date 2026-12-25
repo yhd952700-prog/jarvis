@@ -535,9 +535,11 @@ export function mountSpaceMenu(el: HTMLElement, snap: SpaceMenuSnap,
         className={"jc-space-item"
           + (it.val === "__new" ? " jc-space-new" : "")
           + (it.on ? " on" : "")}
+        aria-current={it.on ? "true" : undefined}
         onClick={() => bridge.onPick(it.val)}>
         <span>{it.name}</span>
         {it.sub ? <small>{it.sub}</small> : null}
+        {it.on ? <span className="jc-space-check" aria-hidden="true">✓</span> : null}
       </button>
     ))}
       </div>

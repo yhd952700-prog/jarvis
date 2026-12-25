@@ -17,11 +17,11 @@ INDEX = (ROOT / "ui2-workbench" / "index.html").read_text(encoding="utf-8") + (R
 
 def test_general_settings_folded_into_six_groups():
     # 等强重定向（清理版入口）：设置现行分组 = 五组导航（通用/
-    # Bot/权限/保险库/用量），默认停在通用组，组态 cur 跨
+    # 员工/权限/保险库/用量），默认停在通用组，组态 cur 跨
     # renderSettings 重渲染保留，设置只渲当前端并清另一端
     # （双渲致重复 id/密钥框双份，2026-12-18 第二批 D 组）；通用组内
     # 外观/通知/输入/性能等原卡行保留且顺序不变。
-    assert 'var GROUPS=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"],["usage","用量"]];' in INDEX
+    assert 'var GROUPS=[["general","通用"],["bot","员工"],["perm","权限"],["vault","保险库"],["usage","用量"]];' in INDEX
     assert 'var cur="general";' in INDEX
     assert "window.setGroup=function(g){cur=g;if(window.jcClosePops)jcClosePops();" in INDEX
     assert 'var _o=_m?a:b;if(_o)_o.textContent="";' in INDEX

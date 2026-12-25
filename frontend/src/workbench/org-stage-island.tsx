@@ -678,13 +678,13 @@ export function VaultView({ snap, bridge }:
   useEffect(() => { setQ(snap.q); }, [snap.q]);
   return (<>
     <div style={rowFlex}>
-      <span className="chip">{snap.live ? "真接后端" : "演示 · 不保存凭据"}</span>
+      <span className="set-state-badge">{snap.live ? "已连接后端" : "未连接后端 · 不保存凭据"}</span>
       {snap.live ? (snap.locked ? (<>
-        <span className="chip">已锁定</span>
+        <span className="set-state-badge">已锁定</span>
         <button type="button" className="btn-p"
           onClick={() => bridge.onAct("unlock", "")}>解锁保险库</button></>
       ) : (<>
-        <span className="chip">已解锁{snap.total == null ? "" : ` · 共 ${snap.total} 条`}</span>
+        <span className="set-state-badge on">已解锁{snap.total == null ? "" : ` · 共 ${snap.total} 条`}</span>
         <button type="button" className="chip"
           onClick={() => bridge.onAct("lock", "")}>锁定</button></>
       )) : null}
@@ -717,7 +717,8 @@ export function VaultView({ snap, bridge }:
       ))}
       <input className="jc-vault-q" type="search" placeholder="搜索名称/账号"
         value={q} aria-label="搜索保险库"
-        style={{ minHeight: 44, border: "1px solid var(--line)",
+        style={{ minHeight: 44, flex: "1 1 220px", minWidth: 0,
+          border: "1px solid var(--line)",
           borderRadius: "var(--rd-12)", padding: "0 var(--sp-3)" }}
         onChange={(e) => { setQ(e.target.value); bridge.onSearch(e.target.value); }} />
     </div>

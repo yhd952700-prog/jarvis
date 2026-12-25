@@ -2748,7 +2748,26 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA ".gitkraken" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Atlassian\SourceTree" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "GitHub Desktop" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "syntevo\SmartGit" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "syntevo\SmartGit" },
+  # 网络抓包与代理调试软件数据根精确同拒（第二百八十四批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：283C 拒 Git图形
+  # 客户端软件数据根，但网络抓包与代理调试软件
+  # 数据根 %APPDATA%\Wireshark（Wireshark 个人
+  # 配置：profiles、偏好、过滤器与插件）、
+  # Documents\Fiddler2（Fiddler Classic Captures
+  # 历史、Scripts 与 Inspectors）、
+  # %APPDATA%\Charles（Charles charles.config）与
+  # %USERPROFILE%\.mitmproxy（mitmproxy
+  # config.yaml 与 CA 证书文件）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删 profiles、抓包历史、脚本、配置
+  # 与证书，再无恢复。精确相等即拒；专用子目录
+  # （Wireshark\JarvisData）与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wireshark" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Fiddler2" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Charles" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".mitmproxy" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5544,7 +5563,26 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA ".gitkraken" }),
     $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Atlassian\SourceTree" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "GitHub Desktop" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "syntevo\SmartGit" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "syntevo\SmartGit" },
+  # 网络抓包与代理调试软件数据根精确同拒（第二百八十四批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：283C 拒 Git图形
+  # 客户端软件数据根，但网络抓包与代理调试软件
+  # 数据根 %APPDATA%\Wireshark（Wireshark 个人
+  # 配置：profiles、偏好、过滤器与插件）、
+  # Documents\Fiddler2（Fiddler Classic Captures
+  # 历史、Scripts 与 Inspectors）、
+  # %APPDATA%\Charles（Charles charles.config）与
+  # %USERPROFILE%\.mitmproxy（mitmproxy
+  # config.yaml 与 CA 证书文件）本身三面零覆盖——
+  # 选作程序/数据/备份目录，文件散落整树，卸载
+  # 递归删连带删 profiles、抓包历史、脚本、配置
+  # 与证书，再无恢复。精确相等即拒；专用子目录
+  # （Wireshark\JarvisData）与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wireshark" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Fiddler2" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Charles" }),
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".mitmproxy" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

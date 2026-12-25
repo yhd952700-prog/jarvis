@@ -4671,6 +4671,27 @@ begin
       '\GitHub Desktop') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\syntevo\SmartGit') or
+    { 网络抓包与代理调试软件数据根精确同拒（第二百八十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Wireshark（Wireshark 个人配置：
+      profiles、偏好、过滤器与插件）、
+      Documents\Fiddler2（Fiddler Classic Captures
+      历史、Scripts 与 Inspectors）、
+      %APPDATA%\Charles（Charles charles.config）与
+      %USERPROFILE%\.mitmproxy（mitmproxy
+      config.yaml 与 CA 证书文件）本身三面
+      零覆盖——卸载递归删连带删 profiles、抓包
+      历史、脚本、配置与证书，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Wireshark') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Fiddler2') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Charles') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.mitmproxy') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7542,6 +7563,27 @@ begin
       '\GitHub Desktop') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\syntevo\SmartGit') or
+    { 网络抓包与代理调试软件数据根精确同拒（第二百八十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %APPDATA%\Wireshark（Wireshark 个人配置：
+      profiles、偏好、过滤器与插件）、
+      Documents\Fiddler2（Fiddler Classic Captures
+      历史、Scripts 与 Inspectors）、
+      %APPDATA%\Charles（Charles charles.config）与
+      %USERPROFILE%\.mitmproxy（mitmproxy
+      config.yaml 与 CA 证书文件）本身三面
+      零覆盖——卸载递归删连带删 profiles、抓包
+      历史、脚本、配置与证书，再无恢复。精确
+      相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Wireshark') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Fiddler2') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Charles') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.mitmproxy') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

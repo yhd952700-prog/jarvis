@@ -116,6 +116,38 @@ export function ErrorRetry({ title, text, onRetry, retryLabel = "重试",
   );
 }
 
+/** Verification conclusion line (2026-12-24): one-line projection of
+ * GET /v1/tasks/{id} verification {state,label,sentence,basis_counts}
+ * computed by the backend task_ledger single authority. The island
+ * never derives a verdict itself: no field => renders nothing, so an
+ * unconnected / old-backend surface shows no fabricated conclusion.
+ * basis_counts stays expandable (and in title) for the owner check. */
+export interface VerificationSnap {
+  state: string; label: string; sentence: string; basisText?: string;
+}
+export function VerificationLine({ snap }: {
+  snap?: VerificationSnap | null;
+}) {
+  if (!snap || !snap.sentence || !snap.label) return null;
+  const known = ["verified_pass", "verification_failed",
+    "insufficient_evidence", "unverified"].includes(snap.state);
+  const state = known ? snap.state : "unverified";
+  return (
+    <div className={"jc-verify jc-verify-" + state}
+      data-verification-state={state}
+      title={snap.basisText || snap.sentence}>
+      <span className="jc-verify-badge">{snap.label}</span>
+      <span className="jc-verify-sentence">{snap.sentence}</span>
+      {snap.basisText ? (
+        <details className="jc-verify-basis">
+          <summary>依据计数</summary>
+          <span>{snap.basisText}</span>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 /** Real online status from the host JarvisPwa single authority
  * (isOnline + onChange subscription). No own flag read, no own
  * online/offline listeners, no polling. */

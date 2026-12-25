@@ -645,7 +645,7 @@ function SkillsModalView({ modal, live, bridge }:
     return (
       <ModalShell title="删除 MCP 服务" err={err} acts={<>
         {cancel}
-        <button className="btn-p"
+        <button className="btn-p ic-danger"
           onClick={() => void run(bridge.onMcpDeleteConfirm(modal.name))}>
           确认删除</button>
       </>}>

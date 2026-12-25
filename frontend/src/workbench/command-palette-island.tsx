@@ -92,8 +92,8 @@ export function mountGlobalSearch(el: HTMLElement,
           onClick={() => bridge.onClose()}>×</button>
         <input {...getInputProps({
           id: "jcGsInput",
-          placeholder: "搜索员工、对话、任务、设置",
-          "aria-label": "搜索员工、对话、任务、设置",
+          placeholder: "搜索员工、对话、任务、设置、终端、日志",
+          "aria-label": "搜索员工、对话、任务、设置、终端、日志",
         })} />
         <div {...getMenuProps({ id: "jcGsList" })}>
           {loading

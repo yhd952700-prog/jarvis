@@ -363,7 +363,7 @@
       "name": "fastmcp-slim",
       "registered": true,
       "risk": "low",
-      "version": "4.0.3"
+      "version": "4.1.2"
     },
     {
       "license": "BSD-2-Clause",

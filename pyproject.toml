@@ -392,7 +392,7 @@ dependencies = [
     # 传递链"碰巧"带进来：上游一旦取消该 extra，或解析结果换档，模块就会 ImportError。
     #
     # 2026-11-05（阶段 B1）上界收到 2.x：适配层已改用 FastMCP，而
-    # `fastmcp-slim[client,server]==4.0.3` 明确要求 `mcp>=2.0,<3.0`；requirements.txt
+    # `fastmcp-slim[client,server]==4.1.2` 明确要求 `mcp>=2.2.0,<3.0`；requirements.txt
     # 锁定的也正是 mcp==2.3.0（与 uv.lock 一致；此前注释写 2.1.1 已过期，
     # 2026-11-13 按 requirements.txt 与 uv.lock 2.3.0 改对）。⚠️ 本机 .venv 原为 mcp 1.29.0（由 CI 用的独立扫描器
     # semgrep 1.183.0 的 `mcp==1.29.0` 硬钉造成漂移），升级后 semgrep CLI 在本机
@@ -403,11 +403,13 @@ dependencies = [
     # FastMCP：MCP 适配层的客户端（stdio / streamable HTTP）与服务端实现。
     # Apache-2.0，已登记 oss-registry.yaml。必须显式声明：mcp_adapter.py 顶层
     # `from fastmcp import Client` / `from fastmcp.server import FastMCP`。
-    # 版本钉死 ==4.0.3：这是随 0.4.6 实测通过的版本，且与 mcp>=2.0,<3.0
-    # 的约束相容。旧注释称“不钉会随 phoenix 的 <5,>=4 约束漂到其它 4.x；
+    # 版本钉死 ==4.1.2：2026-12-24 安全升级（GHSA-7xgj-8392-5q4r、
+    # GHSA-vqqp-x5qm-5qp4，MEDIUM，4.1.2 为最小修复版，不捆绑 4.2.x），
+    # 且与 mcp>=2.0,<3.0 的约束相容（4.1.2 要求 mcp>=2.2.0，锁内 2.3.0
+    # 满足）。旧注释称“不钉会随 phoenix 的 <5,>=4 约束漂到其它 4.x；
     # 不能降到 3.x（phoenix 要求 >=4）”是过期理由——phoenix 已移除，
     # 该约束来源已不存在；钉死只为“用实测过的版本”，放宽须先跑通 MCP 测试。
-    "fastmcp-slim[client,server]==4.0.3",
+    "fastmcp-slim[client,server]==4.1.2",
     "hvac>=2.0.0",
     # cryptography（Apache-2.0/BSD）：技能分享包 Ed25519 签名/验签唯一
     # 权威（src/gateway/skill_share.py，V3 提前线 D 分片 C 删手写市场

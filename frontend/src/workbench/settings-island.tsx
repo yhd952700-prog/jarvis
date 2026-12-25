@@ -1,4 +1,4 @@
-// Settings island: five groups (通用/Bot/权限/保险库/用量) plus the
+// Settings island: five groups (通用/员工/权限/保险库/用量) plus the
 // pages35 read-only cards (a-d), global_legacy claim, device pairing,
 // ops rows plus card slots (plugin/push/reminder/file/ownQuick render
 // only in cards-island; this island keeps the settings skeleton).
@@ -43,6 +43,7 @@ export interface SettingsSnapshot {
     theme?: string; lang?: string; bootMode?: string;
   };
   apprDesc: string;
+  modelDefaultDesc?: string;
   ops: {
     loaded: boolean; busy: string; confirm: string; pair: string; err: string;
     health: string; healthState: string; healthTag: string;
@@ -204,7 +205,7 @@ function Line({ t, d, state, children }: {
   t: string; d: string; state?: string; children?: React.ReactNode;
 }) {
   return (
-    <div className="set-line" data-state={state}><div><b>{t}</b><span>{d}</span></div>
+    <div className="set-line" data-state={state}><div className="set-tx"><b>{t}</b><span>{d}</span></div>
       <div className="set-ctl">{children}</div></div>
   );
 }
@@ -216,7 +217,8 @@ function Fold({ id, summary, snap, bridge, defaultOpen, children }: {
   return (
     <details className="adv-fold" data-fold-id={id} open={open}
       onToggle={(e) => bridge.onFold(id, (e.target as HTMLDetailsElement).open)}>
-      <summary>{summary}</summary>{children}
+      <summary><span className="fold-tx">{summary}</span>
+        <span className="fold-chev" aria-hidden="true">›</span></summary>{children}
     </details>
   );
 }
@@ -225,7 +227,8 @@ function SetRow({ label, sub, children }: {
 }) {
   return (
     <div className="set-row"><div className="tx"><b>{label}</b>
-      <small>{sub}</small></div>{children}</div>
+      <small>{sub}</small></div>
+      {children ? <div className="set-ctl">{children}</div> : null}</div>
   );
 }
 
@@ -508,7 +511,7 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   const lwIdRef = useRef<HTMLInputElement>(null);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   if (!snap.live || !o)
-    return <Line t="关于" d="JARVIS 2.0 · 演示状态：单文件预览未连接后端，健康 / 备份 / 审计 / 设备连接后显示真实状态"><Tag t="演示" /></Line>;
+    return <Line t="关于" d="JARVIS 2.0 · 还没连接后端：健康、备份、审计和设备状态连接后在这里显示真实情况"><Tag t="未连接" /></Line>;
   const btn = (act: string, txt: string, id = "", dis = false) => (
     <button className="set-btn" disabled={dis} onClick={() => bridge.onOps(act, id)}>{txt}</button>
   );
@@ -781,7 +784,7 @@ function LegacyFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settings
       <div className="card">
         {!l.live ? (
           <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
-            原型模式未连接后端，连接后在这里查看和认领未归属记忆。</p>
+            还没连接后端，连接后在这里查看和认领未归属记忆。</p>
         ) : (
           <>
             <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
@@ -862,7 +865,7 @@ function ExportClaimFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: Set
       <div className="card">
         {!l.live ? (
           <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
-            原型模式未连接后端，连接后在这里查看和认领未归属目标/员工。</p>
+            还没连接后端，连接后在这里查看和认领未归属目标/员工。</p>
         ) : (
           <>
             <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
@@ -919,36 +922,37 @@ function ExportClaimFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: Set
   );
 }
 
-const P35_ROWS: Record<string, { title: string; rows: [string, string, string][] }> = {
-  a: { title: "例行 · 提醒 · 收件箱 · 治理 · 验证", rows: [
-    ["routines", "例行程序", "定时例行真列表（新建/启停/手动跑已接后端接口）"],
-    ["reminders", "提醒", "待办提醒真列表"],
+const P35_ROWS: Record<string, { title: string; sub: string;
+  rows: [string, string, string][] }> = {
+  a: { title: "例行与提醒", sub: "例行程序、提醒、收件箱、治理与验证清单", rows: [
+    ["routines", "例行程序", "全部定时例行，可新建、启停和手动运行"],
+    ["reminders", "提醒", "全部待办提醒"],
     ["inbox", "收件箱与通知", "统一收件箱未读汇总"],
     ["governance", "治理状态", "全局暂停/急停状态（急停动作需确认流程，不在此小卡触发）"],
   ] },
-  b: { title: "能力 · 记忆 · 知识 · 文件 · 关于 · 系统状态", rows: [
-    ["skills", "能力中心", "后端技能真列表（启停/绑定/审计已接后端接口，风险确认走后端门）"],
-    ["memory", "记忆", "记忆条目真列表（搜索/分层/决定/导出/遗忘已接后端接口）"],
-    ["knowledge", "知识中心", "知识库状态与文档真列表（检索/企业知识已接后端接口）"],
-    ["files", "文件", "文件空间真目录（搜索/三库搜索已接后端接口）"],
-    ["about", "关于与隐私", "版本与许可证真信息（出站清单已接后端接口）"],
-    ["diagnostics", "系统状态", "宿主健康真测量（身份总览已接后端接口）"],
+  b: { title: "能力与记忆", sub: "能力中心、记忆、知识、文件、关于与系统状态", rows: [
+    ["skills", "能力中心", "全部技能，可启停、绑定和查看审计；高风险启用要先确认"],
+    ["memory", "记忆", "记忆条目，可搜索、导出和遗忘"],
+    ["knowledge", "知识中心", "知识库状态与全部文档"],
+    ["files", "文件", "文件空间目录，可搜索"],
+    ["about", "关于与隐私", "版本、许可证与出站清单"],
+    ["diagnostics", "系统状态", "这台机器的健康情况与身份总览"],
   ] },
-  c: { title: "连接 · 操作台 · 白名单 · 备份 · 共享话题 · 支持 · 我的数据 · 运行概况 · 总览 · 自改审查", rows: [
-    ["connections", "连接中心", "服务真列表（OAuth/撤销/可见员工/token 连接已接后端接口）"],
-    ["ops", "操作台", "今日用量等四数字真汇总（舰队/账本/日报/锁/预算已接后端接口）"],
-    ["allowlist", "主机命令白名单", "允许项真列表（新增/回滚需确认流程，已接后端接口）"],
-    ["backup", "备份与恢复", "后端备份真状态（立即备份/恢复/迁移包已接后端接口）"],
-    ["shared", "共享话题", "多员工共享话题真列表（新建/发言/交接已接后端接口）"],
-    ["support", "反馈与支持", "支持工单真列表（提交反馈/关闭工单已接后端接口）"],
-    ["mydata", "我的数据", "用量规则真查看（导出/删除预览+确认已接后端接口）"],
-    ["operations", "运行概况", "汇总与告警真数据（分析/指标/就绪检查已接后端接口）"],
-    ["overview", "总览", "员工名册真数据（动态/待审批/生产预检已接后端接口）"],
-    ["selfmod", "自改审查", "自改提案真列表（确认链已接后端接口，不在此小卡批准）"],
+  c: { title: "连接与数据", sub: "连接中心、操作台、白名单、备份、共享话题与我的数据", rows: [
+    ["connections", "连接中心", "全部已连接服务，可撤销授权和设置可见员工"],
+    ["ops", "操作台", "今日用量等汇总数字"],
+    ["allowlist", "主机命令白名单", "允许执行的命令；新增和回滚要先确认"],
+    ["backup", "备份与恢复", "备份状态，可立即备份、恢复和导出迁移包"],
+    ["shared", "共享话题", "全部共享话题，可新建、发言和交接"],
+    ["support", "反馈与支持", "全部支持工单，可提交反馈和关闭工单"],
+    ["mydata", "我的数据", "用量规则；导出和删除都要先预览再确认"],
+    ["operations", "运行概况", "运行汇总与告警"],
+    ["overview", "总览", "员工名册、动态与待审批"],
+    ["selfmod", "自改审查", "全部自改提案；批准不在这里进行"],
   ] },
-  d: { title: "保险库 · 时区 · 全局搜索 · 主机健康 · 桌面版 · 设置聚合", rows: [
-    ["vault", "保险库（后端凭据库）", "锁定态与掩码条目真查看（锁/解锁/增删/生成密码/掩码导出已接后端接口，完整凭据不在此显示）"],
-    ["timezone", "时区与账号设置", "后端时区/语言/摘要/成本路由真查看（保存时区已接后端接口）"],
+  d: { title: "保险库与系统", sub: "保险库、时区、全局搜索、主机健康与桌面版", rows: [
+    ["vault", "保险库（后端凭据库）", "锁定状态与掩码条目；完整凭据不在此显示"],
+    ["timezone", "时区与账号设置", "时区、语言、摘要与成本路由"],
   ] },
 };
 function P35Card({ group, snap, bridge }: {
@@ -960,20 +964,29 @@ function P35Card({ group, snap, bridge }: {
   if (!p) return null;
   const st = p[group];
   const def = P35_ROWS[group];
-  const note = (kind: string) => st.kind === kind && st.text
-    ? <p className="sub p35-note" role="status">{st.text}</p> : null;
+  const note = (kind: string, label = "", sub = "") =>
+    st.kind === kind && st.text ? (
+      <div className="p35-note" role="status">
+        {label && <b>{label}</b>}
+        <p>{st.text}</p>
+        {st.text.includes("还没连接后端") && sub && (
+          <p className="p35-note-sub">连接后端后，这里会显示{sub}；
+            现在缺的是后端连接，所以先不显示任何数字。</p>)}
+      </div>) : null;
   const viewBtn = (kind: string, txt = "查看", value = "") => (
-    <button className="chip" disabled={!!st.busy}
+    <button className="set-btn" disabled={!!st.busy}
       aria-expanded={st.kind === kind && !!st.text}
       onClick={() => bridge.onP35(group, kind, value)}>
       {st.busy === kind ? "读取中…" : txt}</button>
   );
   return (
-    <Fold id={"p35" + group} summary={def.title} snap={snap} bridge={bridge}>
+    <Fold id={"p35" + group} snap={snap} bridge={bridge}
+      summary={<><b>{def.title}</b><small>{def.sub}</small></>}>
       <div className="card">
         {def.rows.map(([kind, label, sub]) => (
           <React.Fragment key={kind}>
-            <SetRow label={label} sub={sub}>{viewBtn(kind)}</SetRow>{note(kind)}
+            <SetRow label={label} sub={sub}>{viewBtn(kind)}</SetRow>
+            {note(kind, label, sub)}
           </React.Fragment>
         ))}
         {group === "a" && (
@@ -983,27 +996,30 @@ function P35Card({ group, snap, bridge }: {
                 style={{ maxWidth: 150 }} value={runId}
                 onChange={(e) => setRunId(e.target.value)} />
               {viewBtn("verification", "查看", runId)}
-            </SetRow>{note("verification")}
+            </SetRow>{note("verification", "验证交付清单",
+              "该任务的交付验证项")}
           </>
         )}
         {group === "d" && (
           <>
-            <SetRow label="全局搜索" sub="员工/会话/文件/记忆四源真搜索，单源失败明示（历史/收藏/快捷键为本机，未做）">
+            <SetRow label="全局搜索" sub="在员工、会话、文件和记忆里一起搜；哪一源失败会明说">
               <input className="p35d-q" placeholder="搜索词" aria-label="全局搜索词"
                 style={{ maxWidth: 150 }} value={q}
                 onChange={(e) => setQ(e.target.value)} />
               {viewBtn("search", "搜索", q)}
-            </SetRow>{note("search")}
-            <SetRow label="主机健康" sub="CPU/内存/磁盘/网关真测量（测量不可用显示 —，不伪造数值）">
-              {viewBtn("health")}</SetRow>{note("health")}
-            <SetRow label="桌面版下载" sub="无后端契约，纯外链（网页端入口；桌面壳/手机端隐藏未做）">
+            </SetRow>{note("search", "全局搜索", "四源搜索结果")}
+            <SetRow label="主机健康" sub="CPU、内存、磁盘与网关的实际测量；测不到就显示 —">
+              {viewBtn("health")}</SetRow>
+            {note("health", "主机健康", "CPU、内存、磁盘与网关的真实测量")}
+            <SetRow label="桌面版下载" sub="在浏览器里打开官方下载页，拿到 Windows 桌面版">
               {p.desktop && (
-                <a className="chip" href={p.desktop.url} target="_blank" rel="noreferrer">
-                  {p.desktop.label}</a>
+                <a className="set-btn set-btn-link" href={p.desktop.url}
+                  target="_blank" rel="noreferrer">{p.desktop.label}</a>
               )}
             </SetRow>
-            <SetRow label="设置聚合" sub="通知/日期格式/字体/快捷键为本机偏好，无后端同步；版本真查看">
-              {viewBtn("e6")}</SetRow>{note("e6")}
+            <SetRow label="本机偏好与版本" sub="通知、日期格式、字体和快捷键只存在这台设备；版本从后端读取">
+              {viewBtn("e6")}</SetRow>
+            {note("e6", "本机偏好与版本", "当前版本信息")}
           </>
         )}
       </div>
@@ -1088,14 +1104,14 @@ function P35OpsFold({ group, snap, bridge }: {
     ? <p className="sub" style={{ marginTop: "var(--sp-2)" }} role="status">{o.text}</p>
     : null;
   const proto = !o.live ? (
-    <p className="sub">原型模式未连接后端：下面的操作按钮点了只会明示未连接，
-      不会假装成功；连接后端后全部走真接口，危险动作二次/双确认，
+    <p className="sub">还没连接后端：下面的按钮点了会明说未连接，
+      不会假装成功；连接后端后全部走真实操作，危险动作要二次确认，
       凭据输入不留存。</p>
   ) : null;
   if (group === "e") {
     return (
       <Fold id="p35e" snap={snap} bridge={bridge}
-        summary="可操作 · 提醒/例行/通知/反馈/备份/治理/技能/搜索/共享话题/保险库/连接">
+        summary={<><b>日常操作</b><small>提醒、例行、通知、反馈、备份、治理与连接</small></>}>
         <div className="card">{proto}
           {head("提醒", "一句话新建（按后端时区解析），列表可删除", "reminders")}
           {row("新建提醒", "例如：明天下午3点提醒我开会", <>
@@ -1218,7 +1234,7 @@ function P35OpsFold({ group, snap, bridge }: {
           {head("能力中心（技能）", "启停真开关；高危/风险未知启用须确认并复述风险档位", "skills")}
           {rows("skills", (r, i) =>
             btn(r.enabled ? "停用" : "启用", "act", "skills-toggle", i))}
-          {row("记忆 / 知识 / 文件搜索", "三源真搜索，单源失败明示；记忆与知识结果可删除", <>
+          {row("记忆 / 知识 / 文件搜索", "在记忆、知识和文件里一起搜；哪一源失败会明说", <>
             {inp("searchQ", "搜索词", 160)}
             {btn("三源搜索", "do", "search")}</>)}
           {rows("memory", (_r, i) => btn("遗忘", "act", "memory-delete", i))}
@@ -1240,9 +1256,8 @@ function P35OpsFold({ group, snap, bridge }: {
           {rows("connections", (r, i) => r.connected
             ? btn("撤销连接", "act", "connections-revoke", i) : null)}
           <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
-            剩余项已在下一卡「可操作二」逐项真接（例行新建/白名单/自改批准/
-            我的数据删除与下载/保险库条目/连接表单）；E6 本机偏好无后端契约，
-            仅本机。</p>
+            其余操作在下一组「高级操作」里（例行新建、白名单、自改批准、
+            我的数据、保险库条目与连接表单）；本机偏好只存在这台设备。</p>
           {note}
         </div>
       </Fold>
@@ -1251,7 +1266,7 @@ function P35OpsFold({ group, snap, bridge }: {
   const hist = [...new Set([...o.searchFavs, ...o.searchHistory])];
   return (
     <Fold id="p35f" snap={snap} bridge={bridge}
-      summary="可操作二 · 例行新建/验证打勾/交接/技能绑定导入/白名单/ops锁预算/自改批准/我的数据/保险库条目/连接表单/全局搜索">
+      summary={<><b>高级操作</b><small>白名单、自改审查、我的数据、保险库条目与连接表单</small></>}>
       <div className="card">{proto}
         {row("新建例行", "名字+时间（自然语言）+要做的事；列表行可改名/看运行记录（先在上一卡刷新例行列表）", <>
           {inp("routineName", "例行名字", 140)}
@@ -1333,7 +1348,7 @@ function P35OpsFold({ group, snap, bridge }: {
           {btn("回滚", "fact", "selfmod-rollback", i)}</>)}
         {o.diffText ? <DiffView title={o.diffTitle || "自改提案 diff"}
           text={o.diffText} /> : null}
-        {row("我的数据导出/下载", "ZIP/JSON/会话/账本CSV/记忆均为后端真数据下载", <>
+        {row("我的数据导出/下载", "ZIP、JSON、会话、账本和记忆都从后端下载真实数据", <>
           {btn("下载ZIP", "fdo", "mydata-export-zip")}
           {btn("下载JSON", "fdo", "mydata-export-json")}
           {btn("导出会话", "fdo", "chat-export")}
@@ -1390,7 +1405,7 @@ function P35OpsFold({ group, snap, bridge }: {
         {rows("tickets", (_r, i) => btn("设状态", "fact", "tickets-status", i))}
         {row("运行概况真读", "活动/告警规则/待批策略/生产预检/系统指标，单项失败明示",
           btn("读取概况", "fload", "overview"))}
-        {row("全局搜索（历史/收藏本机）", "员工/会话/文件/记忆四源真搜索；历史与收藏只存本浏览器", <>
+        {row("全局搜索（历史/收藏本机）", "在员工、会话、文件和记忆里一起搜；历史与收藏只存本浏览器", <>
           {inp("globalQ", "全局搜索词", 160)}
           <button className="chip" disabled={busy} onClick={() => {
             const q = (forms.globalQ ?? "").trim();
@@ -1420,10 +1435,9 @@ function P35OpsFold({ group, snap, bridge }: {
           {btn("立即刷新", "health", "")}
         </div>
         <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
-          仍未在此做（明示不造假）：E6 本机偏好与桌面下载外链（无后端契约，仅本机/
-          外链）；时区改选已自动同步后端（失败会明示）。保险库卡/
-          联系人表单与条目编辑在保险库页、例行分享/导入在工作页
-          定时任务、订阅 OAuth 授权后自动回本页完成。</p>
+          说明：本机偏好只存在这台设备，桌面版下载是官方下载页链接；
+          时区改选会自动同步后端，失败会明说。保险库条目编辑在保险库页，
+          例行分享与导入在工作页的定时任务里。</p>
         {note}
       </div>
     </Fold>
@@ -1517,20 +1531,20 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
       <div className="card">
         {!p.live ? (
           <>
-            <p className="sub">原型模式未连接后端，连接后在这里生成配对码、输入配对码配对、
+            <p className="sub">还没连接后端，连接后在这里生成配对码、输入配对码配对、
               管理已配对设备，不显示假数据。</p>
-            <SetRow label="输入配对码" sub="原型模式未连接，输入与配对按钮已禁用；连接后端后在手机或桌面输入电脑上生成的配对码。">
+            <SetRow label="输入配对码" sub="还没连接后端，输入框先禁用；连接后在手机或桌面输入电脑上生成的配对码。">
               <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
                 <input className="set-sel" style={{ maxWidth: 150 }}
-                  aria-label="配对码（原型模式未连接）" placeholder="8 位配对码" disabled />
+                  aria-label="配对码（未连接后端）" placeholder="8 位配对码" disabled />
                 <button className="chip" disabled>配对</button></span>
             </SetRow>
             <div className="set-row" style={{ flexWrap: "wrap" }}>
               <div className="tx" style={{ minWidth: 150 }}><b>绑定员工到设备</b>
-                <small>原型模式未连接，绑定选择与按钮已禁用；连接后端后在这里把已配对设备绑定到员工，设备断连/恢复只通知绑定员工。</small></div>
+                <small>还没连接后端，绑定先禁用；连接后在这里把已配对设备绑定到员工，设备断连或恢复只通知绑定员工。</small></div>
               <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
                 <FormSelect className="set-sel" style={{ maxWidth: 170 }}
-                  aria-label="选择要绑定的员工（原型模式未连接）" disabled>
+                  aria-label="选择要绑定的员工（未连接后端）" disabled>
                   <option>选择员工</option></FormSelect>
                 <button className="chip" disabled>绑定</button></span>
             </div>
@@ -1669,12 +1683,14 @@ function PwaFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
 
 function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   const p = snap.prefs;
-  // Real switch + status badge: the badge is a state label, not a
-  // button lookalike; only the switch track is the control.
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const y = now.getFullYear(), mo = pad(now.getMonth() + 1),
+    da = pad(now.getDate());
+  // Switch alone carries the state (on/off track); no duplicate
+  // 已开启/已关闭 pill beside it.
   const toggle = (key: string, on: boolean) => (
     <span className="set-switch-wrap">
-      <span className={"set-state-badge" + (on ? " on" : "")}
-        aria-hidden="true">{on ? "已开启" : "已关闭"}</span>
       <FormSwitch className="jc-switch" checked={on}
         aria-label={on ? "已开启，点按关闭" : "已关闭，点按开启"}
         onCheckedChange={() => bridge.onTogglePref(key)} />
@@ -1698,20 +1714,38 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         <Line t="日期格式" d="通知、生日等日期按此显示">
           <FormSelect className="set-sel" aria-label="日期格式" value={p.datefmt}
             onValueChange={(v) => bridge.onPref("jarvis-datefmt", v)}>
-            <option value="iso">2026-12-19（年-月-日）</option>
-            <option value="cn">2026年12月19日</option>
-            <option value="us">12/19/2026（月/日/年）</option>
+            <option value="iso">{y}-{mo}-{da}（年-月-日）</option>
+            <option value="cn">{y}年{now.getMonth() + 1}月{now.getDate()}日</option>
+            <option value="us">{mo}/{da}/{y}（月/日/年）</option>
           </FormSelect>
         </Line>
         <Line t="时区" d="排期与提醒使用的时区">
           <FormSelect className="set-sel" aria-label="时区" value={p.tz}
             onValueChange={(v) => bridge.onPref("jarvis-tz", v)}>
-            {["America/Tijuana", "Asia/Shanghai", "Asia/Hong_Kong", "UTC"].map((z) => (
-              <option key={z}>{z}</option>
-            ))}
+            {([["America/Tijuana", "蒂华纳（美西时间）"],
+              ["Asia/Shanghai", "上海（中国时间）"],
+              ["Asia/Hong_Kong", "香港时间"],
+              ["UTC", "世界时（UTC）"]] as [string, string][]).map(
+              ([z, label]) => (
+                <option key={z} value={z}>{label}</option>
+              ))}
           </FormSelect>
         </Line>
         <Line t="界面动画" d="减少界面动画">{toggle("jarvis-reduce-motion", p.motion)}</Line>
+      </div>
+      <div className="card"><div className="k">通知与输入</div>
+        <Line t="通知提醒" d="做完了 / 卡住了 / 要你拍板 / 预算提醒">
+          <button className="set-btn" onClick={() => bridge.onSimple("search")}>搜索</button>
+          <button className="set-btn" onClick={() => bridge.onSimple("notify")}>通知中心</button>
+        </Line>
+        <div data-jc-card="push" />
+        <Line t="回车发送" d="输入框按回车发送消息">
+          {toggle("jarvis-enter-send", p.enterSend)}</Line>
+        <Line t="快捷键" d="Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗" />
+      </div>
+      <Fold id="advanced" snap={snap} bridge={bridge}
+        summary={<><b>高级</b><small>开机动画与吉祥物动态</small></>}>
+        <div className="card">
         <Line t="开机动画" d="冷启动时播放，热重开不重复；简化为静态短显">
           <FormSelect className="set-sel" aria-label="开机动画" value={p.bootMode || "on"}
             onValueChange={(v) => bridge.onPref("jarvis-boot-mode", v)}>
@@ -1724,20 +1758,11 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           : p.perfTier === "low" ? "自动分级：当前低配，只降帧率/阴影，不改形象与状态"
           : "自动分级：当前全动态；开启可强制全动态"}>
           {toggle("jarvis-perf-full", p.perfFull)}</Line>
-      </div>
-      <div className="card"><div className="k">通知与输入</div>
-        <Line t="通知提醒" d="做完了 / 卡住了 / 要你拍板 / 预算提醒">
-          <button className="set-btn" onClick={() => bridge.onSimple("search")}>搜索</button>
-          <button className="chip" onClick={() => bridge.onSimple("notify")}>前往通知中心 →</button>
-        </Line>
-        <div data-jc-card="push" />
-        <Line t="回车发送" d="输入框按回车发送消息">
-          {toggle("jarvis-enter-send", p.enterSend)}</Line>
-        <Line t="快捷键" d="Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗" />
-      </div>
+        </div>
+      </Fold>
       <Fold id="point" summary="指点聊天" snap={snap} bridge={bridge}>
         <div className="card">
-          <Line t="键盘快捷键唤起" d="指向屏幕内容时，无需动手即可与 Bot 对话">
+          <Line t="键盘快捷键唤起" d="指向屏幕内容时，无需动手即可与员工对话">
             {toggle("jarvis-point-chat", p.pointChat)}</Line>
           <Line t="快捷键组合" d="唤起后点击任意内容带入聊天框">
             <FormSelect className="set-sel" aria-label="指点聊天快捷键" value={p.pointCombo}
@@ -1765,7 +1790,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           <div data-jc-card="plugin" />
           <div data-jc-card="file" />
           {snap.live && bridge.onEAction && (
-            <ActionPanel title="运维与审计（审计 / 成本异常 / 黄金回归 / 内核）"
+            <ActionPanel title="运维与审计"
               actions={E_OPS_ACTIONS} onAction={bridge.onEAction} />
           )}
         </div>
@@ -1781,15 +1806,15 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <PairFold snap={snap} bridge={bridge} />
       <PwaFold snap={snap} bridge={bridge} />
       {snap.live && bridge.onOwnerAction && (
-        <ActionPanel title="语音管理（调参 / 声纹唤醒 / 字幕分离翻译）"
+        <ActionPanel title="语音管理"
           actions={VOICE_ACTIONS} onAction={bridge.onOwnerAction} />
       )}
       <Fold id="data" summary="数据与隐私" snap={snap} bridge={bridge}>
         <div className="card">
-          <Line t="导出 Bot" d="导出员工名单，不含密钥">
+          <Line t="导出员工" d="导出员工名单，不含密钥">
             <button className="set-btn" onClick={() => bridge.onSimple("export")}>导出</button>
           </Line>
-          <Line t="清除本机演示数据" d="清掉本机员工名单与偏好，后端数据不受影响">
+          <Line t="清除本机数据" d="清掉这台设备上的员工名单与偏好，后端数据不受影响">
             <button className="set-btn" onClick={() => bridge.onSimple("clear-local")}>清除</button>
           </Line>
         </div>
@@ -1799,7 +1824,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
 }
 
 
-/* 接口338 D簇：主人隐私/保险箱 + 语音真管理面板（目录式动作，
+/* 接口338 D簇：主人隐私/保险库 + 语音真管理面板（目录式动作，
    每动作对应 Adapter 真方法经宿主分发；演示模式不显示假入口）。
    owner/members 后端已删（单主人无账号体系）不在此造入口。 */
 const OWNER_ACTIONS: OrgAction[] = [
@@ -1822,7 +1847,7 @@ const OWNER_ACTIONS: OrgAction[] = [
  {"id": "deleteProfileFact", "label": "删画像事实", "group": "主人画像", "fields": [{"k": "key", "label": "事实键", "req": true}], "confirm": "确认删除这条画像事实？"},
  {"id": "deleteProfilePreference", "label": "删画像偏好", "group": "主人画像", "fields": [{"k": "key", "label": "偏好键", "req": true}], "confirm": "确认删除这条画像偏好？"},
  {"id": "clearOwnerProfile", "label": "清空我的画像", "group": "主人画像", "confirm": "确认清空全部画像？此操作不可撤销。"},
- {"id": "requestVaultEntryUse", "label": "申请使用保险箱条目", "group": "保险箱", "fields": [{"k": "entryId", "label": "保险箱条目 ID", "req": true}, {"k": "body.agent_id", "label": "使用员工 ID", "req": true}, {"k": "body.purpose", "label": "用途"}], "confirm": "确认建使用申请？批准后员工才能用，明文不回传。"},
+ {"id": "requestVaultEntryUse", "label": "申请使用保险库条目", "group": "保险库", "fields": [{"k": "entryId", "label": "保险库条目 ID", "req": true}, {"k": "body.agent_id", "label": "使用员工 ID", "req": true}, {"k": "body.purpose", "label": "用途"}], "confirm": "确认建使用申请？批准后员工才能用，明文不回传。"},
 ];
 const VOICE_ACTIONS: OrgAction[] = [
  {"id": "getVoiceSettings", "label": "语音调参", "group": "语音设置"},
@@ -1856,9 +1881,10 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
         {snap.cur === "general" && <General snap={snap} bridge={bridge} />}
         {snap.cur === "bot" && (
           <div className="set-card">
-            <Line t="导入 Bot" d={snap.live
+            <div className="k">员工</div>
+            <Line t="导入员工" d={snap.live
               ? "从导出文件导入员工名单到当前空间（同名跳过，不含密钥）"
-              : "从文件导入员工名单（演示模式只存本机）"}>
+              : "从文件导入员工名单（未连接后端时只存这台设备）"}>
               <label className="set-btn">导入
                 <input type="file" accept=".json" hidden
                   onChange={(e) => {
@@ -1868,16 +1894,17 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
                   }} />
               </label>
             </Line>
-            <Line t="默认模型" d="新 Bot 使用的模型">
-              <button className="chip" onClick={() => bridge.onGo("models")}>前往连接模型 →</button>
+            <Line t="默认模型" d={snap.modelDefaultDesc || "新员工默认使用的模型"}>
+              <button className="set-btn" onClick={() => bridge.onGo("models")}>连接模型</button>
             </Line>
-            <Line t="记忆范围" d="每位 Bot 私有记忆，空间内隔离"><Tag t="私有" /></Line>
-            <Line t="定时任务" d="定时与重复任务">
-              <button className="chip" onClick={() => bridge.onSimple("routines")}>
-                前往定时任务 →</button>
+            <Line t="记忆范围" d="每位员工的记忆互相隔离，只在所属空间内使用">
+              <span className="set-state-badge">私有</span></Line>
+            <Line t="定时任务" d="定时与重复执行的例行任务">
+              <button className="set-btn" onClick={() => bridge.onSimple("routines")}>
+                定时任务</button>
             </Line>
             <div data-jc-card="reminder" />
-            <Line t="导出 Bot" d="导出员工名单，不含密钥">
+            <Line t="导出员工" d="导出员工名单，不含密钥">
               <button className="set-btn" onClick={() => bridge.onSimple("export")}>导出</button>
             </Line>
             <Line t="员工电脑" d="在对话右侧看员工电脑画面">
@@ -1887,38 +1914,41 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
         )}
         {snap.cur === "perm" && (
           <div className="set-card">
+            <div className="k">审批与权限</div>
             <Line t="审批" d={snap.apprDesc}><span id="apprTierIsland" /></Line>
-            <Line t="例外名单" d="对外发送 / 发布、付款、购买、合同、支出、API Key 始终先批准">
-              <Tag t="恒先问" /></Line>
-            <Line t="应用权限" d="已连接应用的授权范围">
-              <button className="chip" onClick={() => bridge.onGo("apps")}>前往连接应用 →</button>
+            <Line t="例外名单" d="对外发送与发布、付款、购买、合同、支出、API Key，无论哪一档都先经你批准">
+              <span className="set-state-badge on">始终先问你</span></Line>
+            <Line t="应用权限" d="已连接应用能访问什么、能做到哪一步">
+              <button className="set-btn" onClick={() => bridge.onGo("apps")}>连接应用</button>
             </Line>
             {snap.live && bridge.onOwnerAction && (
-              <ActionPanel title="主人隐私 / 保险箱（画像 / 白名单 / 导出 / 使用申请）"
+              <ActionPanel title="主人隐私与保险库"
                 actions={OWNER_ACTIONS} onAction={bridge.onOwnerAction} />
             )}
-            <Line t="设备" d="手机与手表等设备配对、绑定与撤销">
-              <button className="chip"
-                onClick={() => bridge.onSimple("devices")}>前往设备管理 →</button>
+            <Line t="设备" d="手机与手表等设备的配对、绑定与撤销">
+              <button className="set-btn"
+                onClick={() => bridge.onSimple("devices")}>设备管理</button>
             </Line>
             {snap.live && bridge.onFAction && (
               <ActionPanel title="网络设备与记忆管理" actions={F_SETTINGS_ACTIONS}
                 onAction={bridge.onFAction} />
              )}
             {snap.live && bridge.onHAction && (
-              <ActionPanel title="全局权限策略、聊天扩展与收件箱管理"
+              <ActionPanel title="权限策略与收件箱"
                 actions={H_SETTINGS_ACTIONS} onAction={bridge.onHAction} />
              )}
+            <Line t="说明" d="档位只影响日常操作；例外名单里的事永远先经你批准，后端也会拦下未批的执行" />
             {snap.live && bridge.onIAction && (
-              <ActionPanel title="升级许可、备份、通知与代码图谱管理"
+              <ActionPanel title="升级、备份与通知"
                 actions={I_SETTINGS_ACTIONS} onAction={bridge.onIAction} />
             )}
           </div>
         )}
         {snap.cur === "vault" && (
           <div className="set-card">
-            <Line t="保险库" d="登录信息 · 支付 · 联系信息 · 环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。">
-              <button className="chip" onClick={() => bridge.onGo("vault")}>前往保险库 →</button>
+            <div className="k">保险库</div>
+            <Line t="全部条目" d="登录信息、支付、联系信息与环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。">
+              <button className="set-btn" onClick={() => bridge.onGo("vault")}>打开保险库</button>
             </Line>
             <div data-jc-card="ownQuick" />
           </div>

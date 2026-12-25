@@ -35,9 +35,15 @@ budget negative tests, Windows real machine, pinned Node) is green.
 """
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import Any, Callable, Mapping
 
-from .runtime import _CREDENTIAL_REF, RuntimeContractError, _scan_forbidden
+from .runtime import (
+    RuntimeContractError,
+    _scan_credential_refs,
+    _scan_forbidden,
+    _scan_space_claims,
+)
 
 HOST_REQUEST_KINDS = frozenset({
     "model.stream", "tool.execute", "approval.check", "budget.check",
@@ -103,10 +109,14 @@ class HostCallbackDispatcher:
     def _refuse(self, req_id: Any, kind: Any, reason: str,
                 message: str) -> dict[str, Any]:
         if self._audit is not None:
-            self._audit({"event": "host_callback_refused", "id": req_id,
-                         "kind": kind, "reason": reason,
-                         "space_id": self.space_id,
-                         "employee_id": self.employee_id})
+            # Audit sink failure must not turn a fail-closed
+            # refusal into a propagated exception (handle()
+            # never raises for frame content).
+            with suppress(Exception):
+                self._audit({"event": "host_callback_refused", "id": req_id,
+                             "kind": kind, "reason": reason,
+                             "space_id": self.space_id,
+                             "employee_id": self.employee_id})
         return _error_frame(req_id, reason, message)
 
     def handle(self, frame: Any) -> dict[str, Any]:
@@ -142,35 +152,41 @@ class HostCallbackDispatcher:
                                 "host.request payload must be an object")
         try:
             _scan_forbidden(payload)
+            # Recursive: nested run/args space claims and nested
+            # credential_ref shapes are claims too (slice B audit).
+            _scan_credential_refs(payload)
+            _scan_space_claims(payload, self.space_id)
         except RuntimeContractError as exc:
             return self._refuse(req_id, kind, exc.reason, str(exc))
-        credential_ref = payload.get("credential_ref")
-        if credential_ref is not None and not (
-            isinstance(credential_ref, str)
-            and _CREDENTIAL_REF.match(credential_ref)
-        ):
-            return self._refuse(
-                req_id, kind, "credential_ref_invalid",
-                "credential_ref must be a vault:// reference")
+        for field in ("employee_id", "bot_id"):
+            claimed = payload.get(field)
+            if claimed is not None and claimed != self.employee_id:
+                return self._refuse(
+                    req_id, kind, "employee_mismatch",
+                    f"payload {field} does not match run employee")
         req = {"space_id": self.space_id,
                "employee_id": self.employee_id,
                "kind": kind, "payload": payload}
-        for field in ("space_id", "delegate_space_id", "target_space_id"):
-            claimed = payload.get(field)
-            if claimed is not None and claimed != self.space_id:
-                return self._refuse(
-                    req_id, kind, "cross_space",
-                    f"payload {field} does not match run space")
         if kind == "tool.execute":
             category = payload.get("category")
-            if isinstance(category, str) and category in _SENSITIVE:
-                if not payload.get("approval_id"):
+            # Unclassified execution is refused: missing/malformed
+            # category means sensitivity is unknown (fail closed),
+            # and case variants of sensitive categories stay
+            # sensitive instead of bypassing approval.
+            if not (isinstance(category, str) and category):
+                return self._refuse(
+                    req_id, kind, "category_invalid",
+                    "tool.execute requires a non-empty category")
+            if category.lower() in _SENSITIVE:
+                approval_id = payload.get("approval_id")
+                if not (isinstance(approval_id, str) and approval_id):
                     return self._refuse(
                         req_id, kind, "approval_required",
                         f"sensitive category {category} needs a prior "
                         "approval decision")
                 approver = payload.get("approver_id")
-                if not approver or approver == self.employee_id:
+                if not (isinstance(approver, str) and approver) \
+                        or approver == self.employee_id:
                     return self._refuse(
                         req_id, kind, "self_approve_forbidden",
                         "a bot cannot approve its own sensitive action")
@@ -190,7 +206,9 @@ class HostCallbackDispatcher:
                     return self._refuse(
                         req_id, kind, "approval_unverifiable",
                         "host approval verification failed")
-                if not approved:
+                # Literal True only: a truthy verdict ("false", 1)
+                # from a buggy verifier is not an approval.
+                if approved is not True:
                     return self._refuse(
                         req_id, kind, "approval_not_approved",
                         "claimed approval is not an approved decision "
@@ -214,7 +232,7 @@ class HostCallbackDispatcher:
                     "host budget check failed")
             allowed = (verdict.get("allowed") if isinstance(verdict, dict)
                        else verdict)
-            if not allowed:
+            if allowed is not True:
                 return self._refuse(
                     req_id, kind, "budget_exceeded",
                     "run budget exceeded; refusing before spend")
@@ -238,9 +256,10 @@ class HostCallbackDispatcher:
             # carrying plaintext credential fields is refused whole,
             # never forwarded (sidecar zero-credential invariant).
             _scan_forbidden(result)
+            _scan_credential_refs(result)
         except RuntimeContractError as exc:
             return self._refuse(req_id, kind, exc.reason,
                                 "host handler result refused: "
-                                "plaintext credential field")
+                                "forbidden credential field")
         return {"type": "host.response", "id": req_id, "ok": True,
                 "result": result}

@@ -58,7 +58,7 @@
 | et-xmlfile | 2.0.0 | MIT | low |
 | exceptiongroup | 1.3.1 | MIT License | low |
 | fastapi | 0.162.5 | MIT | low |
-| fastmcp-slim | 4.0.3 | Apache-2.0 | low |
+| fastmcp-slim | 4.1.2 | Apache-2.0 | low |
 | feedparser | 6.0.14 | BSD-2-Clause | low |
 | feedparser-sgmllib | 2.1.0 | PSF-2.0 | low |
 | filelock | 4.3.3 | MIT | low |

@@ -185,6 +185,31 @@ function scanForbidden(value: unknown, path: string): void {
   }
 }
 
+const SPACE_CLAIM_FIELDS: ReadonlySet<string> = new Set([
+  "space_id", "delegate_space_id", "target_space_id",
+]);
+
+// Recursive claim scans (slice B audit): nested space claims and
+// nested credential_ref shapes fail closed like top-level ones.
+function scanClaims(value: unknown, spaceId: string): void {
+  if (Array.isArray(value)) {
+    value.forEach((item) => scanClaims(item, spaceId));
+    return;
+  }
+  if (!isRecord(value)) return;
+  for (const [key, entry] of Object.entries(value)) {
+    if (SPACE_CLAIM_FIELDS.has(key) && entry !== undefined && entry !== null
+        && entry !== spaceId) {
+      fail("cross_space", `payload ${key} does not match run space`);
+    }
+    if (key === "credential_ref" && entry !== undefined && entry !== null
+        && (typeof entry !== "string" || !CREDENTIAL_REF.test(entry))) {
+      fail("credential_ref_invalid", "credential_ref must be a vault:// reference");
+    }
+    scanClaims(entry, spaceId);
+  }
+}
+
 export interface RuntimeRequest {
   space_id: string;
   method: string;
@@ -250,21 +275,9 @@ export function dispatchRuntime(
     fail("payload_invalid", "runtime payload must be an object");
   }
   scanForbidden(payload, "$");
-  const credentialRef = payload["credential_ref"];
-  if (
-    credentialRef !== undefined &&
-    (typeof credentialRef !== "string" || !CREDENTIAL_REF.test(credentialRef))
-  ) {
-    fail("credential_ref_invalid", "credential_ref must be a vault:// reference");
-  }
-  // Cross-Space smuggling: any space claim inside the payload must
-  // equal the envelope/params space exactly.
-  for (const field of ["space_id", "delegate_space_id", "target_space_id"]) {
-    const claimed = payload[field];
-    if (claimed !== undefined && claimed !== spaceId) {
-      fail("cross_space", `payload ${field} does not match run space`);
-    }
-  }
+  // Cross-Space smuggling: any space claim inside the payload
+  // (nested included) must equal the envelope/params space exactly.
+  scanClaims(payload, spaceId);
   const run = payload["run"];
   if (run !== undefined) {
     if (!isRecord(run)) fail("payload_invalid", "payload.run must be an object");
@@ -282,15 +295,23 @@ export function dispatchRuntime(
     }
   }
   const category = payload["category"];
-  if (typeof category === "string" && RUNTIME_SENSITIVE_CATEGORIES.has(category)) {
-    if (!payload["approval_id"]) {
+  if (category !== undefined
+      && (typeof category !== "string" || category.length === 0)) {
+    fail("payload_invalid", "category must be a non-empty string");
+  }
+  // Case variants of a sensitive category are still sensitive.
+  if (typeof category === "string"
+      && RUNTIME_SENSITIVE_CATEGORIES.has(category.toLowerCase())) {
+    const approvalId = payload["approval_id"];
+    if (typeof approvalId !== "string" || approvalId.length === 0) {
       fail(
         "approval_required",
         `sensitive category ${category} needs a prior approval decision`,
       );
     }
     const approver = payload["approver_id"];
-    if (!approver || approver === payload["bot_id"]) {
+    if (typeof approver !== "string" || approver.length === 0
+        || approver === payload["bot_id"]) {
       fail("self_approve_forbidden", "a bot cannot approve its own sensitive action");
     }
   }

@@ -21575,3 +21575,107 @@ def test_git_gui_client_data_roots_rejected_all_faces() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，Git图形客户端"
         "软件数据根数据目录被绕过")
+def test_network_capture_proxy_debug_data_roots_rejected() -> None:
+    """284C: network capture/proxy debug data roots, all faces.
+
+    %APPDATA%\\Wireshark (Wireshark personal configuration:
+    profiles, preferences, filters and plugins),
+    Documents\\Fiddler2 (Fiddler Classic Captures history,
+    Scripts and Inspectors), %APPDATA%\\Charles (Charles
+    charles.config) and %USERPROFILE%\\.mitmproxy
+    (mitmproxy config.yaml and CA files) are in no exact
+    set on any face. Chosen as program, data or backup
+    dir, recursive deletion removes profiles, capture
+    history, scripts, configuration and certificates,
+    with no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name dirs stay
+    allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百八十四批 C" in text, (
+            f"{face} 网络抓包与代理调试软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\wireshark",
+        "c:\\users\\u\\documents\\fiddler2",
+        "c:\\users\\u\\appdata\\roaming\\charles",
+        "c:\\users\\u\\.mitmproxy",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    docs = "C:\\Users\\u\\Documents"
+    assert is_root(roaming + "\\Wireshark")
+    assert is_root(docs + "\\Fiddler2\\")
+    assert is_root(roaming + "\\Charles")
+    assert is_root("C:\\Users\\u\\.mitmproxy")
+    assert not is_root(roaming + "\\Wireshark\\JarvisData")
+    assert not is_root(docs + "\\Fiddler2\\JarvisData")
+    assert not is_root("D:\\Wireshark")
+    assert not is_root("D:\\Fiddler2")
+    assert not is_root("D:\\Charles")
+    assert not is_root("D:\\.mitmproxy")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "Wireshark"),
+        ("{userdocs}", "Fiddler2"),
+        ("{userappdata}", "Charles"),
+        ("{%USERPROFILE}", ".mitmproxy"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺网络抓包与代理"
+                f"调试软件数据根 {const} {leaf}")
+        assert "网络抓包与代理调试软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA "Wireshark"',
+        'Join-Path (Join-Path $env:USERPROFILE "Documents")'
+        ' "Fiddler2"',
+        'Join-Path $env:APPDATA "Charles"',
+        'Join-Path $env:USERPROFILE ".mitmproxy"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺网络抓包与代理"
+                f"调试软件数据根 {needle}")
+        assert "网络抓包与代理调试软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百八十四批 C" in macro
+    for var, leaf in (
+            ("$R3", "Wireshark"),
+            ("$DOCUMENTS", "Fiddler2"),
+            ("$R3", "Charles"),
+            ("$PROFILE", ".mitmproxy")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 网络抓包与代理调试软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "网络抓包与代理调试软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，网络抓包与代理"
+        "调试软件数据根数据目录被绕过")

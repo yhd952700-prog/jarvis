@@ -302,7 +302,7 @@ jobs:
 
       # Trivy 全量采集（SARIF 进 Security 面板，含 MEDIUM 以下可见性）+
       # HIGH/CRITICAL 硬门（2026-12-24 加固）：此前只有 --exit-code 0 纯采集，
-      # 文件系统层 HIGH/CRITICAL 无人阻断。硬门基线 .trivyignore.yaml 只登记
+      # 文件系统层 HIGH/CRITICAL 无人阻断。硬门基线 .trivyignore 只登记
       # 无修复版存量（orjson 三条，与 pip-audit 登记同口径）；有修复版必须
       # 升级真修，不许登记忽略。
       - name: Run Trivy vulnerability scan (SARIF collection)
@@ -321,7 +321,7 @@ jobs:
         run: |
           docker run --rm -v "${{ github.workspace }}:/workspace" -w /workspace \
             aquasec/trivy:0.42.0 fs --severity HIGH,CRITICAL --exit-code 1 \
-            --ignorefile .trivyignore.yaml .
+            --ignorefile .trivyignore .
 
       # ── Bandit 真门禁（HIGH only，与 architecture-gate 同硬度）─────────────
       # 阈值取 --severity-level high：命中即失败，绝不 || true。MEDIUM/LOW 只
@@ -1634,7 +1634,7 @@ jobs:
   #
   # 历史注记（2026-12-24 订正旧注释）：Security Scan 里的 Bandit HIGH /
   # pip-audit 锁版集合 / Gitleaks / Trivy HIGH,CRITICAL 现均为硬门、命中即
-  # 阻断（基线登记见 security job 与 .trivyignore.yaml）；本作业管的是
+  # 阻断（基线登记见 security job 与 .trivyignore）；本作业管的是
   # Semgrep 架构规则面，任何一条命中都失败。
   #
   # 为什么它敢严格：规则集 `.semgrep/jarvis.yml` 在当前代码树上**实测 0 命中**

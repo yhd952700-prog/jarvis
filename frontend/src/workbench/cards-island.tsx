@@ -21,7 +21,7 @@
 import React, { useState } from "react";
 import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
-import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { EmptyState, ErrorRetry, LoadingSkeleton, VerificationLine, type VerificationSnap } from "./state-island";
 
 export interface OwnPickSnapshot {
   cls: string;
@@ -143,6 +143,7 @@ export interface OwnQuickSnapshot {
 export interface BcTasksSnapshot {
   live: boolean;
   loading: boolean;
+  verification?: VerificationSnap | null;
   tasks: { id: string; title: string; status: string; error: string; open: boolean }[];
   currentTitle: string;
 }
@@ -218,7 +219,7 @@ export function StateBadge({ snap }: { snap: StateBadgeSnapshot }) {
 function PluginCard({ snap, bridge }: { snap: PluginSnapshot; bridge: CardBridge }) {
   let inner: React.ReactNode;
   if (!snap.live)
-    inner = <div className="plugin-rows"><p className="sub">原型模式未连接后端，连接后展开这里查看插件启动状态真值。</p></div>;
+    inner = <div className="plugin-rows"><p className="sub">还没连接后端，连接后展开这里查看插件启动状态。</p></div>;
   else if (snap.loading && !snap.hasData)
     inner = <div className="plugin-rows"><LoadingSkeleton label="正在读取插件启动状态…" rows={2} /></div>;
   else if (snap.err)
@@ -266,12 +267,12 @@ function PushRow({ snap, bridge }: { snap: PushSnapshot; bridge: CardBridge }) {
     <>
       <div className="set-line" style={{ flexWrap: "wrap" }}>
         <div>
-          <b>系统推送（这台设备）</b> <span className="chip">{snap.label}</span>
+          <b>系统推送（这台设备）</b> <span className="set-state-badge">{snap.label}</span>
           <span>{snap.detail}{snap.counts ? " " + snap.counts : ""}</span>
         </div>
         <div className="set-ctl">
           {snap.actions.map((a) => (
-            <button key={a.act + a.text} className="chip"
+            <button key={a.act + a.text} className="set-btn"
               disabled={a.disabled || snap.busy}
               onClick={() => bridge.onAct(a.act)}>
               {snap.busy ? "处理中…" : a.text}
@@ -293,8 +294,7 @@ function ReminderList({ rows, kind, snap, bridge }:
     if (snap.live && snap.loading)
       return <LoadingSkeleton label="正在从后端读取…" rows={2} />;
     return (
-      <EmptyState text={snap.live ? "暂无"
-        : "原型模式未连接后端，连接后在这里新建，不显示假数据。"} />
+      <EmptyState text="暂无" />
     );
   }
   return (
@@ -346,8 +346,11 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
   return (
     <>
       <div className="set-line">
-        <div><b>提醒与例程</b><span>在当前空间创建就归当前空间；全部空间创建为全局</span></div>
+        <div><b>提醒与例行</b><span>在当前空间创建就归当前空间；全部空间创建为全局</span></div>
       </div>
+      {!snap.live && (
+        <p className="sub">还没连接后端：提醒与例行连接后在这里新建和查看，
+          不显示假数据。</p>)}
       {snap.error && <p className="sub" role="alert">{snap.error}</p>}
       {snap.live && (
         <div className="set-line" data-state={snap.pendingId ? "pending" : "ok"}>
@@ -396,24 +399,24 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
       </div>
       <ReminderList rows={snap.reminders} kind="reminder" snap={snap} bridge={bridge} />
       <div className="set-line" style={{ flexWrap: "wrap" }}>
-        <div><b>新建例程</b><span>名字、时间、要做的事</span></div>
-        <div className="set-ctl">
-          {inp("routineName", "例程名字")}
+        <div><b>新建例行</b><span>名字、时间、要做的事</span></div>
+        <div className="set-ctl set-ctl-grid">
+          {inp("routineName", "例行名字")}
           {inp("routineWhen", "每天早上8点")}
           {inp("routineAction", "要做的事")}
           <button className="set-btn" onClick={() => bridge.onAct(
             "rrCreateRoutine", vals.routineName ?? "",
             vals.routineWhen ?? "", vals.routineAction ?? "")}>
-            新建例程
+            新建例行
           </button>
         </div>
       </div>
       <ReminderList rows={snap.routines} kind="routine" snap={snap} bridge={bridge} />
       <div className="set-line">
-        <div><b>示教草案</b><span>桌面示教录制生成的例程草案，未确认永不生效；确认后每天 09:00 运行、首跑必审</span></div>
+        <div><b>示教草案</b><span>桌面示教录制生成的例行草案，未确认永不生效；确认后每天 09:00 运行、首跑必审</span></div>
       </div>
       {!snap.live ? (
-        <p className="sub">原型模式未连接后端，连接后在这里确认示教草案，不显示假数据。</p>
+        <p className="sub">连接后端后在这里确认示教草案。</p>
       ) : snap.teach?.error ? (
         <ErrorRetry text={snap.teach.error}
           onRetry={() => bridge.onAct("teachRetryLoad")} />
@@ -430,9 +433,9 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
           </div>
           <div className="set-ctl">
             <button className="chip" disabled={!!snap.teach?.busy}
-              title="确认成例程：每天 09:00 运行，归属当前空间（全部空间为全局），首跑必审"
+              title="确认成例行：每天 09:00 运行，归属当前空间（全部空间为全局），首跑必审"
               onClick={() => bridge.onAct("teachConfirm", d.id)}>
-              {snap.teach?.busy === d.id ? "处理中…" : "确认成例程"}</button>
+              {snap.teach?.busy === d.id ? "处理中…" : "确认成例行"}</button>
             <button className="chip" disabled={!!snap.teach?.busy}
               onClick={() => bridge.onAct("teachDiscard", d.id)}>
               丢弃草案</button>
@@ -768,7 +771,7 @@ function OwnQuickCard({ snap, bridge }: { snap: OwnQuickSnapshot; bridge: CardBr
           <b>后端保险库条目</b>
           <span>新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）</span>
         </div>
-        <div className="set-ctl">
+        <div className="set-ctl set-ctl-grid">
           <OwnPick snap={snap.vaultPick} />
           {text("ownVaultLabel", "条目名称")}
           {text("ownVaultUser", "用户名")}
@@ -783,7 +786,7 @@ function OwnQuickCard({ snap, bridge }: { snap: OwnQuickSnapshot; bridge: CardBr
           <b>连接 Notion</b>
           <span>凭据只写不回显，只发后端校验保存进保险库；归属空间在此选择（不选=所有空间都能用），Slack / WordPress 同此归属</span>
         </div>
-        <div className="set-ctl">
+        <div className="set-ctl set-ctl-grid">
           <OwnPick snap={snap.connPick} />
           {secret("ownNotionToken", "Notion 令牌（只写不回显）")}
           <button className="set-btn" onClick={() => bridge.onAct("ownQuickConnect", "notion")}>
@@ -793,7 +796,7 @@ function OwnQuickCard({ snap, bridge }: { snap: OwnQuickSnapshot; bridge: CardBr
       </div>
       <div className="set-line">
         <div><b>连接 Slack</b><span>令牌与签名密钥只写不回显</span></div>
-        <div className="set-ctl">
+        <div className="set-ctl set-ctl-grid">
           {secret("ownSlackToken", "Slack 机器人令牌")}
           {secret("ownSlackSecret", "Slack 签名密钥")}
           <button className="set-btn" onClick={() => bridge.onAct("ownQuickConnect", "slack")}>
@@ -803,7 +806,7 @@ function OwnQuickCard({ snap, bridge }: { snap: OwnQuickSnapshot; bridge: CardBr
       </div>
       <div className="set-line">
         <div><b>连接 WordPress</b><span>应用密码只写不回显</span></div>
-        <div className="set-ctl">
+        <div className="set-ctl set-ctl-grid">
           {text("ownWpSite", "WordPress 站点地址")}
           {text("ownWpUser", "WordPress 用户名")}
           {secret("ownWpPw", "应用密码（只写不回显）")}
@@ -832,6 +835,7 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
         <button type="button" className="chip bc-alltasks"
           onClick={() => bridge.onAct("bcAllTasks")}>全部任务 ›</button>
       </div>
+      <VerificationLine snap={snap.verification} />
       {!snap.live ? (
         <div className="bc-note">未连接后端，任务连接后显示。</div>
       ) : snap.loading && !snap.tasks.length ? (

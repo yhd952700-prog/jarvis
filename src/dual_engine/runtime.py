@@ -103,6 +103,48 @@ def _scan_forbidden(value: Any, path: str = "$") -> None:
         _scan_forbidden(entry, f"{path}.{key}")
 
 
+_SPACE_CLAIM_FIELDS = frozenset({
+    "space_id", "delegate_space_id", "target_space_id",
+})
+
+
+def _scan_space_claims(value: Any, space_id: str) -> None:
+    """Recursive cross-Space scan: a space claim field anywhere in
+    the payload (nested run/args/lists included) must equal the run
+    space exactly; top-level-only checks let nested claims smuggle
+    a foreign Space past the guard (slice B audit 2026-12-24)."""
+    if isinstance(value, (list, tuple)):
+        for entry in value:
+            _scan_space_claims(entry, space_id)
+        return
+    if not isinstance(value, dict):
+        return
+    for key, entry in value.items():
+        if key in _SPACE_CLAIM_FIELDS and entry is not None \
+                and entry != space_id:
+            _fail("cross_space",
+                  f"payload {key} does not match run space")
+        _scan_space_claims(entry, space_id)
+
+
+def _scan_credential_refs(value: Any) -> None:
+    """Recursive credential_ref shape scan: every credential_ref
+    anywhere in the value must be a vault:// reference."""
+    if isinstance(value, (list, tuple)):
+        for entry in value:
+            _scan_credential_refs(entry)
+        return
+    if not isinstance(value, dict):
+        return
+    for key, entry in value.items():
+        if key == "credential_ref" and entry is not None and not (
+            isinstance(entry, str) and _CREDENTIAL_REF.match(entry)
+        ):
+            _fail("credential_ref_invalid",
+                  "credential_ref must be a vault:// reference")
+        _scan_credential_refs(entry)
+
+
 def validate_runtime_job(
     request: dict[str, Any],
     *,
@@ -142,18 +184,8 @@ def validate_runtime_job(
     if not isinstance(payload, dict):
         _fail("payload_invalid", "runtime payload must be an object")
     _scan_forbidden(payload)
-    credential_ref = payload.get("credential_ref")
-    if credential_ref is not None and not (
-        isinstance(credential_ref, str)
-        and _CREDENTIAL_REF.match(credential_ref)
-    ):
-        _fail("credential_ref_invalid",
-              "credential_ref must be a vault:// reference")
-    for field in ("space_id", "delegate_space_id", "target_space_id"):
-        claimed = payload.get(field)
-        if claimed is not None and claimed != space_id:
-            _fail("cross_space",
-                  f"payload {field} does not match run space")
+    _scan_credential_refs(payload)
+    _scan_space_claims(payload, space_id)
     run = payload.get("run")
     if run is not None:
         if not isinstance(run, dict):
@@ -168,13 +200,21 @@ def validate_runtime_job(
                 _fail("run_mismatch",
                       f"payload.run {field} does not match payload")
     category = payload.get("category")
-    if isinstance(category, str) and category in RUNTIME_SENSITIVE_CATEGORIES:
-        if not payload.get("approval_id"):
+    if category is not None and not (
+            isinstance(category, str) and category):
+        _fail("payload_invalid", "category must be a non-empty string")
+    # Case variants of a sensitive category are still sensitive:
+    # exact-match-only let "Payment" bypass the approval guard.
+    if isinstance(category, str) \
+            and category.lower() in RUNTIME_SENSITIVE_CATEGORIES:
+        approval_id = payload.get("approval_id")
+        if not (isinstance(approval_id, str) and approval_id):
             _fail("approval_required",
                   f"sensitive category {category} needs a prior "
                   "approval decision")
         approver = payload.get("approver_id")
-        if not approver or approver == payload.get("bot_id"):
+        if not (isinstance(approver, str) and approver) \
+                or approver == payload.get("bot_id"):
             _fail("self_approve_forbidden",
                   "a bot cannot approve its own sensitive action")
     if op != RUNTIME_CAPABILITY:

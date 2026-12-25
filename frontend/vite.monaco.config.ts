@@ -10,6 +10,19 @@ import { resolve } from "path";
 // a sibling file Monaco spawns only when needed.
 export default defineConfig({
   define: { "process.env.NODE_ENV": '"production"' },
+  resolve: {
+    alias: [
+      {
+        // Monaco vendors DOMPurify 3.4.17 inside its esm tree, so the
+        // package.json override never reaches the bundle. Point the
+        // vendored module at the installed dompurify 3.5.0 (same
+        // default-export shape) so the shipped bundle is patched.
+        find: /.*\/dompurify\/dompurify\.js$/,
+        replacement: resolve(
+          __dirname, "node_modules/dompurify/dist/purify.es.mjs"),
+      },
+    ],
+  },
   worker: {
     format: "es",
     rollupOptions: {

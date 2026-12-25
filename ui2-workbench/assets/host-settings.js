@@ -4,7 +4,7 @@
    设置五组/ops 状态面/plugin 卡/指点聊天/导入导出唯一权威在此，
    禁在 index 内再写第二份。sync-workbench.py 同步到运行时副本。 */
 (function(){
-var GROUPS=[["general","通用"],["bot","Bot"],["perm","权限"],["vault","保险库"],["usage","用量"]];
+var GROUPS=[["general","通用"],["bot","员工"],["perm","权限"],["vault","保险库"],["usage","用量"]];
 var cur="general";
 var foldOpen={};
 var pluginSt={open:false,loading:false,data:null,err:"",tries:0,timer:null};
@@ -172,7 +172,7 @@ function settingsSnapshot(){
    theme:localStorage.getItem("jarvis-theme")==="dark"?"dark":"light",
    lang:localStorage.getItem("jarvis-lang")==="en"?"en":"zh-CN"},
   modelDefaultDesc:(function(){
-   if(!live)return "新 Bot 使用的模型（原型未连接后端）";
+   if(!live)return "新员工默认使用的模型（还没连接后端，连接后显示真实默认）";
    var nameOf=function(pk){if(!pk)return "";
     var ps=(typeof providers!=="undefined")?providers:[];
     for(var i=0;i<ps.length;i++){var ms=ps[i].models||[];
@@ -180,9 +180,9 @@ function settingsSnapshot(){
       return (ps[i].display_name||ps[i].provider_type)+" · "+(ms[j].upstream_model_id||"");}
     return "已设置（模型不在当前空间列表）"};
    var d=nameOf(window.__mhGlobalPk),f=nameOf(window.__mhFallbackPk);
-   if(!d)return "新 Bot 使用的模型：尚未设置全局默认，去连接模型设置";
-   return "新 Bot 使用的模型：默认 "+d+(f?" · 备用 "+f:" · 未设置备用")})(),
-  apprDesc:"全部运行 / 先询问 / 从不询问 / 购买始终问"
+   if(!d)return "新员工默认使用的模型：尚未设置全局默认，去连接模型设置";
+   return "新员工默认使用的模型：默认 "+d+(f?" · 备用 "+f:" · 未设置备用")})(),
+  apprDesc:"员工做事前要不要先问你"
    +(live?(apprTierSt.loaded?"（后端保存，重启保留）"
     :(apprTierSt.err?"（读取失败："+apprTierSt.err+"）":"（正在读取后端档位…）")):""),
   ops:live?opsSnapshot():null,
@@ -1549,7 +1549,7 @@ window.setGo=function(go,v){if(go==="phShow")phShow(v);else show(v)};
 window.setToggle=function(k){var off=localStorage.getItem(k)==="0";localStorage.setItem(k,off?"1":"0");window.renderSettings()};
 window.setMotion=function(){if(window.JarvisPerf)JarvisPerf.setManualReduced(!JarvisPerf.manualReduced());window.renderSettings()};
 window.setPerfFull=function(){if(window.JarvisPerf)JarvisPerf.setMode(JarvisPerf.mode()==="full"?"auto":"full");window.renderSettings()};
-window.setExport=function(){try{var list=(state.employees||[]).map(function(e){return{name:e.name,role:e.role,desc:e.desc,dept:e.dept,avatar_id:e.avatar_id}});var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(list,null,2)],{type:"application/json"}));a.download="jarvis-bots.json";a.click();toast("已导出 "+list.length+" 位 Bot（不含密钥）")}catch(e){toast("导出失败")}};
+window.setExport=function(){try{var list=(state.employees||[]).map(function(e){return{name:e.name,role:e.role,desc:e.desc,dept:e.dept,avatar_id:e.avatar_id}});var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(list,null,2)],{type:"application/json"}));a.download="jarvis-bots.json";a.click();toast("已导出 "+list.length+" 位员工（不含密钥）")}catch(e){toast("导出失败")}};
 /* 第十二批片A 导入 Bot 真接:live 经 adapter createEmployee 逐个真落库到
    当前空间(_spaceFilter/company+space 双传,后端 _resolve_company_space
    门照旧,跨空间/不存在空间逐条失败报真因不冒充);同名(已有/文件内)

@@ -400,7 +400,7 @@ function AppsModalView({ modal, live, bridge }:
     return (
       <Shell title="撤销连接" err={err} acts={<>
         {cancel}
-        <button className="btn-p"
+        <button className="btn-p ic-danger"
           onClick={() => void run(bridge.onRevokeConfirm(modal.id))}>
           确认撤销</button>
       </>}>

@@ -1,0 +1,15 @@
+# Trivy HIGH/CRITICAL 硬门基线登记（2026-12-24 Security/Test 加固；
+# 2026-12-24 CO 轮改 plain 格式：钉版 trivy 0.42.0 不解析
+# .trivyignore.yaml 结构化格式，登记在 CI 实跑中未生效、三条 orjson
+# 仍阻断硬门；plain 一行一 ID + exp 到期是 0.42 支持的格式）。
+# 只登记**无修复版**的存量，与 scripts/security_gate.py PIP_AUDIT_IGNORE
+# 同一口径（pip-audit 用 PYSEC 编号、Trivy 用 CVE 编号，同一批 orjson
+# 公告）。有修复版的漏洞不许进本文件——升级依赖真修（先例：pypdf
+# CVE-2026-150312 靠 requirements 对齐 uv.lock 7.4.2、DOMPurify
+# CVE-2026-144292 靠 frontend overrides 3.5.0，均已真修未登记）。
+# orjson 3.13.0 三条均无修复版（Trivy Fixed Version 为空），与
+# pip-audit 登记的 orjson 四条 PYSEC 同批；升级 orjson 时必须删除
+# 对应条目复查。exp 到期后条目失效、硬门重新阻断，强制复查。
+CVE-2026-120506 exp:2027-03-31
+CVE-2026-111182 exp:2027-03-31
+CVE-2026-111186 exp:2027-03-31

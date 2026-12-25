@@ -100,6 +100,7 @@ bcrypt==5.0.0
 beartype==0.23.1
     # via
     #   -c requirements.txt
+    #   fastmcp-slim
     #   py-key-value-aio
 boto3-stubs==1.44.23
     # via
@@ -256,7 +257,7 @@ fastapi==0.162.5
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
-fastmcp-slim==4.0.3
+fastmcp-slim==4.1.2
     # via
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)

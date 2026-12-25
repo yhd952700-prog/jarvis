@@ -24,6 +24,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { EmptyState, LoadingSkeleton } from "./state-island";
 import { ActionPanel, type OrgActionFn } from "./org-stage-island";
 import { G_COMPUTER_ACTIONS } from "./iface-g-actions";
+import { TerminalIcon } from "./icons";
 
 export interface ComputerStatus {
   botId: string; mode: string; kind: string; state: string;
@@ -86,6 +87,7 @@ const OUTCOME_LABEL: Record<string, string> = {
 export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; bridge: ComputerBridge }) {
   const [url, setUrl] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
+  const [termOpen, setTermOpen] = useState(false);
   // Eleventh batch B: computer reset is a real composition of the
   // existing close/restart contracts (host: close terminal, browser
   // and desktop session, then reopen a fresh desktop session in the
@@ -174,6 +176,43 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
             不重复说明卡（Hughes 2026-12-19 红框定版）。 */}
         {e && <div className="st">当前员工：{e.name} · {e.statusLabel}
           <br />权限：{e.permProfile}<br />审批：{e.approval}</div>}
+        {/* 终端真入口（2026-12-24）：不再藏在电脑控制折叠里、未连接
+            也可见；状态如实（未连接/未启用/已启用/会话中），展开后
+            仍走 TerminalView 逐命令审批，绝不绕批准号。 */}
+        <div className="jc-term-entry" data-jc-terminal="">
+          <button type="button" className="jc-term-btn"
+            data-jc-term-entry="" aria-expanded={termOpen}
+            onClick={() => setTermOpen(!termOpen)}>
+            <span className="jc-term-ico" aria-hidden="true">
+              <TerminalIcon /></span>
+            <span className="jc-term-lb">终端</span>
+            <span className="jc-term-st">{
+              !snap.live ? "未连接后端"
+              : snap.terminal?.sessionActive ? "会话进行中 · 每命令逐条审批"
+              : snap.terminal?.enabled ? "已启用 · 每命令逐条审批"
+              : "未启用 · 后端开关默认关"}</span>
+            <span className="jc-term-chev" aria-hidden="true">
+              {termOpen ? "▾" : "›"}</span>
+          </button>
+          {termOpen && (!snap.live || !snap.terminal ? (
+            <div className="st jc-term-off">
+              终端未连接：连接后端后这里才能建会话；后端开关
+              JARVIS_BOT_TERMINAL_ENABLED 默认关，开启后每条命令
+              仍须逐条审批，未批准不执行。现在不假装已接通。
+            </div>
+          ) : (
+            <TerminalView
+              snap={snap.terminal}
+              bridge={{
+                onStart: () => bridge.onAction("term-start"),
+                onClose: () => bridge.onAction("term-close"),
+                onSubmit: (cmd) => bridge.onAction("term-cmd", cmd),
+                onExecute: (cmd, appr) =>
+                  bridge.onAction("term-exec", cmd + "\n" + appr),
+              }}
+            />
+          ))}
+        </div>
         {!snap.live ? null : snap.loading && !cs ? (
           <LoadingSkeleton label="正在读取电脑状态…" rows={2} className="st" />
         ) : (
@@ -247,18 +286,6 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                 <button type="button"
                   onClick={() => setConfirmReset(false)}>取消</button>
               </div>
-            )}
-            {snap.terminal && (
-              <TerminalView
-                snap={snap.terminal}
-                bridge={{
-                  onStart: () => bridge.onAction("term-start"),
-                  onClose: () => bridge.onAction("term-close"),
-                  onSubmit: (cmd) => bridge.onAction("term-cmd", cmd),
-                  onExecute: (cmd, appr) =>
-                    bridge.onAction("term-exec", cmd + "\n" + appr),
-                }}
-              />
             )}
             <h4>活动{snap.activityState ? " · " + snap.activityState : ""}</h4>
             {snap.activityRows.length === 0 ? (

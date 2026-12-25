@@ -14,6 +14,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { menuKeyDown, focusFirstMenuItem, menuFocusRestore } from "./a11y";
+import { GridIcon, SkillIcon, ToolIcon } from "./icons";
 
 export interface BotMenuSnap {
   pinned: boolean;
@@ -161,19 +162,29 @@ export function mountBotMenu(el: HTMLElement, snap: BotMenuSnap,
 // outside-click dismissal via the single JarvisClean.onClick
 // channel; the island renders the three entries and emits the pick.
 export function mountAppsPop(el: HTMLElement,
-  bridge: { onPick(key: string): void; onClose?: () => void }) {
-  const entries: [string, string][] = [["apps", "连接应用"],
-    ["tools", "工具"], ["skills", "技能"]];
+  bridge: { onPick(key: string): void; onClose?: () => void;
+    current?: string }) {
+  const entries: [string, string, React.ReactNode][] = [
+    ["apps", "连接应用", <GridIcon key="i" />],
+    ["tools", "工具", <ToolIcon key="i" />],
+    ["skills", "技能", <SkillIcon key="i" />]];
   function View() {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => { focusFirstMenuItem(ref.current); }, []);
     return (
       <div ref={ref} role="menu" aria-label="连接应用、工具与技能"
         onKeyDown={(e) => menuKeyDown(e, bridge.onClose)}>
-        {entries.map(([key, label]) => (
+        {entries.map(([key, label, icon]) => (
           <button key={key} type="button" role="menuitem"
+            data-apps-key={key}
+            className={bridge.current === key ? "on" : undefined}
+            aria-current={bridge.current === key ? "page" : undefined}
             onClick={() => bridge.onPick(key)}>
-            {label}
+            <span className="apps-pop-ico" aria-hidden="true">{icon}</span>
+            <span className="apps-pop-lb">{label}</span>
+            {bridge.current === key
+              ? <span className="apps-pop-cur" aria-hidden="true">✓</span>
+              : null}
           </button>
         ))}
       </div>

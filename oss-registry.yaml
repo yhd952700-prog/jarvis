@@ -213,6 +213,9 @@ components:
       子进程健康检查/资源提示词手写缓存已删，注册唯一权威
       src/mcp_client/store.py；锁内版本不变（fastmcp-slim==4.0.3、
       mcp==2.3.0），无需锁再生。
+      2026-12-24 Security MEDIUM 收尾：fastmcp-slim 4.0.3->4.1.2（修 GHSA-7xgj-8392-5q4r/
+      GHSA-vqqp-x5qm-5qp4 最小修复版），pyproject/uv.lock/requirements/SBOM 同批再生，
+      mcp==2.3.0 不变（4.1.2 要求 mcp>=2.2.0）。
 
   # ---------------- LLM / Agent ----------------
   # ⚠️ 2026-09-13 更正：以下 mem0ai / langgraph 原记为 `used: no`（「声明了但

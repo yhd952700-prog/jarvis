@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `495c4b6fa204aff3f1dae81751f44e16`, 201118 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `12bffc57d6919a26b2ab4205b72d06a5`, 201662 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,17 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/midi-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC music.midi
+  under the global_legacy envelope (payload space_id/
+  midi_space_id cross-space claim
+  refused); JARVIS midi-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
 - sidecar/src/ingest-job-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5646,7 +5657,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f75b76c393c41b3f91ec4cbbe5c77cc2`, 509517 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `248599b28ff03c0efc5ad3a7113cd2fa`, 510956 bytes, verbatim)
 
 ````json
 {
@@ -10717,6 +10728,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated midi verdict)",
+      "jarvis_path": "src/dual_engine/midi_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/midi_judgement.py",
+        "sidecar/src/midi-judgement.ts",
+        "src/music/midi.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 284th batch A (2026-12-24): music MIDI SMF verdicts (header/track acceptance, VLQ/running-status event walking, note pairing, tempo-map duration, transpose range with drum exemption, pitch statistics) moved to TS sole authority (IPC music.midi, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes only, typed facts only in IPC, error text refilled locally; 80000-case differential parity vs deleted Python, 0 mismatches.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/midi-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/music/midi.py"
+      ],
+      "wiring_status": "wired default on: midi judgement"
     },
     {
       "dependencies_introduced": [],

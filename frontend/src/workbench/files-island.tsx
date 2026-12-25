@@ -44,7 +44,7 @@
 // style.
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { EmptyState, ErrorRetry, LoadingSkeleton, VerificationLine } from "./state-island";
 import { lazyImport } from "./lazy-chunk";
 
 export type ArtifactKind =
@@ -108,6 +108,7 @@ export interface TrashSnapshot {
 }
 
 export interface FilesSnapshot {
+  verification?: import("./state-island").VerificationSnap | null;
   live: boolean;
   loading: boolean;
   error: string;
@@ -664,6 +665,7 @@ export function FilesIslandView({
   return (
     <section className="bc-sec" data-bc-zone="results">
       <div className="bc-sec-head"><h4>成果</h4></div>
+      <VerificationLine snap={snap.verification} />
       {!snap.live ? (
         <div className="bc-note">未连接后端，成果连接后显示。</div>
       ) : snap.loading && artifacts.length === 0 ? (

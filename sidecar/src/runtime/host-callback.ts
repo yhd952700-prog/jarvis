@@ -36,6 +36,11 @@ const BYPASS_KEYS: ReadonlySet<string> = new Set([
   "approval_override", "pre_approved",
 ]);
 
+const CREDENTIAL_REF = /^vault:\/\/[A-Za-z0-9][A-Za-z0-9._\-/]{0,127}$/;
+const SPACE_CLAIM_FIELDS: ReadonlySet<string> = new Set([
+  "space_id", "delegate_space_id", "target_space_id",
+]);
+
 export class HostCallbackError extends Error {
   reason: string;
   constructor(reason: string, message: string) {
@@ -66,6 +71,30 @@ function scanForbidden(value: unknown, path: string): void {
       );
     }
     scanForbidden(entry, `${path}.${key}`);
+  }
+}
+
+// Recursive claim scans (slice B audit 2026-12-24): nested
+// run/args space claims and nested credential_ref shapes are
+// claims too; top-level-only checks let them smuggle past.
+function scanClaims(value: unknown, spaceId: string): void {
+  if (Array.isArray(value)) {
+    value.forEach((item) => scanClaims(item, spaceId));
+    return;
+  }
+  if (typeof value !== "object" || value === null) return;
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (SPACE_CLAIM_FIELDS.has(key) && entry !== undefined && entry !== null
+        && entry !== spaceId) {
+      throw new HostCallbackError(
+        "cross_space", `payload ${key} does not match run space`);
+    }
+    if (key === "credential_ref" && entry !== undefined && entry !== null
+        && (typeof entry !== "string" || !CREDENTIAL_REF.test(entry))) {
+      throw new HostCallbackError(
+        "credential_ref_invalid", "credential_ref must be a vault:// reference");
+    }
+    scanClaims(entry, spaceId);
   }
 }
 
@@ -122,12 +151,13 @@ export class HostCallbackClient {
       );
     }
     scanForbidden(payload, "$");
-    for (const field of ["space_id", "delegate_space_id", "target_space_id"]) {
-      const claimed = payload[field];
-      if (claimed !== undefined && claimed !== this.spaceId) {
+    scanClaims(payload, this.spaceId);
+    if (kind === "tool.execute") {
+      const category = payload["category"];
+      if (typeof category !== "string" || category.length === 0) {
         throw new HostCallbackError(
-          "cross_space",
-          `payload ${field} does not match run space`,
+          "category_invalid",
+          "tool.execute requires a non-empty category",
         );
       }
     }
@@ -156,6 +186,10 @@ export class HostCallbackClient {
       const message = response.error?.message ?? "host refused request";
       throw new HostCallbackError(reason, message);
     }
+    // Response face: a result carrying plaintext credential
+    // fields must never enter the sidecar, even from the host.
+    scanForbidden(response.result, "$result");
+    scanClaims(response.result, this.spaceId);
     return response.result;
   }
 

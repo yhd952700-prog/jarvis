@@ -169,3 +169,31 @@ test("unknown op and run mismatch refused", () => {
     "run_mismatch",
   );
 });
+
+// Slice B (2026-12-24): nested space claims and category
+// case/malformed variants must not bypass the guards.
+test("nested cross-space claims refused", () => {
+  assert.equal(
+    reasonOf(attempt("agent.step", { args: { target_space_id: "space-2" } })),
+    "cross_space",
+  );
+  assert.equal(
+    reasonOf(attempt("agent.step", { args: [{ delegate_space_id: "space-2" }] })),
+    "cross_space",
+  );
+  assert.equal(
+    reasonOf(attempt("agent.step", { args: { credential_ref: "sk-plain" } })),
+    "credential_ref_invalid",
+  );
+});
+
+test("category case variant still sensitive; malformed refused", () => {
+  assert.equal(
+    reasonOf(attempt("agent.step", { bot_id: "bot-1", category: "Payment" })),
+    "approval_required",
+  );
+  assert.equal(
+    reasonOf(attempt("agent.step", { category: ["payment"] })),
+    "payload_invalid",
+  );
+});

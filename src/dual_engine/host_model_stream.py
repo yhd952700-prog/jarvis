@@ -186,7 +186,8 @@ def make_budget_check_handler(budget_checker: Any = None) -> Handler:
                           "host budget check failed") from None
         allowed = (verdict.get("allowed") if isinstance(verdict, dict)
                    else verdict)
-        return {"allowed": bool(allowed)}
+        # Literal True only (slice B): truthy non-True is not a yes.
+        return {"allowed": allowed is True}
 
     return handler
 
@@ -204,7 +205,7 @@ def make_approval_check_handler(approval_verifier: Any = None) -> Handler:
         except Exception:
             raise _refuse("approval_unverifiable",
                           "host approval verification failed") from None
-        return {"approved": bool(approved)}
+        return {"approved": approved is True}
 
     return handler
 

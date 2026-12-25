@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/music/midi.py Python judgement deleted (parse_midi header/track/VLQ/event/note-pairing/tempo-duration, transpose_midi range/drum exemption, MidiInfo statistics); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-midi-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS music MIDI judgement preserved (bytes/semitones/pitch probes, error text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/midi-judgement.ts (IPC music.midi; Python adapter src/dual_engine/midi_judgement.py + src/music/midi.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-midi-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/knowledge/ingest_jobs.py Python judgement deleted (_classify_ingest_error code branch, _friendly_ingest_error message choice, _Job.progress_percent, _max_queued_jobs); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

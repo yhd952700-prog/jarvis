@@ -77,3 +77,37 @@ test("host refusal surfaces reason; mismatched response refused", async () => {
   }));
   assert.equal(await reasonOf(bad.checkApproval({})), "response_mismatch");
 });
+
+// Slice B (2026-12-24): nested claims, credential_ref shape and
+// the response face must fail closed pre-/post-send.
+test("nested cross-space and bad credential_ref refused pre-send", async () => {
+  const { c, sent } = client();
+  assert.equal(
+    await reasonOf(c.executeTool({ category: "read", run: { space_id: "space-2" } })),
+    "cross_space",
+  );
+  assert.equal(
+    await reasonOf(c.executeTool({ category: "read", args: { target_space_id: "space-2" } })),
+    "cross_space",
+  );
+  assert.equal(
+    await reasonOf(c.streamSimple({ credential_ref: "sk-plain" })),
+    "credential_ref_invalid",
+  );
+  assert.equal(
+    await reasonOf(c.streamSimple({ args: { credential_ref: "vault://" } })),
+    "credential_ref_invalid",
+  );
+  assert.equal(
+    await reasonOf(c.executeTool({ tool: "send_mail" })),
+    "category_invalid",
+  );
+  assert.equal(sent.length, 0);
+});
+
+test("host result carrying plaintext credential refused, never returned", async () => {
+  const { c } = client(() => ({ ok: true, result: { x: [{ api_key: "sk-leak" }] } }));
+  assert.equal(await reasonOf(c.checkBudget({})), "plaintext_credential");
+  const badRef = client(() => ({ ok: true, result: { credential_ref: "sk-plain" } }));
+  assert.equal(await reasonOf(badRef.c.checkBudget({})), "credential_ref_invalid");
+});

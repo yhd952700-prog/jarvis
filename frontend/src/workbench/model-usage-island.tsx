@@ -307,14 +307,9 @@ function EmptyUsage({ snap, bridge, withSoft }: {
     <>
       <EmptyState variant="page" className="usage-empty" title="暂无真实用量"
         text={"连接" + (snap.live ? "模型" : "后端与模型")
-          + "并开始工作后，这里按下面维度显示真实消耗。"
-          + (snap.live ? "上方筛选可切换时间与空间。" : "")}>
-        <div className="dim-row">
-          <span>按模型</span><span>按员工</span><span>按任务</span><span>按日</span><span>费用</span>
-        </div>
-        <div className="next-steps">下一步：<b>1</b> 去连接模型 → <b>2</b> 创建员工派活 → <b>3</b> 回这里看真实消耗与预算。</div>
-      </EmptyState>
-      <div className="cards">
+          + "并开始工作后，这里按模型、员工、任务和日期显示真实消耗与费用。"
+          + (snap.live ? "上方筛选可切换时间与空间。" : "")} />
+      <div className="cards usage-cards">
         {!snap.live && (
           <div className="card"><div className="k">你的 AI 员工</div>
             <div className="big">{snap.employeeCount} 位</div><p>本机名单</p></div>
@@ -330,7 +325,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
   const d = snap.sum;
   return (
     <>
-      <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center", marginBottom: "var(--sp-3)" }}>
+      <div className="usage-filters">
         {days.map(([v, label]) => (
           <button key={v} className="chip" aria-pressed={snap.days === v}
             onClick={() => bridge.onDays(v)}>{label}</button>
@@ -361,7 +356,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                   <EmptyState
                     text="这个范围暂无调用记录，下面是真实的零，不放假数字。" />
                 )}
-                <div className="cards">
+                <div className="cards usage-cards usage-cards-live">
                   <div className="card"><div className="k">调用次数</div>
                     <div className="big">{bridge.formatNumber(d.calls)}</div>
                     <p>{snap.days ? "近" + snap.days + "天" : "全部"}{snap.spaceId ? " · 本空间" : ""}</p></div>
@@ -514,7 +509,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
               </>
             )}
       {snap.live && bridge.onEAction && (
-        <ActionPanel title="用量成本与账本（额度熔断 / 节省对比 / 评估 / 账本 / 回滚记录）"
+        <ActionPanel title="用量成本与账本"
           actions={E_USAGE_ACTIONS} onAction={bridge.onEAction} />
       )}
     </>

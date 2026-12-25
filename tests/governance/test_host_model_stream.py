@@ -13,7 +13,11 @@ decision is his); a skip here means UNVERIFIED, not passed.
 Run it with JARVIS_OPENCLAW_PROVIDER_ACCEPTANCE=1 and
 JARVIS_OPENCLAW_PROVIDER_EMPLOYEE=<employee_id> on a machine
 where Model Hub has a connected provider. No Key is read,
-printed, or passed by this test.
+printed, or passed by this test. Use the repo ``.venv``
+interpreter (the Model Hub import chain needs authlib; a
+bare tools venv masks that as ``provider_error``), and point
+``JARVIS_DATA_DIR`` at the data directory whose Model Hub
+holds the connected provider when it is not the default.
 """
 from __future__ import annotations
 
@@ -243,3 +247,29 @@ def test_real_provider_stream_acceptance():
     assert resp["ok"] is True, resp
     assert resp["result"]["text"].strip()
     assert resp["result"]["chunk_count"] >= 1
+
+
+def test_tool_execute_unassembled_refuses_handler_unwired():
+    # build_host_handlers deliberately does not assemble
+    # tool.execute: even with both gates green it must refuse
+    # handler_unwired, never fake a tool surface.
+    assert "tool.execute" not in build_host_handlers()
+    d = _dispatcher(_FakeProvider())
+    assert _reason(d.handle(_frame(
+        "tool.execute", {"category": "read"}))) == "handler_unwired"
+
+
+def test_check_handlers_raising_gate_and_strict_verdict():
+    def boom(req):
+        raise RuntimeError("gate down secret-value")
+
+    d = _dispatcher(budget_checker=boom, approval_verifier=boom)
+    for kind in ("budget.check", "approval.check"):
+        resp = d.handle(_frame(kind, {}))
+        assert resp["ok"] is False
+        assert "secret-value" not in str(resp)
+    # Truthy non-True verdicts report False, never a fabricated yes.
+    d = _dispatcher(budget_checker=lambda req: "false",
+                    approval_verifier=lambda req: "false")
+    assert d.handle(_frame("budget.check", {}))["result"] == {"allowed": False}
+    assert d.handle(_frame("approval.check", {}))["result"] == {"approved": False}

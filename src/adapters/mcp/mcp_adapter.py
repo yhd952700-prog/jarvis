@@ -3,7 +3,7 @@ MCP (Model Context Protocol) Adapter for Jarvis AI OS
 Enables integration with external tools and resources via MCP servers.
 
 实现已从 `mcp` 原始 SDK 的 `stdio_client` + `ClientSession` 换成 **FastMCP**
-（fastmcp-slim 4.0.3，Apache-2.0）。对外方法签名、配置结构（`configs/mcp/servers.json`）
+（fastmcp-slim 4.1.2，Apache-2.0）。对外方法签名、配置结构（`configs/mcp/servers.json`）
 与策略约束保持不变，调用方无需改动。三类能力：
 
 1. ``transport="stdio"``：本地子进程，行为与旧实现一致（命令必须过白名单）；
