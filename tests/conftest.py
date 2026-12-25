@@ -5319,6 +5319,30 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _reasoning_chain_of_thought_ts_core(monkeypatch):
+    """Chain-of-thought reasoning judgement sole
+    authority is the TS core (dual290 A): inject
+    the explicit resident test transport so
+    reasoning-chain-of-thought tests judge
+    through
+    sidecar/src/reasoning-chain-of-thought-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own injection
+    points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.reasoning_chain_of_thought_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _reasoning_deductive_ts_core(monkeypatch):
     """Deductive reasoning judgement sole authority
     is the TS core (dual289 A): inject the explicit

@@ -4796,6 +4796,26 @@ begin
       '\Qualisys') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\OptiTrack\Motive') or
+    { 医学影像 DICOM 查看与分割软件数据根精确同拒
+      （第二百九十批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\RadiAnt（RadiAnt DICOM 查看器
+      设置与 PACS 节点）、%APPDATA%\MicroDicom
+      （MicroDicom 设置与影像缓存索引）、
+      %APPDATA%\ITK-SNAP（ITK-SNAP 分割预设
+      与工作区）与 %APPDATA%\NA-MIC（3D Slicer
+      扩展与模块配置）本身三面零覆盖——卸载
+      递归删连带删设置、节点、索引、预设与
+      配置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\RadiAnt') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MicroDicom') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ITK-SNAP') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NA-MIC') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7792,6 +7812,26 @@ begin
       '\Qualisys') or
     SameDir(Full, ExpandConstant('{commonappdata}') +
       '\OptiTrack\Motive') or
+    { 医学影像 DICOM 查看与分割软件数据根精确同拒
+      （第二百九十批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\RadiAnt（RadiAnt DICOM 查看器
+      设置与 PACS 节点）、%APPDATA%\MicroDicom
+      （MicroDicom 设置与影像缓存索引）、
+      %APPDATA%\ITK-SNAP（ITK-SNAP 分割预设
+      与工作区）与 %APPDATA%\NA-MIC（3D Slicer
+      扩展与模块配置）本身三面零覆盖——卸载
+      递归删连带删设置、节点、索引、预设与
+      配置，再无恢复。精确相等即危险；专用
+      子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\RadiAnt') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MicroDicom') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\ITK-SNAP') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\NA-MIC') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

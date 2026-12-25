@@ -2775,6 +2775,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R7\OptiTrack\Motive"
     StrCpy $R0 1
   ${EndIf}
+  ; 医学影像 DICOM 查看与分割软件数据根精确同拒
+  ; （第二百九十批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\RadiAnt（RadiAnt DICOM 查看器设置与
+  ; PACS 节点）、$R3\MicroDicom（MicroDicom
+  ; 设置与影像缓存索引）、$R3\ITK-SNAP
+  ; （ITK-SNAP 分割预设与工作区）与
+  ; $R3\NA-MIC（3D Slicer 扩展与模块配置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 设置、节点、索引、预设与配置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\RadiAnt"
+  ${OrIf} ${DIR} == "$R3\MicroDicom"
+  ${OrIf} ${DIR} == "$R3\ITK-SNAP"
+  ${OrIf} ${DIR} == "$R3\NA-MIC"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -6,6 +6,30 @@ self-correction, confidence scoring, and multiple reasoning strategies.
 The module provides a structured approach to deliberative thinking,
 where each reasoning step builds on previous ones and can be
 inspected, scored, and corrected.
+
+Judgement (confidence clamping, strategy/metadata
+picks, premise membership first-error, correction
+target gate, finalize default premise filtering
+and confidence picks with contradiction discount,
+contradiction severity, type-weighted
+auto-confidence, steps-by-type selection, trace
+premise numbering) sole authority is the TS core
+``sidecar/src/reasoning-chain-of-thought-judgement.ts``
+(IPC ``reasoning.chain_of_thought``, global_legacy
+envelope -- this module does not touch
+account/Space); the former Python judgement was
+deleted (dual-engine 290A). This module is a
+thin adapter probing only (list copy, dict
+membership, lower(), substring and overlap
+counts, equality, truthiness, formatting),
+typed facts cross IPC, content/premise/step-id
+text never crosses IPC and is refilled locally,
+and a core outage fails closed. Narrowing
+registered: validated premises containers are
+list/tuple and confidence values are exact
+int/float/bool (the annotated shapes; arbitrary
+iterables/numeric objects with evil hooks are
+refused, no production caller passes them).
 """
 from __future__ import annotations
 
@@ -140,6 +164,71 @@ class ChainOfThoughtResult:
         }
 
 
+def _judge(method: str, facts: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import (
+        reasoning_chain_of_thought_judgement as contract,
+    )
+
+    return contract.judge(
+        method, contract.GLOBAL_SPACE, facts)
+
+
+def _numeric_fact(value: Any) -> dict[str, Any]:
+    """Typed numeric fact; text never crosses IPC."""
+    if type(value) is bool:
+        return {"t": "bool", "v": value}
+    if type(value) is int:
+        return {"t": "int", "text": str(value)}
+    if type(value) is float:
+        if value != value:
+            return {"t": "nan"}
+        if value in (float("inf"), float("-inf")):
+            return {"t": "inf", "sign": 1 if value > 0 else -1}
+        return {"t": "float", "v": value}
+    if type(value) is complex:
+        return {"t": "complex",
+                "re": _numeric_fact(value.real),
+                "im": _numeric_fact(value.imag)}
+    return {"t": "other", "type_name": type(value).__name__}
+
+
+def _numeric_value(fact: dict[str, Any]) -> Any:
+    """Refill a TS numeric verdict locally."""
+    if fact["t"] == "complex":
+        return complex(_numeric_value(fact["re"]),
+                       _numeric_value(fact["im"]))
+    if fact["t"] == "bool":
+        return fact["v"]
+    if fact["t"] == "int":
+        return int(fact["text"])
+    if fact["t"] == "nan":
+        return float("nan")
+    if fact["t"] == "inf":
+        return float("inf") * fact["sign"]
+    return float(fact["v"])
+
+
+_NEGATION_PAIRS = [
+    ("is true", "is false"),
+    ("are true", "are false"),
+    ("is correct", "is incorrect"),
+    ("is right", "is wrong"),
+    ("is possible", "is impossible"),
+    ("can", "cannot"),
+    ("will", "will not"),
+    ("does", "does not"),
+    ("has", "does not have"),
+]
+
+_QUANTIFIER_PAIRS = [
+    ("all", "no"),
+    ("every", "none"),
+    ("always", "never"),
+    ("all", "some not"),
+    ("every", "not every"),
+]
+
+
 class ChainOfThought:
     """Chain-of-Thought reasoning engine.
 
@@ -229,13 +318,30 @@ class ChainOfThought:
             The created ReasoningStep.
         """
         self._validate_premises(premises)
+        # Probe only, in the old order: strategy
+        # truthiness; the pick is the TS core's.
+        probe_error: Exception | None = None
+        try:
+            truthy = bool(strategy)
+        except Exception as exc:
+            probe_error = exc
+            facts: dict[str, Any] = {
+                "strategy_probe": {"outcome": "error"}}
+        else:
+            facts = {"strategy_probe": {
+                "outcome": "value", "truthy": truthy}}
+        verdict = _judge("inference_strategy", facts)
+        if verdict.get("pick") == "raise_probe":
+            raise probe_error  # type: ignore[misc]
+        resolved = strategy if verdict["pick"] == "given" \
+            else self.strategy
         step = self._create_step(
             step_type=StepType.INFERENCE,
             content=content,
             premises=premises,
             confidence=confidence,
             justification=justification,
-            strategy=strategy or self.strategy,
+            strategy=resolved,
         )
         return step
 
@@ -289,7 +395,21 @@ class ChainOfThought:
         Returns:
             The correction ReasoningStep.
         """
-        if target_step_id not in self._step_index:
+        # Probe only: dict membership; the gate
+        # verdict is the TS core's.
+        probe_error: Exception | None = None
+        try:
+            present = target_step_id in self._step_index
+        except Exception as exc:
+            probe_error = exc
+            outcome = "error"
+        else:
+            outcome = "present" if present else "absent"
+        verdict = _judge(
+            "correction_target", {"outcome": outcome})
+        if verdict.get("pick") == "raise_probe":
+            raise probe_error  # type: ignore[misc]
+        if verdict.get("pick") == "raise_unknown":
             raise ValueError(f"Unknown step id: {target_step_id}")
 
         step = self._create_step(
@@ -328,25 +448,66 @@ class ChainOfThought:
         Returns:
             A ChainOfThoughtResult summarizing the full reasoning chain.
         """
+        # Probe only: correction equality per step
+        # when premises default; the filter pick
+        # is the TS core's.
         if premises is None:
-            premises = [s.step_id for s in self._steps
-                        if s.step_type != StepType.CORRECTION]
+            is_correction = [
+                not (s.step_type != StepType.CORRECTION)  # noqa: SIM202
+                for s in self._steps
+            ]
+            verdict = _judge("finalize_premises", {
+                "premises_is_none": True,
+                "is_correction": is_correction,
+            })
+            chosen = [self._steps[i].step_id
+                      for i in verdict["indices"]]
+        else:
+            _judge("finalize_premises", {
+                "premises_is_none": False,
+                "is_correction": [],
+            })
+            chosen = premises
 
+        step_confidence = confidence \
+            if confidence is not None else self._auto_confidence()
         final_step = self._create_step(
             step_type=StepType.FINAL_CONCLUSION,
             content=conclusion,
-            premises=premises,
-            confidence=confidence if confidence is not None else self._auto_confidence(),
+            premises=chosen,
+            confidence=step_confidence,
             justification=justification,
         )
 
         contradictions = self.detect_contradictions()
-        overall_conf = confidence if confidence is not None else self._auto_confidence()
-
-        # Reduce confidence if contradictions exist
-        if contradictions:
-            max_severity = max(c.severity for c in contradictions)
-            overall_conf = max(0.0, overall_conf * (1.0 - max_severity * 0.5))
+        if confidence is not None:
+            overall_facts: dict[str, Any] = {
+                "confidence_present": True,
+                "confidence": _numeric_fact(confidence),
+                "auto": None,
+            }
+        else:
+            overall_facts = {
+                "confidence_present": False,
+                "confidence": None,
+                "auto": _numeric_fact(self._auto_confidence()),
+            }
+        overall_facts["severities"] = [
+            c.severity for c in contradictions]
+        verdict = _judge("finalize_overall", overall_facts)
+        if verdict.get("pick") == "raise_overflow":
+            raise OverflowError(
+                "int too large to convert to float")
+        if verdict.get("pick") == "raise_confidence_arith":
+            raise TypeError(
+                "can't multiply sequence by non-int of "
+                "type 'float'"
+                if verdict["type_name"] in (
+                    "str", "list", "tuple", "bytes",
+                    "bytearray")
+                else "unsupported operand type(s) for *: "
+                f"'{verdict['type_name']}' and 'float'")
+        overall_conf = _numeric_value(verdict["value"])
 
         duration = (time.time() - self._start_time) * 1000
 
@@ -374,79 +535,95 @@ class ChainOfThought:
         Returns:
             List of detected Contradiction objects.
         """
-        contradictions: List[Contradiction] = []
-        contents = [(s.step_id, s.content.lower()) for s in self._steps
-                    if s.step_type in (StepType.PREMISE, StepType.INFERENCE,
-                                       StepType.SUB_CONCLUSION)]
+        # Probe only, in the old order: step-type
+        # membership, then lower() per included
+        # step. Severity verdicts are the TS
+        # core's; content text stays local.
+        contents: list[tuple[str, str]] = []
+        probe_error: Exception | None = None
+        try:
+            for s in self._steps:
+                if s.step_type in (StepType.PREMISE,
+                                   StepType.INFERENCE,
+                                   StepType.SUB_CONCLUSION):
+                    lowered = s.content.lower()
+                    if type(lowered) is not str:
+                        raise TypeError(
+                            "step content must lower to str")
+                    contents.append((s.step_id, lowered))
+        except Exception as exc:
+            probe_error = exc
+        if probe_error is not None:
+            verdict = _judge("detect_contradictions", {
+                "probe_error": True,
+                "contents_count": 0,
+                "pairs": [],
+            })
+            if verdict.get("pick") == "raise_probe":
+                raise probe_error
+            raise probe_error
 
-        for i, (id_a, content_a) in enumerate(contents):
-            for id_b, content_b in contents[i + 1:]:
-                severity = self._contradiction_severity(content_a, content_b)
-                if severity > 0:
-                    contradictions.append(Contradiction(
-                        step_a_id=id_a,
-                        step_b_id=id_b,
-                        description="Potential contradiction detected",
-                        severity=severity,
-                    ))
-
-        return contradictions
-
-    def _contradiction_severity(self, text_a: str, text_b: str) -> float:
-        """Heuristic contradiction severity score between two texts.
-
-        Returns a value between 0.0 (no contradiction) and 1.0 (strong
-        contradiction).
-        """
-        severity = 0.0
-
-        # Direct negation patterns
-        negation_pairs = [
-            ("is true", "is false"),
-            ("are true", "are false"),
-            ("is correct", "is incorrect"),
-            ("is right", "is wrong"),
-            ("is possible", "is impossible"),
-            ("can", "cannot"),
-            ("will", "will not"),
-            ("does", "does not"),
-            ("has", "does not have"),
+        pairs: list[dict[str, Any]] = []
+        for i in range(len(contents)):
+            for j in range(i + 1, len(contents)):
+                text_a = contents[i][1]
+                text_b = contents[j][1]
+                negation = []
+                for pos, neg in _NEGATION_PAIRS:
+                    pos_a = pos in text_a
+                    neg_b = neg in text_b
+                    neg_a = neg in text_a
+                    pos_b = pos in text_b
+                    overlap_ab = None
+                    if pos_a and neg_b:
+                        words_a = set(
+                            text_a.replace(pos, "").split())
+                        words_b = set(
+                            text_b.replace(neg, "").split())
+                        overlap_ab = len(words_a & words_b) >= 2
+                    overlap_ba = None
+                    if neg_a and pos_b:
+                        words_a = set(
+                            text_a.replace(neg, "").split())
+                        words_b = set(
+                            text_b.replace(pos, "").split())
+                        overlap_ba = len(words_a & words_b) >= 2
+                    negation.append({
+                        "pos_a": pos_a,
+                        "neg_b": neg_b,
+                        "neg_a": neg_a,
+                        "pos_b": pos_b,
+                        "overlap_ab": overlap_ab,
+                        "overlap_ba": overlap_ba,
+                    })
+                quantifier = []
+                for q1, q2 in _QUANTIFIER_PAIRS:
+                    quantifier.append({
+                        "q1_a": q1 in text_a,
+                        "q2_b": q2 in text_b,
+                        "q2_a": q2 in text_a,
+                        "q1_b": q1 in text_b,
+                    })
+                pairs.append({
+                    "a": i,
+                    "b": j,
+                    "negation": negation,
+                    "quantifier": quantifier,
+                })
+        verdict = _judge("detect_contradictions", {
+            "probe_error": False,
+            "contents_count": len(contents),
+            "pairs": pairs,
+        })
+        return [
+            Contradiction(
+                step_a_id=contents[item["a"]][0],
+                step_b_id=contents[item["b"]][0],
+                description="Potential contradiction detected",
+                severity=item["severity"],
+            )
+            for item in verdict["contradictions"]
         ]
-
-        for pos, neg in negation_pairs:
-            # Check if one text asserts and the other denies the same thing
-            # This is a simplified heuristic
-            if pos in text_a and neg in text_b:
-                # Check for shared content around the negation
-                words_a = set(text_a.replace(pos, "").split())
-                words_b = set(text_b.replace(neg, "").split())
-                overlap = words_a & words_b
-                if len(overlap) >= 2:
-                    severity = max(severity, 0.8)
-            if neg in text_a and pos in text_b:
-                words_a = set(text_a.replace(neg, "").split())
-                words_b = set(text_b.replace(pos, "").split())
-                overlap = words_a & words_b
-                if len(overlap) >= 2:
-                    severity = max(severity, 0.8)
-
-        # Mutually exclusive quantitative claims
-        # "all X" vs "no X" vs "some X"
-        quantifier_pairs = [
-            ("all", "no"),
-            ("every", "none"),
-            ("always", "never"),
-            ("all", "some not"),
-            ("every", "not every"),
-        ]
-
-        for q1, q2 in quantifier_pairs:
-            if q1 in text_a and q2 in text_b:
-                severity = max(severity, 0.5)
-            if q2 in text_a and q1 in text_b:
-                severity = max(severity, 0.5)
-
-        return severity
 
     # ------------------------------------------------------------------
     # Queries
@@ -468,7 +645,12 @@ class ChainOfThought:
 
     def steps_by_type(self, step_type: StepType) -> List[ReasoningStep]:
         """Get all steps of a given type."""
-        return [s for s in self._steps if s.step_type == step_type]
+        # Probe only: equality per step; the
+        # selection is the TS core's.
+        matches = [s.step_type == step_type for s in self._steps]
+        verdict = _judge(
+            "steps_by_type", {"matches": matches})
+        return [self._steps[i] for i in verdict["indices"]]
 
     def trace(self) -> str:
         """Generate a human-readable reasoning trace.
@@ -476,21 +658,66 @@ class ChainOfThought:
         Returns:
             A formatted string showing the full reasoning chain.
         """
+        # Probe only, in the old order per step:
+        # formatting, premises truthiness and
+        # premise equality search (stopping at
+        # the first match), justification
+        # truthiness. Line inclusion and premise
+        # numbering are the TS core's.
+        heads: list[str] = []
+        justifications: list[Any] = []
+        step_facts: list[dict[str, Any]] = []
+        probe_error: Exception | None = None
+        try:
+            for i, step in enumerate(self._steps, 1):
+                prefix = f"[{i}] ({step.step_type.value})"
+                conf = f"[conf={step.confidence:.2f}]"
+                heads.append(f"{prefix} {conf} {step.content}")
+                premises_truthy = bool(step.premises)
+                premise_matches: list[list[bool]] = []
+                if premises_truthy:
+                    for pid in step.premises:
+                        matches = []
+                        for s in self._steps:
+                            matched = s.step_id == pid
+                            matches.append(matched)
+                            if matched:
+                                break
+                        premise_matches.append(matches)
+                justification_truthy = bool(step.justification)
+                justifications.append(step.justification)
+                step_facts.append({
+                    "premises_truthy": premises_truthy,
+                    "justification_truthy": justification_truthy,
+                    "premise_matches": premise_matches,
+                })
+        except Exception as exc:
+            probe_error = exc
+        if probe_error is not None:
+            verdict = _judge("trace_plan", {
+                "probe_error": True,
+                "steps": [],
+            })
+            if verdict.get("pick") == "raise_probe":
+                raise probe_error
+            raise probe_error
+        verdict = _judge("trace_plan", {
+            "probe_error": False,
+            "steps": step_facts,
+        })
         lines = []
-        for i, step in enumerate(self._steps, 1):
-            prefix = f"[{i}] ({step.step_type.value})"
-            conf = f"[conf={step.confidence:.2f}]"
-            lines.append(f"{prefix} {conf} {step.content}")
-            if step.premises:
-                premise_nums = []
-                for pid in step.premises:
-                    for j, s in enumerate(self._steps, 1):
-                        if s.step_id == pid:
-                            premise_nums.append(str(j))
-                            break
-                lines.append(f"     ↳ based on steps: {', '.join(premise_nums)}")
-            if step.justification:
-                lines.append(f"     ↳ reason: {step.justification}")
+        for head, justification, plan in zip(
+                heads, justifications, verdict["steps"],
+                strict=True):
+            lines.append(head)
+            if plan["include_premises"]:
+                premise_nums = [
+                    str(n) for n in plan["premise_numbers"]]
+                lines.append(
+                    f"     ↳ based on steps: "
+                    f"{', '.join(premise_nums)}")
+            if plan["include_justification"]:
+                lines.append(f"     ↳ reason: {justification}")
         return "\n".join(lines)
 
     # ------------------------------------------------------------------
@@ -509,15 +736,94 @@ class ChainOfThought:
     ) -> ReasoningStep:
         """Create and register a new reasoning step."""
         step_id = f"cot_{uuid.uuid4().hex[:8]}"
+        # Probe only, in the old order, stopping
+        # at the first potential refusal: list
+        # copy, confidence shape, strategy
+        # truthiness, metadata truthiness. The
+        # clamp and picks are the TS core's.
+        placeholder = {"outcome": "error"}
+        errors: dict[str, Exception] = {}
+        pending: Exception | None = None
+        try:
+            premises_copy = list(premises)
+        except Exception as exc:
+            errors["list"] = exc
+            verdict = _judge("create_step", {
+                "list_outcome": "error",
+                "confidence": _numeric_fact(confidence),
+                "strategy_probe": placeholder,
+                "metadata_probe": placeholder,
+            })
+            pending = errors[verdict["probe"]] \
+                if verdict.get("pick") == "raise_probe" else exc
+        if pending is not None:
+            raise pending
+        confidence_fact = _numeric_fact(confidence)
+        if confidence_fact["t"] in ("other", "complex"):
+            verdict = _judge("create_step", {
+                "list_outcome": "value",
+                "confidence": confidence_fact,
+                "strategy_probe": placeholder,
+                "metadata_probe": placeholder,
+            })
+            if verdict.get("pick") == "raise_confidence":
+                raise TypeError(
+                    "'<' not supported between instances of "
+                    f"'{verdict['type_name']}' and 'float'")
+            raise TypeError("confidence must be numeric")
+        pending = None
+        try:
+            strategy_truthy = bool(strategy)
+        except Exception as exc:
+            errors["strategy"] = exc
+            verdict = _judge("create_step", {
+                "list_outcome": "value",
+                "confidence": confidence_fact,
+                "strategy_probe": placeholder,
+                "metadata_probe": placeholder,
+            })
+            pending = errors[verdict["probe"]] \
+                if verdict.get("pick") == "raise_probe" else exc
+        if pending is not None:
+            raise pending
+        pending = None
+        try:
+            metadata_truthy = bool(metadata)
+        except Exception as exc:
+            errors["metadata"] = exc
+            verdict = _judge("create_step", {
+                "list_outcome": "value",
+                "confidence": confidence_fact,
+                "strategy_probe": {
+                    "outcome": "value",
+                    "truthy": strategy_truthy,
+                },
+                "metadata_probe": placeholder,
+            })
+            pending = errors[verdict["probe"]] \
+                if verdict.get("pick") == "raise_probe" else exc
+        if pending is not None:
+            raise pending
+        verdict = _judge("create_step", {
+            "list_outcome": "value",
+            "confidence": confidence_fact,
+            "strategy_probe": {
+                "outcome": "value", "truthy": strategy_truthy},
+            "metadata_probe": {
+                "outcome": "value", "truthy": metadata_truthy},
+        })
         step = ReasoningStep(
             step_id=step_id,
             step_type=step_type,
             content=content,
-            premises=list(premises),
-            confidence=max(0.0, min(1.0, confidence)),
+            premises=premises_copy,
+            confidence=float(verdict["confidence"]),
             justification=justification,
-            strategy=strategy or self.strategy,
-            metadata=metadata or {},
+            strategy=strategy
+            if verdict["strategy_pick"] == "given"
+            else self.strategy,
+            metadata=metadata
+            if verdict["metadata_pick"] == "given" else {},
         )
         self._steps.append(step)
         self._step_index[step_id] = step
@@ -525,9 +831,33 @@ class ChainOfThought:
 
     def _validate_premises(self, premise_ids: List[str]) -> None:
         """Validate that all premise IDs exist in the chain."""
+        # Probe only, in the old order, stopping
+        # at the first absent id or probe error;
+        # the first-error verdict is the TS
+        # core's. Narrowing: list/tuple only.
+        if type(premise_ids) not in (list, tuple):
+            raise TypeError(
+                "premises must be a list or tuple")
+        membership: list[bool] = []
+        probe_error: Exception | None = None
         for pid in premise_ids:
-            if pid not in self._step_index:
-                raise ValueError(f"Unknown premise step id: {pid}")
+            try:
+                present = pid in self._step_index
+            except Exception as exc:
+                probe_error = exc
+                break
+            membership.append(present)
+            if not present:
+                break
+        verdict = _judge("validate_premises", {
+            "membership": membership,
+            "probe_error": probe_error is not None,
+        })
+        if verdict.get("pick") == "raise_probe":
+            raise probe_error  # type: ignore[misc]
+        if verdict.get("pick") == "raise_at":
+            pid = premise_ids[verdict["index"]]
+            raise ValueError(f"Unknown premise step id: {pid}")
 
     def _auto_confidence(self) -> float:
         """Compute automatic overall confidence from step confidences.
@@ -535,26 +865,40 @@ class ChainOfThought:
         Uses a weighted product: multiply confidences along the chain,
         weighted by step type importance.
         """
-        if not self._steps:
-            return 0.0
-
-        type_weights = {
-            StepType.PREMISE: 1.0,
-            StepType.INFERENCE: 1.0,
-            StepType.SUB_CONCLUSION: 1.0,
-            StepType.CORRECTION: 0.5,  # corrections carry less weight
-            StepType.FINAL_CONCLUSION: 1.0,
-        }
-
-        total_weight = 0.0
-        weighted_sum = 0.0
-
-        for step in self._steps:
-            weight = type_weights.get(step.step_type, 1.0)
-            weighted_sum += step.confidence * weight
-            total_weight += weight
-
-        if total_weight == 0:
-            return 0.0
-
-        return weighted_sum / total_weight
+        # Probe only: step-type tag/hashability
+        # and confidence shape per step; the
+        # weighted average is the TS core's.
+        step_facts: list[dict[str, Any]] = []
+        errors: dict[int, Exception] = {}
+        for index, step in enumerate(self._steps):
+            type_tag = step.step_type.value \
+                if isinstance(step.step_type, StepType) else "other"
+            try:
+                hash(step.step_type)
+            except Exception as exc:
+                errors[index] = exc
+                type_error = True
+            else:
+                type_error = False
+            step_facts.append({
+                "type_tag": type_tag,
+                "type_probe_error": type_error,
+                "confidence": _numeric_fact(step.confidence),
+            })
+        verdict = _judge(
+            "auto_confidence", {"steps": step_facts})
+        if verdict.get("pick") == "raise_probe":
+            raise errors[verdict["index"]]
+        if verdict.get("pick") == "raise_overflow":
+            raise OverflowError(
+                "int too large to convert to float")
+        if verdict.get("pick") == "raise_confidence_arith":
+            raise TypeError(
+                "can't multiply sequence by non-int of "
+                "type 'float'"
+                if verdict["type_name"] in (
+                    "str", "list", "tuple", "bytes",
+                    "bytearray")
+                else "unsupported operand type(s) for *: "
+                f"'{verdict['type_name']}' and 'float'")
+        return _numeric_value(verdict["value"])

@@ -743,7 +743,7 @@ def test_fe7_create_names_and_voice_island():
                  "voiceMicDesk", "voiceMicPh", "voiceBarDesk",
                  "voiceBarPh", "recStartedAt", "elapsedSec",
                  "MediaRecorder", "getUserMedia", "voiceTranscribe",
-                 "演示模式：语音未连接后端。"):
+                 "语音未连接后端，连接后才能用语音输入。"):
         assert term in author, term
     # Counts only fall against the batch-6 merged baseline
     # (innerHTML 28 / data-act 30 / listener 36 / !important 9).

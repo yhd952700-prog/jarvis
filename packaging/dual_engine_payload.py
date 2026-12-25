@@ -1026,6 +1026,7 @@ _REGISTERED_COMPONENTS = {
     ('rakazo-computer-status-judgement', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-computer-status-judgement'),
     ('paperclip-skill-library-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-skill-library-judgement'),
     ('paperclip-phishing-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-phishing-judgement'),
+    ('paperclip-reasoning-chain-of-thought-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-reasoning-chain-of-thought-judgement'),
     ('paperclip-reasoning-deductive-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-reasoning-deductive-judgement'),
     ('paperclip-image-format-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-image-format-judgement'),
     ('paperclip-desktop-firewall-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-desktop-firewall-judgement'),

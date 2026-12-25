@@ -5069,6 +5069,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated chain-of-thought reasoning verdict)",
+      "jarvis_path": "src/dual_engine/reasoning_chain_of_thought_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/reasoning_chain_of_thought_judgement.py",
+        "sidecar/src/reasoning-chain-of-thought-judgement.ts",
+        "src/ai/reasoning/chain_of_thought.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 290th batch A (2026-12-24): chain-of-thought reasoning verdicts (confidence clamping, strategy/metadata picks, premise membership first-error, correction target gate, finalize default premise filtering and confidence picks with contradiction discount, contradiction severity, type-weighted auto-confidence, steps-by-type selection, trace premise numbering) moved to TS sole authority (IPC reasoning.chain_of_thought, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes only, typed facts only in IPC, content/premise/step-id text refilled locally; 80000-case differential parity vs deleted Python, 0 mismatches.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/reasoning-chain-of-thought-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/reasoning/chain_of_thought.py"
+      ],
+      "wiring_status": "wired default on: chain-of-thought reasoning judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated deductive reasoning verdict)",
       "jarvis_path": "src/dual_engine/reasoning_deductive_judgement.py",
       "jarvis_paths": [

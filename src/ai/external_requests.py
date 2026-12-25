@@ -382,11 +382,11 @@ _CUR_NORM = {"$": "USD", "US$": "USD", "€": "EUR", "£": "GBP",
              "¥": "CNY", "RMB": "CNY"}
 _TARGET_EXPLICIT_RE = re.compile(
     r"(?:target\s+price|target|our\s+price|price\s+of|at)\b"
-    r"[^0-9$€£¥]{0,24}?(?:" + _CUR + r"\s*)?" + _AMOUNT +
-    r"(?:\s*" + _CUR + r")?", re.IGNORECASE)
+    r"[^0-9$€£¥]{0,24}?(?:" + _CUR + r"\s*)?" + _AMOUNT
+    + r"(?:\s*" + _CUR + r")?", re.IGNORECASE)
 _TARGET_ANY_USD_RE = re.compile(
-    r"(?:USD|US\$|\$)\s*" + _AMOUNT + r"|" + _AMOUNT +
-    r"\s*(?:USD|US\$)", re.IGNORECASE)
+    r"(?:USD|US\$|\$)\s*" + _AMOUNT + r"|" + _AMOUNT
+    + r"\s*(?:USD|US\$)", re.IGNORECASE)
 
 
 def _parse_target(text: str):

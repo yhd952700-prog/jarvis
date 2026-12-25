@@ -121,7 +121,8 @@ export interface IslandInquiryItem {
   belowFloor: boolean; lineLabel: string;
 }
 export interface IslandInquiry {
-  err: string; configured: boolean; summaryLabel: string;
+  err: string; configured: boolean; noSpace?: boolean;
+  summaryLabel: string;
   items: IslandInquiryItem[];
 }
 export interface TaskSnapshot {
@@ -270,7 +271,7 @@ function MarketSection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
     : (market.candidates.find((c) => c.available) || market.candidates[0] || { id: "" }).id;
   const selectedCandidate = market.candidates.find((c) => c.id === selected);
   return (
-    <div className="card" style={{ marginBottom: 12 }}>
+    <div className="card jc-card-mb">
       <div className="k">任务市场</div>
       {market.err ? (
         <div className="work-row">
@@ -381,17 +382,25 @@ function InquirySection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBrid
     }
   }
   return (
-    <div className="card" style={{ marginBottom: 12 }}>
+    <div className="card jc-card-mb">
       <div className="k">外部请求</div>
       {inquiry.err ? (
         <div className="work-row">
           <div>外部请求读取失败<small>{inquiry.err}</small></div>
+        </div>
+      ) : inquiry.noSpace ? (
+        <div className="work-row">
+          <div>先选择一个空间
+            <small>外部请求按空间隔离，先在左栏选具体空间再登记，不显示假数据。</small>
+          </div>
+          <span className="set-tag">未选空间</span>
         </div>
       ) : !inquiry.configured ? (
         <div className="work-row">
           <div>尚未配置目录
             <small>先为当前空间配置目录与定价，粘贴的请求才能匹配出草稿。</small>
           </div>
+          <span className="set-tag">未配置</span>
         </div>
       ) : (
         <>
@@ -1017,7 +1026,7 @@ function WorkflowGraphSection({ snap, bridge }: {
   }
 
   return (
-    <div className="card" style={{ marginTop: "var(--sp-3)" }}
+    <div className="card jc-card-mt"
       data-workflow-graph-entry="1">
       <div className="k">流程图编辑</div>
       {!wfCache.open ? (
@@ -1032,8 +1041,7 @@ function WorkflowGraphSection({ snap, bridge }: {
           </button>
         </div>
       ) : (<>
-        <div className="work-form" role="group" aria-label="流程图编辑"
-          style={{ flexWrap: "wrap" }}>
+        <div className="work-form jc-wrap-flex" role="group" aria-label="流程图编辑">
           <FormSelect aria-label="选择流程定义" value={wfCache.selectedId}
             onValueChange={pickDefinition}>
             {(data?.definitions || []).map((d) => (
@@ -1137,8 +1145,8 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       </>
       )}
       {snap.detail && (
-        <div className="card task-detail" role="region"
-          aria-label="任务详情" style={{ marginTop: "var(--sp-3)" }}>
+        <div className="card task-detail jc-card-mt" role="region"
+          aria-label="任务详情">
           <div className="jc-card-head">
             <div className="k jc-grow">任务详情</div>
             {bridge.onCloseDetail && (
@@ -1191,7 +1199,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
         </div>
       )}
       {snap.live && (snap.recoveryRuns.length || snap.recoveryErr) ? (
-        <div className="card" style={{ marginTop: "var(--sp-3)" }}>
+        <div className="card jc-card-mt">
           <div className="k">流程运行恢复</div>
           {snap.recoveryErr ? (
             <div className="work-row">

@@ -7097,7 +7097,13 @@ const e = {
   结论证据未接通或无权读取: "Conclusion evidence not connected or no permission to read",
   "后端没有结论证据接口，或当前 Space 不是成员无权读取（404）。这不是查不到，结论先按未核实看待。": 'The backend has no conclusion-evidence endpoint, or you are not a member of the current Space and cannot read it (404). This is not "not found"; treat the conclusion as unverified for now.',
   "没有找到员工，先创建员工或换个名字": "No employee found; create an employee first or try another name",
-  还没有共享话题: "No shared topics yet"
+  还没有共享话题: "No shared topics yet",
+  先选择一个空间: "Select a space first",
+  "后端没有结论证据接口，或当前空间不是成员无权读取（404）。这不是查不到，结论先按未核实看待。": 'The backend has no evidence API, or the current space is not a member and cannot read it (404). This is not "not found"; treat the conclusion as unverified for now.',
+  "外部请求按空间隔离，先在左栏选具体空间再登记，不显示假数据。": "External requests are isolated by space. Select a specific space on the left before registering; no fake data is shown.",
+  未选择空间: "No space selected",
+  未选空间: "No space",
+  "结论证据按空间隔离，先选择当前空间再看；未选时不发请求、不显示假证据。": "Evidence is isolated by space. Select the current space first; no request is sent and no fake evidence is shown before that."
 }, t = e;
 export {
   t as dict

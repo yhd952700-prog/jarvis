@@ -3129,10 +3129,74 @@ class SidecarSupervisor:
         its reaper beside a superseding actor.
         BaseException propagates without landing
         the clean truth.
+
+        Held-candidate confirm (290B): that confirm
+        still judged the fresh child alone -- first
+        read and confirm read back to back --
+        without ever judging the held registry
+        candidates around it, so a live setsid
+        descendant registering in the fresh child's
+        captured set while a later held candidate
+        was being judged by the surrounding landing
+        landed after the fence's confirm had
+        answered dead and before the STOPPED
+        landing; on the latched face the fresh
+        child stands in no registry at all, so the
+        descendant stood alive owned by nobody
+        under the STOPPED truth (the 263B-289B held
+        shape). Audit of the same ring: the
+        containment stand (253B), stop prune
+        (258B) and status orphaned list (261B) are
+        separate surfaces with their own
+        candidates, not this fence. The fence
+        therefore takes the first verdict on the
+        fresh child and every held registry
+        candidate before confirming any clean one,
+        and the confirm re-judges every clean held
+        candidate with the fresh child last, on the
+        same terms: a proven live late descendant
+        refuses the clean landing for the caller's
+        survivor landing without signalling
+        anything here and without touching the
+        serving child (the serving slot never
+        enters the fence set), standing held
+        candidates stay registered in registry
+        order for their own reap / prune and never
+        wedge the fence, a failed confirm verdict
+        is doubt and refuses clean on the 176B
+        terms until it heals, and a dead or
+        reused-pid late entry doubts nothing, so no
+        fence wedges once the tree is truly dead.
+        Registry order is preserved, the generation
+        / latch / stop fence re-check still lands
+        last, and a BaseException propagates with
+        the registry untouched.
         """
-        if (self._survivor_standing(child)
-                or self._survivor_standing(child)):
+        with self._lock:
+            serving = self._child
+            held = list(self._survivors)
+        candidates = [child, *(
+            candidate for candidate in held
+            if candidate is not child
+            and candidate is not serving)]
+        clean = []
+        child_standing = False
+        for candidate in candidates:
+            if self._survivor_standing(candidate):
+                if candidate is child:
+                    child_standing = True
+            else:
+                clean.append(candidate)
+        if child_standing:
             return False
+        for candidate in (
+                *(candidate for candidate in clean
+                  if candidate is not child),
+                *(candidate for candidate in clean
+                  if candidate is child)):
+            if self._survivor_standing(candidate) \
+                    and candidate is child:
+                return False
         with self._lock:
             if generation != self._generation:
                 return False

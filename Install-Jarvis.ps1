@@ -2860,7 +2860,25 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kinovea" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Vicon" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Qualisys" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "OptiTrack\Motive" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "OptiTrack\Motive" }),
+  # 医学影像 DICOM 查看与分割软件数据根精确同拒
+  # （第二百九十批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：289C 拒动作捕捉
+  # 与运动分析软件数据根，但医学影像 DICOM
+  # 查看与分割软件数据根 %APPDATA%\RadiAnt
+  # （RadiAnt DICOM 查看器设置与 PACS 节点）、
+  # %APPDATA%\MicroDicom（MicroDicom 设置与
+  # 影像缓存索引）、%APPDATA%\ITK-SNAP
+  # （ITK-SNAP 分割预设与工作区）与
+  # %APPDATA%\NA-MIC（3D Slicer 扩展与模块
+  # 配置）本身三面零覆盖——选作程序/数据/备份
+  # 目录，卸载递归删连带删设置、节点、索引、
+  # 预设与配置，再无恢复。精确相等即拒；专用
+  # 子目录（RadiAnt\JarvisData）与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RadiAnt" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MicroDicom" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ITK-SNAP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NA-MIC" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5768,7 +5786,25 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Kinovea" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Vicon" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Qualisys" }),
-    $(if ($env:ProgramData) { Join-Path $env:ProgramData "OptiTrack\Motive" })
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "OptiTrack\Motive" }),
+  # 医学影像 DICOM 查看与分割软件数据根精确同拒
+  # （第二百九十批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：289C 拒动作捕捉
+  # 与运动分析软件数据根，但医学影像 DICOM
+  # 查看与分割软件数据根 %APPDATA%\RadiAnt
+  # （RadiAnt DICOM 查看器设置与 PACS 节点）、
+  # %APPDATA%\MicroDicom（MicroDicom 设置与
+  # 影像缓存索引）、%APPDATA%\ITK-SNAP
+  # （ITK-SNAP 分割预设与工作区）与
+  # %APPDATA%\NA-MIC（3D Slicer 扩展与模块
+  # 配置）本身三面零覆盖——选作程序/数据/备份
+  # 目录，卸载递归删连带删设置、节点、索引、
+  # 预设与配置，再无恢复。精确相等即拒；专用
+  # 子目录（RadiAnt\JarvisData）与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "RadiAnt" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MicroDicom" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ITK-SNAP" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "NA-MIC" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

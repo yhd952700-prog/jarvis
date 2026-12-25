@@ -49,7 +49,7 @@ def test_voice_result_backfills_input_and_errors_honest():
     # 等强重定向（清理版入口）：语音现行真录音链——演示未连接、
     # 不支持录音、麦克风权限、没听清、转写失败全部诚实明示；
     # 转写结果回填输入框（保留已有文字）不自动发送。
-    assert 'if(!live()){toast("演示模式：语音未连接后端。");return}' in SRC
+    assert 'if(!live()){toast("语音未连接后端，连接后才能用语音输入。");return}' in SRC
     assert "这台设备不支持录音，语音未接通。" in SRC
     assert "navigator.mediaDevices.getUserMedia({audio:true})" in SRC
     assert "JarvisAdapter.voiceTranscribe(blob).then(function(r){" in SRC

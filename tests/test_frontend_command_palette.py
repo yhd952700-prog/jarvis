@@ -85,7 +85,10 @@ def test_counts_and_bundle_invariants():
     assert AUTHOR.count("data-act") == 0
     assert AUTHOR.count("!important") == 4
     assert AUTHOR.count("addEventListener") == 2  # on() + dark mq/visibility/storage (integration fe-suggest-c/d); palette adds 0
-    assert HTML.count("MutationObserver") == 4  # ci-g exact lock (dnd-kit + Living3D/host); palette adds 0
+    # ci-cu exact lock 5: dnd-kit/focus-scope bundle mentions +
+    # state-island pwaBanner class observer (beauty8 dual-banner
+    # stacking, disconnects on cleanup); palette adds 0.
+    assert HTML.count("MutationObserver") == 5
     # Dual entry byte-identical (sync-workbench.py contract).
     twin = (ROOT / "ui2-workbench/index.html").read_bytes()
     assert twin == (ROOT / "ui2-clean/index.html").read_bytes()

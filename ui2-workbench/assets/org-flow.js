@@ -12585,7 +12585,7 @@ const yC = {
 .jarvis-org-flow .react-flow__edge-path{stroke:var(--border-strong);stroke-width:2}
 .jarvis-org-flow .react-flow__node{font:inherit}
 .jarvis-org-flow .react-flow__controls{box-shadow:var(--shadow-card);border:1px solid var(--line);border-radius:var(--rd-12);overflow:hidden;background:var(--panel)}
-.jarvis-org-flow .react-flow__controls-button{background:var(--panel);color:var(--ink2);border-bottom:1px solid var(--line);fill:var(--ink2);width:32px;height:32px}
+.jarvis-org-flow .react-flow__controls-button{background:var(--panel);color:var(--ink2);border-bottom:1px solid var(--line);fill:var(--ink2);width:44px;height:44px}
 .jarvis-org-flow .react-flow__controls-button:hover{background:var(--surface-hover);color:var(--ink);fill:var(--ink)}
 .jarvis-org-flow .react-flow__controls-button:last-child{border-bottom:none}
 .jarvis-org-flow .react-flow__attribution{background:transparent;color:var(--ink3);font-size:10px;padding:2px 6px;border:none}

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c5ca2dadfb9c1643a2503c31d03b7734`, 204536 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `23cb383293412942f36ea719b3d38f82`, 205146 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/reasoning-chain-of-thought-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC reasoning.chain_of_thought
+  under the global_legacy envelope (payload space_id/
+  reasoning_space_id cross-space claim
+  refused); JARVIS reasoning-chain-of-thought-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/reasoning-deductive-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5713,7 +5725,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e6b0d08ea70995967f68cc54e90975c1`, 518845 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `aa51c28a72059495a43d2665bcf7a0de`, 520644 bytes, verbatim)
 
 ````json
 {
@@ -10784,6 +10796,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated chain-of-thought reasoning verdict)",
+      "jarvis_path": "src/dual_engine/reasoning_chain_of_thought_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/reasoning_chain_of_thought_judgement.py",
+        "sidecar/src/reasoning-chain-of-thought-judgement.ts",
+        "src/ai/reasoning/chain_of_thought.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 290th batch A (2026-12-24): chain-of-thought reasoning verdicts (confidence clamping, strategy/metadata picks, premise membership first-error, correction target gate, finalize default premise filtering and confidence picks with contradiction discount, contradiction severity, type-weighted auto-confidence, steps-by-type selection, trace premise numbering) moved to TS sole authority (IPC reasoning.chain_of_thought, global_legacy envelope, payload Space claim refused); Python judgement deleted, adapter probes only, typed facts only in IPC, content/premise/step-id text refilled locally; 80000-case differential parity vs deleted Python, 0 mismatches.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/reasoning-chain-of-thought-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/reasoning/chain_of_thought.py"
+      ],
+      "wiring_status": "wired default on: chain-of-thought reasoning judgement"
     },
     {
       "dependencies_introduced": [],

@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/ai/reasoning/chain_of_thought.py Python judgement deleted (confidence clamping, strategy/metadata picks, premise membership first-error, correction target gate, finalize default premise filtering and confidence picks with contradiction discount, contradiction severity, type-weighted auto-confidence, steps-by-type selection, trace premise numbering); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-reasoning-chain-of-thought-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS chain-of-thought reasoning judgement preserved (list-copy/membership/lower/substring-overlap/equality/truthiness/formatting probes, content/premise/step-id text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/reasoning-chain-of-thought-judgement.ts (IPC reasoning.chain_of_thought; Python adapter src/dual_engine/reasoning_chain_of_thought_judgement.py + src/ai/reasoning/chain_of_thought.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-reasoning-chain-of-thought-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/reasoning/deductive.py Python judgement deleted (forward-chaining closure known set/rule order/already-known skip/premise-subset firing/firing order/confidence-justification picks, reason provider-generate vs no-provider fallback branch); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

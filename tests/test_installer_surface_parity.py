@@ -22231,3 +22231,108 @@ def test_motion_capture_movement_analysis_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，动作捕捉与运动"
         "分析软件数据根数据目录被绕过")
+
+
+
+def test_medical_imaging_dicom_viewer_data_roots_rejected() -> None:
+    """290C: medical imaging DICOM viewer/segmentation roots.
+
+    %APPDATA%\\RadiAnt (RadiAnt DICOM viewer settings
+    and PACS nodes), %APPDATA%\\MicroDicom (MicroDicom
+    settings and image cache index), %APPDATA%\\ITK-SNAP
+    (ITK-SNAP segmentation presets and workspaces) and
+    %APPDATA%\\NA-MIC (3D Slicer extension and module
+    configuration) are in no exact set on any face.
+    Chosen as program, data or backup dir, recursive
+    deletion removes settings, nodes, indexes, presets
+    and configuration, with no recovery. Reject exactly
+    on all faces; dedicated subdirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百九十批 C" in text, (
+            f"{face} 医学影像 DICOM 查看与分割软件数据根"
+            "处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\roaming\\radiant",
+        "c:\\users\\u\\appdata\\roaming\\microdicom",
+        "c:\\users\\u\\appdata\\roaming\\itk-snap",
+        "c:\\users\\u\\appdata\\roaming\\na-mic",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(roaming + "\\RadiAnt")
+    assert is_root(roaming + "\\MicroDicom\\")
+    assert is_root(roaming + "\\ITK-SNAP")
+    assert is_root(roaming + "\\NA-MIC")
+    assert not is_root(roaming + "\\RadiAnt\\JarvisData")
+    assert not is_root(roaming + "\\MicroDicom\\JarvisData")
+    assert not is_root(roaming + "\\ITK-SNAP\\JarvisData")
+    assert not is_root(roaming + "\\NA-MIC\\JarvisData")
+    assert not is_root("D:\\RadiAnt")
+    assert not is_root("D:\\MicroDicom")
+    assert not is_root("D:\\ITK-SNAP")
+    assert not is_root("D:\\NA-MIC")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{userappdata}", "RadiAnt"),
+        ("{userappdata}", "MicroDicom"),
+        ("{userappdata}", "ITK-SNAP"),
+        ("{userappdata}", "NA-MIC"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺医学影像 DICOM 查看"
+                f"与分割软件数据根 {const} {leaf}")
+        assert "医学影像 DICOM 查看与分割软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:APPDATA "RadiAnt"',
+        'Join-Path $env:APPDATA "MicroDicom"',
+        'Join-Path $env:APPDATA "ITK-SNAP"',
+        'Join-Path $env:APPDATA "NA-MIC"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺医学影像 DICOM 查看"
+                f"与分割软件数据根 {needle}")
+        assert "医学影像 DICOM 查看与分割软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百九十批 C" in macro
+    for var, leaf in (
+            ("$R3", "RadiAnt"),
+            ("$R3", "MicroDicom"),
+            ("$R3", "ITK-SNAP"),
+            ("$R3", "NA-MIC")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 医学影像 DICOM 查看与分割软件数据根"
+            f"宏缺 {var} {leaf}")
+    assert "医学影像 DICOM 查看与分割软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，医学影像 DICOM 查看"
+        "与分割软件数据根数据目录被绕过")

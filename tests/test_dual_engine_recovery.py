@@ -46660,3 +46660,282 @@ def test_containment_clear_held_candidate_confirms_registry(
                 proc.wait(timeout=5)
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+def test_install_fence_held_candidate_confirms_registry(
+        monkeypatch):
+    # 290B: 252B confirmed a clean install-fence
+    # candidate with a second standing read, but the
+    # fence still judged the fresh child alone --
+    # first read and confirm read back to back --
+    # without ever judging the held registry
+    # candidates around it. Descendant capture
+    # registration runs concurrently on its own
+    # lock (cadence loop, verdict refresh), so a
+    # live setsid descendant could register in the
+    # fresh child's captured set while a later held
+    # candidate was being judged by the surrounding
+    # landing, after the fence's confirm had
+    # already answered dead and before the STOPPED
+    # landing; on the latched face the fresh child
+    # stands in no registry at all, so the
+    # descendant stood alive owned by nobody under
+    # the STOPPED truth (the 263B-289B held shape).
+    # Audit of the same ring: the containment stand
+    # (253B), stop prune (258B) and status orphaned
+    # list (261B) are separate surfaces with their
+    # own candidates, not this fence. The fence
+    # therefore takes the first verdict on the
+    # fresh child and every held registry candidate
+    # before confirming any clean one, and the
+    # confirm re-judges every clean held candidate
+    # with the fresh child last, on the same terms:
+    # a proven live late descendant refuses the
+    # clean landing for the caller's survivor
+    # landing (FAILED + cleanup reaper) without
+    # signalling anything here and without touching
+    # the serving child (the serving slot never
+    # enters the fence set), standing held
+    # candidates stay registered in registry order
+    # for their own reap / prune and never wedge
+    # the fence, a failed confirm verdict is doubt
+    # and refuses clean on the 176B terms until it
+    # heals, and a dead or reused-pid late entry
+    # doubts nothing, so no fence wedges once the
+    # tree is truly dead. The generation / latch /
+    # stop fence re-check still lands last.
+    # BaseException propagates with the registry
+    # untouched.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmKill(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_root():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def register(proc, entries):
+        with SidecarSupervisor._descendant_lock:
+            held = set(getattr(proc, "_descendants", ()))
+            proc._descendants = held | set(entries)
+
+    def hooked_alive(cls, proc):
+        counts = hook.setdefault("counts", {})
+        counts[proc.pid] = counts.get(proc.pid, 0) + 1
+        if hook.get("fail_root") is proc \
+                and counts[proc.pid] >= 2 \
+                and hook.get("confirm_error") is not None:
+            raise hook["confirm_error"]
+        result = real_alive(cls, proc)
+        if hook.get("trigger") is proc \
+                and counts[proc.pid] == 1 \
+                and hook.get("late"):
+            # Concurrent capture lands the entries in
+            # the fresh child's captured set just after
+            # this verdict answered.
+            register(hook["fresh_root"], hook["late"])
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    sup = SidecarSupervisor(FAST)
+    serving = spawn()
+    with sup._lock:
+        sup._child = _Child(proc=serving, token="")
+        sup._generation = 7
+        sup._emergency_stopped = True
+
+    def run_fence(children, child, latched=True,
+                  **options):
+        with sup._lock:
+            sup._survivors = list(children)
+            sup._emergency_stopped = latched
+            if not latched:
+                sup._stop_generation = 1
+        if not latched:
+            sup._spawn_stop_local.generation = 0
+        hook.clear()
+        hook.update(**options)
+        try:
+            clean = sup._install_fence_clean(
+                child, 7, latched=latched)
+        finally:
+            if not latched:
+                sup._spawn_stop_local.generation = None
+        assert serving.poll() is None
+        with sup._lock:
+            return clean, list(sup._survivors)
+
+    try:
+        # Held face (latched): the live descendant
+        # registers in the fresh child's captured
+        # set while the later held candidate is
+        # judged; the confirm pass after the whole
+        # first pass refuses the clean landing,
+        # registry order untouched, serving
+        # untouched.
+        fresh_root = dead_root()
+        fresh = _Child(proc=fresh_root, token="")
+        other_root = dead_root()
+        other = _Child(proc=other_root, token="")
+        late = spawn()
+        clean, retained = run_fence(
+            [other], fresh, trigger=other_root,
+            fresh_root=fresh_root, late=[entry(late)])
+        assert (clean, retained) == (False, [other]), (
+            "install fence landed clean over a live "
+            "descendant registered while a later held "
+            "candidate was judged")
+        late.kill()
+        assert late.wait(timeout=5) == -signal.SIGKILL
+
+        # Plain-stop twin: same late registration on
+        # the unlatched face, same refusal.
+        fresh_root = dead_root()
+        fresh = _Child(proc=fresh_root, token="")
+        other_root = dead_root()
+        other = _Child(proc=other_root, token="")
+        late = spawn()
+        assert run_fence(
+            [other], fresh, latched=False,
+            trigger=other_root, fresh_root=fresh_root,
+            late=[entry(late)]) == (False, [other])
+        late.kill()
+        assert late.wait(timeout=5) == -signal.SIGKILL
+
+        # Own-verdict face (252B terms kept): the
+        # live descendant registers in the fresh
+        # child's own first verdict; its confirm
+        # still refuses clean.
+        fresh_root = dead_root()
+        fresh = _Child(proc=fresh_root, token="")
+        other = _Child(proc=dead_root(), token="")
+        late = spawn()
+        assert run_fence(
+            [other], fresh, trigger=fresh_root,
+            fresh_root=fresh_root,
+            late=[entry(late)]) == (False, [other])
+        late.kill()
+        assert late.wait(timeout=5) == -signal.SIGKILL
+
+        # Clean face: nothing registers late; the
+        # fence still answers clean and the held
+        # candidate stays for its own prune, no
+        # wedge.
+        fresh = _Child(proc=dead_root(), token="")
+        other = _Child(proc=dead_root(), token="")
+        assert run_fence([other], fresh) == (
+            True, [other])
+
+        # Dead / reused late face: a dead entry and
+        # a serving pid under a wrong starttime
+        # registering during the later verdict doubt
+        # nothing and wedge nobody.
+        fresh_root = dead_root()
+        fresh = _Child(proc=fresh_root, token="")
+        other_root = dead_root()
+        other = _Child(proc=other_root, token="")
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        reused = (serving.pid, entry(serving)[1] + 1)
+        assert run_fence(
+            [other], fresh, trigger=other_root,
+            fresh_root=fresh_root,
+            late=[dead_entry, reused]) == (True, [other])
+        assert serving.poll() is None
+
+        # Standing face: live held candidates keep
+        # their registry order and never wedge the
+        # fence; their own reap / prune owns them,
+        # serving untouched.
+        live_first = _Child(proc=spawn(), token="")
+        fresh = _Child(proc=dead_root(), token="")
+        live_last = _Child(proc=spawn(), token="")
+        assert run_fence(
+            [live_first, live_last], fresh) == (
+                True, [live_first, live_last])
+        live_first.proc.kill()
+        live_last.proc.kill()
+        assert live_first.proc.wait(
+            timeout=5) == -signal.SIGKILL
+        assert live_last.proc.wait(
+            timeout=5) == -signal.SIGKILL
+
+        # Confirm-failure face: the fresh confirm
+        # verdict fails, doubt refuses clean
+        # (176B); healed over a truly dead tree the
+        # same fence answers clean.
+        fresh_root = dead_root()
+        fresh = _Child(proc=fresh_root, token="")
+        other = _Child(proc=dead_root(), token="")
+        assert run_fence(
+            [other], fresh, fail_root=fresh_root,
+            confirm_error=RuntimeError(
+                "injected confirm failure")) == (
+                    False, [other])
+        assert run_fence([other], fresh) == (
+            True, [other])
+
+        # Interruption face: a BaseException confirm
+        # failure is not doubt to swallow, and the
+        # registry stays untouched.
+        fresh_root = dead_root()
+        fresh = _Child(proc=fresh_root, token="")
+        other = _Child(proc=dead_root(), token="")
+        with sup._lock:
+            sup._survivors = [other]
+            sup._emergency_stopped = True
+        hook.clear()
+        hook.update(
+            fail_root=fresh_root,
+            confirm_error=_ConfirmKill(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmKill):
+            sup._install_fence_clean(
+                fresh, 7, latched=True)
+        with sup._lock:
+            assert sup._survivors == [other]
+        assert serving.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        with contextlib.suppress(Exception):
+            sup.stop()

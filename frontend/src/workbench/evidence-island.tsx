@@ -248,12 +248,12 @@ function EvidenceView({ snap, bridge }: {
       ) : snap.loading ? (
         <LoadingSkeleton label="正在读取结论证据…" rows={3} />
       ) : snap.noSpace ? (
-        <EmptyState className="jc-ev-empty-state" title="未选择 Space"
-          text="结论证据按 Space 隔离，先选择当前 Space 再看；未选时不发请求、不显示假证据。"
+        <EmptyState className="jc-ev-empty-state" title="未选择空间"
+          text="结论证据按空间隔离，先选择当前空间再看；未选时不发请求、不显示假证据。"
           actionLabel="重新检查" onAction={bridge.onRefresh} />
       ) : snap.notWired ? (
         <EmptyState className="jc-ev-empty-state" title="结论证据未接通或无权读取"
-          text="后端没有结论证据接口，或当前 Space 不是成员无权读取（404）。这不是查不到，结论先按未核实看待。"
+          text="后端没有结论证据接口，或当前空间不是成员无权读取（404）。这不是查不到，结论先按未核实看待。"
           actionLabel="重新检查" onAction={bridge.onRefresh} />
       ) : snap.error ? (
         <ErrorRetry className="jc-ev-empty-state" title="证据读取失败" text={snap.error}
