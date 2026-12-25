@@ -2981,7 +2981,29 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SOLIDWORKS" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTC" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DassaultSystemes" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bricsys" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bricsys" }),
+  # 3D动画与影视制作软件数据根精确同拒
+  # （第二百九十六批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：295C 拒机械CAD
+  # 设计软件数据根，但3D动画与影视制作软件数据根
+  # %APPDATA%\Maxon（Cinema 4D 各版偏好/布局/
+  # 快捷键/插件/userrepository 用户资产库，Maxon
+  # 官方 support KB A 级）、
+  # %LOCALAPPDATA%\Autodesk\3dsMax（3ds Max
+  # 各年/语言版用户数据与启动脚本，Autodesk
+  # 官方 Help A 级）、%LOCALAPPDATA%\Reallusion
+  # （iClone/Character Creator 日志与
+  # RLDownloads 下载件，Reallusion 官方论坛
+  # A 级）与 %APPDATA%\Luxology（Modo 配置/
+  # Configs/Scripts，Foundry 官方 support
+  # A 级）本身三面零覆盖——选作程序/数据/备份
+  # 目录，卸载递归删连带删设置、定制与用户
+  # 资产，再无恢复。精确相等即拒；专用子目录
+  # （Maxon\JarvisData）与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Maxon" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\3dsMax" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Reallusion" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Luxology" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6010,7 +6032,29 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SOLIDWORKS" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "PTC" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DassaultSystemes" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bricsys" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Bricsys" }),
+  # 3D动画与影视制作软件数据根精确同拒
+  # （第二百九十六批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：295C 拒机械CAD
+  # 设计软件数据根，但3D动画与影视制作软件数据根
+  # %APPDATA%\Maxon（Cinema 4D 各版偏好/布局/
+  # 快捷键/插件/userrepository 用户资产库，Maxon
+  # 官方 support KB A 级）、
+  # %LOCALAPPDATA%\Autodesk\3dsMax（3ds Max
+  # 各年/语言版用户数据与启动脚本，Autodesk
+  # 官方 Help A 级）、%LOCALAPPDATA%\Reallusion
+  # （iClone/Character Creator 日志与
+  # RLDownloads 下载件，Reallusion 官方论坛
+  # A 级）与 %APPDATA%\Luxology（Modo 配置/
+  # Configs/Scripts，Foundry 官方 support
+  # A 级）本身三面零覆盖——选作程序/数据/备份
+  # 目录，卸载递归删连带删设置、定制与用户
+  # 资产，再无恢复。精确相等即拒；专用子目录
+  # （Maxon\JarvisData）与普通同名目录照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Maxon" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Autodesk\3dsMax" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Reallusion" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Luxology" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

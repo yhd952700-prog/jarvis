@@ -7751,22 +7751,25 @@ class zt {
   }
 }
 var Eh = zt;
-const xh = /* @__PURE__ */ xc(Eh), ii = 22;
-function Ch(e) {
+const xh = /* @__PURE__ */ xc(Eh), Ch = {
+  // 审计日志空态（log-viewer 已迁；settings 同句待其所有者迁入）
+  auditLogEmpty: "连接后端并产生记录后，审计日志会按行显示在这里。"
+}, ii = 22;
+function Oh(e) {
   const t = {}, n = e.fg_truecolor || e.fg, r = e.bg_truecolor || e.bg;
   n && (t.color = "rgb(" + n + ")"), r && (t.backgroundColor = "rgb(" + r + ")");
   for (const l of e.decorations || [])
     l === "bold" ? t.fontWeight = 700 : l === "dim" ? t.opacity = 0.62 : l === "italic" ? t.fontStyle = "italic" : l === "underline" ? t.textDecoration = "underline" : l === "strikethrough" ? t.textDecoration = "line-through" : l === "hidden" && (t.visibility = "hidden");
   return t;
 }
-function Oh({ ansi: e }) {
+function zh({ ansi: e }) {
   const t = ne.useMemo(
     () => xh.ansiToJson(e, { json: !0, remove_empty: !0 }),
     [e]
   );
-  return /* @__PURE__ */ ee.jsx(ee.Fragment, { children: t.map((n, r) => /* @__PURE__ */ ee.jsx("span", { style: Ch(n), children: n.content }, r)) });
+  return /* @__PURE__ */ ee.jsx(ee.Fragment, { children: t.map((n, r) => /* @__PURE__ */ ee.jsx("span", { style: Oh(n), children: n.content }, r)) });
 }
-function zh({ lines: e, emptyText: t, height: n }) {
+function Mh({ lines: e, emptyText: t, height: n }) {
   const [r, l] = ne.useState(""), [i, s] = ne.useState(""), [o, u] = ne.useState(!1), a = ne.useRef(null), d = ne.useMemo(() => {
     const v = [];
     for (const g of e) g.level && !v.includes(g.level) && v.push(g.level);
@@ -7877,22 +7880,22 @@ function zh({ lines: e, emptyText: t, height: n }) {
               padding: "0 10px",
               whiteSpace: "pre"
             },
-            children: /* @__PURE__ */ ee.jsx(Oh, { ansi: m[v.index].ansi })
+            children: /* @__PURE__ */ ee.jsx(zh, { ansi: m[v.index].ansi })
           },
           v.key
         )) })
       }
     ) : /* @__PURE__ */ ee.jsxs("div", { className: "jc-log-empty", "data-jc-state": "empty", children: [
       /* @__PURE__ */ ee.jsx("b", { children: e.length ? "没有匹配的审计日志" : "暂无审计日志" }),
-      /* @__PURE__ */ ee.jsx("p", { children: e.length ? "换个关键词或分类看看。" : t || "连接后端并产生记录后，审计日志会按行显示在这里。" })
+      /* @__PURE__ */ ee.jsx("p", { children: e.length ? "换个关键词或分类看看。" : t || Ch.auditLogEmpty })
     ] })
   ] });
 }
-function Mh(e, t, n = {}) {
+function Th(e, t, n = {}) {
   const r = kc(e);
-  return r.render(/* @__PURE__ */ ee.jsx(zh, { ...t })), () => r.unmount();
+  return r.render(/* @__PURE__ */ ee.jsx(Mh, { ...t })), () => r.unmount();
 }
 export {
-  zh as LogViewer,
-  Mh as mount
+  Mh as LogViewer,
+  Th as mount
 };

@@ -4929,6 +4929,30 @@ begin
       '\DassaultSystemes') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Bricsys') or
+    { 3D动画与影视制作软件数据根精确同拒
+      （第二百九十六批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Maxon（Cinema 4D 各版偏好/布局/
+      快捷键/插件/userrepository 用户资产库，Maxon
+      官方 support KB A 级）、
+      %LOCALAPPDATA%\Autodesk\3dsMax（3ds Max
+      各年/语言版用户数据与启动脚本，Autodesk
+      官方 Help A 级）、%LOCALAPPDATA%\Reallusion
+      （iClone/Character Creator 日志与
+      RLDownloads 下载件，Reallusion 官方论坛
+      A 级）与 %APPDATA%\Luxology（Modo 配置/
+      Configs/Scripts，Foundry 官方 support
+      A 级）本身三面零覆盖——卸载递归删连带删
+      设置、定制与用户资产，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Maxon') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Autodesk\3dsMax') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Reallusion') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Luxology') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8058,6 +8082,30 @@ begin
       '\DassaultSystemes') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Bricsys') or
+    { 3D动画与影视制作软件数据根精确同拒
+      （第二百九十六批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Maxon（Cinema 4D 各版偏好/布局/
+      快捷键/插件/userrepository 用户资产库，Maxon
+      官方 support KB A 级）、
+      %LOCALAPPDATA%\Autodesk\3dsMax（3ds Max
+      各年/语言版用户数据与启动脚本，Autodesk
+      官方 Help A 级）、%LOCALAPPDATA%\Reallusion
+      （iClone/Character Creator 日志与
+      RLDownloads 下载件，Reallusion 官方论坛
+      A 级）与 %APPDATA%\Luxology（Modo 配置/
+      Configs/Scripts，Foundry 官方 support
+      A 级）本身三面零覆盖——卸载递归删连带删
+      设置、定制与用户资产，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Maxon') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Autodesk\3dsMax') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\Reallusion') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Luxology') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

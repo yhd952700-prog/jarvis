@@ -86,8 +86,8 @@ def test_index_ownership_ui_wired_single_seam():
             "ownNorm", "ownLabel", "ownSpaceId", "jcOwnPickHost",
             "ownFromPick", "curSpaceId",
             "所有空间都能用",  # Hughes 2026-12-17 批准内部术语换人话，scope 值不变
-            "vault-f-space", "vault-import-space", "p35f-vault-space",
-            "p35f-conn-space", "setAppOwnership", "app-own-",
+            "vault-f-space", "vault-import-space", "vault-conn-space",
+            "setAppOwnership", "app-own-",
             "liveSetProviderOwnership",
             "订阅归属空间", "改归属", "保存归属",
             "data-ownership-scope"):

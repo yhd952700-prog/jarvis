@@ -20,6 +20,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import Anser from "anser";
+import { COPY } from "./copy";
 
 export interface LogLine {
   /** ANSI SGR coloured line text. */
@@ -167,7 +168,7 @@ export function LogViewer({ lines, emptyText, height }: LogViewerProps) {
           <b>{lines.length ? "没有匹配的审计日志" : "暂无审计日志"}</b>
           <p>{lines.length
             ? "换个关键词或分类看看。"
-            : (emptyText || "连接后端并产生记录后，审计日志会按行显示在这里。")}</p>
+            : (emptyText || COPY.auditLogEmpty)}</p>
         </div>
       )}
     </div>

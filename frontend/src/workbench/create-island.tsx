@@ -11,6 +11,7 @@ import React, { useRef, useState } from "react";
 import { useFocusTrap } from "./a11y";
 import { createRoot } from "react-dom/client";
 import { FormField, FormSelect } from "./form-island";
+import { COPY } from "./copy";
 
 export interface CreateAdvanced {
   identity: string; companyId: string; role: string; dept: string;
@@ -242,7 +243,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
               <FormField label="审批" htmlFor="fApproval">
                 <FormSelect id="fApproval" aria-label="审批" value={adv.approval}
                   onValueChange={(v) => set({ approval: v })}>
-                  <option value="ask_risky">重要动作先经你批准</option>
+                  <option value="ask_risky">{COPY.approvalAskRisky}</option>
                   <option value="auto_all">全部运行（购买始终问）</option>
                 </FormSelect>
               </FormField>
@@ -252,7 +253,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                 <FormSelect id="fCollabMode" aria-label="协作范围"
                   value={adv.collabMode}
                   onValueChange={(v) => set({ collabMode: v })}>
-                  <option value="same_space">同空间员工可协作</option>
+                  <option value="same_space">{COPY.sameSpaceCollab}</option>
                   <option value="none">先不协作</option>
                 </FormSelect>
               </FormField>

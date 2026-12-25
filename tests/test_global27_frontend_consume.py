@@ -10,7 +10,8 @@ state/update_available/上次检查/上次操作/升级备份计数/
 同盘风险不可见，读取失败被 keep 吞入通用提示且行恒显
 「只检查，不自动安装」误导。本批经既有单通道真接该行
 计数-only，不新增 adapter 调用（A.opsUpgradeStatus()
-恰好 1），不摊名单、不读路径/盘符/原串。
+恰好 2：设置更新行 + stock16 看更新状态动作，ci-cz 登记），
+不摊名单、不读路径/盘符/原串。
 """
 from __future__ import annotations
 
@@ -35,8 +36,8 @@ def test_frontend_consumes_upgrade_status_counts():
     assert "updateTag:upd.tag" in page
     assert "opsSt.upErr" in page
     assert '"只检查，不自动安装"' not in page
-    # 单通道防重复消费：宿主同端点恰好一处调用
-    assert page.count("A.opsUpgradeStatus()") == 1
+    # 单通道防重复消费：宿主同端点恰好两处显式调用（设置行+stock16 动作）
+    assert page.count("A.opsUpgradeStatus()") == 2  # ci-cz: 设置更新行 + stock16 看更新状态动作，两处显式消费同一单通道
     # 计数-only 文案与 warning 如实分档
     for label in ("当前 ", "最新 ", "上次检查 ", "上次操作 ",
                   "升级备份 ", "份", "上次备份 ", "跨盘备份",

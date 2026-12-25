@@ -113,21 +113,46 @@ class TaskDraftStore(SqlitePathConnectMixin):
                     account_ids: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
         """草稿状态迁移唯一判定（backend-five23）：confirm/dismiss
         此前逐字复制——不存在/非本人账号回 None、非 draft 原样
-        返回、只改状态与 updated_at。"""
+        返回、只改状态与 updated_at。
+
+        原子 CAS（2026-12-25 B 片）：UPDATE 带 status='draft' 守卫，
+        并发 confirm/dismiss 只有一个赢家；返回 dict 带
+        ``_transitioned`` 标明本次是否真迁移——调用方只许赢家
+        建任务，重复确认绝不重复建（此前已 confirmed 再确认
+        仍回 confirmed，调用方据此重复建小队任务）。"""
         draft = self.get(draft_id)
         if draft is None:
             return None
         if account_ids is not None and draft.get("account_id") not in account_ids:
             return None
         if draft["status"] != "draft":
+            draft["_transitioned"] = False
             return draft
         with self._lock, self._connect() as conn:
-            conn.execute(
+            cursor = conn.execute(
                 "UPDATE task_drafts SET status=?, updated_at=?"
-                " WHERE draft_id=?",
+                " WHERE draft_id=? AND status='draft'",
                 (status, time.time(), draft_id),
             )
-        return self.get(draft_id)
+            won = cursor.rowcount > 0
+        result = self.get(draft_id)
+        if result is not None:
+            result["_transitioned"] = won
+        return result
+
+    def revert_confirm(self, draft_id: str) -> bool:
+        """确认后建任务失败时回退 confirmed -> draft（可重试）。
+
+        只回退仍为 confirmed 的行；建任务已成功者绝不调用。
+        无 task_id 列的现状下这是防「卡死 confirmed 却无任务」
+        的唯一非破坏性补偿（加列/直建台账待 Hughes 批）。"""
+        with self._lock, self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE task_drafts SET status='draft', updated_at=?"
+                " WHERE draft_id=? AND status='confirmed'",
+                (time.time(), draft_id),
+            )
+            return cursor.rowcount > 0
 
     def confirm(self, draft_id: str, *, account_ids: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
         """确认一条草稿：只改状态为 confirmed 并返回它。

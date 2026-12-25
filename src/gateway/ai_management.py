@@ -5767,6 +5767,18 @@ def _team_task_view(
     else:
         view["ledger_status"] = None
         view["space_id"] = (exec_record.get("meta") or {}).get("space_id")
+    # 成果统一字段（复核接力②）：与任务详情/列表同形状同枚举，
+    # 单一权威 task_ledger.task_outcome。队员面未查审查史，
+    # verification 诚实 None（outcome.verification_state 同为
+    # None），绝不把 done 说成已验证通过；状态以台账七态优先
+    # （ledger_status），无台账行才用队员精确状态别名归一。
+    from src.gateway.task_ledger import task_outcome
+
+    view["verification"] = None
+    view["outcome"] = task_outcome({
+        **view,
+        "status": view.get("ledger_status") or view.get("status"),
+    })
     return view
 
 

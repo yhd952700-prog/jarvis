@@ -79,7 +79,7 @@ def test_settings_deep_honest_rows():
     assert 'title="备份、升级、通知与代码图谱"' in SETTINGS
     assert 'title="网络设备与记忆"' in SETTINGS
     assert 'title="全局权限策略、聊天扩展与收件箱"' in SETTINGS
-    assert SETTINGS.count('<Tag t="未连接" />') >= 3
+    assert SETTINGS.count("<Tag t={COPY.unconnected} />") >= 3  # ci-cz: 文案单源 COPY.unconnected="未连接"
     assert "还没连接后端：备份与升级状态" in SETTINGS
     assert "还没连接后端：设备与记忆状态" in SETTINGS
     assert "还没连接后端：策略与收件箱" in SETTINGS

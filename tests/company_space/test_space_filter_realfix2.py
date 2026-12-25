@@ -35,11 +35,13 @@ def test_task_space_column_write_filter_and_reassign(tmp_path, company_env):
     items = led.list_tasks(space_id=company_env["a"]["space_id"])["items"]
     assert [t["task_id"] for t in items] == ["g-a"]
     assert led.list_tasks()["total"] == 3  # 无参数旧行为
-    # 改派到 B 员工 -> space 跟随；接管 -> NULL 不进任何 Space
+    # 改派到 B 员工 -> space 跟随；接管保留原归属（主人复核接力③：
+    # space_id 是任务所属公司，不是执行者绑定，置 NULL 会从原
+    # Space 视图消失且隔离放宽成全局）
     led.set_assignee("g-a", assignee_type="agent", assignee_id="bot-b", assignee_name="")
     assert led.get_task("g-a")["space_id"] == company_env["b"]["space_id"]
     led.takeover("g-a", principal="boss")
-    assert led.get_task("g-a")["space_id"] is None
+    assert led.get_task("g-a")["space_id"] == company_env["b"]["space_id"]
     led.close()
 
 def test_task_migration_backup_backfill_rollback(tmp_path, company_env):

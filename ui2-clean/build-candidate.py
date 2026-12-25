@@ -14,12 +14,24 @@ ROOT = pathlib.Path(__file__).resolve().parent
 
 
 def validate_source(src: str, foundation: str,
-                    hermes: str | None = None) -> None:
+                    hermes: str | None = None,
+                    copy: str | None = None) -> None:
     """地基不变量：源 index.html 必须满足的全部静态纪律。"""
     assert foundation in src, "inline foundation drifted from foundation.inline.js"
     if hermes is None:
         hermes = (ROOT / "hermes.inline.js").read_text(encoding="utf-8")
     assert hermes in src, "inline hermes drifted from hermes.inline.js"
+    # copy 片段由 frontend/scripts/inject-copy.mjs 从 copy.ts 生成，
+    # 逐字内联于 foundation 后、hermes 前，标记唯一防漂移/重复注入。
+    if copy is None:
+        copy = (ROOT / "copy.inline.js").read_text(encoding="utf-8")
+    assert copy in src, "inline copy drifted from copy.inline.js"
+    for marker in ("/*__JARVIS_COPY_START__*/", "/*__JARVIS_COPY_END__*/"):
+        assert src.count(marker) == 1, f"copy marker not unique: {marker}"
+    assert (src.index(foundation) + len(foundation)
+            < src.index("/*__JARVIS_COPY_START__*/")
+            < src.index(copy) < src.index(hermes)), \
+        "copy fragment must sit after foundation, before hermes"
     # The ban is on workbench host code using DOM observation as a
     # state channel. The injected islands bundle is built from
     # frontend/src (single component authority); mature libraries

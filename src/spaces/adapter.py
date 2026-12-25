@@ -55,9 +55,22 @@ def converge_enabled() -> bool:
 
 class ConvergedSpaces:
     def __init__(self, auth: CompanySpaceStore,
-                 legacy: Optional[SpaceStore] = None):
+                 legacy: Optional[SpaceStore] = None,
+                 legacy_read_observer=None):
         self.auth = auth
         self.legacy = legacy
+        # legacy 读观察计数（第五期删面前证据）：组合根注入，
+        # 缺省不计（单元构造不写生产观察库）；只计数不改行为，
+        # observer 抛错一律吞掉，绝不拖垮读路径。
+        self._legacy_read_observer = legacy_read_observer
+
+    def _observe_legacy(self, kind: str) -> None:
+        if self._legacy_read_observer is None:
+            return
+        try:
+            self._legacy_read_observer(kind)
+        except Exception:  # noqa: BLE001 - 计数绝不改行为
+            pass
 
     # ---------------------------------------------------------- 视图组装
     def _tasks(self, space_id: str) -> List[Dict[str, Any]]:
@@ -153,9 +166,13 @@ class ConvergedSpaces:
         if self.legacy is not None:
             mapped = {m["legacy_space_id"]
                       for m in self.auth.list_legacy_maps()}
+            served_legacy = False
             for space in self.legacy.list_spaces(principals):
                 if space["space_id"] not in mapped:
                     items.append(self._legacy_view(space, detail=False))
+                    served_legacy = True
+            if served_legacy:
+                self._observe_legacy("list_legacy")
         items.sort(key=lambda s: s["created_at"], reverse=True)
         return items
 
@@ -170,10 +187,12 @@ class ConvergedSpaces:
             view = self._view(sp, detail=True)
             if auth_id != space_id:
                 view["legacy_space_id"] = space_id
+                self._observe_legacy("alias_resolved")
             return view
         if self.legacy is not None:
             space = self.legacy.get_space(space_id, principals=principals)
             if space is not None:
+                self._observe_legacy("get_legacy")
                 return self._legacy_view(space, detail=True)
         return None
 
@@ -182,6 +201,7 @@ class ConvergedSpaces:
         auth_id = self._resolve_auth_id(space_id)
         if auth_id is None:
             if self.is_legacy_unmapped(space_id):
+                self._observe_legacy("write_rejected_legacy")
                 raise LegacySpaceReadOnly(space_id)
             raise LookupError(space_id)
         return auth_id

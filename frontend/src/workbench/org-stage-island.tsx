@@ -31,7 +31,8 @@ import { lazyImport } from "./lazy-chunk";
 import { FormSelect } from "./form-island";
 // Ownership/state badges + ownership picker: cards-island is the
 // single rendering authority (batch4 semantic merge).
-import { OwnBadge, OwnPick, StateBadge } from "./cards-island";
+import { OwnBadge, OwnPick, StateBadge,
+  type OwnPickSnapshot } from "./cards-island";
 import { NavIcon } from "./icons";
 import {
   buildOrgTree, chainOfCommand, layoutOrganization, routeReportingEdges,
@@ -658,14 +659,21 @@ export interface VaultEntry {
 export interface VaultSnapshot {
   live: boolean; locked: boolean; total: number | null;
   cats: Array<[string, string]>; cat: string; q: string;
-  err: string; corruptCount: number; entries: VaultEntry[];
+  err: string; corruptCount: number; corruptIds: string[];
+  entries: VaultEntry[];
   importSpaces: Array<{ spaceId: string; name: string; current: boolean }>;
   importSel: string;
+  /* W1 保险库整合：原设置分散面的独有能力迁入内页唯一面——
+     钥匙串保管状态/姿态摘要/密码工具/连接服务；宿主 JarvisVault
+     经 adapter 单通道供数，秘密只经 onAct vals 瞬态传入、用后即清。 */
+  keyring: string; posture: string; msg: string;
+  genShown: string; genStrength: string;
+  connPick: OwnPickSnapshot;
 }
 export interface VaultBridge {
   onCat(cat: string): void;
   onSearch(q: string): void;
-  onAct(act: string, id: string): void;
+  onAct(act: string, id: string, vals?: Record<string, string>): void;
   onImport(file: File): void;
 }
 
@@ -676,6 +684,26 @@ export function VaultView({ snap, bridge }:
   { snap: VaultSnapshot; bridge: VaultBridge }) {
   const [q, setQ] = useState(snap.q);
   useEffect(() => { setQ(snap.q); }, [snap.q]);
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const inpStyle: React.CSSProperties = { minHeight: 44, minWidth: 0,
+    border: "1px solid var(--line)", borderRadius: "var(--rd-12)",
+    padding: "0 var(--sp-3)" };
+  const tool = (act: string, keys: string[]) => {
+    const picked: Record<string, string> = {};
+    for (const k of keys) picked[k] = vals[k] ?? "";
+    bridge.onAct(act, "", picked);
+    setVals((cur) => {
+      const next = { ...cur };
+      for (const k of keys) if (/Pw|Token|Secret/.test(k)) next[k] = "";
+      return next;
+    });
+  };
+  const tin = (k: string, ph: string, secret = false) => (
+    <input type={secret ? "password" : "text"} aria-label={ph}
+      placeholder={ph} autoComplete="off" style={inpStyle}
+      value={vals[k] ?? ""}
+      onChange={(e) => setVals({ ...vals, [k]: e.target.value })} />
+  );
   return (<>
     <div style={rowFlex}>
       <span className="set-state-badge">{snap.live ? "已连接后端" : "未连接后端 · 不保存凭据"}</span>
@@ -691,6 +719,10 @@ export function VaultView({ snap, bridge }:
       <button type="button" className="btn-p"
         onClick={() => bridge.onAct("add", "")}>＋ 添加条目</button>
     </div>
+    {(snap.posture || snap.keyring) ? (
+      <p className="sub" role="status">
+        {[snap.posture, snap.keyring].filter(Boolean).join("；")}</p>
+    ) : null}
     <div style={rowFlex}>
       <span>导入归属空间</span>
       <OwnPick snap={{ cls: "vault-import-space", label: "导入归属空间",
@@ -728,7 +760,10 @@ export function VaultView({ snap, bridge }:
     ) : null}
     {snap.corruptCount ? (
       <div className="card" role="alert"><b>{snap.corruptCount} 条记录损坏</b>
-        <p>已隔离显示，不影响其他条目；原始数据未删除。</p></div>
+        <p>已隔离显示，不影响其他条目；原始数据未删除。
+          {snap.corruptIds.length
+            ? "编号：" + snap.corruptIds.join("、")
+              + "，请截图发给 Hughes 处理。" : ""}</p></div>
     ) : null}
     {snap.live && snap.locked ? (
       <EmptyState variant="page" title="保险库已锁定" text="解锁后才能查看条目列表。" />
@@ -762,6 +797,58 @@ export function VaultView({ snap, bridge }:
         ))}
       </div>
     )}
+    <div className="card" style={{ marginTop: "var(--sp-3)" }}>
+      <b>密码工具</b>
+      <p>生成密码一次显示可清除；强度只评分不保存</p>
+      <div style={rowFlex}>
+        <button type="button" className="chip"
+          onClick={() => tool("generate", [])}>生成强密码</button>
+        {tin("vaultStrengthPw", "测强度的密码", true)}
+        <button type="button" className="chip"
+          onClick={() => tool("strength", ["vaultStrengthPw"])}>测强度</button>
+      </div>
+      {snap.genShown ? (
+        <div style={rowFlex}>
+          <span>刚生成的密码（一次显示）</span>
+          <code>{snap.genShown}</code>
+          {snap.genStrength ? <span>强度 {snap.genStrength}</span> : null}
+          <span>用完立即清除；不存本机、不进日志</span>
+          <button type="button" className="chip"
+            onClick={() => bridge.onAct("gen-clear", "")}>清除显示</button>
+        </div>
+      ) : null}
+    </div>
+    <div className="card" style={{ marginTop: "var(--sp-3)" }}>
+      <b>连接服务</b>
+      <p>凭据只写不回显，只发后端校验保存进保险库；归属空间在此选择（不选=所有空间都能用），Slack / WordPress 同此归属</p>
+      <div style={rowFlex}>
+        <span>连接 Notion</span>
+        <OwnPick snap={snap.connPick} />
+        {tin("notionToken", "Notion 令牌（只写不回显）", true)}
+        <button type="button" className="chip"
+          onClick={() => tool("conn-notion", ["notionToken"])}>连Notion</button>
+      </div>
+      <div style={rowFlex}>
+        <span>连接 Slack</span>
+        <span>令牌与签名密钥只写不回显</span>
+        {tin("slackToken", "Slack 机器人令牌", true)}
+        {tin("slackSecret", "Slack 签名密钥", true)}
+        <button type="button" className="chip"
+          onClick={() => tool("conn-slack",
+            ["slackToken", "slackSecret"])}>连 Slack</button>
+      </div>
+      <div style={rowFlex}>
+        <span>连接 WordPress</span>
+        <span>应用密码只写不回显</span>
+        {tin("wpSite", "WordPress 站点地址")}
+        {tin("wpUser", "WordPress 用户名")}
+        {tin("wpAppPw", "WordPress 应用密码", true)}
+        <button type="button" className="chip"
+          onClick={() => tool("conn-wordpress",
+            ["wpSite", "wpUser", "wpAppPw"])}>连 WordPress</button>
+      </div>
+    </div>
+    {snap.msg ? <p className="sub" role="status">{snap.msg}</p> : null}
   </>);
 }
 

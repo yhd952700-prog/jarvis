@@ -241,7 +241,7 @@ function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
         <ErrorRetry className="sub jc-mt2" text={"草稿队列读取失败：" + d.error}
           onRetry={() => bridge.onDraftRetry()} />
       ) : !d.loaded ? (
-        <LoadingSkeleton label="正在从后端读取…" rows={2} className="jc-mt2" />
+        <LoadingSkeleton label={COPY.loadingBackend} rows={2} className="jc-mt2" />
       ) : !d.pending.length && !d.cards.length ? (
         <EmptyState className="sub jc-mt2"
           text="暂无待审草稿。员工自写的技能草稿经校验后会出现在这里，批准后员工默认可用。" />
@@ -322,7 +322,6 @@ function SkillsPage({ snap, bridge }:
         <button key={t[0]} type="button" role="tab"
           aria-selected={snap.tab === t[0]}
           className={"chip" + (snap.tab === t[0] ? " on" : "")}
-          aria-pressed={snap.tab === t[0]}
           onClick={() => bridge.onTab(t[0])}>{t[1]}</button>
       ))}
     </div>
@@ -482,7 +481,7 @@ function SkillsPage({ snap, bridge }:
                     : d.status === "enabled_undiscovered"
                       ? "已启用 · 未发现工具"
                       : d.status === "added_disabled"
-                        ? "已添加 · 已停用" : "未连接"}</span>
+                        ? "已添加 · 已停用" : COPY.unconnected}</span>
                 {d.requiresCredential ? <span className="chip">{
                   d.credentialConfigured === true
                     ? "令牌已存保险库"
@@ -505,12 +504,12 @@ function SkillsPage({ snap, bridge }:
         <p className="sub">还没连接后端，常用服务目录不显示假数据。</p>)}
     </>)}
     {snap.live && bridge.onFAction ? (
-      <ActionPanel title="外部插件与 MCP 管理"
+      <ActionPanel title={COPY.externalPluginsMcp}
         sub="外部插件与 MCP 调用都走后端真调用；删除与停用类动作执行前先确认。"
         actions={F_SKILLS_ACTIONS} onAction={bridge.onFAction} />
     ) : (
       <div className="card jc-honest">
-        <b className="jc-card-title">外部插件与 MCP 管理</b>
+        <b className="jc-card-title">{COPY.externalPluginsMcp}</b>
         <p className="sub jc-card-sub">{snap.live
           ? "外部插件与 MCP 管理入口暂未接通。"
           : "还没连接后端：外部插件与 MCP 状态连接后在这里显示，不显示假数据。"}</p>

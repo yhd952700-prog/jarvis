@@ -40,6 +40,7 @@
 // as persisted/recovered. Live mode only; demo shows no card.
 import React, { useEffect, useRef, useState } from "react";
 import { FormSelect } from "./form-island";
+import { COPY, TASK_STATUS_LABEL } from "./copy";
 import { createRoot, type Root } from "react-dom/client";
 import { DataTable, type ColumnDef } from "./data-table";
 import { RichTextMount } from "./rich-text-mount";
@@ -77,6 +78,10 @@ export interface IslandTask {
   // Priority scheduling label from the host snapshot (backend
   // canonical tier + effective tier when aging promoted it).
   priorityLabel?: string;
+  // Host outcome projection (W1): statusLabel is outcome.label;
+  // error/humanHold ride along verbatim, never derived island-side.
+  error?: string | null;
+  humanHold?: boolean;
 }
 export interface IslandTaskDetail {
   title: string;
@@ -91,6 +96,16 @@ export interface IslandTaskDetail {
   // Backend verification conclusion projection; null/absent when the
   // detail payload carries no verification field (never fabricated).
   verification?: VerificationSnap | null;
+  // Host outcome projection (W1): badge label/state, result body
+  // (null = backend returned none, shown honestly), artifact names,
+  // and the manual-takeover hold. Absent on old/demo snapshots.
+  outcomeState?: string;
+  outcomeLabel?: string;
+  resultText?: string | null;
+  artifacts?: (string | {
+    name?: string; title?: string; path?: string; url?: string;
+  })[];
+  humanHold?: boolean;
 }
 export interface IslandMarketCandidate {
   id: string;
@@ -129,6 +144,8 @@ export interface TaskSnapshot {
   live: boolean;
   employees: { id: string; name: string }[];
   tasks: IslandTask[];
+  // Backend total across pages; tasks holds the latest page only.
+  total?: number;
   statusFilter: string;
   sort: string;
   detail: IslandTaskDetail | null;
@@ -179,15 +196,25 @@ const CANCELLABLE = ["pending", "pending_assignment", "running", "reviewing"];
 // Twelfth batch A: status filter + sort are real backend query params
 // (GET /v1/tasks?status=&sort_by=&sort_order=, seven ledger statuses);
 // demo mode filters/sorts its local list and stays labelled local.
+// 状态说法唯一权威在 copy.ts 按域注册表；筛选顺序即注册表顺序。
 const STATUS_FILTERS: [string, string][] = [
-  ["", "全部"], ["pending_assignment", "待指派"], ["pending", "待执行"],
-  ["running", "执行中"], ["reviewing", "复核中"], ["completed", "已完成"],
-  ["failed", "失败"], ["cancelled", "已取消"],
+  ["", "全部"],
+  ...(Object.entries(TASK_STATUS_LABEL) as [string, string][]),
 ];
 const SORTS: [string, string][] = [
   ["priority", "重要先做"], ["newest", "最新创建"], ["oldest", "最早创建"],
   ["updated", "最近更新"], ["title", "按标题"],
 ];
+
+// Manual-takeover tag: token class only (set-tag), non-interactive
+// span so 44px touch targets around it are untouched.
+function HumanHoldTag() {
+  return (
+    <span className="set-tag" data-human-hold="1">
+      已人工接管 · 自动执行已停
+    </span>
+  );
+}
 
 function TaskFilterBar({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
   return (
@@ -456,10 +483,6 @@ const MANUAL_TARGETS: Record<string, string[]> = {
   cancelled: [],
 };
 const REASSIGNABLE = ["pending_assignment", "pending", "failed"];
-const STATUS_LABEL: Record<string, string> = Object.fromEntries(
-  STATUS_FILTERS.filter(([v]) => v),
-);
-
 interface TaskOverride {
   status?: string;
   assigneeId?: string;
@@ -537,11 +560,13 @@ function TaskCard({
         </button>
       </div>
       <small>
-        {task.assigneeName || "未指派"}
+        {task.humanHold ? "你（人工接管）" : task.assigneeName || "未指派"}
         {task.priorityLabel ? " · " + task.priorityLabel : ""}
         {task.createdAt ? " · " + task.createdAt : ""}
         {pending ? " · 保存中…" : ""}
       </small>
+      {task.humanHold && <small><HumanHoldTag /></small>}
+      {task.error && <small>{task.error}</small>}
       {(REASSIGNABLE.includes(task.status) || targets.length > 0) && (
         <div className="dnd-card-acts">
           {REASSIGNABLE.includes(task.status) && snap.employees.length > 0 && (
@@ -572,7 +597,7 @@ function TaskCard({
             >
               <option value="">改状态…</option>
               {targets.map((st) => (
-                <option key={st} value={st}>{STATUS_LABEL[st]}</option>
+                <option key={st} value={st}>{TASK_STATUS_LABEL[st]}</option>
               ))}
             </FormSelect>
           )}
@@ -611,10 +636,10 @@ function StatusColumn({
       className={"dnd-col" + (isOver ? " is-over" : "")
         + (manual ? "" : " is-system")}
       data-dnd-column={status}
-      aria-label={STATUS_LABEL[status] + "列"}
+      aria-label={TASK_STATUS_LABEL[status] + "列"}
     >
       <div className="dnd-col-head">
-        <b>{STATUS_LABEL[status]}</b>
+        <b>{TASK_STATUS_LABEL[status]}</b>
         <span>{tasks.length}</span>
       </div>
       {!manual && <p className="dnd-col-note">系统状态，不能拖入</p>}
@@ -643,10 +668,12 @@ function TaskBoard({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge })
   const tasks = snap.tasks.map((t) => {
     const o = overrides[t.id];
     if (!o) return t;
+    // Optimistic move only: statusLabel is the host outcome label
+    // and is never rewritten island-side; 保存中 + rollback cover
+    // the in-flight state until the host snapshot lands.
     return {
       ...t,
       status: o.status ?? t.status,
-      statusLabel: STATUS_LABEL[o.status ?? t.status] ?? t.statusLabel,
       assigneeId: o.assigneeId ?? t.assigneeId,
       assigneeName: o.assigneeName ?? t.assigneeName,
     };
@@ -657,7 +684,7 @@ function TaskBoard({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge })
     if (id.startsWith("emp:"))
       return "员工" + (snap.employees.find((e) => e.id === id.slice(4))?.name ?? "");
     if (id.startsWith("col:"))
-      return (STATUS_LABEL[id.slice(4)] ?? "") + "列";
+      return (TASK_STATUS_LABEL[id.slice(4)] ?? "") + "列";
     return id;
   };
 
@@ -711,7 +738,7 @@ function TaskBoard({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge })
     if (status === task.status) return;
     if (!(MANUAL_TARGETS[task.status] || []).includes(status)) {
       setError(
-        "「" + (STATUS_LABEL[status] ?? status)
+        "「" + (TASK_STATUS_LABEL[status] ?? status)
         + "」由执行和验证决定，不能拖动改成这个状态。",
       );
       return;
@@ -1119,6 +1146,11 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       ) : (
       <>
       <TaskFilterBar snap={snap} bridge={bridge} />
+      {snap.total != null && snap.total > snap.tasks.length && (
+        <p className="sub">
+          {`共 ${snap.total} 件，本页显最近 50 件`}
+        </p>
+      )}
       {!snap.tasks.length ? (
         <EmptyState variant="page"
           title={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}
@@ -1159,11 +1191,42 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
             <div>
               <b>{snap.detail.title}</b>
               <small>
-                {snap.detail.statusLabel}
+                <span className="set-tag"
+                  data-outcome-state={snap.detail.outcomeState}>
+                  {snap.detail.outcomeLabel || snap.detail.statusLabel}
+                </span>
+                {snap.detail.humanHold && (
+                  <> <HumanHoldTag /> <span>你（人工接管）</span></>
+                )}
                 {snap.detail.error ? " · " + snap.detail.error : ""}
               </small>
             </div>
           </div>
+          {snap.detail.resultText !== undefined && (
+            <div className="work-row">
+              <div>
+                {snap.detail.resultText ? (
+                  <RichTextMount text={snap.detail.resultText} />
+                ) : (
+                  <span className="sub">后端未返回成果正文</span>
+                )}
+              </div>
+            </div>
+          )}
+          {!!snap.detail.artifacts?.length && (
+            <div className="work-row">
+              <div>
+                成果
+                <small>
+                  {snap.detail.artifacts.map((a) =>
+                    typeof a === "string"
+                      ? a
+                      : a.name || a.title || a.path || a.url || "",
+                  ).filter(Boolean).join("、")}
+                </small>
+              </div>
+            </div>
+          )}
           {!snap.detail.steps.length && !snap.detail.runs.length && (
             <p className="sub">{snap.live
               ? "后端还没有返回执行步骤与记录，有进展会显示在这里。"
@@ -1251,7 +1314,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
               <b>审批中心管理</b>
               <small>还没连接后端：待审批清单连接后在这里显示真实情况，不显示假数据。</small>
             </div>
-            <span className="set-tag">未连接</span>
+            <span className="set-tag">{COPY.unconnected}</span>
           </div>
         </div>
        )}
@@ -1308,11 +1371,20 @@ function taskColumns(
           <span aria-hidden="true">›</span>
         </button>
       ) },
-    { accessorKey: "statusLabel", header: "状态" },
+    { accessorKey: "statusLabel", header: "状态",
+      cell: ({ row }) => (
+        <>
+          {row.original.statusLabel}
+          {row.original.humanHold && <> <HumanHoldTag /></>}
+          {row.original.error && <small>{row.original.error}</small>}
+        </>
+      ) },
     { accessorKey: "priorityLabel", header: "优先级",
       cell: ({ getValue }) => getValue() || "—" },
     { accessorKey: "assigneeName", header: "员工",
-      cell: ({ getValue }) => getValue() || "—" },
+      cell: ({ row }) => row.original.humanHold
+        ? "你（人工接管）"
+        : row.original.assigneeName || "—" },
     { accessorKey: "createdAt", header: "创建时间",
       cell: ({ getValue }) => getValue() || "—" },
     { id: "acts", header: "操作", enableSorting: false,

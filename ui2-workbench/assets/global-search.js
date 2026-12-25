@@ -34,8 +34,7 @@ function collectLocal(q,items,seen){
   /* 按键合并（button-opt B）：命令面板补齐统一动作入口（创建/派任务
      走既有 openCreate/jcDispatch 真通道）与工作页签直达
      （JarvisWork.openTab），员工/任务/成果/模型/连接一处可达；
-     保险库条目（查看/使用）与保险库设置（锁定/新增）权限不同、
-     改名区分不合并。 */
+     保险库唯一入口直达内页（查看/使用/锁定/新增都在内页）。 */
   [["创建 Bot","新建员工",function(){if(typeof openCreate==="function")openCreate()}],
    ["派任务","给当前员工派任务",function(){if(window.jcDispatch)jcDispatch()}],
    ["成果中心","成果列表与下载",function(){if(window.JarvisWork&&JarvisWork.openTab)JarvisWork.openTab("files");else goView("work")}],
@@ -57,7 +56,7 @@ function collectLocal(q,items,seen){
      else goView("work")}});
   });
   [["通用","general","设置"],["员工设置","bot","设置"],["权限","perm","设置"],
-   ["保险库设置","vault","锁定 / 新增 / 掩码导出"],["用量","usage","设置"]].forEach(function(p){
+   ["用量","usage","设置"]].forEach(function(p){
    var m=scored(p[0]+" 设置");
    if(m)items.push({id:"set:"+p[1],g:"设置",t:p[0],s:p[2],score:m.score,
     fn:function(){goView("settings");
@@ -65,7 +64,7 @@ function collectLocal(q,items,seen){
   });
   [["工作","work",""],["组织架构","org",""],["连接模型","models",""],
    ["连接应用","apps",""],["技能","skills",""],["工具","tools",""],
-   ["保险库条目","vault","查看 / 让员工使用"]].forEach(function(p){
+   ["保险库","vault","查看 / 让员工使用 / 锁定 / 新增 / 掩码导出"]].forEach(function(p){
    var m=scored(p[0]);
    if(m)items.push({id:"page:"+p[1],g:"页面",t:p[0],s:p[2],score:m.score,
     fn:function(){goView(p[1])}});

@@ -265,6 +265,7 @@ import { dispatchComputerStatus } from "./computer-status-judgement.ts";
 import { dispatchSkillLibrary } from "./skill-library-judgement.ts";
 import { dispatchMarketIntel } from "./market-intel-judgement.ts";
 import { dispatchPhishing } from "./phishing-judgement.ts";
+import { dispatchCorrectionRules } from "./correction-rules-judgement.ts";
 import { dispatchHealthRemind } from "./life-health-remind-judgement.ts";
 import { dispatchSupplierCompare } from "./supplier-compare-judgement.ts";
 import { dispatchIntelReport } from "./intel-report-judgement.ts";
@@ -836,6 +837,7 @@ async function dispatch(
     case "skill.library":
     case "data.market_intel":
     case "security.phishing":
+    case "correction.rules":
     case "health.remind":
     case "supplier.compare":
     case "intel.report":
@@ -2215,6 +2217,12 @@ async function dispatch(
                                               })
                                           : method === "security.phishing"
                                             ? dispatchPhishing({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "correction.rules"
+                                            ? dispatchCorrectionRules({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

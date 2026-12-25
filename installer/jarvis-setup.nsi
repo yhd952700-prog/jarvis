@@ -2890,6 +2890,27 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Bricsys"
     StrCpy $R0 1
   ${EndIf}
+  ; 3D动画与影视制作软件数据根精确同拒
+  ; （第二百九十六批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\Maxon（Cinema 4D 各版偏好/布局/快捷键/
+  ; 插件/userrepository 用户资产库，Maxon 官方
+  ; support KB A 级）、$R4\Autodesk\3dsMax
+  ; （3ds Max 各年/语言版用户数据与启动脚本，
+  ; Autodesk 官方 Help A 级）、$R4\Reallusion
+  ; （iClone/Character Creator 日志与
+  ; RLDownloads 下载件，Reallusion 官方论坛
+  ; A 级）与 $R3\Luxology（Modo 配置/Configs/
+  ; Scripts，Foundry 官方 support A 级）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删设置、定制
+  ; 与用户资产，再无恢复。精确相等即拒；专用
+  ; 子目录照常放行。环境根空串不误拒。
+  ${If} ${DIR} == "$R3\Maxon"
+  ${OrIf} ${DIR} == "$R4\Autodesk\3dsMax"
+  ${OrIf} ${DIR} == "$R4\Reallusion"
+  ${OrIf} ${DIR} == "$R3\Luxology"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

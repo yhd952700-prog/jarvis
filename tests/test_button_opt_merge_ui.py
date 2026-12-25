@@ -5,7 +5,7 @@
   能力保留（jcSplitPrint 双动作 + 右键菜单同动作仍在）；
 - 右区接管/交还唯一入口在电脑岛，botconsole 不再重复渲染接管槽，
   act 处理保留供自动化调用；
-- 改名区分：暂停员工≠暂停桌面、文件与成果、保险库条目≠保险库设置、
+- 改名区分：暂停员工≠暂停桌面、文件与成果；保险库唯一入口直达内页、
   九宫格 title 与 aria 一致；
 - 命令面板统一入口：动作（创建 Bot/派任务）+ 工作页签直达
   （JarvisWork.openTab）+ 页面（连接模型/连接应用/技能/工具）；
@@ -74,10 +74,12 @@ def test_renames_disambiguate():
     assert "暂停桌面" in COMPUTER  # 与暂停员工区分
     assert '"刷新"' in HOST and "刷新任务与成果" not in HOST
     assert '["files","文件与成果"]' in HOST
-    assert '["保险库条目","vault","查看 / 让员工使用"]' in HOST_ALL
-    assert '["保险库设置","vault","锁定 / 新增 / 掩码导出"]' in HOST_ALL
-    assert 'id="appsGridBtn" aria-label="连接应用、工具与技能" ' \
-           'title="连接应用、工具与技能"' in HOST
+    # W1 保险库整合：命令面板只留一条直达内页，保险库设置已删
+    assert '["保险库","vault","查看 / 让员工使用 / 锁定 / 新增 / 掩码导出"]' in HOST_ALL
+    assert "保险库设置" not in HOST_ALL and "保险库条目\",\"vault" not in HOST_ALL
+    assert "后端保险库" not in HOST and "ownQuick" not in HOST
+    assert 'id="appsGridBtn" aria-label="连接应用、聊天工具与技能" ' \
+           'title="连接应用、聊天工具与技能"' in HOST
 
 
 def test_command_palette_unified_entries():

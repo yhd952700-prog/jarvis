@@ -40,9 +40,9 @@ def test_frontend_consumes_plugin_registry_surface():
     page = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8") + (ROOT / "ui2-clean/assets/host-settings.js").read_text(encoding="utf-8")  # host-modular 设置懒 chunk 同为宿主源
     assert "插件登记" in island
     assert "pluginsState" in island
-    # 既有 adapter 单通道：定义一处、宿主调用一处
+    # 既有 adapter 单通道：定义一处、宿主调用两处（设置行+stock16 动作）
     assert page.count('request("/v1/plugins")') == 1
-    assert page.count("A.listPlugins()") == 1
+    assert page.count("A.listPlugins()") == 2  # ci-cz: 设置插件登记行 + stock16 看插件清单动作，两处显式消费同一单通道
     for label in ("个可加载插件", "历史占位登记不可激活，未列入",
                   "本行只读，激活走管理员流程", "个插件带错误状态",
                   "读不到插件登记"):

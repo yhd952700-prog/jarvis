@@ -9,31 +9,48 @@
   （规矩内容）, source（来源纠正原文摘要）, created_at（生效时间）,
   created_by, status（``active`` 生效 / ``revoked`` 已撤销）,
   revoked_at / revoked_by / revoke_reason, history（新增/撤销留痕）}。
-- **落盘口径（为什么不塞进 Bot 记录、也不另起数据库）**：试用期
-  （S3-1）把状态落 Bot 本体，是因为试用期只属于单个 Bot；纠正规矩有
-  **全局作用域**——全局规矩没有归属 Bot 记录可挂，且机主需要按 id
-  跨 Bot 查询/撤销。因此规矩独立成一份记录，但**共用同一套存储底子**：
-  路径经 ``src/common/data_paths.resolve_store_path`` 解析（与员工库、
-  预算表、记忆/会话库落在同一个数据根 / 工作区根下），写入走
+- **落盘口径**：规矩独立成一份记录，但共用同一套存储底子：路径经
+  ``src/common/data_paths.resolve_store_path`` 解析，写入走
   ``src/common/atomic_write`` 的原子写 + 文件锁，新增/撤销经 audit
-  kernel 留痕（与 ``src/ai/probation.py`` 同一口径）。不引入新数据库
-  引擎、不建第二套审计。
+  kernel 留痕。不引入新数据库引擎、不建第二套审计。
 - **生效机制**：:func:`correction_rules_block` 把某 Bot 的全部生效规矩
   （全局 + 该 Bot 专属）渲染成上下文段，由执行上下文组装点注入：
-  ``src/ai/employee.py`` 的 ``Agent.execute``（Bot 领活/生成时，动态
-  读取——新增/撤销立即生效，不需重建 Agent）与
-  ``src/ai/jarvis.py`` 的 ``JarvisAssistant._build_messages``（主助手
-  注入全局规矩）。撤销后该规矩不再出现在任何上下文里。
+  ``src/ai/employee.py`` 的 ``Agent.execute`` 与 ``src/ai/jarvis.py``
+  的 ``JarvisAssistant._build_messages``。撤销后该规矩不再注入。
 - **沉淀入口**：服务层函数 :func:`add_correction_rule` /
   :func:`list_correction_rules` / :func:`revoke_correction_rule`；
-  网关面在 ``src/gateway/employees_ext.py``（按 Bot 列出/新增/撤销 +
-  全局端点）；聊天面是 ``src/ai/tools/kernel_tools.py`` 的
-  ``list_correction_rules`` / ``manage_correction_rules`` 工具。
-  **纠正的自动识别不在本线范围**：只有机主显式说「记成规矩」时经上述
-  入口沉淀，本模块不从自由对话里猜测哪句是纠正。
+  网关面在 ``src/gateway/employees_ext.py``；聊天面是
+  ``src/ai/tools/kernel_tools.py`` 的工具。纠正的自动识别不在本线
+  范围：只有机主显式说「记成规矩」时经上述入口沉淀。
 
 撤销是状态变更不是删除：被撤销的规矩保留在库里（可查、带撤销人与
 时间），只是不再生效、不再注入。
+
+判定唯一权威是 TS 核心
+``sidecar/src/correction-rules-judgement.ts``
+（双引擎 296A 真移植，判定形态 Paperclip MIT
+validators，IPC ``correction.rules``）：scope 别名
+归一与 Bot 名上限、content 非空与上限门、
+source/reason 截断上限、磁盘行归一、list 选取
+（effective 全局在前稳定序/按 scope 过滤/
+include_revoked）、get 首命中、revoke 存在门/
+已撤销幂等/history 修剪、rules_block 标签选取。
+此前 Python 判定已删，本模块只做分阶段探针适配
+保旧序（content 先于 scope、effective 忽略 bot
+参数、撤销幂等不写不审计），typed facts 进 IPC
+（等值/真值布尔、文本长度），bot/content/source/
+reason/by/id 原文不进 IPC，值与错误文案本地回填，
+JSON 存储/锁/时钟/uuid/审计留 Python 数据面。
+本面无 Space 绑定，信封走 global_legacy 由 TS
+裁定，payload Space 主张不符拒绝。核心不可用
+上抛 fail-closed，绝不本地编造判定。
+
+收窄登记：网关/工具有界 plain str 输入与
+add_rule/revoke_rule 写的 JSON 形 store 行。
+怪癖保：全局别名 ASCII 大小写不敏感、中文别名
+精确匹配；revoke_reason 截断 500 而 history
+reason 不截断；磁盘行未知 status 回落 active、
+非 list history 回落空。
 """
 
 from __future__ import annotations
@@ -66,15 +83,11 @@ _VERSION = 1
 GLOBAL_SCOPE = "*"
 
 #: 机主在入口处可能用的全局别名，统一归一为 GLOBAL_SCOPE。
-_GLOBAL_ALIASES = frozenset({"", "*", "global", "all", "全局", "所有", "全部"})
+#: 只作等值探针的对照表；归一判定在 TS 核心。
+_GLOBAL_ALIASES = ("", "*", "global", "all", "全局", "所有", "全部")
 
 STATUS_ACTIVE = "active"
 STATUS_REVOKED = "revoked"
-
-_BOT_LIMIT = 128
-_CONTENT_LIMIT = 2000
-_SOURCE_LIMIT = 500
-_HISTORY_LIMIT = 50
 
 _PROCESS_WRITE_LOCK = threading.Lock()
 
@@ -88,6 +101,63 @@ class CorrectionRuleError(ValueError):
 
 class CorrectionRuleStoreError(RuntimeError):
     """规矩库读写失败：调用方必须当成"本次操作没有完成"。"""
+
+
+def _judge(params: dict[str, Any],
+           errors: dict[str, BaseException]) -> dict[str, Any]:
+    from src.dual_engine.correction_rules_judgement import (
+        GLOBAL_SPACE,
+        judge,
+    )
+
+    verdict = judge("correction_rules", GLOBAL_SPACE, params)
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(
+            f"correction rules probe {source} failed "
+            "without a captured error")
+    return verdict
+
+
+def _scope_fact(raw: str) -> dict[str, Any]:
+    """Equality/length facts for one stripped scope
+    text; the text itself never crosses IPC."""
+    lowered = raw.lower()
+    return {
+        "eq_lower": [bool(lowered == alias)
+                     for alias in _GLOBAL_ALIASES],
+        "eq_raw": [bool(raw == alias)
+                   for alias in _GLOBAL_ALIASES],
+        "length": len(raw),
+    }
+
+
+def _scope_gate(bot: Any) -> tuple[str, str]:
+    """Probe the legacy normalise_scope coercion in
+    order; the TS core decides alias/limit. Returns
+    (scope text, scope kind)."""
+    errors: dict[str, BaseException] = {}
+    raw = ""
+    fact: dict[str, Any] = {
+        "eq_lower": [False] * len(_GLOBAL_ALIASES),
+        "eq_raw": [False] * len(_GLOBAL_ALIASES),
+        "length": 0,
+    }
+    try:
+        raw = str(bot or "").strip()
+        fact = _scope_fact(raw)
+    except BaseException as exc:  # noqa: BLE001 - TS selects
+        errors["scope_probe"] = exc
+    verdict = _judge(
+        {"phase": "scope", **fact,
+         "error_source": "scope_probe" if errors else None},
+        errors)
+    if verdict.get("action") == "refuse_bot_long":
+        raise CorrectionRuleError("Bot 名过长（上限 128 字符）。")
+    kind = str(verdict["scope_kind"])
+    return (GLOBAL_SCOPE if kind == "global" else raw), kind
 
 
 def default_path() -> str:
@@ -108,12 +178,8 @@ def legacy_default_path() -> str:
 
 def normalise_scope(bot: Any) -> str:
     """Bot 作用域归一：全局别名 → ``"*"``；其余按 Bot 名（去空白）。"""
-    raw = str(bot or "").strip()
-    if raw.lower() in _GLOBAL_ALIASES or raw in _GLOBAL_ALIASES:
-        return GLOBAL_SCOPE
-    if len(raw) > _BOT_LIMIT:
-        raise CorrectionRuleError(f"Bot 名过长（上限 {_BOT_LIMIT} 字符）。")
-    return raw
+    scope, _kind = _scope_gate(bot)
+    return scope
 
 
 def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -> None:
@@ -123,37 +189,67 @@ def _audit(action: str, principal: str, outcome: str, details: Dict[str, Any]) -
                        log_label="correction rule audit failed", logger=logger)
 
 
-def _normalise_rule(raw: Any) -> Optional[Dict[str, Any]]:
-    """把磁盘上的一条原始记录归一成恒定形状；损坏条目返回 None（跳过）。"""
-    if not isinstance(raw, dict):
-        return None
-    rule_id = str(raw.get("id") or "").strip()
-    content = str(raw.get("content") or "").strip()
-    if not rule_id or not content:
-        return None
-    status = str(raw.get("status") or STATUS_ACTIVE)
-    if status not in (STATUS_ACTIVE, STATUS_REVOKED):
-        status = STATUS_ACTIVE
-    try:
-        scope = normalise_scope(raw.get("bot"))
-    except CorrectionRuleError:
-        return None
-    return {
-        "id": rule_id,
-        "bot": scope,
-        "scope": "global" if scope == GLOBAL_SCOPE else "bot",
-        "content": content,
-        "source": str(raw.get("source") or "")[:_SOURCE_LIMIT],
-        "status": status,
-        "created_at": raw.get("created_at"),
-        "created_by": str(raw.get("created_by") or "owner"),
-        "revoked_at": raw.get("revoked_at"),
-        "revoked_by": str(raw.get("revoked_by") or ""),
-        "revoke_reason": str(raw.get("revoke_reason") or ""),
-        "history": list(raw.get("history") or [])
-        if isinstance(raw.get("history"), list)
-        else [],
-    }
+def _normalise_rows(raw_rows: list[Any]) -> list[dict[str, Any]]:
+    """Probe disk rows in legacy order; the TS core
+    decides keep/drop, status, scope kind and the
+    source truncation. Text refills locally."""
+    probed: list[dict[str, Any]] = []
+    facts: List[dict[str, Any]] = []
+    for raw in raw_rows:
+        if not isinstance(raw, dict):
+            facts.append({"is_dict": False, "id_empty": True,
+                          "content_empty": True,
+                          **_scope_fact(""),
+                          "status_eq": [False, False],
+                          "source_length": 0,
+                          "history_list": False})
+            probed.append({})
+            continue
+        rule_id = str(raw.get("id") or "").strip()
+        content = str(raw.get("content") or "").strip()
+        status_text = str(raw.get("status") or STATUS_ACTIVE)
+        bot_raw = str(raw.get("bot") or "").strip()
+        source_text = str(raw.get("source") or "")
+        facts.append({
+            "is_dict": True,
+            "id_empty": not rule_id,
+            "content_empty": not content,
+            **_scope_fact(bot_raw),
+            "status_eq": [bool(status_text == STATUS_ACTIVE),
+                          bool(status_text == STATUS_REVOKED)],
+            "source_length": len(source_text),
+            "history_list": isinstance(raw.get("history"), list),
+        })
+        probed.append({
+            "id": rule_id, "content": content, "bot_raw": bot_raw,
+            "source": source_text, "raw": raw,
+        })
+    verdict = _judge(
+        {"phase": "normalise_rows", "rows": facts}, {})
+    out: list[dict[str, Any]] = []
+    for item, row_verdict in zip(probed, verdict["rows"], strict=True):
+        if not row_verdict.get("keep"):
+            continue
+        raw = item["raw"]
+        kind = str(row_verdict["scope_kind"])
+        scope = GLOBAL_SCOPE if kind == "global" else item["bot_raw"]
+        out.append({
+            "id": item["id"],
+            "bot": scope,
+            "scope": kind,
+            "content": item["content"],
+            "source": item["source"][:int(row_verdict["source_keep"])],
+            "status": str(row_verdict["status"]),
+            "created_at": raw.get("created_at"),
+            "created_by": str(raw.get("created_by") or "owner"),
+            "revoked_at": raw.get("revoked_at"),
+            "revoked_by": str(raw.get("revoked_by") or ""),
+            "revoke_reason": str(raw.get("revoke_reason") or ""),
+            "history": list(raw.get("history") or [])
+            if row_verdict.get("history_list")
+            else [],
+        })
+    return out
 
 
 class CorrectionRuleStore:
@@ -182,12 +278,7 @@ class CorrectionRuleStore:
         rules = doc.get("rules") if isinstance(doc, dict) else None
         if not isinstance(rules, list):
             return []
-        out: List[Dict[str, Any]] = []
-        for raw in rules:
-            rule = _normalise_rule(raw)
-            if rule is not None:
-                out.append(rule)
-        return out
+        return _normalise_rows(rules)
 
     def _write_all(self, rules: List[Dict[str, Any]]) -> None:
         doc = {"version": _VERSION, "rules": rules}
@@ -213,19 +304,40 @@ class CorrectionRuleStore:
         now: Optional[float] = None,
     ) -> Dict[str, Any]:
         """把一条机主纠正沉淀为常驻规矩并落盘；返回落盘后的规矩。"""
-        text = str(content or "").strip()
-        if not text:
+        errors: dict[str, BaseException] = {}
+        text = ""
+        try:
+            text = str(content or "").strip()
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["content_probe"] = exc
+        verdict = _judge(
+            {"phase": "content", "empty": not text,
+             "length": len(text),
+             "error_source": "content_probe" if errors else None},
+            errors)
+        if verdict.get("action") == "refuse_content_empty":
             raise CorrectionRuleError("规矩内容不能为空。")
-        if len(text) > _CONTENT_LIMIT:
-            raise CorrectionRuleError(f"规矩内容过长（上限 {_CONTENT_LIMIT} 字符）。")
-        scope = normalise_scope(bot)
+        if verdict.get("action") == "refuse_content_long":
+            raise CorrectionRuleError("规矩内容过长（上限 2000 字符）。")
+        scope, kind = _scope_gate(bot)
         ts = float(now if now is not None else time.time())
+        errors = {}
+        source_text = ""
+        try:
+            source_text = str(source or "").strip()
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["source_probe"] = exc
+        verdict = _judge(
+            {"phase": "add_tail",
+             "source_length": len(source_text),
+             "error_source": "source_probe" if errors else None},
+            errors)
         rule: Dict[str, Any] = {
             "id": f"rule-{uuid.uuid4().hex[:12]}",
             "bot": scope,
-            "scope": "global" if scope == GLOBAL_SCOPE else "bot",
+            "scope": kind,
             "content": text,
-            "source": str(source or "").strip()[:_SOURCE_LIMIT],
+            "source": source_text[:int(verdict["source_keep"])],
             "status": STATUS_ACTIVE,
             "created_at": ts,
             "created_by": str(by or "owner"),
@@ -265,25 +377,53 @@ class CorrectionRuleStore:
         为 True 时连已撤销的一并列出（撤销留痕可查）。
         """
         rules = self._read_all()
-        if effective_for is not None:
-            target = normalise_scope(effective_for)
-            rules = [
-                r for r in rules if r["bot"] in (GLOBAL_SCOPE, target)
-            ]
-            # 全局在前、专属在后（稳定排序，组内保持落盘先后）。
-            rules.sort(key=lambda r: 0 if r["bot"] == GLOBAL_SCOPE else 1)
-        elif bot is not None:
-            scope = normalise_scope(bot)
-            rules = [r for r in rules if r["bot"] == scope]
-        if not include_revoked:
-            rules = [r for r in rules if r["status"] == STATUS_ACTIVE]
-        return [dict(r) for r in rules]
+        errors: dict[str, BaseException] = {}
+        scope_fact: dict[str, Any] = {
+            "eq_lower": [False] * len(_GLOBAL_ALIASES),
+            "eq_raw": [False] * len(_GLOBAL_ALIASES),
+            "length": 0,
+        }
+        target_raw = ""
+        probe_arg = effective_for if effective_for is not None else bot
+        if probe_arg is not None:
+            try:
+                target_raw = str(probe_arg or "").strip()
+                scope_fact = _scope_fact(target_raw)
+            except BaseException as exc:  # noqa: BLE001 - TS selects
+                errors["scope_probe"] = exc
+        verdict = _judge(
+            {"phase": "list",
+             "effective_present": effective_for is not None,
+             "bot_present": bot is not None,
+             "scope": scope_fact,
+             "include_revoked": bool(include_revoked),
+             "rows": [{
+                 "bot_global": bool(r["bot"] == GLOBAL_SCOPE),
+                 "bot_eq_target": bool(r["bot"] == target_raw),
+                 "status_active": bool(
+                     r["status"] == STATUS_ACTIVE),
+             } for r in rules],
+             "error_source": "scope_probe" if errors else None},
+            errors)
+        if verdict.get("action") == "refuse_bot_long":
+            raise CorrectionRuleError("Bot 名过长（上限 128 字符）。")
+        return [dict(rules[index]) for index in verdict["indices"]]
 
     def get_rule(self, rule_id: str) -> Optional[Dict[str, Any]]:
-        rid = str(rule_id or "").strip()
-        for rule in self._read_all():
-            if rule["id"] == rid:
-                return dict(rule)
+        errors: dict[str, BaseException] = {}
+        rid = ""
+        try:
+            rid = str(rule_id or "").strip()
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["id_probe"] = exc
+        rules = self._read_all() if not errors else []
+        verdict = _judge(
+            {"phase": "find",
+             "matches": [bool(r["id"] == rid) for r in rules],
+             "error_source": "id_probe" if errors else None},
+            errors)
+        if verdict.get("action") == "found":
+            return dict(rules[int(verdict["index"])])
         return None
 
     def revoke_rule(
@@ -297,43 +437,72 @@ class CorrectionRuleStore:
 
         幂等：已撤销的规矩再撤销直接返回现状（不重复记审计）。
         """
-        rid = str(rule_id or "").strip()
-        if not rid:
+        errors: dict[str, BaseException] = {}
+        rid = ""
+        try:
+            rid = str(rule_id or "").strip()
+        except BaseException as exc:  # noqa: BLE001 - TS selects
+            errors["id_probe"] = exc
+        verdict = _judge(
+            {"phase": "revoke_gate", "empty": not rid,
+             "error_source": "id_probe" if errors else None},
+            errors)
+        if verdict.get("action") == "refuse_missing_id":
             raise CorrectionRuleError("缺少规矩 id。")
         ts = float(now if now is not None else time.time())
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 rules = self._read_all()
-                target: Optional[Dict[str, Any]] = None
-                for rule in rules:
-                    if rule["id"] == rid:
-                        target = rule
-                        break
-                if target is None:
+                verdict = _judge(
+                    {"phase": "revoke_find",
+                     "matches": [bool(r["id"] == rid) for r in rules],
+                     "revoked": [bool(
+                         r["status"] == STATUS_REVOKED)
+                         for r in rules],
+                     "history_lens": [len(r["history"])
+                                      for r in rules]},
+                    {})
+                if verdict.get("action") == "refuse_missing":
                     raise CorrectionRuleError(f"没有这条规矩：{rid}")
-                if target["status"] == STATUS_REVOKED:
+                target = rules[int(verdict["index"])]
+                if verdict.get("action") == "idempotent":
                     return dict(target)
+                errors = {}
+                reason_text = ""
+                try:
+                    reason_text = str(reason or "")
+                except BaseException as exc:  # noqa: BLE001
+                    errors["reason_probe"] = exc
+                tail = _judge(
+                    {"phase": "revoke_tail",
+                     "reason_length": len(reason_text),
+                     "error_source":
+                         "reason_probe" if errors else None},
+                    errors)
                 target["status"] = STATUS_REVOKED
                 target["revoked_at"] = ts
                 target["revoked_by"] = str(by or "owner")
-                target["revoke_reason"] = str(reason or "")[:_SOURCE_LIMIT]
+                target["revoke_reason"] = reason_text[
+                    :int(tail["reason_keep"])]
                 history = target.setdefault("history", [])
                 history.append(
                     {
                         "event": "revoked",
                         "at": ts,
                         "by": str(by or "owner"),
-                        "reason": str(reason or ""),
+                        "reason": reason_text,
                     }
                 )
-                if len(history) > _HISTORY_LIMIT:
-                    del history[: len(history) - _HISTORY_LIMIT]
+                drop = int(verdict["history_drop"])
+                if drop:
+                    del history[:drop]
                 self._write_all(rules)
         _audit(
             "correction_rule.revoke",
             str(by or "owner"),
             "success",
-            {"rule_id": rid, "bot": target["bot"], "reason": str(reason or "")},
+            {"rule_id": rid, "bot": target["bot"],
+             "reason": str(reason or "")},
         )
         return dict(target)
 
@@ -346,16 +515,21 @@ class CorrectionRuleStore:
     def rules_block_for(self, bot: Any) -> str:
         """渲染注入执行上下文的规矩段；无生效规矩时返回空串（不塞噪声）。"""
         rules = self.active_rules_for(bot)
-        if not rules:
+        verdict = _judge(
+            {"phase": "block",
+             "globals": [bool(r["bot"] == GLOBAL_SCOPE)
+                         for r in rules]},
+            {})
+        if verdict.get("empty"):
             return ""
         lines = [
             BLOCK_HEADER,
             "以下规矩来自机主纠正，是常驻要求：执行任何任务都必须遵守，"
             "与一般习惯冲突时以规矩为准，绝不重犯已被纠正的做法。",
         ]
-        for rule in rules:
-            tag = "全局" if rule["bot"] == GLOBAL_SCOPE else f"Bot {rule['bot']}"
-            lines.append(f"- （{tag}）{rule['content']}")
+        for rule, tag in zip(rules, verdict["tags"], strict=True):
+            label = "全局" if tag == "global" else f"Bot {rule['bot']}"
+            lines.append(f"- （{label}）{rule['content']}")
         return "\n".join(lines)
 
 

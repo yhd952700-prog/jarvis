@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/ai/correction_rules.py Python judgement deleted (scope alias normalisation with bot-name limit, content non-empty/limit gate, source/reason truncation limits, disk-row normalisation, list selection with effective global-first order, get first-match, revoke existence/idempotence/history trimming, rules-block tag selection); Python probes only (str/strip, equality/truthiness booleans, text lengths), bot/content/source/reason/by/id text never cross IPC, JSON IO/locks/clocks/uuid/audit stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-correction-rules-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS correction rules judgement preserved (equality/truthiness/length probes, bot/content/source/reason/by/id text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/correction-rules-judgement.ts (IPC correction.rules; Python adapter src/dual_engine/correction_rules_judgement.py + src/ai/correction_rules.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-correction-rules-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/life/health_remind.py Python judgement deleted (space gate, kind whitelist, HH:MM time shape with dedupe/sort, weekday dedupe/sort/range, label gate with truncation limit, day gate with weekday computation, due selection with time ordering, ack existence/dedupe, list/delete Space selection with counts); Python probes only (str/strip, int conversion, equality/truthiness booleans, time shape components, date components), space/label/id and day/time text never cross IPC, JSON IO/lock/uuid stay Python.",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

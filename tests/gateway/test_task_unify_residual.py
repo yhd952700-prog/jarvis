@@ -188,3 +188,87 @@ def test_residual_report_missing_files_never_created(tmp_path):
     # 台账里有 space_wall/routine 行但源库缺失：如实报孤儿，不静默
     assert report["space_task_wall"]["orphan_in_ledger"] == [
         "stask-ok", "stask-orphan"]
+
+
+def test_queue_section_terminal_space_and_payload_blind_spots(tmp_path):
+    # 残留⑤复核（2026-12-25）：坏 payload 不得静默、终态矛盾/跨 Space
+    # 引用/未知状态必须报警、无引用覆盖率与 routine_id 引用须可见。
+    ledger_db = _db(
+        tmp_path / "ledger.db",
+        "CREATE TABLE tasks(task_id TEXT, title TEXT, status TEXT,"
+        " source TEXT, space_id TEXT, human_hold INTEGER);",
+        [
+            ("INSERT INTO tasks VALUES(?,?,?,?,?,?)",
+             ("goal-done", "目标", "completed", "goal", "space-1", 0)),
+            ("INSERT INTO tasks VALUES(?,?,?,?,?,?)",
+             ("goal-failed", "目标二", "failed", "goal", "space-1", 0)),
+        ])
+    scheduler_db = _db(
+        tmp_path / "local_scheduler.db",
+        "CREATE TABLE local_jobs(id INTEGER, job_key TEXT, job_name TEXT,"
+        " payload TEXT, status TEXT, space_id TEXT);",
+        [
+            # job 死信但台账已完成：终态矛盾
+            ("INSERT INTO local_jobs VALUES(?,?,?,?,?,?)",
+             (1, "k1", "goal.run", json.dumps({"goal_id": "goal-done"}),
+              "dead", "space-1")),
+            # job 完成但台账失败 + 跨 Space 引用
+            ("INSERT INTO local_jobs VALUES(?,?,?,?,?,?)",
+             (2, "k2", "goal.run", json.dumps({"goal_id": "goal-failed"}),
+              "completed", "space-2")),
+            # 坏 payload：不得静默当无引用
+            ("INSERT INTO local_jobs VALUES(?,?,?,?,?,?)",
+             (3, "k3", "sys.tick", "{bad json", "pending", None)),
+            # routine 触发 job 只带 routine_id（非 run_id）：计数可见、
+            # 不得误报孤儿
+            ("INSERT INTO local_jobs VALUES(?,?,?,?,?,?)",
+             (4, "k4", "routine.fire",
+              json.dumps({"routine_id": "routine-1"}), "pending", None)),
+            # 未知状态
+            ("INSERT INTO local_jobs VALUES(?,?,?,?,?,?)",
+             (5, "k5", "sys.tick", "{}", "weird", None)),
+            # 同一引用重复行：payload_task_refs 按唯一引用计
+            ("INSERT INTO local_jobs VALUES(?,?,?,?,?,?)",
+             (6, "k6", "goal.run", json.dumps({"goal_id": "goal-done"}),
+              "completed", "space-1")),
+        ])
+    report = residual_report(ledger_db=ledger_db,
+                             scheduler_db=scheduler_db)
+    jobs = report["task_queue"]["local_jobs"]
+    assert jobs["jobs_total"] == 6
+    assert jobs["jobs_with_task_ref"] == 3
+    assert jobs["jobs_without_task_ref"] == 3
+    assert jobs["bad_payloads"] == 1
+    assert jobs["payload_task_refs"] == 2
+    assert jobs["payload_ref_keys"] == {
+        "task_id": 0, "goal_id": 3, "routine_id": 1, "reminder_id": 0}
+    assert jobs["orphan_task_refs"] == []
+    assert jobs["unknown_statuses"] == {"weird": 1}
+    assert jobs["terminal_mismatched_count"] == 2
+    assert jobs["space_mismatched_count"] == 1
+    assert jobs["by_job_name"] == {
+        "goal.run": 3, "routine.fire": 1, "sys.tick": 2}
+    kinds = {a["kind"] for a in report["alarms"]}
+    assert {"queue_bad_payload", "queue_unknown_status",
+            "queue_terminal_mismatch", "queue_space_mismatch"} <= kinds
+    assert report["task_queue"]["consistent"] is False
+    assert report["ledger_present"] is True
+
+
+def test_residual_report_missing_ledger_alarms_not_all_orphan(tmp_path):
+    # 台账缺失时孤儿报警无意义：必须显式报 ledger_missing，
+    # 不得把全部引用误报成孤儿后仍看似在对账。
+    scheduler_db = _db(
+        tmp_path / "local_scheduler.db",
+        "CREATE TABLE local_jobs(id INTEGER, job_key TEXT, job_name TEXT,"
+        " payload TEXT, status TEXT, space_id TEXT);",
+        [("INSERT INTO local_jobs VALUES(?,?,?,?,?,?)",
+          (1, "k1", "goal.run", json.dumps({"goal_id": "goal-x"}),
+           "pending", None))])
+    missing = tmp_path / "no-ledger.db"
+    report = residual_report(ledger_db=str(missing),
+                             scheduler_db=scheduler_db)
+    assert not missing.exists()
+    assert report["ledger_present"] is False
+    assert report["consistent"] is False
+    assert "ledger_missing" in {a["kind"] for a in report["alarms"]}

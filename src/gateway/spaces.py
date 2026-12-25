@@ -101,7 +101,10 @@ def _adapter() -> ConvergedSpaces:
         except Exception:  # noqa: BLE001 - 回填失败保留只读面重试
             logging.getLogger(__name__).exception(
                 "legacy space migration failed; legacy stays read-only")
-    return ConvergedSpaces(auth, legacy)
+    from ..observability.api_usage import record_legacy_space_read
+
+    return ConvergedSpaces(
+        auth, legacy, legacy_read_observer=record_legacy_space_read)
 
 
 def _legacy_read_only() -> HTTPException:

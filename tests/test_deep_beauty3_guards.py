@@ -40,11 +40,11 @@ def test_approval_three_faces_single_source():
 
 def test_owner_voice_honest_rows_and_ctl():
     # 25/26 live 面板说明行 + 演示未连接诚实行
-    assert 'title="主人隐私与保险库"' in SETTINGS
+    assert 'title="主人隐私"' in SETTINGS  # W1 面板改名
     assert 't="主人画像与隐私"' in SETTINGS
     assert 'title="语音管理"' in SETTINGS
     assert 't="语音、声纹与唤醒"' in SETTINGS
-    assert SETTINGS.count('<Tag t="未连接" />') >= 5
+    assert SETTINGS.count('<Tag t={COPY.unconnected} />') >= 5
     # 26 主题/时区下拉归 ctl44
     assert ".set-wrap .set-sel{min-height:var(--ctl)}" in CSS
     # 27 删除类键危险色

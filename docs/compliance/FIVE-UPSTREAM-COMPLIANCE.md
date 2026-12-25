@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `0a8f24c60638cca6c19e10ae382d2946`, 208122 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `6a8aaced49b15d4d05e53485ee8abfae`, 208729 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5039,6 +5039,19 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/correction-rules-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC correction.rules
+  under the global_legacy envelope (no Space binding;
+  payload space_id/
+  correction_rules_space_id cross-space claim
+  refused); JARVIS correction-rules-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/life-health-remind-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5787,7 +5800,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `4812dd75115805c43b92ee465cf3a2e4`, 529959 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f9948f1827933519844519c3dd445987`, 531805 bytes, verbatim)
 
 ````json
 {
@@ -10858,6 +10871,29 @@ SOFTWARE.
                 "src/office/business_card.py"
           ],
           "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated correction rules verdict)",
+      "jarvis_path": "src/dual_engine/correction_rules_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/correction_rules_judgement.py",
+        "sidecar/src/correction-rules-judgement.ts",
+        "src/ai/correction_rules.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 296th batch A (2026-12-25): correction rules verdicts (scope alias normalisation with bot-name limit, content non-empty/limit gate, source/reason truncation limits, disk-row normalisation, list selection with effective global-first order, get first-match, revoke existence/idempotence/history trimming, rules-block tag selection) moved to the TS sole authority; Python old judgement deleted, probes only (str/strip, equality/truthiness booleans, text lengths), bot/content/source/reason/by/id text never cross IPC, JSON IO/locks/clocks/uuid/audit stay Python, global_legacy envelope with payload claim mismatch refused. Narrowing: gateway/tool bounded plain str inputs and JSON-shaped store rows. 80000-case differential parity vs deleted Python, 0 mismatches, plus alt-seed 3000.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/correction-rules-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/correction_rules.py"
+      ],
+      "wiring_status": "wired default on: correction rules judgement"
     },
     {
       "dependencies_introduced": [],

@@ -1094,9 +1094,72 @@ class SidecarSupervisor:
             # survivor still reports clean and an
             # innocent reused pid is never listed.
             # BaseException propagates.
+            # Held-candidate confirm (296B): the
+            # 262B confirm above still judged each
+            # survivor alone -- first read and
+            # confirm read back to back per
+            # survivor -- without ever taking a
+            # first verdict on the held registry
+            # candidates around it before
+            # confirming any clean one, so a live
+            # setsid descendant registering in an
+            # already-judged survivor's captured
+            # set while a held candidate (the
+            # serving child or a later survivor)
+            # was being judged landed after that
+            # survivor's confirm had answered clean
+            # and before the snapshot landed; status
+            # then reported orphaned=[] and
+            # needs_manual_restart=False beside the
+            # live orphan, hiding it from every
+            # health surface and suppressing the
+            # manual-restart surface that is the
+            # only recovery when no monitor owns
+            # the reap (the 263B-295B held shape).
+            # Status therefore takes the first
+            # verdict on every survivor and every
+            # held registry candidate before
+            # confirming any clean one, and the
+            # confirm re-judges every clean held
+            # candidate and every clean survivor: a
+            # proven live late descendant keeps its
+            # survivor listed, standing held
+            # candidates stay registered in
+            # registry order and are never listed
+            # or signalled here, a failed confirm
+            # verdict is doubt on the 182B terms (a
+            # survivor stays listed, a held child
+            # never wedges the snapshot), and a
+            # dead or reused-pid late entry doubts
+            # nothing, so a truly dead survivor
+            # still reports clean and an innocent
+            # reused pid is never listed. A
+            # BaseException propagates with the
+            # registry untouched.
+            survivors = list(self._survivors)
+            held: list[_Child] = []
+            seen: set[int] = set()
+            for candidate in [self._child, *survivors]:
+                if candidate is None \
+                        or id(candidate) in seen:
+                    continue
+                seen.add(id(candidate))
+                held.append(candidate)
+            standing = {
+                id(survivor):
+                    self._survivor_standing(survivor)
+                for survivor in survivors}
+            survivor_ids = {id(s) for s in survivors}
+            clean_held = [
+                candidate for candidate in held
+                if id(candidate) not in survivor_ids
+                and not self._survivor_standing(
+                    candidate)]
+            for candidate in clean_held:
+                self._survivor_standing(candidate)
             orphaned_pids = [
-                survivor.proc.pid for survivor in self._survivors
-                if self._survivor_standing(survivor)
+                survivor.proc.pid for survivor in survivors
+                if standing[id(survivor)]
                 or self._survivor_standing(survivor)]
             # Automatic survivor recovery is actually owned by a
             # live monitor (not merely hoped for): a recovery-

@@ -65,7 +65,7 @@ def _p35_snippet(include_f):
     # 附带逻辑真依赖的 curCompany/curSpaceId/ownFromPick 段，不改断言。
     parts = [_decl_line("p35eState")]
     if include_f:
-        parts += [_decl_line("p35fSecretShown"), _decl_line("p35fHealthTimer")]
+        parts += [_decl_line("p35fHealthTimer")]
     parts.append(next(
         line for line in INDEX.splitlines()
         if line.startswith("function curCompany")))
@@ -122,6 +122,7 @@ def test_adapter_calls_real_backend_paths_via_mock_fetch(tmp_path):
 import fs from "node:fs";
 const calls = [];
 globalThis.window = globalThis;
+const JCOPY={offlineNoFakeSuccess:"还没连接后端，操作未执行，不显示假成功。连接后端后在此真操作。",offlineManageUnavailable:"未连接后端，该管理操作不可用（演示模式不执行）",offlineNotExecuted:"未连接后端，未执行。",opFailedNoFake:"操作失败（未假装成功）：",statusReadFailed:"状态读取失败（后端未返回）",offlineNumbersNotReal:"未连接后端，数字不是真数据",createFirstEmployee:"先创建第一位员工",vaultEntrySpace:"保险库条目归属空间",approvalAskRisky:"重要动作先经你批准",loadingBackend:"正在从后端读取…"};globalThis.JarvisClean={copy:JCOPY};
 globalThis.location = { search: "?live=1", origin: "http://127.0.0.1" };
 globalThis.fetch = async (url, opts={}) => {
   calls.push([opts.method || "GET", String(url)]);
@@ -227,6 +228,7 @@ def test_adapter_pages35b_calls_real_backend_paths_via_mock_fetch(tmp_path):
 import fs from "node:fs";
 const calls = [];
 globalThis.window = globalThis;
+const JCOPY={offlineNoFakeSuccess:"还没连接后端，操作未执行，不显示假成功。连接后端后在此真操作。",offlineManageUnavailable:"未连接后端，该管理操作不可用（演示模式不执行）",offlineNotExecuted:"未连接后端，未执行。",opFailedNoFake:"操作失败（未假装成功）：",statusReadFailed:"状态读取失败（后端未返回）",offlineNumbersNotReal:"未连接后端，数字不是真数据",createFirstEmployee:"先创建第一位员工",vaultEntrySpace:"保险库条目归属空间",approvalAskRisky:"重要动作先经你批准",loadingBackend:"正在从后端读取…"};globalThis.JarvisClean={copy:JCOPY};
 globalThis.location = { search: "?live=1", origin: "http://127.0.0.1" };
 globalThis.fetch = async (url, opts={}) => {
   calls.push([opts.method || "GET", String(url)]);
@@ -373,6 +375,7 @@ def test_adapter_pages35c_calls_real_backend_paths_via_mock_fetch(tmp_path):
 import fs from "node:fs";
 const calls = [];
 globalThis.window = globalThis;
+const JCOPY={offlineNoFakeSuccess:"还没连接后端，操作未执行，不显示假成功。连接后端后在此真操作。",offlineManageUnavailable:"未连接后端，该管理操作不可用（演示模式不执行）",offlineNotExecuted:"未连接后端，未执行。",opFailedNoFake:"操作失败（未假装成功）：",statusReadFailed:"状态读取失败（后端未返回）",offlineNumbersNotReal:"未连接后端，数字不是真数据",createFirstEmployee:"先创建第一位员工",vaultEntrySpace:"保险库条目归属空间",approvalAskRisky:"重要动作先经你批准",loadingBackend:"正在从后端读取…"};globalThis.JarvisClean={copy:JCOPY};
 globalThis.location = { search: "?live=1", origin: "http://127.0.0.1" };
 globalThis.fetch = async (url, opts={}) => {
   calls.push([opts.method || "GET", String(url),
@@ -556,9 +559,18 @@ def test_adapter_exports_pages35d_wiring():
 
 def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
     assert "p35Snapshot" in INDEX and "p35dLoad" in INDEX
-    for label in ("保险库（后端凭据库）", "时区与账号设置", "全局搜索",
+    for label in ("系统类", "时区与账号设置", "全局搜索",
                   "主机健康", "桌面版下载", "设置聚合"):
         assert label in SURFACE, label
+    # W1 保险库整合：设置分散入口与旧名清零（守卫扩到宿主 PAGE），
+    # 独有能力在保险库内页（宿主 JarvisVault + org VaultView）。
+    for gone in ("后端保险库", "ownQuick", "p35f-vault-space",
+                 "p35f-conn-space", "保险库（后端凭据库）"):
+        assert gone not in PAGE, gone
+    for kept in ("os_keyring", "securityOverview", "vaultPasswordStrength",
+                 "vault-conn-space", "再次确认：真的删除条目",
+                 "锁定保险库？", "解锁保险库？"):
+        assert kept in PAGE, kept
     # 单接缝纪律：页面零后端路径；完整凭据不在小卡取回
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
     # 完整凭据不在 p35 小卡取回：页面唯一 getVaultEntry 调用是保险库
@@ -566,7 +578,7 @@ def test_index_pages35d_card_uses_adapter_only_no_backend_paths():
     assert PAGE.count("getVaultEntry") == 1
     # B 组归属接线后揭示调用带当前 spaceId 参数,仍是唯一调用点
     assert "JarvisAdapter.getVaultEntry(id," in PAGE
-    # pages35f 起解锁在「可操作二」卡确认后真触发;完整凭据仍不在页面取回
+    # W1 起解锁在保险库内页确认后真触发;完整凭据仍不在页面取回
     assert "vaultUnlock" in INDEX
 
 
@@ -589,6 +601,7 @@ def test_adapter_pages35d_calls_real_backend_paths_via_mock_fetch(tmp_path):
 import fs from "node:fs";
 const calls = [];
 globalThis.window = globalThis;
+const JCOPY={offlineNoFakeSuccess:"还没连接后端，操作未执行，不显示假成功。连接后端后在此真操作。",offlineManageUnavailable:"未连接后端，该管理操作不可用（演示模式不执行）",offlineNotExecuted:"未连接后端，未执行。",opFailedNoFake:"操作失败（未假装成功）：",statusReadFailed:"状态读取失败（后端未返回）",offlineNumbersNotReal:"未连接后端，数字不是真数据",createFirstEmployee:"先创建第一位员工",vaultEntrySpace:"保险库条目归属空间",approvalAskRisky:"重要动作先经你批准",loadingBackend:"正在从后端读取…"};globalThis.JarvisClean={copy:JCOPY};
 globalThis.location = { search: "?live=1", origin: "http://127.0.0.1" };
 globalThis.fetch = async (url, opts={}) => {
   const u = String(url);
@@ -721,6 +734,7 @@ let LIVE = false;
 let confirmQueue = [];
 let calls = [];
 globalThis.window = globalThis;
+const JCOPY={offlineNoFakeSuccess:"还没连接后端，操作未执行，不显示假成功。连接后端后在此真操作。",offlineManageUnavailable:"未连接后端，该管理操作不可用（演示模式不执行）",offlineNotExecuted:"未连接后端，未执行。",opFailedNoFake:"操作失败（未假装成功）：",statusReadFailed:"状态读取失败（后端未返回）",offlineNumbersNotReal:"未连接后端，数字不是真数据",createFirstEmployee:"先创建第一位员工",vaultEntrySpace:"保险库条目归属空间",approvalAskRisky:"重要动作先经你批准",loadingBackend:"正在从后端读取…"};globalThis.JarvisClean={copy:JCOPY};
 globalThis.renderSettings = () => {};
 // 确认框已全换页内 inlineConfirm（原生 confirm 退役），桩同队列语义
 globalThis.inlineConfirm = async () => confirmQueue.length ? confirmQueue.shift() : false;
@@ -824,7 +838,7 @@ P35F_OPS = [
 
 
 def test_index_pages35f_operable2_card_wiring():
-    assert "p35fCardHTML" not in SURFACE and "高级操作" in SURFACE and "白名单、自改审查、我的数据、保险库条目与连接表单" in SURFACE
+    assert "p35fCardHTML" not in SURFACE and "高级操作" in SURFACE and "白名单、自改审查、我的数据与连接表单" in SURFACE
     for name in P35F_OPS:
         assert name in INDEX, name  # 页面真触发
     for label in ("高级操作", "新建例行", "逐条打勾", "交接", "导入技能",
@@ -852,6 +866,7 @@ let LIVE = false;
 let confirmQueue = [];
 let calls = [];
 globalThis.window = globalThis;
+const JCOPY={offlineNoFakeSuccess:"还没连接后端，操作未执行，不显示假成功。连接后端后在此真操作。",offlineManageUnavailable:"未连接后端，该管理操作不可用（演示模式不执行）",offlineNotExecuted:"未连接后端，未执行。",opFailedNoFake:"操作失败（未假装成功）：",statusReadFailed:"状态读取失败（后端未返回）",offlineNumbersNotReal:"未连接后端，数字不是真数据",createFirstEmployee:"先创建第一位员工",vaultEntrySpace:"保险库条目归属空间",approvalAskRisky:"重要动作先经你批准",loadingBackend:"正在从后端读取…"};globalThis.JarvisClean={copy:JCOPY};
 globalThis.renderSettings = () => {};
 // 确认框已全换页内 inlineConfirm（原生 confirm 退役），桩同队列语义
 globalThis.inlineConfirm = async () => confirmQueue.length ? confirmQueue.shift() : false;
@@ -921,7 +936,7 @@ p35eState.lists.selfmod = [{ id: "p1", title: "改标题", status: "proposed" }]
 confirmQueue = [true]; await p35fAct("selfmod-test", 0);
 out.selfmodCalls = calls.filter(c => ["confirmTest", "runOnCopy"].includes(c[0]));
 out.selfmodTextHasToken = p35eState.text.includes("tok-test");
-// 保险库新增:密码只进 adapter 调用,不进 forms
+// W1: 保险库新增/连接已迁内页，p35 不再受理 vault 动作
 await window.p35OpsAction({ act: "fdo", kind: "vault-entry-add",
   forms: { vaultLabel: "邮箱", vaultUser: "u1" },
   secrets: { vaultEntryPw: "s3cret-value" }, file: null });
@@ -934,9 +949,9 @@ p35eState.lists.verItems = [{ id: "i1", title: "构建", status: "pending" }];
 confirmQueue = [true]; await p35fAct("verItems-check", 0);
 out.checkCalls = calls.filter(c => c[0] === "checkItem");
 // 两端归属选框：桌面(.app)/手机(#phone)均无选框时同为空归属，不串端
-out.ownDesktop = ownFromPick("p35f-vault-space");
+out.ownDesktop = ownFromPick("vault-conn-space");
 mobileSide = true;
-out.ownMobile = ownFromPick("p35f-vault-space");
+out.ownMobile = ownFromPick("vault-conn-space");
 console.log(JSON.stringify(out));
 """,
         encoding="utf-8",
@@ -957,11 +972,97 @@ console.log(JSON.stringify(out));
     assert out["selfmodCalls"] == [["confirmTest", "p1"],
                                    ["runOnCopy", "p1", {"token": "tok-test"}]]
     assert out["selfmodTextHasToken"] is False
-    assert out["vaultCalls"][0][1:] == ["login", "邮箱",
-                                        {"username": "u1", "password": "s3cret-value"},
-                                        {"spaceId": "", "companyId": ""}]
+    assert out["vaultCalls"] == []  # W1: p35 不再新增保险库条目
     assert out["formsHasSecret"] is False
     assert out["transientCleared"] is True
     assert out["checkCalls"] == [["checkItem", "run-1", "i1", "工作台人工确认"]]
     assert out["ownDesktop"] == {"spaceId": "", "companyId": ""}
     assert out["ownMobile"] == {"spaceId": "", "companyId": ""}
+
+
+def test_vault_inner_tools_secret_not_retained_via_node_harness(tmp_path):
+    """W1 保险库整合：原 p35 秘密不留存覆盖迁内页路径——强度只发
+    不存、生成一次显示+清除、连接凭据只进 adapter 调用、锁定确认
+    后才触发；快照 msg/gen 之外不留秘密。"""
+    seg = _segment("/* 模块7 保险库", "window.JarvisVault=api;") \
+        + "window.JarvisVault=api;\n})();\n"
+    harness = tmp_path / "vault_inner_harness.mjs"
+    harness.write_text(
+        """
+let calls = [], confirmQueue = [], lastSnap = null;
+globalThis.window = globalThis;
+const JCOPY={offlineNoFakeSuccess:"还没连接后端，操作未执行，不显示假成功。连接后端后在此真操作。",offlineManageUnavailable:"未连接后端，该管理操作不可用（演示模式不执行）",offlineNotExecuted:"未连接后端，未执行。",opFailedNoFake:"操作失败（未假装成功）：",statusReadFailed:"状态读取失败（后端未返回）",offlineNumbersNotReal:"未连接后端，数字不是真数据",createFirstEmployee:"先创建第一位员工",vaultEntrySpace:"保险库条目归属空间",approvalAskRisky:"重要动作先经你批准",loadingBackend:"正在从后端读取…"};globalThis.JarvisClean={copy:JCOPY};
+globalThis.document = { body: { classList: { contains: () => false } } };
+globalThis.toast = () => {};
+globalThis.closeModal = () => {};
+globalThis.jcOpenModal = () => {};
+globalThis.inlineConfirm = async () =>
+  confirmQueue.length ? confirmQueue.shift() : false;
+globalThis.curSpaceId = () => undefined;
+globalThis.ownFromPick = () => ({ spaceId: "", companyId: "" });
+globalThis.ownBody = (o) => ({ space_id: o.spaceId, company_id: null });
+globalThis.ownLabel = () => "所有空间都能用（未隔离）";
+globalThis.jcOwnPickSnap = (cls, _c, label) =>
+  ({ cls, label, selected: "", options: [] });
+globalThis.__jcOrgStage = () =>
+  ({ renderVault: (_id, snap) => { if (snap) lastSnap = snap; } });
+const rec = (name, ret) => async (...a) => {
+  calls.push([name, ...a]); return ret || {}; };
+window.JarvisAdapter = {
+  live: true, errorText: (e) => String(e && e.message || e),
+  vaultStatus: async () => ({ locked: false, total: 1,
+    os_keyring: { available: true, backend: "keyring" } }),
+  securityOverview: async () => ({ vault: { summary:
+    { entries: 3, space_isolated: 2, global_legacy: 1 } } }),
+  listVaultEntries: async () => ({ entries: [], total: 0,
+    corrupt_entry_ids: ["c1", "c2"] }),
+  vaultPasswordStrength: rec("strength", { score: 2 }),
+  vaultGeneratePassword: rec("generate",
+    { password: "gen-secret", strength: { score: 4 } }),
+  connectNotion: rec("connectNotion"),
+  vaultLock: rec("vaultLock"), vaultUnlock: rec("vaultUnlock"),
+};
+""" + seg + """
+const flush = async () => { for (let i = 0; i < 8; i++) await null; };
+const out = {};
+window.JarvisVault.open(); await flush();
+out.keyring = lastSnap.keyring; out.posture = lastSnap.posture;
+out.corruptIds = lastSnap.corruptIds;
+await window.__jcVaultAct("strength", "", { vaultStrengthPw: "pw-secret" });
+await flush();
+out.strengthCalls = calls.filter(c => c[0] === "strength");
+out.msgHasPw = lastSnap.msg.includes("pw-secret");
+await window.__jcVaultAct("generate", "", {}); await flush();
+out.genShown = lastSnap.genShown; out.genStrength = lastSnap.genStrength;
+await window.__jcVaultAct("gen-clear", "", {}); await flush();
+out.genAfterClear = lastSnap.genShown;
+confirmQueue = [true];
+await window.__jcVaultAct("conn-notion", "", { notionToken: "tok-secret" });
+await flush();
+out.connCalls = calls.filter(c => c[0] === "connectNotion");
+out.msgHasTok = lastSnap.msg.includes("tok-secret");
+confirmQueue = [false];
+await window.__jcVaultAct("lock", "", {}); await flush();
+out.lockAfterCancel = calls.filter(c => c[0] === "vaultLock").length;
+confirmQueue = [true];
+await window.__jcVaultAct("lock", "", {}); await flush();
+out.lockAfterConfirm = calls.filter(c => c[0] === "vaultLock").length;
+console.log(JSON.stringify(out));
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        ["node", str(harness)], capture_output=True, text=True, timeout=60,
+    )
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert "系统钥匙串保管" in out["keyring"]
+    assert "保险库条目 3" in out["posture"] and "未隔离旧条目 1" in out["posture"]
+    assert out["corruptIds"] == ["c1", "c2"]
+    assert out["strengthCalls"] == [["strength", "pw-secret"]]
+    assert out["msgHasPw"] is False
+    assert out["genShown"] == "gen-secret" and "4" in out["genStrength"]
+    assert out["genAfterClear"] == ""
+    assert out["connCalls"][0][1]["token"] == "tok-secret"
+    assert out["msgHasTok"] is False
+    assert out["lockAfterCancel"] == 0 and out["lockAfterConfirm"] == 1

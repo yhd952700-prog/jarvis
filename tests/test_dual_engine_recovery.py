@@ -48531,3 +48531,366 @@ def test_kill_child_held_candidate_confirms_registry(
                 proc.wait(timeout=5)
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+def test_status_orphaned_held_candidate_confirms_registry(
+        monkeypatch):
+    # 296B: 262B confirmed a clean status
+    # orphaned candidate with a second standing
+    # read, but that confirm still judged each
+    # survivor alone -- first read and confirm
+    # read back to back per survivor -- without
+    # ever taking a first verdict on the held
+    # registry candidates around it before
+    # confirming any clean one. Descendant
+    # capture registration runs concurrently on
+    # its own lock (cadence loop, verdict
+    # refresh, pre-signal capture), so a live
+    # setsid descendant could register in an
+    # already-judged survivor's captured set
+    # while a held candidate (the serving child
+    # or a later survivor) was being judged,
+    # after that survivor's confirm had answered
+    # clean and before the snapshot landed;
+    # status then reported orphaned=[] and
+    # needs_manual_restart=False beside the live
+    # orphan, hiding it from every health
+    # surface and suppressing the manual-restart
+    # surface that is the only recovery when no
+    # monitor owns the reap (the 263B-295B held
+    # shape). Audit of the same ring: the next
+    # candidate after this status list is a
+    # separate surface with its own candidates,
+    # not this snapshot. Status therefore takes
+    # the first verdict on every survivor and
+    # every held registry candidate before
+    # confirming any clean one, and the confirm
+    # re-judges every clean held candidate and
+    # every clean survivor: a proven live late
+    # descendant keeps its survivor listed in
+    # orphaned_pids with the manual-restart
+    # surface standing, standing held candidates
+    # stay registered in registry order and are
+    # never listed or signalled here, a failed
+    # confirm verdict is doubt on the 182B terms
+    # (a survivor stays listed, a held child
+    # never wedges the snapshot), and a dead or
+    # reused-pid late entry doubts nothing, so a
+    # truly dead survivor still reports clean
+    # and an innocent reused pid is never listed
+    # or signalled. A BaseException propagates
+    # with the registry untouched.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+
+    class _ConfirmStatusHeld(BaseException):
+        pass
+
+    real_alive = SidecarSupervisor.__dict__[
+        "_survivor_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    hook: dict = {}
+    procs: list = []
+    sup = SidecarSupervisor(FAST)
+    sup._state = SupervisorState.RUNNING
+    sup._ever_started = True
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    def register(proc, entries):
+        with SidecarSupervisor._descendant_lock:
+            held = set(getattr(proc, "_descendants", ()))
+            proc._descendants = held | set(entries)
+
+    def hooked_alive(cls, child):
+        if child is not hook.get("trigger"):
+            return real_alive(cls, child)
+        counts = hook.setdefault("counts", {})
+        counts[id(child)] = counts.get(id(child), 0) + 1
+        if counts[id(child)] >= 2 \
+                and hook.get("confirm_error") is not None:
+            # Persistent confirm failure (254B
+            # lesson): status is re-read on every
+            # health poll, so a one-shot failure
+            # would heal on the next poll and mask
+            # the doubt terms.
+            raise hook["confirm_error"]
+        result = real_alive(cls, child)
+        if counts[id(child)] == 1:
+            for root, entries in hook.get("late", ()):
+                register(root, entries)
+        return result
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_survivor_alive",
+        classmethod(hooked_alive))
+    innocent = spawn()
+
+    def dead_root():
+        root = spawn()
+        sup._pin_root_identity(root)
+        root.kill()
+        assert root.wait(timeout=5) == -signal.SIGKILL
+        return root
+
+    def set_registry(held, serving=None):
+        with sup._lock:
+            sup._child = serving
+            sup._survivors = list(held)
+
+    try:
+        # Held face: the live descendant registers
+        # in the first survivor's captured set
+        # while the held second survivor is
+        # judged; the confirm keeps the first
+        # survivor listed as orphaned with the
+        # manual-restart surface standing, the
+        # held candidate staying registered and
+        # unlisted, nobody signalled.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        held = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry([first, held])
+        hook.clear()
+        hook.update(trigger=held, late=[
+            (root, [entry(late)])])
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid], (
+            "status reported orphaned=[] over a "
+            "live descendant registered while a "
+            "held candidate was judged")
+        assert status["needs_manual_restart"] is True
+        assert status["survivor_auto_recovery"] is False
+        hook.clear()
+        with sup._lock:
+            assert sup._survivors == [first, held]
+        assert late.poll() is None
+        assert innocent.poll() is None
+
+        # Heal face: once the late descendant
+        # dies, the same status reports clean
+        # again instead of wedging on the held
+        # registration.
+        late.kill()
+        assert late.wait(timeout=5) == -signal.SIGKILL
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+
+        # Clean face: nothing registers late; the
+        # dead survivors still report clean.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        held = _Child(proc=dead_proc(), token="")
+        set_registry([first, held])
+        hook.clear()
+        hook.update(trigger=held)
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+        hook.clear()
+
+        # Dead / reused late face: a dead entry
+        # and an innocent pid under a wrong
+        # starttime registering during the held
+        # verdict doubt nothing, the survivor
+        # still reports clean and the innocent
+        # process is never listed or signalled.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        held = _Child(proc=dead_proc(), token="")
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        set_registry([first, held])
+        hook.clear()
+        hook.update(trigger=held, late=[
+            (root, [dead_entry, reused])])
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+        hook.clear()
+        assert innocent.poll() is None
+
+        # Standing held face: a live held survivor
+        # stays registered and listed in registry
+        # order, is never signalled here, and the
+        # late descendant in the first survivor is
+        # still caught by its confirm.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        held = _Child(proc=spawn(), token="")
+        late = spawn()
+        set_registry([first, held])
+        hook.clear()
+        hook.update(trigger=held, late=[
+            (root, [entry(late)])])
+        status = sup.status()
+        assert status["orphaned_pids"] == [
+            root.pid, held.proc.pid]
+        assert status["needs_manual_restart"] is True
+        hook.clear()
+        assert held.proc.poll() is None
+        assert late.poll() is None
+        with sup._lock:
+            assert sup._survivors == [first, held]
+
+        # Confirm-failure face: the held
+        # survivor's confirm verdict keeps
+        # failing, doubt reads standing (182B) on
+        # every poll instead of a false clean;
+        # healed, the same status reports clean.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        held = _Child(proc=dead_proc(), token="")
+        set_registry([first, held])
+        hook.clear()
+        hook.update(
+            trigger=held,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        status = sup.status()
+        assert status["orphaned_pids"] == [held.proc.pid]
+        assert status["needs_manual_restart"] is True
+        status = sup.status()
+        assert status["orphaned_pids"] == [held.proc.pid], (
+            "persistent confirm failure healed "
+            "into a false clean on re-poll")
+        hook.clear()
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+
+        # Held-child confirm-failure face: the
+        # held serving child's confirm verdict
+        # keeps failing, doubt on the held
+        # candidate never wedges the snapshot or
+        # lists it, and the dead survivor still
+        # reports clean.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        held_child = _Child(proc=dead_proc(), token="")
+        set_registry([first], serving=held_child)
+        hook.clear()
+        hook.update(
+            trigger=held_child,
+            confirm_error=RuntimeError(
+                "injected confirm failure"))
+        status = sup.status()
+        assert status["orphaned_pids"] == []
+        assert status["needs_manual_restart"] is False
+        hook.clear()
+        with sup._lock:
+            assert sup._child is held_child
+            assert sup._survivors == [first]
+
+        # Interruption face: a BaseException held
+        # confirm failure propagates with the
+        # registry untouched; a healed status
+        # then reports clean.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        held = _Child(proc=dead_proc(), token="")
+        set_registry([first, held])
+        hook.clear()
+        hook.update(
+            trigger=held,
+            confirm_error=_ConfirmStatusHeld(
+                "injected confirm interruption"))
+        with pytest.raises(_ConfirmStatusHeld):
+            sup.status()
+        hook.clear()
+        with sup._lock:
+            assert sup._survivors == [first, held]
+        assert sup.status()["orphaned_pids"] == []
+
+        # Serving face: a live serving child
+        # beside the dead survivor still confirms
+        # held candidates, the held-window late
+        # descendant keeps the survivor listed,
+        # and the serving child is never listed
+        # or touched.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        serving = _Child(proc=spawn(), token="")
+        late = spawn()
+        set_registry([first], serving=serving)
+        hook.clear()
+        hook.update(trigger=serving, late=[
+            (root, [entry(late)])])
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid], (
+            "status reported orphaned=[] over a "
+            "live descendant registered while the "
+            "serving child was judged")
+        assert status["pid"] == serving.proc.pid
+        assert status["needs_manual_restart"] is True
+        hook.clear()
+        assert serving.proc.poll() is None
+        assert late.poll() is None
+        with sup._lock:
+            assert sup._child is serving
+            assert sup._survivors == [first]
+        assert innocent.poll() is None
+
+        # Two-held face: the late descendant
+        # registers while the second held
+        # candidate is judged; the first
+        # survivor's confirm still catches it and
+        # both held candidates stay registered in
+        # registry order, unlisted.
+        root = dead_root()
+        first = _Child(proc=root, token="")
+        held_first = _Child(proc=dead_proc(), token="")
+        held_second = _Child(proc=dead_proc(), token="")
+        late = spawn()
+        set_registry([first, held_first, held_second])
+        hook.clear()
+        hook.update(trigger=held_second, late=[
+            (root, [entry(late)])])
+        status = sup.status()
+        assert status["orphaned_pids"] == [root.pid]
+        assert status["needs_manual_restart"] is True
+        hook.clear()
+        with sup._lock:
+            assert sup._survivors == [
+                first, held_first, held_second]
+        assert late.poll() is None
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        with contextlib.suppress(Exception):
+            sup.stop()

@@ -48,7 +48,7 @@ def test_row_form_unified_equal_controls():
     # 表单网格等宽（保险库/例行多输入不再挤右列竖排）
     grid = rule(".set-wrap .set-ctl-grid")
     assert "grid-template-columns:1fr 1fr" in grid
-    assert CARDS.count("set-ctl set-ctl-grid") == 5
+    assert CARDS.count("set-ctl set-ctl-grid") == 1  # W1 ownQuick 整卡已删
     # 手机控件整行等宽
     assert ".set-wrap .set-line,.set-wrap .set-row{grid-template-columns:1fr" in CSS
     # 设置区居中对称
@@ -95,8 +95,11 @@ def test_naming_converged():
         assert gone not in SETTINGS
     assert "例程" not in CARDS and "提醒与例行" in CARDS
     assert '"bot","员工"' in HOST_SETTINGS
-    assert "申请使用保险库条目" in SETTINGS
-    assert "主人隐私与保险库" in SETTINGS
+    # W1：申请使用动作删（内页「让员工使用」唯一面），面板改名主人隐私
+    assert "申请使用保险库条目" not in SETTINGS
+    assert 'title="主人隐私"' in SETTINGS and "主人隐私与保险库" not in SETTINGS
+    assert "ownQuick" not in SETTINGS and "ownQuick" not in CARDS
+    assert "后端保险库" not in HOST
 
 
 def test_perm_card_and_state_label():
@@ -128,7 +131,7 @@ def test_deep_cards_detail_and_fold_titles():
     assert "现在缺的是后端连接，所以先不显示任何数字" in SETTINGS
     # 折叠标题人话分组，无顿号长串
     for title in ("例行与提醒", "能力与记忆", "连接与数据",
-                  "保险库与系统", "日常操作", "高级操作"):
+                  "系统类", "日常操作", "高级操作"):
         assert title in SETTINGS
     assert "连接 · 操作台 · 白名单" not in SETTINGS
     assert "可操作二 ·" not in SETTINGS
@@ -144,7 +147,7 @@ def test_deep_cards_detail_and_fold_titles():
 
 def test_new_strings_in_en_dict():
     for key in ("始终先问你", "例行与提醒", "能力与记忆", "连接与数据",
-                "保险库与系统", "日常操作", "高级操作", "高级",
+                "系统类", "日常操作", "高级操作", "高级",
                 "蒂华纳（美西时间）", "提醒与例行", "新建例行",
-                "申请使用保险库条目", "主人隐私与保险库"):
+                "主人隐私", "密码工具", "连接服务"):
         assert key in EN and EN[key]

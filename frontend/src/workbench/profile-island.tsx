@@ -13,6 +13,7 @@
 // Styling lives in the single ui2 stylesheet — no component-local style.
 import React, { useEffect, useState } from "react";
 import { FormSelect } from "./form-island";
+import { COPY } from "./copy";
 import { createRoot } from "react-dom/client";
 import { AvatarEditor, AVATAR_SOURCE_MAX_BYTES, AVATAR_SOURCE_TYPES }
   from "./avatar-editor";
@@ -255,7 +256,7 @@ function ProfileView({ bridge, data, onEdit }: {
   const permLbl = ({ inherit_global: "继承全局默认", readonly: "只读与拟稿",
     all_open: "全部开放(保留边界审批不变)", custom: "自定义" } as Record<string, string>)
     [c.security.permission_profile] || c.security.permission_profile;
-  const apprLbl = ({ ask_risky: "重要动作先经你批准", ask_all: "全部动作先经你批准",
+  const apprLbl = ({ ask_risky: COPY.approvalAskRisky, ask_all: COPY.approvalAskAll,
     auto_all: "全部开放(保留边界仍需确认)" } as Record<string, string>)
     [c.security.approval_policy] || c.security.approval_policy;
   const boundLbl: Record<string, string> = { payment: "付款", purchase: "购买", contract: "合同",
@@ -269,7 +270,7 @@ function ProfileView({ bridge, data, onEdit }: {
   }).join("、");
   const colTxt = col.mode === "none" ? "不协作"
     : col.mode === "selected" ? "只与指定员工协作" + (peerTxt ? "：" + peerTxt : "（未指定）")
-    : "同空间员工可协作";
+    : COPY.sameSpaceCollab;
   const ntf = col.notifications || {};
   const ntfTxt = ([["completed", "任务完成"], ["blocked", "受阻"], ["approval", "待审批"],
     ["budget", "预算提醒"]] as [string, string][])
@@ -388,7 +389,7 @@ function ProfileView({ bridge, data, onEdit }: {
       )}
       <div className="danger-zone">
         <div className="dz-title">危险操作</div>
-        <div className="dz-note">归档保留记录、可恢复查看；删除会移除该员工及其聊天记录，操作前会再次确认。</div>
+        <div className="dz-note">{COPY.archiveNote}</div>
         <div className="dz-btns">
           <button type="button" onClick={() => bridge.onArchive()}>归档员工</button>
           <button type="button" onClick={() => bridge.onDelete()}>删除员工</button>
@@ -414,11 +415,11 @@ interface EditState {
 }
 function editInit(d: ProfileData): EditState {
   const c = advCfgOf(d);
-  let approval = d.approval || "重要动作先经你批准";
+  let approval = d.approval || COPY.approvalAskRisky;
   if (approval.indexOf("全部开放") === 0)
     approval = "全部开放（不逐项审批；付款 / 购买 / 合同 / 支出 / API Key 仍需 Hughes 确认）";
   else if (approval.indexOf("全部动作") !== 0)
-    approval = "重要动作先经你批准";
+    approval = COPY.approvalAskRisky;
   let permProfile = d.permProfile || "安全默认";
   if (permProfile === "全部开放") permProfile = "全部开放（权限范围；保留边界审批不变）";
   return {
@@ -759,7 +760,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           <label>协作范围（只同空间，禁跨空间）
             <FormSelect id="fCollabScope" value={f.collabScope}
               onValueChange={(v) => set({ collabScope: v })} aria-label="协作范围">
-              <option value="same_space">同空间员工可协作</option>
+              <option value="same_space">{COPY.sameSpaceCollab}</option>
               <option value="selected">只与指定员工协作</option>
               <option value="none">不协作</option>
             </FormSelect>
@@ -799,7 +800,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
       <div className="safenote">付款 / 购买 / 合同 / API Key 始终需你确认。</div>
       <div className="danger-zone">
         <div className="dz-title">危险操作</div>
-        <div className="dz-note">归档保留记录、可恢复查看；删除会移除该员工及其聊天记录，操作前会再次确认。</div>
+        <div className="dz-note">{COPY.archiveNote}</div>
         <div className="dz-btns">
           <button type="button" onClick={() => bridge.onArchive()}>归档员工</button>
           <button type="button" onClick={() => bridge.onDelete()}>删除员工</button>

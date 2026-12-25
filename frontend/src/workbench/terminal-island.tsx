@@ -32,6 +32,7 @@
 // No HTML-string channel, no component-local style.
 import React, { useEffect, useRef, useState } from "react";
 import { lazyImport } from "./lazy-chunk";
+import { COPY, TERMINAL_STATUS_LABEL } from "./copy";
 
 import type {
   TerminalBridge,
@@ -39,13 +40,6 @@ import type {
   TerminalSnapshot,
 } from "./terminal-types";
 export type { TerminalBridge, TerminalEntry, TerminalSnapshot };
-
-const STATUS_LABEL: Record<string, string> = {
-  pending: "待批单已建，未执行",
-  executed: "已执行",
-  note: "",
-  error: "失败",
-};
 
 function textOf(v: TerminalEntry["stdout"]): string {
   return typeof v === "string" ? v : v?.text || "";
@@ -59,7 +53,7 @@ function truncatedOf(entry: TerminalEntry): boolean {
 function EntryView({ entry }: { entry: TerminalEntry }) {
   const status = entry.status || "executed";
   const meta: string[] = [];
-  if (STATUS_LABEL[status]) meta.push(STATUS_LABEL[status]);
+  if (TERMINAL_STATUS_LABEL[status]) meta.push(TERMINAL_STATUS_LABEL[status]);
   if (status === "executed") {
     meta.push("退出码 " + (entry.exit_code == null ? "—" : entry.exit_code));
     if (entry.timed_out) meta.push("超时");
@@ -77,7 +71,7 @@ function EntryView({ entry }: { entry: TerminalEntry }) {
       {stdout && <div>{stdout}</div>}
       {stderr && <div>{"[stderr]\n" + stderr}</div>}
       {truncatedOf(entry) && (
-        <div className="bc-note">输出过长，后端已截断（truncated）。</div>
+        <div className="bc-note">{COPY.outputTruncated}</div>
       )}
     </div>
   );

@@ -96,6 +96,15 @@ _KNOWN_SURFACE_OPS: Dict[str, Tuple[Tuple[str, str], ...]] = {}
 #: pre_epoch_ops 不隐藏。epoch 后仍有调用照常使 gate 无效。
 SURFACE_EPOCHS: Dict[str, float] = {}
 
+#: legacy 协作空间读面观察种类（任务统一第五期删面前证据）：
+#: HTTP 计数（/v1/spaces）分不清权威视图与 legacy 视图，故在
+#: ConvergedSpaces 真正吐 legacy 视图/别名/写拒绝时另计。
+#: 只记种类计数与首末次时间，绝不记 space_id/principal。
+LEGACY_SPACE_READ_KINDS = (
+    "list_legacy", "get_legacy", "alias_resolved",
+    "write_rejected_legacy",
+)
+
 _CALLER_CLASSES = ("browser", "desktop", "automation", "sidecar", "unknown")
 _CLIENT_HEADER_VALUES = {
     SIDECAR_CLIENT_VALUE: "sidecar",
@@ -223,8 +232,20 @@ class ApiUsageStore:
                 " key TEXT PRIMARY KEY, value TEXT NOT NULL)"
             )
             conn.execute(
+                "CREATE TABLE IF NOT EXISTS legacy_space_read_counts ("
+                " kind TEXT PRIMARY KEY, count INTEGER NOT NULL,"
+                " first_seen REAL NOT NULL, last_seen REAL NOT NULL)"
+            )
+            conn.execute(
                 "INSERT OR IGNORE INTO api_usage_meta(key, value)"
                 " VALUES ('observation_started_at', ?)",
+                (repr(time.time()),),
+            )
+            # legacy 读观察起点：本计数上线后首次建表/连接时刻，
+            # 此前零读数不构成证据（与 observation_started_at 分开）。
+            conn.execute(
+                "INSERT OR IGNORE INTO api_usage_meta(key, value)"
+                " VALUES ('legacy_space_read_observation_started_at', ?)",
                 (repr(time.time()),),
             )
             conn.commit()
@@ -356,6 +377,32 @@ class ApiUsageStore:
             finally:
                 self._queue.task_done()
 
+    def record_legacy_space_read(self, kind: Any) -> bool:
+        """记一次 legacy 协作空间读面服务（只计数、不改行为）。
+
+        kind 只认登记四类，未知种类拒绝计数（标签空间有界）；
+        写失败 fail-open 计入 dropped，绝不拖垮读路径。同步直写：
+        legacy 服务本身已是稀有路径，不进 HTTP 异步队列以免与
+        /v1/spaces 计数双记同一事件的两个面。"""
+        if kind not in LEGACY_SPACE_READ_KINDS:
+            return False
+        try:
+            now = time.time()
+            with self._lock:
+                conn = self._connect()
+                conn.execute(
+                    "INSERT INTO legacy_space_read_counts"
+                    " VALUES (?,?,?,?)"
+                    " ON CONFLICT(kind) DO UPDATE SET"
+                    " count = count + 1, last_seen = excluded.last_seen",
+                    (kind, 1, now, now),
+                )
+                conn.commit()
+            return True
+        except Exception:
+            self._note_dropped()
+            return False
+
     def flush(self, timeout: Optional[float] = None) -> bool:
         """等队列排空（关机/snapshot 读前）；超时返回 False 如实。"""
         deadline = None if timeout is None else time.monotonic() + timeout
@@ -381,6 +428,8 @@ class ApiUsageStore:
         self.flush(timeout=2.0)
         ledger_error: Optional[str] = None
         rows: List[Any] = []
+        legacy_rows: List[Any] = []
+        legacy_started: Optional[float] = None
         started: Optional[float] = None
         try:
             with self._lock:
@@ -395,16 +444,36 @@ class ApiUsageStore:
                     "SELECT value FROM api_usage_meta"
                     " WHERE key = 'observation_started_at'"
                 ).fetchone()
+                legacy_rows = conn.execute(
+                    "SELECT kind, count, first_seen, last_seen"
+                    " FROM legacy_space_read_counts ORDER BY kind"
+                ).fetchall()
+                legacy_started_row = conn.execute(
+                    "SELECT value FROM api_usage_meta"
+                    " WHERE key ="
+                    " 'legacy_space_read_observation_started_at'"
+                ).fetchone()
             started = float(started_row[0]) if started_row else None
             if started is not None and not started > 0:
                 raise ValueError("observation_started_at invalid")
+            legacy_started = (float(legacy_started_row[0])
+                              if legacy_started_row else None)
+            if legacy_started is not None and not legacy_started > 0:
+                raise ValueError(
+                    "legacy_space_read_observation_started_at invalid")
             for row in rows:
                 if int(row[6]) < 0 or float(row[7]) > float(row[8]):
                     raise ValueError("api_usage count row invalid")
+            for kind, count, first, last in legacy_rows:
+                if kind not in LEGACY_SPACE_READ_KINDS \
+                        or int(count) < 0 or float(first) > float(last):
+                    raise ValueError("legacy_space_read count row invalid")
         except Exception as exc:  # noqa: BLE001 - fail-closed 读数
             ledger_error = f"{type(exc).__name__}: {exc}"
             rows = []
+            legacy_rows = []
             started = None
+            legacy_started = None
         now = time.time()
         ops: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for method, template, scls, ccls, group, surface, count, first, last in rows:
@@ -500,6 +569,17 @@ class ApiUsageStore:
                 "zero_call_ops": _zero(candidate_registered),
             },
             "legacy_surfaces": surfaces,
+            # legacy 读面专属计数：与 /v1/spaces HTTP 计数分开，
+            # 权威视图流量不污染；账本不可读时 total=None 不读成零。
+            "legacy_space_reads": {
+                "started_at": legacy_started,
+                "total": (None if ledger_error is not None else
+                          sum(int(r[1]) for r in legacy_rows)),
+                "by_kind": {r[0]: int(r[1]) for r in legacy_rows},
+                "last_seen": (max((float(r[3]) for r in legacy_rows),
+                                  default=None)),
+                "dropped_writes": self._dropped,
+            },
             "legacy_zero_call_ops": _zero(legacy_registered, window=True),
             "ops": sorted(ops.values(), key=lambda e: (-e["count"], e["template"])),
             "deletion_gate": "加速门（Hughes 2026-12-20）：静态零引用十查 + "
@@ -532,6 +612,11 @@ def enqueue_api_usage(method: Any, scope: Any, status_code: Any,
     """网关 logging_middleware 唯一喂入口（CA③）：有界队列单写者，
     事件循环上零 SQLite、零内联 import（holder 预载本函数）。"""
     return get_store().enqueue(method, scope, status_code, headers)
+
+
+def record_legacy_space_read(kind: Any) -> bool:
+    """legacy 读面计数喂入口（ConvergedSpaces 经网关组合根注入）。"""
+    return get_store().record_legacy_space_read(kind)
 
 
 def flush_api_usage(timeout: Optional[float] = 5.0) -> bool:

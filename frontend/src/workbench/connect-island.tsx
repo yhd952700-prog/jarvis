@@ -121,7 +121,7 @@ function SpaceSelect({ id, label, value, spaces, onChange }: {
   return (
     <FormSelect id={id} className="set-sel jc-space-sel" aria-label={label} value={value}
       onValueChange={(v) => onChange(v)} searchable>
-      <option value="">所有空间都能用</option>
+      <option value="">{COPY.allSpacesOption}</option>
       {spaces.map((s) => (
         <option key={s.spaceId} value={s.spaceId}>
           空间「{s.name}」{s.current ? "（当前）" : ""}
@@ -170,7 +170,7 @@ function ProviderCard({ p, snap, bridge }: {
           <div className="mh-meta">
             归属 <span className={"chip vault-badge" + (p.spaceId ? " ok" : "")}
               data-ownership-scope={p.ownershipScope}
-              title={p.spaceId ? "仅本空间可见可用，他空间不可见不可用" : "所有空间都能用，未限定空间"}>
+              title={p.spaceId ? COPY.spaceOnlyTitle : COPY.allSpacesTitle}>
               {p.ownershipLabel}
             </span>
           </div>
@@ -496,7 +496,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
               <label>归属空间（谁能用）</label>
               <SpaceSelect label="供应商归属空间" value={key.spaceId} spaces={snap.spaces}
                 onChange={(v) => setKey((k) => ({ ...k, spaceId: v }))} />
-              <div className="field-hint">选了空间就只有那个空间能用；不选则所有空间都能用。</div>
+              <div className="field-hint">{COPY.spaceOnlyHint}</div>
             </div>
             <div>
               <label>接口地址（可选，不懂就留空）</label>
@@ -586,7 +586,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
                 <label>归属空间（谁能用）</label>
                 <SpaceSelect label="供应商归属空间" value={custom.spaceId} spaces={snap.spaces}
                   onChange={(v) => setCustom((c) => ({ ...c, spaceId: v }))} />
-                <div className="field-hint">选了空间就只有那个空间能用；不选则所有空间都能用。</div>
+                <div className="field-hint">{COPY.spaceOnlyHint}</div>
               </div>
             </div>
             <div className="mh-actions">

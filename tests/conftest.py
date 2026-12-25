@@ -5319,6 +5319,29 @@ def _text_table_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _correction_rules_ts_core(monkeypatch):
+    """Correction rules judgement sole authority
+    is the TS core (dual296 A): inject the
+    explicit resident test transport so
+    correction rules tests judge through
+    sidecar/src/correction-rules-judgement.ts,
+    never a Python copy. Scoped to this core
+    only; other cores keep their own injection
+    points."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.correction_rules_judgement \
+        as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _life_health_remind_ts_core(monkeypatch):
     """Life health remind judgement sole authority
     is the TS core (dual295 A): inject the

@@ -126,7 +126,7 @@ def test_frontend_single_channel_no_fake_d_status():
     assert "chaos-drill" in island
     # 宿主单通道：一个状态端点 + 一个演练端点
     assert host.count("/v1/ops/backend-d-status") == 1
-    assert host.count("/v1/ops/chaos-drill") == 2  # ci-am: 适配器 drill+last 两方法，页面零直写
+    assert host.count("/v1/ops/chaos-drill") == 3  # ci-cz: drill POST + opsChaosLast + chaosDrillLast(iface338 E 簇) 三适配器，页面零直写
     # 旧假状态已删：未加载不再冒充“暂无备份/暂无设备”
     assert ':"暂无备份信息"' not in host
     assert ':"暂无已配对设备"' not in host

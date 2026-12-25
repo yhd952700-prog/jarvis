@@ -30,6 +30,7 @@ import { createRoot } from "react-dom/client";
 import { renderInto } from "./islands";
 import { IconSvg, type IconNode } from "./icons";
 import { EmptyState, ErrorRetry } from "./state-island";
+import { COPY } from "./copy";
 
 export interface AppRow {
   id: string; serviceId: string; name: string; description: string;
@@ -75,6 +76,10 @@ export type AppsModal =
   | { kind: "revoke"; id: string; title: string };
 export interface AppsBridge {
   onGoSkills?: () => void; onGoTools?: () => void;
+  // 第 4 页签「外部工具接口」：宿主须接线到技能岛 mcp 页签
+  // （show skills 后 JarvisSkills.openTab("mcp")）；未接线时与
+  // onGoSkills/onGoTools 同为可选回调，不假装已打开。
+  onGoMcp?: () => void;
   onSearch(q: string): void;
   onFilter(filter: string): void;
   onCat(cat: string): void;
@@ -117,8 +122,8 @@ function Row({ row, bridge }: { row: AppRow; bridge: AppsBridge }) {
         <span className="chip vault-badge"
           data-ownership-scope={row.ownershipScope}
           title={row.ownSpaceId
-            ? "仅本空间可见可用，他空间不可见不可用"
-            : "所有空间都能用，未限定空间"}>
+            ? COPY.spaceOnlyTitle
+            : COPY.allSpacesTitle}>
           {row.ownershipLabel}</span>
       ) : null}
       {row.isDrive ? (
@@ -134,7 +139,7 @@ function Row({ row, bridge }: { row: AppRow; bridge: AppsBridge }) {
           <span>归属空间</span>
           <FormSelect className="set-sel jc-own-sel" aria-label="连接归属空间"
             value={spaceId} onValueChange={(v) => setSpaceId(v)} searchable>
-            <option value="">所有空间都能用</option>
+            <option value="">{COPY.allSpacesOption}</option>
             {row.spaces.map((s) => (
               <option key={s.spaceId} value={s.spaceId}>
                 空间「{s.name}」</option>
@@ -155,11 +160,13 @@ function AppsPage({ snap, bridge }:
   return (<>
     <div className="jc-card-acts jc-mb" role="tablist" aria-label="能力中心">
       <button type="button" role="tab" aria-selected={true}
-        className="chip on" aria-pressed={true}>连接应用</button>
+        className="chip on">连接应用</button>
       <button type="button" role="tab" aria-selected={false}
         className="chip" onClick={() => bridge.onGoSkills?.()}>技能</button>
       <button type="button" role="tab" aria-selected={false}
         className="chip" onClick={() => bridge.onGoTools?.()}>聊天工具</button>
+      <button type="button" role="tab" aria-selected={false}
+        className="chip" onClick={() => bridge.onGoMcp?.()}>外部工具接口</button>
     </div>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
     <div className="jc-card-acts jc-mb">

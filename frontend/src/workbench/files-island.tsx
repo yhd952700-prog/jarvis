@@ -46,6 +46,7 @@ import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { EmptyState, ErrorRetry, LoadingSkeleton, VerificationLine } from "./state-island";
 import { lazyImport } from "./lazy-chunk";
+import { RichTextMount } from "./rich-text-mount";
 
 export type ArtifactKind =
   | "image"
@@ -109,6 +110,13 @@ export interface TrashSnapshot {
 
 export interface FilesSnapshot {
   verification?: import("./state-island").VerificationSnap | null;
+  // Host outcome projection (W1): result body (null = backend
+  // returned none, shown honestly), its label and error, verbatim.
+  outcome?: {
+    resultText?: string | null;
+    label?: string;
+    error?: string | null;
+  } | null;
   live: boolean;
   loading: boolean;
   error: string;
@@ -662,16 +670,31 @@ export function FilesIslandView({
   bridge: FilesBridge;
 }) {
   const artifacts = normalizeArtifacts(snap.sources);
+  const resultText = snap.outcome?.resultText;
   return (
     <section className="bc-sec" data-bc-zone="results">
       <div className="bc-sec-head"><h4>成果</h4></div>
       <VerificationLine snap={snap.verification} />
+      {snap.live && snap.outcome && (
+        <>
+          {resultText ? (
+            <div className="bc-item">
+              <RichTextMount text={resultText} />
+            </div>
+          ) : (
+            <div className="bc-note">后端未返回成果正文</div>
+          )}
+          {snap.outcome.error && (
+            <div className="bc-err" role="alert">{snap.outcome.error}</div>
+          )}
+        </>
+      )}
       {!snap.live ? (
         <EmptyState className="bc-note" title="未连接后端"
           text="成果连接后显示在这里，不显示假成果。" />
-      ) : snap.loading && artifacts.length === 0 ? (
+      ) : snap.loading && artifacts.length === 0 && !resultText ? (
         <LoadingSkeleton label="正在读取成果…" rows={2} className="bc-note" />
-      ) : artifacts.length === 0 ? (
+      ) : artifacts.length === 0 && !resultText ? (
         <EmptyState className="bc-note" title="还没有成果"
           text="任务产出的文件会沉淀在这里，点成果名可查看。" />
       ) : (

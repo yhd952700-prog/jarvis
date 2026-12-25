@@ -25,6 +25,7 @@ import { EmptyState, LoadingSkeleton } from "./state-island";
 import { ActionPanel, type OrgActionFn } from "./org-stage-island";
 import { G_COMPUTER_ACTIONS } from "./iface-g-actions";
 import { TerminalIcon } from "./icons";
+import { COMPUTER_OUTCOME_LABEL, COMPUTER_STATE_LABEL } from "./copy";
 
 export interface ComputerStatus {
   botId: string; mode: string; kind: string; state: string;
@@ -74,15 +75,6 @@ export interface ComputerBridge {
   // iface338 G: right-zone computer management panel.
   onGAction?: OrgActionFn;
 }
-
-const STATE_LABEL: Record<string, string> = {
-  stopped: "已停止（无会话）", booting: "启动中", running: "运行中",
-  suspended: "已暂停", error: "异常",
-};
-const OUTCOME_LABEL: Record<string, string> = {
-  ran: "已完成", failed: "失败", running: "进行中",
-  allowed: "已批准", denied: "已拒绝", waiting: "等待中",
-};
 
 export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; bridge: ComputerBridge }) {
   const [url, setUrl] = useState("");
@@ -219,7 +211,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
           <details className="adv"><summary>电脑控制</summary>
             {snap.error && <div className="err" role="alert">{snap.error}</div>}
             <div className="st">
-              电脑状态：{cs ? (STATE_LABEL[cs.state] || "状态未知") : STATE_LABEL.stopped}
+              电脑状态：{cs ? (COMPUTER_STATE_LABEL[cs.state] || "状态未知") : COMPUTER_STATE_LABEL.stopped}
               {cs?.busyBotName ? "（忙碌）" : ""}
               {cs?.screenAvailable ? " · 画面可用" : " · 画面不可用"}
               {cs?.takeoverRequested ? " · 等待接管确认" : ""}<br />
@@ -293,7 +285,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
             ) : snap.activityRows.slice(0, 8).map((r, i) => (
               <div className="bc-item" key={i}>
                 <b>{r.label}</b>
-                <small>{OUTCOME_LABEL[r.outcome] || "状态未知"}
+                <small>{COMPUTER_OUTCOME_LABEL[r.outcome] || "状态未知"}
                   {r.summary ? " · " + r.summary : ""}
                   {r.at ? " · " + r.at.replace("T", " ").slice(0, 19) : ""}</small>
               </div>

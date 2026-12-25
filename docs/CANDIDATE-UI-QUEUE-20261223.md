@@ -93,8 +93,8 @@ openapi 契约无 `/music` `/live` `/mixing` `/compose`
   列表不回显，Space 隔离）；签名验证 HMAC
   `/v1/security/hmac/sign|verify`（密钥只从保险库按名取
   `key_source=vault`、`key_echoed=false`，不接受请求传密钥，
-  对称 HMAC 非数字签名证书）；防篡改审计链
-  `/v1/security/audit-chain*`（候选链面，
+  对称 HMAC 非数字签名证书）；设计为防篡改的候选审计链
+  `/v1/security/audit-chain*`（运行时完整性当前 UNVERIFIED，
   `runtime_audit_trail=false`、`offsite_copy=false`，
   不冒充运行时审计权威与外部存证，敏感字段 422 不回显）。
 - 库级过、网关本轮接通 3：硬件钥匙账本

@@ -16,6 +16,7 @@ import React, { useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { FormSelect } from "./form-island";
+import { COPY } from "./copy";
 
 export interface SplitEmployee {
   id: string; name: string; role: string;
@@ -71,7 +72,7 @@ function ColumnView({ snap, bridge, side }:
         <button type="button" className="chip"
           onClick={() => bridge.onOpenWindow(col.botId)}>新窗口打开</button>
       </div>
-      {col.loading && <p className="jc-sp-note">正在从后端读取…</p>}
+      {col.loading && <p className="jc-sp-note">{COPY.loadingBackend}</p>}
       {col.error && <p className="jc-sp-err" role="alert">{col.error}</p>}
       {!col.loading && !col.error && (
         <>

@@ -1,6 +1,6 @@
 // Settings island: five groups (通用/员工/权限/保险库/用量) plus the
 // pages35 read-only cards (a-d), global_legacy claim, device pairing,
-// ops rows plus card slots (plugin/push/reminder/file/ownQuick render
+// ops rows plus card slots (plugin/push/reminder/file render
 // only in cards-island; this island keeps the settings skeleton).
 //
 // Section/row form adapted from Rakazo bot-settings-sections
@@ -20,7 +20,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { COPY } from "./copy";
 import { FormSelect, FormSwitch } from "./form-island";
-import { OwnPick, type OwnPickSnapshot } from "./cards-island";
 import { renderInto } from "./islands";
 import { DataTable } from "./data-table";
 import { auditLogLines, loadLogViewer, type AuditLineSnap }
@@ -161,9 +160,8 @@ export interface P35OpsSnapshot {
   live: boolean; busy: string; text: string;
   forms: Record<string, string>;
   routinesPausedAll: boolean; tzLabel: string;
-  secretShown: string; healthText: string; lockText: string;
+  healthText: string; lockText: string;
   searchHistory: string[]; searchFavs: string[];
-  vaultPick: OwnPickSnapshot; connPick: OwnPickSnapshot;
   diffTitle?: string; diffText?: string;
   lists: Record<string, P35OpsRow[] | null>;
 }
@@ -951,8 +949,7 @@ const P35_ROWS: Record<string, { title: string; sub: string;
     ["overview", "总览", "员工名册、动态与待审批"],
     ["selfmod", "自改审查", "全部自改提案；批准不在这里进行"],
   ] },
-  d: { title: "保险库与系统", sub: "保险库、时区、全局搜索、主机健康与桌面版", rows: [
-    ["vault", "保险库", "锁定状态与掩码条目；完整凭据不在此显示"],
+  d: { title: "系统类", sub: "时区、全局搜索、主机健康与桌面版", rows: [
     ["timezone", "时区与账号设置", "时区、语言、摘要与成本路由"],
   ] },
 };
@@ -1166,7 +1163,7 @@ function P35OpsFold({ group, snap, bridge }: {
               {btn("试算权限", "do", "perm-evaluate")}
             </>)}
           {row("安全簇总览",
-            "保险库姿态（不读凭据值）/权限审计（只读）/灾备就绪（异地未批不上传），当前空间口径",
+            "权限审计（只读）/灾备就绪（异地未批不上传），当前空间口径",
             btn("看安全总览", "do", "security-overview"))}
           {row("钓鱼检查",
             "链接或文本发后端规则判定，凭据不回显；未命中不等于安全保证",
@@ -1252,15 +1249,12 @@ function P35OpsFold({ group, snap, bridge }: {
             {inp("sharedBot", "发言员工", 120)}
             {inp("sharedText", "发言内容", 200)}</>)}
           {rows("shared", (_r, i) => btn("发言", "act", "shared-send", i))}
-          {row("保险库", "锁定需确认；解锁/条目增删/生成密码在下一卡，完整凭据不在此显示", <>
-            {btn("查看状态", "load", "vault")}
-            {btn("锁定保险库", "do", "vault-lock")}</>)}
-          {head("连接中心", "已连接服务可撤销授权（二次确认）；OAuth/token 连接表单在下一卡", "connections")}
+          {head("连接中心", "已连接服务可撤销授权（二次确认）；连接新服务在保险库页", "connections")}
           {rows("connections", (r, i) => r.connected
             ? btn("撤销连接", "act", "connections-revoke", i) : null)}
           <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
             其余操作在下一组「高级操作」里（例行新建、白名单、自改批准、
-            我的数据、保险库条目与连接表单）；本机偏好只存在这台设备。</p>
+            我的数据与连接表单）；本机偏好只存在这台设备。</p>
           {note}
         </div>
       </Fold>
@@ -1269,7 +1263,7 @@ function P35OpsFold({ group, snap, bridge }: {
   const hist = [...new Set([...o.searchFavs, ...o.searchHistory])];
   return (
     <Fold id="p35f" snap={snap} bridge={bridge}
-      summary={<><b>高级操作</b><small>白名单、自改审查、我的数据、保险库条目与连接表单</small></>}>
+      summary={<><b>高级操作</b><small>白名单、自改审查、我的数据与连接表单</small></>}>
       <div className="card">{proto}
         {row("新建例行", "名字+时间（自然语言）+要做的事；列表行可改名/看运行记录（先在上一卡刷新例行列表）", <>
           {inp("routineName", "例行名字", 140)}
@@ -1366,43 +1360,12 @@ function P35OpsFold({ group, snap, bridge }: {
         {row("备份迁移包", "口令只发后端不留存，导出文件下载到本机", <>
           {sec("bundlePass", "迁移包口令")}
           {btn("导出迁移包", "fdo", "backup-bundle")}</>)}
-        {row("保险库条目", "解锁确认；新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）；生成密码一次显示可清除；强度只评分不保存", <>
-          <OwnPick snap={o.vaultPick} />
-          {btn("解锁保险库", "fdo", "vault-unlock")}
-          {btn("刷新条目", "fload", "vaultEntries")}
-          {inp("vaultLabel", "条目名称", 130)}
-          {inp("vaultUser", "用户名", 130)}
-          {sec("vaultEntryPw", "条目密码")}
-          {btn("新增条目", "fdo", "vault-entry-add")}
-          {btn("生成强密码", "fdo", "vault-generate")}
-          {sec("vaultStrengthPw", "测强度的密码")}
-          {btn("测强度", "fdo", "vault-strength")}
-          {btn("掩码导出", "fdo", "vault-export-masked")}</>)}
-        {o.secretShown ? row("刚生成的密码（一次显示）",
-          "用完立即清除；不存本机、不进日志", <>
-            <code>{o.secretShown}</code>
-            {btn("清除显示", "secret-clear", "")}</>) : null}
-        {rows("vaultEntries", (_r, i) =>
-          btn("删除", "fact", "vaultEntries-delete", i))}
         {row("连接表单", "可见员工逗号分隔（点连接行设置）；OAuth 新窗口授权；token/应用密码只发后端保存",
           inp("connVisibleBots", "可见员工，逗号分隔", 180))}
         {rows("connections", (_r, i) => <>
           {btn("详情", "fact", "connections-detail", i)}
           {btn("设可见员工", "fact", "connections-visible", i)}
           {btn("OAuth连接", "fact", "connections-oauth", i)}</>)}
-        {row("连接 Notion", "凭据只写不回显，只发后端校验保存进保险库；归属空间在此选择（不选=所有空间都能用），Slack / WordPress 同此归属", <>
-          <OwnPick snap={o.connPick} />
-          {sec("notionToken", "Notion 令牌（只写不回显）")}
-          {btn("连Notion", "fdo", "conn-notion")}</>)}
-        {row("连接 Slack", "令牌与签名密钥只写不回显", <>
-          {sec("slackToken", "Slack 机器人令牌")}
-          {sec("slackSecret", "Slack 签名密钥")}
-          {btn("连 Slack", "fdo", "conn-slack")}</>)}
-        {row("连接 WordPress", "应用密码只写不回显", <>
-          {inp("wpSite", "WordPress 站点地址")}
-          {inp("wpUser", "WordPress 用户名")}
-          {sec("wpAppPw", "WordPress 应用密码")}
-          {btn("连 WordPress", "fdo", "conn-wordpress")}</>)}
         {row("工单状态", "填状态（open/in_progress/closed）后点工单行设置（先在上一卡刷新工单）",
           inp("ticketStatus", "in_progress", 130))}
         {rows("tickets", (_r, i) => btn("设状态", "fact", "tickets-status", i))}
@@ -1439,7 +1402,7 @@ function P35OpsFold({ group, snap, bridge }: {
         </div>
         <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
           说明：本机偏好只存在这台设备，桌面版下载是官方下载页链接；
-          时区改选会自动同步后端，失败会明说。保险库条目编辑在保险库页，
+          时区改选会自动同步后端，失败会明说。
           例行分享与导入在工作页的例行里。</p>
         {note}
       </div>
@@ -1833,7 +1796,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
 }
 
 
-/* 接口338 D簇：主人隐私/保险库 + 语音真管理面板（目录式动作，
+/* 接口338 D簇：主人隐私 + 语音真管理面板（目录式动作，
    每动作对应 Adapter 真方法经宿主分发；演示模式不显示假入口）。
    owner/members 后端已删（单主人无账号体系）不在此造入口。 */
 const OWNER_ACTIONS: OrgAction[] = [
@@ -1856,7 +1819,7 @@ const OWNER_ACTIONS: OrgAction[] = [
  {"id": "deleteProfileFact", "label": "删画像事实", "group": "主人画像", "fields": [{"k": "key", "label": "事实键", "req": true}], "confirm": "确认删除这条画像事实？"},
  {"id": "deleteProfilePreference", "label": "删画像偏好", "group": "主人画像", "fields": [{"k": "key", "label": "偏好键", "req": true}], "confirm": "确认删除这条画像偏好？"},
  {"id": "clearOwnerProfile", "label": "清空我的画像", "group": "主人画像", "confirm": "确认清空全部画像？此操作不可撤销。"},
- {"id": "requestVaultEntryUse", "label": "申请使用保险库条目", "group": "保险库", "fields": [{"k": "entryId", "label": "保险库条目 ID", "req": true}, {"k": "body.agent_id", "label": "使用员工 ID", "req": true}, {"k": "body.purpose", "label": "用途"}], "confirm": "确认建使用申请？批准后员工才能用，明文不回传。"},
+
 ];
 const VOICE_ACTIONS: OrgAction[] = [
  {"id": "getVoiceSettings", "label": "语音调参", "group": "语音设置"},
@@ -1935,11 +1898,11 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
               <button className="set-btn" onClick={() => bridge.onGo("apps")}>连接应用</button>
             </Line>
             {snap.live && bridge.onOwnerAction ? (
-              <ActionPanel title="主人隐私与保险库"
-                sub="主人画像、隐私出站与保险库使用申请都走后端真调用；清空画像与删除类动作执行前先确认。"
+              <ActionPanel title="主人隐私"
+                sub="主人画像与隐私出站都走后端真调用；清空画像与删除类动作执行前先确认。"
                 actions={OWNER_ACTIONS} onAction={bridge.onOwnerAction} />
             ) : (
-              <Line t="主人画像与隐私" d="还没连接后端：画像、隐私出站与保险库状态连接后在这里显示真实情况">
+              <Line t="主人画像与隐私" d="还没连接后端：画像与隐私出站连接后在这里显示真实情况">
                 <Tag t={COPY.unconnected} /></Line>
             )}
             <Line t="设备" d="手机与手表等设备的配对、绑定与撤销">
@@ -1980,7 +1943,6 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             <Line t="全部条目" d="登录信息、支付、联系信息与环境密钥。员工使用须经你批准，明文不回传，密钥只写不回显。">
               <button className="set-btn" onClick={() => bridge.onGo("vault")}>打开保险库</button>
             </Line>
-            <div data-jc-card="ownQuick" />
           </div>
         )}
         {snap.cur === "usage" && (

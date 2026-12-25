@@ -407,13 +407,16 @@ def test_settings_pages_island_fourth_batch():
     # Honest states: prototype/unconnected never fabricates data.
     assert "还没连接后端" in src
     assert "绝不自动删除" in src
-    # Semantic merge: plugin/push/reminder/file/ownQuick render only
+    # Semantic merge: plugin/push/reminder/file render only
     # in cards-island; settings keeps skeleton slots, no second rows.
+    # W1: ownQuick 快捷卡整删，保险库组只留打开保险库唯一入口。
     for term in ("PluginFold", "function PushRow", "ReminderRows",
                  "onPlugin", "onPush", "onReminder"):
         assert term not in src, term
-    for kind in ("plugin", "push", "reminder", "file", "ownQuick"):
+    for kind in ("plugin", "push", "reminder", "file"):
         assert 'data-jc-card="' + kind + '"' in src, kind
+    assert "ownQuick" not in src and "ownQuick" not in author
+    assert 'bridge.onGo("vault")}>打开保险库</button>' in src
 def test_org_stage_island_fourth_batch():
     """片B: org/Living stage/nav/space-list/vault-entry island."""
     src = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(encoding="utf-8")
@@ -482,7 +485,10 @@ def test_cards_island_fourth_batch():
     for term in ("dangerouslySetInnerHTML", "<style", "localStorage",
                  "console."):
         assert term not in cards, term
-    assert 'type="password"' in cards and 'autoComplete="off"' in cards
+    # W1: 凭据输入迁保险库内页（org VaultView 密码工具/连接服务）
+    org_pw = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(encoding="utf-8")
+    assert '"password"' in org_pw and 'autoComplete="off"' in org_pw
+    assert "ownQuick" not in cards
     author = HTML.split("__JARVIS_ISLANDS_END__", 1)[1]
     import re as _re
     for name in ("advCardsHTML", "fileCardHTML", "pluginStatusCardHTML",
@@ -496,12 +502,13 @@ def test_cards_island_fourth_batch():
                  "createReminder", "createRoutine", "searchFiles",
                  "createVaultEntry", "connectNotion"):
         assert term in author, term
-    # plugin/push/reminder/file/ownQuick slots are in the settings
+    # plugin/push/reminder/file slots are in the settings
     # skeleton (settings-island), mounted once via jcMountCards.
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    for kind in ("plugin", "push", "reminder", "file", "ownQuick"):
+    for kind in ("plugin", "push", "reminder", "file"):
         assert 'data-jc-card="' + kind + '"' in settings, kind
+    assert "ownQuick" not in settings
     # Badge authority is cards-island; org island reuses it, no inline copy.
     org = (ROOT / "frontend/src/workbench/org-stage-island.tsx").read_text(
         encoding="utf-8")

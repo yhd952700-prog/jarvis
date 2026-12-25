@@ -1,5 +1,5 @@
 // JARVIS misc cards island: plugin status, system push row, reminders /
-// routines, file area card, vault quick-connect card, computer-console
+// routines, file area card, computer-console
 // task section, ownership badge/picker and employee state badge.
 //
 // Card/row presentation adapted from Paperclip settings + issue surfaces
@@ -8,7 +8,7 @@
 // form with the existing set-*/card/chip classes — no upstream navigation
 // or theme. State authority stays with the page store + JarvisAdapter
 // single channels (startupPlugins, push subscription, reminders/routines,
-// files, vault/connect); the island renders structured snapshots and
+// files); the island renders structured snapshots and
 // emits intents through one bridge. Credentials are memory-only form
 // fields read by the host on submit and cleared there; nothing is
 // persisted or logged here. No HTML-string channel, no component-local
@@ -136,20 +136,21 @@ export interface FileSnapshot {
     busyId: string;
   };
 }
-export interface OwnQuickSnapshot {
-  vaultPick: OwnPickSnapshot;
-  connPick: OwnPickSnapshot;
-}
 export interface BcTasksSnapshot {
   live: boolean;
   loading: boolean;
   verification?: VerificationSnap | null;
-  tasks: { id: string; title: string; status: string; error: string; open: boolean }[];
+  // Host outcome projection (W1): label/state verbatim; the island
+  // keeps no status-label table of its own.
+  tasks: {
+    id: string; title: string; status: string; error: string; open: boolean;
+    outcomeLabel?: string; outcomeState?: string;
+  }[];
   currentTitle: string;
 }
 export type CardSnapshot =
   | PluginSnapshot | PushSnapshot | ReminderSnapshot | FileSnapshot
-  | OwnQuickSnapshot | BcTasksSnapshot | OwnPickSnapshot
+  | BcTasksSnapshot | OwnPickSnapshot
   | KnowledgeSnapshot;
 export interface TrashRow {
   backupId: string;
@@ -767,77 +768,6 @@ function FileToolsSection({ snap, bridge }:
   );
 }
 
-function OwnQuickCard({ snap, bridge }: { snap: OwnQuickSnapshot; bridge: CardBridge }) {
-  const secret = (id: string, ph: string) => (
-    <input className="set-in jc-ctl-h" id={id} type="password"
-      placeholder={ph} autoComplete="off" />
-  );
-  const text = (id: string, ph: string) => (
-    <input className="set-in jc-ctl-h" id={id} placeholder={ph} />
-  );
-  return (
-    <div className="set-card">
-      <div className="set-line jc-wrap">
-        <div>
-          <b>保险库条目</b>
-          <span>新增登录条目密码只发后端、归属空间右侧选择（不选=所有空间都能用）</span>
-        </div>
-        <div className="set-ctl set-ctl-grid">
-          <OwnPick snap={snap.vaultPick} />
-          {text("ownVaultLabel", "条目名称")}
-          {text("ownVaultUser", "用户名")}
-          {secret("ownVaultPw", "密码（只发后端）")}
-          <button className="set-btn" onClick={() => bridge.onAct("ownQuickVaultAdd")}>
-            新增条目
-          </button>
-        </div>
-      </div>
-      <div className="set-line">
-        <div>
-          <b>连接 Notion</b>
-          <span>凭据只写不回显，只发后端校验保存进保险库；归属空间在此选择（不选=所有空间都能用），Slack / WordPress 同此归属</span>
-        </div>
-        <div className="set-ctl set-ctl-grid">
-          <OwnPick snap={snap.connPick} />
-          {secret("ownNotionToken", "Notion 令牌（只写不回显）")}
-          <button className="set-btn" onClick={() => bridge.onAct("ownQuickConnect", "notion")}>
-            连Notion
-          </button>
-        </div>
-      </div>
-      <div className="set-line">
-        <div><b>连接 Slack</b><span>令牌与签名密钥只写不回显</span></div>
-        <div className="set-ctl set-ctl-grid">
-          {secret("ownSlackToken", "Slack 机器人令牌")}
-          {secret("ownSlackSecret", "Slack 签名密钥")}
-          <button className="set-btn" onClick={() => bridge.onAct("ownQuickConnect", "slack")}>
-            连 Slack
-          </button>
-        </div>
-      </div>
-      <div className="set-line">
-        <div><b>连接 WordPress</b><span>应用密码只写不回显</span></div>
-        <div className="set-ctl set-ctl-grid">
-          {text("ownWpSite", "WordPress 站点地址")}
-          {text("ownWpUser", "WordPress 用户名")}
-          {secret("ownWpPw", "应用密码（只写不回显）")}
-          <button className="set-btn"
-            onClick={() => bridge.onAct("ownQuickConnect", "wordpress")}>
-            连 WordPress
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-const BC_TASK_STATUS: Record<string, string> = {
-  pending_assignment: "待指派", pending: "待执行", queued: "排队中",
-  running: "执行中", in_progress: "执行中", reviewing: "复核中",
-  waiting: "等待中", completed: "已完成", failed: "失败",
-  cancelled: "已取消",
-};
-
 function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }) {
   return (
     <section className="bc-sec" data-bc-zone="tasks">
@@ -861,7 +791,7 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
             onClick={() => bridge.onAct("bcTaskDetail", t.id)}>
             <b>{t.title}</b><span aria-hidden="true">›</span>
           </button>
-          <small>状态：{BC_TASK_STATUS[t.status] || "状态未知"}{t.error ? " · " + t.error : ""}</small>
+          <small data-outcome-state={t.outcomeState}>状态：{t.outcomeLabel || "状态未知"}{t.error ? " · " + t.error : ""}</small>
           {t.open && (
             <div className="bc-acts">
               <button onClick={() => bridge.onAct("bcStopTask", t.id)}>停止</button>
@@ -1078,8 +1008,6 @@ export function renderCardIsland(
       return renderInto(id, <ReminderCard snap={snap as ReminderSnapshot} bridge={bridge} />);
     case "file":
       return renderInto(id, <FileCard snap={snap as FileSnapshot} bridge={bridge} />);
-    case "ownQuick":
-      return renderInto(id, <OwnQuickCard snap={snap as OwnQuickSnapshot} bridge={bridge} />);
     case "bcTasks":
       return renderInto(id, <BcTasks snap={snap as BcTasksSnapshot} bridge={bridge} />);
     case "knowledge":

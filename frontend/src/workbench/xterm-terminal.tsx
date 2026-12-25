@@ -29,14 +29,9 @@ import type {
   TerminalSnapshot,
 } from "./terminal-types";
 
-export type { TerminalBridge, TerminalEntry, TerminalSnapshot };
+import { COPY, TERMINAL_STATUS_LABEL } from "./copy";
 
-const STATUS_LABEL: Record<string, string> = {
-  pending: "待批单已建，未执行",
-  executed: "已执行",
-  note: "",
-  error: "失败",
-};
+export type { TerminalBridge, TerminalEntry, TerminalSnapshot };
 
 function textOf(v: TerminalEntry["stdout"]): string {
   return typeof v === "string" ? v : v?.text || "";
@@ -71,7 +66,7 @@ function renderHistory(term: Terminal, snap: TerminalSnapshot): void {
     const status = entry.status || "executed";
     if (entry.command) term.write(bold + "$ " + clean(entry.command) + off + "\r\n");
     const meta: string[] = [];
-    if (STATUS_LABEL[status]) meta.push(STATUS_LABEL[status]);
+    if (TERMINAL_STATUS_LABEL[status]) meta.push(TERMINAL_STATUS_LABEL[status]);
     if (status === "executed") {
       meta.push("退出码 " + (entry.exit_code == null ? "—" : entry.exit_code));
       if (entry.timed_out) meta.push("超时");
@@ -86,7 +81,7 @@ function renderHistory(term: Terminal, snap: TerminalSnapshot): void {
     if (stdout) term.write(lines(stdout).replace(/\r\n$/, "") + "\r\n");
     if (stderr) term.write("[stderr]\r\n" + lines(stderr).replace(/\r\n$/, "") + "\r\n");
     if (truncatedOf(entry))
-      term.write(dim + "输出过长，后端已截断（truncated）。" + off + "\r\n");
+      term.write(dim + COPY.outputTruncated + off + "\r\n");
   }
 }
 

@@ -109,3 +109,37 @@ test_task_authority_b08.py）。
 第五期删 legacy 只读面+spaces.db 本体与 store.py 写本体、草稿
 确认改直建台账（行为变更+存量 confirmed 处置）、local_jobs 加
 task_id 列（schema 迁移）、第六期旧文件本体清除。
+
+## 残留 B 片复核（2026-12-25，integration 2745c883b 实盘）
+
+3. legacy 新证据：/v1/spaces HTTP 观察计数此前已有（api_usage
+   B-01 登记面），但分不清权威视图与 legacy 视图，不能作删
+   只读面的零调用证据。现加专属计数：ConvergedSpaces 真正吐
+   legacy 列表/详情、legacy id 别名解析、未回填写拒绝时经
+   record_legacy_space_read 落 api_usage.db
+   legacy_space_read_counts（四类、首末次、观察起点单列；
+   只计数不改行为，observer 失败 fail-open 计 dropped；
+   migrate_legacy_spaces 回填读不计——那是迁移不是用户读面）。
+   snapshot 暴露 legacy_space_reads；residual_report 经
+   observation_db 只读该证据，未给路径如实报无证据不伪造零。
+   写面复核：生产调用方只有 gateway/spaces.py 经 adapter，
+   SpaceStore 写方法仅测试直构使用；store.py 写本体仍在。
+   删面门（待批）：观察窗内四类计数零 + residual unmapped 零
+   + dropped 零 + Hughes 批。回滚：删面提交可整 revert；
+   spaces.db 本体删除前整库备份（0600）+ legacy_space_map
+   保留，恢复即还原文件并 revert 删面提交，权威数据不依赖
+   legacy 库（回填已落 company_space.db）。
+4. 草稿新证据与真缺陷（已修，非破坏性）：重复确认此前重复建
+   小队任务（已 confirmed 再确认仍回 confirmed、调用方照建）；
+   并发 confirm/dismiss 无 CAS；建任务失败卡死 confirmed 无
+   任务不可重试；WhatsApp 草稿无确认面且可借 Gmail 面误确认。
+   现：_transition 原子 CAS + _transitioned 只有赢家建任务，
+   建失败 revert_confirm 回 draft，Gmail/WhatsApp 共用
+   _confirm_draft（来源不符中性 404），补 WhatsApp
+   confirm/dismiss 面。仍经小队中转、无 task_id 列不变。
+   直建台账+加列门（待批）：task_drafts 加 task_id 列迁移
+   （存量 confirmed 无引用如实保留 unreconcilable，不靠标题
+   猜测回填）、确认改直建台账并同步团队视图语义、存量
+   confirmed 处置方案、Hughes 批。回滚：加列为增量迁移
+   （旧代码忽略新列），直建切换提交可 revert 回小队中转，
+   已直建台账任务保留（旧编号可查不删）。

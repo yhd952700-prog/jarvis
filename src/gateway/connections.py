@@ -192,28 +192,58 @@ def list_gmail_drafts(
     return {"drafts": drafts, "count": len(drafts)}
 
 
+def _confirm_draft(draft_id: str, context: AccountContext,
+                   source: str, prefix: str) -> Dict[str, Any]:
+    """草稿确认唯一路径（Gmail/WhatsApp 共用）：来源不符中性
+    404 零建任务；只有 CAS 赢家建小队任务（重复/并发确认不
+    重复建）；建任务失败回退 draft 可重试，不卡死 confirmed。"""
+    from src.team.store import TeamStore
+
+    store = _draft_store()
+    existing = store.get(draft_id)
+    if existing is None or existing.get("source") != source \
+            or existing.get("account_id") not in _visible_accounts(context):
+        raise HTTPException(status_code=404, detail="没有这条待办草稿")
+    draft = store.confirm(draft_id, account_ids=_visible_accounts(context))
+    if draft is None:
+        raise HTTPException(status_code=404, detail="没有这条待办草稿")
+    if not draft.get("_transitioned"):
+        return {"draft": draft_out(draft), "task_id": None,
+                "note": "这条草稿已经处理过了。"}
+    try:
+        task = TeamStore().create_task(
+            f"{prefix} {draft['title']}", context.principal
+        )
+    except Exception:
+        store.revert_confirm(draft_id)
+        raise
+    return {
+        "draft": draft_out(draft),
+        "task_id": str(task.get("task_id") or ""),
+        "note": "已正式建任务。",
+    }
+
+
+def _dismiss_draft(draft_id: str, context: AccountContext,
+                   source: str) -> Dict[str, Any]:
+    store = _draft_store()
+    existing = store.get(draft_id)
+    if existing is None or existing.get("source") != source \
+            or existing.get("account_id") not in _visible_accounts(context):
+        raise HTTPException(status_code=404, detail="没有这条待办草稿")
+    draft = store.dismiss(draft_id, account_ids=_visible_accounts(context))
+    if draft is None:
+        raise HTTPException(status_code=404, detail="没有这条待办草稿")
+    return {"draft": draft_out(draft)}
+
+
 @router.post("/gmail/drafts/{draft_id}/confirm")
 def confirm_gmail_draft(
     draft_id: str,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """确认一条 Gmail 待办草稿 → 正式建成小队任务（Hughes 点了才建）。"""
-    from src.team.store import TeamStore
-
-    store = _draft_store()
-    draft = store.confirm(draft_id, account_ids=_visible_accounts(context))
-    if draft is None:
-        raise HTTPException(status_code=404, detail="没有这条待办草稿")
-    if draft["status"] != "confirmed":
-        return {"draft": draft_out(draft), "task_id": None, "note": "这条草稿已经处理过了。"}
-    task = TeamStore().create_task(
-        f"[邮件待办] {draft['title']}", context.principal
-    )
-    return {
-        "draft": draft_out(draft),
-        "task_id": str(task.get("task_id") or ""),
-        "note": "已正式建任务。",
-    }
+    return _confirm_draft(draft_id, context, "gmail", "[邮件待办]")
 
 
 @router.post("/gmail/drafts/{draft_id}/dismiss")
@@ -222,10 +252,7 @@ def dismiss_gmail_draft(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """驳回一条 Gmail 待办草稿（不建任务）。"""
-    draft = _draft_store().dismiss(draft_id, account_ids=_visible_accounts(context))
-    if draft is None:
-        raise HTTPException(status_code=404, detail="没有这条待办草稿")
-    return {"draft": draft_out(draft)}
+    return _dismiss_draft(draft_id, context, "gmail")
 
 
 # ---------------------------------------------------------------- Google 日历
@@ -474,6 +501,27 @@ def list_whatsapp_drafts(
         if d["source"] == "whatsapp"
     ]
     return {"drafts": drafts, "count": len(drafts)}
+
+
+@router.post("/whatsapp/drafts/{draft_id}/confirm")
+def confirm_whatsapp_draft(
+    draft_id: str,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """确认一条 WhatsApp 待办草稿 → 正式建成小队任务。
+
+    此前 WhatsApp 草稿只有列表面、无确认面（只能借 Gmail 面
+    误确认）；与 Gmail 共用 _confirm_draft 唯一路径。"""
+    return _confirm_draft(draft_id, context, "whatsapp", "[WhatsApp待办]")
+
+
+@router.post("/whatsapp/drafts/{draft_id}/dismiss")
+def dismiss_whatsapp_draft(
+    draft_id: str,
+    context: AccountContext = Depends(require_account_principal),
+) -> Dict[str, Any]:
+    """驳回一条 WhatsApp 待办草稿（不建任务）。"""
+    return _dismiss_draft(draft_id, context, "whatsapp")
 
 
 class WhatsAppSendIn(BaseModel):

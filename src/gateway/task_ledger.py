@@ -461,6 +461,75 @@ def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+#: outcome.state 统一枚举（复核接力②）：台账七态与队员任务
+#: done/awaiting_approval 别名归一到同一组，界面只认这一组。
+OUTCOME_STATES = ("pending", "running", "reviewing", "completed",
+                  "failed", "cancelled", "unknown")
+_OUTCOME_ALIASES = {
+    "pending": "pending", "pending_assignment": "pending",
+    "running": "running", "reviewing": "reviewing",
+    "awaiting_approval": "reviewing", "completed": "completed",
+    "done": "completed", "failed": "failed",
+    "cancelled": "cancelled",
+}
+_OUTCOME_LABELS = {
+    "pending": "待执行", "running": "执行中", "reviewing": "待审核",
+    "completed": "已完成", "failed": "失败", "cancelled": "已取消",
+    "unknown": "未知",
+}
+_VERIFICATION_STATES = ("verified_pass", "verification_failed",
+                        "insufficient_evidence", "unverified")
+
+
+def task_outcome(task: Dict[str, Any]) -> Dict[str, Any]:
+    """成果统一字段（复核接力②，2026-12-25）。
+
+    纯投影、单一权威：任务详情 / 列表 / 队员任务三面共用同一
+    形状 ``{state,label,result_text,artifacts,error,
+    verification_state}``，不写第二份状态。``state`` 为
+    OUTCOME_STATES 枚举（台账七态与队员 done/awaiting_approval
+    别名归一，未知状态诚实 ``unknown``）；``result_text`` 只认
+    字符串型既有字段，缺失/空/非字符串诚实 ``None``（绝不拿
+    标题冒充成果）；``artifacts`` 为任务级+非审查步骤级交付物
+    规范化去重（与 verification 计数同口径）；``error`` 空诚实
+    ``None``；``verification_state`` 只透传既有 verification
+    投影的合法四态，无投影（列表/队员面未查审查史）诚实
+    ``None``——与 ``verification.state`` 同源，绝不另行推导
+    验证结论，更不把 completed 说成已验证通过。
+    """
+    raw_status = str(task.get("status") or "").strip().lower()
+    state = _OUTCOME_ALIASES.get(raw_status, "unknown")
+    label = "待指派" if raw_status == "pending_assignment" \
+        else _OUTCOME_LABELS[state]
+    raw_result = task.get("result_text")
+    result_text = raw_result.strip() \
+        if isinstance(raw_result, str) and raw_result.strip() else None
+    artifact_keys = _artifact_keys(task.get("artifacts"))
+    raw_steps = task.get("steps") or []
+    if isinstance(raw_steps, (list, tuple)):
+        for step in raw_steps:
+            if not isinstance(step, dict) or _is_review_step(step):
+                continue
+            for key in _artifact_keys(step.get("artifacts")):
+                if key not in artifact_keys:
+                    artifact_keys.append(key)
+    raw_error = task.get("error")
+    error = raw_error.strip() \
+        if isinstance(raw_error, str) and raw_error.strip() else None
+    verification = task.get("verification")
+    ver_state = str(verification.get("state") or "").strip().lower() \
+        if isinstance(verification, dict) else ""
+    return {
+        "state": state,
+        "label": label,
+        "result_text": result_text,
+        "artifacts": artifact_keys,
+        "error": error,
+        "verification_state": ver_state
+        if ver_state in _VERIFICATION_STATES else None,
+    }
+
+
 class LedgerError(CodedError):
     """台账操作的稳定错误（API 层直接翻译成 HTTP）。"""
 
@@ -1079,9 +1148,13 @@ class TaskLedger(SqliteTxMixin):
                 "assignee_type": proj_assignee[0],
                 "assignee_id": proj_assignee[1],
                 "assignee_name": proj_assignee[2],
+                # space_id 是任务归属的公司/Space，不是当前执行者绑定：
+                # 解析不到（接管后负责人是人类/未绑定）时保留既有归属，
+                # 与 sync_view_task/sync_team_execution 的 COALESCE
+                # 同口径，不把任务 evict 出原 Space 变成全局 NULL 行。
                 "space_id": self._resolve_space(
                     proj_assignee[0], proj_assignee[1], entry.get("space_id")
-                ),
+                ) or (previous["space_id"] if previous is not None else None),
                 "owner_account_id": str(entry.get("owner_account_id") or "")
                 or str(default_owner or ""),
                 "project_id": entry.get("project_id"),
@@ -1467,7 +1540,7 @@ class TaskLedger(SqliteTxMixin):
     def _task_row_to_dict(self, row: sqlite3.Row,
                           now: Optional[float] = None) -> Dict[str, Any]:
         keys = set(row.keys())
-        return {
+        task = {
             "task_id": row["task_id"],
             "goal_id": row["goal_id"],
             "title": row["title"],
@@ -1505,6 +1578,8 @@ class TaskLedger(SqliteTxMixin):
                 now=now),
             "source": row["source"],
         }
+        task["outcome"] = task_outcome(task)
+        return task
 
     def _step_row_to_dict(self, row: sqlite3.Row) -> Dict[str, Any]:
         return {
@@ -1801,6 +1876,7 @@ class TaskLedger(SqliteTxMixin):
                     step.get("step_key") or "") in assigned_step_keys:
                 step["kind"] = PEER_REVIEW_KIND
         task["verification"] = verification_conclusion(task)
+        task["outcome"] = task_outcome(task)
         return task
 
     # ── 人工动作 ────────────────────────────────────────────
@@ -1819,7 +1895,10 @@ class TaskLedger(SqliteTxMixin):
                 "UPDATE tasks SET assignee_type=?, assignee_id=?, assignee_name=?, "
                 "space_id=?, updated_at=? WHERE task_id=?",
                 (assignee_type, assignee_id, assignee_name,
-                 self._resolve_space(assignee_type, assignee_id),
+                 # 改派到有明确 Space 的员工才跟随迁移；派给人类/未绑定
+                 # 保留原归属，不 evict 出原 Space（同 takeover 口径）。
+                 self._resolve_space(assignee_type, assignee_id)
+                 or row["space_id"],
                  time.time(), task_id),
             )
             self._append_run(
@@ -1848,6 +1927,10 @@ class TaskLedger(SqliteTxMixin):
           已完成 409（没有可接管的活），已取消 409；
         * 接管后状态落"待执行"，负责人变成人类，并给每个未完成子步骤打上
           人工保持（``human_hold``），后续 goal 投影不会把接管改回去；
+        * ``space_id`` 保留原归属：它是任务所属公司/Space，不是执行者
+          绑定。置 NULL 会让任务从原 Space 视图消失（主人接管后在原
+          上下文找不到），且 NULL 行对所有 visible_space_ids 可见，
+          隔离反被放宽成全局——故不置 NULL、不走全局可见；
         * 真实执行重新开始（running）或任务到达真实终态时，人工保持解除。
         """
         now = time.time()
@@ -1869,7 +1952,7 @@ class TaskLedger(SqliteTxMixin):
                 raise LedgerError(409, "task_cancelled", "任务已取消，不能人工接管")
             conn.execute(
                 "UPDATE tasks SET status=?, assignee_type='human', assignee_id=?, "
-                "assignee_name=?, space_id=NULL, human_hold=1, updated_at=?, last_seen_at=? "
+                "assignee_name=?, human_hold=1, updated_at=?, last_seen_at=? "
                 "WHERE task_id=?",
                 (LedgerStatus.PENDING.value, principal, principal, now, now, task_id),
             )
@@ -1890,7 +1973,7 @@ class TaskLedger(SqliteTxMixin):
                 detail={"previous_assignee": {
                     "type": row["assignee_type"], "id": row["assignee_id"],
                     "name": row["assignee_name"],
-                }},
+                }, "space_id": row["space_id"]},
             )
         return self.get_task(task_id) or {}
 

@@ -79,7 +79,7 @@ export function MobileFootView({ snap, bridge }: { snap: MobileSnapshot; bridge:
         <span className={"bdg" + (snap.unread > 0 ? " on" : "")}>
           {snap.unread > 99 ? "99+" : String(snap.unread)}</span>
       </button>
-      <button type="button" className="apps-grid" aria-label="连接应用、工具与技能" title="连接应用"
+      <button type="button" className="apps-grid" aria-label="连接应用、聊天工具与技能" title="连接应用"
         onClick={(e) => bridge.onApps(e.currentTarget)}><GridIcon /></button>
     </>
   );
