@@ -62,6 +62,13 @@ def test_atext_local_part_email_removed(addr):
         "user!tag@example.com",
         "o'hara@example.com",
         "user+tag@example.co.uk",
+        # Dot-anomaly local parts (CI shard9, 2026-12-25): leading /
+        # trailing / consecutive / all dots must not leak whole or in part.
+        ".@0.aa",
+        "a.@b.aa",
+        "a..b@c.aa",
+        "..@a.aa",
+        ".a@b.aa",
         "\u5f20\u4e09@example.com",  # unicode (EAI) local part
     ],
 )

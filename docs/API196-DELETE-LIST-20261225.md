@@ -112,13 +112,144 @@ upgradeRollbackRecords 仍请求旧面，须界面负责人把该一处
 URL 改为 /v1/upgrade/rollback-records（8587 适配层转发
 不涉 URL）；迁完 + 运行时计数核对后，旧面才入删除批报批。
 
-### 批 R1c deprecate 保留待裁（1 op，不报批）
+### 批 R1c deprecate 保留待裁（1 op，不报批；补面方案已登记待批）
 
-GET /v1/accounts/{principal}/usage/events（owner_data.py:663）。
+GET /v1/accounts/{principal}/usage/events（owner_data.py:663，
+accounts router 整组 deprecated=True；main.py:4380-4381 与
+owner_router 同挂载、无全局人类闸门，端点内
+Depends(require_account_principal)）。
 owner 面 GET /v1/owner/usage/events（:744）只查自己，成员
 维度明细无等价替代；scripts/acceptance 两脚本 6 处 +
-tests five16 查成员 principal。保留或先建 owner 子树面，
-待 Hughes 裁定。
+tests five16 查成员 principal。2026-12-25 B 片实查并登记
+补面方案如下；本登记不实施新面、不删旧面，等 Hughes 裁定。
+
+实查（integration eb45f1ab1，含 R1b b36365d74）：
+
+- 旧面 handler account_usage_events(principal, correlation_id,
+  actor, key_owner, since, until, limit=50, offset=0, context)；
+  先 require_visible(context, principal)（目标不在调用者子树
+  一律中性 404 防枚举），再分两支调
+  account_usage.usage_events（account_usage.py:591）：
+  根支 owners=subtree_principals(principal)（目标整棵子树，
+  include_callers=True，可按 actor/key_owner 过滤，无 Space
+  限域）；成员支 owners=(context.principal,)、
+  include_callers=False（库内强制 actor=目标 principal 行）、
+  visible_space_ids=viewer_visible_space_ids(context)
+  （被移出 Space 的已归属行不进明细，space_guard 单权威）。
+  since/until 非法 400 USAGE_TIME_INVALID；limit 库内钳
+  1–200、offset 钳 >=0。返回 principal/scope(subtree|self)/
+  callers_visible/filters/total/limit/offset/count/has_more/
+  events[]（逐笔 actor/key_owner/model/token/space_id/
+  global_legacy/cost/pricing_status 等）+ 合计计费字段。
+  两面均不暴露 space_id 查询参数（库函数支持、handler 未传）。
+- 现有 owner 面 owner_usage_events（:744）参数与旧面除
+  principal 外逐一相同，函数体仅把 principal 固定为
+  context.principal 后转调同一 account_usage_events；
+  owner_usage（:738）同理转调 account_usage。缺口精确地
+  只有「目标 principal 可指定」一维：根在 owner 面只能查
+  自己整棵树，actor/key_owner 是单值过滤，表达不了
+  「某成员子树的 key_owner 集合」；成员查自己 owner 面
+  已等价。/v1/usage/*（usage_summary.py build_router，
+  summary/metrics/report/by-task 等）是汇总面、无逐笔
+  events 面，且 viewer 依赖与 _scope 判定与 owner_data
+  不同源（approvals 助手 + space_id 口径），不是现成替代。
+- 调用方（git grep 全仓）：前端 0（ui2-clean 与
+  frontend/src 非生成代码均无 usage/events 调用，用量页走
+  /v1/usage/summary 等汇总面）；后端真实调用 0；
+  scripts/acceptance/usage_ledger_reconciliation.py 5 处
+  （root1/child_a 明细、actor 越权探针、correlation_id
+  对账）+ account_tree_e2e.py:748 1 处（member1），两脚本
+  亦含已删 register/login、整体陈旧（证据文档 #8 已注）；
+  tests/test_backend_five16_space_negtests.py:256 查 dave
+  明细（成员被移出 Space 后甲行消失的负测语义）；
+  tests/gateway/test_account_usage_events.py 测库函数
+  usage_events 本身、不经 HTTP 路径。其余仅 openapi.yaml
+  （旧面 deprecated:true、owner 面无标记）+ 生成客户端
+  frontend/src/generated/api-client.ts 两条登记。
+
+补面方案（四选一，推荐 A；均未实施）：
+
+- A（推荐）扩现有正式面加可选查询参数：
+  GET /v1/owner/usage/events?member=<principal>。
+  member 缺省 = 现行查自己（零行为变化）；member 给出时
+  owner_usage_events 改为转调
+  account_usage_events(member, 其余参数原样, context)。
+  参数映射：旧 path principal -> query member，
+  correlation_id/actor/key_owner/since/until/limit/offset
+  同名同义同缺省，返回形状逐字段不变。权限/Space 隔离
+  不新写判定：require_visible、根子树支、成员支
+  viewer_visible_space_ids、ViewAs 视角（context 即
+  被查看者视角）全部由被转调的同一 handler 执行，
+  与旧面逐项同构。不新增 path、不新增挂载；openapi
+  仅 owner 面 +1 可选参数，scripts/generate_api_client.py
+  重生客户端，verify_openapi_contract.py --write 对账
+  同 diff。代价：目标用查询参数不如 path RESTful；
+  参数名 member（产品语言）或 principal（与旧面/返回
+  字段同名）二选一属命名裁定。
+- B 新 path 同 handler 双挂：
+  GET /v1/owner/members/{principal}/usage/events，
+  在 account_usage_events 上叠 owner_router 装饰器
+  （owner_router 前缀 /v1/owner + /members/{principal}/
+  usage/events），旧面保留 deprecated。机械上与 R1b
+  同为叠装饰器、零逻辑改动；但新增正式 path 即扩正式
+  面，且与同缺口的兄弟面 GET /v1/accounts/{principal}/
+  usage（R3 retain，owner/usage 同样只查自己）是否
+  成对补 members/{principal}/usage 须一并裁定，否则
+  members 子树只有 events 无 summary、形状半套。
+  openapi +1 path、客户端 +1 条，同步口径同 A。
+- C 新面 /v1/usage/events?member=：不推荐。/v1/usage
+  路由的 viewer 依赖、_scope 与 space_id 口径与
+  owner_data 不同源，在此新建 events 面须复制或重构
+  require_visible/子树/Space 三判定，正是双权威风险；
+  且该前缀另有 load_shed 等挂载语义，无收益。
+- D 不补面、旧面转正式保留：摘 deprecated、登记表
+  改 retain（selfmod 转正式先例）。若 Hughes 认定
+  accounts 子树面本身是正式成员维度面，此为零改动
+  选项；代价是 accounts 前缀长期保留一个正式 op，
+  api_usage 观察前缀与守卫口径须同步改登记。
+
+与 R1b 的区别（为何本批只登记不实施）：R1b
+rollback-records 是纯改名、语义零缺口，同 handler
+双挂零风险，故已备面落地（b36365d74）。R1c 缺口是
+语义维（目标 principal），任一补法都新开「指定他人」
+的正式入口，属权限面扩张 + 命名/成对范围的产品裁定，
+且兄弟 summary 面同缺口；故先登记方案等批，批准后
+才实施，实施时旧面仍保留 deprecated 不删。
+
+批准实施后的迁移点与旧面删除门（缺一不删）：
+
+1. 守卫测试先行（新面等价性）：根查成员子树与旧面
+   逐字段等价、成员查自己、成员查树外/他人中性 404、
+   actor 越权探针查不到、five16 移出 Space 负测迁
+   新面、ViewAs 下 member 相对被查看者子树判定、
+   correlation_id/分页/时间非法 400；openapi 守卫
+   test_candidate_prefixes_cover_openapi_deprecated_ops
+   保持绿（新面正式面不进观察前缀，旧面仍在
+   /v1/accounts 观察前缀内）。
+2. 调用方迁移：acceptance 两脚本 6 处改新面——但两
+   脚本含已删 register/login 整体陈旧，须先裁定
+   修脚本还是退役脚本，不得只换 URL 冒充迁移完成；
+   five16 一处改新面；文档指引同步。界面迁移点为
+   零（前端无调用）；将来若产品要成员用量明细页，
+   由界面负责人用新面新建，不在本批。
+3. openapi/client 同步：verify_openapi_contract.py
+   --write 重生 + generate_api_client.py 重生同 diff；
+   删旧面时 deprecated 计数 -1 并对账。
+4. 运行时计数：旧面在 api_usage 观察前缀内，迁移后
+   须在跑现行树的常驻网关上积累并按 by_caller 分列
+   （automation 测试流量不冒充真实调用、零行不冒充
+   零调用，现行计数未积累实态见本文件现行对账节）；
+   旧面真实调用归零后才入删除批。
+5. Hughes 对删除本身单独批准（本方案批准不等于
+   删除批准）；删除执行口径同文件末批准栏。
+
+待 Hughes 裁定点：①选 A/B/C/D 哪一案（推荐 A）；
+②若 A，参数名 member 还是 principal；③补面范围
+只 events，还是与兄弟 summary 面
+GET /{principal}/usage 成对（成对则 R3 该条同步
+改登记、另批实施）；④acceptance 两陈旧脚本修或
+退役；⑤是否顺带暴露 space_id 查询参数（推荐不，
+保持与旧面同构、避免范围膨胀）。
 
 ### 批 R2 a2a retain（13 ops）
 

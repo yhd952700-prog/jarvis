@@ -32,7 +32,10 @@ from typing import Any, Dict, List, Tuple
 #: v6（2026-12-25）：邮箱 local-part 扩到 RFC 5322 dot-atom/atext 全集
 #: （``{@A.AC``、``{user}@example.com`` 等花括号形态此前漏脱敏，
 #: hypothesis 属性测扩面复现）；升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "6"
+#: v7（2026-12-25）：邮箱 local-part 点异常形态（首点/尾点/连点/全点，
+#: 如 ``.@0.aa``、``a.@b.aa``）此前整串漏脱敏或残留点段，CI shard9
+#: property 复现；脱敏与自检两层同扩，升版触发旧日志重扫一轮。
+REDACTION_VERSION = "7"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -240,10 +243,13 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
 #: （``https://user:pw@host`` 会先被 userinfo 规则处理成 ``***REDACTED***@host``）。
 # local-part 按 RFC 5322 dot-atom：atext 全集（含 {}|~^` 等）以点分段。
 # 只认 [A-Za-z0-9._%+-] 会漏掉合法的花括号等形态（{@A.AC）；脱敏方向
-# 宁可多吃相邻标点，也不让地址或域名残留。域名仍要求带点 + 字母 TLD，
-# 故 "meet @ noon. Tomorrow"、"@pytest.mark.parametrize" 等正常文本不误伤。
+# 宁可多吃相邻标点，也不让地址或域名残留。点的位置不设限：首点/尾点/
+# 连点/全点（.@0.aa、a.@b.aa、a..b@c.aa）虽非合法 dot-atom，日志里
+# 出现即按邮箱形态整串吃掉，否则整串漏脱敏或残留点段。域名仍要求
+# 带点 + 字母 TLD，故 "meet @ noon. Tomorrow"、
+# "@pytest.mark.parametrize" 等正常文本不误伤。
 _ATEXT = r"[\w!#$%&'*+\-/=?^`{|}~]"
-_EMAIL_PATTERN = re.compile(rf"{_ATEXT}+(?:\.{_ATEXT}+)*@[A-Za-z0-9.-]+\.[A-Za-z]{{2,}}")
+_EMAIL_PATTERN = re.compile(rf"(?:{_ATEXT}|\.)+@[A-Za-z0-9.-]+\.[A-Za-z]{{2,}}")
 
 
 def redact_text(text: str) -> str:
@@ -398,11 +404,12 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]+:(?![\*<])[^@/\s]+@"),
     ),
     # 邮箱（独立正则，不复用上面的脱敏规则；local-part 同样按
-    # RFC 5322 atext 全集独立写一遍，花括号形态不得只漏在自检层）
+    # RFC 5322 atext 全集独立写一遍，花括号形态不得只漏在自检层；
+    # 点异常形态 .@0.aa / a.@b.aa 同样独立覆盖，点直接进字符集）
     (
         "邮箱地址",
         re.compile(
-            r"[\w!#$%&'*+\-/=?^`{|}~]+(?:\.[\w!#$%&'*+\-/=?^`{|}~]+)*"
+            r"[\w!#$%&'*+\-/=?^`{|}~.]+"
             r"@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
         ),
     ),
