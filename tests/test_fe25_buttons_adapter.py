@@ -171,8 +171,12 @@ def test_adapter_keys_unique_and_zero_call_none():
     # ac483e9a0 删 requestVaultUse 顶层键, 申请使用改走 owner-action
     # requestVaultEntryUse dispatch (同端点 /use-requests 单通道,
     # 功能不删); 零引用仍 15。
-    assert len(keys) == 965, len(keys)
-    assert len(set(keys)) == 965
+    # ci-ddA 登记 +1 = 966 (2026-12-25, CI 51815290616 shard6):
+    # owner6 bf0df9d22 新增 recoveryLocal 顶层键 (POST
+    # /v1/accounts/recovery/local 本机恢复码单通道, 宿主
+    # p35dLoad recovery 真调用 A.recoveryLocal()); 零引用仍 15。
+    assert len(keys) == 966, len(keys)
+    assert len(set(keys)) == 966
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     zero = [k for k in keys
@@ -187,7 +191,7 @@ def test_adapter_keys_unique_and_zero_call_none():
         "intelStateSandbox", "intelEvalVerdict", "intelEmotionTriage",
         "intelMultimodalManifest", "intelGraphPathCheck"], zero
     # ci-g: Living3D overlay exact counts (see five_islands).
-    for pat, want in (("innerHTML", 5), ("data-act", 0), ("!important", 4)):
+    for pat, want in (("innerHTML", 5), ("data-act", 0), ("!important", 7)):
         assert author.count(pat) == want, pat
     # author listeners: fe-suggest2-c host sync converged back to 1
     assert author.count("addEventListener") == 2

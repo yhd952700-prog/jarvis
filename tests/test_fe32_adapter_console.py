@@ -101,7 +101,11 @@ def test_adapter_380_zero_call_including_host_settings():
     # ac483e9a0 删 requestVaultUse 顶层键, 申请使用改走 owner-action
     # requestVaultEntryUse dispatch (同端点 /use-requests 单通道,
     # 功能不删); 零引用仍 15。
-    assert len(keys) == 965 and len(set(keys)) == 965
+    # ci-ddA 登记 +1 = 966 (2026-12-25, CI 51815290616 shard6):
+    # owner6 bf0df9d22 新增 recoveryLocal 顶层键 (POST
+    # /v1/accounts/recovery/local 本机恢复码单通道, 宿主
+    # p35dLoad recovery 真调用 A.recoveryLocal()); 零引用仍 15。
+    assert len(keys) == 966 and len(set(keys)) == 966
     author = (HTML[:HTML.index("/*__JARVIS_ISLANDS_START__*/")]
               + HTML[HTML.index("/*__JARVIS_ISLANDS_END__*/"):])
     host = author + (ROOT / "ui2-workbench" / "assets"

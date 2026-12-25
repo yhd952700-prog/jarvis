@@ -67,6 +67,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/a3s", tags=["a3s"], deprecated=True)
 
+#: api196 R1b 备面（2026-12-25）：回滚记录的正式面挂 /v1/upgrade，
+#: 与旧面 /v1/a3s/upgrade/rollback-records 同 handler 双挂；旧面保留
+#: 不删，等界面/脚本迁完再入删除批（docs/API196-DELETE-LIST-20261225.md）。
+upgrade_records_router = APIRouter(prefix="/v1/upgrade", tags=["upgrade"])
+
 _STATE_ENV = "JARVIS_A3S_STATE_FILE"
 _state_lock = threading.Lock()
 
@@ -90,7 +95,7 @@ AUTO_ROLLBACK_GAP = {
     "what_exists": (
         "evaluate_startup_and_rollback()：跑 A2a 启动自检，fail 项触发 "
         "a2a.restore_latest_backup()（BackupManager.restore_backup），"
-        "回滚记录写进 a3s_state.json，可用 GET /v1/a3s/upgrade/rollback-records 查；"
+        "回滚记录写进 a3s_state.json，可用 GET /v1/upgrade/rollback-records 查；"
         "startup_self_check_and_rollback()：开机自检 + 自动回滚的后台步，"
         "端口项按真实监听端口重算，10 分钟内已有回滚记录就跳过。"
     ),
@@ -1381,6 +1386,7 @@ class AutoRollbackBody(BaseModel):
     dry_run: bool = Field(False, description="只演练，不真回滚")
 
 
+@upgrade_records_router.get("/rollback-records")
 @router.get("/upgrade/rollback-records")
 def http_rollback_records(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
     return {"records": list_rollback_records(),
@@ -1409,6 +1415,7 @@ class ExportByTypeBody(BaseModel):
 
 __all__ = [
     "router",
+    "upgrade_records_router",
     "add_custom_endpoint",
     "confirm_custom_endpoint",
     "delete_custom_endpoint",

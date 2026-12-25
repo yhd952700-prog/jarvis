@@ -187,8 +187,10 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-cx +46 = 689 (first16/security6/stock16 顶层定义,
     # 见 test_value_keys 登记; 无重名)。
     # ci-dc -1 = 688 (requestVaultUse 定义随键删除, 见下登记)。
-    assert len(defs) == 688, len(defs)
-    assert len({name for _, name, _ in defs}) == 688
+    # ci-ddA +1 = 689 (owner6 bf0df9d22 recoveryLocal 顶层定义,
+    # CI 51815290616 shard6; 宿主真调用, 见 test_value_keys 登记)。
+    assert len(defs) == 689, len(defs)
+    assert len({name for _, name, _ in defs}) == 689
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -340,7 +342,11 @@ def test_value_keys_exactly_six_and_counts_held():
     # /v1/vault/entries/{id}/use-requests 单通道, 功能不删,
     # 双通道重复字面随之消除)。965 = 605 简写 + 356 内联
     # + 4 值键; 零引用仍 15。
-    assert len(keys) == 965 and len(set(keys)) == 965
+    # ci-ddA 登记 +1 = 966 (2026-12-25, CI 51815290616 shard6):
+    # owner6 bf0df9d22 recoveryLocal 简写键 (POST
+    # /v1/accounts/recovery/local, 宿主真调用)。966 = 606 简写
+    # + 356 内联 + 4 值键; 零引用仍 15。
+    assert len(keys) == 966 and len(set(keys)) == 966
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -365,20 +371,24 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci-cx 宿主真调用 904 -> 946 (+42 新键均真调用)。
     # ci-dc -1 = 945 (JarvisAdapter.requestVaultUse 宿主调用
     # 改 owner-action dispatch 字符串, 不再计 adapter 调用)。
-    assert calls <= set(keys) and len(calls) == 945
+    # ci-ddA +1 = 946 (A.recoveryLocal() 宿主真调用)。
+    assert calls <= set(keys) and len(calls) == 946
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 961  # 965 keys - 4 value keys (ci-dc)
+    assert len(exported) == 962  # 966 keys - 4 value keys (ci-ddA)
     # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "gatewayReconnect", "live", "modeReason"]
     # Author-source counts: no regression.
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
-    # 5 innerHTML (static template/clear) + 4 !important exact-locked,
+    # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
     # any growth still fails.
     assert author.count("innerHTML") == 5  # ci-an 实测 (B28 登记 6 后一处已删)
     assert author.count("data-act") == 0
-    assert author.count("!important") == 4
+    # ci-ddA 登记 4 -> 7: beauty2 batch5 b7a8de996 日历组键
+    # 首尾圆角+禁用透明度 3 处 !important 压 FullCalendar 高特异性
+    # (形状收敛, 非新滥用; 再增长仍在此失败)。
+    assert author.count("!important") == 7
     assert author.count("addEventListener") == 2
     # Islands TS mentions stay inside the exported set.
     ts = "\n".join(

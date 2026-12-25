@@ -132,8 +132,9 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-cj +1 = 643（takeoverTask，fe30 同登记）。
     # ci-cx +46 = 689 (first16/security6/stock16, fe30 同登记)。
     # ci-dc -1 = 688 (requestVaultUse 定义删除, fe30 同登记)。
-    assert len(defs) == 688, len(defs)
-    assert len({name for _, name, _ in defs}) == 688
+    # ci-ddA +1 = 689 (owner6 recoveryLocal 定义, fe30 同登记)。
+    assert len(defs) == 689, len(defs)
+    assert len({name for _, name, _ in defs}) == 689
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -208,9 +209,12 @@ def test_host_access_forms_and_counts_held():
     assert not re.findall(r"'(/[^']*)'", segment)
     assert not re.findall(r"`(/[^`]*)`", segment)
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
-    # 5 innerHTML (static template/clear) + 4 !important exact-locked,
+    # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
     # any growth still fails.
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("!important") == 4
+    # ci-ddA 登记 4 -> 7: beauty2 batch5 b7a8de996 日历组键
+    # 首尾圆角+禁用透明度 3 处 !important 压 FullCalendar 高特异性
+    # (形状收敛, 非新滥用; 再增长仍在此失败)。
+    assert author.count("!important") == 7
     assert author.count("addEventListener") == 2

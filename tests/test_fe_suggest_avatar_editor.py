@@ -80,7 +80,7 @@ def test_editor_styles_in_single_stylesheet():
         assert cls in html, cls
     author = html.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         html.split("/*__JARVIS_ISLANDS_END__*/", 1)[1]
-    assert author.count("!important") == 4  # bundle vendor excluded
+    assert author.count("!important") == 7  # bundle vendor excluded
 
 
 def test_avatar_endpoints_all_space_owner_gated():

@@ -75,7 +75,9 @@ def test_right_zone_two_cards_no_triple_repeat():
     # 任务卡常驻 section，不再空态折叠条
     assert 'className="bc-sec bc-fold" data-bc-zone="tasks"' not in CARDS
     assert 'data-bc-zone="tasks"' in CARDS
-    assert "还没有任务。派出的任务会显示在这里。" in CARDS
+    # owner6 bf0df9d22 右区任务空态改按员工口径（全部任务入口提示），旧文案退役
+    assert "这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。" in CARDS
+    assert "还没有任务。派出的任务会显示在这里。" not in CARDS
     assert "未连接后端，任务连接后显示。" in CARDS
     # 成果卡口径：任务/成果两卡，交付文件标题退役
     assert "<h4>成果</h4>" in FILES
@@ -128,6 +130,6 @@ def test_dispatch_empty_input_feedback():
 def test_new_strings_in_en_dict():
     for key in ("还没有活跃会话，连接后显示真实画面",
                 "查看全部任务", "成果文件",
-                "还没有任务。派出的任务会显示在这里。",
+                "这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。",
                 "先写任务内容，再点派任务。"):
         assert key in EN and EN[key]

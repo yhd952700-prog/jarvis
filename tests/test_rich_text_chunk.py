@@ -121,12 +121,12 @@ def test_xss_fail_closed_and_old_renderers_deleted():
 
 def test_author_counts_and_dual_entry():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
-    # 5 innerHTML (static template/clear) + 4 !important exact-locked,
+    # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
     # any growth still fails.
     assert AUTHOR.count("innerHTML") == 5
     assert AUTHOR.count("data-act") == 0
     assert AUTHOR.count("addEventListener") == 2  # baseline 051d7944: foundation dispatch + Living mascot mq/visibility/storage (e5b76cb6)
-    assert AUTHOR.count("!important") == 4
+    assert AUTHOR.count("!important") == 7
     clean = hashlib.md5(
         (ROOT / "ui2-clean/index.html").read_bytes()).hexdigest()
     bench = hashlib.md5(

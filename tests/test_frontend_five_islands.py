@@ -873,7 +873,7 @@ def test_fe8_residual_cleanup():
         encoding="utf-8")
     assert foundation in HTML  # inline copy verbatim (sync invariant)
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
-    # 5 innerHTML (static template/clear) + 4 !important exact-locked,
+    # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
     # any growth still fails.
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
@@ -891,7 +891,7 @@ def test_fe8_residual_cleanup():
                  'on(document, "click"'):
         assert term in author, term
     # !important: fe8 8 -> 6, fe9 cascade-layer root cure 6 -> 0.
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 def test_fe8_important_cleanup():
     """Eighth batch B: author !important 8 -> 6 by per-item
     computed-style experiments (desktop/mobile x normal/reduced).
@@ -912,7 +912,7 @@ def test_fe8_important_cleanup():
         encoding="utf-8")
     assert "lsLean" in org and 'addEventListener("change"' in org
     # fe9 superseded the six kept priorities with cascade layers.
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 def test_fe9_important_layer_cleanup():
     """Ninth batch A: last 6 !important root-cured by cascade layers.
@@ -926,7 +926,7 @@ def test_fe9_important_layer_cleanup():
     on desktop1440/mobile390 x normal/reduced, 7 surfaces."""
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
     assert "@layer workbench,guarantees;" in author
     assert author.count("@layer workbench{") == 1
     assert author.count("@layer guarantees{") == 1
@@ -942,7 +942,7 @@ def test_fe9_important_layer_cleanup():
         text = src.read_text(encoding="utf-8")
         assert "paddingRight" not in text, src.name
         assert "scrollBehavior" not in text, src.name
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_fe9_buttons_gaps_wired():
@@ -983,7 +983,7 @@ def test_fe9_buttons_gaps_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_fe10_trash_wired():
@@ -1046,7 +1046,7 @@ def test_fe11_trash_purge_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_fe10_buttons_gaps_wired():
@@ -1095,7 +1095,7 @@ def test_fe10_buttons_gaps_wired():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_fe11_buttons_steer_reset_wired():
@@ -1155,7 +1155,7 @@ def test_fe11_buttons_steer_reset_wired():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_fe12_buttons_gaps_wired():
@@ -1227,7 +1227,7 @@ def test_fe12_buttons_gaps_wired():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_fe13_teach_retry_roster_wired():
@@ -1289,7 +1289,7 @@ def test_fe13_teach_retry_roster_wired():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_fe14_buttons_remaining_wired():
@@ -1352,7 +1352,7 @@ def test_fe14_buttons_remaining_wired():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_fe16_buttons_remaining_wired():
@@ -1408,7 +1408,7 @@ def test_fe16_buttons_remaining_wired():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_fe17_buttons_remaining_wired():
@@ -1455,7 +1455,7 @@ def test_fe17_buttons_remaining_wired():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 
 def test_v3mm_c_multimodal_status_health_surface():
@@ -1489,7 +1489,7 @@ def test_v3mm_c_multimodal_status_health_surface():
         assert term not in notify, term
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
 
 def test_fe_suggest_c_usage_charts_wired():
     """Frontend suggestion C shard A: usage cost charts truly installed.
@@ -1527,7 +1527,7 @@ def test_fe_suggest_c_usage_charts_wired():
     assert ".usage-sr-only{position:absolute" in author
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
     # ci-g: chart card ships in the secondary lazy bundle, not index.
     assert "图中留空不按 0" in usage
     secondary = (ROOT / "ui2-clean/assets/secondary-islands.js").read_text(
@@ -1581,4 +1581,4 @@ def test_taskmarket_c_market_surface_single_channel():
     assert "if (!snap.live || !market) return null;" in task
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7

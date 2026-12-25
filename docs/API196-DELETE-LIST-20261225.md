@@ -7,7 +7,8 @@ cap-policy，结论填入本表（分支 backend-resid-A-20261225）。
 铁律：Hughes 批前一条不删；加速门四件证据（静态零引用十查 +
 运行时 api_usage 计数核对、测试流量不冒充 + 完整回归 +
 Hughes 一次批准）齐备才可执行。本文件不构成删除授权。
-**只有 R1a（2 ops）删除就绪可报批**；R1b 备面未完、R1c 保留
+**只有 R1a（2 ops）删除就绪可报批**（已批已删，ec21976e5）；
+R1b 后端备面已完、界面迁移排队中（见批 R1b）、R1c 保留
 待裁、R2–R4 为 retain 在用面（不自动转候选），均不报批删除。
 
 ## 现行对账（2026-12-25 实测 openapi.yaml）
@@ -18,6 +19,9 @@ Hughes 一次批准）齐备才可执行。本文件不构成删除授权。
   计数不变，存活 4 + cap-policy 均在位且 deprecated=True，
   owner 替代面 3 条在位无标记，/v1/upgrade/rollback-records
   仍缺席（备面未建）。
+  2026-12-25 C 片备面后实测（grep）：973 paths / 1137 ops /
+  deprecated 35（R1a 删 2 旧面 −2、R1b 新面 +1）；新面
+  GET /v1/upgrade/rollback-records 在位无 deprecated 标记。
 - 登记剩余 63 ops（retain 50 + deprecate 13，2026-12-20 口径）
   现行在位 38、已缺席 25；另 selfmod 确认链 6 ops 在位
   （已转正式面）。候选在位合计 44 ops。
@@ -92,12 +96,21 @@ openapi/生成客户端重生 + 回归。计数未积累如实标注（见上）
 
 ### 批 R1b deprecate 备面（1 op，不报批）
 
-GET /v1/a3s/upgrade/rollback-records（a3s.py:1384）。
-真实调用方：ui2-clean/index.html:8110（ui2-workbench 副本同
-行，只登记不抢界面）+ scripts/live_backend_e2e.py:135 探针。
-/v1/upgrade/* 无 rollback-records 替代面（90b4cc677 复核仍
-缺席）。须先双挂 /v1/upgrade/rollback-records + 界面/脚本迁
-+ openapi 重生，再入删除批。
+GET /v1/a3s/upgrade/rollback-records（a3s.py，旧面保留不删）。
+后端备面已完（2026-12-25 C 片，分支
+backendC/rollback-records-upgrade-20261225）：新面
+GET /v1/upgrade/rollback-records 与旧面同 handler 双挂
+（a3s.py upgrade_records_router 叠装饰器，main.py 同
+_require_human 闸门挂载），openapi.yaml + 生成客户端同步
+登记（1137 ops），守卫测试
+tests/test_api196_rollback_records_upgrade_surface.py 钉死
+双挂同 handler / 旧 deprecated / 新正式面。
+scripts/live_backend_e2e.py 探针已迁新面。
+界面迁移登记排队（界面唯一负责人制，本片未改界面文件）：
+ui2-clean/index.html:8135 与 ui2-workbench/index.html:8135
+upgradeRollbackRecords 仍请求旧面，须界面负责人把该一处
+URL 改为 /v1/upgrade/rollback-records（8587 适配层转发
+不涉 URL）；迁完 + 运行时计数核对后，旧面才入删除批报批。
 
 ### 批 R1c deprecate 保留待裁（1 op，不报批）
 

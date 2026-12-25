@@ -2530,7 +2530,7 @@ async def lifespan(app: FastAPI):
                 "a3s.startup_self_check_and_rollback",
                 str(result.get("message") or ""),
                 "degraded: 开机自检没过，已自动回到上一个好的版本；"
-                "详见 GET /v1/a3s/upgrade/rollback-records",
+                "详见 GET /v1/upgrade/rollback-records",
             )
         elif result.get("failed_checks"):
             logger.error(
@@ -4452,8 +4452,14 @@ def get_app() -> FastAPI:
     # 说错能纠正、升级坏了自动回滚、主账号总上限、语音危险命令须屏幕确认、
     # 数据通用格式导出。端点内部都要人类登录（_require_human）。
     from .a3s import router as a3s_router
+    from .a3s import upgrade_records_router as a3s_upgrade_records_router
 
     app.include_router(a3s_router, dependencies=[Depends(_require_human)])
+    # api196 R1b 备面：GET /v1/upgrade/rollback-records 与旧面同 handler
+    # 双挂、同 _require_human 闸门；旧面保留不删（界面迁完再入删除批）。
+    app.include_router(
+        a3s_upgrade_records_router, dependencies=[Depends(_require_human)]
+    )
     _startup_mark("路由：a3s（补齐七件后端能力）完成")
 
     # A3m 主/子账号规矩后端能力（/v1/a3m）：注册＋批准、Key 各用各的、记忆

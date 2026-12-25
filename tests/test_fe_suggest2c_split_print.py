@@ -107,12 +107,12 @@ def test_split_print_wiring_single_authority():
              / "menus-island.tsx").read_text(encoding="utf-8")
     # Counts do not regress.
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
-    # 5 innerHTML (static template/clear) + 4 !important exact-locked,
+    # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
     # any growth still fails.
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 2
-    assert author.count("!important") == 4
+    assert author.count("!important") == 7
     # Single print authority + single browser-print call site.
     assert author.count("@media print") == 1
     assert author.count("window.print()") == 1

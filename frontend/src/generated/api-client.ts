@@ -1023,6 +1023,7 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   upgradeapplyv1upgradeapplypost: { method: "POST", path: "/v1/upgrade/apply" },
   upgradecheckv1upgradecheckpost: { method: "POST", path: "/v1/upgrade/check" },
   upgraderollbackv1upgraderollbackpost: { method: "POST", path: "/v1/upgrade/rollback" },
+  httprollbackrecordsv1upgraderollbackrecordsget: { method: "GET", path: "/v1/upgrade/rollback-records" },
   upgradestatusv1upgradestatusget: { method: "GET", path: "/v1/upgrade/status" },
   listbytaskv1usagebytaskget: { method: "GET", path: "/v1/usage/by-task" },
   getllmevalv1usagellmevalget: { method: "GET", path: "/v1/usage/llm-eval" },
@@ -1138,4 +1139,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1136;
+export const API_OPERATION_COUNT = 1137;

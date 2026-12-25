@@ -68145,6 +68145,52 @@ paths:
       summary: 回滚到最近一次备份（同步执行，需二次确认）
       tags:
       - upgrade
+  /v1/upgrade/rollback-records:
+    get:
+      operationId: http_rollback_records_v1_upgrade_rollback_records_get
+      parameters:
+      - in: header
+        name: x-jarvis-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Jarvis-Token
+      - in: header
+        name: x-liuhao-token
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: X-Liuhao-Token
+      - in: header
+        name: authorization
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                title: Response Http Rollback Records V1 Upgrade Rollback Records Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Http Rollback Records
+      tags:
+      - upgrade
   /v1/upgrade/status:
     get:
       operationId: upgrade_status_v1_upgrade_status_get

@@ -156,8 +156,12 @@ def test_host_properties_exactly_equal_exported_keys():
     # ac483e9a0 删 requestVaultUse 顶层键, 申请使用改走 owner-action
     # requestVaultEntryUse dispatch (同端点 /use-requests 单通道,
     # 功能不删); 零引用仍 15。
-    assert len(keys) == 965, len(keys)
-    assert len(set(keys)) == 965
+    # ci-ddA 登记 +1 = 966 (2026-12-25, CI 51815290616 shard6):
+    # owner6 bf0df9d22 新增 recoveryLocal 顶层键 (POST
+    # /v1/accounts/recovery/local 本机恢复码单通道, 宿主
+    # p35dLoad recovery 真调用 A.recoveryLocal()); 零引用仍 15。
+    assert len(keys) == 966, len(keys)
+    assert len(set(keys)) == 966
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))
