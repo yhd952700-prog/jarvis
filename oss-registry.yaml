@@ -3196,6 +3196,13 @@ non_python_components:
     shipped: true
     source: https://github.com/leeoniya/uPlot
     evidence: 前端 bundle 依赖（设置用量图表，动态导入）；frontend/package.json 实测 1.6.32；全文 packaging/licenses/uPlot-MIT.txt。
+  - name: i18next
+    version: 26.3.4
+    license: MIT
+    category: frontend
+    shipped: true
+    source: https://github.com/i18next/i18next
+    evidence: 前端 islands bundle 依赖（frontend/package.json 精确锁定 26.3.4）；frontend/src/workbench/i18n.ts 唯一 i18n 核心（zh-CN/en），NOTICE.md 已声明 MIT；2026-12-25 B 片复核补登记（此前登记缺失）。
   - name: react
     version: 19.2.8
     license: MIT
@@ -3693,6 +3700,20 @@ non_python_components:
     shipped: false
     source: https://github.com/schemathesis/schemathesis
     evidence: "whitehat suitable dev/CI (2026-12-23 audit); pyproject dev extra pinned schemathesis==4.36.5, harness scripts/openapi_contract_fuzz.py generates cases from own openapi.yaml only (dry run, no network, no base URL, Case.call never invoked), not runtime, not shipped. Isolated POC 2026-12-25: 1138 operations parsed, 0 schema errors, 5 sampled dry cases generated offline. Live-instance fuzzing (own localhost/staging) not done, separate authorised step."
+  - name: skillspector
+    version: 2.14.0
+    license: Apache-2.0
+    category: security
+    shipped: false
+    source: https://github.com/NVIDIA/skillspector
+    evidence: "hacker queue skill-scan gate, trigger met 2026-12-25 (external skill extraction batch done: ECC current-stack 20 + hacker 5); pyproject dev extra pinned skillspector==2.14.0, gate scripts/skill_scan_gate.py enforces pin, local paths only, provider keys stripped, LLM analysis off by default; not runtime, not shipped. Upstream checked 2026-12-25 via PyPI wheel metadata (Apache-2.0, pure-Python wheel, requires Python >=3.12). First baseline run over own skills/ NOT yet done: downloaded wheel hit the execution-risk check and host disk quota is exhausted, so install/run awaits coordinator approval + quota; gate is non-blocking until that baseline lands, not claimed as passed."
+  - name: cisco-skill-scanner
+    version: 2.3.4
+    license: Apache-2.0
+    category: security
+    shipped: false
+    source: https://github.com/cisco-ai-defense/skill-scanner
+    evidence: "REJECTED alternative in the 2026-12-25 SkillSpector-vs-Cisco choice (one scanner authority only). Checked via PyPI wheel metadata 2026-12-25: Apache-2.0 and actively released, but pulls litellm (second model-routing authority), fastapi/uvicorn server surface, magika/oletools/pdfid and a compiled manylinux wheel; SkillSpector pure-Python wheel fits the Windows-first dev surface better. Not pinned, not installed. Revisit only if SkillSpector maintenance stops or a Cisco-only analyser gap is evidenced."
   - name: jcode
     version: 1.11.7
     license: MIT
@@ -3735,3 +3756,25 @@ non_python_components:
     shipped: false
     source: https://github.com/dependabot/dependabot-core
     evidence: "whitehat suitable-47 CI batch 2026-12-25; GitHub-hosted service configured by .github/dependabot.yml (pip/github-actions/npm frontend+sidecar+sdk-js/gomod go-engine+sdk-go/cargo sdk-rust, weekly, grouped minor/patch, open-PR limits 3-5). No code vendored or shipped; takes effect on default branch, first PR cycle unmeasured."
+  - name: devskim
+    version: 1.0.103
+    license: MIT
+    category: security
+    shipped: false
+    source: https://github.com/microsoft/DevSkim
+    evidence: "whitehat trigger-73 slice A 2026-12-25; trigger (POC, measure false positives, then CI non-blocking tier) met - sdk/csharp+java+kotlin in tree with zero CI coverage. .github/workflows/whitehat-trigger73.yml devskim job: dotnet tool Microsoft.CST.DevSkim.CLI pinned 1.0.103, analyze sdk/ only, continue-on-error baseline, findings in job log only. semgrep/bandit/codeql remain the SAST layer; DevSkim baseline false-positive rate unmeasured until first CI run. Not runtime, not shipped."
+  - name: applicationinspector
+    version: 1.10.5
+    license: MIT
+    category: security
+    shipped: false
+    source: https://github.com/microsoft/ApplicationInspector
+    evidence: "whitehat trigger-73 slice A 2026-12-25; trigger (third-party component/skill intake or upgrade) met - 107 skills, 434 registry components, extraction batches landing. .github/workflows/whitehat-trigger73.yml applicationinspector job: dotnet tool Microsoft.CST.ApplicationInspector.CLI pinned 1.10.5, analyze skills/ + sdk/ feature characterization, continue-on-error baseline, complements Syft/SBOM. Not runtime, not shipped. CI run not yet verified."
+  - name: spotbugs
+    version: 4.10.5
+    license: LGPL-2.1
+    category: security
+    shipped: false
+    source: https://github.com/spotbugs/spotbugs
+    acknowledged: "LGPL-2.1 external CI tool only: downloaded pinned + sha256-checked inside the CI job, run as a separate process over sdk/java classes, never vendored, never a Maven dependency, never linked, never shipped. No LGPL code enters the MIT tree or the product."
+    evidence: "whitehat trigger-73 slice A 2026-12-25; trigger (JVM component exists) met - sdk/java 20 .java + sdk/kotlin in tree, no CI coverage. .github/workflows/whitehat-trigger73.yml spotbugs job: mvn compile sdk/java, SpotBugs 4.10.5 tgz sha256 cce3244900cc215ccd9f5a8db29ed9468fc47824faf662f4fad005343d96007e (recorded 2026-12-25, verify on first CI run), textui baseline continue-on-error. Find Security Bugs (LGPL-3.0) not added. CI run not yet verified."

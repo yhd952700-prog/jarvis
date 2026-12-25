@@ -26,6 +26,11 @@ FORBIDDEN_DEPS = (
     "cr-sqlite", "crsqlite", "extism", "wasmtime", "nats-py",
     "velopack", "litestream", "sqlite-vec", "sqlite_vec",
     "hocuspocus", "yjs",
+    # B 片复核补覆盖（2026-12-25）：语义薄切片/开发期登记件，
+    # 真引入前先更新登记与本守卫，不得未登记先加依赖。
+    "openfeature", "openfeature-sdk", "tuspy", "@tus/server",
+    "@tus/file-store", "locust", "toxiproxy", "py-spy",
+    "hyperfine", "lighthouse", "atlas", "@ariga/atlas",
 )
 
 REGISTER_ITEMS = (
@@ -144,3 +149,23 @@ def test_vector_store_search_uses_batch_and_matches_scalar():
         assert math.isclose(
             score, cosine_similarity(query, stored[0]),
             rel_tol=1e-9, abs_tol=1e-12)
+
+
+def test_i18next_pinned_and_registered():
+    """i18next 已真集成（界面线）：钉版与登记必须在位（B 片纠正）。"""
+    import json
+    pkg = json.loads(
+        (REPO / "frontend/package.json").read_text(encoding="utf-8"))
+    assert pkg["dependencies"]["i18next"] == "26.3.4"
+    reg = (REPO / "oss-registry.yaml").read_text(encoding="utf-8")
+    assert "name: i18next" in reg
+    assert "version: 26.3.4" in reg.split("name: i18next", 1)[1][:400]
+
+
+def test_b_section_lists_every_item():
+    doc = (REPO / "docs" / "CANDIDATE-UI-QUEUE-20261223.md").read_text(
+        encoding="utf-8")
+    assert "触发队列 B 片复核" in doc
+    section = doc.split("触发队列 B 片复核", 1)[1].split("## 纪律", 1)[0]
+    missing = [item for item in REGISTER_ITEMS if item not in section]
+    assert missing == [], f"B 片登记缺项：{missing}"

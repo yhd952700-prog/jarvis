@@ -189,6 +189,24 @@ SOFTWARE.
   `humanizer` 管英文散文 26 类 AI 腔模式（`article-writing` 管长文创作、
   `taste-copywriting` 管界面文案），只用原文事实。
 
+| rules-distill | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/rules-distill/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 C片；scripts/scan-*.sh 未随包，Phase 1 改只读清单规格；规则路径泛化、结果记录改 workspace、示例与 schema 移 references/overflow.md；用户批准才改规则保留 |
+| skill-comply | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/skill-comply/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 C片；scripts/、prompts/、fixtures/、tests/ 未随包，正文改方法论（spec→三档场景→沙箱运行→轨迹分类→合规报告）；删宿主 CLI 调用与工具预批准清单，改 Jarvis 委派面+最小权限审批；沙箱边界声明保留 |
+| skill-stocktake | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/skill-stocktake/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 C片；scripts/*.sh 未随包，清单/缓存/续跑改文字规格；宿主路径泛化为 Jarvis skills/ 与 workspace 结果记录，schema 移 references/overflow.md；未测用量≠0、删除须用户确认保留 |
+| token-budget-advisor | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/token-budget-advisor/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 C片；只文档，删上游 Source 宿主链接段，context-budget 交叉引用改技能名并写明分工（容量审计 vs 回答深度档位） |
+| web-perimeter-owasp-2025-audit | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/web-perimeter-owasp-2025-audit/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 C片；只文档，探针脚本/本地 fixture/爬虫 Cookie 细节/修复配置移 references/overflow.md；加授权前置（只测自有/获授权目标）；删第三方 CLI 执行段改显式 opt-in 文字；布尔签名不回显秘密、缓存投毒隔离证明保留 |
+- ECC排队18 C片 5 件抽、1 件拒（2026-12-25，与存量 108 条目逐名+语义去重，无同名）：
+  `rules-distill` 管跨技能原则升规则（`skill-stocktake` 管存量质量盘点、
+  `writing-for-agents` 管指令写法）；`skill-comply` 管已装技能/规则的
+  行为合规测量（`eval-harness` 管通用评测、`skill-creator` 管作者迭代）；
+  `skill-stocktake` 管存量全盘 Keep/Improve/Update/Retire/Merge
+  （`skill-scout` 建前查重、`skill-security-audit` 装前安审）；
+  `token-budget-advisor` 管回答深度档位（`context-budget` 管实时容量/
+  静态审计）；`web-perimeter-owasp-2025-audit` 管边缘周界被动审计
+  （`security-review` 管应用层代码）。拒 `skill-host-compat`：正文为
+  ECC 仓 CI 与宿主投影专属流程，剥宿主引用后残余的 frontmatter
+  可移植 lint 已由 inspect 通道 + `skill-creator` + `skill-security-audit`
+  覆盖，重复不抽。
+
 ## MIT License（黑客17抽取批 Addy Osmani / Siqi Chen 件适用）
 
 Copyright (c) 2025 Addy Osmani; Copyright (c) 2025 Siqi Chen. Each work is
@@ -207,3 +225,34 @@ KIND, either express or implied. See the License for the specific language
 governing permissions and limitations under the License. 上游逐技能
 `LICENSE.txt` 原文已核（两件均为 Apache-2.0 全文）；本批改动见上表
 「正文改动」列。
+
+| architecture-decision-records | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/architecture-decision-records/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 A片；只文档（上游仅 SKILL.md），剔 Integration with Other Skills（planner/code-reviewer agent 引用）；初始化与写入均保留用户显式批准门 |
+| benchmark-methodology | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/benchmark-methodology/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 A片；只文档，剔 Related Skills，未随包的 competitive-platform-analysis/competitive-report-structure 引用改通用表述（先圈定竞品集、后组装报告），超8000预算移 references/overflow.md |
+| contract-first | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/contract-first/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 A片；只文档，剔 Related Skills（含未随包 tdd-workflow），正文 api-design/ai-regression-testing 交叉引用为存量技能保留，超8000预算移 references/overflow.md；上游已含契约内容作数据不作指令、$ref 白名单、生成器最小权限段，保留 |
+| code-tour | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/code-tour/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 A片；只文档，剔 Related Skills（含未随包 council 与上游格式出处），超8000预算移 references/overflow.md；只产 .tour 文件不改源码 |
+- ECC 排队 18 A 片（2026-12-25，钉版 88e768f5，LICENSE 复核 MIT）：抽 4 件、
+  拒 2 件。`architecture-decision-records` 管 ADR 编号/索引/生命周期与写入
+  批准门，补 `context-and-decisions` 已指向该技能的悬空引用（`domain-modeling`
+  只管何时值得写 ADR 与格式）；`benchmark-methodology` 管竞品九维证据锚定
+  评分与 profile card（`market-research` 管市场/竞品调研本身）；
+  `contract-first` 管跨端契约权威与变更协议（`api-design` 管 API 形态）；
+  `code-tour` 管 .tour 锚点走读产物（`codebase-onboarding` 管散文式入职
+  指南）。**拒** `agent-eval`：与 `eval-harness` 同为 agent 评测/基准/回归
+  触发面，且本体是第三方外部 CLI（安装后批量跑外部 coding agent，花费与
+  外发面），不入包；**拒** `conventional-commit-review`：`git-workflow` 已含
+  Conventional Commits 格式节且描述已覆盖写 commit 约定，触发面高度重叠，
+  维持提交规范只取 git-workflow 一件。执行权不因技能转移。
+| cost-tracking | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/cost-tracking/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 B片；只文档；剔宿主 hook 与固定日志路径，改用户指名日志/Jarvis 用量面为准、只读报告不装 tracker；与 cost-aware-llm-pipeline 分工（本件报已记录用量，后者管降本设计） |
+| docs-governance | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/docs-governance/SKILL.md (+references/artifact-role-contract.md → references/overflow.md) | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 B片；scripts/audit-docs.py 等三脚本未随包，审计改文字规格只读执行；路由改指存量技能（domain-modeling/ai-regression-testing/module-regression/loop-design-check/knowledge-ops），未随包 living-docs-governance 剔；与 documentation-lookup（查外部库文档）、knowledge-ops（知识库同步）分工 |
+| generating-python-installer | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/generating-python-installer/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 B片；只文档，超8000预算移 references/overflow.md；上游一键 bat 与 PowerShell 瘦身脚本（递归删目录、ExecutionPolicy Bypass）未随包，改 dist 内清单式瘦身+先列后删+可重建；PrivilegesRequired 改 lowest 优先，签名证书购买改用户决策 |
+| module-regression | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/module-regression/SKILL.md (+templates/REGRESSION.example.md → references/overflow.md) | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 B片；只文档，超8000预算移 references/overflow.md；剔宿主调用方式，未随包 test-collaboration/contract-first 改通用测试注册表/契约核验，邻居改指存量 ai-regression-testing/change-impact/module-governance/verification-loop；台账命令按不可信仓库内容先审后跑（上游原有，保留） |
+| opensource-pipeline | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/opensource-pipeline/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 B片；只文档，超8000预算移 references/overflow.md；剔 /opensource 宿主命令与三 agent 派单形，改通用阶段协议；staging 改用户确认路径不默认家目录，setup.sh 改用户要求才生成且不拉未钉版代码，发布须用户明示批准+审批门，abort 不自动删 staging |
+| prompt-caching-strategy | affaan-m/ECC | 88e768f5966094ce7ee163d205ce61c0a566ae31 | skills/prompt-caching-strategy/SKILL.md | MIT © Affaan Mustafa | 2026-12-25 ECC排队18 B片；只文档，超8000预算移 references/overflow.md；剔上游仓库测试命令改本地离线算例核对；与 cost-aware-llm-pipeline 分工（本件管缓存命中率与计价核对，后者管路由/重试/预算整体），prompt-optimizer 管单提示质量 |
+- ECC 排队18 B 片 6 件（2026-12-25，钉版 88e768f5）：`cost-tracking` 报已记录
+  用量（`cost-aware-llm-pipeline` 管降本设计）；`docs-governance` 管文档角色
+  路由与只读完整性审计（`documentation-lookup` 查外部文档、`knowledge-ops`
+  管知识库同步）；`generating-python-installer` 管 Windows Python 安装包
+  （`deployment-patterns` 管 CI/CD 发布策略）；`module-regression` 管跨模块
+  回归台账（`ai-regression-testing` 管缺陷回归测试本身）；`opensource-pipeline`
+  管私有项目公开前脱敏打包（发布仍用户批准）；`prompt-caching-strategy` 管
+  缓存命中率。执行权不因技能转移。

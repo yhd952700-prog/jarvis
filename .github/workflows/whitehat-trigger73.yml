@@ -1,0 +1,122 @@
+# Whitehat trigger-73 recheck batch A (2026-12-25).
+# Three trigger conditions were found met on tree evidence and are
+# integrated here as NON-BLOCKING CI baselines only (continue-on-error,
+# findings for triage, nothing gates a merge yet):
+#   - microsoft/DevSkim 1.0.103 (MIT): trigger was "POC first, measure
+#     false positives, then decide CI non-blocking tier". The tree now
+#     carries a C# SDK (sdk/csharp, 13 .cs files) plus Java/Kotlin SDKs
+#     with zero CI coverage, so the POC runs in CI over sdk/.
+#   - microsoft/ApplicationInspector 1.10.5 (MIT): trigger was
+#     "third-party component/skill intake or upgrade". Intake is live
+#     (107 skills, 434 registry components, skill extraction batches
+#     landing), so feature characterization runs over skills/ + sdk/.
+#   - SpotBugs 4.10.5 (LGPL-2.1): trigger was "when a JVM component
+#     exists" - sdk/java (20 .java) and sdk/kotlin are in tree. LGPL
+#     means external CI tool only: downloaded pinned + sha256-checked
+#     in the job, never vendored, never a pom dependency, never shipped.
+# All actions SHA-pinned (zizmor unpinned-uses baseline must not grow):
+#   actions/checkout v7.0.1 (same pin as scorecard.yml/codeql.yml).
+# Tool installs are version-pinned; no tool output is uploaded anywhere
+# except the job log. Scans cover only this repository's own code.
+name: Whitehat trigger-73 SDK scans (non-blocking)
+
+on:
+  schedule:
+    - cron: "53 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "sdk/**"
+      - "skills/**"
+      - ".github/workflows/whitehat-trigger73.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  devskim:
+    name: DevSkim over sdk/ (baseline)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install DevSkim CLI (pinned)
+        run: |
+          dotnet tool install --global Microsoft.CST.DevSkim.CLI --version 1.0.103
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: DevSkim analyze sdk/ (non-blocking baseline)
+        run: |
+          devskim analyze --source-code sdk --output-file devskim.sarif
+          python3 - <<'PY'
+          import json
+          data = json.load(open("devskim.sarif", encoding="utf-8"))
+          results = data["runs"][0].get("results", [])
+          print(f"DevSkim baseline findings over sdk/: {len(results)}")
+          for r in results[:50]:
+              loc = r["locations"][0]["physicalLocation"]
+              print(r.get("ruleId"), loc["artifactLocation"]["uri"],
+                    loc["region"].get("startLine"))
+          PY
+
+  applicationinspector:
+    name: ApplicationInspector over skills/ + sdk/ (baseline)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install ApplicationInspector CLI (pinned)
+        run: |
+          dotnet tool install --global Microsoft.CST.ApplicationInspector.CLI --version 1.10.5
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+
+      - name: ApplicationInspector analyze skills/ and sdk/ (non-blocking)
+        run: |
+          appinspector analyze -s skills -f json -o appinspector-skills.json
+          appinspector analyze -s sdk -f json -o appinspector-sdk.json
+          python3 - <<'PY'
+          import json
+          for name in ("appinspector-skills.json", "appinspector-sdk.json"):
+              data = json.load(open(name, encoding="utf-8"))
+              meta = data.get("metaData", {})
+              print(name, "files analyzed:",
+                    meta.get("filesAnalyzed"), "matches:",
+                    len(data.get("detailedMatchList", [])))
+          PY
+
+  spotbugs:
+    name: SpotBugs over sdk/java (baseline, external LGPL tool)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compile Java SDK
+        run: mvn -q -f sdk/java/jarvis-sdk/pom.xml compile dependency:build-classpath -Dmdep.outputFile=cp.txt
+
+      - name: Download SpotBugs (pinned, sha256-checked, not vendored)
+        run: |
+          curl -sSfL -o spotbugs.tgz https://github.com/spotbugs/spotbugs/releases/download/4.10.5/spotbugs-4.10.5.tgz
+          echo "cce3244900cc215ccd9f5a8db29ed9468fc47824faf662f4fad005343d96007e  spotbugs.tgz" | sha256sum -c -
+          tar -xzf spotbugs.tgz
+
+      - name: SpotBugs analyze sdk/java classes (non-blocking baseline)
+        run: |
+          ./spotbugs-4.10.5/bin/spotbugs -textui -effort:max -low \
+            -auxclasspath "$(cat sdk/java/jarvis-sdk/cp.txt)" \
+            sdk/java/jarvis-sdk/target/classes || true

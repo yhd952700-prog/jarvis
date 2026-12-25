@@ -750,6 +750,13 @@ dev = [
     # Pinned 2026-12-25 after isolated POC (1138 operations, 0 schema
     # errors, sampled dry cases generated offline).
     "schemathesis==4.36.5",
+    # SkillSpector (Apache-2.0, NVIDIA): dev-only security scan of
+    # skill packs before extraction/install, via
+    # scripts/skill_scan_gate.py (local paths only, provider keys
+    # stripped, LLM analysis off by default). Chosen 2026-12-25 over
+    # Cisco skill-scanner (litellm second model router + server
+    # surface + compiled wheel); not runtime, not shipped.
+    "skillspector==2.14.0",
 ]
 # 第三个协调后端（etcd）：**不需要额外的 pip 包**。实现走 etcd v3 的 HTTP/JSON
 # gateway（src/distribution/coordination.py 的 _EtcdHttpAdapter，复用运行期已声明的

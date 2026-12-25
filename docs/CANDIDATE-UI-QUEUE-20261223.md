@@ -244,6 +244,60 @@ C 登记对账 + 守卫。A/B 在途，本节只标本轮轮次与在途口径�
 （含损坏行/极值）且向量检索走批量路径。任一触发满足并
 真集成时，先更新登记表与守卫，再加依赖/路由。
 
+## 触发队列 B 片复核：架构触发 + 未建 4（2026-12-25）
+
+基线 integration/jarvis-2.0 `414ce1474`（派单基线 `477da4e15`
+后仅 ci-dc 红修复合并，与本片无关）实盘复核上节 C 片结论。
+计数不变 82+0+16+4=102。口径不变：触发满足才集成；
+Hughes 需求/账号/花费类未满足不假做；高风险许可证不嵌入；
+不改界面/固定名/staging/releases/latest/enterprise。
+
+未建 4（4/4 触发仍未满足，维持诚实登记）：
+1. 短视频剪辑：CAP-10 暂缓未解除，无 Hughes 重开/需求证据；
+   MoviePy/auto-editor 未进任何依赖清单，openapi 无假路由
+   （未建守卫 3 passed 实测）。
+2. 直播助手：需求/推流账号/Key 仍未齐备；Owncast 未引入，
+   OBS GPL-2.0 只作外部形态。
+3. 作曲：权重许可仍未逐件核清、POC 未批准；Magenta/
+   MusicGen/Demucs 未引入未下载，MusicGen CC-BY-NC 拒绝不变。
+4. 混音：需求未立项；pedalboard GPL-3.0 拒绝嵌入不变。
+
+架构 16 + sqlite-vec（逐项，1 项登记纠正、余维持）：
+- cr-sqlite / Extism·Wasmtime / NATS / Velopack / Atlas /
+  Yjs·Hocuspocus / Litestream：触发证据仍无（多机同写、
+  第三方纯计算插件、多机消息、正式包验收、迁移漂移、
+  多人同编、RPO 均未立项/未批准），均未进依赖清单，
+  存量唯一权威（SQLite+pycrdt、沙箱策略、EventBus+outbox、
+  signed updater、Alembic、版本向量、restic+age）不变。
+- OpenTelemetry：已接线维持（api/sdk/exporter/instrumentation
+  钉版在 pyproject 与 requirements 锁，1.45.2）。
+- OpenFeature / tus：语义薄切片已落地维持，不引第二开关/
+  续传库；本轮守卫补覆盖 openfeature、tuspy、@tus 等包名，
+  防未登记先引入。
+- Locust / Toxiproxy / hyperfine·py-spy·Lighthouse：开发期
+  登记维持，未进运行期/dev 清单；守卫补覆盖 locust、
+  toxiproxy、py-spy，触发出现时先登记再隔离使用。
+- i18next（登记纠正，真缺陷）：C 片记「第二语言未立项、
+  不引入」与实盘不符——界面线早已真集成 i18next 26.3.4
+  （frontend/package.json 精确钉版，`i18n.ts` 唯一 i18n
+  核心，zh-CN/en 双语，NOTICE.md 已声明 MIT），缺的只是
+  oss-registry.yaml 条目与守卫覆盖。本轮补登记条目
+  （frontend/shipped）并在守卫钉死钉版与登记在位；
+  第三语言仍未立项，不双维护目录。不改界面代码。
+- llama.cpp：可选 extra `local-model` 真集成维持，权重
+  不进仓；本机无引擎无权重，真推理仍未验。
+- sqlite-vec：规模触发仍未越 5 万 chunk（无生产规模实测
+  证据越线），numpy 批量余弦唯一权威维持，alpha/Windows
+  打包未验不变；不引入。
+
+守卫：`tests/test_oss_queue_recheck_c_20261225.py` 扩
+FORBIDDEN_DEPS（openfeature/tuspy/@tus/locust/toxiproxy/
+py-spy/atlas 等未触发件）+ i18next 钉版/登记断言 +
+本节逐项在位断言。基线先行实测：C 片守卫 6 passed、
+未建守卫 3 passed（稀疏树，2026-12-25）；改后复跑见
+提交说明。未验：Windows 真机、llama 真推理、全量回归、
+正式包/GPU/账号类触发。
+
 ## 纪律
 
 - 一职责一权威，存量权威保留，后端薄切片不重造。

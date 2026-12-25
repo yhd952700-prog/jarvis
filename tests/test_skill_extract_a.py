@@ -101,6 +101,26 @@ EXTRACTED = {
     "skill-creator": "Apache-2.0",
     "mcp-builder": "Apache-2.0",
     "humanizer": "MIT",
+    # 2026-12-25 ECC queue-18 extraction batch A (agent-eval and
+    # conventional-commit-review rejected as duplicates; see NOTICE.md).
+    "architecture-decision-records": "MIT",
+    "benchmark-methodology": "MIT",
+    "contract-first": "MIT",
+    "code-tour": "MIT",
+    # 2026-12-25 ECC queue-18 batch B.
+    "cost-tracking": "MIT",
+    "docs-governance": "MIT",
+    "generating-python-installer": "MIT",
+    "module-regression": "MIT",
+    "opensource-pipeline": "MIT",
+    "prompt-caching-strategy": "MIT",
+    # 2026-12-25 ECC queue-18 batch C (skill-host-compat rejected: host-specific
+    # duplicate of inspect + skill-creator + skill-security-audit).
+    "rules-distill": "MIT",
+    "skill-comply": "MIT",
+    "skill-stocktake": "MIT",
+    "token-budget-advisor": "MIT",
+    "web-perimeter-owasp-2025-audit": "MIT",
 }
 
 SUPERPOWERS = {
@@ -127,6 +147,33 @@ HACKER_20261225 = {
     "skill-creator",
     "mcp-builder",
     "humanizer",
+}
+
+# 2026-12-25 ECC queue-18 batch A: references scanned too.
+ECC_QUEUE18_A = {
+    "architecture-decision-records",
+    "benchmark-methodology",
+    "contract-first",
+    "code-tour",
+}
+
+# 2026-12-25 ECC queue-18 batch B: references scanned too.
+ECC_QUEUE18_B = {
+    "cost-tracking",
+    "docs-governance",
+    "generating-python-installer",
+    "module-regression",
+    "opensource-pipeline",
+    "prompt-caching-strategy",
+}
+
+# 2026-12-25 ECC queue-18 batch C: references scanned too.
+ECC_QUEUE18_C = {
+    "rules-distill",
+    "skill-comply",
+    "skill-stocktake",
+    "token-budget-advisor",
+    "web-perimeter-owasp-2025-audit",
 }
 
 HOST_REFS = re.compile(
@@ -158,7 +205,7 @@ def test_extracted_skill_md_only_within_budget(name):
     text = (pkg / "SKILL.md").read_text(encoding="utf-8")
     assert len(text) <= 8000, (name, len(text))
     assert not HOST_REFS.search(text), name
-    if name in SUPERPOWERS or name in ECC_20261225_B or name in HACKER_20261225:  # references scanned too
+    if name in SUPERPOWERS or name in ECC_20261225_B or name in HACKER_20261225 or name in ECC_QUEUE18_A or name in ECC_QUEUE18_B or name in ECC_QUEUE18_C:  # references scanned too
         for ref in files:
             assert not HOST_REFS.search(ref.read_text(encoding="utf-8")), ref
     # Pinned provenance in frontmatter.
@@ -169,5 +216,5 @@ def test_notice_registers_every_extracted_skill():
     notice = (SKILLS_DIR / "NOTICE.md").read_text(encoding="utf-8")
     for name in EXTRACTED:
         assert f"| {name} |" in notice, name
-    assert notice.count("MIT ©") >= 90
+    assert notice.count("MIT ©") >= 105
     assert "CC0-1.0" in notice
