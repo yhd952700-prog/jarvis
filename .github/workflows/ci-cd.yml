@@ -229,7 +229,7 @@ jobs:
         # `success()` preserves that protection and `!cancelled()` additionally
         # skips the push when the whole run is cancelled mid-way.
         if: ${{ success() && !cancelled() }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true

@@ -781,7 +781,7 @@ jobs:
       # 无二进制时哈希类测试（installer hash check）在 CI 全灭；
       # 按 go.mod 编译本机二进制到 go-engine/bin/ 并跑 go test，
       # pytest 哈希路径真跑引擎不 skip。
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go-engine/go.mod
           cache-dependency-path: go-engine/go.mod
