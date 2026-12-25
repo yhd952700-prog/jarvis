@@ -81,6 +81,7 @@ export type SkillsModal =
   | { kind: "skill-detail"; skill: SkillItem }
   | { kind: "library-detail"; item: LibraryItem }
   | { kind: "tool-detail"; tool: ToolItem }
+  | { kind: "builtin-detail"; item: BuiltinItem; live: boolean }
   | { kind: "skill-add" }
   | { kind: "skill-enable-confirm"; id: string; name: string; riskLabel: string }
   | { kind: "tool-enable-confirm"; id: string; name: string }
@@ -103,6 +104,7 @@ export interface SkillsBridge {
   onMcpDiscover(name: string): void; onMcpDelete(name: string): void;
   onMcpEdit(name: string): void; onMcpPresetInstall(id: string): void;
   onBuiltinToggle(kind: string, name: string): void;
+  onBuiltinDetail?(kind: string, name: string): void;
   onDraftRetry(): void; onDraftDecide(id: string, ok: boolean): void;
   onDraftCardDecide(approvalId: string, ok: boolean): void;
   onDraftCardDispose(approvalId: string,
@@ -129,7 +131,16 @@ function BuiltinCards({ title, items, bridge }:
     <h3>{title}</h3>
     <div className="cards">
       {items.map((it) => (
-        <div className="card" key={it.kind + ":" + it.name}>
+        <div className="card tap-card" key={it.kind + ":" + it.name}
+          tabIndex={0} role="button"
+          aria-label={it.name + "，查看详情"}
+          onClick={(e) => {
+            if ((e.target as HTMLElement)
+              .closest("button,select,input,a")) return;
+            bridge.onBuiltinDetail?.(it.kind, it.name); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            bridge.onBuiltinDetail?.(it.kind, it.name); } }}>
           <div className="jc-card-head">
             <span className="jc-apps-ico" aria-hidden="true">
               {it.icon.length ? <IconSvg nodes={it.icon} /> : it.name.charAt(0)}
@@ -141,7 +152,8 @@ function BuiltinCards({ title, items, bridge }:
           </div>
           <p>{it.description}</p>
           {it.category ? <span className="chip">{it.category}</span> : null}{" "}
-          <span className="chip">{it.on ? it.onLabel : "已停用"}</span>
+          <span className="chip">{it.on ? it.onLabel : "已停用"}</span>{" "}
+          <span className="chip tap-main" aria-hidden="true">查看详情 ›</span>
         </div>
       ))}
     </div>
@@ -588,12 +600,28 @@ function SkillsModalView({ modal, live, bridge }:
           : <button className="btn-p"
               onClick={() => bridge.onToolEnable(t.id)}>启用</button>}
       </>}>
-        <p>{t.description}</p>
-        <p>{t.grade} 档 · {t.riskLabel} · {!t.available
+        <p>{t.description || "后端未返回这个工具的说明。"}</p>
+        <p>档位：{t.grade} 档 · 风险：{t.riskLabel} · 状态：{!t.available
           ? "暂未开放" : t.enabled ? "已启用" : "已停用"}</p>
         {!t.available && t.unavailableReason
           ? <p>{t.unavailableReason}</p> : null}
-        {t.permission ? <p>{t.permission}</p> : null}
+        {t.permission ? <p>权限：{t.permission}</p>
+          : <p>权限：后端未返回单独权限说明，启用与执行仍走审批。</p>}
+      </ModalShell>
+    );
+  }
+  if (modal.kind === "builtin-detail") {
+    const it = modal.item;
+    return (
+      <ModalShell title={it.name + (it.kind === "tool" ? " · 工具详情" : " · 技能详情")}
+        err={err} acts={<>{close}</>}>
+        <p>{it.description || "暂无说明。"}</p>
+        <p>{it.kind === "tool" ? "内置工具" : "内置技能"}
+          {it.category ? " · " + it.category : ""}
+          {" · "}{it.on ? it.onLabel : "已停用"}</p>
+        <p>{modal.live
+          ? "开关在卡片上调整；执行仍走审批，不在此直接运行。"
+          : "未连接后端：这是本机内置目录，状态只保存在本机。"}</p>
       </ModalShell>
     );
   }

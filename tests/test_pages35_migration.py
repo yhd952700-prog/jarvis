@@ -697,12 +697,12 @@ P35E_WRITE_OPS = [
 
 def test_index_pages35e_operable_card_wiring():
     assert "p35eCardHTML" not in SURFACE and "p35OpsSnapshot" in INDEX
-    assert "p35OpsAction" in INDEX and "可操作 · 提醒" in SURFACE
+    assert "p35OpsAction" in INDEX and "日常操作" in SURFACE and "提醒、例行、通知、反馈、备份、治理与连接" in SURFACE
     for name in P35E_WRITE_OPS:
         assert name in INDEX, name  # 页面真触发，不再只接 adapter
-    for label in ("可操作", "新建提醒", "手动跑", "全部确认", "提交反馈",
+    for label in ("日常操作", "新建提醒", "手动跑", "全部确认", "提交反馈",
                   "立即备份", "恢复最近备份", "同步时区", "紧急停止",
-                  "锁定保险库", "撤销连接", "原型模式未连接后端"):
+                  "锁定保险库", "撤销连接", "还没连接后端：下面的按钮点了会明说未连接"):
         assert label in SURFACE, label
     # 单接缝：index 零后端路径
     assert PAGE.count("/v1/") == 1 and 'navigator.serviceWorker.register("/v1/push/sw.js"' in PAGE
@@ -824,10 +824,10 @@ P35F_OPS = [
 
 
 def test_index_pages35f_operable2_card_wiring():
-    assert "p35fCardHTML" not in SURFACE and "可操作二 · 例行新建" in SURFACE
+    assert "p35fCardHTML" not in SURFACE and "高级操作" in SURFACE and "白名单、自改审查、我的数据、保险库条目与连接表单" in SURFACE
     for name in P35F_OPS:
         assert name in INDEX, name  # 页面真触发
-    for label in ("可操作二", "新建例行", "逐条打勾", "交接", "导入技能",
+    for label in ("高级操作", "新建例行", "逐条打勾", "交接", "导入技能",
                   "主机命令白名单", "锁定操作台", "自改批准链", "下载ZIP",
                   "删除我的数据", "解锁保险库", "生成强密码", "连Notion",
                   "全局搜索", "常驻轮询", "自动同步到后端"):

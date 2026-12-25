@@ -141,6 +141,7 @@ export interface TaskBridge {
   onFilter(status: string, sort: string): void;
   onAssign(employeeId: string, text: string): Promise<boolean>;
   onDetail(id: string): void;
+  onCloseDetail?(): void;
   onRetry(id: string): void;
   onCancel(id: string): void;
   onDemoDone(id: string): void;
@@ -231,7 +232,7 @@ function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
   }
   return (
     <>
-    <div className="work-form">
+    <div className="work-form task-form">
       <FormSelect
         aria-label="选择员工"
         value={selected}
@@ -482,12 +483,14 @@ function TaskCard({
   pending,
   onReassign,
   onSetStatus,
+  onDetail,
 }: {
   task: IslandTask;
   snap: TaskSnapshot;
   pending: boolean;
   onReassign: (task: IslandTask, employeeId: string) => void;
   onSetStatus: (task: IslandTask, status: string) => void;
+  onDetail: (id: string) => void;
 }) {
   const draggable = (MANUAL_TARGETS[task.status] || []).length > 0
     || REASSIGNABLE.includes(task.status);
@@ -504,7 +507,12 @@ function TaskCard({
       data-dnd-task={task.id}
     >
       <div className="dnd-card-head">
-        <b>{task.title}</b>
+        <button type="button" className="work-task-open"
+          title="查看任务详情" aria-label={"查看任务「" + task.title + "」详情"}
+          onClick={() => onDetail(task.id)}>
+          <span>{task.title}</span>
+          <span aria-hidden="true">›</span>
+        </button>
         <button
           type="button"
           className="dnd-handle"
@@ -572,6 +580,7 @@ function StatusColumn({
   pendingIds,
   onReassign,
   onSetStatus,
+  onDetail,
 }: {
   status: string;
   tasks: IslandTask[];
@@ -579,6 +588,7 @@ function StatusColumn({
   pendingIds: Set<string>;
   onReassign: (task: IslandTask, employeeId: string) => void;
   onSetStatus: (task: IslandTask, status: string) => void;
+  onDetail: (id: string) => void;
 }) {
   const manual = ["pending_assignment", "pending", "cancelled"]
     .includes(status);
@@ -607,6 +617,7 @@ function StatusColumn({
           pending={pendingIds.has(t.id)}
           onReassign={onReassign}
           onSetStatus={onSetStatus}
+          onDetail={onDetail}
         />
       ))}
       {!tasks.length && <p className="dnd-col-note">暂无</p>}
@@ -731,6 +742,10 @@ function TaskBoard({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge })
         screenReaderInstructions: { draggable: JARVIS_DND_INSTRUCTIONS },
       }}
     >
+      {!tasks.length && (
+        <EmptyState variant="page" title="暂无任务"
+          text="在上方派第一个任务，它会按状态出现在这块看板上；点任务标题可看详情。" />
+      )}
       <p className="sub dnd-hint">
         把任务卡拖到员工身上改派，拖到状态列改状态；
         执行中、复核中、已完成、失败由系统和验证决定，不能拖入。
@@ -755,6 +770,7 @@ function TaskBoard({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge })
             pendingIds={pendingIds}
             onReassign={reassign}
             onSetStatus={setStatus}
+            onDetail={bridge.onDetail}
           />
         ))}
       </div>
@@ -1097,7 +1113,10 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       <TaskFilterBar snap={snap} bridge={bridge} />
       {!snap.tasks.length ? (
         <EmptyState variant="page"
-          title={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"} />
+          title={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}
+          text={snap.statusFilter
+            ? "换个状态筛选看看，或在上方派一个新任务。"
+            : "在上方选一位员工、写清要做的事，派第一个任务；点任务标题可看详情。"} />
       ) : (
       <div className="card">
         <DataTable<IslandTask>
@@ -1118,8 +1137,15 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       </>
       )}
       {snap.detail && (
-        <div className="card" style={{ marginTop: "var(--sp-3)" }}>
-          <div className="k">任务详情</div>
+        <div className="card task-detail" role="region"
+          aria-label="任务详情" style={{ marginTop: "var(--sp-3)" }}>
+          <div className="jc-card-head">
+            <div className="k jc-grow">任务详情</div>
+            {bridge.onCloseDetail && (
+              <button type="button" className="chip"
+                onClick={() => bridge.onCloseDetail?.()}>关闭详情</button>
+            )}
+          </div>
           <VerificationLine snap={snap.detail.verification} />
           <div className="work-row">
             <div>
@@ -1130,6 +1156,11 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
               </small>
             </div>
           </div>
+          {!snap.detail.steps.length && !snap.detail.runs.length && (
+            <p className="sub">{snap.live
+              ? "后端还没有返回执行步骤与记录，有进展会显示在这里。"
+              : "未连接后端：这是本机任务，只有标题与状态，没有执行步骤与验证结论。"}</p>
+          )}
           {snap.detail.steps.map((s, i) => (
             <div className="work-row" key={"s" + i}>
               <div>
@@ -1193,7 +1224,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       )}
       <WorkflowGraphSection snap={snap} bridge={bridge} />
       {snap.live && bridge.onEAction && (
-        <ActionPanel title="工作流与例程（流程定义 / 触发 / 例程设置 / 电脑自动化）"
+        <ActionPanel title="工作流与例行（流程定义 / 触发 / 例行设置 / 电脑自动化）"
           actions={E_WORKFLOW_ACTIONS} onAction={bridge.onEAction} />
        )}
       {snap.live && bridge.onFAction && (
@@ -1248,14 +1279,15 @@ function taskColumns(
 ): ColumnDef<IslandTask, any>[] {
   return [
     { accessorKey: "title", header: "任务",
-      cell: ({ row }) => snap.live ? (
+      cell: ({ row }) => (
         <button type="button" className="work-task-open"
           title="查看任务详情"
+          aria-label={"查看任务「" + row.original.title + "」详情"}
           onClick={() => bridge.onDetail(row.original.id)}>
           <span>{row.original.title}</span>
           <span aria-hidden="true">›</span>
         </button>
-      ) : row.original.title },
+      ) },
     { accessorKey: "statusLabel", header: "状态" },
     { accessorKey: "priorityLabel", header: "优先级",
       cell: ({ getValue }) => getValue() || "—" },
@@ -1344,7 +1376,7 @@ export const E_WORKFLOW_ACTIONS: OrgAction[] = [
  {"id": "workflowTriggersTick", "label": "手动推进触发器", "group": "工作流", "confirm": "确认手动推进一次触发器？"},
  {"id": "listGoalWorkflows", "label": "目标工作流状态列表", "group": "目标工作流"},
  {"id": "getGoalWorkflow", "label": "目标工作流详情", "group": "目标工作流", "fields": [{"k": "goalId", "label": "目标 ID", "req": true}]},
- {"id": "routinesSettings", "label": "例行程序全局设置", "group": "例程"},
+ {"id": "routinesSettings", "label": "例行程序全局设置", "group": "例行"},
  {"id": "automationObserve", "label": "观察前台窗口（只读）", "group": "电脑自动化", "fields": [{"k": "body.space_id", "label": "空间 ID"}, {"k": "body.scope", "label": "范围", "def": "window", "type": "select", "options": ["window", "screen"]}, {"k": "body.include_elements", "label": "读控件结构", "type": "checkbox"}]},
  {"id": "automationAction", "label": "电脑操作（打开/聚焦/关闭）", "group": "电脑自动化", "fields": [{"k": "body.space_id", "label": "空间 ID"}, {"k": "body.action", "label": "动作", "def": "list_windows", "type": "select", "req": true, "options": ["list_windows", "foreground", "open", "focus", "close"]}, {"k": "body.app", "label": "程序（open 时）", "type": "select", "options": ["notepad", "explorer", "browser"]}, {"k": "body.window_title", "label": "窗口标题（focus/close 时）"}, {"k": "body.confirmed", "label": "已确认执行", "type": "checkbox"}], "confirm": "确认执行该电脑操作？"},
  {"id": "automationEstop", "label": "急停电脑自动化", "group": "电脑自动化", "fields": [{"k": "body.reason", "label": "原因", "def": "manual"}], "confirm": "确认急停？后续电脑操作将被冻结。"},

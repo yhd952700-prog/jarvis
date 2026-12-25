@@ -2467,7 +2467,9 @@ def make_tools(
             name='control_desktop',
             version='1.0.0',
             description=('操控电脑（高危类别「电脑操控」）：action=start 发起会话（须 bot_key 已在白名单授予本类别，否则拒绝）；'
-                         'action=execute 执行一步动作（kind 如 mouse_move/mouse_click/key_text/browser_navigate，params 为动作参数）；'
+                         'action=execute 执行一步动作（kind 如 mouse_move/mouse_click/key_text/browser_navigate，params 为动作参数；'
+                         'mouse_click 前必须先 kind=screenshot 观察，params 带 expected_observation={epoch,sha256} 取自截图结果，'
+                         '屏幕已变/观察过期会被拒绝、须重新观察再申请）；'
                          '必批类动作（点击/浏览器动作）会先在既有待批面建单并返回 pending_approval+approval_id，未批不执行，'
                          '机主批准后带 approval_id 再调 execute 执行一次；action=pause 暂停（不会自动恢复）、resume 显式恢复、close 关闭会话。'),
             capability='desktop_control.control',

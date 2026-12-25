@@ -39,7 +39,7 @@ def test_hughes_owner_card_centered_not_one_line():
     owner = rule(".org-owner")
     assert "width:250px" in owner and "border-radius:var(--rd-16)" in owner
     assert "box-shadow:var(--shadow-card)" in owner
-    assert "var(--amber-outline)" in owner
+    assert "var(--amber)" in owner
     wrap = rule(".org-owner-wrap")
     assert "align-items:center" in wrap
 
@@ -85,9 +85,9 @@ def test_controls_warm_rounded():
     body = m.group(1)
     assert "border-radius:var(--rd-12)" in body
     assert "box-shadow:var(--shadow-card)" in body
-    assert "var(--surface-card)" in body
+    assert "var(--panel)" in body
     m2 = re.search(r"\.react-flow__controls-button\{([^}]*)\}", FLOW)
-    assert m2 and "var(--surface-card)" in m2.group(1)
+    assert m2 and "var(--panel)" in m2.group(1)
     assert "background:#fff" not in FLOW and "background:white" not in FLOW
 
 
@@ -101,12 +101,12 @@ def test_org_form_controls_equal_width_aligned():
     assert "width:100%" in body and "max-width:440px" in body
     assert "margin-left:0" in body
     # 执行键偏移只给 jc-adv-run，不再误伤所有 button（含下拉触发器）
-    assert "details.jc-adv button{min-height:44px;border-radius:var(--rd-12)}" \
+    assert "details.jc-adv button{min-height:var(--ctl);border-radius:var(--rd-12)}" \
         in CSS
-    assert "details.jc-adv .jc-adv-run{margin-left:var(--spx-182)}" in CSS
+    assert "details.jc-adv .jc-adv-run{margin-left:var(--layout-roster-inset)}" in CSS
     assert 'className="btn-p jc-adv-run"' in TSX
     # 组织页专属收窄，左标签定宽行式保留，手机上下排保留
-    assert "details.jc-adv-org{max-width:680px}" in CSS
+    assert "details.jc-adv-org{max-width:var(--win-lg)}" in CSS
     assert TSX.count('className="jc-adv-org"') == 2
     assert "grid-template-columns:168px minmax(0,1fr)" in CSS
     assert "details.jc-adv .jc-adv-run{margin-left:0;width:100%}" in CSS

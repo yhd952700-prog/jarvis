@@ -2767,7 +2767,26 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wireshark" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Fiddler2" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Charles" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".mitmproxy" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".mitmproxy" },
+  # 电路仿真软件数据根精确同拒（第二百八十五批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：284C 拒网络抓包
+  # 与代理调试软件数据根，但电路仿真软件数据根
+  # %LOCALAPPDATA%\LTspice（LTspice 库、符号与
+  # 示例）、%PROGRAMDATA%\National Instruments\
+  # Circuit Design Suite（Multisim 主元件数据库）、
+  # %PROGRAMDATA%\Labcenter Electronics\Proteus 9
+  # Professional（Proteus 库、示例与 MCAD 模型）与
+  # %APPDATA%\SIMetrix Technologies\SIMetrix800
+  # （SIMetrix 用户器件目录与配置）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删库、符号、元件数据库、模型
+  # 与配置，再无恢复。精确相等即拒；专用子目录
+  # （LTspice\JarvisData）与普通同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LTspice" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "National Instruments\Circuit Design Suite" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Labcenter Electronics\Proteus 9 Professional" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SIMetrix Technologies\SIMetrix800" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -5582,7 +5601,26 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Wireshark" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Fiddler2" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Charles" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".mitmproxy" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".mitmproxy" },
+  # 电路仿真软件数据根精确同拒（第二百八十五批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：284C 拒网络抓包
+  # 与代理调试软件数据根，但电路仿真软件数据根
+  # %LOCALAPPDATA%\LTspice（LTspice 库、符号与
+  # 示例）、%PROGRAMDATA%\National Instruments\
+  # Circuit Design Suite（Multisim 主元件数据库）、
+  # %PROGRAMDATA%\Labcenter Electronics\Proteus 9
+  # Professional（Proteus 库、示例与 MCAD 模型）与
+  # %APPDATA%\SIMetrix Technologies\SIMetrix800
+  # （SIMetrix 用户器件目录与配置）本身三面零
+  # 覆盖——选作程序/数据/备份目录，文件散落整树，
+  # 卸载递归删连带删库、符号、元件数据库、模型
+  # 与配置，再无恢复。精确相等即拒；专用子目录
+  # （LTspice\JarvisData）与普通同名目录照常放行。
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "LTspice" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "National Instruments\Circuit Design Suite" }),
+    $(if ($env:ProgramData) { Join-Path $env:ProgramData "Labcenter Electronics\Proteus 9 Professional" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SIMetrix Technologies\SIMetrix800" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

@@ -44366,9 +44366,12 @@ def test_stop_reap_tick_held_candidate_confirms_registry(
         # 5s cadence or the final retained gate;
         # the drain target itself is never reaped
         # by the tick.
+        sup, held, child = make_sup()
+        # Late descendant must be born after the held
+        # root: capture prunes pre-pin entries (210B),
+        # and a real descendant cannot predate its root.
         late = spawn()
-        sup, held, child = make_sup(
-            late=(entry(late),))
+        hook["late"] = (entry(late),)
         thread, errors = run_stop(sup)
         assert prune_holder[0].wait(timeout=15), (
             "stop reap tick pass never landed")
@@ -44409,13 +44412,13 @@ def test_stop_reap_tick_held_candidate_confirms_registry(
         # entry and an innocent pid under a wrong
         # starttime doubt nothing, never signal
         # the innocent and do not wedge STOPPED.
+        sup, held, child = make_sup()
         dead = spawn()
         dead_entry = entry(dead)
         dead.kill()
         assert dead.wait(timeout=5) == -signal.SIGKILL
         reused = (innocent.pid, entry(innocent)[1] + 1)
-        sup, held, child = make_sup(
-            late=(dead_entry, reused))
+        hook["late"] = (dead_entry, reused)
         thread, errors = run_stop(sup)
         assert prune_holder[0].wait(timeout=15), (
             "stop reap tick pass never landed")
@@ -44439,11 +44442,11 @@ def test_stop_reap_tick_held_candidate_confirms_registry(
         # late descendant still standing -- and
         # once the verdict heals the stop sweeps
         # the late descendant and lands, no wedge.
-        third = spawn()
         sup, held, child = make_sup(
-            late=(entry(third),),
             arm_error=RuntimeError(
                 "injected confirm verdict failure"))
+        third = spawn()
+        hook["late"] = (entry(third),)
         thread, errors = run_stop(sup)
         assert prune_holder[0].wait(timeout=15), (
             "stop reap tick pass never landed")
@@ -44473,9 +44476,9 @@ def test_stop_reap_tick_held_candidate_confirms_registry(
         # moves with the registration; the
         # superseding actor owns the descendant
         # and this tick must not reap beside it.
+        sup, held, child = make_sup(bump=True)
         fourth = spawn()
-        sup, held, child = make_sup(
-            late=(entry(fourth),), bump=True)
+        hook["late"] = (entry(fourth),)
         thread, errors = run_stop(sup)
         # The fence-moved confirm returns before
         # the prune; the pass boundary is the
@@ -44501,9 +44504,9 @@ def test_stop_reap_tick_held_candidate_confirms_registry(
         # into the reported child slot is never
         # reaped by this tick, late descendant
         # included.
+        sup, held, child = make_sup(promote=True)
         serving = spawn()
-        sup, held, child = make_sup(
-            late=(entry(serving),), promote=True)
+        hook["late"] = (entry(serving),)
         thread, errors = run_stop(sup)
         assert prune_holder[0].wait(timeout=15), (
             "stop reap tick pass never landed")
@@ -44527,11 +44530,11 @@ def test_stop_reap_tick_held_candidate_confirms_registry(
         # descendant is not swept over it and
         # STOPPED does not land; once it heals a
         # retry reaps it.
-        sixth = spawn()
         sup, held, child = make_sup(
-            late=(entry(sixth),),
             arm_error=_ConfirmKill(
                 "injected confirm interruption"))
+        sixth = spawn()
+        hook["late"] = (entry(sixth),)
         thread, errors = run_stop(sup)
         thread.join(timeout=15)
         assert not thread.is_alive()
@@ -44864,6 +44867,559 @@ def test_successor_handoff_held_candidate_confirms_registry(
             "successor did not reap the held "
             "descendant once the interruption "
             "healed")
+        assert innocent.poll() is None
+    finally:
+        hook.clear()
+        monkeypatch.undo()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=5)
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
+
+
+def test_monitor_held_candidate_confirms_registry(
+        monkeypatch):
+    # 285B: 263B-284B held-confirmed the other
+    # gates (222 successor last), but the monitor
+    # loop's own clean-candidate confirms still
+    # judged only the candidates the confirm read
+    # alone showed: a held candidate was excluded
+    # by the held set, on the premise a dead
+    # candidate cannot revive. A dead candidate's
+    # tree cannot spawn, yet descendant capture
+    # registration runs concurrently on its own
+    # lock, so a live setsid descendant could
+    # register in a held dead candidate's captured
+    # set after the first verdict and before the
+    # clean answer landed. The faces: the FAILED
+    # orphan retire gate (223B), the cleanup +
+    # STOPPED retire gate (224B), the FAILED
+    # cleanup landing (225B), the blocked-recovery
+    # resume landing (226B) and the monitor death
+    # landing (233B) each excluded their held
+    # candidates that way, so the monitor retired
+    # / landed / respawned / died clean and the
+    # descendant stood alive with no reap owner.
+    # The loop-top retire gate (231B) holds no
+    # candidate (child None, survivors empty), so
+    # its confirm already judges every candidate
+    # that read shows. A clean candidate confirms
+    # with a second verdict judging the
+    # confirm-only candidates and the held
+    # candidates whose captured set gained
+    # entries since the pre-verdict snapshot (an
+    # unchanged held tree was just measured), on
+    # the same terms as the first: a proven live
+    # late descendant keeps this monitor reaping
+    # it (or stands the death landing's reaper),
+    # a failed confirm verdict is doubt and reads
+    # standing on the 176B terms, and a dead or
+    # reused-pid late entry doubts nothing, so
+    # the monitor still retires / lands once the
+    # tree is truly dead and an innocent reused
+    # pid is never signalled. The confirm reads
+    # re-check their fences: a fence that moved
+    # meanwhile is the superseding actor's
+    # ownership, never a reason to keep this
+    # monitor reaping beside it. BaseException
+    # propagates.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX /proc capture only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    real_stat = SidecarSupervisor.__dict__[
+        "_proc_stat"].__func__
+    real_pumps = SidecarSupervisor.__dict__[
+        "_pump_threads_alive"].__func__
+    hook: dict = {}
+
+    def register_late():
+        if hook.get("registered"):
+            return
+        hook["registered"] = True
+        held = hook["held"]
+        with SidecarSupervisor._descendant_lock:
+            held_set = set(getattr(
+                held.proc, "_descendants", ()))
+            held.proc._descendants = (
+                held_set | set(hook["late"]))
+        sup = hook["sup"]
+        if hook.get("bump"):
+            with sup._lock:
+                sup._generation += 1
+        if hook.get("arm_error") is not None:
+            hook["confirm_error"] = hook["arm_error"]
+
+    def registering_alive(cls, proc):
+        held = hook.get("held")
+        if held is not None and proc is held.proc:
+            if hook.get("confirm_error") is not None:
+                # Persistent confirm failure (254B
+                # lesson): a one-shot failure would
+                # heal inside the same pass and mask
+                # the doubt terms; count every call
+                # until the face clears it.
+                hook["confirm_calls"] = (
+                    hook.get("confirm_calls", 0) + 1)
+                raise hook["confirm_error"]
+            if hook.get("late") \
+                    and not hook.get("registered") \
+                    and hook.get("trigger") == "alive":
+                # The first verdict on the held
+                # candidate reads truly dead; the
+                # concurrent capture registration
+                # lands in its captured set right
+                # after, in the snapshot-to-confirm
+                # window.
+                result = real_alive(cls, proc)
+                register_late()
+                return result
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(registering_alive))
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        SidecarSupervisor._pin_root_identity(proc)
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def entry(proc):
+        parsed = real_stat(proc.pid)
+        assert parsed is not None
+        return (proc.pid, parsed[3])
+
+    innocent = spawn()
+
+    class SnapshotLock:
+        """RLock landing a scripted registration
+        the moment the loop-top snapshot releases
+        (231B face): _generation_current is
+        release 1, the snapshot release 2."""
+
+        def __init__(self, script):
+            self._real = threading.RLock()
+            self._releases = 0
+            self._script = script
+
+        def __enter__(self):
+            self._real.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self._real.release()
+            self._releases += 1
+            if self._releases == 2 and self._script:
+                script, self._script = self._script, None
+                script()
+            return False
+
+    def make_sup(surface, **options):
+        held = _Child(proc=dead_proc(), token="")
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01,
+            shutdown_grace_s=0.01,
+            health_probe_interval_s=0.5,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        restarts: list = []
+        sup._test_restarts = restarts
+        serving = None
+        with sup._lock:
+            sup._spawning_child = None
+            sup._monitor = None
+            sup._emergency_stopped = False
+            sup._cleanup_preserve_failed = False
+            if surface == "stopped":
+                sup._state = SupervisorState.STOPPED
+                sup._child = _Child(
+                    proc=dead_proc(), token="")
+                sup._survivors = [held]
+                sup._cleanup_survivor_only = True
+                sup._recovery_blocked_by_survivor = True
+            elif surface == "failed_cleanup":
+                sup._state = SupervisorState.FAILED
+                sup._child = _Child(
+                    proc=dead_proc(), token="")
+                sup._survivors = [held]
+                sup._cleanup_survivor_only = True
+                sup._recovery_blocked_by_survivor = True
+            elif surface == "resume":
+                sup._state = SupervisorState.FAILED
+                sup._child = _Child(
+                    proc=dead_proc(), token="")
+                sup._survivors = [held]
+                sup._cleanup_survivor_only = False
+                sup._recovery_blocked_by_survivor = True
+            elif surface == "failed_orphan":
+                serving = spawn()
+                sup._state = SupervisorState.FAILED
+                sup._child = _Child(
+                    proc=serving, token="")
+                sup._survivors = [_Child(
+                    proc=dead_proc(), token="")]
+                sup._cleanup_survivor_only = False
+                sup._recovery_blocked_by_survivor = False
+            elif surface == "death":
+                sup._state = SupervisorState.FAILED
+                sup._child = _Child(
+                    proc=dead_proc(), token="")
+                sup._survivors = [held]
+                sup._cleanup_survivor_only = True
+                sup._recovery_blocked_by_survivor = True
+            elif surface == "loop_top":
+                sup._state = SupervisorState.FAILED
+                sup._child = None
+                sup._survivors = []
+                sup._cleanup_survivor_only = True
+                sup._recovery_blocked_by_survivor = False
+            else:  # pragma: no cover
+                raise AssertionError(surface)
+        sup._global_estop_check = None
+
+        def restart(dead, generation):
+            restarts.append((dead, generation))
+            return False
+
+        sup._restart = restart
+        capture_calls: list = []
+
+        def capture():
+            if surface == "death" and not capture_calls:
+                capture_calls.append(1)
+                raise RuntimeError(
+                    "injected monitor death")
+
+        sup._capture_supervised_trees = capture
+
+        def pumps(children):
+            if hook.get("sup") is sup \
+                    and hook.get("late") \
+                    and not hook.get("registered") \
+                    and hook.get("trigger") == "pump":
+                # The all-dead verdict (216B/264B)
+                # already confirmed its own held
+                # candidates; the registration
+                # lands during the pump verdict
+                # after it, in this landing's
+                # snapshot-to-confirm window.
+                register_late()
+            return real_pumps(children)
+
+        sup._pump_threads_alive = pumps
+        if surface == "failed_orphan":
+            # The first loop-top reap tick prunes
+            # the dummy dead survivor and schedules
+            # the next tick a cadence later; the
+            # held candidate registers after that
+            # tick, so the retire gate below reads
+            # it held with no reap tick due.
+            real_reap = sup._reap_orphans
+
+            def reap_then_land(generation):
+                real_reap(generation)
+                with sup._lock:
+                    if held not in sup._survivors:
+                        sup._survivors.append(held)
+                sup._reap_orphans = real_reap
+
+            sup._reap_orphans = reap_then_land
+        hook.clear()
+        hook.update(sup=sup, held=held, **options)
+        return sup, held, serving
+
+    def run_thread(sup):
+        errors: list = []
+
+        def target():
+            try:
+                sup._monitor_loop(sup._generation)
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        thread = threading.Thread(
+            target=target, daemon=True)
+        thread.start()
+        return thread, errors
+
+    try:
+        # 224B face: a live descendant registers in
+        # the held dead survivor after the cleanup
+        # + STOPPED gate's first verdict; the
+        # monitor must not clear the cleanup flag
+        # and retire over it. Blocked recovery
+        # holds the reap tick off for the first
+        # pass; clearing it hands the descendant
+        # to that tick, which reaps it.
+        sup, held, _ = make_sup(
+            "stopped", trigger="alive")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        thread, errors = run_thread(sup)
+        wait_until(
+            lambda: not thread.is_alive(),
+            timeout_s=1.5)
+        assert sup._cleanup_survivor_only, (
+            "monitor cleanup STOPPED gate retired "
+            "over a live descendant registered in a "
+            "held candidate after its first verdict")
+        with sup._lock:
+            sup._recovery_blocked_by_survivor = False
+        thread.join(timeout=10.0)
+        assert not thread.is_alive(), (
+            "monitor wedged over the held late "
+            "descendant once the reap tick owned it")
+        assert not errors
+        assert late.poll() is not None, (
+            "monitor did not reap the held "
+            "candidate's late descendant")
+        assert not sup._cleanup_survivor_only
+        assert innocent.poll() is None
+
+        # 225B face: the registration lands during
+        # the pump verdict after the all-dead
+        # confirm; the FAILED cleanup landing must
+        # not clear the registry over it.
+        sup, held, _ = make_sup(
+            "failed_cleanup", trigger="pump")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._monitor_loop(sup._generation)
+        assert late.poll() is not None, (
+            "monitor FAILED cleanup landing cleared "
+            "the registry over a live descendant "
+            "registered in a held candidate after "
+            "its all-dead verdict")
+        assert sup._state is SupervisorState.STOPPED
+        assert not sup._cleanup_survivor_only
+        assert innocent.poll() is None
+
+        # 226B face: the same window on the
+        # blocked-recovery resume landing; it must
+        # not clear the registry and respawn
+        # beside the descendant.
+        sup, held, _ = make_sup(
+            "resume", trigger="pump")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._monitor_loop(sup._generation)
+        assert late.poll() is not None, (
+            "blocked-recovery resume landing "
+            "cleared the registry over a live "
+            "descendant registered in a held "
+            "candidate after its all-dead verdict")
+        assert len(sup._test_restarts) == 1
+        assert not sup._recovery_blocked_by_survivor
+        assert innocent.poll() is None
+
+        # 223B face: the FAILED orphan retire gate
+        # beside a serving child, held candidate
+        # registered after the last reap tick.
+        sup, held, serving = make_sup(
+            "failed_orphan", trigger="alive")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._monitor_loop(sup._generation)
+        assert late.poll() is not None, (
+            "monitor FAILED orphan gate retired "
+            "over a live descendant registered in "
+            "a held candidate after its first "
+            "verdict")
+        assert serving.poll() is None, (
+            "monitor FAILED orphan confirm reap "
+            "harmed the serving child")
+        assert innocent.poll() is None
+
+        # 233B face: the monitor dies on the
+        # capture tick; a live descendant
+        # registers in the held candidate during
+        # the death landing's standing verdict, so
+        # the landing must stand its cleanup
+        # reaper over it instead of landing clean.
+        sup, held, _ = make_sup(
+            "death", trigger="alive")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        sup._monitor_loop(sup._generation)
+        assert wait_until(
+            lambda: late.poll() is not None,
+            timeout_s=5.0), (
+            "monitor death landing landed clean "
+            "over a live descendant registered in "
+            "a held candidate during its standing "
+            "verdict")
+        assert innocent.poll() is None
+
+        # 231B face: the loop-top gate holds no
+        # candidate; a live survivor registering
+        # after its snapshot is confirm-only and
+        # already judged, and the loop reaps it.
+        sup, held, _ = make_sup("loop_top")
+        orphan = spawn()
+        orphan_child = _Child(proc=orphan, token="")
+
+        def land_orphan():
+            with sup._lock:
+                if orphan_child not in sup._survivors:
+                    sup._survivors.append(orphan_child)
+
+        sup._lock = SnapshotLock(land_orphan)
+        sup._monitor_loop(sup._generation)
+        assert orphan.poll() is not None, (
+            "monitor loop-top gate retired over a "
+            "live confirm-only survivor")
+        assert innocent.poll() is None
+
+        # Clean face: nothing registers late; the
+        # gate still retires instead of wedging a
+        # monitor over a truly dead held tree.
+        sup, held, _ = make_sup(
+            "stopped", trigger="alive")
+        sup._monitor_loop(sup._generation)
+        assert not sup._cleanup_survivor_only, (
+            "monitor cleanup STOPPED gate wedged "
+            "over a truly dead held tree")
+
+        # Dead / reused late-entry face: a dead
+        # entry and an innocent pid under a wrong
+        # starttime doubt nothing, never signal
+        # the innocent and do not wedge the
+        # landing.
+        sup, held, _ = make_sup(
+            "failed_cleanup", trigger="pump")
+        dead = spawn()
+        dead_entry = entry(dead)
+        dead.kill()
+        assert dead.wait(timeout=5) == -signal.SIGKILL
+        reused = (innocent.pid, entry(innocent)[1] + 1)
+        hook["late"] = (dead_entry, reused)
+        sup._monitor_loop(sup._generation)
+        assert sup._state is SupervisorState.STOPPED, (
+            "monitor FAILED cleanup landing wedged "
+            "over a dead/reused late entry in a "
+            "held candidate")
+        assert innocent.poll() is None, (
+            "monitor signalled a reused pid")
+
+        # Confirm-failure face: a confirm verdict
+        # that keeps failing is doubt on the 176B
+        # terms (persistent hook, calls counted,
+        # so no self-healing read masks it); the
+        # resume must not land over it, and once
+        # the verdict heals it reaps the late
+        # descendant and resumes.
+        sup, held, _ = make_sup(
+            "resume", trigger="pump")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        hook["arm_error"] = RuntimeError(
+            "injected confirm verdict failure")
+        thread, errors = run_thread(sup)
+        wait_until(
+            lambda: not thread.is_alive(),
+            timeout_s=1.5)
+        assert sup._test_restarts == [], (
+            "blocked-recovery resume landed over a "
+            "failed held confirm verdict")
+        assert sup._recovery_blocked_by_survivor
+        assert hook.get("confirm_calls", 0) >= 1, (
+            "confirm failure hook never fired")
+        hook.pop("confirm_error", None)
+        hook.pop("arm_error", None)
+        thread.join(timeout=10.0)
+        assert not thread.is_alive(), (
+            "monitor wedged after the confirm "
+            "verdict healed")
+        assert not errors
+        assert late.poll() is not None, (
+            "monitor did not reap the held late "
+            "descendant once the confirm verdict "
+            "healed")
+        assert len(sup._test_restarts) == 1
+        assert innocent.poll() is None
+
+        # Fence-moved face: the generation fence
+        # moves with the registration; the
+        # superseding actor owns the descendant
+        # and this landing must not reap beside
+        # it. Restoring the fence lands over the
+        # same descendant, so the face is the
+        # fence, not a dead candidate.
+        sup, held, _ = make_sup(
+            "failed_cleanup", trigger="pump")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        hook["bump"] = True
+        generation = sup._generation
+        sup._monitor_loop(generation)
+        assert late.poll() is None, (
+            "monitor FAILED cleanup landing reaped "
+            "the superseding actor's held "
+            "descendant")
+        assert sup._cleanup_survivor_only
+        assert sup._state is SupervisorState.FAILED
+        with sup._lock:
+            sup._generation = generation
+        sup._monitor_loop(generation)
+        assert late.poll() is not None, (
+            "monitor read clean over the held late "
+            "descendant once the fence restored")
+        assert sup._state is SupervisorState.STOPPED
+
+        # Interruption face: a BaseException
+        # confirm failure is not doubt to swallow
+        # (the hook raises on every call until
+        # cleared; the first raise propagates),
+        # the gate does not retire over it, and
+        # once it heals a retry reaps and retires.
+        sup, held, _ = make_sup(
+            "stopped", trigger="alive")
+        late = spawn()
+        hook["late"] = (entry(late),)
+        hook["arm_error"] = KeyboardInterrupt(
+            "injected confirm interruption")
+        with pytest.raises(KeyboardInterrupt):
+            sup._monitor_loop(sup._generation)
+        assert hook.get("confirm_calls", 0) >= 1
+        hook.pop("confirm_error", None)
+        hook.pop("arm_error", None)
+        assert sup._cleanup_survivor_only, (
+            "monitor cleanup STOPPED gate retired "
+            "over a held confirm interruption")
+        assert late.poll() is None, (
+            "monitor reaped over a held confirm "
+            "interruption")
+        with sup._lock:
+            sup._recovery_blocked_by_survivor = False
+        sup._monitor_loop(sup._generation)
+        assert late.poll() is not None, (
+            "monitor left the held late descendant "
+            "ownerless once the interruption healed")
+        assert not sup._cleanup_survivor_only
         assert innocent.poll() is None
     finally:
         hook.clear()

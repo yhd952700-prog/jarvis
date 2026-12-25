@@ -294,14 +294,14 @@ function ProfileView({ bridge, data, onEdit }: {
     <div className="jc-profile">
       <button type="button" className="modal-close" aria-label="关闭"
         onClick={() => bridge.onClose()}>×</button>
-      <div style={{ textAlign: "center", padding: "var(--spx-6) 0 var(--spx-2)" }}>
+      <div style={{ textAlign: "center", padding: "var(--sp-2) 0 var(--spx-2)" }}>
         <div className="jc-profile-av" style={{ width: 92, height: 92, margin: "0 auto" }}>
           <img loading="lazy" decoding="async" src={data.avatarSrc} alt={data.avatarAlt} />
         </div>
-        <h3 style={{ margin: "var(--spx-10) 0 var(--spx-2)" }}>{data.name}</h3>
+        <h3 style={{ margin: "var(--sp-3) 0 var(--spx-2)" }}>{data.name}</h3>
         <p style={{ color: "var(--ink2)", margin: 0 }}>{data.desc || data.role}</p>
       </div>
-      <div className="set-card" style={{ marginTop: "var(--spx-14)" }}>
+      <div className="set-card" style={{ marginTop: "var(--sp-4)" }}>
         <Row k="生日" v={data.birthday || "—"} />
         <Row k="性格" v={pers} />
         <Row k="职责" v={data.desc || data.role || "—"} />
@@ -312,7 +312,7 @@ function ProfileView({ bridge, data, onEdit }: {
         <Row k="模型" v={data.model || "继承全局默认"} />
         <Row k="用量" v="见设置 · 用量" />
       </div>
-      <p className="sub" style={{ margin: "var(--spx-10) 0 var(--sp-1)" }}>高级配置来源：{data.configSource}</p>
+      <p className="sub" style={{ margin: "var(--sp-3) 0 var(--sp-1)" }}>高级配置来源：{data.configSource}</p>
       <Group n={1} title="1 身份组织">
         <Row k="身份" v={roleLbl} />
         <Row k="岗位" v={data.role || roleLbl} />
@@ -660,7 +660,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           )}
           <details className="adv dept-opt" id="fDeptWrap">
             <summary>部门（可选）
-              <span className="dept-opt-val" id="fDeptSummary">{f.dept.trim() || "直接在公司"}</span>
+              <span className="dept-opt-val" id="fDeptSummary">{f.dept.trim() || "直接在空间"}</span>
             </summary>
             <label>所属部门（自己填写，填新名即创建新部门）
               <input id="fDept" list="deptList" value={f.dept}
@@ -714,7 +714,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
         {sub(2, "技能与应用", <>
           <label>技能</label>
           <div className="field-hint" style={{ fontSize: "var(--fs-14)", color: "var(--ink)" }}>全部技能默认可用。</div>
-          <details className="adv" style={{ marginTop: "var(--spx-6)" }}>
+          <details className="adv" style={{ marginTop: "var(--sp-2)" }}>
             <summary>关闭个别技能（可选）</summary>
             <div className="skill-chips">
               {bridge.allSkills.map((sk) => (

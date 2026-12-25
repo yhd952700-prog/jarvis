@@ -4692,6 +4692,27 @@ begin
       '\Charles') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.mitmproxy') or
+    { 电路仿真软件数据根精确同拒（第二百八十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\LTspice（LTspice 库、符号与
+      示例）、%PROGRAMDATA%\National Instruments\
+      Circuit Design Suite（Multisim 主元件
+      数据库）、%PROGRAMDATA%\Labcenter
+      Electronics\Proteus 9 Professional（Proteus
+      库、示例与 MCAD 模型）与 %APPDATA%\SIMetrix
+      Technologies\SIMetrix800（SIMetrix 用户器件
+      目录与配置）本身三面零覆盖——卸载递归删连带
+      删库、符号、元件数据库、模型与配置，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LTspice') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\National Instruments\Circuit Design Suite') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Labcenter Electronics\Proteus 9 Professional') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SIMetrix Technologies\SIMetrix800') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -7584,6 +7605,27 @@ begin
       '\Charles') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\.mitmproxy') or
+    { 电路仿真软件数据根精确同拒（第二百八十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %LOCALAPPDATA%\LTspice（LTspice 库、符号与
+      示例）、%PROGRAMDATA%\National Instruments\
+      Circuit Design Suite（Multisim 主元件
+      数据库）、%PROGRAMDATA%\Labcenter
+      Electronics\Proteus 9 Professional（Proteus
+      库、示例与 MCAD 模型）与 %APPDATA%\SIMetrix
+      Technologies\SIMetrix800（SIMetrix 用户器件
+      目录与配置）本身三面零覆盖——卸载递归删连带
+      删库、符号、元件数据库、模型与配置，再无
+      恢复。精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\LTspice') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\National Instruments\Circuit Design Suite') or
+    SameDir(Full, ExpandConstant('{commonappdata}') +
+      '\Labcenter Electronics\Proteus 9 Professional') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SIMetrix Technologies\SIMetrix800') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

@@ -116,7 +116,7 @@ export function LogViewer({ lines, emptyText, height }: LogViewerProps) {
     <button key={id || "all"} type="button" className="set-btn"
       aria-pressed={level === id}
       style={level === id
-        ? { borderColor: "var(--accent)", color: "var(--accent)",
+        ? { borderColor: "var(--amber)", color: "var(--amber)",
             fontWeight: 700 }
         : undefined}
       onClick={() => setLevel(id)}>{label}</button>
@@ -134,7 +134,7 @@ export function LogViewer({ lines, emptyText, height }: LogViewerProps) {
         {levels.length > 1 && levels.map((lv) => chip(lv, lv))}
         <button type="button" className="set-btn" aria-pressed={follow}
           style={follow
-            ? { borderColor: "var(--accent)", color: "var(--accent)",
+            ? { borderColor: "var(--amber)", color: "var(--amber)",
                 fontWeight: 700 }
             : undefined}
           onClick={() => setFollow(!follow)}>跟随尾部</button>
@@ -145,7 +145,7 @@ export function LogViewer({ lines, emptyText, height }: LogViewerProps) {
       {filtered.length ? (
         <div ref={scrollRef} role="log" aria-label="日志列表"
           style={{ height: height || 320, overflow: "auto",
-            border: "1px solid var(--border)", borderRadius: 10,
+            border: "1px solid var(--line)", borderRadius: 10,
             background: "#101418", color: "#d6deeb",
             fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
             fontSize: 12.5, lineHeight: ROW_H + "px" }}>

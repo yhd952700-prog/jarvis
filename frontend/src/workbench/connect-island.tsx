@@ -253,7 +253,7 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
   return (
     <div className="card">
       <b style={{ fontSize: "var(--fs-17)" }}>模型目录与绑定（高级）</b>
-      <p className="sub" style={{ margin: "var(--spx-10) 0 0" }}>
+      <p className="sub" style={{ margin: "var(--sp-3) 0 0" }}>
         {snap.live
           ? "目录、预设、员工绑定与自动选模型都直连后端；未连接/未验证如实显示，Key 只随本次请求发后端加密存储或瞬态探活，不进前端存储、不回显。"
           : "未连接后端：本区只作入口说明，连接后才能读取目录与绑定，不显示假数据。"}

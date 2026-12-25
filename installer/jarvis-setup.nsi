@@ -2686,6 +2686,24 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\.mitmproxy"
     StrCpy $R0 1
   ${EndIf}
+  ; 电路仿真软件数据根精确同拒（第二百八十五批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
+  ; $R4\LTspice（LTspice 库、符号与示例）、
+  ; $R7\National Instruments\Circuit Design Suite
+  ; （Multisim 主元件数据库）、$R7\Labcenter
+  ; Electronics\Proteus 9 Professional（Proteus 库、
+  ; 示例与 MCAD 模型）与 $R3\SIMetrix Technologies\
+  ; SIMetrix800（SIMetrix 用户器件目录与配置）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删库、符号、
+  ; 元件数据库、模型与配置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ; 环境根空串不误拒。
+  ${If} ${DIR} == "$R4\LTspice"
+  ${OrIf} ${DIR} == "$R7\National Instruments\Circuit Design Suite"
+  ${OrIf} ${DIR} == "$R7\Labcenter Electronics\Proteus 9 Professional"
+  ${OrIf} ${DIR} == "$R3\SIMetrix Technologies\SIMetrix800"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

@@ -115,7 +115,7 @@ export function formatMoney(
 }
 
 const lineStyle: React.CSSProperties = {
-  display: "flex", justifyContent: "space-between", gap: "var(--sp-3)", padding: "var(--spx-6) 0",
+  display: "flex", justifyContent: "space-between", gap: "var(--sp-3)", padding: "var(--sp-2) 0",
   borderBottom: "1px solid var(--line)", fontSize: "var(--fs-13)",
 };
 function Line({ a, b }: { a: React.ReactNode; b: React.ReactNode }) {
@@ -288,7 +288,7 @@ function SoftCard({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge }
       <div className="k">预算软提醒</div>
       <div className="big">{g > 0 ? bridge.formatCents(Math.round(g * 100)).replace(/\.00$/, "") : "不提醒"}</div>
       <p>超了只提醒，继续干活不中断</p>
-      <label style={{ display: "block", marginTop: "var(--spx-10)", fontSize: "var(--fs-13)" }}>
+      <label style={{ display: "block", marginTop: "var(--sp-3)", fontSize: "var(--fs-13)" }}>
         提醒阈值（每月）
         <FormSelect value={String(g)} onValueChange={(v) => bridge.onSoftThreshold(Number(v))}
           style={{ display: "block", width: "100%", marginTop: 6, minHeight: 44 }} aria-label="提醒阈值">
@@ -364,7 +364,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                     <div className="big">{bridge.formatNumber(d.totalTokens)}</div>
                     <p>输入 {bridge.formatNumber(d.tokensIn)} · 输出 {bridge.formatNumber(d.tokensOut)}</p></div>
                   <div className="card"><div className="k">费用</div>
-                    <div className="big" style={{ fontSize: "var(--fs-22)" }}>
+                    <div className="big" style={{ fontSize: "var(--fs-20)" }}>
                       {formatMoney(bridge, d.cost, d.costComplete, d.costKnown)}
                     </div>
                     <p>{d.costComplete
@@ -372,7 +372,7 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                       : "未定价模型：" + (d.unknownModels.join("、") || "未知") + "，费用不完整"}</p></div>
                   <SoftCard snap={snap} bridge={bridge} />
                 </div>
-                {d.costMessage && <p className="sub" style={{ marginTop: "var(--spx-10)" }}>{d.costMessage}</p>}
+                {d.costMessage && <p className="sub" style={{ marginTop: "var(--sp-3)" }}>{d.costMessage}</p>}
                 {d.budgetNote && <p className="sub">{d.budgetNote}</p>}
                 <div className="card" style={{ marginTop: 12 }}>
                   <div className="k">LLM 评估（本地指标）</div>
@@ -463,9 +463,9 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                         b={"$" + Number(snap.rep.forecast30dKnown || 0).toFixed(4)} />
                       <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)" }}>{snap.rep.forecastBasis}</p>
                       {snap.rep.savingTips.map((t, i) => (
-                        <p key={i} style={{ fontSize: "var(--fs-13)", marginTop: "var(--spx-6)" }}>{t}</p>
+                        <p key={i} style={{ fontSize: "var(--fs-13)", marginTop: "var(--sp-2)" }}>{t}</p>
                       ))}
-                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)", marginTop: "var(--spx-6)" }}>
+                      <p style={{ fontSize: "var(--fs-12)", color: "var(--ink2)", marginTop: "var(--sp-2)" }}>
                         {snap.rep.freeQuotaNote} {snap.rep.rechargeNote}
                       </p>
                     </div>

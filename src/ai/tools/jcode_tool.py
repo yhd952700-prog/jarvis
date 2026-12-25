@@ -18,7 +18,9 @@ POC + 真 Key 实测已过（JOURNAL-jcode-poc/realkey-2026122x）。
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -43,6 +45,10 @@ _PROXY_VARS = (
     "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
 )
 _DEFAULT_TIMEOUT_S = 300.0
+#: provider/model 白名单形：不以 - 开头（防 flag 注入），无空格/分号等。
+_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
+#: Key 注入变量名形：大写下划线且以 _API_KEY 结尾，永不覆盖保留 env。
+_KEY_VAR_RE = re.compile(r"^[A-Z][A-Z0-9_]*_API_KEY$")
 
 
 class JcodeUnavailable(RuntimeError):
@@ -70,6 +76,9 @@ def space_home(base_dir: str, space_id: str, employee_id: str) -> Path:
     """每 Space+员工独立 HOME，哈希派生防路径注入与跨 Space 共享。"""
     if not space_id:
         raise ValueError("space_id required (fail-closed, no default Space)")
+    if "\x00" in space_id or "\x00" in employee_id:
+        # NUL 是派生分隔符：含 NUL 的 id 可跨界碰撞到另一 Space+员工。
+        raise ValueError("space_id/employee_id must not contain NUL")
     digest = hashlib.sha256(
         f"{space_id}\x00{employee_id}".encode()).hexdigest()[:24]
     return Path(base_dir) / f"jcode-{digest}"
@@ -79,6 +88,9 @@ def build_env(*, home: Path, workdir: Path, api_key: str,
               provider_key_var: str = "DEEPSEEK_API_KEY",
               parent_env: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
     """隔离 env：只透传 proxy/SSL/PATH，遥测/更新/codemode 写死关。"""
+    if not _KEY_VAR_RE.match(provider_key_var):
+        raise ValueError(
+            f"provider_key_var must match *_API_KEY: {provider_key_var!r}")
     parent = os.environ if parent_env is None else parent_env
     env: Dict[str, str] = {
         "PATH": parent.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
@@ -101,8 +113,18 @@ def build_env(*, home: Path, workdir: Path, api_key: str,
 
 
 def build_argv(binary: str, *, provider: str, model: Optional[str],
-               prompt: str) -> list:
-    """白名单 argv：run 子命令 + 收窄工具名单 + --no-update。"""
+               prompt: str, json_events: bool = False) -> list:
+    """白名单 argv：run 子命令 + 收窄工具名单 + --no-update。
+
+    禁面只查子命令位（本函数写死的 "run"），绝不查 prompt 内容：
+    prompt 恰为 "serve" 是合法任务；prompt 以 -- 分隔作字面 MESSAGE，
+    "--jarvis"/"--serverless" 等永不被上游解析为 flag（深验 A 片）。
+    json_events=True 加上游 run --ndjson（v1.11.7 run --help 实测），
+    默认关。
+    """
+    for label, value in (("provider", provider), ("model", model)):
+        if value is not None and not _NAME_RE.match(value):
+            raise ValueError(f"invalid {label}: {value!r}")
     if provider in FORBIDDEN_SUBCOMMANDS:
         raise ValueError(f"forbidden surface: {provider}")
     argv = [binary, "--no-update", "--provider", provider,
@@ -110,10 +132,24 @@ def build_argv(binary: str, *, provider: str, model: Optional[str],
             "--disabled-tools", ",".join(sorted(FORBIDDEN_TOOLS))]
     if model:
         argv += ["--model", model]
-    argv += ["run", prompt]
-    if any(a in FORBIDDEN_SUBCOMMANDS for a in argv[1:]):
-        raise ValueError("forbidden subcommand in argv")
+    argv += ["run"]
+    if json_events:
+        argv += ["--ndjson"]
+    argv += ["--", prompt]
     return argv
+
+
+def parse_ndjson_events(stdout: str):
+    """逐行解析 --ndjson 输出；解析失败行诚实保留，绝不假造事件。"""
+    events, unparsed = [], []
+    for line in stdout.splitlines():
+        if not line.strip():
+            continue
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            unparsed.append(line)
+    return events, unparsed
 
 
 class JcodeCodingTool:
@@ -125,12 +161,19 @@ class JcodeCodingTool:
                  base_dir: str, space_id: str, employee_id: str = "",
                  provider: str = "deepseek", model: Optional[str] = None,
                  timeout_s: float = _DEFAULT_TIMEOUT_S,
+                 workdir_root: Optional[str] = None,
                  runner: Optional[Callable[..., Any]] = None) -> None:
+        if timeout_s <= 0:
+            raise ValueError("timeout_s must be positive")
         self._binary = find_jcode_binary(binary)
         self._home = space_home(base_dir, space_id, employee_id)
         self._provider = provider
         self._model = model
         self._timeout_s = timeout_s
+        # 可选工作目录围栏：设了则 workdir（symlink 解析后）必须在其内。
+        # 不设 = 调用方（Jarvis Space 权威）自担 workdir 选址，如项目目录。
+        self._workdir_root = (Path(workdir_root).resolve()
+                              if workdir_root else None)
         self._runner = runner
 
     @property
@@ -138,7 +181,8 @@ class JcodeCodingTool:
         return self._binary is not None
 
     def run_task(self, *, prompt: str, workdir: str, api_key: str,
-                 provider_key_var: str = "DEEPSEEK_API_KEY") -> Dict[str, Any]:
+                 provider_key_var: str = "DEEPSEEK_API_KEY",
+                 json_events: bool = False) -> Dict[str, Any]:
         if not self._binary:
             raise JcodeUnavailable(
                 "jcode 二进制不在位（按需下载核 sha256 后可用，"
@@ -146,12 +190,20 @@ class JcodeCodingTool:
         if not prompt.strip():
             raise ValueError("prompt required")
         work = Path(workdir)
+        if self._workdir_root is not None:
+            resolved = work.resolve()
+            if resolved != self._workdir_root and \
+                    self._workdir_root not in resolved.parents:
+                raise ValueError(
+                    f"workdir escapes workdir_root: {workdir!r}")
+            work = resolved
         (work / "tmp").mkdir(parents=True, exist_ok=True)
         self._home.mkdir(parents=True, exist_ok=True)
         env = build_env(home=self._home, workdir=work, api_key=api_key,
                         provider_key_var=provider_key_var)
         argv = build_argv(self._binary, provider=self._provider,
-                          model=self._model, prompt=prompt)
+                          model=self._model, prompt=prompt,
+                          json_events=json_events)
         try:
             if self._runner is not None:
                 proc = self._runner(argv, env=env, cwd=str(work),
@@ -161,9 +213,15 @@ class JcodeCodingTool:
                 stdout, stderr, rc = self._run_real(argv, env, work)
         finally:
             self._clean_residue()
-        return {"success": rc == 0, "exit_code": rc,
-                "stdout": stdout or "", "stderr": stderr or "",
-                "tools": list(ALLOWED_TOOLS), "telemetry": "off"}
+        result: Dict[str, Any] = {
+            "success": rc == 0, "exit_code": rc,
+            "stdout": stdout or "", "stderr": stderr or "",
+            "tools": list(ALLOWED_TOOLS), "telemetry": "off"}
+        if json_events:
+            events, unparsed = parse_ndjson_events(stdout or "")
+            result["events"] = events
+            result["unparsed_lines"] = unparsed
+        return result
 
     def _run_real(self, argv: Sequence[str], env: Dict[str, str],
                   work: Path):
@@ -179,7 +237,13 @@ class JcodeCodingTool:
                 os.killpg(proc.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 proc.kill()
-            stdout, stderr = proc.communicate()
+            try:
+                stdout, stderr = proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                # 有子孙逃出进程组且占住管道：不再无限等，诚实报超时。
+                proc.kill()
+                proc.wait()
+                stdout, stderr = "", ""
             return stdout, (stderr or "") + "\n[jcode timeout killed]", 124
         return stdout, stderr, proc.returncode
 

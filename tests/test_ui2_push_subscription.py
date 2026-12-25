@@ -71,7 +71,7 @@ def test_index_push_ui_wired_single_seam():
                  "pushVapidKey", "pushSetEnabled(true)",
                  "registerPushSubscription", "unregisterPushSubscription",
                  "已被浏览器拒绝", "已订阅", "未接通 · 总开关关",
-                 "未接通 · 本机未订阅", "未接通 · 浏览器不支持",
+                 "未接通 · 本机未订阅", "浏览器不支持推送",
                  "开启推送并订阅本机", "退订本机", "发送测试推送",
                  "pushApplyDeepLink", "JARVIS_APPROVAL_LINK",
                  "jarvis-push-navigate", "jarvis-push-resubscribed"):
@@ -84,7 +84,7 @@ def test_index_push_ui_wired_single_seam():
     assert "已被浏览器拒绝：请在浏览器站点设置里允许通知" in INDEX
     assert "本机已订阅但后端登记未完成" in INDEX
     # 原型模式明示未接通，不摆假状态
-    assert "未接通 · 原型模式" in INDEX
+    assert "未连接后端" in INDEX and "连接后端后在这里订阅系统推送，不显示假状态。" in INDEX
 
 
 def test_sw_push_handlers_present():

@@ -46,7 +46,14 @@ def test_islands_use_shared_state_no_handrolled_surfaces():
              "settings-island.tsx", "profile-island.tsx"]
     for f in users:
         src = (WB / f).read_text(encoding="utf-8")
-        assert 'from "./state-island"' in src, f
+        if f == "notify-island.tsx":
+            # 美化层批准形态：通知空态为居中 jc-nempty（铃铛图标+
+            # 文案），等强钉死该唯一空态面，不许再手写第二套。
+            assert src.count('className="jc-nempty"') == 1, f
+            assert 'data-jc-state="empty"' in src, f
+            assert "暂无通知" in src and "有新通知时会出现在这里" in src, f
+        else:
+            assert 'from "./state-island"' in src, f
         assert 'className="empty-state"' not in src, f
     # no second toast/notification channel created here
     code = "\n".join(l for l in STATE.splitlines()

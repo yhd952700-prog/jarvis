@@ -33,6 +33,11 @@ if TYPE_CHECKING:  # duck-typed at runtime; avoids an import cycle
 RATE_LIMIT_MAX_ACTIONS = 30
 RATE_LIMIT_WINDOW_SECONDS = 60.0
 CONSECUTIVE_FAILURE_LIMIT = 3
+#: Verify-before-act freshness: an observation older than this (or from
+#: the future beyond clock skew) cannot authorise an action -- the
+#: screen it describes may no longer exist. Callers must re-observe.
+MAX_OBSERVATION_AGE_SECONDS = 30.0
+OBSERVATION_FUTURE_SKEW_SECONDS = 5.0
 
 FORBIDDEN_TARGET_MARKERS: Tuple[str, ...] = (
     # 凭据 / 密码
@@ -127,6 +132,8 @@ class Guard:
     rate_limit_window: float = RATE_LIMIT_WINDOW_SECONDS
     failure_limit: int = CONSECUTIVE_FAILURE_LIMIT
     clock: Callable[[], float] = time.monotonic
+    max_observation_age: float = MAX_OBSERVATION_AGE_SECONDS
+    wall_clock: Callable[[], float] = time.time
 
     _attempts: Deque[float] = field(default_factory=deque, init=False, repr=False)
     _consecutive_failures: int = field(default=0, init=False, repr=False)
@@ -176,6 +183,12 @@ class Guard:
         action_violation = self._action_violation(request)
         if action_violation is not None:
             return action_violation
+
+        if observation is not None and self._observation_stale(observation):
+            return self._deny(
+                "observation_stale",
+                "观察已过期或时间戳异常，须重新观察后再动作",
+            )
 
         focus = self._focus_violation(request, observation)
         if focus:
@@ -319,6 +332,17 @@ class Guard:
                 if marker.lower() in text:
                     return marker
         return None
+
+    def _observation_stale(self, observation: Observation) -> bool:
+        try:
+            captured_at = float(observation.captured_at)
+        except (TypeError, ValueError):
+            return True
+        if captured_at <= 0:
+            return True
+        age = self.wall_clock() - captured_at
+        return age > self.max_observation_age or \
+            age < -OBSERVATION_FUTURE_SKEW_SECONDS
 
     @staticmethod
     def _focus_violation(

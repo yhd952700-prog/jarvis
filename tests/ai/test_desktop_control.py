@@ -47,8 +47,12 @@ def test_record_hook_contract_fields():
     assert all(e["kind"] in RECORD_KINDS for e in events)
 
 def test_audit_records_actions_and_verification():
-    c = make(); c.mouse_click(7, 8); c.browser_navigate("https://example.test/"); c.browser_type("#q", "hi")
-    assert len(c.audit) == 3 and all(a.ok and a.verified for a in c.audit)
+    c = make()
+    shot = c.capture_screenshot().detail  # verify-before-click observation
+    token = {"epoch": shot["observation_epoch"], "sha256": shot["sha256"]}
+    c.mouse_click(7, 8, expected_observation=token)
+    c.browser_navigate("https://example.test/"); c.browser_type("#q", "hi")
+    assert len(c.audit) == 4 and all(a.ok and a.verified for a in c.audit)
 
 def test_approval_denied_blocks_and_audits():
     c = DesktopController(FakeComputerBackend(), FakeComputerBackend(pages=PAGES), approver=lambda k, p: False)

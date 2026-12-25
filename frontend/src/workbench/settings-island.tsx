@@ -1078,7 +1078,7 @@ function P35OpsFold({ group, snap, bridge }: {
       onChange={(e) => setSecrets({ ...secrets, [k]: e.target.value })} />
   );
   const ctl = (children: React.ReactNode) => (
-    <span style={{ display: "flex", gap: "var(--spx-6)", flexWrap: "wrap",
+    <span style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap",
       justifyContent: "flex-end" }}>{children}</span>
   );
   const head = (label: string, sub: string, loadKind: string, f = false) => (
@@ -1437,7 +1437,7 @@ function P35OpsFold({ group, snap, bridge }: {
         <p className="sub" style={{ marginTop: "var(--sp-2)" }}>
           说明：本机偏好只存在这台设备，桌面版下载是官方下载页链接；
           时区改选会自动同步后端，失败会明说。保险库条目编辑在保险库页，
-          例行分享与导入在工作页的定时任务里。</p>
+          例行分享与导入在工作页的例行里。</p>
         {note}
       </div>
     </Fold>
@@ -1553,7 +1553,7 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
           <>
             {p.code ? (
               <div className="set-row" style={{ flexWrap: "wrap", gap: "var(--sp-3)" }}><div className="tx" style={{ minWidth: 180 }}>
-                <b style={{ fontSize: "var(--fs-26)", letterSpacing: "var(--spx-6)", fontVariantNumeric: "tabular-nums" }}>
+                <b style={{ fontSize: "var(--fs-24)", letterSpacing: "var(--sp-2)", fontVariantNumeric: "tabular-nums" }}>
                   {p.code}</b>
                 <small>一次性配对码，约 {p.codeMins} 分钟内有效；在手机设置「手机与设备配对」里输入。生成新码会作废旧码。</small>
               </div>
@@ -1569,7 +1569,7 @@ function PairFold({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBr
             )}
             <SetRow label="输入配对码" sub="输入另一台设备（电脑）上生成的 8 位一次性配对码完成配对；经手机中继到达时自动与中继设备绑定为同一台，绑定结果会明示。">
               <span style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-                <input className="set-sel" style={{ maxWidth: 150, letterSpacing: "var(--spx-3)" }}
+                <input className="set-sel" style={{ maxWidth: 150, letterSpacing: "var(--sp-1)" }}
                   aria-label="配对码" placeholder="8 位配对码" maxLength={32}
                   inputMode="numeric" autoComplete="one-time-code" value={p.claimCode}
                   onChange={(e) => bridge.onPair("claim-input", e.target.value, "")}
@@ -1899,9 +1899,9 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             </Line>
             <Line t="记忆范围" d="每位员工的记忆互相隔离，只在所属空间内使用">
               <span className="set-state-badge">私有</span></Line>
-            <Line t="定时任务" d="定时与重复执行的例行任务">
+            <Line t="例行" d="按时间重复执行的任务">
               <button className="set-btn" onClick={() => bridge.onSimple("routines")}>
-                定时任务</button>
+                例行</button>
             </Line>
             <div data-jc-card="reminder" />
             <Line t="导出员工" d="导出员工名单，不含密钥">

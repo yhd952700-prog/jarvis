@@ -244,11 +244,11 @@ function StagedConfirmModal({ snap, bridge }:
         <p className="sub">确认后进入技能待审队列，批准前不启用；
           确认创建不等于批准技能。</p>
       </>) : <p className="sub">无暂存技能。</p>}
-      <p><b>暂存定时任务/例程（{snap.stagedRoutines.length}）</b></p>
+      <p><b>暂存例行（{snap.stagedRoutines.length}）</b></p>
       {snap.stagedRoutines.length ? (<>
         <ul>{snap.stagedRoutines.map((n) => <li key={n}>{n}</li>)}</ul>
-        <p className="sub">确认后将创建以上例程，绑定新员工与其所属空间。</p>
-      </>) : <p className="sub">无暂存例程。</p>}
+        <p className="sub">确认后将创建以上例行，绑定新员工与其所属空间。</p>
+      </>) : <p className="sub">无暂存例行。</p>}
     </div>
     {err && <p className="jc-modal-err" role="alert">{err}</p>}
     <div className="modal-foot">
@@ -275,13 +275,13 @@ function StagedResultModal({ snap, bridge }:
         <p key={x.name}>{x.name}：{x.status}
           {x.enabled ? "，已启用" : "，未启用"}</p>
       )) : <p className="sub">无暂存技能。</p>}
-      <p><b>暂存例程结果（{snap.routines.length}）</b></p>
+      <p><b>暂存例行结果（{snap.routines.length}）</b></p>
       {snap.routines.length ? snap.routines.map((x) => (
         <p key={x.name}>{x.name}：已创建，{x.enabled ? "已启用" : "已停用"}
           {x.webhookSecret ? (<><br />
             Webhook 密钥（只显示这一次，请立即保存）：
             <code>{x.webhookSecret}</code></>) : null}</p>
-      )) : <p className="sub">无暂存例程。</p>}
+      )) : <p className="sub">无暂存例行。</p>}
     </div>
     <div className="modal-foot">
       <button type="button" className="btn-p"

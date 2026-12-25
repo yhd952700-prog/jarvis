@@ -37,7 +37,7 @@ def test_owner_summary_exposes_single_approval_entry():
     html = INDEX.read_text(encoding="utf-8")
     # 唯一审批直达函数 openAppr 经 register 暴露，chip/搜索/汇总条同源。
     assert "openApprovals:openAppr" in html
-    assert html.count("function openAppr()") == 1
+    assert html.count("function openAppr(anchor)") == 1
     # 真列表路径：与五数 pending_approvals 同查询。
     assert "listWorkflowApprovals" in html
     assert "/v1/approvals?status=pending" in html

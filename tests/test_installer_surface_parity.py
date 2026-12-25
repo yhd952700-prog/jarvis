@@ -21679,3 +21679,125 @@ def test_network_capture_proxy_debug_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，网络抓包与代理"
         "调试软件数据根数据目录被绕过")
+def test_circuit_simulation_data_roots_rejected() -> None:
+    """285C: circuit simulation data roots, all faces.
+
+    %LOCALAPPDATA%\\LTspice (LTspice libraries, symbols
+    and examples), %PROGRAMDATA%\\National Instruments\\
+    Circuit Design Suite (Multisim master component
+    database), %PROGRAMDATA%\\Labcenter Electronics\\
+    Proteus 9 Professional (Proteus libraries, samples
+    and MCAD models) and %APPDATA%\\SIMetrix
+    Technologies\\SIMetrix800 (SIMetrix user device
+    catalog and configuration) are in no exact set on
+    any face. Chosen as program, data or backup dir,
+    recursive deletion removes libraries, symbols,
+    component databases, models and configuration, with
+    no recovery. Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第二百八十五批 C" in text, (
+            f"{face} 电路仿真软件数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\appdata\\local\\ltspice",
+        "c:\\programdata\\national instruments"
+        "\\circuit design suite",
+        "c:\\programdata\\labcenter electronics"
+        "\\proteus 9 professional",
+        "c:\\users\\u\\appdata\\roaming"
+        "\\simetrix technologies\\simetrix800",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    local = "C:\\Users\\u\\AppData\\Local"
+    roaming = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(local + "\\LTspice")
+    assert is_root(
+        "C:\\ProgramData\\National Instruments"
+        "\\Circuit Design Suite\\")
+    assert is_root(
+        "C:\\ProgramData\\Labcenter Electronics"
+        "\\Proteus 9 Professional")
+    assert is_root(
+        roaming + "\\SIMetrix Technologies\\SIMetrix800")
+    assert not is_root(local + "\\LTspice\\JarvisData")
+    assert not is_root(
+        roaming + "\\SIMetrix Technologies"
+        "\\SIMetrix800\\JarvisData")
+    assert not is_root("D:\\LTspice")
+    assert not is_root("D:\\Circuit Design Suite")
+    assert not is_root("D:\\Proteus 9 Professional")
+    assert not is_root("D:\\SIMetrix800")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    iss_roots = (
+        ("{localappdata}", "LTspice"),
+        ("{commonappdata}",
+         "National Instruments\\Circuit Design Suite"),
+        ("{commonappdata}",
+         "Labcenter Electronics\\Proteus 9 Professional"),
+        ("{userappdata}",
+         "SIMetrix Technologies\\SIMetrix800"),
+    )
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in iss_roots:
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺电路仿真"
+                f"软件数据根 {const} {leaf}")
+        assert "电路仿真软件数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    ps_needles = (
+        'Join-Path $env:LOCALAPPDATA "LTspice"',
+        'Join-Path $env:ProgramData "National Instruments'
+        '\\Circuit Design Suite"',
+        'Join-Path $env:ProgramData "Labcenter Electronics'
+        '\\Proteus 9 Professional"',
+        'Join-Path $env:APPDATA "SIMetrix Technologies'
+        '\\SIMetrix800"',
+    )
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ps_needles:
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺电路仿真"
+                f"软件数据根 {needle}")
+        assert "电路仿真软件数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    assert "第二百八十五批 C" in macro
+    for var, leaf in (
+            ("$R4", "LTspice"),
+            ("$R7",
+             "National Instruments\\Circuit Design Suite"),
+            ("$R7",
+             "Labcenter Electronics\\Proteus 9 Professional"),
+            ("$R3", "SIMetrix Technologies\\SIMetrix800")):
+        assert f'"{var}\\{leaf}"' in macro, (
+            f"NSI 电路仿真软件数据根宏缺 "
+            f"{var} {leaf}")
+    assert "电路仿真软件数据根" in macro
+    guard = NSI[NSI.index("!macro JarvisGuardInstDir"):]
+    guard = guard[:guard.index("!macroend")]
+    assert "JarvisRejectSharedRootExact $JarvisGuardDir" in guard
+    offer = NSI[NSI.index("Function un.JarvisOfferDeleteData"):]
+    offer = offer[:offer.index("FunctionEnd")]
+    assert "JarvisRejectSharedRootExact $JarvisDataDir" in offer
+    assert offer.index(
+        "JarvisRejectSharedRootExact $JarvisDataDir") < offer.index(
+        'RMDir /r "$JarvisDataDir"')
+    preflight = NSI[NSI.index("-SkipCopy -PreflightOnly"):]
+    assert "$JarvisDataArg" in preflight[:200], (
+        "NSI /DATA= 未进 PS1 预检，电路仿真"
+        "软件数据根数据目录被绕过")

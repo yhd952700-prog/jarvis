@@ -70,8 +70,8 @@ const OVERRIDES = `
 .jarvis-org-flow .react-flow{background:transparent}
 .jarvis-org-flow .react-flow__edge-path{stroke:var(--border-strong);stroke-width:2}
 .jarvis-org-flow .react-flow__node{font:inherit}
-.jarvis-org-flow .react-flow__controls{box-shadow:var(--shadow-card);border:1px solid var(--line);border-radius:var(--rd-12);overflow:hidden;background:var(--surface-card)}
-.jarvis-org-flow .react-flow__controls-button{background:var(--surface-card);color:var(--ink2);border-bottom:1px solid var(--line);fill:var(--ink2);width:32px;height:32px}
+.jarvis-org-flow .react-flow__controls{box-shadow:var(--shadow-card);border:1px solid var(--line);border-radius:var(--rd-12);overflow:hidden;background:var(--panel)}
+.jarvis-org-flow .react-flow__controls-button{background:var(--panel);color:var(--ink2);border-bottom:1px solid var(--line);fill:var(--ink2);width:32px;height:32px}
 .jarvis-org-flow .react-flow__controls-button:hover{background:var(--surface-hover);color:var(--ink);fill:var(--ink)}
 .jarvis-org-flow .react-flow__controls-button:last-child{border-bottom:none}
 .jarvis-org-flow .react-flow__attribution{background:transparent;color:var(--ink3);font-size:10px;padding:2px 6px;border:none}
@@ -80,8 +80,8 @@ const OVERRIDES = `
 .jarvis-org-flow .node{cursor:pointer}
 .jarvis-org-flow .wf-node{width:200px;min-height:56px;text-align:left}
 .jarvis-org-flow .wf-editor .react-flow__handle{opacity:1;pointer-events:all;width:10px;height:10px;background:var(--raised);border:2px solid var(--border-strong)}
-.jarvis-org-flow .react-flow__node.selected .wf-node{outline:2px solid var(--accent,var(--border-strong));outline-offset:2px}
-.jarvis-org-flow .react-flow__edge.selected .react-flow__edge-path{stroke:var(--accent,var(--ink));stroke-width:3}
+.jarvis-org-flow .react-flow__node.selected .wf-node{outline:2px solid var(--amber,var(--border-strong));outline-offset:2px}
+.jarvis-org-flow .react-flow__edge.selected .react-flow__edge-path{stroke:var(--amber,var(--ink));stroke-width:3}
 `;
 
 function ensureCss() {

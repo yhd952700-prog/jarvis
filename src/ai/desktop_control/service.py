@@ -341,7 +341,10 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
     # -- actions ----------------------------------------------------------
     _DISPATCH = {
         "mouse_move": lambda c, p: c.mouse_move(p["x"], p["y"]),
-        "mouse_click": lambda c, p: c.mouse_click(p["x"], p["y"], p.get("button", "left")),
+        "mouse_click": lambda c, p: c.mouse_click(
+            p["x"], p["y"], p.get("button", "left"),
+            expected_observation=p.get("expected_observation"),
+            expected_element=p.get("expected_element")),
         "mouse_scroll": lambda c, p: c.mouse_scroll(p.get("dx", 0), p.get("dy", 0)),
         "scroll": lambda c, p: c.mouse_scroll(p.get("dx", 0), p.get("dy", 0)),
         "key_press": lambda c, p: c.key_press(list(p.get("keys") or [])),
@@ -370,6 +373,16 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         fn = self._DISPATCH.get(kind)
         if fn is None:
             raise ValueError(f"unknown desktop action kind: {kind!r}")
+        if kind == "mouse_click":
+            # Verify-before-click: no observation token, no approval
+            # request and no execution -- observe (screenshot) first.
+            token = params.get("expected_observation")
+            if not isinstance(token, dict) or not token.get("sha256") \
+                    or token.get("epoch") is None:
+                raise BlockedError(
+                    "observation_required",
+                    "mouse_click requires expected_observation "
+                    "{epoch, sha256} from a fresh screenshot")
         ctl: DesktopController = sess["controller"]
 
         if guard.requires_approval(kind, params):
@@ -404,9 +417,7 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             # Fail-closed: no canonical approval face wired -> let the
             # controller's default gate DENY (raises BlockedError).
             return self._deny_via_controller(sess, kind, params)
-        import json
-
-        operation = f"电脑操控动作 {kind}：{json.dumps(params, ensure_ascii=False)[:500]}"
+        operation = _approval_operation(kind, params)
         approval = store.create_approval(
             run_id="", step_id="", node_id="", def_id="desktop_control",
             title=f"电脑操控审批（{TOOL_CATEGORY}）",
@@ -444,6 +455,23 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
             raise BlockedError("approval_not_for_this_session", kind)
         if str(approval.get("status") or "") != "approved":
             raise BlockedError(f"approval_not_approved:{approval.get('status')}", kind)
+        # The approval covers exactly the kind+params the owner saw
+        # (coordinates AND observation token). Swapping either after
+        # approval -- e.g. re-aiming the click at a changed screen --
+        # is a new action and needs a new approval.
+        if str(approval.get("operation") or "") != \
+                _approval_operation(kind, params):
+            raise BlockedError("approval_params_mismatch", kind)
+
+
+def _approval_operation(kind: str, params: Dict[str, Any]) -> str:
+    """Canonical approval text binding kind+params (sorted keys, so
+    dict order never matters; the same text is recomputed at execute
+    time and compared with the stored record)."""
+    import json
+
+    return (f"电脑操控动作 {kind}："
+            f"{json.dumps(params, ensure_ascii=False, sort_keys=True)[:500]}")
 
 
 def _image_media_type(data: bytes) -> Optional[str]:

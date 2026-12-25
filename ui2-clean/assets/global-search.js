@@ -49,7 +49,7 @@ function collectLocal(q,items,seen){
    var m=scored(p[0]+" "+p[1]);
    if(m)items.push({id:"act:"+p[0],g:"动作",t:p[0],s:p[1],score:m.score,fn:p[2]});
   });
-  [["任务","tasks"],["日历","calendar"],["定时任务","routines"],
+  [["任务","tasks"],["日历","calendar"],["例行","routines"],
    ["记忆","memory"],["文件与成果","files"]].forEach(function(p){
    var m=scored(p[0]+" 工作");
    if(m)items.push({id:"work:"+p[1],g:"工作",t:p[0],s:"工作",score:m.score,

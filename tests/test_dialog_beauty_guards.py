@@ -37,7 +37,7 @@ def test_dialog_centered_not_top():
 
 def test_foot_buttons_equal_width_height():
     both = last_rule(".modal-foot .btn-g,.modal-foot .btn-p")
-    assert "flex:1 1 50%" in both and "min-height:48px" in both
+    assert "flex:1 1 50%" in both and "min-height:var(--ctl-modal)" in both
     assert ".ic-acts .btn-g,.ic-acts .btn-p{flex:1 1 50%" in CSS
     # 取消是描边键不是裸文字
     assert ".modal-foot .btn-g{border:1px solid " \
@@ -65,7 +65,7 @@ def test_mobile_stacking_uniform_and_toast_avoids_title():
 
 def test_title_not_truncated_by_close():
     h3 = last_rule(".modal h3")
-    assert "padding-right:var(--spx-56)" in h3
+    assert "padding-right:calc(var(--ctl) + var(--sp-3))" in h3
     assert "overflow-wrap:anywhere" in h3
 
 

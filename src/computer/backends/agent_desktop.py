@@ -213,21 +213,25 @@ class AgentDesktopBackend:
             if action == "close":
                 self._focus = None
             return f"{action}_applied"
-        if action == "click_ref":
-            self._run_cli(["click", self._ref(request)])
-            return "click_applied"
-        if action == "select_ref":
-            self._run_cli(["select", self._ref(request)])
-            return "select_applied"
-        if action == "scroll_ref":
-            dy = int(params.get("dy") or 0)
-            self._run_cli(["scroll", self._ref(request), "--dy", str(dy)])
-            return "scroll_applied"
-        if action == "type_ref":
+        if action in ("click_ref", "select_ref", "scroll_ref", "type_ref"):
+            ref = self._ref(request)
+            # 点击前验证（NOCA 门）：写动作前紧邻复核 ref 仍可解析——
+            # 目标已消失/窗口已变时上游 get fail-closed，写命令绝不发出。
+            # ref 是语义定位，元素移动后仍跟随元素本身，不按旧坐标点。
+            self._run_cli(["get", ref])
+            if action == "click_ref":
+                self._run_cli(["click", ref])
+                return "click_applied"
+            if action == "select_ref":
+                self._run_cli(["select", ref])
+                return "select_applied"
+            if action == "scroll_ref":
+                dy = int(params.get("dy") or 0)
+                self._run_cli(["scroll", ref, "--dy", str(dy)])
+                return "scroll_applied"
             text = str(params.get("text") or "")
             # 文本走 stdin 不进 argv（进程列表可见面不泄输入）。
-            self._run_cli(["type", self._ref(request), "--stdin"],
-                          stdin_text=text)
+            self._run_cli(["type", ref, "--stdin"], stdin_text=text)
             return "type_applied"
         raise AutomationError("unsupported_action", action)
 

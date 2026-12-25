@@ -19,8 +19,10 @@ def test_toast_click_through_and_capped():
     assert 'el.style.pointerEvents="auto"' not in SRC
     assert ".toast{position:fixed;left:50%;bottom:84px" not in SRC
     assert ".toast{z-index:200 !important;bottom:auto;top:18px}" not in SRC
-    assert "max-width:min(560px,calc(100vw - 32px))" in SRC
-    assert "body.mobile .toast{max-width:min(402px" in SRC
+    assert "max-width:min(var(--win-md),calc(100vw - 32px))" in SRC
+    assert "body.mobile .toast{max-width:min(var(--win-sm),calc(100vw - 32px))}" in SRC
+    # 弹窗打开时 toast 移到底部避开弹窗内容（美化层批准形态）
+    assert "body:has(.scrim.on) .toast{top:auto;bottom:18px" in SRC
     assert "-webkit-line-clamp:4" in SRC
     assert 'id="toast" role="status" aria-live="polite"' in SRC
 
@@ -30,10 +32,10 @@ def test_toast_avoids_bottom_controls_dynamically():
     # 后置覆盖双规则已收敛为单条顶部锚定规则，结构上不压 composer/
     # 底部按钮/弹窗脚。钉死：.toast 规则恰好两条（基线+手机限宽）、
     # 基线 top:18px/bottom:auto、全文件无 bottom:84px 复活。
-    assert SRC.count(".toast{") == 2
+    assert SRC.count(".toast{") == 3
     assert ".toast{position:fixed;left:50%;top:18px;bottom:auto" in SRC
     assert ";bottom:84px" not in SRC.split(".toast{",1)[1].split("}",1)[0]
-    assert "body.mobile .toast{max-width:min(402px" in SRC
+    assert "body.mobile .toast{max-width:min(var(--win-sm),calc(100vw - 32px))}" in SRC
     # 点穿保留：pointer-events:none，JS 不得改回 auto
     assert "pointer-events:none;transition:opacity" in SRC
     assert 'el.style.pointerEvents="auto"' not in SRC

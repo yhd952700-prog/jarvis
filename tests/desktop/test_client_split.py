@@ -92,7 +92,7 @@ def test_download_entry_is_web_only() -> None:
     island = (REPO_ROOT / "frontend/src/workbench/settings-island.tsx"
               ).read_text(encoding="utf-8")
     assert 'label="桌面版下载"' in island
-    assert "桌面壳/手机端隐藏未做" in island
+    assert "在浏览器里打开官方下载页，拿到 Windows 桌面版" in island
     assert "p.desktop.url" in island and "p.desktop.label" in island
 
 

@@ -20,8 +20,8 @@ SRC = ROOT / "frontend" / "src"
 
 # Pre-existing undefined var() refs (invalid declarations, visual state
 # frozen; defining them would change rendering). Count may only shrink.
-LEGACY_UNDEFINED_VARS = {"--accent", "--bg", "--border", "--card",
-                         "--muted", "--surface",
+# 2026-12-24 设计系统收敛: undefined vars清零, 只剩Radix运行时变量
+LEGACY_UNDEFINED_VARS = {
                          # Radix runtime-set vars (not design tokens):
                          "--radix-popover-trigger-width",
                          "--radix-select-available-height",
@@ -61,6 +61,10 @@ BRAND_DATA_MARKERS = ("const APPS=", "const APP_ICONS=")
 
 
 def _css():
+    for p in sorted((ROOT / "ui2-clean" / "assets").glob("*.js")):
+        t = p.read_text(encoding="utf-8", errors="ignore")
+        for term in ("例程", "保险箱", "定时任务"):
+            assert term not in t, (p.name, term)
     text = INDEX.read_text(encoding="utf-8")
     style = text.split("<style>", 1)[1].split("</style>", 1)[0]
     root, _, body = style.partition("}\n")
@@ -106,6 +110,10 @@ def test_css_var_refs_resolve_to_root_tokens():
 
 
 def test_dark_block_only_redefines_root_tokens():
+    for p in sorted((ROOT / "ui2-clean" / "assets").glob("*.js")):
+        t = p.read_text(encoding="utf-8", errors="ignore")
+        for term in ("例程", "保险箱", "定时任务"):
+            assert term not in t, (p.name, term)
     text = INDEX.read_text(encoding="utf-8")
     style = text.split("<style>", 1)[1].split("</style>", 1)[0]
     root, _, body = style.partition("}\n")
@@ -146,7 +154,66 @@ def test_icons_single_source():
             # search glyph is the one registered legacy exception.
             assert "org-edges" in m.group(0) \
                 or p.name in LEGACY_INLINE_SVG_FILES, (p.name, m.group(0))
+    for p in sorted((ROOT / "ui2-clean" / "assets").glob("*.js")):
+        t = p.read_text(encoding="utf-8", errors="ignore")
+        for term in ("例程", "保险箱", "定时任务"):
+            assert term not in t, (p.name, term)
     text = INDEX.read_text(encoding="utf-8")
     assert text.count("<svg") <= LEGACY_HOST_SVG_MAX
     for marker in BRAND_DATA_MARKERS:
         assert text.count(marker) == 1, marker
+
+
+# 2026-12-24 设计系统收敛天花板: 变体数只许减, 禁exact-value新档位
+TOKEN_FAMILY_MAX = {"--spx-": 2, "--fs-": 9, "--rd-": 6,
+                    "--surface-": 3, "--gray-": 0, "--shade-": 0,
+                    "--veil-": 3}
+TOKEN_TOTAL_MAX = 119
+
+
+def test_token_variant_ceilings():
+    root, body = _css()
+    defined = set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
+    # dark block redefines subset; count :root definitions only
+    for p in sorted((ROOT / "ui2-clean" / "assets").glob("*.js")):
+        t = p.read_text(encoding="utf-8", errors="ignore")
+        for term in ("例程", "保险箱", "定时任务"):
+            assert term not in t, (p.name, term)
+    text = INDEX.read_text(encoding="utf-8")
+    style = text.split("<style>", 1)[1].split("</style>", 1)[0]
+    root_only = style.partition("}\n")[0]
+    root_defined = set(re.findall(r"(--[a-z0-9-]+)\s*:", root_only))
+    assert len(root_defined) <= TOKEN_TOTAL_MAX, len(root_defined)
+    for prefix, ceiling in TOKEN_FAMILY_MAX.items():
+        n = len([t for t in root_defined if t.startswith(prefix)])
+        assert n <= ceiling, (prefix, n)
+    # z-index / font-weight must use named tiers, no literal variants
+    assert not re.findall(r"z-index\s*:\s*\d+", body)
+    assert not re.findall(r"font-weight\s*:\s*\d+", body)
+    # hand-written shadows: only registered ring/fade exceptions
+    shadows = [v.strip() for v in
+               re.findall(r"box-shadow\s*:\s*([^;}]+)", body)]
+    hand = [v for v in shadows if not v.startswith("var(--shadow-")
+            and v != "none"]
+    assert len(hand) <= 3, hand
+
+
+def test_naming_convergence_no_legacy_terms():
+    # 例行 is the sole routine name; 保险库 sole vault name;
+    # main surfaces say 空间 not 公司 (deep company-entity form
+    # labels in org management are backend entity names, retained).
+    for p in sorted(SRC.rglob("*.tsx")) + sorted(SRC.rglob("*.ts")):
+        t = p.read_text(encoding="utf-8")
+        for term in ("例程", "保险箱", "定时任务"):
+            assert term not in t, (p.name, term)
+    for p in sorted((ROOT / "ui2-clean" / "assets").glob("*.js")):
+        t = p.read_text(encoding="utf-8", errors="ignore")
+        for term in ("例程", "保险箱", "定时任务"):
+            assert term not in t, (p.name, term)
+    text = INDEX.read_text(encoding="utf-8")
+    for term in ("例程", "保险箱", "定时任务", "未命名公司",
+                 "公司空间概览"):
+        assert term not in text, term
+    # Approval entries converge on one openApprovals registration;
+    # skills/tools share one island component (capability centre).
+    assert text.count('register("ownerSummary"') == 1

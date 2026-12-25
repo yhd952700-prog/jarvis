@@ -77,7 +77,7 @@ def test_plugin_card_shows_counts_and_failures():
 
 
 def test_plugin_card_honest_when_not_connected_or_failed():
-    assert "原型模式未连接后端，连接后展开这里查看插件启动状态真值" in INDEX
+    assert "还没连接后端，连接后展开这里查看插件启动状态。" in INDEX
     assert "插件启动状态读取失败" in INDEX
     assert "后端这次没有提供插件启动状态" in INDEX
     # 激活中明示核心可用 + 自动刷新到终态

@@ -59,7 +59,7 @@ def test_index_binding_ui_wired_single_seam():
     assert _code.count("/v1/") == 1
     assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in _code
     # 原型明示未连接 + 绑定控件禁用，不冒充可绑定
-    assert "原型模式未连接，绑定选择与按钮已禁用" in SURFACE
+    assert "还没连接后端，绑定先禁用" in SURFACE
     # 下拉 value 是不可变 ID，不是员工名
     # 第四批片A：候选结构化快照，value 仍不可变 ID（island 渲染）
     assert "candidates:cands.map" in SURFACE and "bindSel" in SURFACE

@@ -7790,8 +7790,8 @@ function zh({ lines: e, emptyText: t, height: n }) {
       className: "set-btn",
       "aria-pressed": i === v,
       style: i === v ? {
-        borderColor: "var(--accent)",
-        color: "var(--accent)",
+        borderColor: "var(--amber)",
+        color: "var(--amber)",
         fontWeight: 700
       } : void 0,
       onClick: () => s(v),
@@ -7828,8 +7828,8 @@ function zh({ lines: e, emptyText: t, height: n }) {
           className: "set-btn",
           "aria-pressed": o,
           style: o ? {
-            borderColor: "var(--accent)",
-            color: "var(--accent)",
+            borderColor: "var(--amber)",
+            color: "var(--amber)",
             fontWeight: 700
           } : void 0,
           onClick: () => u(!o),
@@ -7853,7 +7853,7 @@ function zh({ lines: e, emptyText: t, height: n }) {
         style: {
           height: n || 320,
           overflow: "auto",
-          border: "1px solid var(--border)",
+          border: "1px solid var(--line)",
           borderRadius: 10,
           background: "#101418",
           color: "#d6deeb",

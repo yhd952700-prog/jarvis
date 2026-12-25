@@ -28,7 +28,7 @@ def test_dark_theme_optional_default_light():
 
 
 def test_english_i18n_i18next_sole_core():
-    assert PKG["dependencies"]["i18next"] == "23.16.8"
+    assert PKG["dependencies"]["i18next"] == "26.3.4"
     assert 'from "i18next"' in I18N
     assert "initI18n()" in ENTRY
     assert 'onPref("jarvis-lang"' in SETTINGS

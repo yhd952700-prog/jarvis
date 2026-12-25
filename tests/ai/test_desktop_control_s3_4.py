@@ -175,29 +175,33 @@ def test_approval_flow_uses_workflow_store_and_runtime(tmp_path):
     sess = svc.start_session(bot_key="brief-bot", actor="owner", owner_account_id="owner", space_id="space-test", company_id="co-test")
     sid = sess["session_id"]
 
+    # Observe first: the click carries the observation token.
+    shot = svc.execute(sid, "screenshot")["result"]["detail"]
+    click = {"x": 5, "y": 6, "expected_observation": {
+        "epoch": shot["observation_epoch"], "sha256": shot["sha256"]}}
     # Approval-required action: NOT executed, one canonical record created.
-    out = svc.execute(sid, "mouse_click", {"x": 5, "y": 6})
+    out = svc.execute(sid, "mouse_click", click)
     assert out["status"] == "pending_approval"
     approval_id = out["approval_id"]
     record = store.get_approval(approval_id)
     assert record["kind"] == "desktop_control" and record["ref_id"] == sid
     assert record["status"] == "pending"
-    assert svc.audit(sid) == []  # nothing ran yet
+    assert [a["kind"] for a in svc.audit(sid)] == ["screenshot"]
 
     # Unapproved id cannot execute.
     with pytest.raises(BlockedError):
-        svc.execute(sid, "mouse_click", {"x": 5, "y": 6}, approval_id=approval_id)
+        svc.execute(sid, "mouse_click", click, approval_id=approval_id)
 
     # Decision ONLY through the canonical runtime entry point.
     runtime.apply_approval_decision(approval_id, decision="approved",
                                     decided_by="owner", comment="ok")
     assert store.get_approval(approval_id)["status"] == "approved"
 
-    out = svc.execute(sid, "mouse_click", {"x": 5, "y": 6}, approval_id=approval_id)
+    out = svc.execute(sid, "mouse_click", click, approval_id=approval_id)
     assert out["status"] == "executed"
     # One-shot: the same approval id cannot execute twice.
     with pytest.raises(BlockedError):
-        svc.execute(sid, "mouse_click", {"x": 5, "y": 6}, approval_id=approval_id)
+        svc.execute(sid, "mouse_click", click, approval_id=approval_id)
     svc.close_session(sid)
 
 
@@ -223,6 +227,9 @@ def test_no_workflow_store_approval_kind_fails_closed(tmp_path):
     # Force the no-store path deterministically: stub the lazy loader.
     svc._store = lambda: None  # type: ignore[method-assign]
     sess = svc.start_session(bot_key="brief-bot", actor="owner", space_id="space-test", company_id="co-test")
+    shot = svc.execute(sess["session_id"], "screenshot")["result"]["detail"]
+    click = {"x": 1, "y": 1, "expected_observation": {
+        "epoch": shot["observation_epoch"], "sha256": shot["sha256"]}}
     with pytest.raises(BlockedError):
-        svc.execute(sess["session_id"], "mouse_click", {"x": 1, "y": 1})
+        svc.execute(sess["session_id"], "mouse_click", click)
     svc.close_session(sess["session_id"])

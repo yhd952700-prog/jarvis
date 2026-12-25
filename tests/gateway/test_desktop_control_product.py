@@ -93,8 +93,13 @@ def test_gateway_approval_lands_in_existing_approvals_face(client):
     sid = c.post("/v1/desktop-control/sessions",
                  json={"bot_key": "brief-bot", "space_id": "space-test",
                        "company_id": "co-test"}).json()["session"]["session_id"]
+    shot = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
+                  json={"kind": "screenshot", "params": {}})
+    detail = shot.json()["result"]["detail"]
+    click = {"x": 2, "y": 3, "expected_observation": {
+        "epoch": detail["observation_epoch"], "sha256": detail["sha256"]}}
     out = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
-                 json={"kind": "mouse_click", "params": {"x": 2, "y": 3}})
+                 json={"kind": "mouse_click", "params": click})
     assert out.status_code == 200 and out.json()["status"] == "pending_approval"
     approval_id = out.json()["approval_id"]
     # The pending item is visible in the EXISTING approvals face.
@@ -105,11 +110,11 @@ def test_gateway_approval_lands_in_existing_approvals_face(client):
     assert decided.status_code == 200, decided.text
     # Now the action executes exactly once via the desktop face.
     done = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
-                  json={"kind": "mouse_click", "params": {"x": 2, "y": 3},
+                  json={"kind": "mouse_click", "params": click,
                         "approval_id": approval_id})
     assert done.status_code == 200 and done.json()["status"] == "executed"
     again = c.post(f"/v1/desktop-control/sessions/{sid}/actions",
-                   json={"kind": "mouse_click", "params": {"x": 2, "y": 3},
+                   json={"kind": "mouse_click", "params": click,
                          "approval_id": approval_id})
     assert again.status_code == 403  # consumed: fail-closed
 

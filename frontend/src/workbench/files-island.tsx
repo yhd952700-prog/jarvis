@@ -667,16 +667,25 @@ export function FilesIslandView({
       <div className="bc-sec-head"><h4>成果</h4></div>
       <VerificationLine snap={snap.verification} />
       {!snap.live ? (
-        <div className="bc-note">未连接后端，成果连接后显示。</div>
+        <EmptyState className="bc-note" title="未连接后端"
+          text="成果连接后显示在这里，不显示假成果。" />
       ) : snap.loading && artifacts.length === 0 ? (
         <LoadingSkeleton label="正在读取成果…" rows={2} className="bc-note" />
       ) : artifacts.length === 0 ? (
-        <EmptyState className="bc-note"
-          text="还没有成果。任务产出的文件会沉淀在这里。" />
+        <EmptyState className="bc-note" title="还没有成果"
+          text="任务产出的文件会沉淀在这里，点成果名可查看。" />
       ) : (
         artifacts.map((a, i) => (
           <div className="bc-item" key={a.name + "|" + a.path + "|" + a.url + "|" + i}>
-            <b>{a.name}</b>
+            {a.url || a.path ? (
+              <button type="button" className="work-task-open"
+                title="查看成果"
+                aria-label={"查看成果「" + a.name + "」"}
+                onClick={() => (a.url ? bridge.onOpen(a) : bridge.onView(a))}>
+                <span>{a.name}</span>
+                <span aria-hidden="true">›</span>
+              </button>
+            ) : <b>{a.name}</b>}
             <small>
               {KIND_LABEL[a.kind]}
               {bridge.formatBytes(a.size) ? " · " + bridge.formatBytes(a.size) : ""}

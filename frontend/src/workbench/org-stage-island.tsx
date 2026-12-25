@@ -572,7 +572,7 @@ export function CompanyView({ snap, bridge }:
   return (
     <div className="sp-wrap">
       <button type="button" className="chip" onClick={() => bridge.onBack()}>‹ 返回</button>
-      <h2 style={{ margin: "var(--sp-3) 0 var(--spx-2)" }}>▦ {snap.name}</h2>
+      <h2 className="sp-title">{snap.name}</h2>
       <p className="sub">空间 · Bot 在这里干活，部门分组、状态可见。
         {snap.live
           ? "成员归属与状态为真实后端数据；任务/动态/成果/空间聊天仍为本机数据。"
@@ -580,6 +580,9 @@ export function CompanyView({ snap, bridge }:
       <StageView snap={snap} bridge={bridge} />
       <div className="sp-grid">
         <div className="sp-card"><h3>部门与成员状态</h3>
+          {!snap.groups.length && (
+            <p style={muted}>这个空间还没有部门成员。创建员工并归到这个空间后，部门与状态会出现在这里。</p>
+          )}
           {snap.groups.map((g) => (
             <React.Fragment key={g.dept}>
               <div className="sp-dept">{g.dept}</div>
@@ -1035,8 +1038,8 @@ export const ORG_ACTIONS: OrgAction[] = [
  {"id": "patchWorkbenchGroup", "label": "改员工分组", "group": "群聊与分组", "fields": [{"k": "groupId", "label": "分组 ID", "req": true}, {"k": "body.name", "label": "新名"}, {"k": "body.folded", "label": "折叠", "type": "boolselect"}]},
  {"id": "reorderWorkbenchGroups", "label": "分组排序", "group": "群聊与分组", "fields": [{"k": "body.ids", "label": "分组 ID 顺序（逗号分隔）", "type": "list", "req": true}]},
  {"id": "deleteWorkbenchGroup", "label": "删除员工分组", "group": "群聊与分组", "fields": [{"k": "groupId", "label": "分组 ID", "req": true}], "confirm": "确认删除该员工分组？"},
- {"id": "getJarvisRoutines", "label": "贾维斯例程", "group": "群聊与分组"},
- {"id": "saveJarvisRoutines", "label": "保存贾维斯例程", "group": "群聊与分组", "fields": [{"k": "body.routines", "label": "例程（逗号分隔）", "type": "list"}]},
+ {"id": "getJarvisRoutines", "label": "贾维斯例行", "group": "群聊与分组"},
+ {"id": "saveJarvisRoutines", "label": "保存贾维斯例行", "group": "群聊与分组", "fields": [{"k": "body.routines", "label": "例行（逗号分隔）", "type": "list"}]},
  {"id": "migrateWorkbenchSnapshot", "label": "导入工作台快照", "group": "群聊与分组", "fields": [{"k": "body", "label": "快照 JSON（bots/groups/group_chats）", "type": "json", "req": true}], "confirm": "确认导入工作台快照？将按快照写入员工、分组与群聊。"},
 ];
 

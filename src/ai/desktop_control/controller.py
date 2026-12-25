@@ -5,6 +5,12 @@ Guarantees (each covered by tests):
 - Pause semantics: pause() stops further actions; NEVER auto-resumes (no timers/retries); resume() is explicit only.
 - Verify-after-step: every important step reads back state (cursor pos / screenshot hash / page url+title /
   element state); mismatch -> VerificationFailedError and the controller pauses itself (fail-closed stop).
+- Verify-before-click (NOCA gate): a coordinate mouse_click must carry the
+  observation token issued by capture_screenshot (epoch + sha256). Immediately
+  before clicking the screen is re-observed and compared: missing / superseded
+  / expired / forged token, a changed screen, or an expected_element that has
+  moved or disappeared all fail closed WITHOUT clicking. One observation
+  authorises exactly one click; other mutating actions invalidate it.
 - Approval & audit: actions pass an approval gate aligned with host_command's approval/allowlist facility
   (inject `approver(kind, params)->bool` and/or `allowed_kinds`; default for APPROVAL_REQUIRED_KINDS with no
   approver is DENY). Every action + verification outcome is appended to the audit log (and optional sink).
@@ -23,6 +29,11 @@ from .models import (RECORD_KINDS, ActionResult, AuditEntry, BlockedError,
                      DesktopPausedError, LockBusyError,
                      VerificationFailedError, make_record_event)
 
+#: How long a screenshot observation may authorise a coordinate click.
+#: Bounds the approval wait too: an older token must be re-observed and
+#: re-approved, never clicked on a stale picture of the screen.
+CLICK_OBSERVATION_TTL_SECONDS = 120.0
+
 
 class DesktopController:
     def __init__(self, desktop: Optional[DesktopBackend] = None,
@@ -31,7 +42,8 @@ class DesktopController:
                  allowed_kinds: Optional[set] = None,
                  record_hook: Optional[Callable[[Dict[str, Any]], None]] = None,
                  audit_sink: Optional[Callable[[AuditEntry], None]] = None,
-                 cross_lock=None):
+                 cross_lock=None,
+                 clock: Callable[[], float] = time.monotonic):
         # 平台 seam 契约（backend.py 的 Protocol）在此真接线：注入的后端
         # 必须实现协议全集，不合契约当场拒绝，不许鸭子类型蒙混。
         if desktop is not None and not isinstance(desktop, DesktopBackend):
@@ -47,6 +59,11 @@ class DesktopController:
         self._holder: Optional[str] = None
         self._paused = False
         self._pause_reason = ""
+        self._clock = clock
+        # Latest issued click observation {epoch, sha256, issued_at};
+        # only this epoch may authorise a coordinate click.
+        self._observation_epoch = 0
+        self._observation: Optional[Dict[str, Any]] = None
 
     # ---- serialisation ----
     @contextmanager
@@ -164,12 +181,105 @@ class DesktopController:
     def capture_screenshot(self) -> ActionResult:
         self._gate("wait", {})  # screenshot is read-only; gated only by pause
         data = self._desktop.screenshot()
+        digest = hashlib.sha256(data).hexdigest()
+        self._observation_epoch += 1
+        self._observation = {"epoch": self._observation_epoch,
+                             "sha256": digest,
+                             "issued_at": self._clock()}
         # 371 retest: a screenshot used to return ActionResult(kind="wait")
         # without logging anything, so the session audit trail had no
-        # record of the read. Log it as its own kind via _done.
+        # record of the read. Log it as its own kind via _done. The
+        # returned epoch+sha256 is the observation token a later
+        # mouse_click must present (verify-before-click).
         return self._done("screenshot", {},
-                          {"sha256": hashlib.sha256(data).hexdigest(),
-                           "bytes": len(data)})
+                          {"sha256": digest, "bytes": len(data),
+                           "observation_epoch": self._observation_epoch,
+                           "observation_ttl_seconds":
+                               CLICK_OBSERVATION_TTL_SECONDS})
+
+    def _invalidate_observation(self) -> None:
+        self._observation = None
+
+    def _verify_click_observation(self, p, expected_observation,
+                                  expected_element, x, y) -> str:
+        """Re-observe and compare before a coordinate click.
+
+        Returns the pre-click screenshot hash. Any doubt raises without
+        clicking: missing token -> BlockedError; stale/superseded/
+        expired/forged token, changed screen, or a moved/disappeared
+        expected element -> VerificationFailedError + self-pause.
+        """
+        if not isinstance(expected_observation, dict) or \
+                not expected_observation.get("sha256"):
+            self._log("mouse_click", p, False, False,
+                      "observation_required")
+            raise BlockedError(
+                "observation_required",
+                "coordinate click requires the observation token from "
+                "capture_screenshot (epoch + sha256); observe first")
+        issued = self._observation
+        if issued is None or \
+                expected_observation.get("epoch") != issued["epoch"] or \
+                expected_observation.get("sha256") != issued["sha256"]:
+            self._fail_verify(
+                "mouse_click", p,
+                "stale_observation: token is not the latest issued "
+                "observation (superseded, consumed, or forged)")
+        if self._clock() - issued["issued_at"] > \
+                CLICK_OBSERVATION_TTL_SECONDS:
+            self._fail_verify(
+                "mouse_click", p,
+                "stale_observation: observation expired; re-observe "
+                "and re-approve before clicking")
+        before = hashlib.sha256(self._desktop.screenshot()).hexdigest()
+        if before != issued["sha256"]:
+            self._fail_verify(
+                "mouse_click", p,
+                "screen_changed_since_observation: re-observed screen "
+                "differs from the observed screen; not clicking")
+        if expected_element is not None:
+            self._verify_expected_element(p, expected_element, x, y)
+        return before
+
+    def _verify_expected_element(self, p, expected_element, x, y) -> None:
+        """The named element must still cover the click point NOW."""
+        reader = getattr(self._desktop, "read_foreground_elements", None)
+        payload = reader() if callable(reader) else None
+        if not isinstance(payload, dict) or not payload.get("supported"):
+            self._fail_verify(
+                "mouse_click", p,
+                "expected_element_unverifiable: backend cannot "
+                "re-observe foreground elements; not clicking")
+        wanted = {k: expected_element.get(k) for k in
+                  ("automation_id", "control_type", "index")
+                  if isinstance(expected_element, dict)
+                  and expected_element.get(k) not in (None, "")}
+        if not wanted:
+            self._fail_verify(
+                "mouse_click", p,
+                "expected_element_unverifiable: no element identity given")
+        for element in payload.get("elements") or []:
+            if not isinstance(element, dict) or element.get("offscreen"):
+                continue
+            if any(element.get(k) != v for k, v in wanted.items()):
+                continue
+            bounds = element.get("bounds") or {}
+            try:
+                inside = (int(bounds["left"]) <= int(x) < int(bounds["right"])
+                          and int(bounds["top"]) <= int(y)
+                          < int(bounds["bottom"]))
+            except (KeyError, TypeError, ValueError):
+                inside = False
+            if inside:
+                return
+            self._fail_verify(
+                "mouse_click", p,
+                "expected_element_moved: element no longer covers "
+                "the click point; not clicking")
+        self._fail_verify(
+            "mouse_click", p,
+            "expected_element_disappeared: element not in the "
+            "re-observed foreground; not clicking")
 
     def mouse_move(self, x, y):
         p = {"x": int(x), "y": int(y)}
@@ -179,31 +289,45 @@ class DesktopController:
             self._fail_verify("mouse_move", p, f"cursor at {self._desktop.mouse_position()} != {(x, y)}")
         return self._done("mouse_move", p)
 
-    def mouse_click(self, x, y, button="left"):
+    def mouse_click(self, x, y, button="left", expected_observation=None,
+                    expected_element=None):
         p = {"x": int(x), "y": int(y), "button": button}
+        if isinstance(expected_observation, dict):
+            p["observation_epoch"] = expected_observation.get("epoch")
         self._gate("mouse_click", p)
-        before = hashlib.sha256(self._desktop.screenshot()).hexdigest()
+        before = self._verify_click_observation(
+            p, expected_observation, expected_element, x, y)
+        # One observation authorises exactly one click, whatever happens
+        # next: consume it before the click lands.
+        epoch = self._observation["epoch"] if self._observation else None
+        self._invalidate_observation()
         self._desktop.mouse_click(x, y, button)
         if tuple(self._desktop.mouse_position()) != (int(x), int(y)):
             self._fail_verify("mouse_click", p, "cursor position mismatch after click")
         after = hashlib.sha256(self._desktop.screenshot()).hexdigest()
-        return self._done("mouse_click", p, {"screenshot_before": before, "screenshot_after": after})
+        return self._done("mouse_click", p,
+                          {"screenshot_before": before,
+                           "screenshot_after": after,
+                           "observation_epoch": epoch})
 
     def mouse_scroll(self, dx, dy):
         p = {"dx": int(dx), "dy": int(dy)}
         self._gate("scroll", p)
+        self._invalidate_observation()
         self._desktop.mouse_scroll(dx, dy)
         return self._done("scroll", p)
 
     def key_press(self, keys):
         p = {"keys": list(keys)}
         self._gate("key_press", p)
+        self._invalidate_observation()
         self._desktop.key_press(list(keys))
         return self._done("key_press", p)
 
     def key_text(self, text):
         p = {"text": text}
         self._gate("key_text", p)
+        self._invalidate_observation()
         self._desktop.key_text(text)
         return self._done("key_text", p)
 
@@ -217,6 +341,7 @@ class DesktopController:
     def browser_navigate(self, url):
         p = {"url": url}
         self._gate("browser_navigate", p)
+        self._invalidate_observation()
         try:
             guard.check_url(url)
         except BlockedError as e:
@@ -238,6 +363,7 @@ class DesktopController:
     def browser_click(self, selector):
         p = {"selector": selector}
         self._gate("browser_click", p)
+        self._invalidate_observation()
         self._browser.click(selector)
         st = self._browser.state()
         el = (st.get("elements") or {}).get(selector)
@@ -248,6 +374,7 @@ class DesktopController:
     def browser_type(self, selector, text):
         p = {"selector": selector, "text": text}
         self._gate("browser_type", p)
+        self._invalidate_observation()
         self._browser.type_text(selector, text)
         st = self._browser.state()
         el = (st.get("elements") or {}).get(selector)

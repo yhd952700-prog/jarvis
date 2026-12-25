@@ -13389,8 +13389,14 @@ class SidecarSupervisor:
                     # the superseding actor's
                     # ownership, never a reason to
                     # keep this monitor reaping
-                    # beside it. BaseException
-                    # propagates.
+                    # beside it. Held-candidate
+                    # confirm (285B): this gate
+                    # holds no candidate (child
+                    # None, survivors empty), so
+                    # no held candidate exists to
+                    # re-judge and every confirm
+                    # candidate is judged below.
+                    # BaseException propagates.
                     with self._lock:
                         if generation != self._generation:
                             return
@@ -13454,6 +13460,10 @@ class SidecarSupervisor:
                         # of killing the monitor that owns it.
                         if emergency:
                             return
+                        held_sets = {
+                            id(c): frozenset(
+                                self._descendant_snapshot(c.proc))
+                            for c in survivors if c is not None}
                         if not self._any_survivor_standing(
                                 survivors):
                             # Clean-candidate confirm
@@ -13509,15 +13519,39 @@ class SidecarSupervisor:
                             # superseding actor's
                             # ownership, never a reason
                             # to keep this monitor
-                            # reaping beside it. Held
-                            # candidates cannot revive
-                            # between the reads: a dead
-                            # candidate's tree cannot
-                            # spawn, and its pump
-                            # handles were fixed before
-                            # it could stand in the
-                            # registry. BaseException
-                            # propagates.
+                            # reaping beside it.
+                            # Held-candidate confirm (285B):
+                            # 263B-284B held-confirmed the other
+                            # gates, but this second read judged
+                            # only the candidates it alone
+                            # showed: a held candidate was
+                            # excluded by the held set, on the
+                            # premise a dead candidate cannot
+                            # revive. A dead candidate's tree
+                            # cannot spawn, yet descendant
+                            # capture registration runs
+                            # concurrently on its own lock, so
+                            # a live setsid descendant could
+                            # register in a held dead
+                            # candidate's captured set after
+                            # the first verdict and before the
+                            # clean answer landed; the confirm
+                            # read excluded that candidate as
+                            # held and the descendant stood
+                            # alive with no reap owner (the
+                            # 263B-284B held shape). The confirm
+                            # verdict therefore also judges held
+                            # candidates whose captured set
+                            # gained entries since the
+                            # pre-verdict snapshot (an unchanged
+                            # held tree was just measured), on
+                            # the same terms: a proven live
+                            # late descendant keeps this monitor
+                            # owning it, a failed confirm
+                            # verdict is doubt on the 176B
+                            # terms, and a dead or reused-pid
+                            # late entry doubts nothing.
+                            # BaseException propagates.
                             with self._lock:
                                 if (generation
                                         != self._generation
@@ -13529,12 +13563,22 @@ class SidecarSupervisor:
                                     return
                                 confirm = list(
                                     self._survivors)
-                            held = {
-                                id(c) for c in survivors}
-                            if not self \
-                                    ._any_survivor_standing(
-                                        c for c in confirm
-                                        if id(c) not in held):
+                            judged: list = []
+                            seen: set[int] = set()
+                            for candidate in confirm:
+                                if candidate is None \
+                                        or id(candidate) in seen:
+                                    continue
+                                seen.add(id(candidate))
+                                if id(candidate) in held_sets \
+                                        and frozenset(
+                                            self._descendant_snapshot(
+                                                candidate.proc)) \
+                                        == held_sets[id(candidate)]:
+                                    continue
+                                judged.append(candidate)
+                            if not self._any_survivor_standing(
+                                    judged):
                                 return
                         # Orphan-only FAILED (121B): the orphan
                         # beside the serving child was this
@@ -13560,6 +13604,11 @@ class SidecarSupervisor:
                             + self._orphan_reap_interval_s)
                         self._reap_orphans(generation)
                         continue
+                    held_sets = {
+                        id(c): frozenset(
+                            self._descendant_snapshot(c.proc))
+                        for c in (child, *survivors)
+                        if c is not None}
                     if not self._survivors_all_dead(child):
                         if now < next_reap:
                             self._stop_event.wait(0.05)
@@ -13630,14 +13679,39 @@ class SidecarSupervisor:
                         # meanwhile is the superseding
                         # actor's ownership, never a
                         # reason to keep this monitor
-                        # reaping beside it. Held
-                        # candidates cannot revive
-                        # between the reads: a dead
-                        # candidate's tree cannot spawn,
-                        # and its pump handles were fixed
-                        # before it could stand in the
-                        # registry. BaseException
-                        # propagates.
+                        # reaping beside it.
+                        # Held-candidate confirm (285B):
+                        # 263B-284B held-confirmed the other
+                        # gates, but this second read judged
+                        # only the candidates it alone
+                        # showed: a held candidate was
+                        # excluded by the held set, on the
+                        # premise a dead candidate cannot
+                        # revive. A dead candidate's tree
+                        # cannot spawn, yet descendant
+                        # capture registration runs
+                        # concurrently on its own lock, so
+                        # a live setsid descendant could
+                        # register in a held dead
+                        # candidate's captured set after
+                        # the first verdict and before the
+                        # clean answer landed; the confirm
+                        # read excluded that candidate as
+                        # held and the descendant stood
+                        # alive with no reap owner (the
+                        # 263B-284B held shape). The confirm
+                        # verdict therefore also judges held
+                        # candidates whose captured set
+                        # gained entries since the
+                        # pre-verdict snapshot (an unchanged
+                        # held tree was just measured), on
+                        # the same terms: a proven live
+                        # late descendant keeps this monitor
+                        # owning it, a failed confirm
+                        # verdict is doubt on the 176B
+                        # terms, and a dead or reused-pid
+                        # late entry doubts nothing.
+                        # BaseException propagates.
                         with self._lock:
                             if (generation
                                     != self._generation
@@ -13650,18 +13724,24 @@ class SidecarSupervisor:
                             confirm = [
                                 self._child,
                                 *self._survivors]
-                        held = {
-                            id(c) for c in
-                            (child, *survivors)
-                            if c is not None}
-                        confirm_only = [
-                            c for c in confirm
-                            if c is not None
-                            and id(c) not in held]
+                        judged: list = []
+                        seen: set[int] = set()
+                        for candidate in confirm:
+                            if candidate is None \
+                                    or id(candidate) in seen:
+                                continue
+                            seen.add(id(candidate))
+                            if id(candidate) in held_sets \
+                                    and frozenset(
+                                        self._descendant_snapshot(
+                                            candidate.proc)) \
+                                    == held_sets[id(candidate)]:
+                                continue
+                            judged.append(candidate)
                         if self._any_survivor_standing(
-                                confirm_only) or (
+                                judged) or (
                                 self._pump_threads_alive(
-                                    confirm_only)):
+                                    judged)):
                             self._stop_event.wait(0.05)
                             continue
                         # Landing-lock re-check (227B):
@@ -13693,7 +13773,7 @@ class SidecarSupervisor:
                         # nothing, so the landing still
                         # lands once the tree is truly
                         # dead.
-                        known = held | {
+                        known = set(held_sets) | {
                             id(c) for c in confirm
                             if c is not None}
                         with self._lock:
@@ -13798,12 +13878,37 @@ class SidecarSupervisor:
                     # refuses to clear over a
                     # survivor registered during
                     # the confirm verdict itself.
-                    # Held candidates cannot revive
-                    # between the reads: a dead
-                    # candidate's tree cannot
-                    # spawn, and its pump handles
-                    # were fixed before it could
-                    # stand in the registry.
+                    # Held-candidate confirm (285B):
+                    # 263B-284B held-confirmed the other
+                    # gates, but this second read judged
+                    # only the candidates it alone
+                    # showed: a held candidate was
+                    # excluded by the held set, on the
+                    # premise a dead candidate cannot
+                    # revive. A dead candidate's tree
+                    # cannot spawn, yet descendant
+                    # capture registration runs
+                    # concurrently on its own lock, so
+                    # a live setsid descendant could
+                    # register in a held dead
+                    # candidate's captured set after
+                    # the first verdict and before the
+                    # clean answer landed; the confirm
+                    # read excluded that candidate as
+                    # held and the descendant stood
+                    # alive with no reap owner (the
+                    # 263B-284B held shape). The confirm
+                    # verdict therefore also judges held
+                    # candidates whose captured set
+                    # gained entries since the
+                    # pre-verdict snapshot (an unchanged
+                    # held tree was just measured), on
+                    # the same terms: a proven live
+                    # late descendant keeps this monitor
+                    # owning it, a failed confirm
+                    # verdict is doubt on the 176B
+                    # terms, and a dead or reused-pid
+                    # late entry doubts nothing.
                     # BaseException propagates.
                     with self._lock:
                         if generation != self._generation:
@@ -13821,24 +13926,30 @@ class SidecarSupervisor:
                     if fenced:
                         self._stop_event.wait(0.05)
                         continue
-                    held = {
-                        id(c) for c in
-                        (child, *survivors)
-                        if c is not None}
-                    confirm_only = [
-                        c for c in confirm
-                        if c is not None
-                        and id(c) not in held]
+                    judged: list = []
+                    seen: set[int] = set()
+                    for candidate in confirm:
+                        if candidate is None \
+                                or id(candidate) in seen:
+                            continue
+                        seen.add(id(candidate))
+                        if id(candidate) in held_sets \
+                                and frozenset(
+                                    self._descendant_snapshot(
+                                        candidate.proc)) \
+                                == held_sets[id(candidate)]:
+                            continue
+                        judged.append(candidate)
                     if self._any_survivor_standing(
-                            confirm_only) or (
+                            judged) or (
                             self._pump_threads_alive(
-                                confirm_only)):
+                                judged)):
                         self._stop_event.wait(0.05)
                         continue
                     if self._global_estop_active():
                         self._stop_event.wait(0.05)
                         continue
-                    known = held | {
+                    known = set(held_sets) | {
                         id(c) for c in confirm
                         if c is not None}
                     with self._lock:
@@ -13915,6 +14026,10 @@ class SidecarSupervisor:
                     # cleanup reaper owning the orphan
                     # instead of killing it over the
                     # STOPPED truth.
+                    held_sets = {
+                        id(c): frozenset(
+                            self._descendant_snapshot(c.proc))
+                        for c in survivors if c is not None}
                     if self._any_survivor_standing(
                             survivors) or (
                             self._pump_threads_alive(
@@ -13959,12 +14074,38 @@ class SidecarSupervisor:
                     # moved meanwhile is the
                     # superseding actor's ownership,
                     # never a reason to keep this
-                    # monitor reaping beside it. Held
-                    # candidates cannot revive between
-                    # the reads: a dead candidate's
-                    # tree cannot spawn, and its pump
-                    # handles were fixed before it
-                    # could stand in the registry.
+                    # monitor reaping beside it.
+                    # Held-candidate confirm (285B):
+                    # 263B-284B held-confirmed the other
+                    # gates, but this second read judged
+                    # only the candidates it alone
+                    # showed: a held candidate was
+                    # excluded by the held set, on the
+                    # premise a dead candidate cannot
+                    # revive. A dead candidate's tree
+                    # cannot spawn, yet descendant
+                    # capture registration runs
+                    # concurrently on its own lock, so
+                    # a live setsid descendant could
+                    # register in a held dead
+                    # candidate's captured set after
+                    # the first verdict and before the
+                    # clean answer landed; the confirm
+                    # read excluded that candidate as
+                    # held and the descendant stood
+                    # alive with no reap owner (the
+                    # 263B-284B held shape). The confirm
+                    # verdict therefore also judges held
+                    # candidates whose captured set
+                    # gained entries since the
+                    # pre-verdict snapshot (an unchanged
+                    # held tree was just measured), on
+                    # the same terms: a proven live
+                    # late descendant keeps this monitor
+                    # owning it, a failed confirm
+                    # verdict is doubt on the 176B
+                    # terms, and a dead or reused-pid
+                    # late entry doubts nothing.
                     # BaseException propagates.
                     with self._lock:
                         if (generation
@@ -13976,14 +14117,24 @@ class SidecarSupervisor:
                                 .STOPPED):
                             return
                         confirm = list(self._survivors)
-                    held = {id(c) for c in survivors}
-                    confirm_only = [
-                        c for c in confirm
-                        if id(c) not in held]
+                    judged: list = []
+                    seen: set[int] = set()
+                    for candidate in confirm:
+                        if candidate is None \
+                                or id(candidate) in seen:
+                            continue
+                        seen.add(id(candidate))
+                        if id(candidate) in held_sets \
+                                and frozenset(
+                                    self._descendant_snapshot(
+                                        candidate.proc)) \
+                                == held_sets[id(candidate)]:
+                            continue
+                        judged.append(candidate)
                     if self._any_survivor_standing(
-                            confirm_only) or (
+                            judged) or (
                             self._pump_threads_alive(
-                                confirm_only)):
+                                judged)):
                         self._stop_event.wait(0.05)
                         continue
                     with self._lock:
@@ -14139,6 +14290,11 @@ class SidecarSupervisor:
                 # guarded authority keeps the survivor
                 # standing and the reaper/handoff retry
                 # re-measures it once the verdict heals.
+                held_sets = {
+                    id(c): frozenset(
+                        self._descendant_snapshot(c.proc))
+                    for c in held_candidates
+                    if c is not None}
                 reaper_needed = (
                     not terminal
                     and (held_blocked
@@ -14241,11 +14397,38 @@ class SidecarSupervisor:
             # confirm verdict itself is handed to
             # the reaper to re-measure, not dropped;
             # a dead late candidate retires there and
-            # doubts nothing. Held candidates cannot
-            # revive between the reads: a dead
-            # candidate's tree cannot spawn, and its
-            # pump handles were fixed before it could
-            # stand in any of these slots.
+            # doubts nothing.
+            # Held-candidate confirm (285B):
+            # 263B-284B held-confirmed the other
+            # gates, but this second read judged
+            # only the candidates it alone
+            # showed: a held candidate was
+            # excluded by the held set, on the
+            # premise a dead candidate cannot
+            # revive. A dead candidate's tree
+            # cannot spawn, yet descendant
+            # capture registration runs
+            # concurrently on its own lock, so
+            # a live setsid descendant could
+            # register in a held dead
+            # candidate's captured set after
+            # the first verdict and before the
+            # clean answer landed; the confirm
+            # read excluded that candidate as
+            # held and the descendant stood
+            # alive with no reap owner (the
+            # 263B-284B held shape). The confirm
+            # verdict therefore also judges held
+            # candidates whose captured set
+            # gained entries since the
+            # pre-verdict snapshot (an unchanged
+            # held tree was just measured), on
+            # the same terms: a proven live
+            # late descendant keeps this monitor
+            # owning it, a failed confirm
+            # verdict is doubt on the 176B
+            # terms, and a dead or reused-pid
+            # late entry doubts nothing.
             # BaseException propagates.
             clean_candidate = (
                 not reaper_needed
@@ -14305,13 +14488,23 @@ class SidecarSupervisor:
                         raise
                     confirm = [
                         self._child, *self._survivors]
-                confirm_only = [
-                    c for c in confirm
-                    if c is not None
-                    and id(c) not in known]
+                judged: list = []
+                seen: set[int] = set()
+                for candidate in confirm:
+                    if candidate is None \
+                            or id(candidate) in seen:
+                        continue
+                    seen.add(id(candidate))
+                    if id(candidate) in held_sets \
+                            and frozenset(
+                                self._descendant_snapshot(
+                                    candidate.proc)) \
+                            == held_sets[id(candidate)]:
+                        continue
+                    judged.append(candidate)
                 if any(
                         self._survivor_standing(candidate)
-                        for candidate in confirm_only):
+                        for candidate in judged):
                     confirm_face()
                 known |= {
                     id(c) for c in confirm

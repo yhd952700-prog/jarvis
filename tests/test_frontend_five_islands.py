@@ -404,7 +404,7 @@ def test_settings_pages_island_fourth_batch():
                  "opsSnapshot"):
         assert term in author, term
     # Honest states: prototype/unconnected never fabricates data.
-    assert "原型模式未连接后端" in src
+    assert "还没连接后端" in src
     assert "绝不自动删除" in src
     # Semantic merge: plugin/push/reminder/file/ownQuick render only
     # in cards-island; settings keeps skeleton slots, no second rows.
@@ -535,7 +535,7 @@ def test_fe5_fixes_p35ef_island_and_observations():
                  ".ph-chat-state{font-size:var(--fs-12);color:var(--ink2);"
                  "white-space:nowrap"):
         assert term in author, term
-    for term in ("P35OpsFold", "onP35Ops", "可操作二", "原型模式未连接后端"):
+    for term in ("P35OpsFold", "onP35Ops", "高级操作", "还没连接后端"):
         assert term in settings, term
     assert "dangerouslySetInnerHTML" not in settings
     # Reminder input stable id rrReminderText + aria-label.
@@ -1175,7 +1175,7 @@ def test_fe12_buttons_gaps_wired():
         encoding="utf-8")
     assert "导入员工名单到当前空间" in settings
     assert 'bridge.onSimple("devices")' in settings
-    assert "前往设备管理 →</button>" in settings
+    assert 'bridge.onSimple("devices")}>设备管理</button>' in settings
     # The two formerly disabled fake buttons are gone; dark/English stay.
     assert settings.count("未接通") == 0  # dark + English connected
     assert "深色为可选外观" in settings and '<option value="en">English</option>' in settings
@@ -1243,7 +1243,7 @@ def test_fe13_teach_retry_roster_wired():
     the fe13 show-more window; host snapshot unchanged."""
     cards = (ROOT / "frontend/src/workbench/cards-island.tsx").read_text(
         encoding="utf-8")
-    assert "示教草案" in cards and "确认成例程" in cards
+    assert "示教草案" in cards and "确认成例行" in cards
     assert 'bridge.onAct("teachConfirm", d.id)' in cards
     assert 'bridge.onAct("teachDiscard", d.id)' in cards
     assert "未确认永不生效" in cards and "首跑必审" in cards

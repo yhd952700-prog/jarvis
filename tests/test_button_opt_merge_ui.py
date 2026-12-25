@@ -113,13 +113,17 @@ def test_dual_entry_md5_identical():
 def test_settings_secondary_dedupe_chips_and_palette_missing():
     settings = (ROOT / "frontend" / "src" / "workbench"
                 / "settings-island.tsx").read_text(encoding="utf-8")
-    for label in ("前往通知中心 →", "前往连接模型 →", "前往定时任务 →",
-                  "前往连接应用 →", "前往设备管理 →", "前往保险库 →",
+    for label in ('bridge.onSimple("notify")}>通知中心</button>',
+                  'bridge.onGo("models")}>连接模型</button>',
+                  'bridge.onSimple("routines")}>',
+                  'bridge.onGo("apps")}>连接应用</button>',
+                  'bridge.onSimple("devices")}>设备管理</button>',
+                  'bridge.onGo("vault")}>打开保险库</button>',
                   "执行搜索"):
         assert label in settings, label
     chunk = (ROOT / "ui2-clean" / "assets"
              / "secondary-islands.js").read_text(encoding="utf-8")
-    assert "前往通知中心" in chunk and "执行搜索" in chunk
+    assert "通知中心" in chunk and "执行搜索" in chunk
     for entry in ('["成果中心","成果列表与下载"', '["审批聚合","待批准事项"',
                   '["复制任务深链","复制当前工作页链接"',
                   '["用量下钻","单次调用用量"',

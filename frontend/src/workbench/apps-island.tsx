@@ -369,7 +369,7 @@ function AppsModalView({ modal, live, bridge }:
         <input aria-label="自定义服务 ID（选自定义时填）" type="text" placeholder="例如 my-service" value={customId}
           onChange={(e) => setCustomId(e.target.value)} />
         <label>账号备注名</label>
-        <input aria-label="账号备注名" type="text" placeholder="例如 公司主账号" value={label}
+        <input aria-label="账号备注名" type="text" placeholder="例如 主账号" value={label}
           onChange={(e) => setLabel(e.target.value)} />
         <label>绑定空间（可选）</label>
         <FormSelect value={spaceId} onValueChange={(v) => setSpaceId(v)} searchable aria-label="绑定空间">

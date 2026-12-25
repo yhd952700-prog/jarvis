@@ -51,7 +51,7 @@ def test_index_claim_ui_wired_single_seam():
     assert _code.count("/v1/") == 1
     assert 'navigator.serviceWorker.register("/v1/push/sw.js"' in _code
     # 原型明示未连接 + 输入禁用，不冒充可配对
-    assert "原型模式未连接，输入与配对按钮已禁用" in SURFACE
+    assert "还没连接后端，输入框先禁用" in SURFACE
     # 失败明示错误（含错误码），不冒充成功
     assert "配对失败：" in SURFACE and "pairErr(e)" in SURFACE
 

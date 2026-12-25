@@ -3426,6 +3426,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/music/metadata.py Python judgement deleted (parse_audio_metadata extension dispatch/missing/unsupported refusal, WAV error mapping/duration, MP3 ID3v2 tag/frame walk and text decoding); adapter probes only",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-audio-metadata-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS music audio-metadata judgement preserved (path/wave/bytes probes, error text refilled locally).",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/audio-metadata-judgement.ts (IPC music.metadata; Python adapter src/dual_engine/audio_metadata_judgement.py + src/music/metadata.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-audio-metadata-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/music/midi.py Python judgement deleted (parse_midi header/track/VLQ/event/note-pairing/tempo-duration, transpose_midi range/drum exemption, MidiInfo statistics); adapter probes only",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -37,7 +37,7 @@ def test_legacy_claim_ui_wired_single_seam():
     for hook in ("legacyClaimSnapshot", "legacyLoad", "legacyClaim",
                  "未归属记忆认领", "认领到此空间", "默认不可见",
                  "绝不自动删除", "恢复可见", "暂无待认领记忆",
-                 "原型模式未连接后端，连接后在这里查看和认领未归属记忆",
+                 "还没连接后端，连接后在这里查看和认领未归属记忆",
                  "listGlobalLegacy", "claimGlobalLegacy"):
         assert hook in SURFACE, hook
     # 入口在设置通用组（数据与隐私前），不加主导航

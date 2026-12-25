@@ -252,7 +252,7 @@ Full text: docs/compliance/licenses/Monaco-MIT.txt. Language
 support is trimmed to selected basic-languages definitions; file
 content authority stays with the backend.
 i18next (MIT License, Copyright (c) 2024 i18next): `frontend/src/workbench/i18n.ts`
-uses i18next 23.16.8 (npm, dependencies) as the sole i18n core for the
+uses i18next 26.3.4 (npm, dependencies) as the sole i18n core for the
 workbench zh-CN/en interface language; English resources live in
 `frontend/src/workbench/locales/en.json`.
 
