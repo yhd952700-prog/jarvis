@@ -7,3 +7,7 @@ vignette bands each doing its own work, time greeting, JARVIS
 freeze, then workbench. Old dark orbit boot deleted.
 Evidence: jarvis-2.0-programme/boot-swap-20261226/ screenshots.
 CI final judge.
+Batch A0 (2026-12-26): mascot images embedded in boot-v5 itself
+after Hughes screenshot showed broken-image icons in his opening
+state; shape unchanged, images now self-contained in single file.
+Evidence: jarvis-2.0-programme/boot-fix-a0-20261226/ screenshots.

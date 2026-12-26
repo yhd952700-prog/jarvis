@@ -108,3 +108,22 @@ needs Hughes approval after seeing the preview.
 - Zero new dependencies. No upstream code copied; choreography
   learned from Pokemon openings, particle reassembly borrowed as
   a technique only.
+
+## Batch A0: mascot images embedded (2026-12-26)
+- Hughes screenshot of the fixed-name single file showed boot bands
+  with broken-image icons and role-name alt text: mascotRecords was
+  empty in his opening state because boot-v5 read the host page's
+  avatar global, unavailable there (headless file:// had it, so
+  earlier screenshots passed). Root cause: host dependency, not a
+  missing asset file.
+- Fix: the 14 mascot images (same webp data as the family avatar
+  set, no redraw) are embedded as data URIs in the boot-v5 sole
+  authority itself; the host-global and supplied-mascots paths are
+  deleted. Boot is self-contained however the single file is
+  opened. Shape unchanged; fixed-name file grows by the embedded
+  images (~138KB).
+- Verified: guard tests/test_boot_fix_a0_guards.py red 3 -> green;
+  boot-only harness page with no host avatar global: 14/14 images
+  loaded (naturalWidth > 0); fixed-name file true-open desktop +
+  mobile screenshots, mascots visible, auto-enter workbench.
+  Evidence: jarvis-2.0-programme/boot-fix-a0-20261226/.
