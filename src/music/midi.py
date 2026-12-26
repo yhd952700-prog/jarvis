@@ -77,6 +77,7 @@ _ERROR_TEXT = {
     "invalid_channel_payload": "invalid channel event payload",
     "invalid_tempo": "invalid tempo event",
     "invalid_time_signature": "invalid time signature event",
+    "invalid_key_signature": "invalid key signature event",
 }
 
 

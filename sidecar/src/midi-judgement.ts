@@ -340,6 +340,25 @@ function judgeParseData(data: DataFact): Verdict {
         }
         continue;
       }
+      if (event.status === 0xff && event.payload[0] === 0x59) {
+        // Melody-sweep 2026-12-26: key signature is exactly
+        // 2 payload bytes (sf mi); sf is a signed sharps/
+        // flats count in -7..7 and mi is major (0) or
+        // minor (1). A malformed signature refuses instead
+        // of being silently ignored like it was never
+        // written.
+        const sfByte = event.payload[1];
+        const sharpsFlats = sfByte > 127 ? sfByte - 256 : sfByte;
+        if (
+          event.payload.length !== 3
+          || sharpsFlats < -7
+          || sharpsFlats > 7
+          || (event.payload[2] !== 0 && event.payload[2] !== 1)
+        ) {
+          midiFail("invalid_key_signature");
+        }
+        continue;
+      }
       const kind = event.status & 0xf0;
       const channel = event.status & 0x0f;
       if (kind === 0x90 && event.payload[1] > 0) {
