@@ -1730,10 +1730,18 @@ class TaskLedger(SqliteTxMixin):
             where.append(f"owner_account_id IN ({','.join('?' for _ in owners)})")
             params.extend(owners)
         clause = f" WHERE {' AND '.join(where)}" if where else ""
-        sort_column = sort_by if sort_by in {
-            "created_at", "updated_at", "completed_at", "status", "title",
-            "priority",
-        } else "created_at"
+        _sorts = {"created_at", "updated_at", "completed_at", "status",
+                  "title", "priority"}
+        if sort_by not in _sorts:
+            raise LedgerError(400, "invalid_sort",
+                              f"未知排序字段：{sort_by}；可选 {', '.join(sorted(_sorts))}")
+        if str(sort_order).lower() not in {"asc", "desc"}:
+            raise LedgerError(400, "invalid_sort_order",
+                              f"未知排序方向：{sort_order}；可选 asc, desc")
+        if int(limit) < 1 or int(offset) < 0:
+            raise LedgerError(400, "invalid_pagination",
+                              "limit 须 >=1、offset 须 >=0")
+        sort_column = sort_by
         direction = "ASC" if str(sort_order).lower() == "asc" else "DESC"
         # 旧数据没有 completed_at 时读侧退回 created_at，不伪造完成时间。
         order_expr = (
