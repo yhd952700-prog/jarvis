@@ -103,12 +103,19 @@ def configured_provider(kind: str) -> str:
 
 
 def _cloud_config() -> Dict[str, str]:
+    # Timbre-sweep 2026-12-26: configured cloud voice is
+    # judged by the timbre authority here, so status and
+    # synthesis show/send the same effective voice; blank
+    # or junk env values read as the shipped default.
+    from src.common.timbre_value import cloud_voice_or_default
+
     return {
         "base_url": (os.environ.get("JARVIS_VOICE_OPENAI_BASE_URL") or "").strip(),
         "api_key": (os.environ.get("JARVIS_VOICE_OPENAI_KEY") or "").strip(),
         "stt_model": (os.environ.get("JARVIS_VOICE_STT_MODEL") or "whisper-1").strip(),
         "tts_model": (os.environ.get("JARVIS_VOICE_TTS_MODEL") or "tts-1").strip(),
-        "tts_voice": (os.environ.get("JARVIS_VOICE_TTS_VOICE") or "alloy").strip(),
+        "tts_voice": cloud_voice_or_default(
+            os.environ.get("JARVIS_VOICE_TTS_VOICE"), None),
     }
 
 
@@ -569,7 +576,10 @@ class LocalTtsProvider:
         # 本机不花钱：estimated_cost_usd 恒为 0.0，只填计费字符数供对账。
         # 注意：测试会把 synthesize_speech 换成返回任意值的 fake，replace
         # 只对真正的 SynthResult 做，fake 原样透传（不断言成本字段）。
-        result = synthesize_speech(text, voice or DEFAULT_VOICE, speed)
+        from src.common.timbre_value import voice_name_or_default
+
+        result = synthesize_speech(
+            text, voice_name_or_default(voice, DEFAULT_VOICE), speed)
         if isinstance(result, SynthResult):
             from dataclasses import replace
 
@@ -577,12 +587,10 @@ class LocalTtsProvider:
         return result
 
 
-#: OpenAI 语音合成的已知音色；本机 Kokoro 的音色名（如 zm_010）传给云端
-#: 只会被拒，命中不了这张表的一律回落到配置的云端默认音色。
-_CLOUD_TTS_VOICES = {
-    "alloy", "ash", "ballad", "coral", "echo", "fable",
-    "nova", "onyx", "sage", "shimmer", "verse",
-}
+# Timbre-sweep 2026-12-26: known cloud voices and the
+# fallback judgement live in src/common/timbre_value.py
+# (single authority); the old local table is deleted. A
+# blank/junk configured voice no longer reaches the API.
 
 
 class OpenAiTtsProvider:
@@ -605,8 +613,9 @@ class OpenAiTtsProvider:
         speed_value = bounded_ratio(speed, low=0.5, high=2.0)
         if speed_value is None:
             raise ValueError(f"语速须是 0.5–2.0 的数字，收到 {speed!r}。")
-        requested = (voice or "").strip()
-        chosen_voice = requested if requested in _CLOUD_TTS_VOICES else config["tts_voice"]
+        from src.common.timbre_value import cloud_voice_or_default
+
+        chosen_voice = cloud_voice_or_default(voice, config["tts_voice"])
         response = _cloud_post(
             "/audio/speech",
             config,
