@@ -4389,6 +4389,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/rate_value.py Python judgement and window/sample judgement deleted (rate value verdicts moved to TS sole authority; adapter probes typed facts only, kind plus float repr strings cross IPC, core unavailable reads caller default fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-rate-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS rate value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/rate-value-judgement.ts (IPC rate.value; Python adapter src/dual_engine/rate_value_judgement.py + src/common/rate_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-rate-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/pitch_value.py Python judgement deleted (pitch value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus strict-int strings cross IPC, core unavailable reads None fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

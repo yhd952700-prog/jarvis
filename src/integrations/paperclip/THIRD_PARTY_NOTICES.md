@@ -3695,6 +3695,17 @@ SOFTWARE.
   refused); JARVIS timbre-value-judgement
   criteria preserved (907-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/rate-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC rate.value
+  under the global_legacy envelope (payload
+  space_id/rate_value_space_id cross-space claim
+  refused); JARVIS rate-value-judgement
+  criteria preserved (1258-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/pitch-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared

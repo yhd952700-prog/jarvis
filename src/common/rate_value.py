@@ -1,28 +1,42 @@
 """Rate boundary validation (rate-sweep 2026-12-26).
 
-Single authority for "is this a usable rate" at input/config/storage
-boundaries: actions per window, requests per minute/hour, samples
-per second. The traps this kills: a NaN per-minute limit whose
-``> 0`` check is False so throttling silently disables itself, an
-Inf/NaN action cap whose ``len >= cap`` is never True, a negative
-or zero rate window that prunes every attempt and makes the rate
-unlimited, and a zero/negative/huge sample rate crashing division
-or allocating an unbounded tail buffer. Invalid rates land on the
-caller's shipped default, never on unlimited; explicit 0 stays an
-opt-out only where the caller passes ``low=0`` because 0 already
-meant "disabled" there. Rate-limit counting itself stays with
-``rate_counting``; this only decides whether a submitted/stored
-rate may enter, reusing the size authority's finite judgement.
+Single authority for "is this a usable rate" at
+input/config/storage boundaries: actions per
+window, requests per minute/hour, samples per
+second. Int rates delegate to the size TS core
+(``size.value``); the rate window and sample-rate
+band judgements are the TS core ``rate.value``
+(sidecar/src/rate-value-judgement.ts, dual-engine
+334 batch A). The traps this kills: a NaN
+per-minute limit whose ``> 0`` check is False so
+throttling silently disables itself, an Inf/NaN
+action cap whose ``len >= cap`` is never True, a
+negative or zero rate window that prunes every
+attempt and makes the rate unlimited, and a
+zero/negative/huge sample rate crashing division
+or allocating an unbounded tail buffer. Invalid
+rates land on the caller's shipped default, never
+on unlimited; explicit 0 stays an opt-out only
+where the caller passes ``low=0`` because 0
+already meant "disabled" there. Rate-limit
+counting itself stays with ``rate_counting``.
+
+This module keeps probes only (value kind plus
+float() repr string; bounds/default as repr
+strings; originals never cross). Core unavailable
+reads fail closed to the caller's shipped
+default. Former Python window/sample judgement
+deleted.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Optional
 
 from .size_value import bounded_size, clamped_size, size_or_default
 
 #: Sample-rate band for voice surfaces: below 1kHz is not audio,
 #: above 384kHz is malformed by construction for this product.
+#: The band verdict itself lives in the TS core.
 MIN_SAMPLE_RATE = 1000
 MAX_SAMPLE_RATE = 384000
 DEFAULT_SAMPLE_RATE = 16000
@@ -57,6 +71,29 @@ def clamped_rate(
     return clamped_size(value, default=default, low=low, high=high)
 
 
+def _fact(value: Any):
+    """Probe: kind + float() repr string; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": None}
+    try:
+        return {"kind": "value", "value": repr(float(value))}
+    except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _judge(method: str, params: dict) -> Optional[str]:
+    from src.dual_engine.rate_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
+        return None
+    rate = verdict.get("rate") if isinstance(verdict, dict) else None
+    return rate if isinstance(rate, str) else None
+
+
 def rate_window_or_default(
     value: Any, default: float, *, low: float = 0.1, high: float = 86400.0
 ) -> float:
@@ -66,20 +103,26 @@ def rate_window_or_default(
     an unlimited rate; NaN never prunes and wedges the limiter shut.
     Neither may enter.
     """
-    if isinstance(value, bool) or value is None:
+    rate = _judge("window", {
+        "value": _fact(value), "low": _fact(low),
+        "high": _fact(high), "default": _fact(default)})
+    if rate is None:
         return float(default)
     try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
+        return float(rate)
+    except ValueError:
         return float(default)
-    if not math.isfinite(number) or number < low or number > high:
-        return float(default)
-    return number
 
 
 def sample_rate_or_default(
     value: Any, default: int = DEFAULT_SAMPLE_RATE
 ) -> int:
     """Audio sample rate if usable, else the shipped default."""
-    return rate_or_default(
-        value, default, low=MIN_SAMPLE_RATE, high=MAX_SAMPLE_RATE)
+    rate = _judge("sample_rate", {
+        "value": _fact(value), "default": _fact(default)})
+    if rate is None:
+        return int(default)
+    try:
+        return int(rate)
+    except ValueError:
+        return int(default)

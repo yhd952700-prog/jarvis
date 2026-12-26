@@ -506,6 +506,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "duration.value": _op_method(1),
     "pitch.value": _op_method(1),
     "timbre.value": _op_method(1),
+    "rate.value": _op_method(1),
     "volume.value": _op_method(1),
     "bool.value": _op_method(1),
     "count.value": _op_method(1),
