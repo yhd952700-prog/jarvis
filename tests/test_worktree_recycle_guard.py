@@ -37,3 +37,14 @@ def test_register_rules_and_no_deletion_claim():
         "recovery/YHD-fwire-merge",
     ):
         assert needle in text, needle
+
+
+def test_execution_register_counts():
+    text = (ROOT / "docs" / "WORKTREE-RECYCLE-EXEC-20261226.md").read_text(
+        encoding="utf-8")
+    for needle in ("removed: 238", "skipped: 28", "without `--force`",
+                   "branch retained", "YHD-ci-sync-20261226",
+                   "YHD-bool-sweep-20261226"):
+        assert needle in text, needle
+    assert text.count("\n- `YHD-") + text.count("\n- `recovery/") + \
+        text.count("\n- `wt-") == 238 + 28
