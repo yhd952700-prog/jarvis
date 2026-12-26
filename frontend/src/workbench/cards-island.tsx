@@ -353,10 +353,10 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
   return (
     <>
       <div className="set-line">
-        <div><b>提醒与例行</b><span>在当前空间创建就归当前空间；全部空间创建为全局</span></div>
+        <div><b>提醒</b><span>在当前空间创建就归当前空间；全部空间创建为全局。例行在工作页例行里管</span></div>
       </div>
       {!snap.live && (
-        <p className="sub">还没连接后端：提醒与例行连接后在这里新建和查看，
+        <p className="sub">还没连接后端：提醒连接后在这里新建和查看，
           不显示假数据。</p>)}
       {snap.error && <p className="sub" role="alert">{snap.error}</p>}
       {snap.live && (
@@ -405,24 +405,6 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
         </div>
       </div>
       <ReminderList rows={snap.reminders} kind="reminder" snap={snap} bridge={bridge} />
-      <div className="set-line jc-wrap">
-        <div><b>新建例行</b><span>名字、时间、要做的事</span></div>
-        <div className="set-ctl set-ctl-grid">
-          {inp("routineName", "例行名字")}
-          {inp("routineWhen", "每天早上8点")}
-          {inp("routineAction", "要做的事")}
-          <button className="set-btn"
-            disabled={!(vals.routineName ?? "").trim()
-              || !(vals.routineWhen ?? "").trim()
-              || !(vals.routineAction ?? "").trim()}
-            onClick={() => bridge.onAct(
-              "rrCreateRoutine", vals.routineName ?? "",
-              vals.routineWhen ?? "", vals.routineAction ?? "")}>
-            新建例行
-          </button>
-        </div>
-      </div>
-      <ReminderList rows={snap.routines} kind="routine" snap={snap} bridge={bridge} />
       <div className="set-line">
         <div><b>示教草案</b><span>桌面示教录制生成的例行草案，未确认永不生效；确认后每天 09:00 运行、首跑必审</span></div>
       </div>

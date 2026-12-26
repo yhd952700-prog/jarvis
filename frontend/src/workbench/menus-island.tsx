@@ -158,7 +158,8 @@ export function mountBotMenu(el: HTMLElement, snap: BotMenuSnap,
   return () => { root.unmount(); restore(); };
 }
 
-// Bottom 连接应用/聊天工具/技能 popover: host owns placement and
+// Bottom 连接应用/技能/聊天工具 popover (same order as the
+// capability page tabs): host owns placement and
 // outside-click dismissal via the single JarvisClean.onClick
 // channel; the island renders the three entries and emits the pick.
 export function mountAppsPop(el: HTMLElement,
@@ -166,13 +167,13 @@ export function mountAppsPop(el: HTMLElement,
     current?: string }) {
   const entries: [string, string, React.ReactNode][] = [
     ["apps", "连接应用", <GridIcon key="i" />],
-    ["tools", "聊天工具", <ToolIcon key="i" />],
-    ["skills", "技能", <SkillIcon key="i" />]];
+    ["skills", "技能", <SkillIcon key="i" />],
+    ["tools", "聊天工具", <ToolIcon key="i" />]];
   function View() {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => { focusFirstMenuItem(ref.current); }, []);
     return (
-      <div ref={ref} role="menu" aria-label="连接应用、聊天工具与技能"
+      <div ref={ref} role="menu" aria-label="连接应用、技能与聊天工具"
         onKeyDown={(e) => menuKeyDown(e, bridge.onClose)}>
         {entries.map(([key, label, icon]) => (
           <button key={key} type="button" role="menuitem"

@@ -48,7 +48,7 @@ def test_row_form_unified_equal_controls():
     # 表单网格等宽（保险库/例行多输入不再挤右列竖排）
     grid = rule(".set-wrap .set-ctl-grid")
     assert "grid-template-columns:1fr 1fr" in grid
-    assert CARDS.count("set-ctl set-ctl-grid") == 1  # W1 ownQuick 整卡已删
+    assert CARDS.count("set-ctl set-ctl-grid") == 0  # fix-b routine form deduped to work tab
     # 手机控件整行等宽
     assert ".set-wrap .set-line,.set-wrap .set-row{grid-template-columns:1fr" in CSS
     # 设置区居中对称
@@ -85,7 +85,7 @@ def test_no_prototype_wording_honest_offline_kept():
     assert "还没连接后端" in SETTINGS
     assert "未连接后端" in HOST
     # 员工组提醒/例行未连接只说一遍（卡头一处，列表空态不再重复）
-    assert CARDS.count("还没连接后端：提醒与例行") == 1
+    assert CARDS.count("还没连接后端：提醒") == 1
     assert "暂无提醒，在上方写一句就能新建。" in CARDS
 
 
@@ -93,7 +93,7 @@ def test_naming_converged():
     # 员工（非 Bot）/ 例行（非例程）/ 保险库（非保险箱）
     for gone in ("导入 Bot", "导出 Bot", "新 Bot", "每位 Bot", "保险箱"):
         assert gone not in SETTINGS
-    assert "例程" not in CARDS and "提醒与例行" in CARDS
+    assert "例程" not in CARDS and "<b>提醒</b>" in CARDS
     assert '"bot","员工"' in HOST_SETTINGS
     # W1：设置面板申请使用动作删（内页条目行「申请使用」唯一面），面板改名主人隐私
     assert "申请使用保险库条目" not in SETTINGS

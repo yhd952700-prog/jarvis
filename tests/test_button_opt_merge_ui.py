@@ -78,12 +78,12 @@ def test_renames_disambiguate():
     assert '["保险库","vault","查看 / 申请使用 / 锁定 / 新增 / 掩码导出"]' in HOST_ALL
     assert "保险库设置" not in HOST_ALL and "保险库条目\",\"vault" not in HOST_ALL
     assert "后端保险库" not in HOST and "ownQuick" not in HOST
-    assert 'id="appsGridBtn" aria-label="连接应用、聊天工具与技能" ' \
-           'title="连接应用、聊天工具与技能"' in HOST
+    assert 'id="appsGridBtn" aria-label="连接应用、技能与聊天工具" ' \
+           'title="连接应用、技能与聊天工具"' in HOST
 
 
 def test_command_palette_unified_entries():
-    assert '["创建 Bot","新建员工"' in PALETTE
+    assert '["创建员工","打开创建表单"' in PALETTE
     assert '["派任务","给当前员工派任务"' in PALETTE
     assert "JarvisWork.openTab(p[1])" in PALETTE
     assert 'api.openTab=function(tab)' in HOST
@@ -117,7 +117,7 @@ def test_settings_secondary_dedupe_chips_and_palette_missing():
                 / "settings-island.tsx").read_text(encoding="utf-8")
     for label in ('bridge.onSimple("notify")}>通知中心</button>',
                   'bridge.onGo("models")}>连接模型</button>',
-                  'bridge.onSimple("routines")}>',
+                  'bridge.onGo("work")}>',
                   'bridge.onGo("apps")}>连接应用</button>',
                   'bridge.onSimple("devices")}>设备管理</button>',
                   'bridge.onGo("vault")}>打开保险库</button>',

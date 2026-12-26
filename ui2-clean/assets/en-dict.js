@@ -7812,7 +7812,17 @@ const e = {
   "条，这里先显示": " rows, showing the first ",
   跟随系统: "Follow system",
   已跟随系统外观: "Following system appearance",
-  "日期 时区 动画 回车发送 主题 外观 跟随系统 语言 日期格式 界面动画": "date Time zone animation Enter to send Theme Appearance Follow system Language Date format UI animations"
+  "日期 时区 动画 回车发送 主题 外观 跟随系统 语言 日期格式 界面动画": "date Time zone animation Enter to send Theme Appearance Follow system Language Date format UI animations",
+  打开创建表单: "Open the create form",
+  "连接应用、技能与聊天工具": "Connect apps, skills and chat tools",
+  去工作页例行: "Go to routines in Work",
+  例行跳过下次: "Skip next routine run",
+  "新建和管理例行在工作页例行；这里只跳过下一次": "Create and manage routines in Work; here you only skip the next run",
+  "通知、反馈、备份、治理与连接": "Notifications, feedback, backup, governance and connections",
+  "按时间重复执行的任务，在工作页例行里新建和管理": "Tasks that repeat on a schedule; create and manage them in Work routines",
+  "在当前空间创建就归当前空间；全部空间创建为全局。例行在工作页例行里管": "Created in the current Space it belongs there; in All Spaces it is global. Routines are managed in Work",
+  "还没连接后端：提醒连接后在这里新建和查看， 不显示假数据。": "Backend not connected yet: reminders can be created and viewed here once connected, with no fake data.",
+  "操作台、白名单、共享话题与我的数据": "Ops console, allowlist, shared topics and my data"
 }, t = e;
 export {
   t as dict

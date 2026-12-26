@@ -937,11 +937,9 @@ const P35_ROWS: Record<string, { title: string; sub: string;
     ["about", "关于与隐私", "版本、许可证与出站清单"],
     ["diagnostics", "系统状态", "这台机器的健康情况与身份总览"],
   ] },
-  c: { title: "连接与数据", sub: "连接中心、操作台、白名单、备份、共享话题与我的数据", rows: [
-    ["connections", "连接中心", "全部已连接服务，可撤销授权和设置可见员工"],
+  c: { title: "连接与数据", sub: "操作台、白名单、共享话题与我的数据", rows: [
     ["ops", "操作台", "今日用量等汇总数字"],
     ["allowlist", "主机命令白名单", "允许执行的命令；新增和回滚要先确认"],
-    ["backup", "备份与恢复", "备份状态，可立即备份、恢复和导出迁移包"],
     ["shared", "共享话题", "全部共享话题，可新建、发言和交接"],
     ["support", "反馈与支持", "全部支持工单，可提交反馈和关闭工单"],
     ["mydata", "我的数据", "用量规则；导出和删除都要先预览再确认"],
@@ -1116,21 +1114,11 @@ function P35OpsFold({ group, snap, bridge }: {
   if (group === "e") {
     return (
       <Fold id="p35e" snap={snap} bridge={bridge}
-        summary={<><b>日常操作</b><small>提醒、例行、通知、反馈、备份、治理与连接</small></>}>
+        summary={<><b>日常操作</b><small>通知、反馈、备份、治理与连接</small></>}>
         <div className="card">{proto}
-          {head("提醒", "一句话新建（按后端时区解析），列表可删除", "reminders")}
-          {row("新建提醒", "例如：明天下午3点提醒我开会", <>
-            {inp("reminderText", "明天下午3点提醒我开会")}
-            {btn("新建提醒", "do", "reminder-create")}</>)}
-          {rows("reminders", (_r, i) => btn("删除", "act", "reminders-delete", i))}
-          {head("例行程序", "启停/手动跑/跳过下次/删除；新建/改名/运行记录在下一卡", "routines")}
-          {row("全部例行", o.routinesPausedAll ? "当前全部暂停中" : "暂停后例行不自动执行", <>
-            {btn(o.routinesPausedAll ? "恢复全部" : "暂停全部", "do", "routines-pause-all")}</>)}
-          {rows("routines", (r, i) => <>
-            {btn(r.enabled ? "停用" : "启用", "act", "routines-toggle", i)}
-            {btn("手动跑", "act", "routines-run", i)}
-            {btn("跳过下次", "act", "routines-skip", i)}
-            {btn("删除", "act", "routines-delete", i)}</>)}
+          {head("例行跳过下次", "新建和管理例行在工作页例行；这里只跳过下一次", "routines")}
+          {rows("routines", (_r, i) =>
+            btn("跳过下次", "act", "routines-skip", i))}
           {head("通知", "确认/全部确认/删除", "notices")}
           {row("全部通知", "一键确认全部未确认通知",
             btn("全部确认", "do", "notices-ack-all"))}
@@ -1270,16 +1258,6 @@ function P35OpsFold({ group, snap, bridge }: {
     <Fold id="p35f" snap={snap} bridge={bridge}
       summary={<><b>高级操作</b><small>白名单、自改审查、我的数据与连接表单</small></>}>
       <div className="card">{proto}
-        {row("新建例行", "名字+时间（自然语言）+要做的事；列表行可改名/看运行记录（先在上一卡刷新例行列表）", <>
-          {inp("routineName", "例行名字", 140)}
-          {inp("routineWhen", "每天早上8点", 140)}
-          {inp("routineAction", "要做的事", 200)}
-          {btn("新建例行", "fdo", "routine-create")}</>)}
-        {row("例行改名/记录", "填新名字后点例行行的改名（例行行在上一卡，此处按刷新顺序操作前 8 条）",
-          inp("routineNewName", "新名字", 140))}
-        {rows("routines", (_r, i) => <>
-          {btn("改名", "fact", "routines-rename", i)}
-          {btn("运行记录", "fact", "routines-runs", i)}</>)}
         {row("验证清单逐条打勾", "填任务编号读取清单，待确认条目可打勾（写审计，失败证据不可覆盖）", <>
           {inp("verRunId", "任务编号", 180)}
           {btn("读取清单", "fdo", "verification-load")}</>)}
@@ -1870,10 +1848,10 @@ const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string; se
   { label: "高级", kw: "高级 开机动画 吉祥物 动态 吉祥物全动态", group: "general", fold: "advanced" },
   { label: "例行与提醒", kw: "例行 提醒 收件箱 治理 验证 例行程序 收件箱与通知 治理状态 验证交付清单", group: "general", fold: "p35a" },
   { label: "能力与记忆", kw: "能力 记忆 知识 文件 关于 能力中心 知识中心 关于与隐私 系统状态", group: "general", fold: "p35b" },
-  { label: "连接与数据", kw: "连接 操作台 白名单 备份 共享 我的数据 连接中心 主机命令白名单 备份与恢复 共享话题 反馈与支持 运行概况 总览 自改审查", group: "general", fold: "p35c" },
+  { label: "连接与数据", kw: "连接 操作台 白名单 共享 我的数据 主机命令白名单 共享话题 反馈与支持 运行概况 总览 自改审查", group: "general", fold: "p35c" },
   { label: "系统类", kw: "时区 全局搜索 主机健康 桌面版 时区与账号设置 全局搜索 主机健康 恢复码 桌面版下载 本机偏好与版本", group: "general", fold: "p35d" },
-  { label: "日常操作", kw: "提醒 例行 通知 反馈 治理 连接 新建提醒 例行程序 全部例行 全部通知 收件箱 反馈与支持 提交反馈 备份与恢复 时区同步到后端 每日摘要 / 成本路由 权限试算 安全簇总览 钓鱼检查 PII 脱敏 安全判定 技术簇总览 功能开关 时区货币 技术判定 成员邮箱检查 按任务用量 吉祥物状态快照 治理 技能启停 记忆 / 知识 / 文件搜索 共享话题 新建话题 发言 连接中心", group: "general", fold: "p35e" },
-  { label: "高级操作", kw: "白名单 自改审查 我的数据 连接表单 新建例行 例行改名/记录 验证清单逐条打勾 共享话题交接 技能绑定/解绑/导入 主机命令白名单 操作台锁 设锁密码 预算/控制 余额告警设置 治理认领/工具名单 自改批准链 我的数据导出/下载 删除我的数据（两段） 备份迁移包 工单状态 运行概况真读 全局搜索（历史/收藏本机）", group: "general", fold: "p35f" },
+  { label: "日常操作", kw: "例行跳过下次 通知 反馈 治理 连接 全部通知 收件箱 反馈与支持 提交反馈 备份与恢复 时区同步到后端 每日摘要 / 成本路由 权限试算 安全簇总览 钓鱼检查 PII 脱敏 安全判定 技术簇总览 功能开关 时区货币 技术判定 成员邮箱检查 按任务用量 吉祥物状态快照 治理 技能启停 记忆 / 知识 / 文件搜索 共享话题 新建话题 发言 连接中心", group: "general", fold: "p35e" },
+  { label: "高级操作", kw: "白名单 自改审查 我的数据 连接表单 验证清单逐条打勾 共享话题交接 技能绑定/解绑/导入 主机命令白名单 操作台锁 设锁密码 预算/控制 余额告警设置 治理认领/工具名单 自改批准链 我的数据导出/下载 删除我的数据（两段） 备份迁移包 工单状态 运行概况真读 全局搜索（历史/收藏本机）", group: "general", fold: "p35f" },
   { label: "未归属记忆认领", kw: "未归属 记忆 认领", group: "general", fold: "legacy" },
   { label: "未归属目标/员工认领", kw: "未归属 目标 员工 认领", group: "general", fold: "export-claim" },
 ];
@@ -1945,9 +1923,7 @@ const SET_DESC: Record<string, string[]> = {
   "日常操作": [
     "一句话新建（按后端时区解析），列表可删除",
     "例如：明天下午3点提醒我开会",
-    "启停/手动跑/跳过下次/删除；新建/改名/运行记录在下一卡",
-    "当前全部暂停中",
-    "暂停后例行不自动执行",
+    "新建和管理例行在工作页例行；这里只跳过下一次",
     "确认/全部确认/删除",
     "一键确认全部未确认通知",
     "消息列表标已读",
@@ -1976,11 +1952,9 @@ const SET_DESC: Record<string, string[]> = {
     "标题可空，参与员工必填",
     "填发言员工（须为参与者）与内容，再点话题行的发言",
     "已连接服务可撤销授权（二次确认）；连接新服务在保险库页",
-    "提醒、例行、通知、反馈、备份、治理与连接",
+    "通知、反馈、备份、治理与连接",
   ],
   "高级操作": [
-    "名字+时间（自然语言）+要做的事；列表行可改名/看运行记录（先在上一卡刷新例行列表）",
-    "填新名字后点例行行的改名（例行行在上一卡，此处按刷新顺序操作前 8 条）",
     "填任务编号读取清单，待确认条目可打勾（写审计，失败证据不可覆盖）",
     "填交接给谁，再点话题行交接（先在上一卡刷新话题列表）",
     "填员工名后点技能行绑定/解绑（先在上一卡刷新技能）；导入 .zip/.md/.json 默认未启用",
@@ -2224,9 +2198,9 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             </Line>
             <Line t="记忆范围" d="每位员工的记忆互相隔离，只在所属空间内使用">
               <span className="set-state-badge">私有</span></Line>
-            <Line t="例行" d="按时间重复执行的任务">
-              <button className="set-btn" onClick={() => bridge.onSimple("routines")}>
-                例行</button>
+            <Line t="例行" d="按时间重复执行的任务，在工作页例行里新建和管理">
+              <button className="set-btn" onClick={() => bridge.onGo("work")}>
+                去工作页例行</button>
             </Line>
             <div data-jc-card="reminder" />
             <Line t="导出员工" d="导出员工名单，不含密钥">

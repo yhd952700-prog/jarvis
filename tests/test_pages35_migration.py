@@ -712,7 +712,7 @@ P35E_WRITE_OPS = [
 
 def test_index_pages35e_operable_card_wiring():
     assert "p35eCardHTML" not in SURFACE and "p35OpsSnapshot" in INDEX
-    assert "p35OpsAction" in INDEX and "日常操作" in SURFACE and "提醒、例行、通知、反馈、备份、治理与连接" in SURFACE
+    assert "p35OpsAction" in INDEX and "日常操作" in SURFACE and "通知、反馈、备份、治理与连接" in SURFACE
     for name in P35E_WRITE_OPS:
         assert name in INDEX, name  # 页面真触发，不再只接 adapter
     for label in ("日常操作", "新建提醒", "手动跑", "全部确认", "提交反馈",

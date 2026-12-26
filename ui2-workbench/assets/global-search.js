@@ -35,7 +35,7 @@ function collectLocal(q,items,seen){
      走既有 openCreate/jcDispatch 真通道）与工作页签直达
      （JarvisWork.openTab），员工/任务/成果/模型/连接一处可达；
      保险库唯一入口直达内页（查看/使用/锁定/新增都在内页）。 */
-  [["创建 Bot","新建员工",function(){if(typeof openCreate==="function")openCreate()}],
+  [["创建员工","打开创建表单",function(){if(typeof openCreate==="function")openCreate()}],
    ["派任务","给当前员工派任务",function(){if(window.jcDispatch)jcDispatch()}],
    ["成果中心","成果列表与下载",function(){if(window.JarvisWork&&JarvisWork.openTab)JarvisWork.openTab("files");else goView("work")}],
    ["审批聚合","待批准事项",function(){if(window.JarvisClean&&JarvisClean.ownerSummary&&JarvisClean.ownerSummary.openApprovals)JarvisClean.ownerSummary.openApprovals();else{goView("settings");if(typeof setGroup==="function")setGroup("perm")}}],
@@ -45,6 +45,7 @@ function collectLocal(q,items,seen){
    ["日志","当前任务回放日志",function(){if(window.jcOpenLogPanel)jcOpenLogPanel()}],
    ["连接健康全检","逐个检查已连接应用",function(){if(!(window.JarvisAdapter&&JarvisAdapter.listAppAccounts&&JarvisAdapter.healthCheckApp)){goView("apps");return}JarvisAdapter.listAppAccounts().then(function(d){var rows=(d&&(d.accounts||d.items||d))||[];if(!Array.isArray(rows))rows=[];return Promise.all(rows.map(function(a){return JarvisAdapter.healthCheckApp(a.id).then(function(){return 1},function(){return 0})})).then(function(r){var ok=r.reduce(function(x,y){return x+y},0);if(window.toast)toast("连接健康全检完成："+ok+"/"+rows.length+" 通过")})}).catch(function(){goView("apps")})}]
   ].forEach(function(p){
+   if(!emps.length&&["派任务","终端","日志"].indexOf(p[0])>=0)return;
    var m=scored(p[0]+" "+p[1]);
    if(m)items.push({id:"act:"+p[0],g:"动作",t:p[0],s:p[1],score:m.score,fn:p[2]});
   });
