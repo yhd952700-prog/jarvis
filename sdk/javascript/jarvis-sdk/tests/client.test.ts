@@ -284,6 +284,23 @@ describe('JarvisClient', () => {
       await expect(timeoutClient.get('/test')).rejects.toThrow(TimeoutError);
     });
 
+    it('should map message-less axios response errors without crashing', async () => {
+      const noMessageClient = new JarvisClient({
+        baseUrl: 'https://api.jarvis.test',
+        retries: 0,
+      });
+
+      mockRequest.mockRejectedValue({
+        isAxiosError: true,
+        response: {
+          status: 400,
+          data: { code: 'VALIDATION_ERROR', message: 'Invalid input' },
+        },
+      });
+
+      await expect(noMessageClient.get('/test')).rejects.toThrow(ValidationError);
+    });
+
     it('should throw JarvisError for network errors', async () => {
       const networkClient = new JarvisClient({
         baseUrl: 'https://api.jarvis.test',

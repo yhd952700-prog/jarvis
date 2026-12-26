@@ -14,10 +14,10 @@ import axios, {
 } from 'axios';
 
 import type {
-  HttpMethod,
   JarvisConfig,
   RequestOptions,
 } from './types';
+import { HttpMethod } from './types';
 import {
   JarvisError,
   TimeoutError,
@@ -176,7 +176,7 @@ export class JarvisClient {
     params?: Record<string, unknown>,
     options?: RequestOptions,
   ): Promise<T> {
-    return this.request<T>('GET', path, undefined, params, options);
+    return this.request<T>(HttpMethod.GET, path, undefined, params, options);
   }
 
   /**
@@ -187,7 +187,7 @@ export class JarvisClient {
     data?: unknown,
     options?: RequestOptions,
   ): Promise<T> {
-    return this.request<T>('POST', path, data, undefined, options);
+    return this.request<T>(HttpMethod.POST, path, data, undefined, options);
   }
 
   /**
@@ -198,7 +198,7 @@ export class JarvisClient {
     data?: unknown,
     options?: RequestOptions,
   ): Promise<T> {
-    return this.request<T>('PUT', path, data, undefined, options);
+    return this.request<T>(HttpMethod.PUT, path, data, undefined, options);
   }
 
   /**
@@ -209,7 +209,7 @@ export class JarvisClient {
     data?: unknown,
     options?: RequestOptions,
   ): Promise<T> {
-    return this.request<T>('PATCH', path, data, undefined, options);
+    return this.request<T>(HttpMethod.PATCH, path, data, undefined, options);
   }
 
   /**
@@ -220,7 +220,7 @@ export class JarvisClient {
     params?: Record<string, unknown>,
     options?: RequestOptions,
   ): Promise<T> {
-    return this.request<T>('DELETE', path, undefined, params, options);
+    return this.request<T>(HttpMethod.DELETE, path, undefined, params, options);
   }
 
   // --------------------------------------------------------
@@ -304,7 +304,7 @@ export class JarvisClient {
 
         if (isAxiosError(error)) {
           // Handle timeout
-          if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+          if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
             const timeoutError = new TimeoutError(
               'Request timed out',
               this.config.timeout,
