@@ -638,6 +638,7 @@ class EmployeeStore:
         employment_status: str = "active",
         probation: Any = None,
         model: Optional[str] = None,
+        employee_id: str = "",
     ) -> Employee:
         """Get (or seed) an employee by ``name``.
 
@@ -685,7 +686,9 @@ class EmployeeStore:
                 owner_account_id=owner_account_id,
                 employment_status=employment_status,
                 # 稳定 id：改名后仍能把历史记忆/关联认回这位员工。
-                employee_id=uuid.uuid4().hex,
+                # workbench Bot 桥接时传入 Bot id，同一稳定 id 不另发
+                # （identity_mapping 精确 ID 匹配口径）。
+                employee_id=str(employee_id or "").strip() or uuid.uuid4().hex,
                 probation=probation_record,
                 model=model,
             )

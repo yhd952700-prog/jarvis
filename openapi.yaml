@@ -804,6 +804,13 @@ components:
           - type: 'null'
           description: 任务优先级 critical/high/medium/low（别名 urgent/normal）；缺省 medium
           title: Priority
+        probation_approval_id:
+          anyOf:
+          - maxLength: 128
+            type: string
+          - type: 'null'
+          description: 试用期派活已批准的审批号（409 probation_approval_required 后凭单重试）
+          title: Probation Approval Id
         project_id:
           anyOf:
           - type: string
@@ -27355,6 +27362,7 @@ paths:
         required: false
         schema:
           default: ''
+          maxLength: 2000
           title: Query
           type: string
       - in: query
@@ -35561,6 +35569,7 @@ paths:
         schema:
           default: ''
           description: 关键词；匹配文件名、路径与文件内容
+          maxLength: 2000
           title: Q
           type: string
       - in: query
@@ -35655,6 +35664,7 @@ paths:
         schema:
           default: ''
           description: 关键词；三库一次搜全
+          maxLength: 2000
           title: Q
           type: string
       - description: 三库合计返回上限
@@ -40399,6 +40409,7 @@ paths:
         required: false
         schema:
           default: ''
+          maxLength: 2000
           title: Q
           type: string
       - in: query
@@ -40858,6 +40869,7 @@ paths:
         required: false
         schema:
           default: ''
+          maxLength: 2000
           title: Q
           type: string
       - in: query
@@ -59877,6 +59889,7 @@ paths:
         required: false
         schema:
           default: ''
+          maxLength: 500
           title: Q
           type: string
       - in: query
@@ -59884,6 +59897,7 @@ paths:
         required: false
         schema:
           default: ''
+          maxLength: 100
           title: Category
           type: string
       - in: query
@@ -59891,6 +59905,7 @@ paths:
         required: false
         schema:
           default: ''
+          maxLength: 100
           title: Source Tier
           type: string
       - in: header

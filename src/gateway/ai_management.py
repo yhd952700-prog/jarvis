@@ -379,6 +379,10 @@ class AssignTaskRequest(BaseModel):
         None, max_length=32,
         description="任务优先级 critical/high/medium/low（别名 urgent/normal）；缺省 medium",
     )
+    probation_approval_id: Optional[str] = Field(
+        None, max_length=128,
+        description="试用期派活已批准的审批号（409 probation_approval_required 后凭单重试）",
+    )
 
     @field_validator("employee_name")
     @classmethod
@@ -3047,6 +3051,7 @@ class AIStateManager(SingletonMixin):
         employee_name: Optional[str] = None,
         viewer: Optional[GoalViewer] = None,
         priority: Optional[str] = None,
+        probation_approval_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """把一件事直接指派给指定员工执行（不经"一句话自动拆解"入口）。
 
@@ -3068,6 +3073,12 @@ class AIStateManager(SingletonMixin):
             employee, agent = self.resolve_employee_agent(employee_name, viewer)
         else:
             employee, agent = self._find_employee_with_agent(str(agent_id))
+            if agent is None or employee is None:
+                # 统一派活表单传的是 workbench Bot id（权威身份），
+                # 不是旧 employees 表的 agent id：按 Bot id 桥接解析，
+                # 解析不到仍走下面同一 404，绝不换人。
+                employee, agent = self._resolve_workbench_bot_agent(
+                    str(agent_id), viewer)
             if agent is None or employee is None:
                 raise GoalWorkError(
                     404,
@@ -3108,6 +3119,7 @@ class AIStateManager(SingletonMixin):
             pinned_agent=agent.id,
             owner_account_id=owner_account_id or principal,
             priority=priority,
+            probation_approval_id=probation_approval_id,
         )
         # create_and_execute_goal 返回的就是已入库的活字典：这里补的两个新键
         # 必须持锁写，否则与另一线程的 _save_goals deepcopy 撞上
@@ -4605,6 +4617,7 @@ class AIStateManager(SingletonMixin):
         default_capabilities: Optional[List[str]] = None,
         owner_account_id: str = "",
         model: Optional[str] = None,
+        employee_id: str = "",
     ) -> Dict[str, Any]:
         """按名雇佣（创建并持久化）一个新员工。
 
@@ -4633,6 +4646,7 @@ class AIStateManager(SingletonMixin):
             default_capabilities=validated_caps,
             owner_account_id=normalise_owner(owner_account_id),
             model=model,
+            employee_id=employee_id,
         )
         self._agent_map_cache = None
         self._refresh_agent_pool()
@@ -5123,6 +5137,83 @@ class AIStateManager(SingletonMixin):
             "renamed": renamed,
             "employee": self._summarize_employee(emp, viewer),
         }
+
+    def _resolve_workbench_bot_agent(
+        self, bot_id: str, viewer: Optional[GoalViewer]
+    ) -> "Tuple[Optional[Employee], Optional[Agent]]":
+        """workbench Bot id -> 可执行 (employee, agent) 桥接解析。
+
+        workbench bots 是权威身份（identity_mapping 口径），执行池
+        仍是 employees：Bot 首次被派活时为其确保执行员工，
+        ``employee_id`` 与 Bot id 同一稳定 id（精确 ID 匹配，不另
+        发身份、不按名猜合并）。同名旧员工稳定 id 不同 = 身份冲突，
+        fail-closed 返回 (None, None) 走 404，交人裁决。Bot 不在
+        viewer 子树内同样 (None, None)，不暴露存在与否；归档 Bot
+        明示 409。存量 Bot（修复前创建）由此同样可派活。
+        """
+        bot_id = str(bot_id or "").strip()
+        if not bot_id:
+            return None, None
+        try:
+            from ..workbench.store import get_workbench_store
+
+            store = get_workbench_store()
+            if viewer is None:
+                bot = store.get_bot_unscoped(bot_id)
+            else:
+                principals = list(viewer.subtree) or [viewer.principal]
+                bot = store.get_bot(principals, bot_id)
+        except Exception as exc:  # noqa: BLE001 - 解析故障不放宽
+            logger.warning("workbench bot resolve failed %r: %s", bot_id, exc)
+            return None, None
+        if not bot:
+            return None, None
+        if bot.get("archived"):
+            raise GoalWorkError(
+                409,
+                "employee_disabled",
+                f"员工 {bot.get('name') or bot_id} 已归档，无法接受指派；"
+                "请先恢复后再派活",
+            )
+        # 已桥接过的执行员工按稳定 id 找回（改名后名字键会变）。
+        employee = None
+        for row in self._store().list_summaries():
+            if str(row.get("employee_id") or "") == bot_id:
+                employee = self._store().load(
+                    str(row.get("name") or row.get("id") or ""))
+                break
+        if employee is None:
+            name = str(bot.get("name") or "").strip()
+            if not name:
+                return None, None
+            result = self.hire_employee(
+                name,
+                role_description=str(
+                    bot.get("job") or bot.get("brief") or ""),
+                owner_account_id=str(
+                    bot.get("owner") or bot.get("owner_principal") or ""),
+                employee_id=bot_id,
+            )
+            employee = self._store().load(name)
+            if employee is None or employee.stable_id() != bot_id:
+                # 同名旧员工占位且稳定 id 不同：身份冲突不自动合并。
+                logger.warning(
+                    "workbench bot %r name %r conflicts with legacy "
+                    "employee id %r; assign fail-closed",
+                    bot_id, name,
+                    employee.stable_id() if employee else None)
+                return None, None
+            _ = result
+        agent = next(
+            (a for a in employee.agents.values()
+             if (a.status.value if hasattr(a.status, "value")
+                 else str(a.status)) != "paused"),
+            None,
+        )
+        if agent is None:
+            # 全暂停：回首个 agent，由 assign_task 既有暂停门 409。
+            agent = next(iter(employee.agents.values()), None)
+        return employee, agent
 
     def _find_employee_with_agent(
         self, agent_id: str
@@ -5751,6 +5842,7 @@ def _assign_goal_once(
             owner_account_id=viewer.principal if viewer is not None else "",
             viewer=viewer,
             priority=req.priority,
+            probation_approval_id=req.probation_approval_id,
         )
         return entry
     except GoalWorkError as exc:

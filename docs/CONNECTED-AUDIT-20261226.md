@@ -59,6 +59,7 @@ belong to the workbench-ui owner / backend lines, shape unchanged.
    404 = named employee not found in that registry), so a
    workbench-created employee is not dispatchable through the
    unified DispatchForm. This is the core loop; fix first.
+   FIXED 2026-12-26: see `docs/ASSIGN-FIX-20261226.md`.
 2. **Create-before-roster-loaded race**: opening create while the
    roster is still loading shows the first-employee CEO form
    （创建第一位员工/第一位是 CEO） even though a CEO already
