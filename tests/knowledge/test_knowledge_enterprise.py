@@ -23,7 +23,7 @@ from src.ai.knowledge.memory import (
 )
 from src.ai.knowledge.service import KnowledgeError, Viewer
 from src.gateway import knowledge_enterprise
-from src.gateway.knowledge_enterprise import require_viewer
+from src.gateway.knowledge_enterprise import require_viewer, require_write_viewer
 
 
 @pytest.fixture(autouse=True)
@@ -342,6 +342,9 @@ def client():
     app = FastAPI()
     app.include_router(knowledge_enterprise.router)
     app.dependency_overrides[require_viewer] = lambda: ALICE
+    # viewer write sweep 后写路由走 require_write_viewer；夹具注入
+    # ALICE 本人 viewer，须同 override 写依赖，否则无令牌 401。
+    app.dependency_overrides[require_write_viewer] = lambda: ALICE
     return TestClient(app)
 
 

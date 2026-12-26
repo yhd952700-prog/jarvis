@@ -56,7 +56,11 @@ def _make_tree(root: str = "boss", members=("alice", "bob")) -> None:
     manager = get_identity_manager()
     manager.register_root_account(root)
     for member in members:
-        manager.create_member_account(actor=root, principal=member)
+        # 成员须带 operator 角色：viewer write sweep 写门下，无角色成员
+        # 0 scope，写他人目标先被 403 而非中性 404、本人重试也被拒；
+        # operator 成员过写门后由归属判定给 404/本人放行。
+        manager.create_member_account(actor=root, principal=member,
+                                      role="operator")
 
 
 def _viewer(principal: str, subtree=None, *, is_root=False, standalone=False) -> GoalViewer:

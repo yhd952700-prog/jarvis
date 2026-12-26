@@ -105,6 +105,11 @@ def env(tmp_path, monkeypatch):
     app.include_router(skills_router)
     app.dependency_overrides[ai_management._goal_viewer] = (
         lambda: holder["viewer"])
+    # viewer write sweep 后 employees_ext 写路由经 _goal_write_viewer；
+    # 夹具以 holder 注入成员本人，须同 override，否则无令牌 401
+    # 而非 Space 中性 404。
+    app.dependency_overrides[ai_management._goal_write_viewer] = (
+        lambda: holder["viewer"])
     app.dependency_overrides[require_human_principal] = (
         lambda: holder["viewer"].principal)
     app.dependency_overrides[require_admin_principal] = (

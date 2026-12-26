@@ -41,7 +41,11 @@ def _make_tree(root: str = "boss", members=("alice", "bob")) -> None:
     manager = get_identity_manager()
     manager.register_root_account(root)
     for member in members:
-        manager.create_member_account(actor=root, principal=member)
+        # 成员须带 operator 角色：viewer write sweep 写门下，无角色成员
+        # 0 scope，雇自己名下员工会被 403（WRITE_ROLE_REQUIRED），不是
+        # 隔离失败；operator 成员本人资源放行、他人仍中性 404。
+        manager.create_member_account(actor=root, principal=member,
+                                      role="operator")
 
 
 @pytest.fixture(autouse=True)

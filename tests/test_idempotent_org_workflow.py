@@ -39,6 +39,9 @@ def client(tmp_path, monkeypatch):
     app.include_router(org.router)
     app.include_router(build_workflow_router(lambda: ROOT))
     app.dependency_overrides[org._org_viewer] = lambda: ROOT
+    # viewer write sweep 后 org 写路由走 _org_write_viewer；夹具注入
+    # ROOT 本人，须同 override 写依赖，否则无令牌 401。
+    app.dependency_overrides[org._org_write_viewer] = lambda: ROOT
     yield TestClient(app, raise_server_exceptions=False)
     _reset_idempotency_store()
     engine_module.reset_workflow_runtime()

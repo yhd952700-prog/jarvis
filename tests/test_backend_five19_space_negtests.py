@@ -195,6 +195,11 @@ def env(tmp_path, monkeypatch):
         lambda: ctx(holder["viewer"]))
     app.dependency_overrides[projects._projects_viewer] = (
         lambda: holder["viewer"])
+    # viewer write sweep 后项目写路由走 _projects_write_viewer；
+    # 夹具以 holder 注入成员本人，须同 override，否则无令牌 401
+    # 而非 Space 中性 404。
+    app.dependency_overrides[projects._projects_write_viewer] = (
+        lambda: holder["viewer"])
     client = TestClient(app, raise_server_exceptions=False)
     yield {"holder": holder, "client": client, "ctx": ctx,
            "space_id": company["space_id"], "store": store,

@@ -15,7 +15,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.company_space import _reset_company_space_store
-from src.gateway.account_context import AccountContext, require_account_principal
+from src.gateway.account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 from src.gateway.tus_uploads import cleanup_expired_tus_uploads, router as tus_router
 from src.kernels.identity import _accounts
 
@@ -67,6 +71,11 @@ def env(tmp_path, monkeypatch):
     app.include_router(tus_router)
     state = {"ctx": ALICE}
     app.dependency_overrides[require_account_principal] = lambda: state["ctx"]
+    # viewer write sweep 后写路由走 require_write_account_principal；
+    # 夹具以合成 ctx 注入本人/成员/Space viewer，须同 override 写依赖，
+    # 否则无令牌 401（Space viewer 共享区 403 仍由 handler 内门判定）。
+    app.dependency_overrides[require_write_account_principal] = (
+        lambda: state["ctx"])
     client = TestClient(app, raise_server_exceptions=False)
     yield {"ws": tmp_path, "sa": sa, "sb": sb, "client": client,
            "state": state, "store": store}

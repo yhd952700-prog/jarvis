@@ -168,3 +168,48 @@ def test_batch2_already_gated_candidates_stay_gated():
     # loopback/local-or-token gates must remain in the handlers.
     assert "_require_local_or_token(request)" in owner
     assert "_require_local_for_initialization(request)" in owner
+
+
+def test_principal_may_write_gate_semantics(monkeypatch):
+    """写门判定口径（CI 51980080355 修绿钉住，防夹具角色漂移再犯）：
+
+    root/管理员与 operator 成员本人写放行；显式 viewer（只读预设）
+    与无角色成员（0 scope）拒；账号树已存在时树外主体拒；无账号树
+    的单机/老部署本人即独立根放行。成员夹具须显式 operator，
+    不能靠无角色默认（kernel fail-closed，默认不授 scope）。
+    """
+    from types import SimpleNamespace
+
+    import src.kernels.identity as identity_module
+    from src.gateway.policy import principal_may_write
+    from src.kernels.identity._accounts import ROLE_PRESETS
+
+    def node(is_root, scopes):
+        return SimpleNamespace(
+            is_root=is_root, held_scopes=lambda: frozenset(scopes))
+
+    nodes = {
+        "boss": node(True, ()),
+        "alice": node(False, ROLE_PRESETS["operator"]),
+        "manager": node(False, ROLE_PRESETS["manager"]),
+        "viewer1": node(False, ROLE_PRESETS["viewer"]),
+        "norole": node(False, ()),
+    }
+    manager = SimpleNamespace(
+        get_account=lambda name: nodes.get(name),
+        account_nodes=lambda: dict(nodes),
+    )
+    monkeypatch.setattr(identity_module, "get_identity_manager",
+                        lambda: manager)
+    assert principal_may_write("boss") is True
+    assert principal_may_write("alice") is True
+    assert principal_may_write("manager") is True
+    assert principal_may_write("viewer1") is False
+    assert principal_may_write("norole") is False
+    assert principal_may_write("ghost") is False
+
+    standalone = SimpleNamespace(
+        get_account=lambda name: None, account_nodes=lambda: {})
+    monkeypatch.setattr(identity_module, "get_identity_manager",
+                        lambda: standalone)
+    assert principal_may_write("solo") is True

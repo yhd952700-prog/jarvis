@@ -50,7 +50,11 @@ def _make_tree(root: str = "boss", members=("alice",)) -> None:
     manager = get_identity_manager()
     manager.register_root_account(root)
     for member in members:
-        manager.create_member_account(actor=root, principal=member)
+        # 成员须带 operator 角色：viewer write sweep 写门下，无角色成员
+        # 0 scope，写他人节点先被 403 而非中性 404；operator 成员过写门
+        # 后由归属判定给中性 404，隔离断言才测得到（同 projects 先例）。
+        manager.create_member_account(actor=root, principal=member,
+                                      role="operator")
 
 
 @pytest.fixture
