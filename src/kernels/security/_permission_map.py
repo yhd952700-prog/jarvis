@@ -195,17 +195,19 @@ def discover_permission_literals(roots=None) -> List[str]:
 
 
 def get_mapping(permission: str) -> Optional[PermissionMapping]:
+    if not isinstance(permission, str):
+        return None
     return PERMISSION_MAP.get(permission)
 
 
 def is_known(permission: str) -> bool:
     """True when the permission has a registry entry at all."""
-    return permission in PERMISSION_MAP
+    return isinstance(permission, str) and permission in PERMISSION_MAP
 
 
 def is_seeded(permission: str) -> bool:
     """True when the permission has a seed rule, i.e. can ever be granted."""
-    entry = PERMISSION_MAP.get(permission)
+    entry = get_mapping(permission)
     return bool(entry and entry.role)
 
 

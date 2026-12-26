@@ -34,8 +34,10 @@ import logging
 import threading
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from ..common.grant_value import grant_id_or_none
 from ..common.member_value import member_row_out
 from ..common.principal_names import principal_or_none
+from ..common.rbac_value import required_roles_or_none, roles_or_none
 
 log = logging.getLogger("jarvis.casbin_decision")
 
@@ -74,8 +76,10 @@ def _build_enforcer(memberships: List[Dict[str, Any]], space_id: str,
     memberships = [row for row in
                    (member_row_out(m) for m in memberships
                     if isinstance(m, dict)) if row]
+    # rbac-check: fingerprint must include the role vocabulary --
+    # a restricted-roles call must not reuse a full-role enforcer.
     fingerprint = hashlib.sha256(repr((
-        space_id,
+        space_id, tuple(roles),
         sorted((m["space_id"], m["principal_id"], m["role"])
                for m in memberships))).encode()).hexdigest()
     with _lock:
@@ -111,13 +115,21 @@ def casbin_decide(memberships: List[Dict[str, Any]], space_id: str,
                   principal_id: str,
                   required_roles: Optional[Iterable[str]],
                   roles: Tuple[str, ...]) -> bool:
-    """Casbin 判定：该 principal 在该 Space 是否应放行。"""
-    enforcer = _build_enforcer(memberships, space_id, roles)
+    """Casbin 判定：该 principal 在该 Space 是否应放行。
+
+    rbac-check: garbage shapes read False, never crash and never
+    widen -- a required-role list naming only unknown roles is a
+    refusal, not "any member".
+    """
+    space_id = grant_id_or_none(space_id)
+    vocab = roles_or_none(roles)
+    required = required_roles_or_none(required_roles, roles)
+    if space_id is None or vocab is None or required is None \
+            or not isinstance(memberships, (list, tuple)) \
+            or len(memberships) > 100000:
+        return False
+    enforcer = _build_enforcer(list(memberships), space_id, vocab)
     subject = _principal_subject(principal_or_none(principal_id) or "")
-    if isinstance(required_roles, str):
-        required_roles = (required_roles,)
-    required = [r for r in (required_roles or [])
-                if isinstance(r, str) and r in roles]
     if not required:
         return bool(enforcer.enforce(subject, space_id,
                                      "space", "access"))
@@ -146,4 +158,4 @@ def decide_space_access(store, space_id: str, principal_id: str,
         log.error("casbin decision error (fail-closed deny): %r", exc)
         raise CasbinDecisionError(
             "casbin decision failed; denying (fail-closed)") from exc
-    return casbin_allow and membership_allow
+    return bool(casbin_allow) and membership_allow is True

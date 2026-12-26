@@ -117,12 +117,10 @@ def test_collision_principal_viewer_cannot_pass_admin_owner_gates(
         store, evil):
     s, a = store
     _insert_legacy_member(s, a["space_id"], evil, "viewer")
-    # viewer 本职门可过
-    assert s.resolve_space_context(
-        a["space_id"], evil, ("viewer",)).role == "viewer"
-    assert s.resolve_space_context(a["space_id"], evil).role == "viewer"
-    # admin/owner 门绝不过（修复前 g 自匹配借角色主体名放行）
-    for required in [("admin",), ("owner",), ("owner", "admin")]:
+    # member-check-b 起保留名存量行整行不认（fail-closed）：
+    # viewer 本职门也不过，更不过 admin/owner 门
+    for required in [None, ("viewer",), ("admin",), ("owner",),
+                     ("owner", "admin")]:
         with pytest.raises(IsolationError):
             s.resolve_space_context(a["space_id"], evil, required)
     # Casbin 单路同样不放行（principal: 前缀结构性隔离）
@@ -132,7 +130,7 @@ def test_collision_principal_viewer_cannot_pass_admin_owner_gates(
         ("owner", "admin", "member", "viewer")) is False
     assert casbin_decision.casbin_decide(
         memberships, a["space_id"], evil, ("viewer",),
-        ("owner", "admin", "member", "viewer")) is True
+        ("owner", "admin", "member", "viewer")) is False
 
 
 def test_store_rejects_reserved_member_and_admin_owner_grant(store):

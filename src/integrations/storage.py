@@ -15,6 +15,7 @@ Usage:
 from typing import Any, Dict, List, Optional, Type, TypeVar, Generic
 
 from src._time import utc_now
+from src.common.grant_value import grant_id_or_none
 from src.common.query_text import like_contains_pattern
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, func, and_, or_, desc
@@ -255,23 +256,43 @@ class StorageManager:
         return self.get_repository(RBACPermission)
 
     def get_user_roles(self, user_id: str) -> List[RBACRole]:
-        """Get all roles for a user."""
+        """Get roles for an active, non-deleted user.
+
+        rbac-check: deleted roles and inactive/deleted users never
+        grant; only canonical boolean rows count.
+        """
+        user_id = grant_id_or_none(user_id)
+        if user_id is None:
+            return []
         stmt = (
             select(RBACRole)
             .join(RBACUserRole, RBACUserRole.role_id == RBACRole.id)
-            .where(RBACUserRole.user_id == user_id)
+            .join(RBACUser, RBACUser.id == RBACUserRole.user_id)
+            .where(
+                RBACUserRole.user_id == user_id,
+                RBACUser.is_active.is_(True),
+                RBACUser.is_deleted.is_(False),
+                RBACRole.is_deleted.is_(False),
+            )
         )
         return self._session.execute(stmt).scalars().all()
 
     def get_role_permissions(self, role_id: str) -> List[RBACPermission]:
-        """Get all permissions for a role."""
+        """Get permissions for a non-deleted role."""
+        role_id = grant_id_or_none(role_id)
+        if role_id is None:
+            return []
         stmt = (
             select(RBACPermission)
             .join(
                 RBACRolePermission,
                 RBACRolePermission.permission_id == RBACPermission.id,
             )
-            .where(RBACRolePermission.role_id == role_id)
+            .join(RBACRole, RBACRole.id == RBACRolePermission.role_id)
+            .where(
+                RBACRolePermission.role_id == role_id,
+                RBACRole.is_deleted.is_(False),
+            )
         )
         return self._session.execute(stmt).scalars().all()
 
