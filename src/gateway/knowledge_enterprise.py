@@ -40,6 +40,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from src.ai.knowledge import memory as memory_service
+from src.common.error_detail import safe_error_message
 from src.ai.knowledge import service
 from src.ai.knowledge.service import KnowledgeError, Viewer
 from src.ai.knowledge.store import knowledge_db_path, knowledge_files_dir, memory_db_path
@@ -158,15 +159,10 @@ def _with_body_space(request: Request, viewer: Viewer,
 
 
 def _http_error(exc: Exception) -> HTTPException:
-    if isinstance(exc, TextExtractionError):
+    if isinstance(exc, (TextExtractionError, KnowledgeError)):
         return HTTPException(
             status_code=exc.status,
-            detail={"code": exc.code, "message": str(exc)},
-        )
-    if isinstance(exc, KnowledgeError):
-        return HTTPException(
-            status_code=exc.status,
-            detail={"code": exc.code, "message": str(exc)},
+            detail={"code": exc.code, "message": safe_error_message(exc, exc.code)},
         )
     return HTTPException(status_code=500, detail={"code": "internal_error", "message": "服务内部错误"})
 
