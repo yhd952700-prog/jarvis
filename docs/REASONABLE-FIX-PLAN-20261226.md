@@ -36,9 +36,14 @@ CEO; notify empty next step.
 One empty-state pattern: what + one next-step button; org chain
 once; folds sized, 3D entry attached to its section.
 
-## Batch F — connect model (18,19,20)
-No OpenAI presumption (DeepSeek tentative route), subscription
-dead brands removed/honest, simple path first, folds after.
+## Batch F — connect model (18,19,20) Hughes ruling
+18: no default model; Hughes chooses the model himself, no
+OpenAI or DeepSeek presumption. 19: one subscription login
+entry, all subscriptions operated inside it (choose, log in,
+status, disconnect), install-ready, Hughes clicks his own
+authorisation; no dead brand wall outside. Mature open source
+first. 20: simple path first, folds after. Merged authority:
+docs/FIX-PLAN-MERGED-20261226.md wins on conflict.
 
 ## Batch G — apps catalogue (23)
 Search/recommended first, unconnected stated at top.
