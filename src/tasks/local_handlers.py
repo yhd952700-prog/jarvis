@@ -42,6 +42,11 @@ audit_reconciliation，本体在 `src/tasks/system_jobs.py`）也归这里
 * `jarvis.task_residual.poll` —— 任务统一残留观察证据
   （`src/tasks/task_residual_job.py`），每小时只读对账五项残留并
   落盘观察窗证据（轮转有界）；无观察证据如实标，不伪造零调用。
+* `jarvis.dispatch.watchdog` —— Paperclip dispatch 租约 watchdog
+  （`src/integrations/paperclip/task_dispatch.py`），周期回收租约
+  过期且无心跳的 live claim 并重排 wake；判定/回收归 dispatch
+  store 唯一权威，本作业只补定时触发（A heartbeat 续租先行，
+  长任务续租中不会被误回收）。
 """
 
 from __future__ import annotations
@@ -101,6 +106,11 @@ LOCAL_HEARTBEAT_JOB = "jarvis.local.heartbeat"
 HEARTBEAT_KEY_PREFIX = "jarvis.local.heartbeat"
 DEFAULT_HEARTBEAT_SECONDS = 300.0
 MIN_HEARTBEAT_SECONDS = 10.0
+
+DISPATCH_WATCHDOG_JOB = "jarvis.dispatch.watchdog"
+DISPATCH_WATCHDOG_KEY_PREFIX = "jarvis.dispatch.watchdog"
+DEFAULT_DISPATCH_WATCHDOG_SECONDS = 300.0
+MIN_DISPATCH_WATCHDOG_SECONDS = 60.0
 
 DAILY_BACKUP_JOB = "jarvis.backup.daily"
 BACKUP_JOB_KEY_PREFIX = "jarvis.backup.daily"
@@ -821,6 +831,18 @@ def seed_task_residual(scheduler: LocalScheduler) -> int:
     )
 
 
+def seed_dispatch_watchdog(scheduler: LocalScheduler) -> int:
+    """播种 dispatch watchdog 链（下一 slot）并收敛存量重复链。"""
+    return _seed_interval_chain(
+        scheduler,
+        job_name=DISPATCH_WATCHDOG_JOB,
+        key_prefix=DISPATCH_WATCHDOG_KEY_PREFIX,
+        interval=dispatch_watchdog_interval_seconds(),
+        audit_action="local_scheduler.dispatch_watchdog_converged",
+        label="dispatch_watchdog",
+    )
+
+
 def _next_daily_run(hour: int, minute: int,
                     now: Optional[datetime] = None) -> datetime:
     """下一个本地时间 hour:minute（判定在 TS 核心，双引擎
@@ -1213,6 +1235,71 @@ async def task_residual_poll(
             "slot": next_slot}
 
 
+def dispatch_watchdog_interval_seconds() -> float:
+    """``JARVIS_DISPATCH_WATCHDOG_INTERVAL`` (default 300, min 60)."""
+    return env_interval_seconds(
+        "JARVIS_DISPATCH_WATCHDOG_INTERVAL",
+        DEFAULT_DISPATCH_WATCHDOG_SECONDS,
+        MIN_DISPATCH_WATCHDOG_SECONDS)
+
+
+async def dispatch_watchdog_poll(
+    scheduler: LocalScheduler,
+    interval_seconds: float | None = None,
+    **_: Any,
+) -> dict[str, Any]:
+    """跑一轮 dispatch watchdog 并按间隔续排自己。
+
+    先续排下一 slot 再扫描：扫描失败进重试/死信也不断链。
+    回收判定归 TaskDispatchStore.watchdog_scan 唯一权威（租约
+    过期且无心跳才回收、wake 重排、重复扫描幂等）；本作业
+    只触发 + 审计 expired_count/claim_ids，不造第二判定。
+    """
+    from src.integrations.paperclip.task_dispatch import (
+        get_dispatch_store,
+    )
+
+    interval = (
+        dispatch_watchdog_interval_seconds()
+        if interval_seconds is None else float(interval_seconds)
+    )
+    await asyncio.to_thread(
+        _check_min_interval, interval,
+        MIN_DISPATCH_WATCHDOG_SECONDS, suffix_s=True)
+    next_slot, next_run_at, job_key = await asyncio.to_thread(
+        _interval_chain_next, scheduler.now(),
+        DISPATCH_WATCHDOG_KEY_PREFIX, interval)
+    await scheduler.enqueue_async(
+        DISPATCH_WATCHDOG_JOB,
+        run_at=next_run_at,
+        job_key=job_key,
+        payload={"interval_seconds": interval, "slot": next_slot},
+    )
+    try:
+        result = await asyncio.to_thread(
+            get_dispatch_store().watchdog_scan)
+    except Exception as exc:  # noqa: BLE001 - 标错审计后上抛重试
+        scheduler.audit_event(
+            "local_scheduler.dispatch_watchdog",
+            "error",
+            {"error": f"{type(exc).__name__}: {exc}",
+             "scheduler_owner": scheduler.owner},
+        )
+        raise
+    scheduler.audit_event(
+        "local_scheduler.dispatch_watchdog",
+        "success",
+        {
+            "expired_count": result["expired_count"],
+            "expired_claim_ids": [
+                e["claim_id"] for e in result["expired"]],
+            "scheduler_owner": scheduler.owner,
+        },
+    )
+    return {**result, "next_run_at": next_run_at.isoformat(),
+            "slot": next_slot}
+
+
 def routine_triggers_interval_seconds() -> float:
     """``JARVIS_ROUTINE_TRIGGERS_INTERVAL`` in seconds (default 300, min 30)."""
     return env_interval_seconds("JARVIS_ROUTINE_TRIGGERS_INTERVAL", DEFAULT_ROUTINE_TRIGGERS_SECONDS, MIN_ROUTINE_TRIGGERS_SECONDS)
@@ -1399,6 +1486,11 @@ def local_job_manifest() -> tuple:
         # 靠它积累实盘（residual_report 此前生产零调用）。
         LocalJobSpec(TASK_RESIDUAL_JOB, "_make_task_residual_handler",
                      True, "seed_task_residual", 10),
+        # Paperclip B：dispatch 租约 watchdog 定时回收（A heartbeat
+        # 续租已先行，长任务不误回收）。
+        LocalJobSpec(DISPATCH_WATCHDOG_JOB,
+                     "_make_dispatch_watchdog_handler",
+                     True, "seed_dispatch_watchdog", 11),
     )
 
 
@@ -1728,6 +1820,14 @@ def _make_bot_patrol_handler(scheduler: LocalScheduler):
 def _make_task_residual_handler(scheduler: LocalScheduler):
     async def handler(interval_seconds: float | None = None, **_: Any) -> dict[str, Any]:
         return await task_residual_poll(scheduler, interval_seconds)
+
+    return handler
+
+
+def _make_dispatch_watchdog_handler(scheduler: LocalScheduler):
+    async def handler(interval_seconds: float | None = None,
+                      **_: Any) -> dict[str, Any]:
+        return await dispatch_watchdog_poll(scheduler, interval_seconds)
 
     return handler
 
