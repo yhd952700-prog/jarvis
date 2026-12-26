@@ -1464,8 +1464,49 @@ def _dedup_idempotency_ttl() -> float:
     return max(1.0, min(value, 86400.0))
 
 
+def _dedup_fingerprint(
+    principal: str, req: "ChatRequest", space_id: object = None
+) -> str:
+    """请求执行身份指纹：凡会改变执行结果/落盘形态的字段都进键。
+
+    旧指纹只有主体/会话/模型/知识开关/正文——同会话同正文但换
+    Bot 角色卡、敏感标记（只走本机）、metadata、附件或 Space 的
+    请求会被误判重复，直接重放上一份回复，本轮附件/角色永不
+    执行也不落盘。域分离 JSON 元组防拼接歧义；metadata/bot_card
+    按 sort_keys 规范化，键序不同仍是同一请求。
+    """
+    flag = (
+        "true" if req.use_knowledge is True
+        else "false" if req.use_knowledge is False
+        else "auto"
+    )
+    attachments = [
+        [str(a.path or ""), str(a.name or ""), a.size]
+        for a in (req.attachments or [])
+    ]
+    material = [
+        "chat-dedup-v2",
+        str(principal or ""),
+        str(req.session_id or ""),
+        str(req.model_id or ""),
+        flag,
+        req.message,
+        str(req.sensitivity or "").strip(),
+        req.metadata or {},
+        req.bot_card or {},
+        attachments,
+        space_id if isinstance(space_id, str) and space_id else "",
+    ]
+    raw = json.dumps(
+        material, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), default=str,
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def _dedup_token(
-    principal: str, req: "ChatRequest", header_key: object
+    principal: str, req: "ChatRequest", header_key: object,
+    space_id: object = None,
 ) -> "tuple[Optional[str], float]":
     """计算去重键与有效期；返回 ``(None, 0)`` 表示本次不做去重。
 
@@ -1477,20 +1518,18 @@ def _dedup_token(
     header_value = header_key if isinstance(header_key, str) else ""
     explicit = header_value.strip() or str(req.client_request_id or "").strip()
     if explicit:
-        # 显式键按主体隔离，避免两个账号用同一个 id 互相串结果。
-        return f"idem{_DEDUP_SEP}{principal}{_DEDUP_SEP}{explicit}", _dedup_idempotency_ttl()
+        # 显式键按主体隔离，并绑定请求指纹：同键异体是另一份
+        # 请求，绝不重放上一份回复（同键同体重发仍只执行一次）。
+        digest = _dedup_fingerprint(principal, req, space_id)
+        return (
+            f"idem{_DEDUP_SEP}{principal}{_DEDUP_SEP}{explicit}"
+            f"{_DEDUP_SEP}{digest}",
+            _dedup_idempotency_ttl(),
+        )
     window = _dedup_window()
     if window <= 0:
         return None, 0.0
-    flag = (
-        "true" if req.use_knowledge is True
-        else "false" if req.use_knowledge is False
-        else "auto"
-    )
-    raw = _DEDUP_SEP.join(
-        [principal, str(req.session_id or ""), str(req.model_id or ""), flag, req.message]
-    )
-    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    digest = _dedup_fingerprint(principal, req, space_id)
     return f"fp{_DEDUP_SEP}{digest}", window
 
 
@@ -1938,7 +1977,9 @@ def chat(
     _assert_chat_space(principal, req.session_id, space_id)
     _assert_session_active(principal, req.session_id)
     # 去重必须在任何生成/计费之前：连点两次或网络重发只执行一次。
-    dedup_key, dedup_ttl = _dedup_token(principal, req, idempotency_key)
+    dedup_key, dedup_ttl = _dedup_token(
+        principal, req, idempotency_key,
+        space_id=_clean_space_id(space_id))
     dedup_entry, cached = _dedup_claim(dedup_key, dedup_ttl)
     if cached is not None:
         logger.info(
@@ -2262,7 +2303,9 @@ def chat_stream(
     重复提交（连点/重发）同样走幂等：后来者不会第二次调用模型，而是等首个
     流结束后重放同一份内容（结束帧带 ``deduplicated: true``）。
     """
-    dedup_key, dedup_ttl = _dedup_token(principal, req, idempotency_key)
+    dedup_key, dedup_ttl = _dedup_token(
+        principal, req, idempotency_key,
+        space_id=_clean_space_id(space_id))
     dedup_entry, cached = _dedup_claim(dedup_key, dedup_ttl)
     if cached is not None:
         return EventSourceResponse(
