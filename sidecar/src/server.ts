@@ -320,6 +320,7 @@ import { dispatchSpeechValue } from "./speech-value-judgement.ts";
 import { dispatchVoiceValue } from "./voice-value-judgement.ts";
 import { dispatchBudgetValue } from "./budget-value-judgement.ts";
 import { dispatchCostValue } from "./cost-value-judgement.ts";
+import { dispatchCircuitValue } from "./circuit-value-judgement.ts";
 import { dispatchWarningValue } from "./warning-value-judgement.ts";
 import { dispatchVolumeValue } from "./volume-value-judgement.ts";
 import { dispatchBoolValue } from "./bool-value-judgement.ts";
@@ -936,6 +937,7 @@ async function dispatch(
     case "voice.value":
     case "budget.value":
     case "cost.value":
+    case "circuit.value":
     case "warning.value":
     case "volume.value":
     case "bool.value":
@@ -2625,6 +2627,12 @@ async function dispatch(
                                                 })
                                             : method === "cost.value"
                                               ? dispatchCostValue({
+                                                  space_id: params.space_id as string,
+                                                  method: params.op as string,
+                                                  params: params.payload as Record<string, unknown>,
+                                                })
+                                            : method === "circuit.value"
+                                              ? dispatchCircuitValue({
                                                   space_id: params.space_id as string,
                                                   method: params.op as string,
                                                   params: params.payload as Record<string, unknown>,

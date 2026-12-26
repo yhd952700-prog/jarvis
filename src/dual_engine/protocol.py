@@ -514,6 +514,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "voice.value": _op_method(1),
     "budget.value": _op_method(1),
     "cost.value": _op_method(1),
+    "circuit.value": _op_method(1),
     "warning.value": _op_method(1),
     "volume.value": _op_method(1),
     "bool.value": _op_method(1),

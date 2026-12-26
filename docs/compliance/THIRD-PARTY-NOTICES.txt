@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 368 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 369 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -4928,6 +4928,18 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   转写文本/音频/设置载荷不跨 IPC，
   核心不可用段界/人数读 None、分片/设置读出厂默认
   fail-safe（31458 例差分对拍 0 不一致）。
++ Paperclip dual-engine circuit-value judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/circuit-value-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  熔断数值判定（阈值严格真整数 1..1000、reset_timeout 有限 (0,86400] 秒、计数读面清洗垃圾读 0 封顶 1e12、restore_count 严格整数 0..1e12、epoch/moment 有限 >=0，bool/NaN/Inf/巨值/垃圾永不通过）
+  自 Python circuit_value.py 移入本核
+  （Python 适配 src/dual_engine/circuit_value_judgement.py，
+  仅 typed facts 进 IPC（kind、int/float repr 字符串），
+  名称文本/异常类型/callable 不跨 IPC，
+  核心不可用写面拒绝、count 读 0、moment 读 None
+  fail-closed（5610 例差分对拍 0 不一致）。
 + Paperclip dual-engine cost-value judgement — MIT，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
   sidecar/src/cost-value-judgement.ts（上游

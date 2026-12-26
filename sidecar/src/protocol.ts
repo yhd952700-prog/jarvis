@@ -471,6 +471,7 @@ export const METHOD_SCHEMAS: Record<
   "voice.value": opMethod(1),
   "budget.value": opMethod(1),
   "cost.value": opMethod(1),
+  "circuit.value": opMethod(1),
   "warning.value": opMethod(1),
   "volume.value": opMethod(1),
   "bool.value": opMethod(1),

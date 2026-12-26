@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `787e0a9eef48e01c3d93e23b52fbc618`, 234201 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `1296c572da0ac83fc279e4a437f52914`, 234755 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5610,6 +5610,17 @@ SOFTWARE.
   refused); JARVIS speech-value-judgement
   criteria preserved (31458-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/circuit-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC circuit.value
+  under the global_legacy envelope (payload
+  space_id/circuit_value_space_id cross-space claim
+  refused); JARVIS circuit-value-judgement
+  criteria preserved (5610-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/cost-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6318,7 +6329,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `dc07f116488aab529e652e2c34dacd2a`, 603294 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e65157b9d735bbdc6dd0188f19841098`, 605071 bytes, verbatim)
 
 ````json
 {
@@ -12542,6 +12553,29 @@ SOFTWARE.
         "src/common/cost_value.py"
       ],
       "wiring_status": "wired default on: cost value judgement (twin CostManagers src/cost + src/sre/cost production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable write faces refuse, count reads 0, moment reads None, fail closed, no fabricated circuit verdict)",
+      "jarvis_path": "src/dual_engine/circuit_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/circuit_value_judgement.py",
+        "sidecar/src/circuit-value-judgement.ts",
+        "src/common/circuit_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 343rd batch A (2026-12-26): circuit numeric verdicts (threshold strict true int 1..1000, reset_timeout finite (0,86400] seconds, count read-clean garbage reads 0 capped 1e12, restore_count strict int 0..1e12, epoch/moment finite >=0; bool/NaN/Inf/huge/junk never pass) moved to TS sole authority; Python probes typed facts only (kind plus int/float repr), name text, exception types and callables never cross IPC and stay local; core unavailable write faces refuse, count reads 0, moment reads None, fail closed; 5610-case differential vs legacy logic, 0 mismatches; former Python numeric verdicts deleted",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/circuit-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/circuit_value.py"
+      ],
+      "wiring_status": "wired default on: circuit value judgement (circuit_breaking, resilience circuit breaker, model_gateway router production callers)"
     },
     {
       "dependencies_introduced": [],

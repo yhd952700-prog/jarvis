@@ -3,10 +3,19 @@
 熔断状态机判定仍归 pybreaker（经 circuit_breaking.BreakerCore）；
 本模块只判配置/身份/计数/时刻形状，防 repr 身份、无界阈值、
 假值与垃圾形状骑行进状态机、指标与健康面。
+
+Numeric verdicts (threshold/reset_timeout/count/
+restore_count/epoch/moment) live in the TS core
+``circuit.value``
+(sidecar/src/circuit-value-judgement.ts, dual343 A);
+this module keeps probes only (kind plus int/float
+repr). Name text, exception types and callables stay
+local. Core unavailable: write faces refuse
+(ValueError), count reads 0, moment reads None, fail
+closed. Former Python numeric verdicts deleted.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Callable, Optional, Tuple, Type
 
 MAX_NAME = 512
@@ -33,21 +42,59 @@ def name_or_empty(value: Any) -> str:
         return ""
 
 
+def _fact(value: Any) -> dict:
+    """Probe: kind + int/float repr; verdict in TS.
+
+    Only true int/float shapes carry facts (bool, str
+    and containers are invalid, as before)."""
+    if value is None:
+        return {"kind": "none", "int": None, "float": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "int": None, "float": None}
+    if isinstance(value, int):
+        text = str(value)
+        int_fact = text if len(text.lstrip("-")) <= 19 else (
+            "overflow_neg" if value < 0 else "overflow_pos")
+        try:
+            float_fact = repr(float(value))
+        except OverflowError:
+            float_fact = "overflow"
+        return {"kind": "int", "int": int_fact,
+                "float": float_fact}
+    if isinstance(value, float):
+        return {"kind": "float", "int": None,
+                "float": repr(value)}
+    return {"kind": "invalid", "int": None, "float": None}
+
+
+def _judge(method: str, value: Any):
+    from src.dual_engine.circuit_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy",
+                        {"value": _fact(value)})
+    except Exception:
+        return None
+    if not isinstance(verdict, dict) \
+            or verdict.get("ok") is not True:
+        return None
+    raw = verdict.get("value")
+    return raw if isinstance(raw, str) else None
+
+
 def threshold(field: str, value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or not 1 <= value <= MAX_THRESHOLD:
+    raw = _judge("threshold", value)
+    if raw is None:
         raise ValueError(f"{field} must be an int in 1..{MAX_THRESHOLD}")
-    return value
+    return int(raw)
 
 
 def reset_timeout(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("reset_timeout must be a positive number")
-    number = float(value)
-    if not math.isfinite(number) or not 0 < number <= MAX_RESET_TIMEOUT:
+    raw = _judge("reset_timeout", value)
+    if raw is None:
         raise ValueError(
             f"reset_timeout must be in (0, {MAX_RESET_TIMEOUT:g}] seconds")
-    return number
+    return float(raw)
 
 
 def expected_exceptions(
@@ -77,30 +124,25 @@ def callable_func(value: Any) -> Callable:
 
 def count(value: Any) -> int:
     """存量/指标计数读面清洗：垃圾/负数/bool 读 0，封顶。"""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        return 0
-    return min(value, MAX_COUNT)
+    raw = _judge("count", value)
+    return 0 if raw is None else int(raw)
 
 
 def restore_count(field: str, value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or not 0 <= value <= MAX_COUNT:
+    raw = _judge("restore_count", value)
+    if raw is None:
         raise ValueError(f"{field} must be a non-negative int")
-    return value
+    return int(raw)
 
 
 def epoch(field: str, value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{field} must be a finite number")
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
+    raw = _judge("epoch", value)
+    if raw is None:
         raise ValueError(f"{field} must be a finite non-negative number")
-    return number
+    return float(raw)
 
 
 def moment(value: Any) -> Optional[float]:
     """指标时刻读面清洗：垃圾/非有限/负数读 None。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) and number >= 0 else None
+    raw = _judge("moment", value)
+    return None if raw is None else float(raw)
