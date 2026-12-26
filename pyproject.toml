@@ -575,8 +575,8 @@ dependencies = [
     #   Apache Tika 需 JVM，按引擎审计维持触发式不引入。
     # 四者均已登记 oss-registry.yaml；uv.lock/requirements/SBOM 再生归
     # 合并协调员串行（与既有批次同口径），本片只改声明、不碰锁文件。
-    "openpyxl>=3.1.0",
-    "python-pptx>=1.0.0",
+    # openpyxl/python-pptx 声明在下方文档生成节（带上限的唯一声明，
+    # 2026-12-26 dep-check 去重：此处原宽松重复行已删，交集不变）。
     "odfpy>=1.4.0",
     "olefile>=0.47",
     # ---- 2026-11-08 依赖门禁实测漏网的两个直接 import（先报后批后补声明）----
