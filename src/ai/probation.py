@@ -70,6 +70,14 @@ Bot 记录 dict（员工序列化 dict 或工作台 bots 行 dict 均可）、�
 """
 
 from __future__ import annotations
+from src.common.probation_value import (
+    action_or_none,
+    approver_or_none,
+    bot_key_or_none,
+    reason_or_none,
+    record_containers_ok,
+    slip_id_or_none,
+)
 from src.common.state_audit import state_change_audit
 
 import copy
@@ -401,6 +409,11 @@ class ProbationGate:
         核心不可用时抛错（fail-closed），不提交审批、不放行。
         """
         record = normalise_probation(record) if not isinstance(record, dict) else record
+        clean_bot = bot_key_or_none(bot_key)
+        clean_action = action_or_none(action)
+        if clean_bot is None or clean_action is None or not record_containers_ok(record):
+            return {"decision": "deny", "reason": "invalid_probation_shape", "risk": "normal"}
+        bot_key, action = clean_bot, clean_action
         verdict = _judge(
             "authorize",
             {
@@ -472,6 +485,8 @@ class ProbationGate:
         同样在计数前上抛，record 不推进。TS 判定在 workflow 决策
         之前完成：核心不可用时不决审批、不计数（fail-closed）。
         """
+        if not isinstance(record, dict):
+            return {"ok": False, "reason": "invalid_decision_shape", "approval_id": approval_id}
         snapshot = copy.deepcopy(record)
         try:
             return self._decide_inner(record, approval_id, approver, approved, reason, persist)
@@ -489,6 +504,18 @@ class ProbationGate:
         reason: str,
         persist: Optional[Callable[[Dict[str, Any]], None]],
     ) -> Dict[str, Any]:
+        judged_id = slip_id_or_none(approval_id)
+        judged_approver = approver_or_none(approver)
+        judged_reason = reason_or_none(reason)
+        if (
+            not isinstance(approved, bool)
+            or judged_id is None
+            or judged_approver is None
+            or judged_reason is None
+            or not record_containers_ok(record)
+        ):
+            return {"ok": False, "reason": "invalid_decision_shape", "approval_id": approval_id}
+        approval_id, approver, reason = judged_id, judged_approver, judged_reason
         pending = record.setdefault("pending", {})
         entry = pending.get(approval_id)
         if not isinstance(entry, dict) or entry.get("status") != "pending":
@@ -581,6 +608,10 @@ class ProbationGate:
         与原因——这是"无审批不执行"的落点，任何执行路径都必须过它
         或 ``run_action``，不许绕过。核心不可用时抛错、不执行。
         """
+        judged_id = slip_id_or_none(approval_id)
+        if judged_id is None or not record_containers_ok(record):
+            return {"executed": False, "reason": "invalid_probation_shape"}
+        approval_id = judged_id
         pending = record.setdefault("pending", {})
         entry = pending.get(approval_id)
         entry_is_dict = isinstance(entry, dict)
@@ -644,6 +675,11 @@ class ProbationGate:
         """
         if isinstance(state, (list, dict, set)):
             raise TypeError(f"unhashable type: '{type(state).__name__}'")
+        judged_by = approver_or_none(by)
+        judged_reason = reason_or_none(reason)
+        if judged_by is None or judged_reason is None or not record_containers_ok(record):
+            raise ValueError("invalid probation shape")
+        by, reason = judged_by, judged_reason
         from src.dual_engine.probation_gate import ProbationGateRefusalError
 
         try:
@@ -713,20 +749,21 @@ def check_dispatch(
     """
     facts = _normalize_facts(record)
     raw_pending = record.get("pending") if isinstance(record, dict) else None
+    judged_id = slip_id_or_none(approval_id)
     entry = (
-        raw_pending.get(approval_id)
-        if isinstance(raw_pending, dict) and approval_id
+        raw_pending.get(judged_id)
+        if isinstance(raw_pending, dict) and judged_id
         else None
     )
     entry_is_dict = isinstance(entry, dict)
     workflow_status = None
     if (
-        approval_id
+        judged_id
         and entry_is_dict
         and entry.get("status") == "approved"
         and not entry.get("consumed")
     ):
-        workflow_status = get_default_gate().workflow.status(approval_id)
+        workflow_status = get_default_gate().workflow.status(judged_id)
     history = record.get("history", []) if isinstance(record, dict) else []
     verdict = _judge(
         "dispatch",
@@ -757,13 +794,17 @@ def check_dispatch(
     normalised = _assemble_record(verdict, record)
     if verdict["action"] == "consume":
         pending = normalised.setdefault("pending", {})
-        consumed_entry = pending.get(approval_id)
+        consumed_entry = pending.get(judged_id)
         consumed_entry["consumed"] = True
         consumed_entry["consumed_at"] = time.time()
         if isinstance(record, dict):
             record.update(normalised)
         return {"allowed": True, "reason": verdict["reason"], "mutated": True}
     # submit：按 TS 判定提交审批（与 authorize 同一提交路径）。
+    clean_bot = bot_key_or_none(bot_key)
+    if clean_bot is None:
+        return {"allowed": False, "reason": "invalid_probation_shape", "mutated": False}
+    bot_key = clean_bot
     gate = get_default_gate()
     submitted = gate._submit_approval(
         normalised,
