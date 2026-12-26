@@ -25,9 +25,14 @@ class KnowledgeSecurityPolicy:
         allowed_users: Optional[List[str]] = None,
     ) -> None:
         self.policy_version = POLICY_VERSION
-        self.allowed_operations = allowed_operations or ["read", "search", "query"]
-        self.redact_pii = redact_pii
-        self.allowed_users = allowed_users or []
+        # Bare string is one entry, never a substring-matchable roster.
+        from .pii import _str_list
+
+        self.allowed_operations = _str_list(
+            allowed_operations, ["read", "search", "query"])
+        # Only an exact False disables redaction; garbage fails closed.
+        self.redact_pii = redact_pii is not False
+        self.allowed_users = _str_list(allowed_users, [])
 
     def validate_retrieval(self, user: Any, docs: List[Any]) -> Dict[str, Any]:
         """Decide whether `user` may retrieve `docs`.
@@ -35,6 +40,8 @@ class KnowledgeSecurityPolicy:
         Returns a dict with ``allowed`` (bool) and ``reason`` (str | None).
         """
         user_id = getattr(user, "id", user)
+        if not isinstance(user_id, str) or not user_id:
+            return {"allowed": False, "reason": "user not permitted to retrieve"}
         if self.allowed_users and user_id not in self.allowed_users:
             return {"allowed": False, "reason": "user not permitted to retrieve"}
         return {"allowed": True, "reason": None}
@@ -46,8 +53,18 @@ class KnowledgeSecurityPolicy:
         reach the caller/LLM. We replace it with an explicit marker so the
         failure is visible instead of silently leaking the raw content.
         """
-        if not self.redact_pii or not text:
-            return text
+        if not self.redact_pii:
+            return text if isinstance(text, str) else ""
+        if not text:
+            return text if isinstance(text, str) else ""
+        if isinstance(text, (bytes, bytearray)):
+            text = bytes(text).decode("utf-8", "replace")
+        elif not isinstance(text, str):
+            logger.error(
+                "knowledge PII redaction refused non-text shape: %s",
+                type(text).__name__,
+            )
+            return "[内容已屏蔽：PII 脱敏失败，未输出原文]"
         try:
             from .pii import redact_text
 
@@ -65,9 +82,18 @@ class KnowledgeSecurityPolicy:
             return "[内容已屏蔽：PII 脱敏失败，未输出原文]"
 
     def audit_security_event(self, event: Dict[str, Any]) -> None:
-        """Record a security-relevant event (retrieval / filter / deny)."""
+        """Record a security-relevant event (retrieval / filter / deny).
+
+        The event is redacted before it reaches the log: an audit trail
+        must not become the place the raw PII survives."""
+        if isinstance(event, dict):
+            from src.common.redaction import redact_pii_obj
+
+            safe: Any = redact_pii_obj(event)
+        else:
+            safe = {"event_shape": type(event).__name__}
         logger.info(
             "knowledge_security_event policy_version=%s %s",
             self.policy_version,
-            event,
+            safe,
         )

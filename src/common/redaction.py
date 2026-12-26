@@ -43,7 +43,11 @@ from typing import Any, Dict, List, Tuple
 #: Azure AccountKey/中文凭据标签/全角分隔符/webhook/Telegram 漏脱敏、
 #: redact_secrets set 与键名骑行、日志 /etc 等绝对路径、港号/间隔身份证；
 #: 升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "9"
+#: v10（2026-12-26 pii-check）：0086/点分隔/全角数字手机号、身份证
+#: 6-4-4-4 分组、点分隔银行卡、IBAN（mod-97 验证）、标注护照/地址、
+#: pii_violations 补邮箱/护照/地址、结构化数值与 bytes/tuple/float 键；
+#: 升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "10"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -384,7 +388,7 @@ def redact_log_text(text: str) -> str:
 _BENIGN_VALUE = (
     r"(?![\"']?(?:[A-Za-z0-9_-]*\*\*\*[A-Z-]*REDACTED\*\*\*|"
     r"\[REDACTED\]|\*{3,}|"
-    r"<(?:redacted|邮箱|用户|环境变量|程序文件|程序目录|层级字段|电话|身份证|银行卡)>)"
+    r"<(?:redacted|邮箱|用户|环境变量|程序文件|程序目录|层级字段|电话|身份证|银行卡|护照|地址)>)"
     r"(?![A-Za-z0-9]))"
 )
 
@@ -675,23 +679,46 @@ def redact_secrets(details: Dict[str, Any]) -> Dict[str, Any]:
 PHONE_PLACEHOLDER = "<电话>"
 ID_CARD_PLACEHOLDER = "<身份证>"
 BANK_CARD_PLACEHOLDER = "<银行卡>"
+PASSPORT_PLACEHOLDER = "<护照>"
+ADDRESS_PLACEHOLDER = "<地址>"
 
 # 间隔写法（138 0013 8000 / +86 138-0013-8000）同样是手机号。
 _PHONE_RE = re.compile(
-    r"(?<![0-9])(?:(?:\+?86[-\s]?)?1[3-9]\d[-\s]?\d{4}[-\s]?\d{4}"
-    r"|\+?852[-\s]?[2-9]\d{3}[-\s]?\d{4})(?![0-9])")
+    r"(?<![0-9])(?:(?:(?:\+|00)?86[-\s.]?)?1[3-9]\d[-\s.]?\d{4}[-\s.]?\d{4}"
+    r"|\+?852[-\s.]?[2-9]\d{3}[-\s.]?\d{4})(?![0-9])")
 _ID_CARD_RE = re.compile(
-    r"(?<![0-9A-Za-z])\d{6}[ -]?\d{8}[ -]?\d{3}[\dXx](?![0-9A-Za-z])")
+    r"(?<![0-9A-Za-z])\d{6}(?:[ .-]?\d{4}){2}[ .-]?\d{3}[\dXx](?![0-9A-Za-z])")
 _BANK_CARD_RE = re.compile(
-    r"(?<![0-9])(?:\d[ -]?){12,18}\d(?![0-9])")
+    r"(?<![0-9])(?:\d[ .-]?){12,18}\d(?![0-9])")
+# IBAN（mod-97 验证后才掩码，校验不过不冒充银行账号）。
+_IBAN_RE = re.compile(
+    r"(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}"
+    r"(?:[ ]?[A-Z0-9]{1,3})?(?![A-Z0-9])")
+# 标注式护照/地址：无标注的裸串歧义大，只认明确标签后的值。
+_PASSPORT_RE = re.compile(
+    r"(?i)(护照(?:号码|号)?|passport(?:\s*(?:no\.?|number))?)"
+    r"\s*[:：]?\s*(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{5,17})(?![A-Za-z0-9])")
+_ADDRESS_LABEL_RE = re.compile(
+    r"(?i)(地址|住址|address)\s*[:：]\s*([^\n，。；;]{6,80})")
+# 全角数字/加号与半角同义，PII 层先归一再判定（只动数字与加号）。
+_FULLWIDTH_TABLE = {0xFF10 + i: str(i) for i in range(10)}
+_FULLWIDTH_TABLE[0xFF0B] = "+"
 
 _ID_WEIGHTS = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
 _ID_CHECK = "10X98765432"
 
 
 def _valid_id_card(value: str) -> bool:
-    value = re.sub(r"[ -]", "", value)
+    value = re.sub(r"[ .-]", "", value)
     if len(value) != 18 or not value[:17].isdigit():
+        return False
+    year, month, day = int(value[6:10]), int(value[10:12]), int(value[12:14])
+    if not 1800 <= year <= 2099 or not 1 <= month <= 12:
+        return False
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    month_days = (31, 29 if leap else 28, 31, 30, 31, 30,
+                  31, 31, 30, 31, 30, 31)
+    if not 1 <= day <= month_days[month - 1]:
         return False
     total = sum(int(d) * w for d, w in zip(value[:17], _ID_WEIGHTS))
     return _ID_CHECK[total % 11] == value[17].upper()
@@ -709,12 +736,24 @@ def _luhn_ok(digits: str) -> bool:
     return total % 10 == 0
 
 
+def _valid_iban(value: str) -> bool:
+    compact = value.replace(" ", "")
+    if not 15 <= len(compact) <= 34 or not compact.isalnum():
+        return False
+    rearranged = compact[4:] + compact[:4]
+    numeric = "".join(
+        ch if ch.isdigit() else str(ord(ch) - 55) for ch in rearranged)
+    return int(numeric) % 97 == 1
+
+
 def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
     """PII 脱敏 + 计数报告（可审计：只记类别计数，不记原文）。"""
-    counts = {"phone": 0, "id_card": 0, "bank_card": 0}
+    counts = {"phone": 0, "id_card": 0, "bank_card": 0,
+              "passport": 0, "address": 0, "email": 0}
     out = _text_or_none(text)
     if not out:
         return "", counts
+    out = out.translate(_FULLWIDTH_TABLE)
 
     def _id_sub(m: "re.Match[str]") -> str:
         if _valid_id_card(m.group(0)):
@@ -723,7 +762,7 @@ def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
         return m.group(0)
 
     def _bank_sub(m: "re.Match[str]") -> str:
-        digits = re.sub(r"[ -]", "", m.group(0))
+        digits = re.sub(r"[ .-]", "", m.group(0))
         if _luhn_ok(digits):
             counts["bank_card"] += 1
             return BANK_CARD_PLACEHOLDER
@@ -731,10 +770,26 @@ def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
 
     # 顺序：身份证（18 位）先于银行卡（13-19 位）与手机号，
     # 避免长串被短规则先吃掉一部分。
+    def _iban_sub(m: "re.Match[str]") -> str:
+        if _valid_iban(m.group(0)):
+            counts["bank_card"] += 1
+            return BANK_CARD_PLACEHOLDER
+        return m.group(0)
+
+    def _label_sub(placeholder: str, key: str):
+        def _sub(m: "re.Match[str]") -> str:
+            counts[key] += 1
+            return f"{m.group(1)}：{placeholder}"
+        return _sub
+
     out = _ID_CARD_RE.sub(_id_sub, out)
+    out = _IBAN_RE.sub(_iban_sub, out)
     out = _BANK_CARD_RE.sub(_bank_sub, out)
     out, n = _PHONE_RE.subn(PHONE_PLACEHOLDER, out)
     counts["phone"] = n
+    out = _PASSPORT_RE.sub(_label_sub(PASSPORT_PLACEHOLDER, "passport"), out)
+    out = _ADDRESS_LABEL_RE.sub(_label_sub(ADDRESS_PLACEHOLDER, "address"), out)
+    counts["email"] = len(_EMAIL_PATTERN.findall(out))
     return redact_text(out), counts
 
 
@@ -751,22 +806,71 @@ def pii_violations(text: str) -> List[str]:
     body = _text_or_none(text)
     if body is None:
         return ["不可扫描"] if text else []
-    text = body
+    text = body.translate(_FULLWIDTH_TABLE)
     if not text:
         return []
     found: List[str] = []
     if any(_valid_id_card(m.group(0)) for m in _ID_CARD_RE.finditer(text)):
         found.append("身份证")
-    if any(_luhn_ok(re.sub(r"[ -]", "", m.group(0)))
-           for m in _BANK_CARD_RE.finditer(text)):
+    if any(_luhn_ok(re.sub(r"[ .-]", "", m.group(0)))
+           for m in _BANK_CARD_RE.finditer(text)) or any(
+            _valid_iban(m.group(0)) for m in _IBAN_RE.finditer(text)):
         found.append("银行卡")
     if _PHONE_RE.search(text):
         found.append("电话")
+    # 自检独立编写：邮箱/护照/地址不复用脱敏正则，只认同类形态。
+    if re.search(r"[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}",
+                 text):
+        found.append("邮箱")
+    if re.search(r"(?i)(?:护照(?:号码|号)?|passport)\s*[:：]?\s*"
+                 r"(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{5,17}(?![A-Za-z0-9])", text):
+        found.append("护照")
+    if re.search(r"(?i)(?:地址|住址|address)\s*[:：]\s*[^\n，。；;]{6,80}",
+                 text):
+        found.append("地址")
     return found
 
 
-_PII_KEY_HINTS = ("phone", "mobile", "id_card", "idcard", "bank_card",
-                  "bankcard", "card_no", "身份证", "银行卡", "电话", "手机")
+_PII_KEY_TOKENS = frozenset({
+    "phone", "telephone", "mobile", "idcard", "bankcard", "card",
+    "passport", "address", "email", "ssn", "username",
+})
+_PII_KEY_CN = ("身份证", "银行卡", "电话", "手机", "护照", "地址", "住址",
+               "姓名", "邮箱")
+# name 词元只在人名语境掩码：file_name/model_name 等不是人名。
+_NAME_KEY_EXEMPT_PREFIX = frozenset({
+    "file", "dir", "path", "model", "tool", "skill", "app", "product",
+})
+
+
+def _is_pii_key(key: str) -> bool:
+    """字段名是否 PII 字段：按词元判定，``headphones`` 不因含 phone 误伤。"""
+    if any(h in key for h in _PII_KEY_CN):
+        return True
+    tokens = [t for t in re.split(r"[^a-z0-9]+", key.lower()) if t]
+    if any(t in _PII_KEY_TOKENS for t in tokens):
+        return True
+    return "name" in tokens and tokens[0] not in _NAME_KEY_EXEMPT_PREFIX
+
+
+def _numeric_pii_placeholder(value: Any) -> str | None:
+    """数值形态的电话/身份证/银行卡同样是 PII（良性键下也不骑行）。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float):
+        if not value.is_integer():
+            return None
+        value = int(value)
+    if not isinstance(value, int) or value < 0:
+        return None
+    digits = str(value)
+    if re.fullmatch(r"1[3-9]\d{9}", digits):
+        return PHONE_PLACEHOLDER
+    if len(digits) == 18 and _valid_id_card(digits):
+        return ID_CARD_PLACEHOLDER
+    if _luhn_ok(digits):
+        return BANK_CARD_PLACEHOLDER
+    return None
 
 
 def redact_pii_obj(obj: Any, _depth: int = 0, _seen: frozenset = frozenset()) -> Any:
@@ -783,14 +887,17 @@ def redact_pii_obj(obj: Any, _depth: int = 0, _seen: frozenset = frozenset()) ->
         for key, value in obj.items():
             if isinstance(key, str):
                 clean_key = redact_pii_text(key)
-            elif isinstance(key, int) and not isinstance(key, bool):
-                cleaned = redact_pii_text(str(key))
-                clean_key = cleaned if cleaned != str(key) else key
+            elif isinstance(key, (bytes, bytearray)):
+                clean_key = redact_pii_text(bytes(key))
+            elif isinstance(key, (tuple, frozenset)):
+                clean_key = tuple(
+                    redact_pii_obj(item, _depth + 1, seen) for item in key)
+            elif _numeric_pii_placeholder(key) is not None:
+                clean_key = _numeric_pii_placeholder(key)
             else:
                 clean_key = key
             if isinstance(key, str) and (
-                _is_secret_key(key)
-                or any(h in key.lower() for h in _PII_KEY_HINTS)
+                _is_secret_key(key) or _is_pii_key(key)
             ):
                 out[clean_key] = REDACTED
             else:
@@ -799,6 +906,9 @@ def redact_pii_obj(obj: Any, _depth: int = 0, _seen: frozenset = frozenset()) ->
     if isinstance(obj, (list, tuple, set, frozenset)):
         seen = _seen | {id(obj)}
         return [redact_pii_obj(v, _depth + 1, seen) for v in obj]
+    placeholder = _numeric_pii_placeholder(obj)
+    if placeholder is not None:
+        return placeholder
     text = _text_or_none(obj)
     if text is not None:
         return redact_pii_text(text)

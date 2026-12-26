@@ -36,6 +36,7 @@ class PIIType(str, Enum):
     NAME = "name"
     CREDIT_CARD = "credit_card"
     ID_CARD = "id_card"
+    PASSPORT = "passport"
 
 
 @dataclass
@@ -69,7 +70,7 @@ _EMAIL_RE = re.compile(
 
 # Mainland China mobile numbers, optionally prefixed by +86 / 0086 / 86.
 _CN_MOBILE_RE = re.compile(
-    r"(?<!\d)(?:(?:\+|00)?86[- ]?)?1[3-9]\d{9}(?!\d)"
+    r"(?<!\d)(?:(?:\+|00)?86[- .]?)?1[3-9]\d[- .]?\d{4}[- .]?\d{4}(?!\d)"
 )
 # Mainland landline numbers (area code 0xx + 7/8 digit local number).
 _CN_LANDLINE_RE = re.compile(r"(?<!\d)0\d{2,3}[- ]?\d{7,8}(?!\d)")
@@ -78,11 +79,15 @@ _INTL_PHONE_RE = re.compile(r"(?<!\d)\+[1-9]\d{0,2}[- ]?\d{2,4}[- ]?\d{3,4}[- ]?
 
 # 18-digit mainland resident ID (the shape most commonly leaked).
 _CN_ID_RE = re.compile(
-    r"(?<!\d)[1-9]\d{5}(?:18|19|20)\d{2}"
-    r"(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)"
+    r"(?<!\d)[1-9]\d{5}[ .-]?(?:18|19|20)\d{2}[ .-]?"
+    r"(?:0[1-9]|1[0-2])[ .-]?(?:0[1-9]|[12]\d|3[01])[ .-]?\d{3}[\dXx](?!\d)"
 )
-# 16-digit card number, optionally grouped by fours.
-_CREDIT_CARD_RE = re.compile(r"(?<!\d)(?:\d{4}[- ]?){3}\d{4}(?!\d)")
+# Card numbers: 16 grouped by fours, Amex 4-6-5, 19-digit grouped.
+# Ingestion surface is shape-only (over-redact); the log surface in
+# src/common/redaction.py additionally requires Luhn/checksum.
+_CREDIT_CARD_RE = re.compile(
+    r"(?<!\d)(?:(?:\d{4}[- ]?){4}\d{3}|\d{4}[- ]\d{6}[- ]\d{5}"
+    r"|(?:\d{4}[- ]?){3}\d{4})(?!\d)")
 
 # English-style mailing address: number + street + suffix + (city, state) + ZIP.
 _ADDRESS_RE = re.compile(
@@ -97,13 +102,21 @@ _CN_NAME_LABEL_RE = re.compile(
     r"(?:姓名|联系人|作者|收件人|申请人|负责人|审核人|签到人)\s*[:：]\s*"
     r"([\u4e00-\u9fa5·]{2,4})"
 )
+_EN_NAME_PART = r"[A-Z][a-z]+(?:-[A-Z][a-z]+)?"
 _EN_NAME_LABEL_RE = re.compile(
     r"(?i:name|contact|author|recipient)\s*[:：]\s*"
-    r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})",
+    rf"({_EN_NAME_PART}(?:\s+{_EN_NAME_PART}){{0,2}})",
 )
 _EN_NAME_HONORIFIC_RE = re.compile(
-    r"(?:Mr\.|Ms\.|Mrs\.|Dr\.)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,1})"
+    rf"(?:Mr\.|Ms\.|Mrs\.|Dr\.)\s+({_EN_NAME_PART}(?:\s+{_EN_NAME_PART}){{0,1}})"
 )
+# Labelled Chinese address / passport: unlabelled bare shapes are too
+# ambiguous to redact; the label makes the value span deterministic.
+_CN_ADDRESS_LABEL_RE = re.compile(
+    r"(?:地址|住址)\s*[:：]\s*([^\n，。；;]{6,80})")
+_PASSPORT_LABEL_RE = re.compile(
+    r"(?i)(?:护照(?:号码|号)?|passport(?:\s*(?:no\.?|number))?)"
+    r"\s*[:：]?\s*(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{5,17})(?![A-Za-z0-9])")
 
 
 def _collect(regex: "re.Pattern[str]", text: str, include_group: Optional[int] = None) -> Tuple[List[str], List[Tuple[int, int]]]:
@@ -134,6 +147,25 @@ def _merge_spans(spans: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
     return merged
 
 
+def _str_list(value: Any, default: List[str]) -> List[str]:
+    """名单判定：裸字符串是一个条目（绝不逐字拆成子串授权），
+    非字符串条目丢弃，垃圾容器读默认。"""
+    if isinstance(value, str):
+        return [value] if value else list(default)
+    if isinstance(value, (list, tuple, set, frozenset)):
+        items = [v for v in value if isinstance(v, str) and v]
+        return items if items else list(default)
+    return list(default)
+
+
+def _text_or_empty(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", "replace")
+    return ""
+
+
 class KnowledgeSecurityPolicy:
     """Security policy for knowledge base operations.
 
@@ -145,12 +177,16 @@ class KnowledgeSecurityPolicy:
                  redact_pii: bool = True,
                  allowed_users: Optional[List[str]] = None,
                  ) -> None:
-        self.allowed_operations = allowed_operations or ["read", "search", "query"]
-        self.redact_pii = redact_pii
-        self.allowed_users = allowed_users or []
+        self.allowed_operations = _str_list(
+            allowed_operations, ["read", "search", "query"])
+        # Only an exact False disables redaction; garbage fails closed.
+        self.redact_pii = redact_pii is not False
+        self.allowed_users = _str_list(allowed_users, [])
 
     def check_operation(self, operation: str, user: str) -> bool:
         """Check if a user is allowed to perform an operation."""
+        if not isinstance(operation, str) or not isinstance(user, str):
+            return False
         if operation not in self.allowed_operations:
             return False
         if self.allowed_users and user not in self.allowed_users:
@@ -158,15 +194,20 @@ class KnowledgeSecurityPolicy:
         return True
 
     def redact_text(self, text: str) -> str:
-        """Redact PII from text using canonical [REDACTED] placeholder."""
-        if not self.redact_pii:
-            return text
+        """Redact PII from text using canonical [REDACTED] placeholder.
 
-        result = self.detect_pii(text)
+        Non-text shapes read empty (never str()-ified into a repr that
+        could carry the raw value through)."""
+        body = _text_or_empty(text)
+        if not self.redact_pii:
+            return body
+
+        result = self.detect_pii(body)
         return result.redacted_text
 
     def detect_pii(self, text: str) -> PIIResult:
         """Detect PII in the given text and return a PIIResult."""
+        text = _text_or_empty(text)
         matches: Dict[PIIType, PIIMatch] = {}
         all_pii_types: List[PIIType] = []
 
@@ -177,6 +218,7 @@ class KnowledgeSecurityPolicy:
             (PIIType.CREDIT_CARD, self._detect_credit_card),
             (PIIType.ADDRESS, self._detect_address),
             (PIIType.NAME, self._detect_name),
+            (PIIType.PASSPORT, self._detect_passport),
         ):
             found = detector(text)
             if found.matches:
@@ -236,8 +278,28 @@ class KnowledgeSecurityPolicy:
         return self._detect_regex(PIIType.CREDIT_CARD, _CREDIT_CARD_RE, text)
 
     def _detect_address(self, text: str) -> PIIMatch:
-        """Detect English-style mailing addresses."""
-        return self._detect_regex(PIIType.ADDRESS, _ADDRESS_RE, text)
+        """Detect English mailing addresses and labelled Chinese ones."""
+        matches, positions = _collect(_ADDRESS_RE, text)
+        found, spans = _collect(_CN_ADDRESS_LABEL_RE, text, include_group=1)
+        matches.extend(found)
+        positions.extend(spans)
+        return PIIMatch(
+            pii_type=PIIType.ADDRESS,
+            detected=bool(matches),
+            matches=matches,
+            positions=positions,
+        )
+
+    def _detect_passport(self, text: str) -> PIIMatch:
+        """Detect labelled passport numbers (value span only)."""
+        matches, positions = _collect(
+            _PASSPORT_LABEL_RE, text, include_group=1)
+        return PIIMatch(
+            pii_type=PIIType.PASSPORT,
+            detected=bool(matches),
+            matches=matches,
+            positions=positions,
+        )
 
     def _detect_name(self, text: str) -> PIIMatch:
         """Detect names only when explicitly labelled or honorific-prefixed.
@@ -290,8 +352,13 @@ def get_knowledge_security_policy() -> KnowledgeSecurityPolicy:
 
 
 def set_knowledge_security_policy(policy: KnowledgeSecurityPolicy) -> None:
-    """Set the default knowledge security policy instance."""
+    """Set the default knowledge security policy instance.
+
+    A garbage policy is refused at set time and the previous policy is
+    retained, instead of crashing every later redaction call."""
     global _default_policy
+    if not isinstance(policy, KnowledgeSecurityPolicy):
+        raise TypeError("policy must be a KnowledgeSecurityPolicy")
     _default_policy = policy
 
 
