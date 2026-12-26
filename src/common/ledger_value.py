@@ -28,6 +28,20 @@ MAX_ACCOUNT_NAME_CHARS = 100
 MAX_SPACE_ID_CHARS = 128
 #: A double-entry posting beyond this is not a posting.
 MAX_ENTRY_LINES = 1000
+#: A chart of accounts beyond this in one Space is not a
+#: chart; each add rewrites the whole ledger file.
+MAX_ACCOUNTS_PER_SPACE = 10000
+#: The five account types; sole judgement in
+#: account_type_or_none (account-check 2026-12-26).
+ACCOUNT_TYPES = ("asset", "liability", "equity",
+                 "income", "expense")
+#: Bidi/zero-width format characters that spoof account
+#: identity (a second, visually identical account).
+#: ZWNJ/ZWJ stay allowed: they are meaningful in names.
+_SPOOF_FORMAT = frozenset(
+    "\u200b\u200e\u200f\u061c\ufeff"
+    "\u202a\u202b\u202c\u202d\u202e"
+    "\u2066\u2067\u2068\u2069")
 
 _DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -35,12 +49,30 @@ _DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 def _clean_text(value: Any, cap: int) -> Optional[str]:
     if not isinstance(value, str):
         return None
-    trimmed = value.strip()
+    # NFC canonical identity (account-check 2026-12-26):
+    # the same visual name in NFD was a second account,
+    # and posting in the other normalization missed it.
+    trimmed = unicodedata.normalize("NFC", value.strip())
     if not trimmed or len(trimmed) > cap:
         return None
-    if any(unicodedata.category(ch) == "Cc" for ch in trimmed):
+    if any(unicodedata.category(ch) == "Cc"
+           or ch in _SPOOF_FORMAT for ch in trimmed):
         return None
     return trimmed
+
+
+def account_type_or_none(value: Any) -> Optional[str]:
+    """Canonical account type, else None.
+
+    The write face compared raw: ``" Asset "`` was refused
+    while name/currency beside it were normalized, and a
+    legacy ``" Income "`` row was silently dropped from
+    the tax worksheet (kind check on the raw string).
+    """
+    if not isinstance(value, str):
+        return None
+    kind = value.strip().lower()
+    return kind if kind in ACCOUNT_TYPES else None
 
 
 def account_name_or_none(value: Any) -> Optional[str]:

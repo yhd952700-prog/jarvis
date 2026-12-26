@@ -116,10 +116,17 @@ def _money_gate(method, envelope, value, field, allow_zero=True):
 
 def _expense_accounts(space: str, finance_path) -> set:
     from src.ai.finance_ledger import list_accounts
+    from src.common.ledger_value import (
+        account_name_or_none, account_type_or_none)
 
-    return {a["name"] for a in list_accounts(space_id=space,
-                                             path=finance_path)
-            if a["type"] == "expense"}
+    # Legacy rows may lack type or carry " Expense ":
+    # raw a["type"] == "expense" crashed KeyError on the
+    # former and missed the latter (account-check).
+    return {(account_name_or_none(a.get("name"))
+             or a.get("name"))
+            for a in list_accounts(space_id=space,
+                                   path=finance_path)
+            if account_type_or_none(a.get("type")) == "expense"}
 
 
 def set_budget(*, space_id: str, account: str, month: str, cap: Any,
@@ -127,6 +134,11 @@ def set_budget(*, space_id: str, account: str, month: str, cap: Any,
                path: Optional[Path] = None) -> Dict[str, Any]:
     envelope, space = _space_gate("set_budget", space_id)
     label = _text_gate("set_budget", envelope, account, "科目")
+    from src.common.ledger_value import account_name_or_none
+
+    # Budget identity is the canonical account name, so
+    # an NFD-typed label finds the NFC account.
+    label = account_name_or_none(label) or label
     errors, exists = {}, False
     try:
         exists = label in _expense_accounts(space, finance_path)

@@ -19,7 +19,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-ACCOUNT_TYPES = ("asset", "liability", "equity", "income", "expense")
+# Sole type judgement lives in ledger_value
+# (account-check 2026-12-26); re-exported name kept.
+from src.common.ledger_value import ACCOUNT_TYPES  # noqa: E402,F401
 _lock = threading.Lock()
 
 
@@ -36,6 +38,20 @@ def _require_space(space_id: Any) -> str:
     if space is None:
         raise FinanceError("必须带 space_id（Space 隔离，fail-closed）")
     return space
+
+
+def _account_key(name: Any) -> str:
+    """Canonical identity of a stored account name.
+
+    Legacy rows may hold the NFD form or surrounding
+    whitespace; identity is the canonical name, with
+    the raw string as fallback for legacy names the
+    current judgement would refuse (they stay readable
+    and matchable, never silently merged).
+    """
+    from src.common.ledger_value import account_name_or_none
+
+    return account_name_or_none(name) or str(name)
 
 
 def _money(value: Any) -> Decimal:
@@ -157,8 +173,11 @@ def add_account(*, space_id: str, name: str, account_type: str,
                 currency: str = "USD",
                 path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
-    if account_type not in ACCOUNT_TYPES:
-        raise FinanceError(f"科目类型非法: {account_type}")
+    from src.common.ledger_value import account_type_or_none
+
+    kind = account_type_or_none(account_type)
+    if kind is None:
+        raise FinanceError(f"科目类型非法: {account_type!r}")
     # 科目名走 ledger_value 唯一判定：旧 str() 化把 list
     # 落成 repr、十万字全落盘，换行还能注入 Beancount
     # 导出假分录（memo 面已界，科目名面此前未界）。
@@ -171,16 +190,29 @@ def add_account(*, space_id: str, name: str, account_type: str,
     # True 截成 TRU 静默入账；空值仍回落 USD（既有口径）。
     from src.common.locale_value import currency_code_or_none
 
-    code = currency_code_or_none(currency) if currency else "USD"
+    # Only the empty口径 falls back: falsy garbage
+    # (False/0/[]) used to land as USD silently while
+    # truthy garbage was refused (account-check).
+    if currency is None or (isinstance(currency, str)
+                            and not currency.strip()):
+        code = "USD"
+    else:
+        code = currency_code_or_none(currency)
     if code is None:
         raise FinanceError(f"币种非法（须三字母代码）: {currency!r}")
+    from src.common.ledger_value import MAX_ACCOUNTS_PER_SPACE
+
     with _txn(path):
         state = _load(path)
-        if any(a["space_id"] == space and a["name"] == label
-               for a in state["accounts"]):
+        mine = [a for a in state["accounts"]
+                if a["space_id"] == space]
+        if any(_account_key(a["name"]) == label for a in mine):
             raise FinanceError(f"科目已存在: {label}")
+        if len(mine) >= MAX_ACCOUNTS_PER_SPACE:
+            raise FinanceError(
+                f"本 Space 科目已达上限 {MAX_ACCOUNTS_PER_SPACE}")
         account = {"id": uuid4().hex[:12], "space_id": space,
-                   "name": label, "type": account_type,
+                   "name": label, "type": kind,
                    "currency": code}
         state["accounts"].append(account)
         _save(state, path)
@@ -224,7 +256,8 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
             raise FinanceError("分录行非法（须含合法科目名）")
     with _txn(path):
         state = _load(path)
-        known = {a["name"] for a in state["accounts"]
+        known = {_account_key(a["name"])
+                 for a in state["accounts"]
                  if a["space_id"] == space}
         # Currency judgement (currency-sweep 2026-12-26):
         # lines carry no currency of their own, so an entry
@@ -237,12 +270,13 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
         for a in state["accounts"]:
             if a["space_id"] != space:
                 continue
-            if a["name"] in currencies:
+            key = _account_key(a["name"])
+            if key in currencies:
                 # 存量重名科目：币种/类型归属歧义，旧面
                 # dict 后写覆盖静默选一，拒入账待人工清理。
                 raise FinanceError(
                     f"科目重名（存量歧义）: {a['name']}")
-            currencies[a["name"]] = currency_code_or_none(
+            currencies[key] = currency_code_or_none(
                 a.get("currency"))
         parsed = []
         total = Decimal("0")
@@ -305,13 +339,18 @@ def _account_meta(space: str,
     """科目名 -> {type, currency}；存量重名歧义拒汇总。"""
     from src.common.locale_value import currency_code_or_none
 
+    from src.common.ledger_value import account_type_or_none
+
     meta: Dict[str, Dict[str, Any]] = {}
     for account in list_accounts(space_id=space, path=path):
-        name = account["name"]
+        name = _account_key(account["name"])
         if name in meta:
             raise FinanceError(f"科目重名（存量歧义）: {name}")
         meta[name] = {
-            "type": account.get("type"),
+            # Legacy " Income " canonicalizes; garbage
+            # reads None and the tax face refuses it
+            # instead of silently dropping the account.
+            "type": account_type_or_none(account.get("type")),
             "currency": currency_code_or_none(
                 account.get("currency"))}
     return meta
@@ -332,9 +371,10 @@ def trial_balance(*, space_id: str,
     for entry in list_entries(space_id=space, path=path):
         for line in entry["lines"]:
             amount = Decimal(str(line["amount"]))
-            balances[line["account"]] = (
-                balances.get(line["account"], Decimal("0")) + amount)
-            info = meta.get(line["account"])
+            key = _account_key(line["account"])
+            balances[key] = (
+                balances.get(key, Decimal("0")) + amount)
+            info = meta.get(key)
             if info is not None and info["currency"] is None:
                 raise FinanceError(
                     f"科目币种非法（须三字母代码）: "
@@ -365,8 +405,15 @@ def tax_worksheet(*, space_id: str, since: str, until: str,
     for entry in list_entries(space_id=space, since=since,
                               until=until, path=path):
         for line in entry["lines"]:
-            info = meta.get(line["account"])
+            key = _account_key(line["account"])
+            info = meta.get(key)
             kind = info["type"] if info else None
+            if info is not None and kind is None:
+                # Account exists but its type is garbage:
+                # silently skipping drops real money from
+                # the worksheet (account-check).
+                raise FinanceError(
+                    f"科目类型非法，拒汇总: {line['account']}")
             if kind not in ("income", "expense"):
                 continue
             if info["currency"] is None:
@@ -378,12 +425,12 @@ def tax_worksheet(*, space_id: str, since: str, until: str,
                 info["currency"],
                 {"income": Decimal("0"), "expense": Decimal("0")})
             if kind == "income":  # 收入贷方为负，汇总取正
-                income[line["account"]] = (
-                    income.get(line["account"], Decimal("0")) - amount)
+                income[key] = (
+                    income.get(key, Decimal("0")) - amount)
                 bucket["income"] -= amount
             else:
-                expense[line["account"]] = (
-                    expense.get(line["account"], Decimal("0")) + amount)
+                expense[key] = (
+                    expense.get(key, Decimal("0")) + amount)
                 bucket["expense"] += amount
     single = len(by_currency) <= 1
     only = next(iter(by_currency.values()),
@@ -415,9 +462,14 @@ def export_beancount(*, space_id: str,
     currencies: Dict[str, Optional[str]] = {}
     for account in list_accounts(space_id=space, path=path):
         # 存量科目名/币种清洗：换行不得注入假分录行，
-        # 非法币种省略不原样外递。
+        # 非法币种省略不原样外递。重名旧面 dict 覆盖
+        # 静默选一币种并导出两条 open，现与入账/汇总
+        # 同口径拒导出待人工清理。
+        key = _account_key(account["name"])
+        if key in currencies:
+            raise FinanceError(f"科目重名（存量歧义）: {key}")
         code = currency_code_or_none(account.get("currency"))
-        currencies[account["name"]] = code
+        currencies[key] = code
         line = f"2000-01-01 open {name_for_export(account['name'])}"
         out.append(f"{line} {code}" if code else line)
     for entry in list_entries(space_id=space, path=path):
@@ -425,7 +477,7 @@ def export_beancount(*, space_id: str,
         out.append(f'{entry["date"]} * "{memo}"')
         for line in entry["lines"]:
             # 分录行带币种：多币种账本导出不再靠猜。
-            code = currencies.get(line["account"])
+            code = currencies.get(_account_key(line["account"]))
             posting = (f"  {name_for_export(line['account'])}  "
                        f"{line['amount']}")
             out.append(f"{posting} {code}" if code else posting)
