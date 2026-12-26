@@ -28,7 +28,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..ai import (contract_expiry, image_batch, seo_check, social_queue,
@@ -39,6 +39,7 @@ from ..music.midi import MidiError, parse_midi, transpose_midi
 from ..music.playlists import PlaylistStore
 from .account_context import (AccountContext, require_account_principal,
                               require_write_account_principal)
+from .idempotency import idempotent_response
 from .space_guard import require_space_context
 
 router = APIRouter(prefix="/v1/biz", tags=["biz"])
@@ -116,13 +117,22 @@ def list_contracts(space_id: str = Query(min_length=1, max_length=128),
 @router.post("/contracts", status_code=201)
 def register_contract(body: ContractIn,
                       ctx: AccountContext = Depends(
-                          require_write_account_principal)):
+                          require_write_account_principal),
+                      idempotency_key: Optional[str] = Header(
+                          None, alias="Idempotency-Key")):
+    """登记合同（Idempotency-Key 同键同体只建一份，回放原合同）。"""
     space = _write_gate(ctx, body.space_id)
-    contract = _call(contract_expiry.register_contract, space_id=space,
-                     title=body.title, counterparty=body.counterparty,
-                     expires_on=body.expires_on,
-                     lead_days=body.lead_days)
-    return _contract_view(contract)
+
+    def _do():
+        contract = _call(contract_expiry.register_contract, space_id=space,
+                         title=body.title, counterparty=body.counterparty,
+                         expires_on=body.expires_on,
+                         lead_days=body.lead_days)
+        return _contract_view(contract)
+
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST", "/v1/biz/contracts",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @router.get("/contracts/due")
@@ -185,14 +195,23 @@ class CompareIn(BaseModel):
 @router.post("/supplier-offers", status_code=201)
 def record_offer(body: OfferIn,
                  ctx: AccountContext = Depends(
-                     require_write_account_principal)):
+                     require_write_account_principal),
+                 idempotency_key: Optional[str] = Header(
+                     None, alias="Idempotency-Key")):
+    """记录报价（Idempotency-Key 同键同体只记一份，回放原报价）。"""
     space = _write_gate(ctx, body.space_id)
-    offer = _call(supplier_compare.record_offer, space_id=space,
-                  sku=body.sku, supplier=body.supplier,
-                  unit_cost=body.unit_cost, moq=body.moq,
-                  freight_per_unit=body.freight_per_unit,
-                  lead_days=body.lead_days, currency=body.currency)
-    return {"offer": offer, "order_placed": False}
+
+    def _do():
+        offer = _call(supplier_compare.record_offer, space_id=space,
+                      sku=body.sku, supplier=body.supplier,
+                      unit_cost=body.unit_cost, moq=body.moq,
+                      freight_per_unit=body.freight_per_unit,
+                      lead_days=body.lead_days, currency=body.currency)
+        return {"offer": offer, "order_placed": False}
+
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST", "/v1/biz/supplier-offers",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @router.get("/supplier-offers")
@@ -227,12 +246,21 @@ class SocialDraftIn(BaseModel):
 @router.post("/social-drafts", status_code=201)
 def add_social_draft(body: SocialDraftIn,
                      ctx: AccountContext = Depends(
-                         require_write_account_principal)):
+                         require_write_account_principal),
+                     idempotency_key: Optional[str] = Header(
+                         None, alias="Idempotency-Key")):
+    """建社媒草稿（Idempotency-Key 同键同体只建一份，回放原草稿）。"""
     space = _write_gate(ctx, body.space_id)
-    draft = _call(social_queue.add_draft, space_id=space,
-                  platform=body.platform, text=body.text,
-                  scheduled_at=body.scheduled_at)
-    return {"draft": draft, "published": False}
+
+    def _do():
+        draft = _call(social_queue.add_draft, space_id=space,
+                      platform=body.platform, text=body.text,
+                      scheduled_at=body.scheduled_at)
+        return {"draft": draft, "published": False}
+
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST", "/v1/biz/social-drafts",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @router.get("/social-drafts")
