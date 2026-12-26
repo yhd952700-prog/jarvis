@@ -347,9 +347,19 @@ class IngestJobManager:
         self._cancel_events: Dict[str, threading.Event] = {}
         self._done_events: Dict[str, threading.Event] = {}
         self._max_queued = max(1, int(max_queued)) if max_queued else _max_queued_jobs()
-        self._executor = ThreadPoolExecutor(
+        self._max_workers = max_workers
+        self._executor: Optional[ThreadPoolExecutor] = ThreadPoolExecutor(
             max_workers=max_workers, thread_name_prefix="kb-ingest"
         )
+
+    def _ensure_executor_locked(self) -> ThreadPoolExecutor:
+        # shutdown 后重开：懒重建 worker 池，绝不把 job 登记成
+        # queued 后再在已关 executor 上 submit 抛错留永久挂起。
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(
+                max_workers=self._max_workers, thread_name_prefix="kb-ingest"
+            )
+        return self._executor
 
     # -- lifecycle ---------------------------------------------------------
     def submit(
@@ -434,19 +444,27 @@ class IngestJobManager:
             self._jobs[job.job_id] = job
             self._cancel_events[job.job_id] = cancel_event
             self._done_events[job.job_id] = done_event
-        runner = self._run if source == "text" else self._run_file
-        self._executor.submit(
-            runner,
-            job.job_id,
-            payload,
-            filename,
-            dict(metadata or {}),
-            allow_low_quality,
-            owner,
-            space,
-            cancel_event,
-            done_event,
-        )
+            runner = self._run if source == "text" else self._run_file
+            try:
+                # 登记与 submit 同锁：shutdown 不能插进中间把 job
+                # 留成永久 queued；shutdown 后此处懒重建池重开。
+                self._ensure_executor_locked().submit(
+                    runner,
+                    job.job_id,
+                    payload,
+                    filename,
+                    dict(metadata or {}),
+                    allow_low_quality,
+                    owner,
+                    space,
+                    cancel_event,
+                    done_event,
+                )
+            except Exception:
+                self._jobs.pop(job.job_id, None)
+                self._cancel_events.pop(job.job_id, None)
+                self._done_events.pop(job.job_id, None)
+                raise
         return job.snapshot()
 
     def get(
@@ -508,7 +526,10 @@ class IngestJobManager:
         return self.get(job_id, scope)
 
     def shutdown(self) -> None:
-        self._executor.shutdown(wait=False)
+        with self._lock:
+            executor, self._executor = self._executor, None
+        if executor is not None:
+            executor.shutdown(wait=False)
 
     # -- worker ------------------------------------------------------------
     def _run(

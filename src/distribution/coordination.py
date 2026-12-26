@@ -1328,10 +1328,16 @@ class _EtcdHttpAdapter:
         self._connect_timeout = max(0.1, float(connect_timeout))
         # httpx 单出口长连接池（旧 requests.Session 等价：跟随重定向、
         # 连接复用）；httpx 已声明在 pyproject dependencies。
-        self._client = httpx_client(
-            timeout=self._connect_timeout, follow_redirects=True
-        )
+        self._client = None
         self._leases: Dict[int, Any] = {}
+
+    def _require_client(self):
+        # close 后重开：懒重建 httpx client，绝不在已关 client 上发请求。
+        if self._client is None:
+            self._client = httpx_client(
+                timeout=self._connect_timeout, follow_redirects=True
+            )
+        return self._client
 
     # -- 编码 / 请求 helpers ------------------------------------------------
     @staticmethod
@@ -1359,7 +1365,7 @@ class _EtcdHttpAdapter:
 
     def _post(self, path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         try:
-            resp = self._client.post(
+            resp = self._require_client().post(
                 self._base_url + path, json=payload, timeout=self._connect_timeout
             )
             status = resp.status_code
@@ -1467,10 +1473,12 @@ class _EtcdHttpAdapter:
             except CoordinationUnavailableError:
                 pass  # 关停时的 best-effort：租约本来就会在 TTL 后自行过期
         self._leases.clear()
-        try:
-            self._client.close()
-        except Exception:  # noqa: BLE001
-            pass
+        client, self._client = self._client, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 class EtcdLease(_InjectedClientCloseMixin, DistributedLease):

@@ -359,28 +359,47 @@ class RedisCacheTier:
     ):
         self.prefix = prefix
         self.stats = CacheStats()
-        if client is not None:
-            self._client = client
-            return
+        self._url = url
+        self._connect_timeout = connect_timeout
+        self._injected_client = client is not None
+        self._client = client
+        if client is None:
+            self._client = self._build_client()
+
+    def _build_client(self):
         try:
             import redis  # type: ignore  # noqa: F401
         except ImportError as exc:
             raise CacheTierUnavailableError(
                 "redis tier requires the 'redis' package (pip install redis)"
             ) from exc
-        if not url:
+        if not self._url:
             raise CacheTierUnavailableError(
                 "redis tier requires a url when no client is injected"
             )
         try:
-            self._client = redis.Redis.from_url(
-                url, socket_connect_timeout=connect_timeout, socket_timeout=connect_timeout
+            client = redis.Redis.from_url(
+                self._url,
+                socket_connect_timeout=self._connect_timeout,
+                socket_timeout=self._connect_timeout,
             )
-            self._client.ping()
+            client.ping()
+            return client
         except Exception as exc:  # noqa: BLE001 - any driver error means "unavailable"
             raise CacheTierUnavailableError(
-                f"redis unreachable at {_redact_url(url)}: {type(exc).__name__}"
+                f"redis unreachable at {_redact_url(self._url)}: {type(exc).__name__}"
             ) from exc
+
+    def _require_client(self):
+        # close 后重开：url 自有 client 懒重建，绝不在已关 client 上
+        # 发命令；注入 client 归调用方，close 后诚实报不可用。
+        if self._client is None:
+            if self._injected_client or not self._url:
+                raise CacheTierUnavailableError(
+                    "redis tier is closed; construct a new RedisCacheTier"
+                )
+            self._client = self._build_client()
+        return self._client
 
     def _k(self, key: str) -> str:
         return self.prefix + key
@@ -400,13 +419,13 @@ class RedisCacheTier:
                 f"tier cannot store it: {exc}"
             ) from exc
         if ttl:
-            self._client.setex(self._k(key), int(ttl), blob)
+            self._require_client().setex(self._k(key), int(ttl), blob)
         else:
-            self._client.set(self._k(key), blob)
+            self._require_client().set(self._k(key), blob)
 
     def get(self, key: str) -> Optional[Any]:
         self.stats.total_requests += 1
-        raw = self._client.get(self._k(key))
+        raw = self._require_client().get(self._k(key))
         if raw is None:
             self.stats.cache_misses += 1
             return None
@@ -416,7 +435,7 @@ class RedisCacheTier:
     def ttl(self, key: str) -> Optional[int]:
         """Remaining seconds; ``None`` when the key has no expiry."""
         try:
-            remaining = self._client.ttl(self._k(key))
+            remaining = self._require_client().ttl(self._k(key))
         except Exception:  # noqa: BLE001 - TTL is advisory
             return None
         if isinstance(remaining, int) and remaining >= 0:
@@ -424,32 +443,36 @@ class RedisCacheTier:
         return None
 
     def delete(self, key: str) -> bool:
-        return bool(self._client.delete(self._k(key)))
+        return bool(self._require_client().delete(self._k(key)))
 
     def contains(self, key: str) -> bool:
-        return bool(self._client.exists(self._k(key)))
+        return bool(self._require_client().exists(self._k(key)))
 
     def cleanup(self) -> int:
         """Redis expires keys itself; nothing to sweep here."""
         return 0
 
     def clear(self) -> None:
-        keys = self._client.keys(self.prefix + "*")
+        keys = self._require_client().keys(self.prefix + "*")
         if keys:
-            self._client.delete(*keys)
+            self._require_client().delete(*keys)
 
     def stats_snapshot(self) -> CacheStats:
         try:
-            self.stats.current_size = len(self._client.keys(self.prefix + "*"))
+            self.stats.current_size = len(self._require_client().keys(self.prefix + "*"))
         except Exception:  # noqa: BLE001
             self.stats.current_size = 0
         return self.stats
 
     def close(self) -> None:
-        try:
-            self._client.close()
-        except Exception:  # noqa: BLE001
-            pass
+        # 先丢引用再关：后续使用走 _require_client 重建/诚实报错，
+        # 绝不命中已关 client。注入 client 归调用方，不替它关。
+        client, self._client = self._client, None
+        if client is not None and not self._injected_client:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 class MultiTierCache:

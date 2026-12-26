@@ -1720,6 +1720,10 @@ async def lifespan(app: FastAPI):
         app.state.first_screen_served = threading.Event()
     if not hasattr(app.state, "background_stop"):
         app.state.background_stop = threading.Event()
+    # 同 app 二次 lifespan（同进程重启/测试多实例）：上次 shutdown
+    # 置位的 background_stop 必须清除，否则插件/指标/预热/排程器
+    # 全见 stopped 永不跑（与顶部 admission 开闸同口径）。
+    app.state.background_stop.clear()
 
     def _wait_background_idle_window(stop_event, *, label: str) -> bool:
         _lower_bg_thread_priority()
