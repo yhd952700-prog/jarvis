@@ -156,6 +156,43 @@ def normalize_operation(operation_type: Optional[str]) -> str:
     return RESERVED_ALIASES.get(op, op)
 
 
+def validate_expires_at(expires_at: Optional[str]) -> Optional[str]:
+    """临时授权到期校验（fail-closed）：须带时区的 ISO8601 且在未来，
+    规范化为 UTC isoformat 落库。畸形/无时区/过去一律拒绝——旧口径
+    原样落库后按字符串比较，'9999' 之类畸形值永不过期（fail-open）。"""
+    if expires_at is None:
+        return None
+    text = str(expires_at).strip()
+    if not text:
+        raise ValidationError("expires_at 不能为空字符串（不设到期请传 null）")
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00")
+                                        if text.endswith("Z") else text)
+    except ValueError:
+        raise ValidationError(f"expires_at 不是合法 ISO8601 时间: {text!r}")
+    if parsed.tzinfo is None:
+        raise ValidationError("expires_at 须带时区（如 2026-12-27T00:00:00+00:00）")
+    parsed = parsed.astimezone(timezone.utc)
+    if parsed <= datetime.now(timezone.utc):
+        raise ValidationError("expires_at 必须在未来（临时授权不能设已过期）")
+    return parsed.isoformat()
+
+
+def _binding_expired(binding: Optional[Dict[str, Any]]) -> bool:
+    """存量行到期判定：畸形 expires_at 视为已过期（fail-closed），
+    不让历史脏数据把临时授权变永久。"""
+    if not binding or not binding.get("expires_at"):
+        return False
+    text = str(binding["expires_at"]).strip()
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00")
+                                        if text.endswith("Z") else text)
+    except ValueError:
+        return True
+    if parsed.tzinfo is None:
+        return True
+    return parsed.astimezone(timezone.utc) <= datetime.now(timezone.utc)
+
 def empty_grants() -> Dict[str, Dict[str, str]]:
     return {cat: {act: "denied" for act in acts} for cat, acts in CATEGORIES.items()}
 
@@ -504,8 +541,7 @@ class PermissionCenterService(RequireAgentMixin):
     def get_agent_permission(self, agent_id: str) -> Dict[str, Any]:
         binding = self.store.get_agent_permission(agent_id)
         grants = self._resolve_grants(binding)
-        expired = bool(binding and binding.get("expires_at")
-                       and binding["expires_at"] < utc_now_iso())
+        expired = _binding_expired(binding)
         return {
             "agent_id": agent_id,
             "agent_exists": self.agent_exists(agent_id),
@@ -552,7 +588,7 @@ class PermissionCenterService(RequireAgentMixin):
             "grants": validate_grants(grants) if grants is not None else {},
             "paused": bool(cur and cur.get("paused")),
             "granted_by": self._resolve_actor(actor), "granted_at": utc_now_iso(),
-            "expires_at": expires_at,
+            "expires_at": validate_expires_at(expires_at),
             "scope_summary": self._scope_summary(mode),
             "updated_at": utc_now_iso(),
         }
@@ -716,8 +752,7 @@ class PermissionCenterService(RequireAgentMixin):
         exists = self.agent_exists(agent_id)
         binding = self.store.get_agent_permission(agent_id)
         paused = bool(binding and binding.get("paused"))
-        expired = bool(binding and binding.get("expires_at")
-                       and binding["expires_at"] < utc_now_iso())
+        expired = _binding_expired(binding)
         grants = self._resolve_grants(binding)
 
         if not exists:
