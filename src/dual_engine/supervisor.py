@@ -4447,9 +4447,25 @@ class SidecarSupervisor:
                         or self._state
                         is not SupervisorState.STOPPING):
                     return
+                # Spawning held (318B): tick judged only
+                # _survivors; ownerless _spawning_child
+                # registering during the drain was never
+                # reaped by it (317B twin). Owner-alive
+                # spawning is its spawn thread's
+                # containment (136B), un-signalled here;
+                # target/child slots stay excluded.
+                spawning = self._spawning_child
+                spawning_owner = self._spawning_owner
                 standing = [
                     candidate for candidate in self._survivors
                     if candidate is not target]
+                if (spawning is not None
+                        and spawning is not target
+                        and spawning is not self._child
+                        and spawning not in standing
+                        and (spawning_owner is None
+                             or not spawning_owner.is_alive())):
+                    standing.append(spawning)
                 held_sets = {
                     id(c): frozenset(
                         self._descendant_snapshot(c.proc))
@@ -4582,6 +4598,25 @@ class SidecarSupervisor:
                              self._descendant_snapshot(
                                  candidate.proc))
                          != held_sets[id(candidate)])]
+                # Confirm read judges the same spawning
+                # held candidate on the same terms
+                # (318B): a spawning registration after
+                # the first snapshot is reaped in this
+                # same pass, owner-alive stays excluded.
+                spawning = self._spawning_child
+                spawning_owner = self._spawning_owner
+                if (spawning is not None
+                        and spawning is not target
+                        and spawning is not self._child
+                        and spawning not in confirm
+                        and (spawning_owner is None
+                             or not spawning_owner.is_alive())
+                        and (id(spawning) not in held_sets
+                             or frozenset(
+                                 self._descendant_snapshot(
+                                     spawning.proc))
+                             != held_sets[id(spawning)])):
+                    confirm.append(spawning)
             judged: set[int] = set()
             confirm_standing = []
             for candidate in confirm:

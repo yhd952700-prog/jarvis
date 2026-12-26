@@ -54727,3 +54727,105 @@ def test_monitor_reap_spawning_held_candidate_reaped():
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_stop_reap_tick_spawning_held_candidate_reaped():
+    # 318B: stop reap tick (141B drain tick) took only
+    # _survivors as its kill candidate set; an ownerless
+    # _spawning_child registering during the serving
+    # child's drain was never reaped by the tick (317B
+    # monitor reap twin), standing alive beside the
+    # wedged child for the whole drain. Owner-alive
+    # spawning stays un-signalled (136B); once its owner
+    # dies the tick reaps it on the same terms.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    config = SidecarConfig(
+        startup_timeout_s=10.0, shutdown_grace_s=8.0,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.5,
+        health_probe_timeout_s=2.0,
+        health_probe_max_failures=10)
+    sup = SidecarSupervisor(config)
+    sup.start()
+    procs: list = []
+    first_pid = sup.pid
+    stopper: threading.Thread | None = None
+    release = threading.Event()
+    try:
+        assert sup.health()["status"] == "ok"
+        assert first_pid is not None
+        os.kill(first_pid, signal.SIGSTOP)
+        stopper = threading.Thread(target=sup.stop, daemon=True)
+        stopper.start()
+        assert wait_until(
+            lambda: sup.status()["state"] == "stopping",
+            timeout_s=10.0), sup.status()
+        time.sleep(1.0)
+        assert stopper.is_alive(), sup.status()
+
+        def register(owner_alive):
+            proc = subprocess.Popen(
+                [sys.executable, "-c",
+                 "import time; time.sleep(60)"],
+                start_new_session=True)
+            procs.append(proc)
+            SidecarSupervisor._pin_root_identity(proc)
+            owner = threading.Thread(
+                target=release.wait, daemon=True)
+            owner.start()
+            if not owner_alive:
+                release.set()
+                owner.join(timeout=5)
+                release.clear()
+            with sup._lock:
+                sup._spawning_child = _Child(
+                    proc=proc, token="")
+                sup._spawning_owner = owner
+            return proc
+
+        spawning = register(owner_alive=False)
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=3.0), (
+            "stop reap tick skipped ownerless "
+            "spawning candidate")
+        assert stopper.is_alive(), sup.status()
+        assert _pid_alive(first_pid), sup.status()
+
+        spawning = register(owner_alive=True)
+        time.sleep(1.5)
+        assert spawning.poll() is None
+        assert stopper.is_alive(), sup.status()
+        release.set()
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=3.0), (
+            "stop reap tick skipped spawning "
+            "candidate after owner death")
+
+        os.kill(first_pid, signal.SIGCONT)
+        stopper.join(timeout=20.0)
+        assert not stopper.is_alive(), sup.status()
+        assert wait_until(
+            sup.is_fully_stopped, timeout_s=10.0), sup.status()
+    finally:
+        release.set()
+        if first_pid is not None:
+            with contextlib.suppress(
+                    ProcessLookupError, PermissionError):
+                os.kill(first_pid, signal.SIGCONT)
+        if stopper is not None:
+            stopper.join(timeout=20.0)
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        sup.stop()
