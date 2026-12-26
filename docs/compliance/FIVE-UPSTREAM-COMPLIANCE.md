@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `38357817169c8e93b20d076e18fe507d`, 217098 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `362413f4b5b522df631b8c7086042e95`, 217683 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,18 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/office-esign-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC office.esign
+  under the caller Space envelope (invalid claim
+  under global_legacy; payload
+  space_id/office_esign_space_id cross-space claim
+  refused); JARVIS office-esign-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/life-household-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5973,7 +5985,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f97086375b2de81b69459e1e511f9494`, 551978 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b8051e2df22029600d5fce4e78b9dce6`, 553548 bytes, verbatim)
 
 ````json
 {
@@ -12010,6 +12022,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated office-esign verdict)",
+      "jarvis_path": "src/dual_engine/life_household_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/life_household_judgement.py",
+        "sidecar/src/office-esign-judgement.ts",
+        "src/office/esign.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 312th batch A (2026-12-26): office-esign verdicts (Space/text/sha gates, status transition table, no-self-approve, signer match) moved to TS sole authority sidecar/src/office-esign-judgement.ts (IPC office.esign, real Space envelope); Python judgement in src/office/esign.py deleted, adapter probes typed facts only, title/signer/contact/refs never cross IPC, hashing/sqlite store stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/office-esign-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/office/esign.py"
+      ],
+      "wiring_status": "wired default on: office-esign judgement"
     },
     {
       "dependencies_introduced": [],

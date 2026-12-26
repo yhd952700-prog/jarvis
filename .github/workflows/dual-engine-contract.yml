@@ -111,6 +111,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/office/esign.py"
       - "src/life/household.py"
       - "src/life/shopping.py"
       - "src/life/trips.py"
@@ -489,6 +490,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/office/esign.py"
       - "src/life/household.py"
       - "src/life/shopping.py"
       - "src/life/trips.py"
@@ -1100,6 +1102,7 @@ jobs:
             tests/test_dual_engine_intel_evaluate_plan.py \
             tests/test_dual_engine_context_budget.py \
             tests/test_dual_engine_intel_decision.py \
+            tests/test_dual_engine_office_esign.py \
             tests/test_dual_engine_life_household.py \
             tests/test_dual_engine_life_shopping.py \
             tests/test_dual_engine_life_trips.py \

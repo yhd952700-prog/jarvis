@@ -4748,6 +4748,20 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   核心不可用 fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine office-esign judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/office-esign-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  电子签名台账判定（Space/text/sha 门、状态转移表、
+  不自批、签署人匹配）
+  自 Python esign.py 移入本核
+  （Python 适配 src/dual_engine/office_esign_judgement.py，
+  仅 typed facts 进 IPC，标题/签署人/联系方式/引用原文不进，
+  哈希/sqlite 存储留 Python 探针，
+  核心不可用 fail-closed
+  （300 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 + Paperclip dual-engine life-household judgement — MIT，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
   sidecar/src/life-household-judgement.ts（上游

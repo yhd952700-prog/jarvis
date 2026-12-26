@@ -6035,6 +6035,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated office-esign verdict)",
+      "jarvis_path": "src/dual_engine/life_household_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/life_household_judgement.py",
+        "sidecar/src/office-esign-judgement.ts",
+        "src/office/esign.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 312th batch A (2026-12-26): office-esign verdicts (Space/text/sha gates, status transition table, no-self-approve, signer match) moved to TS sole authority sidecar/src/office-esign-judgement.ts (IPC office.esign, real Space envelope); Python judgement in src/office/esign.py deleted, adapter probes typed facts only, title/signer/contact/refs never cross IPC, hashing/sqlite store stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/office-esign-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/office/esign.py"
+      ],
+      "wiring_status": "wired default on: office-esign judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated life-household verdict)",
       "jarvis_path": "src/dual_engine/life_household_judgement.py",
       "jarvis_paths": [
