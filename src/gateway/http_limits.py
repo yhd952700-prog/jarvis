@@ -16,6 +16,7 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.routing import Match
 
+from src.common.http_headers import content_type_main, parse_nonneg_int_header
 from src.common.input_guard import (
     JsonShapeError,
     body_model_from_field,
@@ -89,7 +90,10 @@ class BodyLimitMiddleware:
     def _limit_for(self, scope) -> int:
         path = scope.get("path", "")
         headers = Headers(scope=scope)
-        multipart = "multipart/form-data" in headers.get("content-type", "").lower()
+        # 主类型精确等值：参数里塞 x=multipart/form-data 不得
+        # 把普通路径升到 upload 上限档（子串匹配旧缺陷）。
+        multipart = content_type_main(
+            headers.get("content-type", "")) == "multipart/form-data"
         if self._matches(path, self.backup_prefixes):
             return self.max_backup_bytes or self.max_upload_bytes or self.max_body_bytes
         if multipart or self._matches(path, self.upload_prefixes):
@@ -113,11 +117,10 @@ class BodyLimitMiddleware:
             return
 
         headers = Headers(scope=scope)
-        declared = headers.get("content-length")
-        try:
-            declared_bytes = int(declared) if declared else None
-        except ValueError:
-            declared_bytes = None
+        # 严格十进制：5_0/负数/Unicode 数字按未声明处理，
+        # 走边读边计数面，不 int() 宽松强转。
+        declared_bytes = parse_nonneg_int_header(
+            headers.get("content-length"))
         if declared_bytes is not None and declared_bytes > limit:
             # 声明超限：直接拒绝，一个字节的 body 都不读。
             await self._reject(scope, receive, send, limit, message_cap)
@@ -205,10 +208,7 @@ PREFLIGHT_MAX_BYTES = 1024 * 1024
 
 
 def _is_json_content_type(headers: Headers) -> bool:
-    content_type = (headers.get("content-type") or "").lower()
-    if not content_type:
-        return False
-    main = content_type.split(";", 1)[0].strip()
+    main = content_type_main(headers.get("content-type") or "")
     return main == "application/json" or main.endswith("+json")
 
 
@@ -436,11 +436,8 @@ class BodyPreflightMiddleware:
             return
 
         headers = Headers(scope=scope)
-        declared = headers.get("content-length")
-        try:
-            declared_bytes = int(declared) if declared else None
-        except ValueError:
-            declared_bytes = None
+        declared_bytes = parse_nonneg_int_header(
+            headers.get("content-length"))
         # 只预检明确的小包；chunked / 大包不在身份风暴之外再读一遍。
         if declared_bytes is None or declared_bytes > PREFLIGHT_MAX_BYTES:
             await self.app(scope, receive, send)

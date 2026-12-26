@@ -36,10 +36,16 @@ import re
 from typing import Any, Iterable, Mapping, Optional, Tuple
 
 __all__ = [
+    "FORWARDED_IDENTITY_HEADERS",
     "HttpHeaders",
     "HttpHeadersError",
+    "content_type_main",
+    "forwarded_identity_values",
     "headers_from_asgi_scope",
     "headers_from_mapping_or_pairs",
+    "parse_host_header",
+    "parse_nonneg_int_header",
+    "scope_header_conflicts",
 ]
 
 #: RFC 9110 token（头名字符集）。
@@ -140,3 +146,173 @@ def headers_from_mapping_or_pairs(headers: Any) -> HttpHeaders:
             raise HttpHeadersError(f"头对畸形：{pair!r}")
         pairs.append((pair[0], pair[1]))
     return HttpHeaders(pairs)
+
+
+# ---- 请求头判定扫查（2026-12-26）扩展面 ----
+# 此前各面手写切分：Host 头 ``[::1]evil``/``localhost:bad`` 切成
+# 回环放行；转发身份只查 XFF/Forwarded，本机反代只设 X-Real-IP
+# 等头时远程来源被判本机；multipart 子串匹配升限额档；
+# Content-Length/Upload-* 走 int() 照收 ``5_0``/负数/Unicode
+# 数字；重复安全头被 Starlette Headers.get 先写胜出静默吞掉。
+
+#: 声称「真实客户端 IP」的转发身份头（XFF/Forwarded 之外）。
+#: 本机反代若只设其中之一，远程来源不得因此被判本机；值须按
+#: 单跳 IP 与 XFF 同口径校验（回环才放行），不整头拒绝以保
+#: 本机反代合法形态。
+FORWARDED_IDENTITY_HEADERS = (
+    "x-real-ip",
+    "cf-connecting-ip",
+    "true-client-ip",
+    "x-client-ip",
+    "x-cluster-client-ip",
+    "fastly-client-ip",
+)
+
+_HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
+_DIGITS_RE = re.compile(r"^[0-9]+$")
+
+
+def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
+    """严格解析 Host 头 → ``(host小写, port串或"")``；畸形 None。
+
+    合法形：``reg-name[:port]`` / IPv4[:port] / ``[IPv6][:port]``。
+    端口须十进制 0-65535；userinfo/path/空白/多冒号/方括号后
+    垃圾/空标签/首尾连字符标签一律拒绝（fail-closed，不切分
+    猜测）。尾点 FQDN 归一去掉（``localhost.`` 即 localhost）。
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip().lower()
+    if not text or any(c in text for c in " \t\r\n/@#?\\"):
+        return None
+    port = ""
+    if text.startswith("["):
+        end = text.find("]")
+        if end == -1:
+            return None
+        host, rest = text[1:end], text[end + 1:]
+        if rest:
+            if not rest.startswith(":"):
+                return None
+            port = rest[1:]
+        # 方括号内须 IPv6 字面量（含冒号且可解析）。
+        if ":" not in host:
+            return None
+        import ipaddress
+
+        try:
+            ipaddress.IPv6Address(host.split("%", 1)[0])
+        except ValueError:
+            return None
+    else:
+        if "[" in text or "]" in text or text.count(":") > 1:
+            return None
+        if ":" in text:
+            host, _, port = text.rpartition(":")
+        else:
+            host = text
+        host = host[:-1] if host.endswith(".") else host
+        if not host or len(host) > 253:
+            return None
+        if not all(_HOST_LABEL_RE.match(label)
+                   for label in host.split(".")):
+            return None
+    if port:
+        if not _DIGITS_RE.match(port) or int(port) > 65535:
+            return None
+        port = str(int(port))
+    elif ":" in text and not text.startswith("["):
+        return None  # "localhost:" 空端口畸形
+    elif text.startswith("[") and text.endswith(":"):
+        return None
+    return host, port
+
+
+def parse_nonneg_int_header(raw: Any) -> Optional[int]:
+    """严格非负十进制整数头（Content-Length/Upload-*）。
+
+    只认 ASCII 数字串（OWS 包裹容忍）；符号/下划线/Unicode
+    数字/小数/内部空白/超 18 位一律 None，绝不 int() 宽松强转。
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip(" \t")
+    if not text or len(text) > 18 or not _DIGITS_RE.match(text):
+        return None
+    return int(text)
+
+
+def content_type_main(raw: Any) -> str:
+    """Content-Type 主类型小写（去参数）；畸形/缺失回空串。
+
+    判定须精确等值，禁止子串匹配（参数里塞
+    ``x=multipart/form-data`` 不得冒充 multipart）。
+    """
+    if not isinstance(raw, str):
+        return ""
+    main = raw.split(";", 1)[0].strip().lower()
+    if main.count("/") != 1:
+        return ""
+    type_, _, subtype = main.partition("/")
+    if not _TOKEN_RE.match(type_) or not _TOKEN_RE.match(subtype):
+        return ""
+    return main
+
+
+def forwarded_identity_values(getter: Any) -> Tuple[Tuple[str, str], ...]:
+    """取在场的转发身份头 ``((name, value), ...)``。
+
+    ``getter`` 为 ``name -> Optional[str]``（如 headers.get）。
+    空值视为不在场。
+    """
+    out = []
+    for name in FORWARDED_IDENTITY_HEADERS:
+        try:
+            value = getter(name)
+        except Exception:  # noqa: BLE001 - 取头失败按不在场，调用方另有对端门
+            value = None
+        if isinstance(value, str) and value.strip():
+            out.append((name, value.strip()))
+    return tuple(out)
+
+
+def scope_header_conflicts(
+    scope_headers: Any, names: Iterable[str]
+) -> Tuple[str, ...]:
+    """ASGI scope 头中同名多值冲突的安全头名单（小写）。
+
+    Starlette ``Headers.get`` 先写胜出会静默吞掉冲突第二头；
+    安全判定面（Host/Origin/XFF 等）须先查冲突 fail-closed。
+    同值重复（代理常见）不算冲突。畸形头对忽略（另有解析门）。
+    """
+    wanted = {str(n).lower() for n in names}
+    seen: dict = {}
+    conflicts = []
+    if not scope_headers:
+        return ()
+    try:
+        iterator = iter(scope_headers)
+    except TypeError:
+        return ()
+    for pair in iterator:
+        if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+            continue
+        raw_name, raw_value = pair
+        if isinstance(raw_name, (bytes, bytearray)):
+            name = bytes(raw_name).decode("latin-1").lower()
+        elif isinstance(raw_name, str):
+            name = raw_name.lower()
+        else:
+            continue
+        if name not in wanted:
+            continue
+        if isinstance(raw_value, (bytes, bytearray)):
+            value = bytes(raw_value).decode("latin-1")
+        elif isinstance(raw_value, str):
+            value = raw_value
+        else:
+            continue
+        if name in seen and seen[name] != value and name not in conflicts:
+            conflicts.append(name)
+        seen.setdefault(name, value)
+    return tuple(conflicts)

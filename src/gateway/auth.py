@@ -1520,15 +1520,12 @@ def _loopback_host_value(value: str) -> bool:
 
 
 def _host_header_parts(request: Request) -> tuple[str, str]:
-    raw = str(request.headers.get("host") or "").strip().lower()
-    if raw.startswith("[") and "]" in raw:
-        host = raw[1:raw.find("]")]
-        rest = raw[raw.find("]") + 1:]
-        return host, rest[1:] if rest.startswith(":") else ""
-    if ":" in raw:
-        host, _, port = raw.rpartition(":")
-        return host, port
-    return raw, ""
+    # 判定归 http_headers 唯一权威：畸形 Host（[::1]evil /
+    # localhost:bad / 坏端口）回 ("", "") fail-closed。
+    from src.common.http_headers import parse_host_header
+
+    parsed = parse_host_header(str(request.headers.get("host") or ""))
+    return parsed if parsed else ("", "")
 
 
 def _docker_gateway_peer_allowed(peer: str, request: Request) -> bool:
@@ -1547,6 +1544,10 @@ def _docker_gateway_peer_allowed(peer: str, request: Request) -> bool:
     if os.environ.get("JARVIS_LOCAL_SESSION_DOCKER_GATEWAY", "").strip() != "1":
         return False
     if request.headers.get("x-forwarded-for") or request.headers.get("forwarded"):
+        return False
+    from src.common.http_headers import forwarded_identity_values
+
+    if forwarded_identity_values(request.headers.get):
         return False
     import ipaddress
 
@@ -1580,6 +1581,24 @@ def local_session_allowed(request: Request) -> bool:
         if hop and not _loopback_host_value(hop):
             return False
     if request.headers.get("forwarded"):
+        return False
+    # 转发身份头（X-Real-IP/CF-Connecting-IP 等）：本机反代只设
+    # 其中之一时远程来源不得被判本机；值按单跳与 XFF 同口径，
+    # 回环才放行。
+    from src.common.http_headers import (
+        forwarded_identity_values,
+        scope_header_conflicts,
+    )
+
+    for _name, value in forwarded_identity_values(request.headers.get):
+        if not _loopback_host_value(value):
+            return False
+    # 重复安全头冲突 fail-closed（Headers.get 先写胜出不算数）。
+    scope = getattr(request, "scope", None) or {}
+    if scope_header_conflicts(
+        scope.get("headers"),
+        ("host", "origin", "x-forwarded-for", "forwarded"),
+    ):
         return False
     origin = str(request.headers.get("origin") or "").strip()
     if origin:

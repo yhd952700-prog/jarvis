@@ -143,6 +143,25 @@ def request_is_local(request: Request) -> bool:
         hop = hop.strip()
         if hop and not _is_loopback_client(hop):
             return False
+    # 与 auth.local_session 同口径：Forwarded 整头拒绝；转发
+    # 身份头（X-Real-IP 等）按单跳回环校验，远程经只设这类头
+    # 的本机反代到达不得被判本机；重复安全头冲突 fail-closed。
+    if request.headers.get("forwarded"):
+        return False
+    from ..common.http_headers import (
+        forwarded_identity_values,
+        scope_header_conflicts,
+    )
+
+    for _name, value in forwarded_identity_values(request.headers.get):
+        if not _is_loopback_client(value):
+            return False
+    scope = getattr(request, "scope", None) or {}
+    if scope_header_conflicts(
+        scope.get("headers"),
+        ("host", "origin", "x-forwarded-for", "forwarded"),
+    ):
+        return False
     return True
 
 

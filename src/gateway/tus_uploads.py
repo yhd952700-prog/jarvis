@@ -60,6 +60,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from src.common.expiry import epoch_expired
+from src.common.http_headers import parse_nonneg_int_header
 
 from . import files as files_mod
 from .account_context import (
@@ -311,11 +312,9 @@ def tus_create(
             status_code=400,
             detail="creation-defer-length not supported",
             headers=_tus_headers())
-    raw_length = request.headers.get("upload-length")
-    try:
-        length = int(raw_length) if raw_length is not None else -1
-    except ValueError:
-        length = -1
+    parsed_length = parse_nonneg_int_header(
+        request.headers.get("upload-length"))
+    length = parsed_length if parsed_length is not None else -1
     if length < 0:
         raise HTTPException(
             status_code=400, detail="Upload-Length 无效",
@@ -421,11 +420,9 @@ async def tus_patch(
             status_code=415,
             detail="Content-Type must be application/offset+octet-stream",
             headers=_tus_headers())
-    raw_offset = request.headers.get("upload-offset")
-    try:
-        offset = int(raw_offset) if raw_offset is not None else -1
-    except ValueError:
-        offset = -1
+    parsed_offset = parse_nonneg_int_header(
+        request.headers.get("upload-offset"))
+    offset = parsed_offset if parsed_offset is not None else -1
     if offset < 0:
         raise HTTPException(status_code=400, detail="Upload-Offset 无效",
                             headers=_tus_headers())

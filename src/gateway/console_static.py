@@ -343,11 +343,16 @@ def _accepts_gzip(accept_encoding: str) -> bool:
             name, _, value = param.strip().partition("=")
             if name.strip().lower() == "q":
                 try:
-                    return float(value) > 0
+                    q = float(value)
                 except ValueError:
                     # q 解析不出不能假定接受 gzip：回 identity 恒可解码，
                     # 假定接受会把压缩壳发给可能解不了的客户端。
                     return False
+                # q 须 [0,1] 有限值：inf/nan/>1 畸形权重同按不接受。
+                if q != q or q in (float("inf"), float("-inf")) \
+                        or q < 0 or q > 1:
+                    return False
+                return q > 0
         return True
     return False
 

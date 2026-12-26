@@ -212,13 +212,20 @@ def hostname_of(value: str) -> str:
 
     ``[::1]:8080`` -> ``::1``；``LocalHost:5173`` -> ``localhost``。
     """
-    text = (value or "").strip().lower()
-    if not text:
-        return ""
-    if text.startswith("["):
-        end = text.find("]")
-        return text[1:end] if end != -1 else text
-    return text.split(":", 1)[0]
+    # 判定归 http_headers 唯一权威：畸形 Host（[::1]evil /
+    # localhost:bad / 多冒号等）回空串，调用方 Host 闸门 400，
+    # 不再手写切分把畸形切成回环主机放行。
+    from ..common.http_headers import parse_host_header
+
+    parsed = parse_host_header(value or "")
+    return parsed[0] if parsed else ""
+
+
+def _forwarded_identity_present(headers) -> bool:
+    """XFF/Forwarded 之外的转发身份头（X-Real-IP 等）是否在场。"""
+    from ..common.http_headers import forwarded_identity_values
+
+    return bool(forwarded_identity_values(headers.get))
 
 
 def _parse_origin(origin: str):
@@ -1396,6 +1403,24 @@ class HostGuardMiddleware:
         raw_host = headers.get("host", "")
         host = hostname_of(raw_host)
         client = scope.get("client") or ("", 0)
+        # 重复安全头冲突 fail-closed：Headers.get 先写胜出会静默
+        # 吞掉冲突第二头（Host/Origin/XFF），与 http_headers
+        # 权威多值冲突口径一致。
+        from ..common.http_headers import scope_header_conflicts
+
+        if scope_header_conflicts(
+            scope.get("headers"),
+            ("host", "origin", "x-forwarded-for", "forwarded"),
+        ):
+            logger.warning(
+                "SECURITY_REJECTED reason=conflicting_headers method=%s "
+                "path=%s client=%s",
+                scope.get("method"), scope.get("path"), client[0],
+            )
+            response = PlainTextResponse(
+                "Conflicting headers", status_code=400)
+            await response(scope, receive, send)
+            return
         if not host or not self._host_allowed(host):
             logger.warning(
                 "SECURITY_REJECTED reason=untrusted_host method=%s path=%s "
@@ -1418,6 +1443,7 @@ class HostGuardMiddleware:
                     forwarded=bool(
                         headers.get("x-forwarded-for")
                         or headers.get("forwarded")
+                        or _forwarded_identity_present(headers)
                     ),
                 )
                 or self._lan_origin_allowed(origin, raw_host)
