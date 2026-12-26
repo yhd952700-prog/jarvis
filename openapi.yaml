@@ -63281,7 +63281,12 @@ paths:
       - sync
   /v1/system/health:
     get:
-      description: 宿主健康：真实测量的 CPU / 内存 / 磁盘 + 就绪态推导的网关状态。
+      description: '宿主健康：真实测量的 CPU / 内存 / 磁盘 + 就绪态推导的网关状态。
+
+
+        任一子测量失败/超时都降级（-1.0 / degraded），端点本身不 500：
+
+        预载风暴下探针池超时曾把健康面打成未处理 500（产品升级登记项）。'
       operationId: system_health_v1_system_health_get
       parameters:
       - in: header
