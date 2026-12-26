@@ -17,7 +17,7 @@
 | aiosqlite | 0.22.1 | MIT License | low |
 | annotated-doc | 0.0.7 | MIT | low |
 | annotated-types | 0.8.0 | MIT | low |
-| anthropic | 0.125.0 | Apache-2.0 | low |
+| anthropic | 0.125.0 | MIT | low |
 | anyio | 4.16.0 | MIT | low |
 | apprise | 2.4.0 | BSD-2-Clause | low |
 | apscheduler | 3.11.4 | MIT | low |

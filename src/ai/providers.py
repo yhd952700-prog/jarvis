@@ -1782,33 +1782,46 @@ def _coalesce_stream(tokens, *, interval: Optional[float] = None):
 
 def _tools_wire(tools):
     """host 工具清单 {name,description,parameters} -> OpenAI wire。"""
-    wire=[]
+    wire = []
     for t in tools or []:
         if not isinstance(t, dict) or not t.get("name"):
             continue
-        wire.append({"type":"function","function":{
-            "name":str(t["name"]),
-            "description":str(t.get("description") or ""),
-            "parameters":t.get("parameters") or {"type":"object","properties":{}}}})
+        wire.append({
+            "type": "function",
+            "function": {
+                "name": str(t["name"]),
+                "description": str(t.get("description") or ""),
+                "parameters": t.get("parameters")
+                or {"type": "object", "properties": {}},
+            },
+        })
     return wire
 
 
 def _messages_wire(messages):
     """历史 tool_calls {id,name,arguments} -> OpenAI wire；其余逐字。"""
-    out=[]
+    out = []
     for m in messages or []:
         if not isinstance(m, dict) or not m.get("tool_calls"):
-            out.append(m); continue
-        calls=[]
+            out.append(m)
+            continue
+        calls = []
         for c in m["tool_calls"]:
             if not isinstance(c, dict):
                 continue
-            args=c.get("arguments", {})
+            args = c.get("arguments", {})
             if not isinstance(args, str):
-                args=json.dumps(args, ensure_ascii=False)
-            calls.append({"id":str(c.get("id") or ""),"type":"function",
-                "function":{"name":str(c.get("name") or ""),"arguments":args}})
-        msg=dict(m); msg["tool_calls"]=calls
+                args = json.dumps(args, ensure_ascii=False)
+            calls.append({
+                "id": str(c.get("id") or ""),
+                "type": "function",
+                "function": {
+                    "name": str(c.get("name") or ""),
+                    "arguments": args,
+                },
+            })
+        msg = dict(m)
+        msg["tool_calls"] = calls
         msg.setdefault("content", None)
         out.append(msg)
     return out
@@ -1819,15 +1832,15 @@ def _accumulate_tool_call_delta(store, delta_calls):
     for entry in delta_calls or []:
         if not isinstance(entry, dict):
             continue
-        idx=entry.get("index", 0)
-        slot=store.setdefault(idx, {"id":"","name":"","arguments":""})
+        idx = entry.get("index", 0)
+        slot = store.setdefault(idx, {"id": "", "name": "", "arguments": ""})
         if entry.get("id"):
-            slot["id"]=str(entry["id"])
-        fn=entry.get("function") or {}
+            slot["id"] = str(entry["id"])
+        fn = entry.get("function") or {}
         if fn.get("name"):
-            slot["name"]+=str(fn["name"])
+            slot["name"] += str(fn["name"])
         if fn.get("arguments"):
-            slot["arguments"]+=str(fn["arguments"])
+            slot["arguments"] += str(fn["arguments"])
 
 
 def _iter_sse_text(

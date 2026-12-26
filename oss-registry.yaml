@@ -859,11 +859,11 @@ components:
     action: 保持
   - name: anthropic
     import_name: anthropic
-    license: Apache-2.0
+    license: MIT
     category: model
     used: "yes"
     risk: low
-    action: "保持。2026-11-13：2.8.0 起元数据许可证由 MIT 改为 Apache-2.0（License 字段与 Classifier 均为 Apache Software License），登记跟进；两者皆宽松许可，风险不变。"
+    action: "保持。2026-11-13：2.8.0 起元数据许可证由 MIT 改为 Apache-2.0，登记曾跟进；2026-12-26 uv.lock 漂移修复把 anthropic 上限钉回 <1.0.0（随包 0.125.0，CI 实测元数据 MIT License，run 51955255380 Guardrails 红），登记改回 MIT 与随包版一致；两者皆宽松许可，风险不变。升回 >=2.8 时须同步改回 Apache-2.0。"
 
   # ---------------- 测试 ----------------
   - name: pytest
