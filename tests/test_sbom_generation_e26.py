@@ -157,12 +157,12 @@ def test_parse_requirements_counts():
             encoding="utf-8").splitlines()
         if _re.match(r"^[A-Za-z0-9_.\-]+==", line.strip())]
     assert len(req) == len(pin_lines)
-    assert req["graphifyy"] == "0.9.131"
+    assert req["graphifyy"] == "0.9.133"
     assert req["tree-sitter-groovy"] == "0.1.2"
     assert "headroom-ai" not in req  # trimmed 类别，不在声明面
     assert req["apprise"] == "2.4.0"
-    assert req["a2a-sdk"] == "1.4.0"
-    assert req["phonenumberslite"] == "9.0.45"
+    assert req["a2a-sdk"] == "1.4.1"
+    assert req["phonenumberslite"] == "9.0.46"
     assert "taskiq" not in req
     assert "langgraph" not in req
     assert "langchain-core" not in req

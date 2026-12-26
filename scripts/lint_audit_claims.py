@@ -560,6 +560,12 @@ OUTWARD_SURFACE_FILES = (
     # documents, so it joins the scan surface together with the
     # doc-lint workflow paths (ci-am 2026-12-23).
     "LIVE-BACKEND-E2E-20261223.md",
+    # NO-VISUAL-CHANGE.md (premerge-gate visual marker) and SECURITY.md
+    # (Scorecard governance) are root-level project-face documents added
+    # 2026-12-25/26 without registration; CI 51906100759 caught the gap.
+    # Both scan clean; register together with doc-lint.yml paths.
+    "NO-VISUAL-CHANGE.md",
+    "SECURITY.md",
 )
 
 # Directory trees that are never walked (third-party / generated / VCS).

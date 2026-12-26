@@ -73,7 +73,10 @@ def test_system_health_shape_consistent():
         pytest.skip("src not in sparse checkout")
     text = src.read_text(encoding="utf-8")
     start = text.index("async def system_health(")
-    body = text[start:start + 900]
+    # 切到下一端点而非固定字符数：降级重构拉长函数体后 900 字符切片
+    # 截不到 gateway_port（CI 51906100759），形状本身未缺字段。
+    end = text.index('@router.get("/self-heal")', start)
+    body = text[start:end]
     for field in ('"cpu_percent"', '"memory_percent"',
                   '"disk_used_percent"', '"disk_free_gb"',
                   '"gateway_status"', '"gateway_port"',

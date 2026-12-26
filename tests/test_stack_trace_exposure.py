@@ -50,6 +50,29 @@ def test_user_facing_detail_masks_4xx_exception_text():
     assert "ValueError: bad" in body["technical_detail"]
 
 
+def test_chinese_copy_with_only_path_keeps_meaning_sanitized():
+    # 纯路径可完整剥离时保留中文业务含义（CI 51906100759：
+    # failure_copy 脚本路径、goal_truth 目标记录文件路径被整句兜底）。
+    out = user_facing_detail(
+        "账号未登记，请运行 scripts/register_human_identity.py 后再试", 400)
+    assert "register_human_identity" not in out
+    assert "相关说明" in out and "账号未登记" in out
+    out = public_error_text(
+        "目标未能启动：目标记录文件「/tmp/x/jarvis_goals.json」不可写，"
+        "请检查磁盘后重试。", 507)
+    assert "/tmp/" not in out
+    assert "目标未能启动" in out and "相关位置" in out
+
+
+def test_chinese_copy_with_real_leak_still_masked():
+    # 中文夹带 SQL/密钥不是纯路径，清洗后仍泄漏，必须整句兜底。
+    for raw in ("保存失败：SELECT id FROM bots WHERE space_id=1",
+                "保存失败，api_key=<redacted> 请重试"):
+        out = public_error_text(raw, 400)
+        assert "SELECT" not in out and "sk-" not in out
+        assert "保存失败" not in out
+
+
 def test_domain_copy_preserved():
     assert public_error_text("技能不存在，请刷新后重试。", 404) == "技能不存在，请刷新后重试。"
     assert user_facing_detail("名称不能为空", 400) == "名称不能为空"

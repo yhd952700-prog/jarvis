@@ -813,15 +813,21 @@ def public_error_text(text: Any, status_code: int = 400) -> str:
     raw = str(text or "").strip()
     if not raw:
         return _neutral_fallback(status_code)
-    if contains_exception_leak(raw):
-        return _neutral_fallback(status_code)
     return _sanitize_string(raw, status_code)
 
 
 def _sanitize_string(text: str, status_code: int) -> str:
-    # 异常泄漏特征（堆栈/SQL/连接串/密钥）与路径同级：命中即兜底，
-    # 不因句子里有中文就放行夹带的内部原文。
+    # 异常泄漏特征（堆栈/SQL/连接串/密钥）命中即兜底，不因句子里有
+    # 中文就放行夹带的内部原文。例外只有**纯路径**一类：脚本/绝对
+    # 路径可被 sanitize_user_copy 完整剥成「相关说明/相关位置」，
+    # 清洗后复检无泄漏且中文业务含义仍在时保留清洗文案——否则
+    # 「目标未能启动：目标记录文件「/tmp/...」...」这类可行动文案
+    # 会被整句换成校验兜底（CI 51906100759 failure_copy/goal_truth）。
+    # 清洗后仍含泄漏（SQL/密钥/堆栈夹带）照旧兜底，不放宽。
     if contains_exception_leak(text):
+        cleaned = sanitize_user_copy(text)
+        if _CJK_RE.search(cleaned) and not contains_exception_leak(cleaned):
+            return cleaned
         return _neutral_fallback(status_code)
     # 绝对路径与内部术语一样，是"用户不该看到"的东西：即便句子里有中文，
     # 也不能因为它读起来通顺就把 ``C:\\Users\\...`` 原样带上屏。

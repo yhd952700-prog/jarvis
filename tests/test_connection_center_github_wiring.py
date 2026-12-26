@@ -37,13 +37,12 @@ from src.integrations.github_digest import (
 )
 
 
-@pytest.fixture()
-
 def _secure_tmp_db() -> str:
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     return path
 
+@pytest.fixture()
 def center(tmp_path):
     return ConnectionCenter(
         path=str(tmp_path / "cc.db"), vault=InMemoryCredentialVault()
