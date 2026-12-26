@@ -459,6 +459,7 @@ export const METHOD_SCHEMAS: Record<
   "intel.evaluate_plan": opMethod(1),
   "context.budget": opMethod(1),
   "intel.decision": opMethod(1),
+  "money.amount": opMethod(1),
   "list.pagination": opMethod(1),
   "security.expiry": opMethod(1),
   "pool.bounds": opMethod(1),
