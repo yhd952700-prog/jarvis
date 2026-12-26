@@ -26,7 +26,24 @@ from .contracts import (
     TicketConsumeResult,
 )
 from .estop import EmergencyStop
+from ..common.session_value import (
+    ACTION_MAX_CHARS,
+    principal_kind_or_unknown,
+    session_id_or_none,
+    session_label_or_none,
+    session_params_or_none,
+    session_preview_or_none,
+    session_principal_or_none,
+    session_reason_clean,
+)
 from ..computer.guard import Guard
+
+#: Registry bound: closed sessions are purged first, then new
+#: sessions are refused rather than growing without limit.
+MAX_REGISTRY_SESSIONS = 1000
+#: Executed-step retention for rollback; older steps honestly
+#: read as not-executed once evicted.
+MAX_EXECUTED_STEPS = 1000
 
 
 class AutomationSession:
@@ -44,9 +61,22 @@ class AutomationSession:
         estop: EmergencyStop,
         session_id: Optional[str] = None,
     ) -> None:
-        self.session_id = session_id or secrets.token_urlsafe(18)
-        self.principal = str(principal)
-        self.principal_kind = str(principal_kind or "unknown").strip().lower()
+        # Identity judgement (session-check-b): a list principal
+        # must never become the repr principal "['alice']", an
+        # empty/reserved principal never opens a session, and a
+        # garbage kind reads unknown (closed), never a repr.
+        canonical = session_principal_or_none(principal)
+        if canonical is None:
+            raise AutomationError("invalid_principal")
+        if session_id is None:
+            self.session_id = secrets.token_urlsafe(18)
+        else:
+            judged_id = session_id_or_none(session_id)
+            if judged_id is None:
+                raise AutomationError("invalid_session_id")
+            self.session_id = judged_id
+        self.principal = canonical
+        self.principal_kind = principal_kind_or_unknown(principal_kind)
         self.backend = backend
         self.guard = guard
         self.broker = broker
@@ -95,13 +125,13 @@ class AutomationSession:
                 return False
             self._closed = True
             self.closed_at = time.time()
-            self.freeze_reason = str(reason)
+            self.freeze_reason = session_reason_clean(reason)
             return True
 
     def freeze(self, reason: str) -> None:
         with self._lock:
             self._frozen = True
-            self.freeze_reason = str(reason)
+            self.freeze_reason = session_reason_clean(reason)
 
     # ---------------------------------------------------------------- 计划
     def plan(
@@ -119,15 +149,46 @@ class AutomationSession:
                     "session_not_open",
                     f"会话状态为 {self.status.value}，不能创建计划",
                 )
+            judged_action = session_label_or_none(action, ACTION_MAX_CHARS)
+            judged_ref = session_label_or_none(target_ref, 512)
+            judged_params = session_params_or_none(params)
+            judged_focus = (
+                None if expected_focus is None
+                else session_label_or_none(expected_focus, 512))
+            if not judged_action or judged_ref is None \
+                    or judged_params is None \
+                    or (expected_focus is not None and not judged_focus) \
+                    or not isinstance(target, TargetScope):
+                raise AutomationError("invalid_plan_shape")
             return ActionRequest(
                 session_id=self.session_id,
                 step_no=self._step_no + 1,
-                action=str(action),
+                action=judged_action,
                 target=target,
-                target_ref=str(target_ref or ""),
-                params=dict(params or {}),
-                expected_focus=expected_focus,
+                target_ref=judged_ref,
+                params=judged_params,
+                expected_focus=judged_focus,
             )
+
+    def _validate_plan(self, plan: ActionRequest) -> None:
+        """A directly-constructed plan must meet the same shape
+        judgement as plan(): bool step_no, list action/params or
+        a string target previously crashed fingerprint/audit or
+        rode reprs into them (session-check-b)."""
+        if not isinstance(plan, ActionRequest) \
+                or session_id_or_none(plan.session_id) is None \
+                or isinstance(plan.step_no, bool) \
+                or not isinstance(plan.step_no, int) \
+                or plan.step_no < 1 \
+                or not session_label_or_none(plan.action, ACTION_MAX_CHARS) \
+                or not isinstance(plan.target, TargetScope) \
+                or session_label_or_none(plan.target_ref, 512) is None \
+                or session_params_or_none(
+                    dict(plan.params) if hasattr(plan.params, "items")
+                    else plan.params) is None \
+                or (plan.expected_focus is not None
+                    and not session_label_or_none(plan.expected_focus, 512)):
+            raise AutomationError("invalid_plan_shape")
 
     def request_confirmation(
         self,
@@ -136,10 +197,17 @@ class AutomationSession:
         preview: Optional[str] = None,
         ttl_seconds: float = 30.0,
     ) -> ConfirmationTicket:
+        self._validate_plan(plan)
         if plan.session_id != self.session_id:
             raise AutomationError("plan_session_mismatch")
         capability = self._capability(plan)
-        text = preview if preview is not None else _default_preview(plan)
+        if preview is None:
+            text = _default_preview(plan)
+        else:
+            judged = session_preview_or_none(preview)
+            if judged is None:
+                raise AutomationError("invalid_preview")
+            text = judged
         if capability.reversibility is Reversibility.IRREVERSIBLE:
             # 不可逆动作必须在执行前告知人类，并且理由随票据一起留痕。
             text = (
@@ -159,12 +227,14 @@ class AutomationSession:
     def describe(self, plan: ActionRequest) -> Dict[str, object]:
         """执行前能力说明：是否可逆、为什么。"""
 
+        self._validate_plan(plan)
         if plan.session_id != self.session_id:
             raise AutomationError("plan_session_mismatch")
         return self._capability(plan).to_dict()
 
     # ---------------------------------------------------------------- 执行
     def execute(self, plan: ActionRequest, ticket: ConfirmationTicket) -> ActionResult:
+        self._validate_plan(plan)
         with self._lock:
             if plan.session_id != self.session_id:
                 return self._reject(plan, "plan_session_mismatch")
@@ -238,6 +308,8 @@ class AutomationSession:
             )
             self._step_no = plan.step_no
             self._executed[plan.step_no] = (plan, result)
+            while len(self._executed) > MAX_EXECUTED_STEPS:
+                self._executed.pop(min(self._executed), None)
             result.observation = post
             result.detail.setdefault("reversibility", capability.reversibility.value)
             if not capability.reversible:
@@ -247,7 +319,9 @@ class AutomationSession:
     def verify(self, plan: ActionRequest, result: ActionResult) -> bool:
         """执行后校验：结果必须成功且焦点符合预期。"""
 
-        if not result.ok:
+        # Only a true True is success: "false"/1 from a garbage
+        # result must not verify (session-check-b).
+        if getattr(result, "ok", None) is not True:
             return False
         observation: Optional[Observation] = result.observation
         if observation is None:
@@ -271,7 +345,13 @@ class AutomationSession:
 
         with self._lock:
             rollback_plan = self._rollback_plan(plan, result)
-            text = preview if preview is not None else _default_rollback_preview(plan)
+            if preview is None:
+                text = _default_rollback_preview(plan)
+            else:
+                judged = session_preview_or_none(preview)
+                if judged is None:
+                    raise AutomationError("invalid_preview")
+                text = judged
             return self.broker.issue(
                 principal=self.principal,
                 principal_kind=self.principal_kind,
@@ -358,7 +438,7 @@ class AutomationSession:
                     message=f"回滚未完成：{type(exc).__name__}",
                 )
 
-            ok = bool(getattr(rollback_result, "ok", False))
+            ok = getattr(rollback_result, "ok", None) is True
             error = getattr(rollback_result, "error", None) or (
                 None if ok else "rollback_incomplete"
             )
@@ -418,6 +498,7 @@ class AutomationSession:
     ) -> ActionRequest:
         """校验回滚前置条件，返回用于票据绑定的回滚请求。"""
 
+        self._validate_plan(plan)
         if plan.session_id != self.session_id:
             raise AutomationError("plan_session_mismatch", "计划不属于当前会话")
         if self.status is not SessionStatus.OPEN:
@@ -436,7 +517,7 @@ class AutomationSession:
                 "rollback_already_performed",
                 f"步骤 {plan.step_no} 已经回滚过，不能重复回滚",
             )
-        if not result.ok:
+        if getattr(result, "ok", None) is not True:
             raise AutomationError(
                 "rollback_of_failed_action",
                 "只允许回滚已成功的动作",
@@ -587,6 +668,10 @@ class AutomationSessionRegistry:
             estop=estop,
         )
         with self._lock:
+            if len(self._sessions) >= MAX_REGISTRY_SESSIONS:
+                self.purge_closed()
+            if len(self._sessions) >= MAX_REGISTRY_SESSIONS:
+                raise AutomationError("session_registry_full")
             self._sessions[session.session_id] = session
         return session
 
@@ -596,12 +681,17 @@ class AutomationSessionRegistry:
         *,
         principal: Optional[str] = None,
     ) -> Optional[AutomationSession]:
+        judged_id = session_id_or_none(session_id)
+        if judged_id is None:
+            return None
         with self._lock:
-            session = self._sessions.get(str(session_id))
+            session = self._sessions.get(judged_id)
         if session is None:
             return None
-        if principal is not None and session.principal != str(principal):
-            return None
+        if principal is not None:
+            canonical = session_principal_or_none(principal)
+            if canonical is None or session.principal != canonical:
+                return None
         return session
 
     def close(self, session_id: str, *, principal: Optional[str] = None) -> bool:
@@ -611,8 +701,11 @@ class AutomationSessionRegistry:
         return session.close("closed_by_request")
 
     def close_all(self, *, principal: str) -> int:
+        canonical = session_principal_or_none(principal)
+        if canonical is None:
+            return 0
         with self._lock:
-            targets = [s for s in self._sessions.values() if s.principal == str(principal)]
+            targets = [s for s in self._sessions.values() if s.principal == canonical]
         return sum(1 for s in targets if s.close("closed_by_request"))
 
     def freeze_all(self, reason: str) -> int:
@@ -621,15 +714,18 @@ class AutomationSessionRegistry:
         frozen = 0
         for session in targets:
             if session.status is not SessionStatus.CLOSED:
-                session.freeze(str(reason))
+                session.freeze(reason)
                 frozen += 1
         return frozen
 
     def status(self, *, principal: str) -> Dict[str, object]:
+        canonical = session_principal_or_none(principal)
+        if canonical is None:
+            return {"principal": "", "sessions": []}
         with self._lock:
-            targets = [s for s in self._sessions.values() if s.principal == str(principal)]
+            targets = [s for s in self._sessions.values() if s.principal == canonical]
         return {
-            "principal": str(principal),
+            "principal": canonical,
             "sessions": [s.status_dict() for s in targets],
         }
 

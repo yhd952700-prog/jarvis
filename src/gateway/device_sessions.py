@@ -30,6 +30,12 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from ..common.fs_permissions import restrict_to_current_user
+from ..common.session_value import (
+    device_id_or_none,
+    session_label_or_none,
+    session_text_clean,
+    stored_config_principal,
+)
 from ..common.request_context import (
     LAN_CHANNEL,
     RequestOrigin,
@@ -100,7 +106,14 @@ def load_relay_secret() -> str:
             return _secret_cache
         try:
             value = (path.read_text(encoding="utf-8") or "").strip()
-        except OSError:
+        except (OSError, UnicodeDecodeError):
+            value = ""
+        # A corrupt secret (whitespace/control inside, oversized)
+        # can never match a header; regenerate instead of
+        # permanently refusing every relay request.
+        if value and (len(value) > 512
+                      or any(ch.isspace() or ord(ch) < 32
+                             for ch in value)):
             value = ""
         if not value:
             value = secrets.token_urlsafe(32)
@@ -152,7 +165,10 @@ def _device_principal() -> Optional[str]:
     """
     try:
         settings = json.loads((relay_dir() / "lan_access.json").read_text(encoding="utf-8"))
-        principal = str((settings or {}).get("principal") or "").strip()
+        # Corrupt config (JSON list, list principal) falls back
+        # to root; it previously crashed token issue with
+        # AttributeError or issued for a repr principal.
+        principal = stored_config_principal(settings)
         if principal:
             return principal
     except (OSError, ValueError):
@@ -192,8 +208,10 @@ def install_origin_middleware(app) -> None:
             if channel == LAN_CHANNEL and relay_authorized(request):
                 origin = RequestOrigin(
                     channel=LAN_CHANNEL,
-                    device_id=(request.headers.get(DEVICE_HEADER) or "").strip()[:64],
-                    remote_ip=(request.headers.get(CLIENT_IP_HEADER) or "").strip()[:64],
+                    device_id=session_text_clean(
+                        request.headers.get(DEVICE_HEADER), 64),
+                    remote_ip=session_text_clean(
+                        request.headers.get(CLIENT_IP_HEADER), 64),
                 )
         except Exception:  # noqa: BLE001 - 来源识别失败按本机处理，不影响请求
             origin = RequestOrigin()
@@ -204,12 +222,24 @@ def install_origin_middleware(app) -> None:
             reset_origin(token)
 
 
+_ISSUE_MAX_DEVICES = 1000
+
+
 def _rate_limited(device_id: str) -> bool:
     now = time.time()
     with _issue_lock:
+        # Purge expired device entries so the history cannot
+        # grow without bound across device ids.
+        for key in list(_issue_history):
+            entries = _issue_history[key]
+            while entries and now - entries[0] > _ISSUE_WINDOW_SECONDS:
+                entries.popleft()
+            if not entries and key != device_id:
+                _issue_history.pop(key, None)
+        if device_id not in _issue_history \
+                and len(_issue_history) >= _ISSUE_MAX_DEVICES:
+            return True
         history = _issue_history.setdefault(device_id, deque())
-        while history and now - history[0] > _ISSUE_WINDOW_SECONDS:
-            history.popleft()
         if len(history) >= _ISSUE_MAX:
             return True
         history.append(now)
@@ -235,6 +265,12 @@ def auth_device(req: DeviceLoginRequest, request: Request) -> Dict:
             status_code=403,
             detail="设备会话只能由本机的手机访问中继换取。手机上不需要、也不能输入管理员密码。",
         )
+    judged_device = device_id_or_none(req.device_id)
+    judged_name = session_label_or_none(req.device_name, 64)
+    if judged_device is None or judged_name is None:
+        raise HTTPException(status_code=422, detail="设备标识无效。")
+    req.device_id = judged_device
+    req.device_name = judged_name or "手机"
     if _rate_limited(req.device_id):
         raise HTTPException(status_code=429, detail="这台设备换令牌过于频繁，请稍后再试。")
     principal = _device_principal()

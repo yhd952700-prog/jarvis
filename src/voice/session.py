@@ -54,6 +54,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from src.common.engines import EngineUnavailableError
 from src.common.rate_value import sample_rate_or_default
+from src.common.session_value import session_id_or_none
 
 logger = logging.getLogger("jarvis.voice.session")
 
@@ -63,6 +64,16 @@ _STREAM_END = object()  # 采集泵流结束标记（队列内哨兵）
 #: 麦克风不停，无界队列会把整段音频攒进内存。满时丢最旧块——
 #: 实时音频过期即无用，最新插话必须留得下。
 _INBOX_MAXSIZE = 50
+
+
+def _finite_seconds(value: Any) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if number != number or number in (float("inf"), float("-inf")):
+        return 0.0
+    return round(max(number, 0.0), 1)
 
 
 def _put_drop_oldest(inbox: "queue.Queue[Any]", item: Any) -> None:
@@ -233,8 +244,13 @@ class VoiceSession:
         settings_fn: Optional[Callable[[], Dict[str, Any]]] = None,
     ) -> None:
         # 11 状态归属：语音默认是 Jarvis 本体聆听；员工语音会话
-        # 由构造方绑 bot_id，状态只更新对应员工。
-        self.agent_id = str(agent_id or "jarvis")
+        # 由构造方绑 bot_id，状态只更新对应员工。垃圾 agent_id
+        # 拒绝构造，绝不 str() 化成 repr、也不静默落回本体
+        # 冒充 Jarvis 聆听（session-check-b）。
+        judged_agent = session_id_or_none(agent_id)
+        if judged_agent is None:
+            raise ValueError("agent_id 无效")
+        self.agent_id = judged_agent
         self._spot_fn = spot_fn
         self._stt = stt_provider
         self._tts = tts_provider
@@ -292,7 +308,8 @@ class VoiceSession:
             last = self._last_turn
             return {
                 "state": self._state,
-                "state_seconds": round(self._clock() - self._state_since, 1),
+                "state_seconds": _finite_seconds(
+                    self._clock() - self._state_since),
                 "running": self._running,
                 "turns_done": self._turns_done,
                 "last_prompt": self._last_prompt,
@@ -343,10 +360,13 @@ class VoiceSession:
 
     def _settings(self) -> Dict[str, Any]:
         if self._settings_fn is not None:
-            return self._settings_fn()
-        from .settings import load_voice_settings
+            settings = self._settings_fn()
+        else:
+            from .settings import load_voice_settings
 
-        return load_voice_settings()
+            settings = load_voice_settings()
+        # A non-dict settings shape must not crash status().
+        return settings if isinstance(settings, dict) else {}
 
     def _detector(self) -> Any:
         if self._vad is None:

@@ -24,6 +24,12 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.session_value import (
+    secret_names_or_none,
+    session_id_or_none,
+    session_principal_or_none,
+    session_timeout_or_none,
+)
 from src.common.singleton import LazySingleton
 from src.common.workflow_store_lazy import WorkflowStoreLazyMixin
 from src.computer.terminal.config import (
@@ -83,7 +89,12 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         self._workflow_store = workflow_store
         self._enabled = enabled or terminal_enabled
         self._runner = runner
-        self._approval_timeout = int(approval_timeout_seconds)
+        judged_timeout = session_timeout_or_none(
+            approval_timeout_seconds, default=1800.0,
+            low=1.0, high=86400.0)
+        if judged_timeout is None:
+            raise ValueError("approval_timeout_seconds 无效")
+        self._approval_timeout = int(judged_timeout)
         self._workspace_root = workspace_root or default_workspace_root()
         self._space_resolver = space_resolver or _default_space_resolver
         self._secret_provider = secret_provider
@@ -99,8 +110,10 @@ class BotTerminalService(WorkflowStoreLazyMixin):
     # -- state ---------------------------------------------------------
     def state(self, bot_key: str) -> Dict[str, Any]:
         enabled = bool(self._enabled())
+        judged_bot = session_id_or_none(bot_key)
         sessions = [self._public(s) for s in self._sessions.values()
-                    if s["bot_key"] == str(bot_key)]
+                    if judged_bot is not None
+                    and s["bot_key"] == judged_bot]
         return {
             "connected": enabled,
             "enabled": enabled,
@@ -120,9 +133,16 @@ class BotTerminalService(WorkflowStoreLazyMixin):
                 f"终端未接通：{ENV_VAR} 未启用（默认关），不执行任何命令")
 
     def _resolve_space(self, bot_key: str, space_id: str = "") -> str:
-        resolved = self._space_resolver(bot_key)
-        resolved = str(resolved or "").strip()
-        explicit = str(space_id or "").strip()
+        # Resolver/explicit shapes judged (session-check-b): a
+        # list space must never become the repr workspace path.
+        resolved = session_id_or_none(self._space_resolver(bot_key)) or ""
+        if space_id in (None, ""):
+            explicit = ""
+        else:
+            explicit = session_id_or_none(space_id) or ""
+            if not explicit:
+                raise TerminalBlockedError(
+                    "space_required: invalid space_id shape")
         if explicit and resolved and explicit != resolved:
             raise TerminalBlockedError(
                 f"cross_space: bot {bot_key} belongs to {resolved}, "
@@ -143,12 +163,23 @@ class BotTerminalService(WorkflowStoreLazyMixin):
     def start_session(self, *, bot_key: str, owner_account_id: str = "",
                       space_id: str = "") -> Dict[str, Any]:
         self._require_enabled()
-        bot_key = str(bot_key or "").strip()
-        if not bot_key:
-            raise ValueError("bot_key 不能为空")
+        judged_bot = session_id_or_none(bot_key)
+        if judged_bot is None:
+            raise ValueError("bot_key 无效")
+        bot_key = judged_bot
+        if owner_account_id in (None, ""):
+            owner_account_id = ""
+        else:
+            judged_owner = session_principal_or_none(owner_account_id)
+            if judged_owner is None:
+                raise ValueError("owner_account_id 无效")
+            owner_account_id = judged_owner
         space = self._resolve_space(bot_key, space_id)
         workspace = space_workspace(self._workspace_root, space, bot_key)
         with self._guard:
+            for sid in [k for k, v in self._sessions.items()
+                        if v["status"] == "closed"]:
+                self._sessions.pop(sid, None)
             active = [s for s in self._sessions.values()
                       if s["bot_key"] == bot_key and s["status"] == "active"]
             if len(active) >= MAX_ACTIVE_SESSIONS_PER_BOT:
@@ -158,7 +189,7 @@ class BotTerminalService(WorkflowStoreLazyMixin):
             sid = "term_" + uuid.uuid4().hex[:12]
             self._sessions[sid] = {
                 "session_id": sid, "bot_key": bot_key, "space_id": space,
-                "owner_account_id": str(owner_account_id or ""),
+                "owner_account_id": owner_account_id,
                 "status": "active", "created_at": time.time(),
                 "workspace": str(workspace),
                 "pending": {}, "history": [],
@@ -167,11 +198,17 @@ class BotTerminalService(WorkflowStoreLazyMixin):
 
     def _session(self, bot_key: str, session_id: str,
                  space_id: str = "") -> Dict[str, Any]:
-        sess = self._sessions.get(str(session_id))
-        if sess is None or sess["bot_key"] != str(bot_key):
+        judged_sid = session_id_or_none(session_id)
+        judged_bot = session_id_or_none(bot_key)
+        sess = self._sessions.get(judged_sid) if judged_sid else None
+        if sess is None or judged_bot is None \
+                or sess["bot_key"] != judged_bot:
             raise TerminalSessionNotFoundError(
-                f"terminal session not found for bot: {session_id}")
-        explicit = str(space_id or "").strip()
+                "terminal session not found for bot")
+        explicit = session_id_or_none(space_id) or "" if space_id else ""
+        if space_id and not explicit:
+            raise TerminalBlockedError(
+                "space_required: invalid space_id shape")
         if explicit and explicit != sess["space_id"]:
             raise TerminalBlockedError(
                 f"cross_space: session belongs to {sess['space_id']}, "
@@ -179,14 +216,15 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         # Space 后加最终层：每次动作复核服务端 bot 绑定。bot 改绑他
         # Space 后旧会话不得继续在本 Space 读/关/跑；解绑/解析不到
         # fail-closed（会话不关、零副作用，绑定恢复后可重试）。
-        resolved = str(self._space_resolver(str(bot_key)) or "").strip()
+        resolved = session_id_or_none(
+            self._space_resolver(judged_bot)) or ""
         if not resolved:
             raise TerminalBlockedError(
                 "space_required: bot has no Space binding; "
                 "terminal action refused (fail-closed)")
         if resolved != sess["space_id"]:
             raise TerminalBlockedError(
-                f"cross_space: bot {bot_key} now belongs to {resolved}, "
+                f"cross_space: bot {judged_bot} now belongs to {resolved}, "
                 f"session belongs to {sess['space_id']}")
         return sess
 
@@ -218,7 +256,9 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         sess = self._session(bot_key, session_id, space_id)
         if sess["status"] != "active":
             raise TerminalBlockedError("终端会话已关闭，不执行命令")
-        command = str(command or "").strip()
+        if not isinstance(command, str):
+            raise ValueError("命令无效")
+        command = command.strip()
         if not command or len(command) > MAX_COMMAND_CHARS or \
                 any(ord(c) < 32 for c in command):
             raise ValueError("命令为空/过长/含控制字符")
@@ -233,10 +273,21 @@ class BotTerminalService(WorkflowStoreLazyMixin):
             raise TerminalBlockedError(
                 f"hardline_refused: {assessment.description}；"
                 "硬线命令任何批准都不执行")
-        timeout = DEFAULT_TIMEOUT_SECONDS if timeout_seconds is None \
-            else float(timeout_seconds)
-        timeout = min(max(timeout, 1.0), MAX_TIMEOUT_SECONDS)
-        names = [str(n).strip() for n in (secret_names or ()) if str(n).strip()]
+        judged_timeout = session_timeout_or_none(
+            timeout_seconds, default=float(DEFAULT_TIMEOUT_SECONDS),
+            low=1.0, high=float(MAX_TIMEOUT_SECONDS))
+        if judged_timeout is None:
+            raise ValueError("timeout_seconds 无效")
+        timeout = judged_timeout
+        names = secret_names_or_none(secret_names)
+        if names is None:
+            raise ValueError("secret_names 无效")
+        if approval_id in (None, ""):
+            approval_id = ""
+        elif session_id_or_none(approval_id) is None:
+            raise ValueError("approval_id 无效")
+        else:
+            approval_id = session_id_or_none(approval_id)
         digest = _command_hash(sess["bot_key"], sess["session_id"],
                                sess["space_id"], command, timeout, names)
         if not approval_id:
@@ -276,6 +327,8 @@ class BotTerminalService(WorkflowStoreLazyMixin):
                     "injection; command not executed")
         with self._guard:
             self._consumed_approvals.add(str(approval_id))
+            while len(self._consumed_approvals) > 10000:
+                self._consumed_approvals.pop()
             self._reserved_approvals.discard(str(approval_id))
             sess["pending"].pop(str(approval_id), None)
         try:
