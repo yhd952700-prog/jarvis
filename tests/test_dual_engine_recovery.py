@@ -55637,7 +55637,7 @@ def test_cleanup_stopped_landing_known_check_spawning_held_stands(
             frame = inspect.currentframe()
             while frame is not None:
                 if frame.f_code.co_name == "_monitor_loop" \
-                        and 15900 < frame.f_lineno < 15960:
+                        and 15950 < frame.f_lineno < 16020:
                     script, hook["script"] = (
                         hook["script"], None)
                     script()
@@ -55742,7 +55742,7 @@ def test_stop_clean_landing_known_check_spawning_held_stands(
             while frame is not None:
                 if frame.f_code.co_name == \
                         "_stop_locked_inner" \
-                        and 5080 < frame.f_lineno < 5095:
+                        and 5140 < frame.f_lineno < 5180:
                     script, hook["script"] = (
                         hook["script"], None)
                     script()
@@ -55795,6 +55795,117 @@ def test_stop_clean_landing_known_check_spawning_held_stands(
             lambda: spawning.poll() is not None,
             timeout_s=10.0), (
             "stop clean landing dropped a spawning "
+            "tree registered during the confirm "
+            "verdict with no reaper")
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        with contextlib.suppress(Exception):
+            sup.stop()
+
+def test_spawn_abort_landing_known_check_spawning_held_stands(
+        monkeypatch):
+    # 331B: the spawn-abort confirm (234B) judges
+    # the confirm registry read, but a live ownerless
+    # _spawning_child registering during that confirm
+    # verdict itself was never judged: both abort
+    # faces landed STOPPED with no cleanup reaper
+    # over it (the stop clean landing known check,
+    # 330B, already re-checks the known set at its
+    # landing lock). A late candidate outside the
+    # confirm known set must take the survivor
+    # landing so the cleanup reaper reaps it.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import (
+        _Child,
+        _SpawnAbortedByStop,
+    )
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    hook: dict = {"pid": None, "script": None}
+
+    def hooked_alive(cls, proc):
+        if proc.pid == hook["pid"] and hook["script"]:
+            script, hook["script"] = hook["script"], None
+            script()
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    dead_child = _Child(proc=dead_proc(), token="")
+    confirm_child = _Child(proc=dead_proc(), token="")
+    spawning = spawn()
+    spawning_child = _Child(proc=spawning, token="")
+    sup = SidecarSupervisor(FAST)
+    # Confirm candidate registers before the abort
+    # landing's confirm read via the first verdict
+    # hook on dead_child; the spawning tree then
+    # registers during the confirm verdict on
+    # confirm_child.
+    stage: dict = {"n": 0}
+
+    def register_confirm():
+        with sup._lock:
+            sup._survivors.append(confirm_child)
+        hook["pid"] = confirm_child.proc.pid
+        hook["script"] = register_spawning
+
+    def register_spawning():
+        with sup._lock:
+            sup._spawning_child = spawning_child
+            sup._spawning_owner = None
+
+    hook["pid"] = dead_child.proc.pid
+    hook["script"] = register_confirm
+
+    def verify():
+        raise _SpawnAbortedByStop(
+            ErrorCode.SIDECAR_UNAVAILABLE,
+            "sidecar_stopped: stop requested during "
+            "startup; manual restart required",
+            retryable=True)
+
+    sup._verify_node = verify
+    try:
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.STOPPED
+            sup._child = dead_child
+            sup._survivors = [dead_child]
+            generation = sup._generation
+        with pytest.raises(_SpawnAbortedByStop):
+            sup._start_locked_inner(generation)
+        assert hook["script"] is None, (
+            "spawn-abort confirm hook never fired")
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=10.0), (
+            "spawn-abort landing dropped a spawning "
             "tree registered during the confirm "
             "verdict with no reaper")
     finally:

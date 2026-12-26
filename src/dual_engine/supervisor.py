@@ -2781,6 +2781,37 @@ class SidecarSupervisor:
                     if self._survivor_standing(candidate):
                         survivor = candidate
                         break
+                if survivor is None:
+                    # Spawning held (331B): the confirm
+                    # verdict above judged only the
+                    # confirm registry read; a live
+                    # ownerless spawning tree (or a
+                    # late survivor) registering
+                    # during that verdict was never
+                    # judged, and this landing landed
+                    # STOPPED with no cleanup reaper
+                    # over it (the stop clean landing
+                    # known check, 330B, already
+                    # re-checks the known set at its
+                    # landing lock). A candidate
+                    # outside the held-plus-confirm
+                    # known set takes the survivor
+                    # landing below; the cleanup
+                    # reaper re-measures it, so a
+                    # dead late candidate doubts
+                    # nothing there.
+                    known = set(held_sets) | {
+                        id(c) for c in confirm
+                        if c is not None}
+                    with self._lock:
+                        survivor = next(
+                            (c for c in (
+                                self._child,
+                                self._spawning_child,
+                                *self._survivors)
+                             if c is not None
+                             and id(c) not in known),
+                            None)
             if survivor is not None:
                 with self._lock:
                     self._child = survivor
@@ -2883,6 +2914,37 @@ class SidecarSupervisor:
                     if self._survivor_standing(candidate):
                         survivor = candidate
                         break
+                if survivor is None:
+                    # Spawning held (331B): the confirm
+                    # verdict above judged only the
+                    # confirm registry read; a live
+                    # ownerless spawning tree (or a
+                    # late survivor) registering
+                    # during that verdict was never
+                    # judged, and this landing landed
+                    # STOPPED with no cleanup reaper
+                    # over it (the stop clean landing
+                    # known check, 330B, already
+                    # re-checks the known set at its
+                    # landing lock). A candidate
+                    # outside the held-plus-confirm
+                    # known set takes the survivor
+                    # landing below; the cleanup
+                    # reaper re-measures it, so a
+                    # dead late candidate doubts
+                    # nothing there.
+                    known = set(held_sets) | {
+                        id(c) for c in confirm
+                        if c is not None}
+                    with self._lock:
+                        survivor = next(
+                            (c for c in (
+                                self._child,
+                                self._spawning_child,
+                                *self._survivors)
+                             if c is not None
+                             and id(c) not in known),
+                            None)
             if survivor is not None:
                 with self._lock:
                     self._child = survivor
