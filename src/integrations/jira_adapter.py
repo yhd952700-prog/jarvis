@@ -25,6 +25,20 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.jira_value import (
+    crm_bool_or_raise, crm_config_text, crm_config_timeout,
+    crm_config_token, crm_deep_copy, crm_float_value, crm_int_value,
+    crm_limit_or_raise, crm_offset_or_raise, crm_retry_after,
+    crm_text_value, crm_total_value, jira_account_id_or_raise,
+    jira_adf_text, jira_base_url, jira_board_type_or_none,
+    jira_custom_fields_or_raise, jira_date_or_raise,
+    jira_fields_or_none, jira_issue_key_or_raise,
+    jira_labels_or_none, jira_name_list_or_none,
+    jira_optional_text_or_raise, jira_positive_id_or_raise,
+    jira_project_key_or_raise, jira_rows, jira_sprint_state_or_none,
+    jira_story_points_or_raise, jira_text_or_raise,
+    jira_transition_fields_or_raise,
+)
 from src.common.path_quote import quote_segment
 
 
@@ -208,12 +222,17 @@ class JiraAdapter(BaseIntegrationAdapter):
                     base_url should be the Jira instance URL
                     (e.g., https://your-domain.atlassian.net/).
         """
-        if not config.base_url:
-            raise ValueError("Jira adapter requires base_url configuration")
-        # Ensure base URL ends with proper path
-        if not config.base_url.endswith("/"):
-            config.base_url += "/"
-        if config.auth_type == AuthType.NONE:
+        # 配置形状判定归 jira_value：垃圾 base_url 拒绝（无官方
+        # 默认实例），name/凭据/超时垃圾不 repr 骑行进请求头。
+        config.base_url = jira_base_url(config.base_url)
+        config.name = crm_config_text(config.name, "jira")
+        config.username = crm_config_text(config.username, "") or None
+        config.password = crm_config_token(config.password)
+        config.access_token = crm_config_token(config.access_token)
+        config.api_key = crm_config_token(config.api_key)
+        config.timeout = crm_config_timeout(config.timeout)
+        if not isinstance(config.auth_type, AuthType) \
+                or config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BASIC_AUTH
         super().__init__(config)
         self._current_user: Optional[str] = None
@@ -231,10 +250,15 @@ class JiraAdapter(BaseIntegrationAdapter):
         try:
             # Get current user info
             myself = self._api_call("GET", "rest/api/3/myself")
-            self._current_user = myself.get("displayName", "")
+            if not isinstance(myself, dict):
+                raise self._handle_error("Jira myself response malformed")
+            self._current_user = crm_text_value(
+                myself.get("displayName"), 255)
             # Get server info
             try:
-                self._server_info = self._api_call("GET", "rest/api/3/serverInfo")
+                info = self._api_call("GET", "rest/api/3/serverInfo")
+                self._server_info = info if isinstance(info, dict) \
+                    else None
             except Exception:
                 pass
 
@@ -254,10 +278,14 @@ class JiraAdapter(BaseIntegrationAdapter):
     _disconnect_resets = {"_current_user": None, "_server_info": None, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
+        info = self._server_info if isinstance(
+            self._server_info, dict) else {}
         return self._build_status({
-            "current_user": self._current_user,
-            "server_title": (self._server_info or {}).get("serverTitle"),
-            "server_version": (self._server_info or {}).get("version"),
+            "current_user": crm_text_value(self._current_user, 255),
+            "server_title": crm_text_value(
+                info.get("serverTitle"), 255) or None,
+            "server_version": crm_text_value(
+                info.get("version"), 64) or None,
             "base_url": self.config.base_url,
         })
 
@@ -302,39 +330,51 @@ class JiraAdapter(BaseIntegrationAdapter):
         Returns:
             Created JiraIssue.
         """
+        # 写面形状先全判后调用，垃圾零调用拒绝；custom_fields
+        # 只认 customfield_*，绝不覆盖具名字段。
         fields: Dict[str, Any] = {
-            "project": {"key": project_key},
-            "summary": summary,
-            "issuetype": {"name": issue_type},
+            "project": {"key": jira_project_key_or_raise(project_key)},
+            "summary": jira_text_or_raise(summary, "summary", 500),
+            "issuetype": {"name": jira_text_or_raise(
+                issue_type, "issue_type", 128)},
         }
-
+        description = jira_optional_text_or_raise(
+            description, "description", 100000, multiline=True)
         if description:
             fields["description"] = self._text_to_adf(description)
-        if priority:
-            fields["priority"] = {"name": priority}
-        if assignee_id:
-            fields["assignee"] = {"accountId": assignee_id}
-        if reporter_id:
-            fields["reporter"] = {"accountId": reporter_id}
-        if labels:
-            fields["labels"] = labels
-        if components:
-            fields["components"] = [{"name": c} for c in components]
-        if due_date:
-            fields["duedate"] = due_date
+        if priority is not None:
+            fields["priority"] = {"name": jira_text_or_raise(
+                priority, "priority", 128)}
+        if assignee_id is not None:
+            fields["assignee"] = {"accountId":
+                                  jira_account_id_or_raise(
+                                      assignee_id, "assignee_id")}
+        if reporter_id is not None:
+            fields["reporter"] = {"accountId":
+                                  jira_account_id_or_raise(
+                                      reporter_id, "reporter_id")}
+        clean_labels = jira_labels_or_none(labels)
+        if clean_labels:
+            fields["labels"] = clean_labels
+        clean_components = jira_name_list_or_none(components)
+        if clean_components:
+            fields["components"] = [{"name": c}
+                                    for c in clean_components]
+        if due_date is not None:
+            fields["duedate"] = jira_date_or_raise(due_date, "due_date")
         if story_points is not None:
-            # Common custom field for story points (may vary by instance)
-            fields["customfield_10016"] = story_points
-        if epic_link:
-            # Common epic link custom field
-            fields["customfield_10014"] = epic_link
-        if custom_fields:
-            fields.update(custom_fields)
+            fields["customfield_10016"] = \
+                jira_story_points_or_raise(story_points)
+        if epic_link is not None:
+            fields["customfield_10014"] = \
+                jira_issue_key_or_raise(epic_link)
+        fields.update(jira_custom_fields_or_raise(custom_fields))
 
         data = self._api_call(
             "POST", "rest/api/3/issue", json_body={"fields": fields},
         )
-        return self.get_issue(data.get("key", ""))
+        key = data.get("key") if isinstance(data, dict) else None
+        return self.get_issue(jira_issue_key_or_raise(key))
 
     def get_issue(self, issue_key: str,
                   fields: Optional[List[str]] = None,
@@ -350,9 +390,12 @@ class JiraAdapter(BaseIntegrationAdapter):
         Returns:
             JiraIssue object.
         """
+        issue_key = jira_issue_key_or_raise(issue_key)
         params: Dict[str, Any] = {}
-        if fields:
-            params["fields"] = ",".join(fields)
+        clean_fields = jira_fields_or_none(fields)
+        if clean_fields:
+            params["fields"] = ",".join(clean_fields)
+        expand = jira_optional_text_or_raise(expand, "expand", 512)
         if expand:
             params["expand"] = expand
 
@@ -376,21 +419,27 @@ class JiraAdapter(BaseIntegrationAdapter):
         Returns:
             True if update succeeded.
         """
+        issue_key = jira_issue_key_or_raise(issue_key)
         fields: Dict[str, Any] = {}
         if summary is not None:
-            fields["summary"] = summary
+            fields["summary"] = jira_text_or_raise(
+                summary, "summary", 500)
         if description is not None:
-            fields["description"] = self._text_to_adf(description)
+            fields["description"] = self._text_to_adf(
+                jira_optional_text_or_raise(
+                    description, "description", 100000, multiline=True))
         if priority is not None:
-            fields["priority"] = {"name": priority}
+            fields["priority"] = {"name": jira_text_or_raise(
+                priority, "priority", 128)}
         if assignee_id is not None:
-            fields["assignee"] = {"accountId": assignee_id}
+            fields["assignee"] = {"accountId":
+                                  jira_account_id_or_raise(
+                                      assignee_id, "assignee_id")}
         if labels is not None:
-            fields["labels"] = labels
+            fields["labels"] = jira_labels_or_none(labels) or []
         if due_date is not None:
-            fields["duedate"] = due_date
-        if custom_fields:
-            fields.update(custom_fields)
+            fields["duedate"] = jira_date_or_raise(due_date, "due_date")
+        fields.update(jira_custom_fields_or_raise(custom_fields))
 
         if not fields:
             return False
@@ -416,21 +465,32 @@ class JiraAdapter(BaseIntegrationAdapter):
         Returns:
             True if transition succeeded.
         """
-        # First, get available transitions
+        issue_key = jira_issue_key_or_raise(issue_key)
+        transition_name = jira_text_or_raise(
+            transition_name, "transition_name", 255)
+        comment = jira_optional_text_or_raise(
+            comment, "comment", 100000, multiline=True)
+        clean_fields = jira_transition_fields_or_raise(fields)
         transitions_data = self._api_call(
             "GET", f"rest/api/3/issue/{quote_segment(issue_key)}/transitions",
         )
-        transitions = transitions_data.get("transitions", [])
+        transitions = jira_rows(transitions_data, "transitions")
 
-        # Find the transition ID by name
+        # 坏行跳过；id 只认文字/整数 token，垃圾行不冒充命中。
         transition_id = None
         for t in transitions:
-            if t.get("name", "").lower() == transition_name.lower():
-                transition_id = t.get("id")
+            name = t.get("name")
+            tid = t.get("id")
+            if isinstance(name, str) \
+                    and name.lower() == transition_name.lower() \
+                    and isinstance(tid, (str, int)) \
+                    and not isinstance(tid, bool) and str(tid).strip():
+                transition_id = str(tid).strip()
                 break
 
         if not transition_id:
-            available = [t.get("name", "") for t in transitions]
+            available = [t.get("name") for t in transitions
+                         if isinstance(t.get("name"), str)]
             raise self._handle_error(
                 f"Transition '{transition_name}' not found. "
                 f"Available: {available}"
@@ -443,8 +503,8 @@ class JiraAdapter(BaseIntegrationAdapter):
                     {"add": {"body": self._text_to_adf(comment)}},
                 ],
             }
-        if fields:
-            payload["fields"] = fields
+        if clean_fields:
+            payload["fields"] = clean_fields
 
         return self._call_bool(
             "POST",
@@ -454,10 +514,14 @@ class JiraAdapter(BaseIntegrationAdapter):
 
     def delete_issue(self, issue_key: str) -> bool:
         """Delete an issue. Returns True on success."""
+        issue_key = jira_issue_key_or_raise(issue_key)
         return self._delete_bool(f"rest/api/3/issue/{quote_segment(issue_key)}")
 
     def assign_issue(self, issue_key: str, account_id: str) -> bool:
         """Assign an issue to a user. Use None for unassigned."""
+        issue_key = jira_issue_key_or_raise(issue_key)
+        account_id = None if account_id is None else \
+            jira_account_id_or_raise(account_id)
         return self._call_bool(
             "PUT", f"rest/api/3/issue/{quote_segment(issue_key)}/assignee",
             json_body={"accountId": account_id},
@@ -487,24 +551,30 @@ class JiraAdapter(BaseIntegrationAdapter):
             JiraSearchResult with issues list and pagination info.
         """
         payload: Dict[str, Any] = {
-            "jql": jql,
-            "startAt": start_at,
-            "maxResults": max_results,
+            "jql": jira_text_or_raise(jql, "jql", 10000, multiline=True),
+            "startAt": crm_offset_or_raise(start_at),
+            "maxResults": crm_limit_or_raise(max_results, 100),
         }
-        if fields:
-            payload["fields"] = fields
+        clean_fields = jira_fields_or_none(fields)
+        if clean_fields:
+            payload["fields"] = clean_fields
+        expand = jira_optional_text_or_raise(expand, "expand", 512)
         if expand:
             payload["expand"] = expand
 
         data = self._api_call(
             "POST", "rest/api/3/search", json_body=payload,
         )
-        issues = [self._parse_issue(i) for i in data.get("issues", [])]
+        issues = [self._parse_issue(i) for i in jira_rows(data, "issues")]
         return JiraSearchResult(
             issues=issues,
-            total=data.get("total", 0),
-            start_at=data.get("startAt", 0),
-            max_results=data.get("maxResults", 0),
+            total=crm_total_value(data),
+            start_at=max(crm_int_value(
+                data.get("startAt") if isinstance(data, dict)
+                else None), 0),
+            max_results=max(crm_int_value(
+                data.get("maxResults") if isinstance(data, dict)
+                else None), 0),
         )
 
     def search_all_issues(self, jql: str,
@@ -523,6 +593,8 @@ class JiraAdapter(BaseIntegrationAdapter):
         Returns:
             List of all matching JiraIssue objects.
         """
+        max_pages = crm_limit_or_raise(max_pages, 1000)
+        page_size = crm_limit_or_raise(page_size, 100)
         all_issues: List[JiraIssue] = []
         start_at = 0
         pages = 0
@@ -553,32 +625,36 @@ class JiraAdapter(BaseIntegrationAdapter):
         """List all projects accessible to the user."""
         data = self._api_call(
             "GET", "rest/api/3/project/search",
-            params={"startAt": start_at, "maxResults": max_results},
+            params={"startAt": crm_offset_or_raise(start_at),
+                    "maxResults": crm_limit_or_raise(max_results, 100)},
         )
-        projects = [self._parse_project(p) for p in data.get("values", [])]
-        return projects
+        return [self._parse_project(p) for p in jira_rows(data, "values")]
 
     def get_project(self, project_key: str) -> JiraProject:
         """Get detailed project info."""
+        project_key = jira_project_key_or_raise(project_key)
         data = self._api_call("GET", f"rest/api/3/project/{quote_segment(project_key)}")
         return self._parse_project(data)
 
     def get_project_statuses(self, project_key: str) -> List[Dict[str, Any]]:
         """Get all statuses for a project."""
+        project_key = jira_project_key_or_raise(project_key)
         data = self._api_call(
             "GET", f"rest/api/3/project/{quote_segment(project_key)}/statuses",
         )
-        return data
+        return [crm_deep_copy(r) for r in jira_rows(data)]
 
     def get_project_versions(self, project_key: str,
                              start_at: int = 0,
                              max_results: int = 50) -> List[Dict[str, Any]]:
         """Get versions/releases for a project."""
+        project_key = jira_project_key_or_raise(project_key)
         data = self._api_call(
             "GET", f"rest/api/3/project/{quote_segment(project_key)}/version",
-            params={"startAt": start_at, "maxResults": max_results},
+            params={"startAt": crm_offset_or_raise(start_at),
+                    "maxResults": crm_limit_or_raise(max_results, 100)},
         )
-        return data.get("values", [])
+        return [crm_deep_copy(r) for r in jira_rows(data, "values")]
 
     # ------------------------------------------------------------------
     # User management
@@ -593,7 +669,7 @@ class JiraAdapter(BaseIntegrationAdapter):
         """Get a user by account ID."""
         data = self._api_call(
             "GET", "rest/api/3/user",
-            params={"accountId": account_id},
+            params={"accountId": jira_account_id_or_raise(account_id)},
         )
         return self._parse_user(data)
 
@@ -603,10 +679,11 @@ class JiraAdapter(BaseIntegrationAdapter):
         """Search for users by name or email."""
         data = self._api_call(
             "GET", "rest/api/3/user/search",
-            params={"query": query, "startAt": start_at,
-                    "maxResults": max_results},
+            params={"query": jira_text_or_raise(query, "query", 512),
+                    "startAt": crm_offset_or_raise(start_at),
+                    "maxResults": crm_limit_or_raise(max_results, 100)},
         )
-        return [self._parse_user(u) for u in data]
+        return [self._parse_user(u) for u in jira_rows(data)]
 
     def find_users_by_name(self, username: str,
                            start_at: int = 0,
@@ -614,10 +691,12 @@ class JiraAdapter(BaseIntegrationAdapter):
         """Find users by username."""
         data = self._api_call(
             "GET", "rest/api/3/user/search",
-            params={"username": username, "startAt": start_at,
-                    "maxResults": max_results},
+            params={"username": jira_text_or_raise(
+                    username, "username", 255),
+                    "startAt": crm_offset_or_raise(start_at),
+                    "maxResults": crm_limit_or_raise(max_results, 100)},
         )
-        return [self._parse_user(u) for u in data]
+        return [self._parse_user(u) for u in jira_rows(data)]
 
     # ------------------------------------------------------------------
     # Sprint and board management
@@ -641,22 +720,28 @@ class JiraAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (boards list, total count).
         """
-        params: Dict[str, Any] = {"startAt": start_at, "maxResults": max_results}
-        if project_key_or_id:
-            params["projectKeyOrId"] = project_key_or_id
-        if board_type:
-            params["type"] = board_type
+        params: Dict[str, Any] = {
+            "startAt": crm_offset_or_raise(start_at),
+            "maxResults": crm_limit_or_raise(max_results, 100)}
+        if project_key_or_id is not None:
+            params["projectKeyOrId"] = jira_text_or_raise(
+                project_key_or_id, "project_key_or_id", 128)
+        clean_type = jira_board_type_or_none(board_type)
+        if clean_type:
+            params["type"] = clean_type
+        name = jira_optional_text_or_raise(name, "name", 255)
         if name:
             params["name"] = name
 
         data = self._api_call(
             "GET", "rest/agile/1.0/board", params=params,
         )
-        boards = [self._parse_board(b) for b in data.get("values", [])]
-        return boards, data.get("total", 0)
+        boards = [self._parse_board(b) for b in jira_rows(data, "values")]
+        return boards, crm_total_value(data)
 
     def get_board(self, board_id: int) -> JiraBoard:
         """Get a specific board."""
+        board_id = jira_positive_id_or_raise(board_id, "board_id")
         data = self._api_call("GET", f"rest/agile/1.0/board/{quote_segment(board_id)}")
         return self._parse_board(data)
 
@@ -676,20 +761,28 @@ class JiraAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (sprints list, total count).
         """
-        params: Dict[str, Any] = {"startAt": start_at, "maxResults": max_results}
-        if state:
-            params["state"] = state
+        board_id = jira_positive_id_or_raise(board_id, "board_id")
+        params: Dict[str, Any] = {
+            "startAt": crm_offset_or_raise(start_at),
+            "maxResults": crm_limit_or_raise(max_results, 100)}
+        clean_state = jira_sprint_state_or_none(state)
+        if clean_state:
+            params["state"] = clean_state
 
         data = self._api_call(
             "GET", f"rest/agile/1.0/board/{quote_segment(board_id)}/sprint", params=params,
         )
-        sprints = [self._parse_sprint(s, board_id) for s in data.get("values", [])]
-        return sprints, data.get("total", 0)
+        sprints = [self._parse_sprint(s, board_id)
+                   for s in jira_rows(data, "values")]
+        return sprints, crm_total_value(data)
 
     def get_sprint(self, sprint_id: int) -> JiraSprint:
         """Get a specific sprint."""
+        sprint_id = jira_positive_id_or_raise(sprint_id, "sprint_id")
         data = self._api_call("GET", f"rest/agile/1.0/sprint/{quote_segment(sprint_id)}")
-        return self._parse_sprint(data, data.get("originBoardId", 0))
+        origin = data.get("originBoardId", 0) \
+            if isinstance(data, dict) else 0
+        return self._parse_sprint(data, max(crm_int_value(origin), 0))
 
     def get_sprint_issues(self, sprint_id: int,
                           start_at: int = 0,
@@ -697,15 +790,20 @@ class JiraAdapter(BaseIntegrationAdapter):
                           jql: Optional[str] = None
                           ) -> Tuple[List[JiraIssue], int]:
         """Get issues in a sprint."""
-        params: Dict[str, Any] = {"startAt": start_at, "maxResults": max_results}
+        sprint_id = jira_positive_id_or_raise(sprint_id, "sprint_id")
+        params: Dict[str, Any] = {
+            "startAt": crm_offset_or_raise(start_at),
+            "maxResults": crm_limit_or_raise(max_results, 100)}
+        jql = jira_optional_text_or_raise(
+            jql, "jql", 10000, multiline=True)
         if jql:
             params["jql"] = jql
 
         data = self._api_call(
             "GET", f"rest/agile/1.0/sprint/{quote_segment(sprint_id)}/issue", params=params,
         )
-        issues = [self._parse_issue(i) for i in data.get("issues", [])]
-        return issues, data.get("total", 0)
+        issues = [self._parse_issue(i) for i in jira_rows(data, "issues")]
+        return issues, crm_total_value(data)
 
     def start_sprint(self, sprint_id: int,
                      name: Optional[str] = None,
@@ -713,15 +811,18 @@ class JiraAdapter(BaseIntegrationAdapter):
                      end_date: Optional[str] = None,
                      goal: Optional[str] = None) -> bool:
         """Start a sprint."""
+        sprint_id = jira_positive_id_or_raise(sprint_id, "sprint_id")
         payload: Dict[str, Any] = {"state": "active"}
-        if name:
-            payload["name"] = name
-        if start_date:
-            payload["startDate"] = start_date
-        if end_date:
-            payload["endDate"] = end_date
-        if goal:
-            payload["goal"] = goal
+        if name is not None:
+            payload["name"] = jira_text_or_raise(name, "name", 255)
+        if start_date is not None:
+            payload["startDate"] = jira_date_or_raise(
+                start_date, "start_date")
+        if end_date is not None:
+            payload["endDate"] = jira_date_or_raise(end_date, "end_date")
+        if goal is not None:
+            payload["goal"] = jira_optional_text_or_raise(
+                goal, "goal", 2000, multiline=True)
 
         return self._call_bool(
             "POST", f"rest/agile/1.0/sprint/{quote_segment(sprint_id)}",
@@ -731,9 +832,10 @@ class JiraAdapter(BaseIntegrationAdapter):
     def complete_sprint(self, sprint_id: int,
                         end_date: Optional[str] = None) -> bool:
         """Complete a sprint."""
+        sprint_id = jira_positive_id_or_raise(sprint_id, "sprint_id")
         payload: Dict[str, Any] = {"state": "closed"}
-        if end_date:
-            payload["endDate"] = end_date
+        if end_date is not None:
+            payload["endDate"] = jira_date_or_raise(end_date, "end_date")
 
         return self._call_bool(
             "POST", f"rest/agile/1.0/sprint/{quote_segment(sprint_id)}",
@@ -748,12 +850,15 @@ class JiraAdapter(BaseIntegrationAdapter):
                       start_at: int = 0,
                       max_results: int = 50) -> Tuple[List[JiraComment], int]:
         """List comments on an issue."""
+        issue_key = jira_issue_key_or_raise(issue_key)
         data = self._api_call(
             "GET", f"rest/api/3/issue/{quote_segment(issue_key)}/comment",
-            params={"startAt": start_at, "maxResults": max_results},
+            params={"startAt": crm_offset_or_raise(start_at),
+                    "maxResults": crm_limit_or_raise(max_results, 100)},
         )
-        comments = [self._parse_comment(c) for c in data.get("comments", [])]
-        return comments, data.get("total", 0)
+        comments = [self._parse_comment(c)
+                    for c in jira_rows(data, "comments")]
+        return comments, crm_total_value(data)
 
     def add_comment(self, issue_key: str, body: str,
                     is_public: bool = True) -> JiraComment:
@@ -768,7 +873,12 @@ class JiraAdapter(BaseIntegrationAdapter):
         Returns:
             Created JiraComment.
         """
-        payload: Dict[str, Any] = {"body": self._text_to_adf(body)}
+        issue_key = jira_issue_key_or_raise(issue_key)
+        # is_public 只认真 bool：假值字符串此前真值读成公开，
+        # 本想私密的评论变公开。
+        is_public = crm_bool_or_raise(is_public, "is_public")
+        payload: Dict[str, Any] = {"body": self._text_to_adf(
+            jira_text_or_raise(body, "body", 100000, multiline=True))}
         if not is_public:
             payload["visibility"] = {
                 "type": "role",
@@ -784,14 +894,21 @@ class JiraAdapter(BaseIntegrationAdapter):
     def update_comment(self, issue_key: str, comment_id: str,
                        body: str) -> bool:
         """Update an existing comment."""
+        issue_key = jira_issue_key_or_raise(issue_key)
+        comment_id = str(jira_positive_id_or_raise(
+            comment_id, "comment_id"))
         return self._call_bool(
             "PUT",
             f"rest/api/3/issue/{quote_segment(issue_key)}/comment/{quote_segment(comment_id)}",
-            json_body={"body": self._text_to_adf(body)},
+            json_body={"body": self._text_to_adf(jira_text_or_raise(
+                body, "body", 100000, multiline=True))},
         )
 
     def delete_comment(self, issue_key: str, comment_id: str) -> bool:
         """Delete a comment."""
+        issue_key = jira_issue_key_or_raise(issue_key)
+        comment_id = str(jira_positive_id_or_raise(
+            comment_id, "comment_id"))
         return self._delete_bool(f"rest/api/3/issue/{quote_segment(issue_key)}/comment/{quote_segment(comment_id)}")
 
     # ------------------------------------------------------------------
@@ -800,8 +917,11 @@ class JiraAdapter(BaseIntegrationAdapter):
 
     def list_attachments(self, issue_key: str) -> List[JiraAttachment]:
         """List attachments on an issue."""
+        issue_key = jira_issue_key_or_raise(issue_key)
         data = self._api_call("GET", f"rest/api/3/issue/{quote_segment(issue_key)}")
-        attachment_data = data.get("fields", {}).get("attachment", [])
+        fields = data.get("fields") if isinstance(data, dict) else None
+        attachment_data = jira_rows(fields, "attachment") \
+            if isinstance(fields, dict) else []
         return [self._parse_attachment(a) for a in attachment_data]
 
     def add_attachment(self, issue_key: str,
@@ -826,6 +946,11 @@ class JiraAdapter(BaseIntegrationAdapter):
                 this method must never return ``[]`` as if an upload
                 had succeeded while silently dropping the file.
         """
+        jira_issue_key_or_raise(issue_key)
+        jira_text_or_raise(filename, "filename", 255)
+        if not isinstance(file_content, (bytes, bytearray)):
+            raise ValueError("invalid jira file_content")
+        jira_text_or_raise(content_type, "content_type", 255)
         raise NotImplementedError(
             "Jira attachment upload is not implemented: multipart "
             "upload to rest/api/3/issue/{issue_key}/attachments is not "
@@ -834,6 +959,8 @@ class JiraAdapter(BaseIntegrationAdapter):
 
     def delete_attachment(self, attachment_id: str) -> bool:
         """Delete an attachment."""
+        attachment_id = str(jira_positive_id_or_raise(
+            attachment_id, "attachment_id"))
         try:
             self._api_call("DELETE", f"rest/api/3/attachment/{quote_segment(attachment_id)}")
             return True
@@ -847,137 +974,158 @@ class JiraAdapter(BaseIntegrationAdapter):
     # Parsing helpers
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _nested_name(value: Any, key: str = "name",
+                     limit: int = 255) -> str:
+        return crm_text_value(value.get(key), limit) \
+            if isinstance(value, dict) else ""
+
     def _parse_issue(self, data: Dict[str, Any]) -> JiraIssue:
-        fields = data.get("fields", {})
-        base_url = self.config.base_url.rstrip("/")
-
-        # Extract description text from ADF
-        description = ""
-        desc_field = fields.get("description")
-        if desc_field and isinstance(desc_field, dict):
-            # Simple ADF to text extraction
-            parts = []
-            for content in desc_field.get("content", []):
-                for para in content.get("content", []):
-                    parts.append(para.get("text", ""))
-            description = " ".join(parts)
-
-        # Story points (common custom field)
-        story_points = 0.0
-        for key, value in fields.items():
-            if key.startswith("customfield_") and isinstance(value, (int, float)):
-                # Heuristic: the first numeric custom field is often story points
-                if story_points == 0:
-                    story_points = float(value)
-
+        if not isinstance(data, dict):
+            data = {}
+        fields = data.get("fields")
+        if not isinstance(fields, dict):
+            fields = {}
+        base_url = crm_text_value(
+            getattr(self.config, "base_url", ""), 2048).rstrip("/")
+        key = crm_text_value(data.get("key"), 96)
+        labels = fields.get("labels")
+        if isinstance(labels, str):
+            labels = [labels]
+        clean_labels = [t for t in (
+            crm_text_value(x, 255) for x in labels[:200])
+            if t] if isinstance(labels, list) else []
+        components = [name for name in (
+            self._nested_name(c) for c in jira_rows(
+                fields, "components")) if name]
+        # 故事点只认约定字段 customfield_10016 真有限数；
+        # 此前任一数值 customfield 都被启发式冒充故事点。
+        points = crm_float_value(fields.get("customfield_10016"))
         return JiraIssue(
-            key=data.get("key", ""),
-            summary=fields.get("summary", ""),
-            issue_type=fields.get("issuetype", {}).get("name", ""),
-            status=fields.get("status", {}).get("name", ""),
-            priority=(fields.get("priority") or {}).get("name", ""),
-            description=description,
-            project_key=fields.get("project", {}).get("key", ""),
-            project_name=fields.get("project", {}).get("name", ""),
-            assignee_name=(fields.get("assignee") or {}).get("displayName", ""),
-            assignee_email=(fields.get("assignee") or {}).get("emailAddress", ""),
-            reporter_name=(fields.get("reporter") or {}).get("displayName", ""),
-            reporter_email=(fields.get("reporter") or {}).get("emailAddress", ""),
-            labels=fields.get("labels", []) or [],
-            components=[c.get("name", "") for c in fields.get("components", [])],
-            created=fields.get("created", ""),
-            updated=fields.get("updated", ""),
-            resolved=fields.get("resolutiondate", "") or "",
-            due_date=fields.get("duedate", "") or "",
-            story_points=story_points,
-            url=f"{base_url}/browse/{quote_segment(data.get('key', ''))}",
-            extra=data,
+            key=key,
+            summary=crm_text_value(fields.get("summary"), 500),
+            issue_type=self._nested_name(fields.get("issuetype"), limit=128),
+            status=self._nested_name(fields.get("status")),
+            priority=self._nested_name(fields.get("priority"), limit=128),
+            description=jira_adf_text(fields.get("description")),
+            project_key=self._nested_name(fields.get("project"), "key", 64),
+            project_name=self._nested_name(fields.get("project")),
+            assignee_name=self._nested_name(
+                fields.get("assignee"), "displayName"),
+            assignee_email=self._nested_name(
+                fields.get("assignee"), "emailAddress", 320),
+            reporter_name=self._nested_name(
+                fields.get("reporter"), "displayName"),
+            reporter_email=self._nested_name(
+                fields.get("reporter"), "emailAddress", 320),
+            labels=clean_labels,
+            components=components,
+            created=crm_text_value(fields.get("created"), 64),
+            updated=crm_text_value(fields.get("updated"), 64),
+            resolved=crm_text_value(fields.get("resolutiondate"), 64),
+            due_date=crm_text_value(fields.get("duedate"), 64),
+            story_points=points if points > 0 else 0.0,
+            epic_link=crm_text_value(fields.get("customfield_10014"), 96),
+            url=f"{base_url}/browse/{quote_segment(key)}" if key else "",
+            extra=crm_deep_copy(data),
         )
 
     def _parse_project(self, data: Dict[str, Any]) -> JiraProject:
-        base_url = self.config.base_url.rstrip("/")
+        if not isinstance(data, dict):
+            data = {}
+        base_url = crm_text_value(
+            getattr(self.config, "base_url", ""), 2048).rstrip("/")
+        key = crm_text_value(data.get("key"), 64)
         return JiraProject(
-            key=data.get("key", ""),
-            name=data.get("name", ""),
-            id=str(data.get("id", "")),
-            description=data.get("description", "") or "",
-            project_type=data.get("projectTypeKey", ""),
-            lead_name=(data.get("lead") or {}).get("displayName", ""),
-            avatar_url=(data.get("avatarUrls") or {}).get("48x48", ""),
-            url=f"{base_url}/projects/{quote_segment(data.get('key', ''))}",
-            issue_types=[t.get("name", "") for t in data.get("issueTypes", [])],
-            extra=data,
+            key=key,
+            name=crm_text_value(data.get("name"), 255),
+            id=crm_text_value(data.get("id"), 64),
+            description=crm_text_value(data.get("description"), 10000),
+            project_type=crm_text_value(data.get("projectTypeKey"), 128),
+            lead_name=self._nested_name(data.get("lead"), "displayName"),
+            avatar_url=self._nested_name(data.get("avatarUrls"), "48x48", 2048),
+            url=f"{base_url}/projects/{quote_segment(key)}" if key else "",
+            issue_types=[name for name in (
+                self._nested_name(t, limit=128)
+                for t in jira_rows(data, "issueTypes")) if name],
+            extra=crm_deep_copy(data),
         )
 
     def _parse_user(self, data: Dict[str, Any]) -> JiraUser:
+        if not isinstance(data, dict):
+            data = {}
         return JiraUser(
-            account_id=data.get("accountId", ""),
-            display_name=data.get("displayName", ""),
-            email_address=data.get("emailAddress", ""),
-            active=data.get("active", True),
-            avatar_url=(data.get("avatarUrls") or {}).get("48x48", ""),
-            time_zone=data.get("timeZone", ""),
-            extra=data,
+            account_id=crm_text_value(data.get("accountId"), 255),
+            display_name=crm_text_value(data.get("displayName"), 255),
+            email_address=crm_text_value(data.get("emailAddress"), 320),
+            # active 缺席读 True（既有口径），在场只认真 True，
+            # "false" 此前真值读成活跃。
+            active=data.get("active", True) is True,
+            avatar_url=self._nested_name(data.get("avatarUrls"), "48x48", 2048),
+            time_zone=crm_text_value(data.get("timeZone"), 128),
+            extra=crm_deep_copy(data),
         )
 
     def _parse_sprint(self, data: Dict[str, Any],
                       board_id: int = 0) -> JiraSprint:
+        if not isinstance(data, dict):
+            data = {}
         return JiraSprint(
-            id=data.get("id", 0),
-            name=data.get("name", ""),
-            state=data.get("state", ""),
-            board_id=board_id,
-            start_date=data.get("startDate", "") or "",
-            end_date=data.get("endDate", "") or "",
-            complete_date=data.get("completeDate", "") or "",
-            goal=data.get("goal", "") or "",
-            origin_board_id=data.get("originBoardId", 0) or 0,
-            extra=data,
+            id=max(crm_int_value(data.get("id")), 0),
+            name=crm_text_value(data.get("name"), 255),
+            state=crm_text_value(data.get("state"), 64),
+            board_id=max(crm_int_value(board_id), 0),
+            start_date=crm_text_value(data.get("startDate"), 64),
+            end_date=crm_text_value(data.get("endDate"), 64),
+            complete_date=crm_text_value(data.get("completeDate"), 64),
+            goal=crm_text_value(data.get("goal"), 2000),
+            origin_board_id=max(
+                crm_int_value(data.get("originBoardId")), 0),
+            extra=crm_deep_copy(data),
         )
 
     def _parse_board(self, data: Dict[str, Any]) -> JiraBoard:
+        if not isinstance(data, dict):
+            data = {}
         return JiraBoard(
-            id=data.get("id", 0),
-            name=data.get("name", ""),
-            type=data.get("type", ""),
-            project_key=((data.get("location") or {}).get("projectKey", "")),
-            url=data.get("self", ""),
-            extra=data,
+            id=max(crm_int_value(data.get("id")), 0),
+            name=crm_text_value(data.get("name"), 255),
+            type=crm_text_value(data.get("type"), 64),
+            project_key=self._nested_name(
+                data.get("location"), "projectKey", 64),
+            url=crm_text_value(data.get("self"), 2048),
+            extra=crm_deep_copy(data),
         )
 
     def _parse_comment(self, data: Dict[str, Any]) -> JiraComment:
-        body = ""
-        body_field = data.get("body")
-        if isinstance(body_field, dict):
-            parts = []
-            for content in body_field.get("content", []):
-                for para in content.get("content", []):
-                    parts.append(para.get("text", ""))
-            body = " ".join(parts)
-        elif isinstance(body_field, str):
-            body = body_field
-
+        if not isinstance(data, dict):
+            data = {}
         return JiraComment(
-            id=str(data.get("id", "")),
-            body=body,
-            author_name=(data.get("author") or {}).get("displayName", ""),
-            author_email=(data.get("author") or {}).get("emailAddress", ""),
-            created=data.get("created", ""),
-            updated=data.get("updated", ""),
-            extra=data,
+            id=crm_text_value(data.get("id"), 64),
+            body=jira_adf_text(data.get("body")),
+            author_name=self._nested_name(
+                data.get("author"), "displayName"),
+            author_email=self._nested_name(
+                data.get("author"), "emailAddress", 320),
+            created=crm_text_value(data.get("created"), 64),
+            updated=crm_text_value(data.get("updated"), 64),
+            extra=crm_deep_copy(data),
         )
 
     def _parse_attachment(self, data: Dict[str, Any]) -> JiraAttachment:
+        if not isinstance(data, dict):
+            data = {}
         return JiraAttachment(
-            id=str(data.get("id", "")),
-            filename=data.get("filename", ""),
-            size=data.get("size", 0),
-            mime_type=data.get("mimeType", ""),
-            author_name=(data.get("author") or {}).get("displayName", ""),
-            created=data.get("created", ""),
-            content_url=data.get("content", ""),
-            thumbnail_url=data.get("thumbnail", ""),
-            extra=data,
+            id=crm_text_value(data.get("id"), 64),
+            filename=crm_text_value(data.get("filename"), 255),
+            size=max(crm_int_value(data.get("size")), 0),
+            mime_type=crm_text_value(data.get("mimeType"), 255),
+            author_name=self._nested_name(
+                data.get("author"), "displayName"),
+            created=crm_text_value(data.get("created"), 64),
+            content_url=crm_text_value(data.get("content"), 2048),
+            thumbnail_url=crm_text_value(data.get("thumbnail"), 2048),
+            extra=crm_deep_copy(data),
         )
 
     # ------------------------------------------------------------------
@@ -994,6 +1142,8 @@ class JiraAdapter(BaseIntegrationAdapter):
         Returns:
             ADF document structure.
         """
+        text = jira_optional_text_or_raise(
+            text, "text", 100000, multiline=True)
         return {
             "type": "doc",
             "version": 1,
@@ -1038,7 +1188,9 @@ class JiraAdapter(BaseIntegrationAdapter):
         elif self.config.auth_type == AuthType.API_KEY and self.config.api_key:
             headers["Authorization"] = f"Bearer {self.config.api_key}"
 
-        body_str = json.dumps(json_body) if json_body else ""
+        # 空 dict 照发 {}，不再因假值不发体。
+        body_str = json.dumps(json_body, allow_nan=False) \
+            if json_body is not None else ""
         self._log_request(method, url, headers, body_str or params)
 
         try:
@@ -1069,7 +1221,8 @@ class JiraAdapter(BaseIntegrationAdapter):
             self._log_response(method, url, e.code, resp_body)
 
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 10))
+                retry_after = crm_retry_after(
+                    e.headers.get("Retry-After", 10))
                 self._rate_limit_hits += 1
                 raise RateLimitError(
                     f"Jira rate limited, retry after {retry_after}s",
