@@ -114,6 +114,23 @@
       "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b"
     },
     {
+      "delete_old": "none (agent.step switch OFF; old Python loop retained until wiring acceptance)",
+      "license": "MIT",
+      "name": "openclaw-agent-loop-payload",
+      "not_ported": "gateway/session/config plumbing, provider runtime SDKs (type-only stubs), typebox runtime (types only), enterprise/ee paths",
+      "paths": [
+        "packages/agent-core/src/agent-loop.ts",
+        "packages/ai/src/provider-options.ts",
+        "packages/llm-core/src/index.ts",
+        "packages/normalization-core/src/record-coerce.ts"
+      ],
+      "ported_into": "sidecar/src/runtime/openclaw/ (53-file agent-loop closure + 6 type stubs; test-only registered, not reachable from server.ts)",
+      "sbom_action": "append",
+      "sbom_component_name": "openclaw/dual-engine-agent-loop-payload",
+      "type": "upstream_core_port",
+      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b"
+    },
+    {
       "delete_old": "none",
       "license": "MIT",
       "name": "hermes-agent",

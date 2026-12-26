@@ -408,6 +408,81 @@ _NODE_ESCAPE_BUILTINS = {
 #: 只许 src/job.ts 导入 node:vm 且只编译不执行（new vm.Script）；
 #: vm 执行面 API 在该文件出现即问题，其余文件导入 vm 仍拒绝。
 _VM_COMPILE_ONLY_FILE = "src/job.ts"
+#: OpenClaw payload subset A (2026-12-26): agent-loop closure
+#: mechanically adapted into sidecar (bare specifiers rewritten
+#: relative, type-only SDK/typebox faces stubbed locally).
+#: agent.step switch stays OFF; subset is test-only registered
+#: below, not reachable from server.ts by design. The sole
+#: async_hooks value import is AsyncLocalStorage in the named
+#: tool-execution-context file; every other file / API refused.
+_ASYNC_HOOKS_ONLY_FILE = (
+    "src/runtime/openclaw/agent-core/tool-execution-context.ts")
+_ASYNC_HOOKS_FORBIDDEN_APIS = (
+    "createHook", "executionAsyncId", "triggerAsyncId",
+    "executionAsyncResource", "AsyncResource", "asyncWrapProviders",
+)
+_OPENCLAW_PAYLOAD_SUBSET = {
+    "src/runtime/openclaw/agent-core/agent-loop-repeat-batch.ts",
+    "src/runtime/openclaw/agent-core/agent-loop-steering.ts",
+    "src/runtime/openclaw/agent-core/agent-loop-tool-execution.ts",
+    "src/runtime/openclaw/agent-core/agent-loop.ts",
+    "src/runtime/openclaw/agent-core/agent-stream-response.ts",
+    "src/runtime/openclaw/agent-core/assistant-repetition-guard.ts",
+    "src/runtime/openclaw/agent-core/dispatch-call.ts",
+    "src/runtime/openclaw/agent-core/errors.ts",
+    "src/runtime/openclaw/agent-core/harness/session/uuid.ts",
+    "src/runtime/openclaw/agent-core/internal-hooks.ts",
+    "src/runtime/openclaw/agent-core/operator-messages.ts",
+    "src/runtime/openclaw/agent-core/reasoning.ts",
+    "src/runtime/openclaw/agent-core/repetition-guard.ts",
+    "src/runtime/openclaw/agent-core/runtime-deps.ts",
+    "src/runtime/openclaw/agent-core/stream-steering.ts",
+    "src/runtime/openclaw/agent-core/tool-batch-completion.ts",
+    "src/runtime/openclaw/agent-core/tool-call-outcome.ts",
+    "src/runtime/openclaw/agent-core/tool-execution-context.ts",
+    "src/runtime/openclaw/agent-core/tool-interruption.ts",
+    "src/runtime/openclaw/agent-core/tool-repeat-guard.ts",
+    "src/runtime/openclaw/agent-core/turn-interruption.ts",
+    "src/runtime/openclaw/agent-core/turn-taint.ts",
+    "src/runtime/openclaw/agent-core/typebox-types.ts",
+    "src/runtime/openclaw/agent-core/types.ts",
+    "src/runtime/openclaw/agent-core/validation.ts",
+    "src/runtime/openclaw/ai/diagnostics.ts",
+    "src/runtime/openclaw/ai/internal/shared.ts",
+    "src/runtime/openclaw/ai/provider-options.ts",
+    "src/runtime/openclaw/ai/provider-types.ts",
+    "src/runtime/openclaw/ai/providers/openai-cache-split.ts",
+    "src/runtime/openclaw/ai/providers/openai-reasoning-effort.ts",
+    "src/runtime/openclaw/ai/providers/openai-responses-terminal-usage.ts",
+    "src/runtime/openclaw/ai/providers/openai-tool-projection.ts",
+    "src/runtime/openclaw/ai/sdk-types.ts",
+    "src/runtime/openclaw/ai/transports.ts",
+    "src/runtime/openclaw/ai/types.ts",
+    "src/runtime/openclaw/ai/utils/prompt-cache-stability.ts",
+    "src/runtime/openclaw/ai/utils/sanitize-unicode.ts",
+    "src/runtime/openclaw/ai/utils/system-prompt-cache-boundary.ts",
+    "src/runtime/openclaw/ai/utils/usage.ts",
+    "src/runtime/openclaw/llm-core/index.ts",
+    "src/runtime/openclaw/llm-core/model-contracts/anthropic.ts",
+    "src/runtime/openclaw/llm-core/model-data.ts",
+    "src/runtime/openclaw/llm-core/types.ts",
+    "src/runtime/openclaw/llm-core/usage-cost.ts",
+    "src/runtime/openclaw/llm-core/utils/assistant-message-events.ts",
+    "src/runtime/openclaw/llm-core/utils/diagnostics.ts",
+    "src/runtime/openclaw/llm-core/utils/event-stream.ts",
+    "src/runtime/openclaw/llm-core/utils/observe-async-iterator.ts",
+    "src/runtime/openclaw/llm-core/utils/request-headers.ts",
+    "src/runtime/openclaw/llm-core/standalone-runtime-profile.ts",
+    "src/runtime/openclaw/llm-core/validation.ts",
+    "src/runtime/openclaw/normalization-core/error-coercion.ts",
+    "src/runtime/openclaw/normalization-core/json-schema.ts",
+    "src/runtime/openclaw/normalization-core/number-coercion.ts",
+    "src/runtime/openclaw/normalization-core/record-coerce.ts",
+    "src/runtime/openclaw/normalization-core/stable-stringify.ts",
+    "src/runtime/openclaw/normalization-core/string-coerce.ts",
+    "src/runtime/openclaw/normalization-core/string-normalization.ts",
+    "src/runtime/openclaw/normalization-core/stringified-error.ts",
+}
 _VM_EXECUTION_APIS = (
     "runInContext", "runInThisContext", "runInNewContext",
     "createContext", "compileFunction", "measureMemory",
@@ -522,7 +597,7 @@ _TEST_ONLY_CORES = {"src/security/command-hardline.ts",
                     # CompleteSimpleFn/AgentTool shapes over the
                     # host proxy; test-only until agent.step
                     # wiring acceptance, same as host-callback.
-                    "src/runtime/agent-core-callbacks.ts"}
+                    "src/runtime/agent-core-callbacks.ts"} | _OPENCLAW_PAYLOAD_SUBSET
 
 
 
@@ -598,6 +673,12 @@ def sidecar_import_problems(sidecar_root: Path) -> list[str]:
             problems.append(
                 f"sidecar {rel} 含 eval/Function/dlopen/"
                 "import.meta.resolve 动态代码逃逸面")
+        if rel == _ASYNC_HOOKS_ONLY_FILE:
+            for api in _ASYNC_HOOKS_FORBIDDEN_APIS:
+                if api in decoded:
+                    problems.append(
+                        f"sidecar {rel} 含 async_hooks 仪器面 {api}"
+                        "（payload A 只许 AsyncLocalStorage）")
         if rel == _VM_COMPILE_ONLY_FILE:
             for api in _VM_EXECUTION_APIS:
                 if api in decoded:
@@ -618,6 +699,9 @@ def sidecar_import_problems(sidecar_root: Path) -> list[str]:
                 builtin = specifier[5:].split("/")[0]
                 if builtin in _NODE_ESCAPE_BUILTINS and not (
                         builtin == "vm" and rel == _VM_COMPILE_ONLY_FILE
+                ) and not (
+                        builtin == "async_hooks"
+                        and rel == _ASYNC_HOOKS_ONLY_FILE
                 ) and not _is_type_only_import(text, spec_match.start()):
                     problems.append(
                         f"sidecar {rel} 导入 node:{builtin} 逃逸面内置")
@@ -823,6 +907,7 @@ _REGISTERED_COMPONENTS = {
     ('jarvis-node-sidecar', '1.0.0', 'Proprietary', 'first_party', 'append', 'jarvis-node-sidecar'),
     ('openmausbot', 'a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11', 'Apache-2.0', 'upstream_security_port', 'append', 'openmausbot/dual-engine-permission-command'),
     ('openclaw', '66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b', 'MIT', 'upstream_security_port', 'append', 'openclaw/dual-engine-bind-spec'),
+    ('openclaw-agent-loop-payload', '66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b', 'MIT', 'upstream_core_port', 'append', 'openclaw/dual-engine-agent-loop-payload'),
     ('hermes-agent', 'f475d8c5e7f7a21dfeaa53317d5c4215e6bcc785', 'MIT', 'upstream_security_port', 'append', 'hermes/dual-engine-command-hardline'),
     ('paperclip', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_governance_model', 'append', 'paperclip/dual-engine-governance-form'),
     ('rakazo-computer-idle-wake', '1cf4ae3349e602973d8212eb30edb941a26698b3', 'Apache-2.0', 'upstream_core_port', 'append', 'rakazo/dual-engine-computer-idle-wake'),

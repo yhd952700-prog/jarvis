@@ -52865,6 +52865,35 @@
       "purl": "pkg:pypi/zxing-cpp@3.2.2",
       "type": "library",
       "version": "3.2.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-agent-loop-payload@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "name": "openclaw/dual-engine-agent-loop-payload",
+      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-agent-loop-payload@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/runtime/openclaw/ (53-file agent-loop closure + 6 type stubs; test-only registered, not reachable from server.ts)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
     }
   ],
   "dependencies": [
