@@ -60,6 +60,16 @@
       }).filter(function (item) { return !!item.src; });
     }
 
+    /* beauty4批1:开机动效常量归拢(原值逐字不变,Hughes自有override形状不动)。
+       开机层先于宿主令牌可用性,故文件内常量登记与宿主 dur/ease-out 令牌对应:
+       easeBrand/easeMascot为开机专属曲线,不强行引宿主令牌。 */
+    var JM_MOTION = {
+      fade: ".55s ease", brand: ".9s cubic-bezier(.2,.8,.2,1) .12s",
+      divider: ".7s ease .62s", familyTitle: ".55s ease .78s",
+      mascot: ".72s cubic-bezier(.16,1,.3,1)",
+      caption: ".65s ease 1.75s", status: ".55s ease 1.95s",
+      progress: ".5s ease 2.08s", scan: "1.55s ease-in-out"
+    };
     var style = document.getElementById("jarvis-mascot-boot-style");
     if (!style) {
       style = document.createElement("style");
@@ -78,7 +88,7 @@
             radial-gradient(ellipse at 18% 84%,rgba(174,126,62,.15) 0%,transparent 35%),
             linear-gradient(145deg,#07120f 0%,#0b1d17 48%,#111810 100%);
           font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-          opacity:0; transition:opacity .55s ease;
+          opacity:0; transition:opacity ${JM_MOTION.fade};
         }
         #jarvis-boot.jm-boot.jm-visible{opacity:1}
         #jarvis-boot.jm-boot.jm-leaving{opacity:0; pointer-events:none}
@@ -111,7 +121,7 @@
         #jarvis-boot.jm-boot .jm-brand{
           display:flex;flex-direction:column;align-items:center;opacity:0;transform:translateY(12px) scale(.97)
         }
-        #jarvis-boot.jm-boot.jm-visible .jm-brand{animation:jm-brand-in .9s cubic-bezier(.2,.8,.2,1) .12s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-brand{animation:jm-brand-in ${JM_MOTION.brand} forwards}
         #jarvis-boot.jm-boot .jm-mark{
           width:72px;height:72px;display:grid;place-items:center;position:relative;margin-bottom:9px;
           border:1px solid rgba(233,201,138,.32);border-radius:23px;
@@ -123,9 +133,9 @@
         #jarvis-boot.jm-boot .jm-wordmark{font-size:clamp(31px,5vw,49px);font-weight:650;letter-spacing:.34em;padding-left:.34em;line-height:1.12;color:#f2dfb8;text-shadow:0 2px 26px rgba(224,185,112,.18)}
         #jarvis-boot.jm-boot .jm-tagline{margin-top:9px;font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:rgba(221,205,170,.72)}
         #jarvis-boot.jm-boot .jm-divider{width:92px;height:1px;margin:21px auto 17px;background:linear-gradient(90deg,transparent,rgba(233,201,138,.68),transparent);opacity:0}
-        #jarvis-boot.jm-boot.jm-visible .jm-divider{animation:jm-fade-in .7s ease .62s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-divider{animation:jm-fade-in ${JM_MOTION.divider} forwards}
         #jarvis-boot.jm-boot .jm-family-title{font-size:10px;letter-spacing:.3em;color:rgba(229,216,188,.72);margin-bottom:15px;opacity:0}
-        #jarvis-boot.jm-boot.jm-visible .jm-family-title{animation:jm-fade-in .55s ease .78s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-family-title{animation:jm-fade-in ${JM_MOTION.familyTitle} forwards}
         #jarvis-boot.jm-boot .jm-family{
           width:min(780px,100%);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;
           perspective:700px
@@ -137,19 +147,19 @@
           box-shadow:0 8px 25px rgba(0,0,0,.18),inset 0 1px rgba(255,255,255,.1);
           opacity:0;transform:translateY(20px) scale(.82) rotateX(12deg);overflow:hidden
         }
-        #jarvis-boot.jm-boot.jm-visible .jm-mascot{animation:jm-mascot-in .72s cubic-bezier(.16,1,.3,1) both;animation-delay:var(--jm-delay,1s)}
+        #jarvis-boot.jm-boot.jm-visible .jm-mascot{animation:jm-mascot-in ${JM_MOTION.mascot} both;animation-delay:var(--jm-delay,1s)}
         #jarvis-boot.jm-boot .jm-mascot:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 15%,rgba(255,255,255,.13),transparent 62%);pointer-events:none}
         #jarvis-boot.jm-boot .jm-mascot img{width:100%;height:100%;padding:5px;object-fit:contain;display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,.22))}
         #jarvis-boot.jm-boot .jm-caption{margin-top:17px;font-size:clamp(13px,1.7vw,16px);letter-spacing:.08em;color:#f0e4ca;opacity:0;transform:translateY(8px)}
-        #jarvis-boot.jm-boot.jm-visible .jm-caption{animation:jm-fade-up .65s ease 1.75s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-caption{animation:jm-fade-up ${JM_MOTION.caption} forwards}
         #jarvis-boot.jm-boot .jm-status{display:flex;align-items:center;gap:9px;margin-top:18px;font-size:12px;color:var(--jm-muted);min-height:20px;opacity:0}
-        #jarvis-boot.jm-boot.jm-visible .jm-status{animation:jm-fade-in .55s ease 1.95s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-status{animation:jm-fade-in ${JM_MOTION.status} forwards}
         #jarvis-boot.jm-boot .jm-status-dot{width:7px;height:7px;border-radius:50%;background:var(--jm-gold);box-shadow:0 0 12px rgba(233,201,138,.65);flex:none}
         #jarvis-boot.jm-boot .jm-status[data-state="ok"] .jm-status-dot{background:var(--jm-green);box-shadow:0 0 12px rgba(101,199,154,.75)}
         #jarvis-boot.jm-boot .jm-status[data-state="offline"] .jm-status-dot{background:#d4a25c;box-shadow:0 0 10px rgba(212,162,92,.5)}
         #jarvis-boot.jm-boot .jm-progress{height:2px;width:min(280px,58vw);margin-top:16px;border-radius:10px;background:rgba(255,255,255,.12);overflow:hidden;opacity:0}
-        #jarvis-boot.jm-boot.jm-visible .jm-progress{animation:jm-fade-in .5s ease 2.08s forwards}
-        #jarvis-boot.jm-boot .jm-progress:before{content:"";display:block;width:34%;height:100%;border-radius:10px;background:linear-gradient(90deg,transparent,#e9c98a,#65c79a,transparent);animation:jm-scan 1.55s ease-in-out infinite}
+        #jarvis-boot.jm-boot.jm-visible .jm-progress{animation:jm-fade-in ${JM_MOTION.progress} forwards}
+        #jarvis-boot.jm-boot .jm-progress:before{content:"";display:block;width:34%;height:100%;border-radius:10px;background:linear-gradient(90deg,transparent,#e9c98a,#65c79a,transparent);animation:jm-scan ${JM_MOTION.scan} infinite}
         #jarvis-boot.jm-boot .jm-skip{
           position:absolute;right:20px;bottom:18px;z-index:4;min-height:44px;padding:8px 16px;
           color:rgba(246,239,221,.8);font-size:12px;letter-spacing:.06em;

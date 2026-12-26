@@ -1,33 +1,43 @@
 (function() {
-  window.__JARVIS_BOOT_MOUNT__ = function(e) {
-    e = e || {};
-    var o = e.overlay, v = e.mode || "on", f = Array.isArray(e.mascots) ? e.mascots : [];
+  window.__JARVIS_BOOT_MOUNT__ = function(i) {
+    i = i || {};
+    var o = i.overlay, v = i.mode || "on", u = Array.isArray(i.mascots) ? i.mascots : [];
     if (!o || !o.isConnected) return;
-    var j = !1;
+    var g = !1;
     try {
-      j = v === "simple" || !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) || document.body.classList.contains("reduce-motion");
+      g = v === "simple" || !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) || document.body.classList.contains("reduce-motion");
     } catch {
-      j = v === "simple";
+      g = v === "simple";
     }
-    var l = [];
+    var b = [];
     try {
-      typeof AVATARS < "u" && Array.isArray(AVATARS) && (l = AVATARS.slice(0, 14).map(function(t, i) {
+      typeof AVATARS < "u" && Array.isArray(AVATARS) && (b = AVATARS.slice(0, 14).map(function(t, r) {
         return {
-          src: t && t.src ? t.src : f[i],
-          name: t && t.name ? String(t.name) : "吉祥物伙伴 " + (i + 1)
+          src: t && t.src ? t.src : u[r],
+          name: t && t.name ? String(t.name) : "吉祥物伙伴 " + (r + 1)
         };
       }).filter(function(t) {
         return !!t.src;
       }));
     } catch {
     }
-    l.length || (l = f.slice(0, 14).map(function(t, i) {
-      return { src: t, name: "吉祥物伙伴 " + (i + 1) };
+    b.length || (b = u.slice(0, 14).map(function(t, r) {
+      return { src: t, name: "吉祥物伙伴 " + (r + 1) };
     }).filter(function(t) {
       return !!t.src;
     }));
-    var r = document.getElementById("jarvis-mascot-boot-style");
-    r || (r = document.createElement("style"), r.id = "jarvis-mascot-boot-style", r.textContent = `
+    var a = {
+      fade: ".55s ease",
+      brand: ".9s cubic-bezier(.2,.8,.2,1) .12s",
+      divider: ".7s ease .62s",
+      familyTitle: ".55s ease .78s",
+      mascot: ".72s cubic-bezier(.16,1,.3,1)",
+      caption: ".65s ease 1.75s",
+      status: ".55s ease 1.95s",
+      progress: ".5s ease 2.08s",
+      scan: "1.55s ease-in-out"
+    }, s = document.getElementById("jarvis-mascot-boot-style");
+    s || (s = document.createElement("style"), s.id = "jarvis-mascot-boot-style", s.textContent = `
         /* --jm-* 启动屏专用命名空间登记（design-system P2-12）：
            只在 #jarvis-boot.jm-boot 内定义/使用，不进全局令牌层，
            与工作台 --amber 等令牌互不覆盖；跳过键高 44px。 */
@@ -41,7 +51,7 @@
             radial-gradient(ellipse at 18% 84%,rgba(174,126,62,.15) 0%,transparent 35%),
             linear-gradient(145deg,#07120f 0%,#0b1d17 48%,#111810 100%);
           font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-          opacity:0; transition:opacity .55s ease;
+          opacity:0; transition:opacity ${a.fade};
         }
         #jarvis-boot.jm-boot.jm-visible{opacity:1}
         #jarvis-boot.jm-boot.jm-leaving{opacity:0; pointer-events:none}
@@ -74,7 +84,7 @@
         #jarvis-boot.jm-boot .jm-brand{
           display:flex;flex-direction:column;align-items:center;opacity:0;transform:translateY(12px) scale(.97)
         }
-        #jarvis-boot.jm-boot.jm-visible .jm-brand{animation:jm-brand-in .9s cubic-bezier(.2,.8,.2,1) .12s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-brand{animation:jm-brand-in ${a.brand} forwards}
         #jarvis-boot.jm-boot .jm-mark{
           width:72px;height:72px;display:grid;place-items:center;position:relative;margin-bottom:9px;
           border:1px solid rgba(233,201,138,.32);border-radius:23px;
@@ -86,9 +96,9 @@
         #jarvis-boot.jm-boot .jm-wordmark{font-size:clamp(31px,5vw,49px);font-weight:650;letter-spacing:.34em;padding-left:.34em;line-height:1.12;color:#f2dfb8;text-shadow:0 2px 26px rgba(224,185,112,.18)}
         #jarvis-boot.jm-boot .jm-tagline{margin-top:9px;font-size:11px;letter-spacing:.28em;text-transform:uppercase;color:rgba(221,205,170,.72)}
         #jarvis-boot.jm-boot .jm-divider{width:92px;height:1px;margin:21px auto 17px;background:linear-gradient(90deg,transparent,rgba(233,201,138,.68),transparent);opacity:0}
-        #jarvis-boot.jm-boot.jm-visible .jm-divider{animation:jm-fade-in .7s ease .62s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-divider{animation:jm-fade-in ${a.divider} forwards}
         #jarvis-boot.jm-boot .jm-family-title{font-size:10px;letter-spacing:.3em;color:rgba(229,216,188,.72);margin-bottom:15px;opacity:0}
-        #jarvis-boot.jm-boot.jm-visible .jm-family-title{animation:jm-fade-in .55s ease .78s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-family-title{animation:jm-fade-in ${a.familyTitle} forwards}
         #jarvis-boot.jm-boot .jm-family{
           width:min(780px,100%);display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:12px;
           perspective:700px
@@ -100,19 +110,19 @@
           box-shadow:0 8px 25px rgba(0,0,0,.18),inset 0 1px rgba(255,255,255,.1);
           opacity:0;transform:translateY(20px) scale(.82) rotateX(12deg);overflow:hidden
         }
-        #jarvis-boot.jm-boot.jm-visible .jm-mascot{animation:jm-mascot-in .72s cubic-bezier(.16,1,.3,1) both;animation-delay:var(--jm-delay,1s)}
+        #jarvis-boot.jm-boot.jm-visible .jm-mascot{animation:jm-mascot-in ${a.mascot} both;animation-delay:var(--jm-delay,1s)}
         #jarvis-boot.jm-boot .jm-mascot:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 15%,rgba(255,255,255,.13),transparent 62%);pointer-events:none}
         #jarvis-boot.jm-boot .jm-mascot img{width:100%;height:100%;padding:5px;object-fit:contain;display:block;filter:drop-shadow(0 4px 8px rgba(0,0,0,.22))}
         #jarvis-boot.jm-boot .jm-caption{margin-top:17px;font-size:clamp(13px,1.7vw,16px);letter-spacing:.08em;color:#f0e4ca;opacity:0;transform:translateY(8px)}
-        #jarvis-boot.jm-boot.jm-visible .jm-caption{animation:jm-fade-up .65s ease 1.75s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-caption{animation:jm-fade-up ${a.caption} forwards}
         #jarvis-boot.jm-boot .jm-status{display:flex;align-items:center;gap:9px;margin-top:18px;font-size:12px;color:var(--jm-muted);min-height:20px;opacity:0}
-        #jarvis-boot.jm-boot.jm-visible .jm-status{animation:jm-fade-in .55s ease 1.95s forwards}
+        #jarvis-boot.jm-boot.jm-visible .jm-status{animation:jm-fade-in ${a.status} forwards}
         #jarvis-boot.jm-boot .jm-status-dot{width:7px;height:7px;border-radius:50%;background:var(--jm-gold);box-shadow:0 0 12px rgba(233,201,138,.65);flex:none}
         #jarvis-boot.jm-boot .jm-status[data-state="ok"] .jm-status-dot{background:var(--jm-green);box-shadow:0 0 12px rgba(101,199,154,.75)}
         #jarvis-boot.jm-boot .jm-status[data-state="offline"] .jm-status-dot{background:#d4a25c;box-shadow:0 0 10px rgba(212,162,92,.5)}
         #jarvis-boot.jm-boot .jm-progress{height:2px;width:min(280px,58vw);margin-top:16px;border-radius:10px;background:rgba(255,255,255,.12);overflow:hidden;opacity:0}
-        #jarvis-boot.jm-boot.jm-visible .jm-progress{animation:jm-fade-in .5s ease 2.08s forwards}
-        #jarvis-boot.jm-boot .jm-progress:before{content:"";display:block;width:34%;height:100%;border-radius:10px;background:linear-gradient(90deg,transparent,#e9c98a,#65c79a,transparent);animation:jm-scan 1.55s ease-in-out infinite}
+        #jarvis-boot.jm-boot.jm-visible .jm-progress{animation:jm-fade-in ${a.progress} forwards}
+        #jarvis-boot.jm-boot .jm-progress:before{content:"";display:block;width:34%;height:100%;border-radius:10px;background:linear-gradient(90deg,transparent,#e9c98a,#65c79a,transparent);animation:jm-scan ${a.scan} infinite}
         #jarvis-boot.jm-boot .jm-skip{
           position:absolute;right:20px;bottom:18px;z-index:4;min-height:44px;padding:8px 16px;
           color:rgba(246,239,221,.8);font-size:12px;letter-spacing:.06em;
@@ -139,7 +149,7 @@
         @media(max-width:360px){#jarvis-boot.jm-boot .jm-family{gap:4px}#jarvis-boot.jm-boot .jm-mascot{border-radius:9px}}
         #jarvis-boot.jm-boot.jm-simple *,#jarvis-boot.jm-boot.jm-simple *:before,#jarvis-boot.jm-boot.jm-simple *:after{animation:none;transition:none}
         @media(prefers-reduced-motion:reduce){#jarvis-boot.jm-boot *,#jarvis-boot.jm-boot *:before,#jarvis-boot.jm-boot *:after{animation:none;transition:none}}
-      `, document.head.appendChild(r)), o.classList.add("jm-boot"), o.setAttribute("role", "status"), o.setAttribute("aria-label", "JARVIS 正在启动"), o.setAttribute("aria-live", "polite"), o.innerHTML = `
+      `, document.head.appendChild(s)), o.classList.add("jm-boot"), o.setAttribute("role", "status"), o.setAttribute("aria-label", "JARVIS 正在启动"), o.setAttribute("aria-live", "polite"), o.innerHTML = `
       <div class="jm-grain" aria-hidden="true"></div>
       <div class="jm-light" aria-hidden="true"></div>
       <div class="jm-orbit" aria-hidden="true"></div>
@@ -164,36 +174,36 @@
       </main>
       <button class="jm-skip" type="button">跳过动画</button>
     `;
-    var h = o.querySelector(".jm-family");
-    l.slice(0, 14).forEach(function(t, i) {
-      var c = document.createElement("div");
-      c.className = "jm-mascot", c.style.setProperty("--jm-delay", 0.88 + i * 0.055 + "s");
-      var a = document.createElement("img");
-      a.addEventListener("error", function() {
-        a.style.visibility = "hidden";
-      }), a.src = t.src, a.alt = t.name, a.decoding = "async", a.loading = "eager", c.appendChild(a), h.appendChild(c);
+    var y = o.querySelector(".jm-family");
+    b.slice(0, 14).forEach(function(t, r) {
+      var j = document.createElement("div");
+      j.className = "jm-mascot", j.style.setProperty("--jm-delay", 0.88 + r * 0.055 + "s");
+      var e = document.createElement("img");
+      e.addEventListener("error", function() {
+        e.style.visibility = "hidden";
+      }), e.src = t.src, e.alt = t.name, e.decoding = "async", e.loading = "eager", j.appendChild(e), y.appendChild(j);
     });
-    var g = o.querySelector(".jm-status"), b = o.querySelector(".jm-status-text"), s = !1, n = null, m = null, p = null;
-    function d() {
-      if (!s) {
-        if (s = !0, p && window.clearTimeout(p), m && window.clearTimeout(m), n)
+    var f = o.querySelector(".jm-status"), p = o.querySelector(".jm-status-text"), n = !1, m = null, d = null, c = null;
+    function l() {
+      if (!n) {
+        if (n = !0, c && window.clearTimeout(c), d && window.clearTimeout(d), m)
           try {
-            n.abort();
+            m.abort();
           } catch {
           }
-        document.removeEventListener("keydown", u, !0), o.classList.add("jm-leaving"), window.setTimeout(function() {
+        document.removeEventListener("keydown", x, !0), o.classList.add("jm-leaving"), window.setTimeout(function() {
           o && o.parentNode && o.parentNode.removeChild(o);
         }, 580);
       }
     }
-    function u(t) {
-      t.key === "Escape" && d();
+    function x(t) {
+      t.key === "Escape" && l();
     }
     var w = o.querySelector(".jm-skip");
-    if (w.addEventListener("click", d, { once: !0 }), document.addEventListener("keydown", u, !0), typeof AbortController < "u") {
-      n = new AbortController(), m = window.setTimeout(function() {
+    if (w.addEventListener("click", l, { once: !0 }), document.addEventListener("keydown", x, !0), typeof AbortController < "u") {
+      m = new AbortController(), d = window.setTimeout(function() {
         try {
-          n.abort();
+          m.abort();
         } catch {
         }
       }, 1250);
@@ -202,22 +212,22 @@
           method: "GET",
           credentials: "same-origin",
           cache: "no-store",
-          signal: n.signal
+          signal: m.signal
         }).then(function(t) {
           if (!t.ok) throw new Error("health endpoint returned " + t.status);
-          s || (g.dataset.state = "ok", b.textContent = "服务接口已响应 · 正在进入工作台");
+          n || (f.dataset.state = "ok", p.textContent = "服务接口已响应 · 正在进入工作台");
         }).catch(function() {
-          s || (g.dataset.state = "offline", b.textContent = "后端暂不可达 · 仍将打开工作台");
+          n || (f.dataset.state = "offline", p.textContent = "后端暂不可达 · 仍将打开工作台");
         }).finally(function() {
-          m && window.clearTimeout(m);
+          d && window.clearTimeout(d);
         });
       } catch {
-        g.dataset.state = "offline", b.textContent = "后端暂不可达 · 仍将打开工作台";
+        f.dataset.state = "offline", p.textContent = "后端暂不可达 · 仍将打开工作台";
       }
     }
-    return j ? (o.classList.add("jm-simple", "jm-visible"), b.textContent = "JARVIS 正在打开工作台…", p = window.setTimeout(d, 1050)) : (window.requestAnimationFrame(function() {
-      s || o.classList.add("jm-visible");
-    }), p = window.setTimeout(d, 4200)), d;
+    return g ? (o.classList.add("jm-simple", "jm-visible"), p.textContent = "JARVIS 正在打开工作台…", c = window.setTimeout(l, 1050)) : (window.requestAnimationFrame(function() {
+      n || o.classList.add("jm-visible");
+    }), c = window.setTimeout(l, 4200)), l;
   };
   try {
     Object.defineProperty(

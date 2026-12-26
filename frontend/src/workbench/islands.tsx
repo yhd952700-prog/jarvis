@@ -21,6 +21,7 @@ import { CopyIcon, ReactIcon, ReplyIcon, SaveIcon } from "./icons";
 export interface IslandEmployee {
   id: string; name: string; role: string; dept: string;
   status: string; statusLabel: string; statusColor: string;
+  dotTier: string;
   avatarSrc: string; avatarAlt: string;
   preview: string; unread: boolean; pinned: boolean;
 }
@@ -86,7 +87,7 @@ function Avatar({ employee, picked }: { employee: IslandEmployee; picked?: boole
       <span className={"face av-anim-" + employee.status + (picked ? " av-picked" : "")}>
         <img loading="lazy" decoding="async" src={employee.avatarSrc} alt={employee.avatarAlt} />
       </span>
-      <span className="dot" style={{ background: employee.statusColor }} />
+      <span className={"dot dot-" + employee.dotTier} />
     </span>
   );
 }

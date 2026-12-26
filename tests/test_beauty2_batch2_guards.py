@@ -11,7 +11,7 @@ status tags -> ctl-sm36, vault-badge fs-11 -> fs-12; approval-tier
 select narrow strip -> control-column equal width; four states adopt
 the .jc-state spec (empty/error inline, jc-empty-line, p35 offline
 note, audit bc-note, empty-state) as dashed rd-16 containers.
-No new design tokens (119 ceiling unchanged), no new copy.
+No new design tokens (ceiling 119 at round2; 124 after beauty4 batch1 motion tokens), no new copy.
 """
 import re
 from pathlib import Path
@@ -102,4 +102,4 @@ def test_no_new_tokens_or_literals():
     css = _css()
     root = css[css.index(":root{"):css.index("html{color-scheme")]
     tokens = set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
-    assert len(tokens) <= 119, sorted(tokens)
+    assert len(tokens) <= 124, sorted(tokens)  # beauty4批1动效令牌+5,119->124

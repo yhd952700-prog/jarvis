@@ -11,7 +11,7 @@ textarea browser-default 13.33px -> fs-14, textarea square -> rd-12;
 chip fs-12 -> 13, status tags -> ctl-sm36; fold summaries square ->
 rd-12; space member rows/chips -> 44; connect inputs 46 -> 44,
 other-subscription square -> pill; empty/error adopt .jc-state spec.
-No new design tokens (119 ceiling unchanged), no new copy.
+No new design tokens (ceiling 119 at round2; 124 after beauty4 batch1 motion tokens), no new copy.
 """
 import re
 from pathlib import Path
@@ -130,4 +130,4 @@ def test_no_new_tokens_or_literals():
     css = _css()
     root = css[css.index(":root{"):css.index("html{color-scheme")]
     tokens = set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
-    assert len(tokens) <= 119, sorted(tokens)
+    assert len(tokens) <= 124, sorted(tokens)  # beauty4批1动效令牌+5,119->124

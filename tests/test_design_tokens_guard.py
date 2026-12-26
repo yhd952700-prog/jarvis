@@ -168,7 +168,7 @@ def test_icons_single_source():
 TOKEN_FAMILY_MAX = {"--spx-": 2, "--fs-": 9, "--rd-": 6,
                     "--surface-": 3, "--gray-": 0, "--shade-": 0,
                     "--veil-": 3}
-TOKEN_TOTAL_MAX = 119
+TOKEN_TOTAL_MAX = 124  # beauty4批1动效令牌+5(ease-in-out/dur-pulse/bob/breathe/ambient),119->124同轮登记
 
 
 def test_token_variant_ceilings():
