@@ -2687,6 +2687,7 @@ def _attempt_failure_reason(exc: BaseException) -> Dict[str, str]:
         return {
             "reason": f"{base}；{exc}",
             "kind": exc.upstream_kind or "upstream_error",
+            "upstream_reason": exc.upstream_reason or "unknown",
             "detail": _server_detail_text(exc),
         }
     if _is_address_rejected(exc):
@@ -2884,6 +2885,49 @@ def _is_auth_failure(exc: BaseException) -> bool:
     return kind in ("key_revoked", "invalid_key") or status in (401, 403)
 
 
+#: 熔断记账的 reason 集（Hermes B3）：只有瞬态类计熔断；
+#: billing/auth/policy/model 需人处理或换候选即解，不计。
+_HEALTH_RECORD_REASONS = frozenset({
+    "rate_limit", "upstream_rate_limit", "overloaded", "server_error",
+    "timeout", "unreachable", "invalid_response",
+})
+
+
+def _failover_decision(exc: BaseException) -> tuple[bool, bool, bool]:
+    """(可回落下一候选, 应轮换跳同指纹, 计熔断)（Hermes B3）。
+
+    reason 已知时以 hints 为准：should_fallback 或 retryable 任一
+    为真可继续（retryable 保旧回落面，如 rate_limit）；rotate 只认
+    hints，False 绝不因 hints 弃 Key。reason=unknown 回落旧口径：
+    retryable kind 可回落、auth 例外由调用方指纹判定。硬守卫
+    （链失败/地址/证书/截断/编程错误）一律不回落。
+    """
+    from error_types import ProviderEmptyResponseError
+
+    if isinstance(exc, ProviderChainError):
+        return (False, False, False)
+    if isinstance(exc, (ProviderEmptyResponseError,
+                        ProviderStreamIncompleteError)):
+        return (True, False, True)
+    if _is_address_rejected(exc) or _is_certificate_failure(exc):
+        return (False, False, False)
+    if isinstance(exc, ProviderTruncatedError):
+        return (False, False, False)
+    if isinstance(exc, (AttributeError, TypeError, IndexError, KeyError)):
+        return (False, False, False)
+    reason = getattr(exc, "upstream_reason", None)
+    if isinstance(reason, str) and reason and reason != "unknown":
+        hints = getattr(exc, "upstream_hints", None) or {}
+        can = bool(hints.get("should_fallback") or hints.get("retryable"))
+        rotate = bool(hints.get("should_rotate_credential"))
+        record = bool(hints.get("retryable")) and (
+            reason in _HEALTH_RECORD_REASONS)
+        return (can, rotate, record)
+    if _is_retryable_failure(exc):
+        return (True, False, True)
+    return (False, False, False)
+
+
 def _provider_config_fingerprint(provider: Any) -> tuple:
     """「同一厂商/同一配置」的判定指纹（仅作相等比较，绝不进日志/文案）。
 
@@ -3039,11 +3083,27 @@ class FailoverProvider(BaseProvider):
             for j in plan[position + 1:]
         )
 
+    def _remaining_after(self, plan, index, exc, rotate, skipped):
+        """失败后仍可试的后续下标；rotate 时同指纹候选入 skipped。"""
+        position = list(plan).index(index)
+        remaining = [j for j in plan[position + 1:] if j not in skipped]
+        if rotate:
+            current = _provider_config_fingerprint(self._providers[index])
+            same = [j for j in remaining
+                    if _provider_config_fingerprint(
+                        self._providers[j]) == current]
+            skipped.update(same)
+            remaining = [j for j in remaining if j not in skipped]
+        return remaining
+
     def _run(self, call) -> str:
         attempts: list[dict[str, str]] = []
         self._reset_failover_state()
         plan = self._attempt_plan()
+        skipped: set[int] = set()
         for index in plan:
+            if index in skipped:
+                continue
             provider = self._providers[index]
             try:
                 result = call(provider)
@@ -3052,23 +3112,26 @@ class FailoverProvider(BaseProvider):
                 return result
             except Exception as exc:  # noqa: BLE001 - 逐条记录
                 attempts.append(self._record(index, exc))
-                if not _is_retryable_failure(exc):
-                    # 404/400/上下文超限换模型也不会变好，直接抛出；
-                    # 401/403 例外：后续有不同厂商/不同配置候选时允许
-                    # 继续回落（FI F2），最终全败仍抛带逐序清单的
-                    # ProviderChainError，而不是末位原始错误。
+                can, rotate, record = _failover_decision(exc)
+                if record:
+                    self._health.record_failure(
+                        provider_health_key(provider))
+                if not can:
+                    # reason=unknown 的 auth 旧例外（FI F2）：后续有
+                    # 不同配置候选才回落；其余直接抛。
                     if self._auth_fallover_allowed(plan, index, exc):
                         continue
-                    if (
-                        _is_auth_failure(exc)
-                        and len(attempts) > 1
-                        and index == plan[-1]
-                    ):
-                        # 已回落过且链已走完：抛逐序清单，不让末位原始
-                        # 错误把前面的尝试记录盖掉（FI F2 清单要求）。
+                    if len(attempts) > 1 and index == plan[-1]:
                         break
                     raise
-                self._health.record_failure(provider_health_key(provider))
+                remaining = self._remaining_after(
+                    plan, index, exc, rotate, skipped)
+                if not remaining:
+                    # 无可试候选（rotate 跳光同指纹/链走完）：已回落
+                    # 过抛逐序清单，首试即无路抛原始错误。
+                    if len(attempts) > 1:
+                        break
+                    raise
         raise ProviderChainError(attempts)
 
     def generate(self, prompt: str, **kwargs) -> str:
@@ -3092,7 +3155,10 @@ class FailoverProvider(BaseProvider):
                     model=self._labels[plan[0]]
                 ),
             }
+        skipped: set[int] = set()
         for position, index in enumerate(plan):
+            if index in skipped:
+                continue
             provider = self._providers[index]
             try:
                 for token in provider.chat_stream(messages, **kwargs):
@@ -3110,26 +3176,29 @@ class FailoverProvider(BaseProvider):
                     # 已经吐过字：这一段是真实内容，抛给上层按"断流/不完整"处理。
                     raise
                 attempts.append(self._record(index, exc))
-                if not _is_retryable_failure(exc):
-                    # 同 _run 口径：401/403 且后续有不同厂商/不同配置
-                    # 候选时允许回落，其余非重试类直接抛（FI F2）；
-                    # 已回落过且链走完时落到下方 ProviderChainError。
-                    if not self._auth_fallover_allowed(plan, index, exc):
-                        if not (
-                            _is_auth_failure(exc)
-                            and len(attempts) > 1
-                            and position + 1 >= len(plan)
-                        ):
-                            raise
-                else:
-                    self._health.record_failure(provider_health_key(provider))
+                can, rotate, record = _failover_decision(exc)
+                if record:
+                    self._health.record_failure(
+                        provider_health_key(provider))
+                remaining: list[int] = []
+                if can:
+                    remaining = self._remaining_after(
+                        plan, index, exc, rotate, skipped)
+                    if not remaining and len(attempts) <= 1:
+                        raise
+                elif self._auth_fallover_allowed(plan, index, exc):
+                    remaining = [j for j in plan[position + 1:]
+                                 if j not in skipped]
+                elif not (len(attempts) > 1
+                          and position + 1 >= len(plan)):
+                    raise
                 # 切换前显式告知：不允许"悄悄换成另一家厂商"。
-                if position + 1 < len(plan):
+                if remaining:
                     yield {
                         "type": "notice",
                         "code": "failover",
                         "message": FAILOVER_NOTICE_MESSAGE.format(
-                            model=self._labels[plan[position + 1]]
+                            model=self._labels[remaining[0]]
                         ),
                     }
         raise ProviderChainError(attempts)
