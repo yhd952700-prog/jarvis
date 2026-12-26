@@ -959,11 +959,12 @@ def set_owner_monthly_cap(cap_usd: Optional[float], *, owner: str,
             "cap_usd": value, "owner": str(owner), "updated_at": _now_iso(),
         }
     save_state(state)
-    return {"owner": str(owner), "cap_usd": cap_usd,
+    value = state["owner_cap"].get("cap_usd")
+    return {"owner": str(owner), "cap_usd": value,
             "message": (
                 "主账号每月总上限已取消。"
                 if cap_usd is None else
-                f"主账号每月总花费上限已设为 ${cap_usd}：到了就停，并告诉你。"
+                f"主账号每月总花费上限已设为 ${value}：到了就停，并告诉你。"
     )}
 
 
@@ -1022,6 +1023,20 @@ def _owner_cap_evaluation(owner: str, *, month: Optional[str] = None) -> Dict[st
         return {"owner": str(owner), "capped": False, "cap_usd": None,
                 "enforceable": bool(cost_info.get("cost_complete")), **cost_info}
     cost = cost_info.get("cost")
+    from src.common.money_amount import finite_nonnegative
+    if finite_nonnegative(cap_usd) is None:
+        # Stored invalid cap (hand-edited/legacy) fails closed
+        # even when cost is incomplete: the incomplete branch
+        # below allows the call, which must never launder a
+        # broken limit into "unlimited" (limit-check 2026-12-26).
+        return {
+            "owner": str(owner), "capped": True, "cap_usd": cap_usd,
+            "enforceable": True, "warning": False,
+            "usage_ratio": None, "warning_ratio": 0.8,
+            "message": (
+                "主账号每月上限存的值不合法，已按到上限停下："
+                "去设置里重新设一个有限非负上限，或取消上限。"),
+            **cost_info}
     if not cost_info.get("cost_complete"):
         return {"owner": str(owner), "capped": False, "cap_usd": cap_usd,
                 "enforceable": False,
@@ -1030,7 +1045,6 @@ def _owner_cap_evaluation(owner: str, *, month: Optional[str] = None) -> Dict[st
                     f"{', '.join(cost_info.get('unknown_models') or []) or '未知模型'}），"
                     "上限这次拦不住：不是没超，是不知道超没超。"
         ), **cost_info}
-    from src.common.money_amount import finite_nonnegative
     cap_value = finite_nonnegative(cap_usd)
     cost_value = finite_nonnegative(cost)
     # Stored invalid cap/cost fails closed as reached;

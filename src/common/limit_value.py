@@ -12,6 +12,7 @@ limit semantics so call sites read as caps, not byte sizes.
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Optional
 
 from .size_value import bounded_size, clamped_size
@@ -27,3 +28,31 @@ def bounded_limit(value: Any, *, low: int = 1,
                   high: int = 10000) -> Optional[int]:
     """Cap if finite and within [low, high], else None."""
     return bounded_size(value, low=low, high=high)
+
+
+#: Monthly token soft-limit ceiling (employee budget tokens
+#: limit uses the same 1e12 bound in ai/budget).
+MAX_TOKEN_LIMIT = 1_000_000_000_000
+
+
+def token_limit_or_none(value: Any) -> Optional[int]:
+    """Strict token limit: integral, finite, within bound.
+
+    ``bounded_limit`` truncates 1.5 to 1 (size semantics);
+    a token limit silently rewritten to a different limit
+    is the failure being prevented, so non-integral floats
+    and float strings are rejected before delegating the
+    range judgement to the size authority. Bool is never
+    a limit. Invalid -> None; callers fail closed.
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, float) and (
+            not math.isfinite(value) or not value.is_integer()):
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text.lstrip("+-").isdigit():
+            return None
+        value = int(text)
+    return bounded_limit(value, low=0, high=MAX_TOKEN_LIMIT)

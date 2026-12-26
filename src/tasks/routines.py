@@ -1530,12 +1530,25 @@ def routine_spend(store: "RoutineStore", routine: Dict[str, Any],
     price = _routine_cost_price_per_1k()
     cost = round(tokens / 1000.0 * price, 6) if price is not None else None
     limit = routine.get("cost_limit")
-    limit_value = None if limit is None else float(limit)
+    from src.common.money_amount import finite_nonnegative
+    limit_value = None if limit is None else finite_nonnegative(limit)
+    # Stored invalid limit (inf/negative/garbage/bool, hand-edited
+    # or legacy) fails closed as exceeded: float(limit) used to
+    # crash the scheduler tick on garbage and inf never triggered
+    # (limit-check 2026-12-26). Unset (None) stays unlimited.
+    limit_invalid = limit is not None and limit_value is None
     exceeded = bool(
-        limit_value is not None and cost is not None and cost >= limit_value
+        limit_invalid
+        or (limit_value is not None and cost is not None
+            and cost >= limit_value)
     )
     note = ""
-    if limit_value is not None and cost is None:
+    if limit_invalid:
+        note = (
+            "费用上限存的值不合法，已按超上限跳过本次执行："
+            "去例程页重新设一个有限非负上限，或取消上限。"
+        )
+    elif limit_value is not None and cost is None:
         note = (
             "费用上限无法完全核算：默认模型暂无价格，"
             "本期 token 未换算成费用，上限本次未强制。"
@@ -1552,6 +1565,7 @@ def routine_spend(store: "RoutineStore", routine: Dict[str, Any],
         "cost_complete": price is not None,
         "price_per_1k_tokens": price,
         "cost_limit": limit_value,
+        "limit_invalid": limit_invalid,
         "exceeded": exceeded,
         "note": note,
     }
@@ -2098,7 +2112,7 @@ class RoutineRunner:
         if spend["exceeded"]:
             limit = spend["cost_limit"]
             used = spend["estimated_cost_usd"]
-            why = (
+            why = spend.get("note") if spend.get("limit_invalid") else (
                 f"费用已超上限（本期已用约 {used} / 上限 {limit}，"
                 f"{spend['period_label']}）"
             )

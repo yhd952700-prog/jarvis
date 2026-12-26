@@ -1342,7 +1342,8 @@ def set_monthly_cap(bot_id: str, cap_usd: Optional[float], *, owner: str = "") -
             raise ValueError("每月上限须为有限非负数字，不限请传空")
         caps[str(bot_id)] = {"cap_usd": value, "owner": str(owner), "updated_at": _now_iso()}
     save_state(state)
-    return {"bot_id": str(bot_id), "cap_usd": cap_usd}
+    value = caps.get(str(bot_id), {}).get("cap_usd")
+    return {"bot_id": str(bot_id), "cap_usd": value}
 
 
 def bot_cap_status(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any]:

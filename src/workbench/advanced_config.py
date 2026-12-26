@@ -270,12 +270,15 @@ def validate_advanced_config(
         raise _err("invalid_budget", "预算提醒比例须在 0-1 之间")
     token_limit = bud.get("monthly_token_limit")
     if token_limit is not None:
-        try:
-            token_limit = int(token_limit)
-        except (TypeError, ValueError):
-            raise _err("invalid_budget", "月 Token 软上限须为整数")
-        if token_limit < 0:
-            raise _err("invalid_budget", "月 Token 软上限不能为负")
+        # Strict limit judgement (limit_value authority): bool
+        # int(True)=1, 1.5 truncating to 1 and inf crashing int()
+        # all silently rewrote the limit (limit-check 2026-12-26).
+        from src.common.limit_value import token_limit_or_none
+        token_limit = token_limit_or_none(token_limit)
+        if token_limit is None:
+            raise _err(
+                "invalid_budget",
+                "月 Token 软上限须为 0 到 1000000000000 的整数")
     if bud.get("hard_stop"):
         raise _err("invalid_budget", "预算只做软提醒不中断，不支持硬停配置")
     cfg["budget"] = {
@@ -424,10 +427,12 @@ def budget_status(config: Any, *, spent_usd: Optional[float],
         ratio = 0.8
     warn_percent = max(1, min(99, round(ratio * 100)))
     token_limit = bud.get("monthly_token_limit")
-    try:
-        token_limit = int(token_limit) if token_limit is not None else None
-    except (TypeError, ValueError):
-        token_limit = None
+    if token_limit is not None:
+        from src.common.limit_value import token_limit_or_none
+        judged = token_limit_or_none(token_limit)
+        # Stored invalid limit reads as 0 (any use is over the
+        # soft limit and surfaces), never silently unlimited.
+        token_limit = 0 if judged is None else judged
     scope_id = str(agent_id or "").strip() or "unbound-agent"
     space = str(space_id or "").strip()
 
