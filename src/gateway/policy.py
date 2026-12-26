@@ -36,6 +36,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from ..common.request_context import current_origin
+from ..common.token_value import bearer_token_or_none
 from ..kernels._enforcement import describe as describe_enforcement
 from ..kernels._risk_classification import get_kernel_action_risk
 from .rate_limiter import identity_unavailable_exception
@@ -80,15 +81,12 @@ def extract_bearer_token(*values: Optional[str]) -> Optional[str]:
     ``Authorization`` can never shadow a token the client actually sent.
     """
     for value in values:
-        # 直调兼容：本函数既是 FastAPI 依赖（Header 注入字符串），又被路由
-        # 直接调用；直调时未传的参数取 Header(...) 默认对象（truthy），须按
-        # 非字符串跳过，否则 .partition 会炸（fix4 加 x_liuhao_token 后暴露）。
-        if not isinstance(value, str) or not value:
-            continue
-        scheme, _, token = value.partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
-            continue
-        return token.strip()
+        # 直调兼容：非字符串（Header 默认对象）跳过；形状判定
+        # 归 token_value 唯一权威（内嵌空白/超长读 None，
+        # 继续试下一个头，不把垃圾令牌送进 JWT 解码）。
+        token = bearer_token_or_none(value)
+        if token:
+            return token
     return None
 
 

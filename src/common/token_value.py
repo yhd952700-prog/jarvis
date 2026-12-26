@@ -1,0 +1,262 @@
+"""Token shape judgement (token check B 2026-12-26).
+
+Single authority for JWT/bearer/revocation/pairing shapes.
+Expiry verdicts stay with ``src.common.expiry`` (TS core);
+signature verification stays with PyJWT.  This module only
+judges shapes so garbage can neither mint a malformed token,
+ride a signed payload into substring authorization checks,
+crash revocation, nor pollute the revocation store.
+
+Write faces raise ValueError; stored/signed faces clean
+garbage to empty/None fail-closed (a bare-string
+``permissions="admin"`` reads ``[]``, never its characters
+and never a substring-matchable string).
+"""
+from __future__ import annotations
+
+import json
+import math
+import unicodedata
+from typing import Any, Dict, List, Optional
+
+MAX_TOKEN_CHARS = 16384
+MAX_SUBJECT_CHARS = 256
+MAX_CLAIM_ITEMS = 64
+MAX_CLAIM_CHARS = 128
+MAX_METADATA_BYTES = 8192
+MAX_METADATA_KEY_CHARS = 64
+MAX_JTI_CHARS = 256
+MAX_LEEWAY_SECONDS = 300
+TOKEN_ALGORITHMS = ("RS256", "RS512", "HS256", "HS512")
+REVOCATION_KINDS = ("access", "refresh")
+# A revocation row never needs to outlive the longest token
+# by much; cap forged/garbage expiries so the store cannot
+# be filled with permanent rows.
+MAX_REVOCATION_HORIZON_SECONDS = 366 * 24 * 3600
+
+
+def _single_line(value: Any, cap: int) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    text = unicodedata.normalize("NFC", value.strip())
+    if not text or len(text) > cap:
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           and ch not in ("\u200c", "\u200d") for ch in text):
+        return None
+    return text
+
+
+def subject_or_none(value: Any) -> Optional[str]:
+    """Token subject: bounded single line, never str()-ified."""
+    return _single_line(value, MAX_SUBJECT_CHARS)
+
+
+def jti_or_none(value: Any) -> Optional[str]:
+    return _single_line(value, MAX_JTI_CHARS)
+
+
+def optional_label_or_none(value: Any, cap: int) -> Optional[str]:
+    if value is None or value == "":
+        return None
+    return _single_line(value, cap)
+
+
+def bearer_token_or_none(value: Any) -> Optional[str]:
+    """``Bearer <token>`` header judgement.
+
+    Exactly one whitespace-free token within cap; embedded
+    spaces/newlines or a hundred-kilobyte header read None
+    (the caller then tries the next header / 401s).
+    """
+    if not isinstance(value, str) or len(value) > MAX_TOKEN_CHARS + 16:
+        return None
+    scheme, sep, token = value.strip().partition(" ")
+    if not sep or scheme.lower() != "bearer":
+        return None
+    token = token.strip()
+    if not token or len(token) > MAX_TOKEN_CHARS:
+        return None
+    if any(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           for ch in token):
+        return None
+    return token
+
+
+def token_text_or_none(value: Any) -> Optional[str]:
+    """A presented JWT: bounded whitespace-free string."""
+    if not isinstance(value, str):
+        return None
+    token = value.strip()
+    if not token or len(token) > MAX_TOKEN_CHARS:
+        return None
+    if any(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+           for ch in token):
+        return None
+    return token
+
+
+def claim_list_or_raise(value: Any, name: str) -> List[str]:
+    """Mint face: scopes/roles/permissions must be a real list
+    of bounded labels.  A bare string is refused, never split
+    into characters and never substring-matched downstream."""
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"{name} must be a list of strings")
+    if len(value) > MAX_CLAIM_ITEMS:
+        raise ValueError(f"{name} has too many entries")
+    out: List[str] = []
+    for item in value:
+        label = _single_line(item, MAX_CLAIM_CHARS)
+        if label is None:
+            raise ValueError(f"{name} entries must be bounded labels")
+        if label not in out:
+            out.append(label)
+    return out
+
+
+def claim_list_clean(value: Any) -> List[str]:
+    """Signed/stored face: only valid list entries survive."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: List[str] = []
+    for item in value[:MAX_CLAIM_ITEMS]:
+        label = _single_line(item, MAX_CLAIM_CHARS)
+        if label and label not in out:
+            out.append(label)
+    return out
+
+
+def _json_native(value: Any, depth: int = 0) -> bool:
+    if depth > 8:
+        return False
+    if value is None or isinstance(value, (str, bool)):
+        return True
+    if isinstance(value, int):
+        return abs(value) <= 10 ** 18
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, (list, tuple)):
+        return len(value) <= 256 and all(
+            _json_native(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return len(value) <= 256 and all(
+            isinstance(key, str)
+            and len(key) <= MAX_METADATA_KEY_CHARS
+            and _json_native(item, depth + 1)
+            for key, item in value.items())
+    return False
+
+
+def metadata_or_raise(value: Any) -> Dict[str, Any]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or not _json_native(value):
+        raise ValueError("metadata must be a bounded JSON object")
+    try:
+        encoded = json.dumps(value, ensure_ascii=False,
+                             allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("metadata must be JSON serialisable") from exc
+    if len(encoded) > MAX_METADATA_BYTES:
+        raise ValueError("metadata is too large")
+    return dict(value)
+
+
+def metadata_clean(value: Any) -> Dict[str, Any]:
+    try:
+        return metadata_or_raise(value)
+    except ValueError:
+        return {}
+
+
+def algorithm_or_raise(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ValueError("token algorithm must be a string")
+    algorithm = value.strip().upper()
+    if algorithm not in TOKEN_ALGORITHMS:
+        raise ValueError(f"unsupported token algorithm: {value!r}")
+    return algorithm
+
+
+def ttl_or_raise(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a number of seconds")
+    if not math.isfinite(float(value)) or value <= 0 \
+            or value > MAX_REVOCATION_HORIZON_SECONDS:
+        raise ValueError(f"{name} out of range")
+    return int(value)
+
+
+def leeway_or_raise(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("leeway must be a number of seconds")
+    if not math.isfinite(float(value)) or value < 0 \
+            or value > MAX_LEEWAY_SECONDS:
+        raise ValueError("leeway out of range")
+    return int(value)
+
+
+def issuer_or_raise(value: Any) -> str:
+    issuer = _single_line(value, MAX_CLAIM_CHARS)
+    if issuer is None:
+        raise ValueError("issuer must be a bounded label")
+    return issuer
+
+
+def audience_or_raise(value: Any) -> Any:
+    if isinstance(value, (list, tuple)):
+        audience = claim_list_or_raise(list(value), "audience")
+        if not audience:
+            raise ValueError("audience must not be empty")
+        return audience
+    audience = _single_line(value, MAX_CLAIM_CHARS)
+    if audience is None:
+        raise ValueError("audience must be a bounded label")
+    return audience
+
+
+def revocation_kind_or_raise(value: Any) -> str:
+    if not isinstance(value, str) \
+            or value.strip().lower() not in REVOCATION_KINDS:
+        raise ValueError("revocation kind must be access or refresh")
+    return value.strip().lower()
+
+
+def revocation_expiry(value: Any, *, now: float,
+                      fallback_seconds: float = 3600.0) -> float:
+    """Revocation row expiry: garbage/NaN/inf never crashes
+    and never silently un-revokes; it falls back to a
+    conservative horizon, capped so rows cannot be made
+    permanent by a forged far-future exp."""
+    horizon = now + MAX_REVOCATION_HORIZON_SECONDS
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return min(now + fallback_seconds, horizon)
+    try:
+        expiry = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return min(now + fallback_seconds, horizon)
+    if not math.isfinite(expiry):
+        return min(now + fallback_seconds, horizon)
+    return min(expiry, horizon)
+
+
+def attempts_or_max(value: Any, maximum: int) -> int:
+    """Stored pairing attempts: garbage reads as exhausted
+    (fail-closed), never crashes the claim path."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return maximum
+    if not math.isfinite(float(value)) or value < 0:
+        return maximum
+    return min(int(value), maximum)
+
+
+def hash_hex_or_none(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    text = value.strip().lower()
+    if len(text) != 64 or any(ch not in "0123456789abcdef"
+                              for ch in text):
+        return None
+    return text

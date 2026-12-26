@@ -47,6 +47,23 @@ from ..common.atomic_write import exclusive_file_lock
 from ..common.duration_value import bounded_duration
 from ..common.env_file import parse_env_line
 from ..common.redaction import log_fingerprint
+from ..common.token_value import (
+    algorithm_or_raise,
+    audience_or_raise,
+    claim_list_clean,
+    claim_list_or_raise,
+    issuer_or_raise,
+    jti_or_none,
+    leeway_or_raise,
+    metadata_clean,
+    metadata_or_raise,
+    optional_label_or_none,
+    revocation_expiry,
+    revocation_kind_or_raise,
+    subject_or_none,
+    token_text_or_none,
+    ttl_or_raise,
+)
 
 # Defined after the guarded import above on purpose: pycodestyle tolerates a
 # module-level import placed after a try/except import guard, but any *other*
@@ -165,44 +182,70 @@ class TokenPayload:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "TokenPayload":
-        """Create from decoded JWT payload"""
+        """Create from decoded JWT payload (signed/stored face).
+
+        Garbage claims clean fail-closed (token-check-b): a
+        bare-string permissions/roles/scopes reads ``[]``,
+        never a substring-matchable string; non-dict metadata
+        reads ``{}``; a missing/garbage jti reads ``""`` (the
+        validator refuses it) instead of inventing a fresh
+        UUID that would bypass revocation.  An unknown
+        token_type raises ValueError; validators map it to
+        InvalidTokenError.
+        """
+        if not isinstance(data, dict):
+            raise ValueError("token payload must be an object")
+        raw_type = data.get("token_type", "access")
+        try:
+            token_type = raw_type if isinstance(raw_type, TokenType) \
+                else TokenType(str(raw_type).strip().lower())
+        except ValueError:
+            raise ValueError(
+                f"unknown token_type: {raw_type!r}") from None
         return cls(
-            sub=data.get("sub", ""),
-            iss=data.get("iss", "jarvis-ai-os"),
+            sub=subject_or_none(data.get("sub")) or "",
+            iss=(optional_label_or_none(data.get("iss"), 128)
+                 or "jarvis-ai-os"),
             aud=data.get("aud", "jarvis-api"),
             exp=data.get("exp", 0),
             iat=data.get("iat", int(stable_now_epoch())),
             nbf=data.get("nbf", 0),
-            jti=data.get("jti", str(uuid.uuid4())),
-            token_type=TokenType(data.get("token_type", "access")),
-            scopes=data.get("scopes", []),
-            roles=data.get("roles", []),
-            permissions=data.get("permissions", []),
-            metadata=data.get("metadata", {}),
-            device_id=data.get("device_id"),
-            session_id=data.get("session_id"),
-            ip_address=data.get("ip_address"),
-            user_agent=data.get("user_agent"),
+            jti=jti_or_none(data.get("jti")) or "",
+            token_type=token_type,
+            scopes=claim_list_clean(data.get("scopes")),
+            roles=claim_list_clean(data.get("roles")),
+            permissions=claim_list_clean(data.get("permissions")),
+            metadata=metadata_clean(data.get("metadata")),
+            device_id=optional_label_or_none(data.get("device_id"), 128),
+            session_id=optional_label_or_none(data.get("session_id"), 128),
+            ip_address=optional_label_or_none(data.get("ip_address"), 64),
+            user_agent=optional_label_or_none(data.get("user_agent"), 512),
         )
 
     def is_expired(self, leeway: int = 0) -> bool:
         """Check if token is expired（用抗跳变的时钟，见 ``stable_now_epoch``）"""
         from src.common.expiry import epoch_expired
 
-        # exp 必填：0/NaN/inf/畸形按已过期，不被 falsy 跳过
+        # exp 必填：0/NaN/inf/畸形按已过期，不被 falsy 跳过。
+        # leeway 是时钟偏差容忍：过期判定用 now-leeway（令牌
+        # 过期后 leeway 秒内仍有效），此前误用 now+leeway，
+        # 令牌在真正过期前就被拒（token-check-b）。
         return not isinstance(self.exp, (int, float)) \
             or isinstance(self.exp, bool) or epoch_expired(
-                self.exp, now=stable_now_epoch() + leeway)
+                self.exp,
+                now=stable_now_epoch() - leeway_or_raise(leeway))
 
     def is_valid_now(self, leeway: int = 0) -> bool:
         """Check if token is valid at current time"""
         from src.common.expiry import epoch_expired, epoch_not_yet_valid
 
-        now = stable_now_epoch() + leeway
-        return not epoch_not_yet_valid(self.nbf, now=now) and not (
+        judged = leeway_or_raise(leeway)
+        now = stable_now_epoch()
+        return not epoch_not_yet_valid(
+            self.nbf, now=now, leeway=judged) and not (
             not isinstance(self.exp, (int, float))
             or isinstance(self.exp, bool)
-            or epoch_expired(self.exp, now=now))
+            or epoch_expired(self.exp, now=now - judged))
 
 
 #: Durable revocation blocklist location. Env-overridable so tests/containers
@@ -404,9 +447,21 @@ class RevocationStore:
         expires_at: Optional[float] = None,
         subject: Optional[str] = None,
     ) -> None:
-        # The row must outlive the token, never the reverse: a missing/NaN
-        # expiry would prune instantly and silently un-revoke the token.
-        expiry = float(expires_at) if expires_at else stable_now_epoch() + 3600.0
+        # The row must outlive the token, never the reverse: a
+        # missing/NaN/garbage expiry falls back to a conservative
+        # horizon (token_value), never crashes and never prunes
+        # instantly into a silent un-revoke.
+        judged_jti = jti_or_none(jti)
+        if judged_jti is None:
+            raise ValueError("revocation jti must be a bounded label")
+        judged_kind = revocation_kind_or_raise(kind)
+        judged_subject = None
+        if subject is not None:
+            judged_subject = subject_or_none(subject)
+            if judged_subject is None:
+                raise ValueError("revocation subject is malformed")
+        expiry = revocation_expiry(
+            expires_at, now=stable_now_epoch())
         with self._lock, self._connect() as conn:
             conn.execute(
                 "DELETE FROM revoked_tokens WHERE expires_at <= ?",
@@ -415,7 +470,7 @@ class RevocationStore:
             conn.execute(
                 "INSERT OR REPLACE INTO revoked_tokens (jti, kind, subject, expires_at) "
                 "VALUES (?, ?, ?, ?)",
-                (str(jti), kind, subject, expiry),
+                (judged_jti, judged_kind, judged_subject, expiry),
             )
 
     def add_if_absent(
@@ -432,7 +487,17 @@ class RevocationStore:
         先清过期行再 INSERT OR IGNORE：过期行不算「已吊销」（contains
         本就按未吊销处理），不能让它挡住这次真吊销。
         """
-        expiry = float(expires_at) if expires_at else stable_now_epoch() + 3600.0
+        judged_jti = jti_or_none(jti)
+        if judged_jti is None:
+            raise ValueError("revocation jti must be a bounded label")
+        judged_kind = revocation_kind_or_raise(kind)
+        judged_subject = None
+        if subject is not None:
+            judged_subject = subject_or_none(subject)
+            if judged_subject is None:
+                raise ValueError("revocation subject is malformed")
+        expiry = revocation_expiry(
+            expires_at, now=stable_now_epoch())
         with self._lock, self._connect() as conn:
             conn.execute(
                 "DELETE FROM revoked_tokens WHERE expires_at <= ?",
@@ -441,19 +506,24 @@ class RevocationStore:
             cursor = conn.execute(
                 "INSERT OR IGNORE INTO revoked_tokens (jti, kind, subject, expires_at) "
                 "VALUES (?, ?, ?, ?)",
-                (str(jti), kind, subject, expiry),
+                (judged_jti, judged_kind, judged_subject, expiry),
             )
             return int(cursor.rowcount or 0) == 1
 
     def contains(self, jti: str, kind: str = "access") -> bool:
-        if not jti:
+        judged_jti = jti_or_none(jti)
+        if judged_jti is None:
+            return False
+        try:
+            judged_kind = revocation_kind_or_raise(kind)
+        except ValueError:
             return False
         try:
             conn = self._read_conn()
             row = conn.execute(
                 "SELECT 1 FROM revoked_tokens WHERE jti = ? AND kind = ? "
                 "AND expires_at > ?",
-                (str(jti), kind, stable_now_epoch()),
+                (judged_jti, judged_kind, stable_now_epoch()),
             ).fetchone()
         except sqlite3.Error as exc:
             # 读不出来 ≠ 没吊销：fail-closed，并把"基础设施故障"如实上报，
@@ -476,8 +546,11 @@ class RevocationStore:
         query = "SELECT COUNT(*) FROM revoked_tokens"
         params: tuple = ()
         if kind:
+            try:
+                params = (revocation_kind_or_raise(kind),)
+            except ValueError:
+                return 0
             query += " WHERE kind = ?"
-            params = (kind,)
         with self._connect() as conn:
             row = conn.execute(query, params).fetchone()
         return int(row[0] if row else 0)
@@ -534,12 +607,16 @@ class JWTHandler:
                 "PyJWT library required. Install: pip install pyjwt[crypto]"
             )
 
-        self.algorithm = algorithm
-        self.issuer = issuer
-        self.audience = audience
-        self.access_ttl = access_ttl
-        self.refresh_ttl = refresh_ttl
-        self.leeway = leeway
+        # Config shapes judged at construction (token-check-b):
+        # an unknown algorithm ("none"/"HS999"), garbage TTL or
+        # a huge leeway used to crash late, mint 1-second tokens,
+        # or silently widen/narrow validity.
+        self.algorithm = algorithm_or_raise(algorithm)
+        self.issuer = issuer_or_raise(issuer)
+        self.audience = audience_or_raise(audience)
+        self.access_ttl = ttl_or_raise(access_ttl, "access_ttl")
+        self.refresh_ttl = ttl_or_raise(refresh_ttl, "refresh_ttl")
+        self.leeway = leeway_or_raise(leeway)
         self.encryption = encryption or get_encryption_manager()
 
         # Token revocation blocklist: durable SQLite store (survives restart and
@@ -552,6 +629,7 @@ class JWTHandler:
         # tokens instead of silently doing nothing. In-memory only (see the
         # module note on per-process signing keys).
         self._subject_tokens: Dict[str, Set[str]] = {}
+        self._subject_token_expiry: Dict[str, float] = {}
 
         # Load or generate keys
         self._load_keys(private_key, public_key, secret_key, key_file)
@@ -568,22 +646,27 @@ class JWTHandler:
         is_hs = self.algorithm.startswith("HS")
 
         if key_file:
-            # Load from file
             self._load_keys_from_file(key_file)
-        elif private_key and public_key:
-            # Use provided keys
+            return
+        if bool(private_key) != bool(public_key):
+            raise ValueError(
+                "private_key and public_key must be set together")
+        if private_key and public_key:
+            if not is_rsa:
+                raise ValueError(
+                    "PEM key pair requires an RS algorithm")
             self._private_key = private_key if isinstance(private_key, bytes) else private_key.encode()
             self._public_key = public_key if isinstance(public_key, bytes) else public_key.encode()
-        elif secret_key and is_hs:
-            # Use symmetric key
+        elif secret_key:
+            if not is_hs:
+                raise ValueError(
+                    "secret_key requires an HS algorithm")
             self._secret_key = secret_key if isinstance(secret_key, bytes) else secret_key.encode()
             self._private_key = self._secret_key
             self._public_key = self._secret_key
         elif is_rsa:
-            # Generate RSA key pair
             self._generate_rsa_keys()
         else:
-            # Generate HMAC secret
             self._secret_key = secrets.token_bytes(32)
             self._private_key = self._secret_key
             self._public_key = self._secret_key
@@ -592,20 +675,32 @@ class JWTHandler:
         """Load keys from PEM files"""
         path = Path(path)
         if path.suffix == ".pem":
-            # Single file with both keys
             content = path.read_text(encoding="utf-8")
             if "PRIVATE KEY" in content:
                 self._private_key = content.encode()
             if "PUBLIC KEY" in content:
                 self._public_key = content.encode()
         else:
-            # Directory with separate files
             private_path = path / "private.pem"
             public_path = path / "public.pem"
             if private_path.exists():
                 self._private_key = private_path.read_bytes()
             if public_path.exists():
                 self._public_key = public_path.read_bytes()
+        # Missing key material used to leave attributes unset
+        # and crash later with AttributeError at sign time.
+        if self.algorithm.startswith("RS"):
+            if not getattr(self, "_private_key", None) \
+                    or not getattr(self, "_public_key", None):
+                raise ValueError(
+                    f"key file {path} does not contain an RSA key pair")
+        else:
+            secret = getattr(self, "_private_key", None)
+            if not secret:
+                raise ValueError(
+                    f"key file {path} does not contain a signing key")
+            self._secret_key = secret
+            self._public_key = secret
 
     def _generate_rsa_keys(self, key_size: int = 2048) -> None:
         """Generate RSA key pair"""
@@ -688,6 +783,34 @@ class JWTHandler:
         Returns:
             Tuple of (encoded JWT string, TokenPayload)
         """
+        judged_subject = subject_or_none(subject)
+        if judged_subject is None:
+            raise ValueError("token subject must be a bounded label")
+        subject = judged_subject
+        if isinstance(token_type, str):
+            try:
+                token_type = TokenType(token_type.strip().lower())
+            except ValueError:
+                raise ValueError(
+                    f"unknown token_type: {token_type!r}") from None
+        if not isinstance(token_type, TokenType):
+            raise ValueError("token_type must be a TokenType")
+        scopes = claim_list_or_raise(scopes, "scopes")
+        roles = claim_list_or_raise(roles, "roles")
+        permissions = claim_list_or_raise(permissions, "permissions")
+        metadata = metadata_or_raise(metadata)
+        for _name, _value, _cap in (
+                ("device_id", device_id, 128),
+                ("session_id", session_id, 128),
+                ("ip_address", ip_address, 64),
+                ("user_agent", user_agent, 512)):
+            if _value is not None and optional_label_or_none(
+                    _value, _cap) is None:
+                raise ValueError(f"{_name} must be a bounded label")
+        device_id = optional_label_or_none(device_id, 128)
+        session_id = optional_label_or_none(session_id, 128)
+        ip_address = optional_label_or_none(ip_address, 64)
+        user_agent = optional_label_or_none(user_agent, 512)
         now = int(stable_now_epoch())
 
         if ttl is None:
@@ -724,10 +847,10 @@ class JWTHandler:
             nbf=now,
             jti=str(uuid.uuid4()),
             token_type=token_type,
-            scopes=scopes or [],
-            roles=roles or [],
-            permissions=permissions or [],
-            metadata=metadata or {},
+            scopes=scopes,
+            roles=roles,
+            permissions=permissions,
+            metadata=metadata,
             device_id=device_id,
             session_id=session_id,
             ip_address=ip_address,
@@ -737,7 +860,22 @@ class JWTHandler:
         # Track this JTI under its subject so revoke_all_user_tokens can find
         # it later. Append-only: individual revocations do not remove the JTI
         # here (harmless -- revoke_all re-adds to the blacklist idempotently).
-        self._subject_tokens.setdefault(subject, set()).add(payload.jti)
+        tracked = self._subject_tokens.setdefault(subject, set())
+        # Prune expired JTIs so the in-memory index cannot grow
+        # without bound over a long-lived process; cap per
+        # subject as a backstop (oldest first).
+        for old_jti in list(tracked):
+            if self._subject_token_expiry.get(old_jti, 0) <= now:
+                tracked.discard(old_jti)
+                self._subject_token_expiry.pop(old_jti, None)
+        tracked.add(payload.jti)
+        self._subject_token_expiry[payload.jti] = float(payload.exp)
+        while len(tracked) > 1000:
+            oldest = min(
+                tracked,
+                key=lambda item: self._subject_token_expiry.get(item, 0))
+            tracked.discard(oldest)
+            self._subject_token_expiry.pop(oldest, None)
 
         # Encode token
         token = jwt.encode(
@@ -809,7 +947,7 @@ class JWTHandler:
             # refresh 令牌不能当 access 用（validate_access_token 按类型
             # 拒绝），写进 refresh 的 roles 只在刷新时传回新 access，
             # 不扩大任何令牌的实际权限面。
-            metadata={**(metadata or {}), "access_jti": access_payload.jti},
+            metadata={**metadata_or_raise(metadata), "access_jti": access_payload.jti},
             device_id=device_id,
             session_id=session_id,
             ip_address=ip_address,
@@ -820,8 +958,12 @@ class JWTHandler:
             "access_token": access_token,
             "refresh_token": refresh_token,
             "token_type": "Bearer",
-            "expires_in": self.access_ttl,
-            "refresh_expires_in": self.refresh_ttl,
+            # Actual (clamped) lifetimes, not the configured
+            # values: a configured TTL above the ceiling used
+            # to report e.g. 10**9 while exp was clamped.
+            "expires_in": access_payload.exp - access_payload.iat,
+            "refresh_expires_in": refresh_payload.exp
+            - refresh_payload.iat,
             "scope": " ".join(scopes) if scopes else "",
         }
 
@@ -843,13 +985,21 @@ class JWTHandler:
         # Check revocation first. If the blocklist cannot be read we must fail
         # CLOSED: treating "unknown" as "not revoked" would let a revoked token
         # through whenever the revocation store is unavailable.
+        judged_token = token_text_or_none(token)
+        if judged_token is None:
+            raise jwt.InvalidTokenError("Token is malformed")
+        token = judged_token
         try:
             unverified = jwt.decode(
                 token,
                 options={"verify_signature": False},
             )
             jti = unverified.get("jti")
-            if jti and self._revocations.contains(jti, "access"):
+            # Either kind revoking this JTI kills the token:
+            # checking only "access" let a revoked refresh
+            # token pass validate_token()/introspection.
+            if jti and (self._revocations.contains(jti, "access")
+                        or self._revocations.contains(jti, "refresh")):
                 raise jwt.InvalidTokenError("Token has been revoked")
         except IdentityStoreUnavailable:
             # 基础设施故障必须原样上抛，让上层回 503；绝不能在这里改口说
@@ -897,14 +1047,20 @@ class JWTHandler:
             leeway=self.leeway,
         )
 
-        payload = TokenPayload.from_dict(payload_data)
+        try:
+            payload = TokenPayload.from_dict(payload_data)
+        except ValueError as exc:
+            raise jwt.InvalidTokenError(str(exc)) from exc
+        if not payload.sub or not payload.jti:
+            raise jwt.InvalidTokenError(
+                "Token is missing subject or jti")
         from src.common.expiry import epoch_expired, epoch_not_yet_valid
 
         if verify_exp and (not isinstance(payload.exp, (int, float))
                            or isinstance(payload.exp, bool)
                            or epoch_expired(
                                payload.exp,
-                               now=stable_now_epoch() + self.leeway)):
+                               now=stable_now_epoch() - self.leeway)):
             raise jwt.ExpiredSignatureError("Signature has expired")
 
         # nbf 用与 exp 同一套口径：抗跳变时钟 + leeway 的时钟偏差容忍。
@@ -937,8 +1093,11 @@ class JWTHandler:
         harmless and idempotent, but we still refuse forged tokens. No
         revocation lookup is performed here.
         """
+        judged_token = token_text_or_none(token)
+        if judged_token is None:
+            raise jwt.InvalidTokenError("Token is malformed")
         payload_data = jwt.decode(
-            token,
+            judged_token,
             self._get_verification_key(),
             algorithms=[self.algorithm],
             issuer=self.issuer,
@@ -955,14 +1114,20 @@ class JWTHandler:
             },
             leeway=self.leeway,
         )
-        payload = TokenPayload.from_dict(payload_data)
+        try:
+            payload = TokenPayload.from_dict(payload_data)
+        except ValueError as exc:
+            raise jwt.InvalidTokenError(str(exc)) from exc
+        if not payload.sub or not payload.jti:
+            raise jwt.InvalidTokenError(
+                "Token is missing subject or jti")
         from src.common.expiry import epoch_expired, epoch_not_yet_valid
 
         if verify_exp and (not isinstance(payload.exp, (int, float))
                            or isinstance(payload.exp, bool)
                            or epoch_expired(
                                payload.exp,
-                               now=stable_now_epoch() + self.leeway)):
+                               now=stable_now_epoch() - self.leeway)):
             raise jwt.ExpiredSignatureError("Signature has expired")
         if epoch_not_yet_valid(payload.nbf, now=stable_now_epoch(),
                                leeway=self.leeway):
@@ -1042,26 +1207,30 @@ class JWTHandler:
         )
 
     def revoke_token(self, token: str) -> bool:
-        """Revoke a token by recording its JTI in the durable blocklist."""
+        """Revoke a token by recording its JTI in the durable blocklist.
+
+        The signature is verified first (expiry ignored): an
+        unverified decode let anyone who knew a victim JTI
+        revoke it with a forged token, and pollute the store
+        with arbitrary rows (token-check-b).
+        """
         try:
-            unverified = jwt.decode(
-                token,
-                options={"verify_signature": False},
-            )
-            jti = unverified.get("jti")
-            if jti:
-                token_type = str(unverified.get("token_type") or "access").lower()
-                kind = "refresh" if token_type.endswith("refresh") else "access"
-                self._revocations.add(
-                    jti,
-                    kind=kind,
-                    expires_at=unverified.get("exp"),
-                    subject=unverified.get("sub"),
-                )
-                return True
+            payload = self.decode_signature_only(
+                token, verify_exp=False)
         except Exception:
-            pass
-        return False
+            return False
+        kind = "refresh" if payload.token_type == TokenType.REFRESH \
+            else "access"
+        try:
+            self._revocations.add(
+                payload.jti,
+                kind=kind,
+                expires_at=payload.exp,
+                subject=payload.sub,
+            )
+        except Exception:
+            return False
+        return True
 
     def _revocation_ttl(self) -> float:
         """Conservative lifetime for a JTI revoked without a known ``exp``."""
@@ -1091,7 +1260,13 @@ class JWTHandler:
           * Only tokens minted *after* this handler instance started tracking
             are covered.
         """
+        judged = subject_or_none(subject)
+        if judged is None:
+            return 0
+        subject = judged
         jtis = self._subject_tokens.pop(subject, set())
+        for _jti in jtis:
+            self._subject_token_expiry.pop(_jti, None)
         expiry = self._revocation_ttl()
         for jti in jtis:
             self._revocations.add(
@@ -1113,7 +1288,19 @@ class JWTHandler:
         返回实际吊销的 JTI 数；``0`` = 该账号没有别的、可追踪的令牌，
         是老实的"没什么可踢"，不是假装踢掉了。
         """
-        keep = {str(item) for item in keep_jtis if item}
+        judged = subject_or_none(subject)
+        if judged is None:
+            return 0
+        subject = judged
+        if isinstance(keep_jtis, str):
+            keep_items = [keep_jtis]
+        else:
+            try:
+                keep_items = list(keep_jtis or [])
+            except TypeError:
+                keep_items = []
+        keep = {item for item in
+                (jti_or_none(entry) for entry in keep_items) if item}
         tracked = self._subject_tokens.get(subject, set())
         doomed = {jti for jti in tracked if jti not in keep}
         expiry = self._revocation_ttl()
@@ -1125,16 +1312,18 @@ class JWTHandler:
                 jti, kind="refresh", expires_at=expiry, subject=subject
             )
         self._subject_tokens[subject] = set(tracked) - doomed
+        for _jti in doomed:
+            self._subject_token_expiry.pop(_jti, None)
         return len(doomed)
 
     def introspect_token(self, token: str) -> Dict[str, Any]:
         """Introspect token (RFC 7662)"""
         try:
-            payload = self.validate_token(token, verify_exp=False)
+            payload = self.validate_token(token, verify_exp=True)
             return {
                 "active": True,
                 "scope": " ".join(payload.scopes),
-                "client_id": payload.metadata.get("client_id"),
+                "client_id": (payload.metadata or {}).get("client_id"),
                 "username": payload.sub,
                 "token_type": payload.token_type.value,
                 "exp": payload.exp,
@@ -1150,9 +1339,12 @@ class JWTHandler:
 
     def get_token_info(self, token: str) -> Optional[Dict[str, Any]]:
         """Get token info without full validation (for debugging)"""
+        judged = token_text_or_none(token)
+        if judged is None:
+            return None
         try:
             return jwt.decode(
-                token,
+                judged,
                 options={"verify_signature": False},
             )
         except Exception:

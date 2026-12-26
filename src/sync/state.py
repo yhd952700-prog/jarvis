@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from ..common.atomic_write import exclusive_file_lock
 from ..common.iso_time import iso_order_key
+from ..common.token_value import hash_hex_or_none, subject_or_none, token_text_or_none
 
 _LOCK = threading.RLock()
 
@@ -132,30 +133,44 @@ def save_state(state: Dict[str, Any]) -> None:
 
 
 def hash_token(token: str) -> str:
-    return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+    judged = token_text_or_none(token)
+    if judged is None:
+        raise ValueError("pairing token must be a bounded label")
+    return hashlib.sha256(judged.encode("utf-8")).hexdigest()
 
 
 def create_pairing_token(owner: str = "") -> str:
     """签发一个配对令牌：明文只返回这一次，本机只存哈希。"""
     token = secrets.token_urlsafe(32)
     state = load_state()
-    hashes = list(state.get("pairing_token_hashes") or [])
+    stored = state.get("pairing_token_hashes")
+    hashes = [item for item in
+              (hash_hex_or_none(entry) for entry in stored)
+              if item] if isinstance(stored, list) else []
     hashes.append(hash_token(token))
     state["pairing_token_hashes"] = hashes[-10:]
     if owner:
-        state["owner"] = owner
+        judged_owner = subject_or_none(owner)
+        if judged_owner is None:
+            raise ValueError("pairing owner must be a bounded label")
+        state["owner"] = judged_owner
     save_state(state)
     return token
 
 
 def verify_pairing_token(token: str) -> bool:
-    if not token:
+    judged = token_text_or_none(token)
+    if judged is None:
         return False
     state = load_state()
-    digest = hash_token(token)
+    stored = state.get("pairing_token_hashes")
+    if not isinstance(stored, list):
+        return False
+    digest = hash_token(judged)
     return any(
-        hmac.compare_digest(digest, str(stored))
-        for stored in state.get("pairing_token_hashes") or [])
+        hmac.compare_digest(digest, item)
+        for item in (hash_hex_or_none(entry) for entry in stored)
+        if item)
 
 
 def set_enabled(enabled: bool) -> Dict[str, Any]:

@@ -83,6 +83,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from src.common.expiry import epoch_expired
+from src.common.token_value import attempts_or_max, subject_or_none
 
 from . import device_connection, device_registry
 from .account_context import (
@@ -249,7 +250,8 @@ def create_pairing_code(
         # 同主体旧码作废：任一时刻至多一枚有效码，减小猜测面。
         data["pairing_codes"] = [
             c for c in data["pairing_codes"]
-            if c.get("principal") != ctx.principal
+            if isinstance(c, dict)
+            and c.get("principal") != ctx.principal
             and not epoch_expired(c.get("expires_at"), now=now)
         ]
         data["pairing_codes"].append({
@@ -298,20 +300,31 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
     def _claim(data):
         entry = next(
             (c for c in data["pairing_codes"]
-             if secrets.compare_digest(
+             if isinstance(c, dict)
+             and secrets.compare_digest(
                  str(c.get("code_hash") or "").encode("utf-8"),
                  code_hash.encode("utf-8"))),
             None,
         )
+        if entry is not None and subject_or_none(
+                entry.get("principal")) is None:
+            entry = None
         if entry is None:
             # 猜错也计入所有未过期码的尝试数，达上限整批作废（防枚举）。
+            # 存量坏行（非 dict / attempts 垃圾）不崩 claim：
+            # attempts 垃圾读作已耗尽并被剪掉（fail-closed）。
             alive = [c for c in data["pairing_codes"]
-                     if not epoch_expired(c.get("expires_at"), now=now)]
+                     if isinstance(c, dict)
+                     and not epoch_expired(c.get("expires_at"), now=now)]
             for c in alive:
-                c["attempts"] = int(c.get("attempts") or 0) + 1
+                c["attempts"] = attempts_or_max(
+                    c.get("attempts"), PAIR_CODE_MAX_ATTEMPTS) + 1
             data["pairing_codes"] = [
                 c for c in data["pairing_codes"]
-                if int(c.get("attempts") or 0) < PAIR_CODE_MAX_ATTEMPTS
+                if isinstance(c, dict)
+                and attempts_or_max(
+                    c.get("attempts"), PAIR_CODE_MAX_ATTEMPTS)
+                < PAIR_CODE_MAX_ATTEMPTS
                 and not epoch_expired(c.get("expires_at"), now=now)
             ]
             outcome["error"] = "pairing_code_invalid"

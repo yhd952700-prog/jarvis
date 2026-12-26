@@ -39,6 +39,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ..common.token_value import jti_or_none
 from .device_sessions import relay_dir
 
 STORE_FILE = "gateway_devices.json"
@@ -58,6 +59,28 @@ def _legacy_path() -> Path:
 
 def hash_value(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _clean_token_jtis(value: Any) -> List[Dict[str, Any]]:
+    """Stored token_jtis cleaned fail-closed (token-check-b):
+    a bare string / garbage rows never crash record/revoke
+    and never str()-ify into repr JTIs."""
+    if not isinstance(value, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    for entry in value:
+        if not isinstance(entry, dict):
+            continue
+        access = jti_or_none(entry.get("access_jti")) or ""
+        refresh = jti_or_none(entry.get("refresh_jti")) or ""
+        if not access and not refresh:
+            continue
+        out.append({
+            "access_jti": access,
+            "refresh_jti": refresh,
+            "issued_at": entry.get("issued_at"),
+        })
+    return out[-MAX_TOKEN_JTIS_PER_DEVICE:]
 
 
 def _empty() -> Dict[str, Any]:
@@ -272,12 +295,13 @@ def bind_pairing_claim(
         return device, None
     matches.sort(key=lambda d: d.get("created_at") or 0)
     device = matches[0]
+    merged_jtis = _clean_token_jtis(device.get("token_jtis"))
     for dup in matches[1:]:
-        device.setdefault("token_jtis", []).extend(dup.get("token_jtis") or [])
+        merged_jtis.extend(_clean_token_jtis(dup.get("token_jtis")))
         if not device.get("secret_hash") and dup.get("secret_hash"):
             device["secret_hash"] = dup["secret_hash"]
         data["devices"].remove(dup)
-    del device.setdefault("token_jtis", [])[:-MAX_TOKEN_JTIS_PER_DEVICE]
+    device["token_jtis"] = merged_jtis[-MAX_TOKEN_JTIS_PER_DEVICE:]
     device["relay_device_id"] = relay_device_id
     device["secret_hash"] = secret_hash
     device["source"] = "pairing-code+relay"
@@ -297,12 +321,16 @@ def record_token_jtis(
 ) -> None:
     if not access_jti and not refresh_jti:
         return
+    access_jti = jti_or_none(access_jti) or ""
+    refresh_jti = jti_or_none(refresh_jti) or ""
+    if not access_jti and not refresh_jti:
+        return
     now = time.time() if now is None else now
-    jtis = device.setdefault("token_jtis", [])
+    jtis = _clean_token_jtis(device.get("token_jtis"))
     jtis.append(
         {"access_jti": access_jti, "refresh_jti": refresh_jti, "issued_at": now}
     )
-    del jtis[:-MAX_TOKEN_JTIS_PER_DEVICE]
+    device["token_jtis"] = jtis[-MAX_TOKEN_JTIS_PER_DEVICE:]
     device["last_seen_at"] = now
 
 
@@ -337,13 +365,11 @@ def revoke_device_record(device: Dict[str, Any], now: Optional[float] = None) ->
     if not device.get("revoked_at"):
         device["revoked_at"] = now
     revoked = 0
-    jtis = device.get("token_jtis") or []
+    jtis = _clean_token_jtis(device.get("token_jtis"))
     if jtis:
         for entry in jtis:
             revoked += revoke_token_jtis(
-                str(entry.get("access_jti") or ""),
-                str(entry.get("refresh_jti") or ""),
-            )
+                entry["access_jti"], entry["refresh_jti"])
         device["token_jtis"] = []
     return revoked
 
