@@ -68,6 +68,14 @@ from src.common.cron_value import (
     timezone_name_or_none,
 )
 from src.common.draft_value import clean_draft_body
+from src.common.trigger_value import (
+    calendar_mode_or_none,
+    email_rule_keywords,
+    event_fields_or_none,
+    keyword_or_none,
+    message_fields_or_none,
+    minutes_before_or_none,
+)
 from src.common.routine_value import (
     RUN_STATUSES,
     artifacts_or_none,
@@ -499,13 +507,13 @@ def validate_trigger_config(trigger_type: str, raw: Any) -> Dict[str, Any]:
         fields = []
         for index, key in enumerate(
                 ("sender_contains", "subject_contains", "body_contains")):
-            try:
-                text = str(cfg.get(key) or "").strip()
-            except BaseException as err:  # noqa: BLE001 - error outcome fact
-                errors[("field", index)] = err
-                fields.append({"error": True, "present": False})
-                local[key] = ""
-                break
+            keyword = keyword_or_none(cfg.get(key))
+            if keyword is None:
+                raise RoutineError(
+                    422, "bad_trigger_config",
+                    "邮件触发器关键词必须是单行文字（最多 200 字）",
+                )
+            text = keyword
             local[key] = text
             fields.append({"error": False, "present": bool(text)})
         verdict = _routine_config_judge("trigger", {
@@ -2971,7 +2979,10 @@ def poll_email_triggers(
             return {"ran": False, "reason": "not_configured",
                     "note": "Google 账号还没接通（没有 OAuth token），邮件触发器没在监听。",
                     "status": email_trigger_status()}
-        messages = GmailClient().list_recent_unread(max_results=max_results)
+        bounded = max_results if isinstance(max_results, int) \
+            and not isinstance(max_results, bool) else 10
+        messages = GmailClient().list_recent_unread(
+            max_results=min(50, max(1, bounded)))
     routines = [
         r for r in store.list_routines(limit=500)
         if r.get("trigger_type") == TRIGGER_EMAIL and r.get("enabled")
@@ -2979,25 +2990,31 @@ def poll_email_triggers(
     ]
     fired: List[Dict[str, Any]] = []
     paused_all = store.get_paused_all()
-    for raw in messages:
-        message_id = str(raw.get("id") or raw.get("message_id") or "")
-        if not message_id:
+    if not isinstance(messages, (list, tuple)):
+        messages = []
+    for raw in list(messages)[:500]:
+        fields = message_fields_or_none(raw)
+        if fields is None:
             continue
+        message_id = fields["message_id"]
         email = EmailMessage(
             message_id=message_id,
-            sender=str(raw.get("from") or raw.get("sender") or ""),
-            subject=str(raw.get("subject") or ""),
-            snippet=str(raw.get("snippet") or ""),
-            body=str(raw.get("body") or ""),
-            received_at=str(raw.get("date") or raw.get("received_at") or ""),
+            sender=fields["sender"],
+            subject=fields["subject"],
+            snippet=fields["snippet"],
+            body=fields["body"],
+            received_at=fields["received_at"],
         )
         for routine in routines:
-            cfg = routine.get("trigger_config") or {}
+            keywords = email_rule_keywords(
+                routine.get("trigger_config"))
+            if keywords is None:
+                continue
             rule = EmailRule(
                 id=str(routine.get("routine_id")),
-                sender_contains=str(cfg.get("sender_contains") or ""),
-                subject_contains=str(cfg.get("subject_contains") or ""),
-                body_contains=str(cfg.get("body_contains") or ""),
+                sender_contains=keywords["sender_contains"],
+                subject_contains=keywords["subject_contains"],
+                body_contains=keywords["body_contains"],
             )
             if not match_rule(email, rule):
                 continue
@@ -3048,29 +3065,39 @@ def poll_calendar_triggers(
     if store.get_paused_all():
         return {"ran": True, "fired": fired, "note": "全局暂停中，日历触发本轮跳过。"}
     for routine in routines:
-        cfg = routine.get("trigger_config") or {}
-        mode = str(cfg.get("mode") or "before_start")
+        cfg = routine.get("trigger_config")
+        mode = calendar_mode_or_none(cfg)
+        if mode is None:
+            continue
         if mode == "before_start":
-            minutes = int(cfg.get("minutes_before") or 0)
+            minutes = minutes_before_or_none(cfg)
+            if minutes is None:
+                continue
             events = calendar_store.due_events(now=moment, within_minutes=minutes)
-            for event in events:
-                source_key = f"calendar:{event.id}:before:{event.start.isoformat()}"
+            for raw_event in list(events or [])[:500]:
+                event = event_fields_or_none(raw_event)
+                if event is None:
+                    continue
+                source_key = f"calendar:{event['id']}:before:{event['start'].isoformat()}"
                 if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
                     continue
                 record = runner.run_once(
                     routine, trigger="calendar",
-                    reason=f"日历事件「{event.title}」将在 {minutes} 分钟内开始（{event.start.isoformat()}）",
+                    reason=f"日历事件「{event['title']}」将在 {minutes} 分钟内开始（{event['start'].isoformat()}）",
                 )
                 fired.append({"routine_id": routine["routine_id"],
                               "source_key": source_key, "run": record})
         else:  # on_create
-            for event in calendar_store.list(start=moment):
-                source_key = f"calendar:{event.id}:created"
+            for raw_event in list(calendar_store.list(start=moment) or [])[:500]:
+                event = event_fields_or_none(raw_event)
+                if event is None:
+                    continue
+                source_key = f"calendar:{event['id']}:created"
                 if not store.claim_trigger_fire(str(routine["routine_id"]), source_key):
                     continue
                 record = runner.run_once(
                     routine, trigger="calendar",
-                    reason=f"日历新事件「{event.title}」（{event.start.isoformat()}）",
+                    reason=f"日历新事件「{event['title']}」（{event['start'].isoformat()}）",
                 )
                 fired.append({"routine_id": routine["routine_id"],
                               "source_key": source_key, "run": record})
