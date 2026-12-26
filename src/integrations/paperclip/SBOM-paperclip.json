@@ -6038,6 +6038,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated totp verdict)",
+      "jarvis_path": "src/dual_engine/totp_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/totp_judgement.py",
+        "sidecar/src/totp-judgement.ts",
+        "src/common/totp_core.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 319th batch A (2026-12-26): totp shell verdicts (digits/period params, Base32 secret shape and decoded length, counter range, verification code shape and window) moved to TS sole authority sidecar/src/totp-judgement.ts (IPC security.totp, global_legacy envelope); Python judgement in src/common/totp_core.py deleted, adapter probes typed facts only, secret/code text never cross IPC, type/character-class/padding/Base32 decode/space stripping probes and pyotp computation stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/totp-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/totp_core.py"
+      ],
+      "wiring_status": "wired default on: totp judgement (gateway totp + security authentication production callers)"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated api-debug verdict)",
       "jarvis_path": "src/dual_engine/tech_api_debug_judgement.py",
       "jarvis_paths": [

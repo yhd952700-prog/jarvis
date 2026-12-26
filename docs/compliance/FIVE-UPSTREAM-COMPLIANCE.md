@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9a4154277daf44525d0759c4f23a63e8`, 221103 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8a6afa672d3c523e141bafd9ebed57d1`, 221629 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,17 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/totp-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC security.totp
+  under the global_legacy envelope (payload
+  space_id/totp_space_id cross-space claim
+  refused); JARVIS totp-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/tech-api-debug-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6054,7 +6065,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8cd23b57d16cf5dc77131504ed18f2ea`, 563707 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `47d7ff2eb56ba83d4f37f477c915621c`, 565384 bytes, verbatim)
 
 ````json
 {
@@ -12094,6 +12105,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated totp verdict)",
+      "jarvis_path": "src/dual_engine/totp_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/totp_judgement.py",
+        "sidecar/src/totp-judgement.ts",
+        "src/common/totp_core.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 319th batch A (2026-12-26): totp shell verdicts (digits/period params, Base32 secret shape and decoded length, counter range, verification code shape and window) moved to TS sole authority sidecar/src/totp-judgement.ts (IPC security.totp, global_legacy envelope); Python judgement in src/common/totp_core.py deleted, adapter probes typed facts only, secret/code text never cross IPC, type/character-class/padding/Base32 decode/space stripping probes and pyotp computation stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/totp-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/totp_core.py"
+      ],
+      "wiring_status": "wired default on: totp judgement (gateway totp + security authentication production callers)"
     },
     {
       "dependencies_introduced": [],
