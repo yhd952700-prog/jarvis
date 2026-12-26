@@ -59,7 +59,7 @@ Bot 的耳朵和嘴都在本机跑：音频文件 -> 文字（faster-whisper 离
 - 转写多语言：`language` 参数直通 faster-whisper（`zh` / `en` 等），
   中英文同一条代码路。
 - 无麦克风、无扬声器：工具只进出音频文件；录音与播放由前端/用户设备
-  负责。单条录音上限 25MB，单次合成上限 2000 字。
+  负责。单条录音上限 25MB（网关限读 cap+1，超限 413，不全量入内存），单次合成上限 2000 字。
 - 唤醒词“贾维斯”（`src/voice/wake.py`，sherpa-onnx KWS）与声纹
   （`src/voice/voiceprint.py`）是另一套能力，不在本阶段范围。
 - 云端 provider（OpenAI 兼容的 `/audio/transcriptions` 与

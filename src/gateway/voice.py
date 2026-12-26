@@ -91,6 +91,21 @@ def _validated_voice_space_id(context: AccountContext, space_id: str) -> str:
     return space
 
 
+async def _read_capped_audio(upload: UploadFile) -> bytes:
+    """录音上传限读：下游 25MB 上限（stt.MAX_AUDIO_BYTES 唯一权威）
+    此前在全量读入内存后才查，超大上传先把内存吃满。
+    按 media_tools 限读同口径只读 cap+1，超限 413。"""
+    from src.voice.stt import MAX_AUDIO_BYTES
+
+    data = await upload.read(MAX_AUDIO_BYTES + 1)
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="录音太大，单条上限 25MB，请分段发。",
+        )
+    return data
+
+
 class SpeakRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=2000)
     voice: str = Field(default=DEFAULT_VOICE)
@@ -139,7 +154,7 @@ async def voice_transcribe(
     file: UploadFile = File(...),
     language: str = "zh",
 ) -> Dict[str, Any]:
-    data = await file.read()
+    data = await _read_capped_audio(file)
     try:
         result = await asyncio.to_thread(
             get_stt_provider().transcribe,
@@ -378,7 +393,7 @@ async def voiceprint_enroll_endpoint(
     if len(files) > 3:
         raise HTTPException(status_code=400, detail="一次最多录 3 句，多了请分两次注册（后一次会覆盖前一次）。")
     uploads = [
-        (await upload.read(), upload.filename or "recording.wav")
+        (await _read_capped_audio(upload), upload.filename or "recording.wav")
         for upload in files
     ]
     try:
@@ -403,7 +418,7 @@ async def voiceprint_verify_endpoint(
     不是概率；没注册时明确说没注册，不瞎猜。
     """
     principal = _require_self(context)
-    data = await file.read()
+    data = await _read_capped_audio(file)
     try:
         return await asyncio.to_thread(
             _verify_sync, principal, data,
@@ -501,7 +516,7 @@ async def wake_check_endpoint(file: UploadFile = File(...)) -> Dict[str, Any]:
     """
     from src.voice.wake import check_recording
 
-    data = await file.read()
+    data = await _read_capped_audio(file)
     try:
         return await asyncio.to_thread(
             check_recording, data, file.filename or "recording.wav")
@@ -587,7 +602,7 @@ async def voice_transcribe_segments(
     from src.voice.stt import transcribe_segments
     from src.voice.subtitles import segments_to_srt, segments_to_vtt
 
-    data = await file.read()
+    data = await _read_capped_audio(file)
     try:
         result = await asyncio.to_thread(
             transcribe_segments, data, file.filename or "recording.webm", language
@@ -625,7 +640,7 @@ async def voice_diarize(
     """录音 -> 说话人轮次（sherpa-onnx；模型缺失 503 不猜）。"""
     from src.voice.diarization import diarize_audio
 
-    data = await file.read()
+    data = await _read_capped_audio(file)
     try:
         turns = await asyncio.to_thread(diarize_audio, data, num_speakers)
     except Exception as exc:  # noqa: BLE001
