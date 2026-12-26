@@ -1,5 +1,8 @@
-# govulncheck + cargo-audit (whitehat suitable-47 CI batch, 2026-12-25).
-# Non-blocking baseline: both jobs are continue-on-error; findings surface
+# govulncheck + cargo-audit (whitehat suitable-47 CI batch, 2026-12-25)
+# + cargo-check for sdk/rust (2026-12-25: the Rust SDK had audit coverage
+# but nothing ever compiled it in CI, so a Dependabot major bump breaking
+# the build would land unseen).
+# Non-blocking baseline: all jobs are continue-on-error; findings surface
 # in the job log for triage, nothing gates a merge yet. This complements
 # trivy/pip-audit (Python + image surface) with the Go and Rust surfaces
 # they do not cover.
@@ -80,3 +83,25 @@ jobs:
         run: |
           cargo generate-lockfile
           cargo audit
+
+  cargo-check:
+    name: cargo check (sdk/rust)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Runner-preinstalled toolchain (same assumption cargo-audit's
+      # generate-lockfile already makes); version printed for triage.
+      # --all-targets also type-checks tests/dev-dependencies, and the
+      # native-tls feature pinned in Cargo.toml must keep resolving
+      # (reqwest 0.13 defaults to rustls; see Cargo.toml comment).
+      - name: cargo check sdk/rust/jarvis-sdk
+        working-directory: sdk/rust/jarvis-sdk
+        run: |
+          cargo --version
+          cargo check --all-targets

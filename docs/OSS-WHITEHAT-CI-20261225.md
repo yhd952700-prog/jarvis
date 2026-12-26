@@ -34,10 +34,19 @@ via `gh api`, annotated tags dereferenced, 2026-12-25). The score is
 a heuristic baseline for triage, never a merge gate by itself.
 Registered in oss-registry.yaml, shipped=false.
 
-## 3. govulncheck + cargo-audit — integrated, non-blocking
+## 3. govulncheck + cargo-audit + cargo-check — integrated, non-blocking
 
 `.github/workflows/supply-chain-audit.yml`: weekly + manual + PRs
-touching Go/Rust paths, both jobs `continue-on-error`.
+touching Go/Rust paths, all jobs `continue-on-error`.
+cargo-check (added 2026-12-25) runs `cargo check --all-targets` on
+`sdk/rust/jarvis-sdk` with the runner-preinstalled toolchain: the Rust
+SDK previously had audit coverage but nothing in CI ever compiled it,
+so a Dependabot major bump breaking the build would land unseen.
+Baseline first — promote to blocking only after a green run is proven.
+The SDK's reqwest TLS backend is pinned explicitly to `native-tls` in
+Cargo.toml (reqwest 0.13 flipped default-tls to rustls; relying on
+defaults would silently switch backends on upgrade), locked by
+`tests/test_whitehat_ci_guard.py`.
 govulncheck v1.1.4 (`go install …@v1.1.4`) over `go-engine` and
 `sdk/go/jarvis`; both modules verified pure stdlib at baseline, so
 today it audits stdlib/toolchain vulnerabilities and catches the

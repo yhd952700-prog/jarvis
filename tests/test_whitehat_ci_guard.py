@@ -124,6 +124,32 @@ def test_tool_versions_pinned_and_codeql_languages():
     assert "publish_results: false" in scorecard
 
 
+def test_rust_sdk_cargo_check_job_and_native_tls_pin():
+    """2026-12-25: sdk/rust had cargo-audit but no CI job ever compiled
+    it, and reqwest's TLS backend rode on defaults (0.13 flipped
+    default-tls native-tls -> rustls). Lock both: a cargo-check job
+    (non-blocking baseline like its siblings, path-triggered on
+    sdk/rust) and the explicit native-tls feature in Cargo.toml."""
+    workflow = _load(WORKFLOWS / "supply-chain-audit.yml")
+    job = (workflow.get("jobs") or {}).get("cargo-check")
+    assert job, "supply-chain-audit.yml lost its cargo-check job"
+    assert job.get("continue-on-error") is True
+    runs = " ".join(
+        str(step.get("run") or "") for step in job.get("steps") or [])
+    assert "cargo check --all-targets" in runs
+    paths = _triggers(workflow)["pull_request"]["paths"]
+    assert "sdk/rust/**" in paths
+    cargo_toml = (ROOT / "sdk/rust/jarvis-sdk/Cargo.toml").read_text(
+        encoding="utf-8")
+    reqwest = next(
+        line for line in cargo_toml.splitlines()
+        if line.startswith("reqwest ="))
+    assert '"native-tls"' in reqwest, (
+        "reqwest TLS backend must stay explicitly native-tls; "
+        "defaults silently switch to rustls at reqwest 0.13")
+    assert "rustls" not in reqwest
+
+
 def test_registry_entries_shipped_false():
     registry = _load(ROOT / "oss-registry.yaml")
     entries = {}
