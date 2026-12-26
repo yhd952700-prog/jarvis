@@ -323,10 +323,22 @@ class PermissionCenterStore:
                 "SELECT * FROM permission_profiles ORDER BY created_at").fetchall()
         return [self._profile_row(r) for r in rows]
 
+    def count_profile_references(self, profile_id: str) -> int:
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM agent_permissions "
+                "WHERE profile_id=?", (profile_id,)).fetchone()
+            return int(row["n"])
+
     def delete_profile(self, profile_id: str) -> bool:
+        # 原子守卫：仍被 agent 绑定引用时不删（NOT EXISTS 同事务判定，
+        # 并发绑定也造不出悬空 profile_id）；rowcount 0 由 service
+        # 复查区分不存在/被引用。
         with self._tx() as conn:
             cur = conn.execute(
-                "DELETE FROM permission_profiles WHERE profile_id=?", (profile_id,))
+                "DELETE FROM permission_profiles WHERE profile_id=? "
+                "AND NOT EXISTS (SELECT 1 FROM agent_permissions "
+                "WHERE profile_id=?)", (profile_id, profile_id))
             return cur.rowcount > 0
 
     @staticmethod
@@ -425,10 +437,20 @@ class PermissionCenterStore:
             out.append(d)
         return out
 
+    def count_policy_references(self, policy_id: str) -> int:
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM agent_approvals "
+                "WHERE policy_id=?", (policy_id,)).fetchone()
+            return int(row["n"])
+
     def delete_policy(self, policy_id: str) -> bool:
+        # 原子守卫同 delete_profile：被引用不删，不留悬空 policy_id。
         with self._tx() as conn:
             cur = conn.execute(
-                "DELETE FROM approval_policies WHERE policy_id=?", (policy_id,))
+                "DELETE FROM approval_policies WHERE policy_id=? "
+                "AND NOT EXISTS (SELECT 1 FROM agent_approvals "
+                "WHERE policy_id=?)", (policy_id, policy_id))
             return cur.rowcount > 0
 
     def upsert_agent_approval(self, row: Dict[str, Any]) -> Dict[str, Any]:

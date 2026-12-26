@@ -401,6 +401,11 @@ class PermissionCenterService(RequireAgentMixin):
 
     def delete_profile(self, profile_id: str, actor: Optional[str] = None) -> bool:
         if not self.store.delete_profile(profile_id):
+            if self.store.get_profile(profile_id):
+                refs = self.store.count_profile_references(profile_id)
+                raise ConflictError(
+                    f"permission profile 仍被 {refs} 个员工引用，"
+                    "先解绑或改绑再删除")
             raise NotFoundError(f"permission profile 不存在: {profile_id}")
         self._audit(actor, None, "profile_deleted", {"profile_id": profile_id})
         return True
@@ -455,6 +460,11 @@ class PermissionCenterService(RequireAgentMixin):
 
     def delete_policy(self, policy_id: str, actor: Optional[str] = None) -> bool:
         if not self.store.delete_policy(policy_id):
+            if self.store.get_policy(policy_id):
+                refs = self.store.count_policy_references(policy_id)
+                raise ConflictError(
+                    f"approval policy 仍被 {refs} 个员工引用，"
+                    "先解绑或改绑再删除")
             raise NotFoundError(f"approval policy 不存在: {policy_id}")
         self._audit(actor, None, "approval_policy_deleted", {"policy_id": policy_id})
         return True
