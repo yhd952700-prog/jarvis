@@ -9,12 +9,14 @@
 - `index.html` — **唯一源文件**（网关同源服务时自动 live；file:// 演示）。
   由清理版逐字复制后最小改动，改动见 JOURNAL-clean-baseline-redo-20261218。
   adapter 内嵌在本文件（标记 `/* adapter.js 内嵌`），无外置 adapter 文件。
-- `sync-workbench.py` — **F-01 单源同步**：`ui2-clean/index.html` →
-  `ui2-workbench/index.html`（运行时副本，网关/桌面/打包只认副本）。
-  改前端只改本目录 `index.html`，改完跑
-  `python3 ui2-clean/sync-workbench.py` 同步；**禁手改
-  `ui2-workbench/index.html`**。`--check` 只查双入口 md5 漂移
-  （漂移非零退出），同步前复用 build-candidate 地基不变量校验。
+- `sync-workbench.py` — **F-01 单源同步**：`ui2-clean/`（index.html、
+  assets/、manifest.webmanifest、icons/）→ `ui2-workbench/` 运行时
+  副本（网关/桌面/打包只认副本）。改前端只改本目录，改完跑
+  `python3 ui2-clean/sync-workbench.py` 同步；**禁手改运行时副本**。
+  `--check` 查双入口/assets/manifest/icons 漂移与 sw.js precache
+  revision 是否过期（漂移非零退出；shell 改后先同步再在 frontend/
+  跑 `npm run build:sw`），同步前复用 build-candidate 地基不变量校验。
+  premerge 门对 UI 面 diff 做同样的双入口 blob 对账，漂移拦合并。
 - `hermes.inline.js` — Hermes Agent（MIT，见 NOTICE.md）前端成熟逻辑
   移植模块源（fuzzy 搜索/重连退避/markdown 纯函数/IME 守卫），
   逐字内联进 index.html（foundation 之后），构建校验防漂移。

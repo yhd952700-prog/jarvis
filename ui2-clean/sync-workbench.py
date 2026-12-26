@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""F-01 前端单源同步：ui2-clean/index.html（唯一源）→
-ui2-workbench/index.html（运行时副本，网关/桌面/打包只认它）。
-懒加载 chunk 同理：ui2-clean/assets/（唯一源）→
-ui2-workbench/assets/（/ui2/assets/ 同源按需加载，如 Monaco）。
+"""F-01 前端单源同步：ui2-clean/（唯一源）→ ui2-workbench/（运行时
+副本，网关/桌面/打包只认它）。镜像面：index.html、assets/ 懒加载
+chunk、manifest.webmanifest、icons/。禁手改运行时副本（双写漂移
+的根源，beauty5 批6/7 运行时 assets 未同步即由此漏）。
 
-改前端只改 ui2-clean/index.html，改完跑本脚本同步副本；禁手改
-ui2-workbench/index.html（双写漂移的根源）。同步前复用
-build-candidate.py 的地基不变量校验（validate_source），同步后
-md5 断言双入口逐字节相等。
+同步前复用 build-candidate.py 的地基不变量校验（validate_source），
+同步后 md5 断言双入口逐字节相等。--check 只查漂移不写文件，并核
+ui2-workbench/sw.js 的 precache revision 与 shell 文件内容哈希一致
+（index/manifest/icons 任一改了没跑 build:sw 即漂移，用户会拿到
+旧 shell 缓存）。sw.js 本身由 frontend build:sw 生成，本脚本不写它，
+同步后若 revision 已过期会明示警告。
 
 用法：
   python3 ui2-clean/sync-workbench.py           # 同步副本
@@ -17,14 +19,13 @@ import argparse
 import hashlib
 import importlib.util
 import pathlib
+import re
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 DEFAULT_SRC = HERE / "index.html"
 DEFAULT_DST = HERE.parent / "ui2-workbench" / "index.html"
 DEFAULT_FOUNDATION = HERE / "foundation.inline.js"
-DEFAULT_ASSETS_SRC = HERE / "assets"
-DEFAULT_ASSETS_DST = HERE.parent / "ui2-workbench" / "assets"
 DEFAULT_HERMES = HERE / "hermes.inline.js"
 DEFAULT_ASSETS_SRC = HERE / "assets"
 DEFAULT_ASSETS_DST = HERE.parent / "ui2-workbench" / "assets"
@@ -44,8 +45,8 @@ def _md5(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()
 
 
-def _asset_map(root: pathlib.Path) -> dict[str, str]:
-    """relative path -> md5 for every file under an assets dir."""
+def _tree_map(root: pathlib.Path) -> dict[str, str]:
+    """relative path -> md5 for every file under a directory."""
     if not root.is_dir():
         return {}
     return {
@@ -56,10 +57,10 @@ def _asset_map(root: pathlib.Path) -> dict[str, str]:
 
 
 def _sync_assets(src: pathlib.Path, dst: pathlib.Path) -> int:
-    """Mirror src assets into dst; stale dst files are removed so
-    the runtime copy never ships a chunk the source dropped."""
-    src_map = _asset_map(src)
-    dst_map = _asset_map(dst)
+    """Mirror src tree into dst; stale dst files are removed so the
+    runtime copy never ships a chunk the source dropped."""
+    src_map = _tree_map(src)
+    dst_map = _tree_map(dst)
     for rel in sorted(set(dst_map) - set(src_map)):
         (dst / rel).unlink()
     for rel, digest in sorted(src_map.items()):
@@ -67,14 +68,71 @@ def _sync_assets(src: pathlib.Path, dst: pathlib.Path) -> int:
             target = dst / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes((src / rel).read_bytes())
-    assert _asset_map(dst) == src_map, "assets 同步后仍不一致"
+    assert _tree_map(dst) == src_map, f"{dst} 同步后仍不一致"
     return len(src_map)
+
+
+def _pair_drift(src: pathlib.Path, dst: pathlib.Path, label: str):
+    """None when in sync (or neither side exists, e.g. tmp fixtures
+    without a shell); a message when exactly one side exists or the
+    bytes differ."""
+    if not src.is_file() and not dst.is_file():
+        return None
+    if not src.is_file():
+        return f"DRIFT: {label} 源缺失 {src}，运行时副本 {dst} 无源可依"
+    if not dst.is_file():
+        return f"DRIFT: {label} 运行时副本缺失 {dst}；跑 sync-workbench.py"
+    if _md5(src.read_bytes()) != _md5(dst.read_bytes()):
+        return (f"DRIFT: {label} {dst} 与源 {src} 不一致；"
+                "禁手改副本，改源后跑 sync-workbench.py")
+    return None
+
+
+def _tree_drift(src: pathlib.Path, dst: pathlib.Path, label: str):
+    if not src.is_dir() and not dst.is_dir():
+        return None
+    src_map, dst_map = _tree_map(src), _tree_map(dst)
+    if src_map == dst_map:
+        return None
+    drift = sorted(
+        rel for rel in set(src_map) | set(dst_map)
+        if src_map.get(rel) != dst_map.get(rel))
+    return (f"DRIFT: {label} 不一致 {drift}；禁手改副本，"
+            "改源后跑 sync-workbench.py")
+
+
+def _sw_stale(src: pathlib.Path, dst: pathlib.Path) -> list[str]:
+    """Precache URLs whose revision in dst.parent/sw.js no longer
+    matches the shell file content (vite.sw.config.ts hashes the
+    author index plus the runtime manifest/icons). Missing sw.js
+    (tmp fixtures) is not this script's drift to report."""
+    sw = dst.parent / "sw.js"
+    if not sw.is_file():
+        return []
+    shell = {
+        "/ui2/": src,
+        "/ui2/index.html": src,
+        "/ui2/manifest.webmanifest": dst.parent / "manifest.webmanifest",
+        "/ui2/icons/icon-192.png": dst.parent / "icons" / "icon-192.png",
+        "/ui2/icons/icon-512.png": dst.parent / "icons" / "icon-512.png",
+    }
+    built = dict(re.findall(
+        r'url:"([^"]+)",revision:"([0-9a-f]+)"',
+        sw.read_text(encoding="utf-8", errors="ignore")))
+    stale = []
+    for url, path in shell.items():
+        if not path.is_file():
+            continue
+        expect = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+        if built.get(url) != expect:
+            stale.append(url)
+    return stale
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true",
-                        help="只校验双入口 md5 相等，漂移时非零退出，不写文件")
+                        help="只校验双入口/运行时副本无漂移，漂移时非零退出，不写文件")
     parser.add_argument("--src", type=pathlib.Path, default=DEFAULT_SRC,
                         help="源文件（默认 ui2-clean/index.html）")
     parser.add_argument("--dst", type=pathlib.Path, default=DEFAULT_DST,
@@ -101,63 +159,51 @@ def main(argv: list[str] | None = None) -> int:
         args.hermes.read_text(encoding="utf-8"),
     )
     src_md5 = _md5(src_bytes)
+    manifest_src = args.src.parent / "manifest.webmanifest"
+    manifest_dst = args.dst.parent / "manifest.webmanifest"
+    icons_src = args.src.parent / "icons"
+    icons_dst = args.dst.parent / "icons"
 
-    asset_files = sorted(
-        f for f in DEFAULT_ASSETS_SRC.glob("*") if f.is_file()
-    ) if DEFAULT_ASSETS_SRC.is_dir() else []
     if args.check:
-        for asset in asset_files:
-            copied = DEFAULT_ASSETS_DST / asset.name
-            if not copied.is_file() or _md5(copied.read_bytes()) != _md5(asset.read_bytes()):
-                print(f"DRIFT: lazy chunk {copied} 与源 {asset} 不一致；"
-                      "禁手改副本，改源后跑 sync-workbench.py", file=sys.stderr)
-                return 1
-        if not args.dst.is_file():
-            print(f"DRIFT: 运行时副本缺失 {args.dst}", file=sys.stderr)
+        problems = [
+            _pair_drift(args.src, args.dst, "双入口 index.html"),
+            _tree_drift(args.assets_src, args.assets_dst, "assets"),
+            _pair_drift(manifest_src, manifest_dst, "manifest.webmanifest"),
+            _tree_drift(icons_src, icons_dst, "icons"),
+        ]
+        stale = _sw_stale(args.src, args.dst)
+        if stale:
+            problems.append(
+                f"DRIFT: sw.js precache revision 过期 {stale}；"
+                "在 frontend/ 跑 npm run build:sw")
+        problems = [p for p in problems if p]
+        for problem in problems:
+            print(problem, file=sys.stderr)
+        if problems:
             return 1
-        dst_md5 = _md5(args.dst.read_bytes())
-        if dst_md5 != src_md5:
-            print(
-                f"DRIFT: {args.dst} md5 {dst_md5} != 源 {args.src} md5 "
-                f"{src_md5}；禁手改副本，改源后跑 sync-workbench.py",
-                file=sys.stderr,
-            )
-            return 1
-        src_assets = _asset_map(args.assets_src)
-        dst_assets = _asset_map(args.assets_dst)
-        if src_assets != dst_assets:
-            drift = sorted(
-                rel for rel in set(src_assets) | set(dst_assets)
-                if src_assets.get(rel) != dst_assets.get(rel))
-            print(
-                f"DRIFT: assets 不一致 {drift}；禁手改副本，"
-                "改源后跑 sync-workbench.py",
-                file=sys.stderr,
-            )
-            return 1
-        print(f"OK: 双入口 md5 相等 {src_md5}；assets {len(src_assets)} 文件一致")
+        print(f"OK: 双入口 md5 相等 {src_md5}；"
+              f"assets {len(_tree_map(args.assets_src))} 文件一致；"
+              "manifest/icons/sw revision 一致")
         return 0
 
-    # Lazy chunks (React Flow/Monaco/xterm slices): ui2-clean/assets/
-    # is the sole source, ui2-workbench/assets/ the runtime copy
-    # served same-origin under /ui2/assets/. Only files present in
-    # the source are copied; sibling slices' chunks are untouched.
-    if asset_files:
-        DEFAULT_ASSETS_DST.mkdir(parents=True, exist_ok=True)
-        for asset in asset_files:
-            data = asset.read_bytes()
-            copied = DEFAULT_ASSETS_DST / asset.name
-            copied.write_bytes(data)
-            assert _md5(copied.read_bytes()) == _md5(data), \
-                f"lazy chunk 同步后 md5 仍不一致：{copied}"
-            print(f"synced {asset} -> {copied} ({len(data)} bytes, md5 {_md5(data)})")
     args.dst.parent.mkdir(parents=True, exist_ok=True)
     args.dst.write_bytes(src_bytes)
-    dst_md5 = _md5(args.dst.read_bytes())
-    assert dst_md5 == src_md5, f"同步后 md5 仍不一致：{dst_md5} != {src_md5}"
+    assert _md5(args.dst.read_bytes()) == src_md5, \
+        f"同步后 md5 仍不一致：{args.dst}"
     print(f"synced {args.src} -> {args.dst} ({len(src_bytes)} bytes, md5 {src_md5})")
     count = _sync_assets(args.assets_src, args.assets_dst)
     print(f"synced assets {args.assets_src} -> {args.assets_dst} ({count} files)")
+    if manifest_src.is_file():
+        manifest_dst.write_bytes(manifest_src.read_bytes())
+        print(f"synced {manifest_src} -> {manifest_dst}")
+    if icons_src.is_dir():
+        count = _sync_assets(icons_src, icons_dst)
+        print(f"synced icons {icons_src} -> {icons_dst} ({count} files)")
+    stale = _sw_stale(args.src, args.dst)
+    if stale:
+        print(f"WARN: sw.js precache revision 已过期 {stale}；"
+              "在 frontend/ 跑 npm run build:sw 后再 --check",
+              file=sys.stderr)
     return 0
 
 
