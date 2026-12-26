@@ -28,6 +28,11 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_segment
+from src.common.receipt_value import (
+    receipt_email_or_empty,
+    receipt_number_or_empty,
+    receipt_url_or_empty,
+)
 
 
 class StripeCurrency(str, Enum):
@@ -633,9 +638,9 @@ class StripeAdapter(BaseIntegrationAdapter):
             paid=data.get("paid", False),
             payment_intent=data.get("payment_intent", "") or "",
             payment_method=data.get("payment_method", "") or "",
-            receipt_email=data.get("receipt_email", ""),
-            receipt_number=data.get("receipt_number", ""),
-            receipt_url=data.get("receipt_url", ""),
+            receipt_email=receipt_email_or_empty(data.get("receipt_email")),
+            receipt_number=receipt_number_or_empty(data.get("receipt_number")),
+            receipt_url=receipt_url_or_empty(data.get("receipt_url")),
             refunded=data.get("refunded", False),
             shipping=data.get("shipping"),
             statement_descriptor=data.get("statement_descriptor", ""),
@@ -861,7 +866,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             metadata=data.get("metadata", {}),
             number=data.get("number", ""),
             paid=data.get("paid", False),
-            receipt_number=data.get("receipt_number", ""),
+            receipt_number=receipt_number_or_empty(data.get("receipt_number")),
             starting_balance=data.get("starting_balance", 0),
             statement_descriptor=data.get("statement_descriptor", ""),
             subtotal=data.get("subtotal", 0),
@@ -1146,7 +1151,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             payment_method=data.get("payment_method", "") or "",
             payment_method_types=data.get("payment_method_types", []),
             processing=data.get("processing"),
-            receipt_email=data.get("receipt_email", ""),
+            receipt_email=receipt_email_or_empty(data.get("receipt_email")),
             review=data.get("review", "") or "",
             setup_future_usage=data.get("setup_future_usage", ""),
             shipping=data.get("shipping"),
@@ -1225,7 +1230,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             next_action=data.get("next_action"),
             payment_intent=data.get("payment_intent", "") or "",
             reason=data.get("reason", ""),
-            receipt_number=data.get("receipt_number", ""),
+            receipt_number=receipt_number_or_empty(data.get("receipt_number")),
             status=StripeRefundStatus(data.get("status", "pending")),
             transfer_reversal=data.get("transfer_reversal", "") or "",
             extra=data,
