@@ -29,6 +29,8 @@ jobs:
         python-version: ["3.12"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -72,6 +74,8 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -176,16 +180,18 @@ jobs:
       JARVIS_HOLD: ${{ vars.JARVIS_HOLD || '1' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # CRITICAL-5 watchdog: fail loudly if a required upstream did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
           upstream-result: ${{ needs.test.result }}
       - name: CRITICAL-5 gate watchdog (security)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: security
           upstream-result: ${{ needs.security.result }}
@@ -255,18 +261,20 @@ jobs:
     if: always()
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # CRITICAL-5: needs 为 [test, security]，两个上游都要 watchdog；
       # 原先只有 test 一步且漏传 upstream-result（空值恒判红、本 job
       # 永不可能绿），security 更无 watchdog（红了只会静默放行）。
       - name: CRITICAL-5 gate watchdog (test)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
           upstream-result: ${{ needs.test.result }}
       - name: CRITICAL-5 gate watchdog (security)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: security
           upstream-result: ${{ needs.security.result }}
@@ -347,10 +355,12 @@ jobs:
     if: always()
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # CRITICAL-5 watchdog: fail loudly if the required 'build' job did not succeed.
       - name: CRITICAL-5 gate watchdog (build)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: build
           upstream-result: ${{ needs.build.result }}
@@ -375,10 +385,12 @@ jobs:
     if: always()
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # CRITICAL-5 watchdog: fail loudly if the required 'deploy-staging' job did not succeed.
       - name: CRITICAL-5 gate watchdog (deploy-staging)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: deploy-staging
           upstream-result: ${{ needs.deploy-staging.result }}

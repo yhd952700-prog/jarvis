@@ -777,6 +777,8 @@ jobs:
       PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # 钉版与 manifest/.nvmrc 同一值；parity 测试核五处钉版面一致，
       # 这里再实测运行时恰为钉版（setup-node 装错版即红）。

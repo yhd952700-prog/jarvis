@@ -87,6 +87,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -220,7 +222,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ci-artifacts
-          path: .
+          path: gate-contract.junit.xml
           retention-days: 7
 
   # Lockfile freshness gate (Phase 3: `uv lock --check` on every push/PR).
@@ -239,6 +241,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
@@ -261,6 +265,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -305,6 +311,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Trivy 全量采集（SARIF 进 Security 面板，含 MEDIUM 以下可见性）+
       # HIGH/CRITICAL 硬门（2026-12-24 加固）：此前只有 --exit-code 0 纯采集，
@@ -436,7 +444,7 @@ jobs:
       # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
           upstream-result: ${{ needs.test.result }}
@@ -456,6 +464,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -494,7 +504,7 @@ jobs:
       # CRITICAL-5 watchdog: fail loudly if the required 'security' job did not succeed.
       - name: CRITICAL-5 gate watchdog (security)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: security
           upstream-result: ${{ needs.security.result }}
@@ -523,6 +533,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -1019,7 +1031,7 @@ jobs:
       # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
           upstream-result: ${{ needs.test.result }}
@@ -1121,6 +1133,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -1395,7 +1409,7 @@ jobs:
       # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
           upstream-result: ${{ needs.test.result }}
@@ -1411,6 +1425,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -1483,7 +1499,7 @@ jobs:
       # CRITICAL-5 watchdog: fail loudly if the required 'test' job did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
           upstream-result: ${{ needs.test.result }}
@@ -1504,6 +1520,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -1533,7 +1551,7 @@ jobs:
       # CRITICAL-5 watchdog: fail loudly if the required 'build' job did not succeed.
       - name: CRITICAL-5 gate watchdog (build)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: build
           upstream-result: ${{ needs.build.result }}
@@ -1554,6 +1572,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -1578,7 +1598,7 @@ jobs:
       # CRITICAL-5 watchdog: fail loudly if the required 'integration' job did not succeed.
       - name: CRITICAL-5 gate watchdog (integration)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: integration
           upstream-result: ${{ needs.integration.result }}
@@ -1591,6 +1611,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -1661,6 +1683,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -1719,6 +1743,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # No Node build: ui2 is the sole frontend authority (built and
       # type-checked in frontend-gates); old console deleted
@@ -1838,6 +1864,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -1914,6 +1942,8 @@ jobs:
       METRICS_PERSIST: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
@@ -1978,7 +2008,7 @@ jobs:
       # CRITICAL-5 watchdog: fail loudly if any required upstream did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: test
           upstream-result: ${{ needs.test.result }}
@@ -1987,7 +2017,7 @@ jobs:
       # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
       - name: CRITICAL-5 gate watchdog (security)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: security
           upstream-result: ${{ needs.security.result }}
@@ -1996,7 +2026,7 @@ jobs:
       # 的扫描/检查先真跑留证据，末步 watchdog 仍因上游非 success 而红，硬度不变。
       - name: CRITICAL-5 gate watchdog (observability)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: observability
           upstream-result: ${{ needs.observability.result }}
@@ -2006,7 +2036,7 @@ jobs:
       # Phase 3: 锁漂移同样进 P0 门——lockfile 红则整单红，不被静默 SKIP。
       - name: CRITICAL-5 gate watchdog (lockfile)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: lockfile
           upstream-result: ${{ needs.lockfile.result }}
@@ -2016,7 +2046,7 @@ jobs:
       # 前端常驻门红/取消同样不许静默 SKIP P0 聚合门。
       - name: CRITICAL-5 gate watchdog (frontend-gates)
         if: always()
-        uses: ./.github/actions/ci-gate-watchdog
+        uses: $/.github/actions/ci-gate-watchdog
         with:
           upstream-name: frontend-gates
           upstream-result: ${{ needs.frontend-gates.result }}
