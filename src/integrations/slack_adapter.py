@@ -710,7 +710,7 @@ class SlackAdapter(BaseIntegrationAdapter):
                     error = result.get("error", "unknown_error")
                     if error == "ratelimited":
                         retry_after = float(resp.headers.get("Retry-After", 1))
-                        self._rate_limit.retry_after = time.time() + retry_after
+                        retry_after = self._set_rate_limit_cooldown(retry_after)
                         raise RateLimitError(
                             f"Slack rate limited: retry after {retry_after}s",
                             retry_after=retry_after,
@@ -732,7 +732,7 @@ class SlackAdapter(BaseIntegrationAdapter):
             resp_body = e.read().decode("utf-8", errors="replace")
             if e.code == 429:
                 retry_after = float(e.headers.get("Retry-After", 1))
-                self._rate_limit.retry_after = time.time() + retry_after
+                retry_after = self._set_rate_limit_cooldown(retry_after)
                 raise RateLimitError(
                     f"Rate limited (HTTP 429): retry after {retry_after}s",
                     retry_after=retry_after,

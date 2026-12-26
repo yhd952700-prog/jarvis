@@ -35,6 +35,7 @@ D16. 推送真实发送点接线（总览/小队真实状态＋任务生命周�
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import threading
@@ -701,28 +702,53 @@ def run_reliable_operation(
     """
     from .a2a import humanize_error
 
-    attempts = max(1, int(max_attempts))
+    # Bounded/finite (retry sweep 2026-12-26): unbounded attempts or
+    # inf/NaN backoff turned a failing operation into a retry storm
+    # or a sleep that never returns / raises and masks the failure.
+    try:
+        attempts = int(max_attempts)
+    except (TypeError, ValueError, OverflowError):
+        attempts = OP_MAX_ATTEMPTS
+    attempts = max(1, min(5, attempts))
+    try:
+        backoff_base = float(backoff_base_seconds)
+    except (TypeError, ValueError):
+        backoff_base = 1.0
+    if not math.isfinite(backoff_base):
+        backoff_base = 1.0
+    backoff_base = min(max(backoff_base, 0.0), 60.0)
+    try:
+        timeout = float(timeout_seconds)
+    except (TypeError, ValueError):
+        timeout = OP_SHELL_TIMEOUT_SECONDS
+    if not math.isfinite(timeout) or timeout <= 0:
+        timeout = OP_SHELL_TIMEOUT_SECONDS
     last_error = ""
     attempts_made = 0
     for attempt in range(1, attempts + 1):
         attempts_made = attempt
+        pool = ThreadPoolExecutor(max_workers=1)
         try:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(fn)
-                result = future.result(timeout=float(timeout_seconds))
+            future = pool.submit(fn)
+            result = future.result(timeout=timeout)
             _log_operation(kind, label, attempt, True, "成功。")
             return {"ok": True, "attempts": attempt, "result": result,
                     "message": "操作成功。"}
         except FuturesTimeoutError:
-            last_error = f"操作超过 {timeout_seconds:g} 秒没回来，超时了"
+            last_error = f"操作超过 {timeout:g} 秒没回来，超时了"
             _log_operation(kind, label, attempt, False, last_error)
             if not retry_on_timeout:
                 break
         except Exception as exc:  # noqa: BLE001 - 失败要记下来再决定要不要重试
             last_error = str(exc) or type(exc).__name__
             _log_operation(kind, label, attempt, False, last_error)
+        finally:
+            # wait=False: a timed-out attempt must return at the
+            # deadline; the context-manager shutdown waited for the
+            # hung callable, so the timeout never took effect.
+            pool.shutdown(wait=False, cancel_futures=True)
         if attempt < attempts:
-            sleep(float(backoff_base_seconds) * (2 ** (attempt - 1)))
+            sleep(min(60.0, backoff_base * (2 ** (attempt - 1))))
     human = humanize_error(last_error)
     return {"ok": False, "attempts": attempts_made, "error": last_error,
             "message": human.get("message") or f"操作失败：{last_error}。",

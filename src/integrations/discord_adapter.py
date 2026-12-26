@@ -756,7 +756,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
                 remaining = resp.headers.get("X-RateLimit-Remaining")
                 reset_after = resp.headers.get("X-RateLimit-Reset-After")
                 if remaining == "0" and reset_after:
-                    self._rate_limit.retry_after = now + float(reset_after)
+                    self._set_rate_limit_cooldown(reset_after)
 
                 if resp.status == 204:
                     return {}
@@ -769,11 +769,9 @@ class DiscordAdapter(BaseIntegrationAdapter):
             if e.code == 429:
                 try:
                     error_data = json.loads(resp_body)
-                    retry_after = float(error_data.get("retry_after", 1))
-                    if error_data.get("global"):
-                        self._global_rate_limit = time.time() + retry_after
-                    else:
-                        self._rate_limit.retry_after = time.time() + retry_after
+                    retry_after = self._set_rate_limit_cooldown(
+                        error_data.get("retry_after", 1),
+                        global_limit=bool(error_data.get("global")))
                     self._rate_limit_hits += 1
                     raise RateLimitError(
                         f"Discord rate limited: retry after {retry_after}s",

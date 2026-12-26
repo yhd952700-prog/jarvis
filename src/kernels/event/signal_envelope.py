@@ -10,6 +10,7 @@ event lands on the kernel bus with Space attribution host-checked.
 from __future__ import annotations
 
 import json
+import math
 import re
 import random
 from typing import Any, Dict, Optional
@@ -28,8 +29,18 @@ class SignalRejected(ValueError):
 def reconnect_backoff_ms(attempt: int, *, base_ms: int = 500,
                          cap_ms: int = 30000, jitter: float = None) -> int:
     """Exponential backoff with full jitter (Rakazo reconnect shape)."""
-    if attempt < 0:
+    if isinstance(attempt, bool) or not isinstance(attempt, int) \
+            or attempt < 0:
         raise SignalRejected("bad_attempt")
+    for _value in (base_ms, cap_ms):
+        if isinstance(_value, bool) \
+                or not isinstance(_value, (int, float)) \
+                or not math.isfinite(_value) or _value < 0:
+            raise SignalRejected("bad_backoff")
+    if jitter is not None and (isinstance(jitter, bool)
+                               or not isinstance(jitter, (int, float))
+                               or not math.isfinite(jitter)):
+        raise SignalRejected("bad_jitter")
     ceiling = min(cap_ms, base_ms * (2 ** min(attempt, 16)))
     frac = random.random() if jitter is None else min(1.0, max(0.0, jitter))
     return int(ceiling * frac)

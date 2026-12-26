@@ -66,6 +66,7 @@ import contextlib
 import importlib.util
 import json
 import logging
+import math
 import os
 import signal
 import subprocess
@@ -140,10 +141,26 @@ def next_delay_seconds(
     """
     if failures < 1:
         raise ValueError("failures must be >= 1")
+    for _name, _value in (("base", base), ("max_delay", max_delay),
+                          ("multiplier", multiplier)):
+        if isinstance(_value, bool) \
+                or not isinstance(_value, (int, float)) \
+                or not math.isfinite(_value):
+            raise ValueError(f"{_name} must be finite")
     if base < 0 or max_delay < 0:
         raise ValueError("backoff delays must be >= 0")
     if multiplier < 1:
         raise ValueError("backoff_multiplier must be >= 1")
+    # Overflow-safe cap (retry sweep 2026-12-26): the power itself
+    # overflowed before min() could bound it.
+    if base <= 0 or max_delay <= 0:
+        return 0.0
+    if base >= max_delay or multiplier <= 1:
+        return min(float(base), float(max_delay))
+    if failures - 1 >= math.ceil(
+            (math.log(max_delay) - math.log(base))
+            / math.log(multiplier)):
+        return float(max_delay)
     return min(base * (multiplier ** (failures - 1)), max_delay)
 
 
@@ -214,6 +231,13 @@ class ProcessSupervisor(DeadLetterHooksMixin):
         command = [str(c) for c in command]
         if not command:
             raise ValueError("command must not be empty")
+        for _name, _value in (("backoff_base", backoff_base),
+                              ("backoff_max", backoff_max),
+                              ("backoff_multiplier", backoff_multiplier)):
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, (int, float)) \
+                    or not math.isfinite(_value):
+                raise ValueError(f"{_name} must be finite")
         if backoff_base < 0 or backoff_max < 0:
             raise ValueError("backoff delays must be >= 0")
         if backoff_multiplier < 1:

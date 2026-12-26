@@ -1115,6 +1115,23 @@ class ReminderService:
     ) -> None:
         if max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
+        # Finite backoff at construction (retry sweep 2026-12-26):
+        # otherwise create() persisted the reminder record first and
+        # only then failed at enqueue, leaving an orphan that never
+        # fires. Scheduler enqueue re-validates as the sole gate.
+        import math as _math
+        for _name, _value in (
+                ("backoff_seconds", backoff_seconds),
+                ("max_backoff_seconds", max_backoff_seconds),
+                ("backoff_multiplier", backoff_multiplier)):
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, (int, float)) \
+                    or not _math.isfinite(_value):
+                raise ValueError(f"{_name} must be finite")
+        if backoff_seconds < 0 or max_backoff_seconds < 0:
+            raise ValueError("backoff delays must be >= 0")
+        if backoff_multiplier < 1:
+            raise ValueError("backoff_multiplier must be >= 1")
         self.scheduler = scheduler
         self.store = store or ReminderStore()
         self.notifier = notifier or build_default_notifier()

@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import inspect
 import logging
+import math
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -109,7 +110,15 @@ class RateLimitError(IntegrationError):
     def __init__(self, message: str, retry_after: float = 0.0,
                  adapter_name: Optional[str] = None):
         super().__init__(message, status_code=429, adapter_name=adapter_name)
-        self.retry_after = retry_after
+        # Upstream Retry-After is untrusted: NaN reached time.sleep
+        # and masked the 429; inf/negative/huge values poisoned the
+        # cooldown state. Sanitize at this sole constructor.
+        try:
+            wait = float(retry_after)
+        except (TypeError, ValueError):
+            wait = 0.0
+        self.retry_after = (
+            min(max(wait, 0.0), 3600.0) if math.isfinite(wait) else 0.0)
 
 
 class AuthenticationError(IntegrationError):
@@ -567,15 +576,19 @@ class BaseIntegrationAdapter(ABC):
         （<=0 时指数退避 ``2 ** _retry_count``）后重试，超限原样抛。
         """
         try:
+            max_retries = max(0, min(10, int(self.config.max_retries)))
+        except (TypeError, ValueError, OverflowError):
+            max_retries = 3
+        try:
             return call()
         except RateLimitError as e:
-            if _retry_count < self.config.max_retries:
+            if _retry_count < max_retries:
                 wait_time = min(e.retry_after, 60)
-                if wait_time <= 0:
-                    wait_time = 2 ** _retry_count
+                if not math.isfinite(wait_time) or wait_time <= 0:
+                    wait_time = min(60.0, float(2 ** min(_retry_count, 16)))
                 self._logger.info(
                     "Rate limited, retrying in %.1fs (attempt %d/%d)",
-                    wait_time, _retry_count + 1, self.config.max_retries,
+                    wait_time, _retry_count + 1, max_retries,
                 )
                 time.sleep(wait_time)
                 return self._call_with_rate_limit_retry(
@@ -610,7 +623,10 @@ class BaseIntegrationAdapter(ABC):
             self._rate_limit.hour_window_start = now
             self._rate_limit.requests_this_hour = 0
 
-        # Check retry-after cooldown
+        # Check retry-after cooldown (NaN state from an untrusted
+        # upstream header must not silently bypass the cooldown).
+        if not math.isfinite(self._rate_limit.retry_after):
+            self._rate_limit.retry_after = 0.0
         if self._rate_limit.retry_after > now:
             wait_time = self._rate_limit.retry_after - now
             if wait_time > 10:
@@ -657,6 +673,28 @@ class BaseIntegrationAdapter(ABC):
         self._rate_limit.requests_this_hour += 1
         self._rate_limit.last_request_time = now
         self._requests_sent += 1
+
+    def _set_rate_limit_cooldown(self, seconds: Any, *,
+                                 global_limit: bool = False) -> float:
+        """Record an upstream cooldown, bounded/finite (retry sweep).
+
+        Discord/Slack reset headers are untrusted: NaN bypassed the
+        cooldown check and a huge value parked the adapter for
+        years. Returns the sanitized wait actually recorded.
+        """
+        try:
+            wait = float(seconds)
+        except (TypeError, ValueError):
+            wait = 0.0
+        if not math.isfinite(wait):
+            wait = 0.0
+        wait = min(max(wait, 0.0), 3600.0)
+        deadline = time.time() + wait
+        if global_limit:
+            self._global_rate_limit = deadline
+        else:
+            self._rate_limit.retry_after = deadline
+        return wait
 
     def _log_request(self, method: str, url: str,
                      headers: Optional[Dict[str, str]] = None,

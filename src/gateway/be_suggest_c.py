@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import io
 import json
+import math
 import sqlite3
 import zipfile
 from datetime import datetime, timezone
@@ -332,8 +333,24 @@ class WebhookDeliveryStore:
 
     def deliver(self, delivery_id: int, *, secret: str = "",
                 sender: Optional[Callable[..., Any]] = None,
-                max_attempts: int = 3) -> Dict[str, Any]:
-        from tenacity import Retrying, stop_after_attempt, wait_none
+                max_attempts: int = 3,
+                backoff_base_seconds: float = 0.5) -> Dict[str, Any]:
+        # Bounded backoff (retry sweep 2026-12-26): wait_none hammered
+        # a failing receiver with unbounded immediate retries and
+        # ignored Retry-After. Exponential wait, capped, honouring a
+        # finite Retry-After up to 60s.
+        from tenacity import Retrying, stop_after_attempt
+        try:
+            attempts_cap = max(1, min(10, int(max_attempts)))
+        except (TypeError, ValueError, OverflowError):
+            attempts_cap = 3
+        try:
+            base = float(backoff_base_seconds)
+        except (TypeError, ValueError):
+            base = 0.5
+        if not math.isfinite(base):
+            base = 0.5
+        base = min(max(base, 0.0), 60.0)
         with self._db() as db:
             row = db.execute(
                 "SELECT url,payload FROM webhook_deliveries WHERE id=?",
@@ -348,15 +365,39 @@ class WebhookDeliveryStore:
             headers["X-Jarvis-Signature"] = self.sign(secret, body)
         send = sender or self._httpx_send
         attempts = 0
+
+        class _Retryable(RuntimeError):
+            def __init__(self, message, retry_after=None):
+                super().__init__(message)
+                self.retry_after = retry_after
+
+        def _wait(retry_state):
+            exc = retry_state.outcome.exception() \
+                if retry_state.outcome else None
+            delay = min(30.0, base * (2 ** (retry_state.attempt_number - 1)))
+            retry_after = getattr(exc, "retry_after", None)
+            if isinstance(retry_after, (int, float)) \
+                    and math.isfinite(retry_after) and retry_after > 0:
+                delay = max(delay, min(float(retry_after), 60.0))
+            return delay
+
         try:
-            for attempt in Retrying(stop=stop_after_attempt(max_attempts),
-                                    wait=wait_none(), reraise=True):
+            for attempt in Retrying(stop=stop_after_attempt(attempts_cap),
+                                    wait=_wait, reraise=True):
                 with attempt:
                     attempts += 1
                     response = send(url, content=body, headers=headers)
                     status = int(getattr(response, "status_code", 200))
                     if status >= 400:
-                        raise RuntimeError(f"HTTP {status}")
+                        retry_after = None
+                        hdrs = getattr(response, "headers", None) or {}
+                        try:
+                            raw = hdrs.get("Retry-After") \
+                                or hdrs.get("retry-after")
+                            retry_after = float(raw) if raw else None
+                        except (TypeError, ValueError, AttributeError):
+                            retry_after = None
+                        raise _Retryable(f"HTTP {status}", retry_after)
         except Exception as exc:  # noqa: BLE001 - 死信如实记录
             self._mark(delivery_id, "dead", attempts, str(exc)[:200])
             return {"ok": False, "status": "dead", "attempts": attempts,

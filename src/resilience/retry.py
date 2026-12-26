@@ -22,6 +22,7 @@ All waits are capped at ``max_delay`` before optional jitter, exactly as
 the hand-written implementation capped them.
 """
 
+import math
 import random
 import threading
 from dataclasses import dataclass
@@ -192,13 +193,34 @@ class Retry(CallDecoratorMixin):
             retry_on_exceptions: Exception types that trigger retry.
             retry_condition: Custom callable to decide retry.
         """
+        # Bounded/finite config (retry sweep 2026-12-26): an unbounded
+        # max_retries made the Fibonacci wait chain allocate one term
+        # per retry; NaN/inf/negative delays reached time.sleep and
+        # masked the real failure. Clamp at this sole authority.
+        def _delay(value: float, default: float) -> float:
+            try:
+                v = float(value)
+            except (TypeError, ValueError):
+                return default
+            if not math.isfinite(v):
+                return default
+            return min(max(v, 0.0), 3600.0)
+
+        try:
+            retries = int(max_retries)
+        except (TypeError, ValueError, OverflowError):
+            retries = 3
+        jf = float(jitter_factor) if isinstance(
+            jitter_factor, (int, float)) else 0.1
+        if not math.isfinite(jf):
+            jf = 0.1
         self._config = RetryConfig(
-            max_retries=max_retries,
-            base_delay=base_delay,
-            max_delay=max_delay,
+            max_retries=min(retries, 100),
+            base_delay=_delay(base_delay, 1.0),
+            max_delay=_delay(max_delay, 60.0),
             backoff_strategy=backoff_strategy,
             jitter=jitter,
-            jitter_factor=min(max(jitter_factor, 0.0), 1.0),
+            jitter_factor=min(max(jf, 0.0), 1.0),
             retry_on_exceptions=retry_on_exceptions or (Exception,),
             retry_condition=retry_condition,
         )

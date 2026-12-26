@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import math
 import os
 import re
 import threading
@@ -56,6 +57,34 @@ from .store import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _retry_policy(retry: Any) -> Tuple[int, int]:
+    """Node retry config -> (max_attempts 1..5, backoff 0..120).
+
+    Malformed config (retry sweep 2026-12-26) used to crash the run
+    with ValueError/OverflowError from int(); invalid values fall
+    back to no-retry defaults, inf clamps to the cap.
+    """
+    if not isinstance(retry, dict):
+        return 1, 0
+
+    def _bounded(value: Any, default: int, lo: int, hi: int) -> int:
+        if isinstance(value, bool) or value is None:
+            return default
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return default
+        if math.isnan(number):
+            return default
+        if math.isinf(number):
+            return hi if number > 0 else lo
+        return max(lo, min(hi, int(number)))
+
+    return (_bounded(retry.get("max_attempts"), 1, 1, 5),
+            _bounded(retry.get("backoff_seconds"), 0, 0, 120))
+
 
 TERMINAL_GOAL_STATES = frozenset(
     {"completed", "failed", "cancelled", "interrupted", "error", "stopped"}
@@ -1253,9 +1282,7 @@ class WorkflowRuntime:
         行为与接线前一致。
         """
         config = node.get("config") or {}
-        retry = config.get("retry") if isinstance(config.get("retry"), dict) else {}
-        max_attempts = max(1, min(5, int(retry.get("max_attempts") or 1)))
-        backoff = max(0, min(120, int(retry.get("backoff_seconds") or 0)))
+        max_attempts, backoff = _retry_policy(config.get("retry"))
         visit = ctx.next_visit(str(node["id"]))
         last_error: Optional[NodeFailure] = None
         for attempt in range(1, max_attempts + 1):

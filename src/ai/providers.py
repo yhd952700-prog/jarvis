@@ -18,6 +18,7 @@ import random
 import re
 import json
 import logging
+import math
 import threading
 import time
 from typing import List, Optional, Dict, Any, Sequence
@@ -2319,8 +2320,19 @@ class BaseProvider:
         # （AI_PROVIDER_TIMEOUT）/ ``default``（类默认值）。排障时"120 秒是哪来的"
         # 和"120 秒"本身一样重要。
         self.timeout_source = "default"
-        self.max_retries = max_retries
-        self.retry_base_delay = retry_base_delay
+        # Bounded/finite (retry sweep 2026-12-26): unbounded retries
+        # or inf/NaN/negative base delay made the retry loop a storm
+        # or a sleep that raises/hangs and masks the provider error.
+        try:
+            self.max_retries = max(0, min(10, int(max_retries)))
+        except (TypeError, ValueError, OverflowError):
+            self.max_retries = 3
+        try:
+            _base = float(retry_base_delay)
+        except (TypeError, ValueError):
+            _base = 1.0
+        self.retry_base_delay = (
+            min(max(_base, 0.0), 60.0) if math.isfinite(_base) else 1.0)
         # 短超时（< 阈值）不再重试：用户已经把"别让我等"写进配置了。
         self.retry_min_timeout = _retry_min_timeout_from_env()
         self._capabilities = ProviderCapabilities()
@@ -2475,7 +2487,8 @@ class BaseProvider:
                 )
                 if attempt < self.max_retries:
                     _notify_retry()
-                    delay = self.retry_base_delay * (2 ** attempt)
+                    delay = min(
+                        60.0, self.retry_base_delay * (2 ** attempt))
                     time.sleep(delay)
                     continue
                 raise ProviderEmptyResponseError(
@@ -2513,11 +2526,14 @@ class BaseProvider:
         是上游明确要求的等待时间，旧实现从不读取它（``retry_after`` 恒为
         None，分支实际是死代码），导致 ``Retry-After: 2`` 被无视。
         """
-        delay = self.retry_base_delay * (2 ** attempt) * random.uniform(0.8, 1.2)
+        delay = self.retry_base_delay * (2 ** min(attempt, 16)) \
+            * random.uniform(0.8, 1.2)
         retry_after = getattr(exc, "retry_after", None)
-        if isinstance(retry_after, (int, float)) and retry_after > 0:
+        if isinstance(retry_after, (int, float)) \
+                and not isinstance(retry_after, bool) \
+                and math.isfinite(retry_after) and retry_after > 0:
             delay = max(delay, min(float(retry_after), 60.0))
-        return delay
+        return min(max(delay, 0.0), 60.0)
 
     def chat(self, messages, **kwargs) -> str:
         """Chat-style generation over a message list.

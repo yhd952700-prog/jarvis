@@ -103,6 +103,7 @@ import contextlib
 import contextvars
 import json
 import logging
+import math
 import os
 import socket
 import sqlite3
@@ -869,8 +870,22 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 "payload space_id does not match enqueue space_id; "
                 "pass the server-validated space_id explicitly"
             )
-        if max_attempts < 1:
-            raise ValueError("max_attempts must be >= 1")
+        # Finite/bounded (retry sweep 2026-12-26): NaN passed the
+        # plain < comparisons, then _fail computed a NaN retry_at /
+        # raised and left the job stuck running; unbounded attempts
+        # are a retry storm. Reject at enqueue.
+        if isinstance(max_attempts, bool) \
+                or not isinstance(max_attempts, int) \
+                or not 1 <= max_attempts <= 1000:
+            raise ValueError("max_attempts must be an int in 1..1000")
+        for _name, _value in (
+                ("backoff_seconds", backoff_seconds),
+                ("max_backoff_seconds", max_backoff_seconds),
+                ("backoff_multiplier", backoff_multiplier)):
+            if isinstance(_value, bool) \
+                    or not isinstance(_value, (int, float)) \
+                    or not math.isfinite(_value):
+                raise ValueError(f"{_name} must be finite")
         if backoff_seconds < 0 or max_backoff_seconds < 0:
             raise ValueError("backoff delays must be >= 0")
         if backoff_multiplier < 1:
@@ -1485,6 +1500,31 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             return False
         return True
 
+    @staticmethod
+    def _retry_delay_seconds(*, backoff_seconds: float,
+                             backoff_multiplier: float,
+                             max_backoff_seconds: float,
+                             attempt: int) -> float:
+        """Overflow-safe capped exponential delay (retry sweep).
+
+        ``base * multiplier ** (attempt - 1)`` overflows long before
+        ``min()`` can cap it for extreme stored values, and the
+        OverflowError left the job stuck in running. Compare in log
+        space first, like dual_engine.compute_backoff.
+        """
+        base = float(backoff_seconds)
+        cap = float(max_backoff_seconds)
+        mult = float(backoff_multiplier)
+        if not (math.isfinite(base) and math.isfinite(cap)
+                and math.isfinite(mult)) or base <= 0 or cap <= 0:
+            return max(0.0, cap) if math.isfinite(cap) else 0.0
+        if base >= cap or mult <= 1:
+            return min(base, cap)
+        if attempt - 1 >= math.ceil(
+                (math.log(cap) - math.log(base)) / math.log(mult)):
+            return cap
+        return min(cap, base * (mult ** (attempt - 1)))
+
     def _fail(self, job: Dict[str, Any], error: str) -> None:
         attempt = int(job["attempts"])
         max_attempts = int(job["max_attempts"])
@@ -1500,7 +1540,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         if attempt >= max_attempts:
             self._dead_letter(job, error, attempts=attempt)
             return
-        delay = min(float(row[2]), float(row[0]) * (float(row[1]) ** (attempt - 1)))
+        delay = self._retry_delay_seconds(
+            backoff_seconds=float(row[0]),
+            backoff_multiplier=float(row[1]),
+            max_backoff_seconds=float(row[2]), attempt=attempt)
         retry_at = (self._now() + timedelta(seconds=delay)).isoformat()
         now = self._now().isoformat()
         # fencing：claimed job dict 带 lease_token；旧 attempt 的
