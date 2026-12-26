@@ -27,6 +27,11 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from src.common.deliverable_value import (
+    failed_task_names_or_empty,
+    journal_event_fact,
+)
+
 from .index import ArtifactIndex, ArtifactRecord, _normalize_workspace, _row_to_record
 
 __all__ = [
@@ -145,6 +150,8 @@ _STATUS_LABELS = {
 
 
 def status_label(status: str) -> str:
+    if not isinstance(status, str):
+        return _STATUS_LABELS["unverifiable"]
     return _STATUS_LABELS.get(status, status)
 
 
@@ -331,31 +338,14 @@ def _execution_facts(journal: Any, execution_id: str) -> Dict[str, Any]:
     except Exception:  # noqa: BLE001 - 报表不能因 journal 损坏而崩
         return {"events": [], "failed_tasks": []}
     facts: List[Dict[str, Any]] = []
-    for event in events:
-        payload = event.payload if isinstance(event.payload, dict) else {}
-        if event.event_type == "execution_cancelled":
-            kind = "cancelled"
-        elif event.event_type == "execution_completed":
-            kind = "completed"
-        else:
-            kind = "other"
-        failed = payload.get("failed")
-        status = payload.get("status")
-        if status in ("completed", "success"):
-            status_kind = str(status)
-        elif isinstance(status, str):
-            status_kind = "other"
-        else:
-            status_kind = "none"
-        facts.append(
-            {
-                "kind": kind,
-                "failed_positive": isinstance(failed, int) and failed > 0,
-                "status_kind": status_kind,
-            }
-        )
+    if isinstance(events, (list, tuple)):
+        for event in events[:10000]:
+            fact = journal_event_fact(event)
+            if fact is not None:
+                facts.append(fact)
     try:
-        failed_tasks = sorted(journal.failed_task_names(execution_id))
+        failed_tasks = failed_task_names_or_empty(
+            journal.failed_task_names(execution_id))
     except Exception:  # noqa: BLE001
         failed_tasks = []
     return {"events": facts, "failed_tasks": failed_tasks}

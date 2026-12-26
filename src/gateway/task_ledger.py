@@ -86,6 +86,18 @@ from typing import (
 )
 
 from src.common.coded_error import CodedError
+from src.common.deliverable_value import (
+    MAX_ERROR as _MAX_ERROR_TEXT,
+    MAX_RESULT as _MAX_RESULT_TEXT,
+    artifact_key as _deliverable_key,
+    artifact_keys as _deliverable_keys,
+    attempt_count_or_zero as _attempt_count,
+    bounded_text_or_none as _bounded_text,
+    dict_rows as _dict_rows,
+    is_review_step as _deliverable_review_step,
+    person_id_or_empty as _person_id_value,
+    token_or_empty as _token,
+)
 from src.common.data_paths import workspace_store_path
 from src.common.iso_time import parse_iso_datetime
 from src.common.json_codec import loads_or as _json_loads
@@ -248,54 +260,20 @@ PEER_REVIEW_KIND = "peer_review"
 
 
 def _is_review_step(step: Dict[str, Any]) -> bool:
-    inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) \
-        else {}
-    return PEER_REVIEW_KIND in (
-        str(step.get("kind") or "").strip(),
-        str(step.get("capability_id") or "").strip(),
-        str(step.get("status_source") or "").strip(),
-        str(inputs.get("kind") or "").strip(),
-    )
+    return _deliverable_review_step(step)
 
 
 def _artifact_key(item: Any) -> Optional[str]:
-    """交付物规范化身份：去空、字符串/dict 同名同件（去重合并用）。"""
-    if isinstance(item, str):
-        return item.strip() or None
-    if isinstance(item, dict):
-        for field in ("path", "url", "name", "id", "title"):
-            value = item.get(field)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-        if not item or all(
-                value is None
-                or (isinstance(value, str) and not value.strip())
-                for value in item.values()):
-            return None
-        return json.dumps(item, ensure_ascii=False, sort_keys=True,
-                          default=str)
-    if isinstance(item, (int, float)) and not isinstance(item, bool):
-        return str(item)
-    return None
+    """交付物规范化身份：判定唯一权威 deliverable_value。"""
+    return _deliverable_key(item)
 
 
 def _artifact_keys(value: Any) -> List[str]:
-    if isinstance(value, (str, dict)):
-        value = [value]
-    if not isinstance(value, (list, tuple)):
-        return []
-    keys: List[str] = []
-    for item in value:
-        key = _artifact_key(item)
-        if key and key not in keys:
-            keys.append(key)
-    return keys
+    return _deliverable_keys(value)
 
 
 def _person_id(value: Any) -> str:
-    if isinstance(value, dict):
-        return str(value.get("id") or "").strip()
-    return str(value or "").strip()
+    return _person_id_value(value)
 
 
 def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
@@ -318,30 +296,28 @@ def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
     * ``unverified`` 未验证：未完成、待审核、已取消、裁决接受
       交付，或已完成但未经独立审查。
     """
-    status = str(task.get("status") or "").strip().lower()
-    raw_steps = task.get("steps") or []
-    steps = [st for st in raw_steps
-             if isinstance(st, dict) and not _is_review_step(st)] \
-        if isinstance(raw_steps, (list, tuple)) else []
+    if not isinstance(task, dict):
+        task = {}
+    status = _token(task.get("status"))
+    steps = [st for st in _dict_rows(task.get("steps"))
+             if not _is_review_step(st)]
     # 交付物：任务级 + 工作步骤级合并，规范化去空去重。
     artifact_keys = _artifact_keys(task.get("artifacts"))
     for st in steps:
         for key in _artifact_keys(st.get("artifacts")):
             if key not in artifact_keys:
                 artifact_keys.append(key)
-    raw_reviews = task.get("reviews") or []
-    reviews = [r for r in raw_reviews if isinstance(r, dict)] \
-        if isinstance(raw_reviews, (list, tuple)) else []
+    reviews = _dict_rows(task.get("reviews"))
     verdicts: List[str] = []
     decisions: List[str] = []
     latest_kind = ""
     latest_pass_reviewers: List[str] = []
     seen_pass = False
     for entry in reviews:
-        verdict = str(entry.get("verdict") or "").strip().lower()
-        decision = str(entry.get("decision") or "").strip().lower()
+        verdict = _token(entry.get("verdict"))
+        decision = _token(entry.get("decision"))
         if decision in ("approved", "rejected") and (
-                str(entry.get("kind") or "") == "escalation_decision"
+                _token(entry.get("kind")) == "escalation_decision"
                 or not verdict):
             decisions.append(decision)
             if not latest_kind:
@@ -352,7 +328,7 @@ def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
             latest_kind = "verdict"
         if verdict == "pass" and not seen_pass:
             seen_pass = True
-            raw_reviewers = entry.get("reviewers") or []
+            raw_reviewers = entry.get("reviewers")
             if isinstance(raw_reviewers, (list, tuple)):
                 for item in raw_reviewers:
                     rid = _person_id(item)
@@ -361,15 +337,13 @@ def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
     latest = verdicts[0] if verdicts else ""
     latest_decision = decisions[0] if decisions else ""
     steps_completed = sum(
-        1 for st in steps
-        if str(st.get("status") or "").strip().lower() == "completed")
+        1 for st in steps if _token(st.get("status")) == "completed")
     counts = {
         "artifacts": len(artifact_keys),
         "steps_total": len(steps),
         "steps_completed": steps_completed,
         "steps_failed": sum(
-            1 for st in steps
-            if str(st.get("status") or "").strip().lower() == "failed"),
+            1 for st in steps if _token(st.get("status")) == "failed"),
         "reviews_total": len(verdicts),
         "reviews_pass": verdicts.count("pass"),
         "reviews_fail": verdicts.count("fail"),
@@ -378,7 +352,7 @@ def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
             1 for v in verdicts
             if v not in ("pass", "fail", "escalate")),
         "escalation_decisions": len(decisions),
-        "attempts": int(task.get("attempt_count") or 0),
+        "attempts": _attempt_count(task.get("attempt_count")),
     }
     basis = (
         f"交付物 {counts['artifacts']} 件、步骤 "
@@ -393,7 +367,7 @@ def verification_conclusion(task: Dict[str, Any]) -> Dict[str, Any]:
     if counts["escalation_decisions"]:
         basis += f"、裁决 {counts['escalation_decisions']} 次"
     authors = {_person_id(task.get("assignee")),
-               str(task.get("owner_account_id") or "").strip()}
+               _person_id(task.get("owner_account_id"))}
     authors.update(_person_id(st.get("assignee")) for st in steps)
     authors.discard("")
     has_evidence = bool(artifact_keys) or steps_completed > 0
@@ -498,27 +472,23 @@ def task_outcome(task: Dict[str, Any]) -> Dict[str, Any]:
     ``None``——与 ``verification.state`` 同源，绝不另行推导
     验证结论，更不把 completed 说成已验证通过。
     """
-    raw_status = str(task.get("status") or "").strip().lower()
+    if not isinstance(task, dict):
+        task = {}
+    raw_status = _token(task.get("status"))
     state = _OUTCOME_ALIASES.get(raw_status, "unknown")
     label = "待指派" if raw_status == "pending_assignment" \
         else _OUTCOME_LABELS[state]
-    raw_result = task.get("result_text")
-    result_text = raw_result.strip() \
-        if isinstance(raw_result, str) and raw_result.strip() else None
+    result_text = _bounded_text(task.get("result_text"), _MAX_RESULT_TEXT)
     artifact_keys = _artifact_keys(task.get("artifacts"))
-    raw_steps = task.get("steps") or []
-    if isinstance(raw_steps, (list, tuple)):
-        for step in raw_steps:
-            if not isinstance(step, dict) or _is_review_step(step):
-                continue
-            for key in _artifact_keys(step.get("artifacts")):
-                if key not in artifact_keys:
-                    artifact_keys.append(key)
-    raw_error = task.get("error")
-    error = raw_error.strip() \
-        if isinstance(raw_error, str) and raw_error.strip() else None
+    for step in _dict_rows(task.get("steps")):
+        if _is_review_step(step):
+            continue
+        for key in _artifact_keys(step.get("artifacts")):
+            if key not in artifact_keys and len(artifact_keys) < 1000:
+                artifact_keys.append(key)
+    error = _bounded_text(task.get("error"), _MAX_ERROR_TEXT)
     verification = task.get("verification")
-    ver_state = str(verification.get("state") or "").strip().lower() \
+    ver_state = _token(verification.get("state")) \
         if isinstance(verification, dict) else ""
     return {
         "state": state,
